@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings
 import { setLater } from '../src/services/filing/laterNote';
 import { readFrontmatterRecord } from '../src/utils/frontmatterKeys';
 import {
-    activeLaterFolder, bringBackNow, claimLaterDevice, emptyLaterFolder, laterFolderCount, laterFolderState, laterOwnership, returnDue, setLaterAndPark, undoLater,
+    activeLaterFolder, bringBackNow, changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderCount, laterFolderState, laterOwnership, returnDue, setLaterAndPark, undoLater,
 } from '../src/services/filing/laterFolder';
 
 const NOW = new Date('2026-12-21T12:00:00').getTime();
@@ -529,4 +529,24 @@ describe('audit round 1', () => {
         expect(r.items).toEqual([]);
         expect(w.renameFile).not.toHaveBeenCalled();
     });
+    it('a folder change waits for a Later still in flight, then sees the note that landed', async () => {
+        w.add('0 Inbox/a.md', PLAIN);
+        let release!: () => void;
+        const gate = new Promise<void>((r) => { release = r; });
+        const deps = { busy: () => false, leftOut: async () => { await gate; return false; }, undecided: async () => false, takeLater: async () => ({ ok: true as const, value: null }), putLater: async () => true, moved: async () => undefined };
+        const park = setLaterAndPark(w.plugin(), '0 Inbox/a.md', TOMORROW, NOW, deps);
+        const save = vi.fn(async () => 'saved' as const);
+        const change = changeLaterFolder(w.plugin(), 'Parked', save);
+        await Promise.resolve();
+        expect(save).not.toHaveBeenCalled();
+        release();
+        await park;
+        expect(await change).toEqual({ kind: 'not-empty', count: 1, folder: 'Later' });
+        expect(save).not.toHaveBeenCalled();
+    });
+    it('an inbox folder that is the vault root makes the Later folder invalid', () => {
+        expect(laterFolderState({ ...w.settings, sweepInboxFolders: [''] })).toEqual({ ok: false, code: 'later-folder-invalid' });
+        expect(laterFolderState({ ...w.settings, sweepInboxFolders: ['0 Inbox', '/'] })).toEqual({ ok: false, code: 'later-folder-invalid' });
+    });
 });
+

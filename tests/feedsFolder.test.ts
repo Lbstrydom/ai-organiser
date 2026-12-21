@@ -76,6 +76,7 @@ describe('an invalid Feeds folder falls back to today\'s paths and says so', () 
         ['inside the Later folder', { feedsFolder: 'Later/Feeds', laterFolder: 'Later' }],
         ['equal to the Later folder', { feedsFolder: 'Later', laterFolder: 'Later' }],
         ['a path outside the vault', { feedsFolder: 'C:/Streams' }],
+        ['an inbox folder that is the vault root', { feedsFolder: 'Streams', sweepInboxFolders: [''] }],
     ];
     for (const [name, over] of cases) {
         it(name, () => {

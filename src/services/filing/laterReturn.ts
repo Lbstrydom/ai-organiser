@@ -23,6 +23,8 @@ export class LaterReturnJob {
     /** Notes whose failure was said today (in memory: gone on reload), so the same note is not announced at every run */
     private said = new Set<string>();
     private saidDay = '';
+    /** The synced settings could not be read, so who owns the return is not known: no run until they can be */
+    private syncUnsure = false;
 
     constructor(private readonly plugin: AIOrganiserPlugin, private readonly clock: () => number = Date.now) {}
 
@@ -45,6 +47,8 @@ export class LaterReturnJob {
 
     isRunning(): boolean { return this.running; }
 
+    setSyncUnsure(unsure: boolean): void { this.syncUnsure = unsure; }
+
     /** A run that failed as a whole: one notice a day, whatever the number of runs. */
     private sayFailed(): void {
         const key = '\u0000run';
@@ -55,7 +59,7 @@ export class LaterReturnJob {
 
     /** One run now. A run already in progress means this one does nothing. Never rejects. */
     async run(): Promise<void> {
-        if (this.stopped || this.running) return;
+        if (this.stopped || this.running || this.syncUnsure) return;
         this.running = true;
         try {
             const now = this.clock();

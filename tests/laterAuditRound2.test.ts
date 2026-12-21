@@ -1,6 +1,6 @@
 /** Audit round 2 of the Later folder: synced settings, a re-check after every await, Later never failing after the date, the folder change refusal, a YAML date in the list. */
 import { describe, it, expect, vi } from 'vitest';
-import { applySyncedLaterSettings } from '../src/core/syncedLaterSettings';
+import { applySyncedLaterSettings, SyncedLaterReader } from '../src/core/syncedLaterSettings';
 import { scanInbox } from '../src/services/filing/inboxScan';
 import { changeLaterFolder } from '../src/services/filing/laterFolder';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
@@ -53,5 +53,30 @@ describe('changing the Later folder setting', () => {
         expect(await changeLaterFolder(p as never, 'Later', save)).toEqual({ kind: 'saved', claimFailed: false });
         expect(p.settings.laterDeviceId).toBe('aaaa1111-2222');
         expect(await changeLaterFolder(p as never, 'Other', async () => 'failed')).toEqual({ kind: 'failed' });
+    });
+});
+
+describe('reading the synced settings', () => {
+    const target = () => ({ laterFolder: 'Later', laterDeviceId: 'a', feedsFolder: '', weeklyRhythm: true, sweepInboxFolders: ['0 Inbox'] });
+    it('an older read that finishes last never overwrites a newer one', async () => {
+        const t = target();
+        const reader = new SyncedLaterReader(() => t, () => null);
+        let slow!: (v: { laterDeviceId: string }) => void;
+        const first = reader.apply(() => new Promise((r) => { slow = r; }));
+        await reader.apply(async () => ({ laterDeviceId: 'newer' }));
+        slow({ laterDeviceId: 'older' });
+        await first;
+        expect(t.laterDeviceId).toBe('newer');
+    });
+    it('a failed read pauses the return job once, and the next good read resumes it', async () => {
+        const t = target();
+        const calls: boolean[] = [];
+        const reader = new SyncedLaterReader(() => t, () => ({ setSyncUnsure: (u) => { calls.push(u); } }));
+        await reader.apply(async () => { throw new Error('unreadable'); });
+        await reader.apply(async () => { throw new Error('unreadable'); });
+        expect(calls).toEqual([true, true]);
+        await reader.apply(async () => ({ laterDeviceId: 'b' }));
+        expect(calls).toEqual([true, true, false]);
+        expect(t.laterDeviceId).toBe('b');
     });
 });

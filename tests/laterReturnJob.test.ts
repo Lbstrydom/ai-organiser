@@ -140,3 +140,15 @@ describe('a stopped job', () => {
         expect(notices).toEqual([]);
     });
 });
+
+describe('an unsure sync', () => {
+    it('no run while the synced settings cannot be read, and runs again once they can', async () => {
+        const job = new LaterReturnJob(plugin(), () => clock);
+        job.setSyncUnsure(true);
+        await job.run();
+        expect(returnDueMock).not.toHaveBeenCalled();
+        job.setSyncUnsure(false);
+        await job.run();
+        expect(returnDueMock).toHaveBeenCalledTimes(1);
+    });
+});

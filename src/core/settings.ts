@@ -1635,6 +1635,8 @@ export function feedsState(settings: AIOrganiserSettings): FeedsState {
     if (paths.length === 0) return { off: true };
     const raw = settings.feedsFolder.trim();
     if (/^[a-zA-Z]:/.test(raw) || raw.split(/[\\/]/).includes('..')) return { ok: false, code: 'feeds-folder-invalid' };
+    // An inbox folder that is the vault root contains every path.
+    if ((settings.sweepInboxFolders ?? []).some((f) => normalisePath(f) === '')) return { ok: false, code: 'feeds-folder-invalid' };
     const others = [
         ...(settings.sweepInboxFolders ?? []).map(normalisePath),
         ...resolveProtectedFolders(settings),

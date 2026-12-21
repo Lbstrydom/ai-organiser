@@ -45,8 +45,11 @@ export function laterFolderState(settings: StateSettings): LaterFolderState {
     const folder = normalisePath(raw);
     if (folder === '') return { off: true };
     if (/^[a-zA-Z]:/.test(raw) || raw.split(/[\\/]/).includes('..')) return { ok: false, code: 'later-folder-invalid' };
-    const inbox = (settings.sweepInboxFolders ?? []).map(normalisePath).filter(Boolean);
-    if (inbox.length === 0) return { ok: false, code: 'later-folder-no-inbox' };
+    const all = (settings.sweepInboxFolders ?? []).map(normalisePath);
+    const inbox = all.filter(Boolean);
+    if (all.length === 0) return { ok: false, code: 'later-folder-no-inbox' };
+    // An inbox folder that is the vault root contains every folder, so no Later folder can be disjoint from it.
+    if (all.includes('')) return { ok: false, code: 'later-folder-invalid' };
     const others = [...inbox, ...resolveProtectedFolders(settings), ...feedsConfiguredPaths(settings as AIOrganiserSettings), ...getPluginManagedFolders(settings as AIOrganiserSettings).map(normalisePath)].filter(Boolean);
     if (others.some((o) => clashes(folder, o))) return { ok: false, code: 'later-folder-invalid' };
     return { ok: true, folder, home: inbox[0] };
@@ -319,7 +322,12 @@ export type LaterFolderChange = { kind: 'unchanged' } | { kind: 'saved'; claimFa
  * notes: they would be stranded with no way back. A new folder that fails the checks is refused too. The first folder set on a computer with
  * no owner makes it the owner.
  */
-export async function changeLaterFolder(plugin: AIOrganiserPlugin, value: string, save: (v: string) => Promise<'saved' | 'failed' | 'overtaken'>): Promise<LaterFolderChange> {
+export function changeLaterFolder(plugin: AIOrganiserPlugin, value: string, save: (v: string) => Promise<'saved' | 'failed' | 'overtaken'>): Promise<LaterFolderChange> {
+    // The filing lock: it waits for a Later or a return still in flight, so the old folder is counted after they land.
+    return runExclusive(() => changeLaterFolderLocked(plugin, value, save));
+}
+
+async function changeLaterFolderLocked(plugin: AIOrganiserPlugin, value: string, save: (v: string) => Promise<'saved' | 'failed' | 'overtaken'>): Promise<LaterFolderChange> {
     const old = plugin.settings.laterFolder ?? '';
     const next = value.trim();
     if (normalisePath(next) === normalisePath(old)) return { kind: 'unchanged' };

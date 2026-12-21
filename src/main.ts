@@ -2,7 +2,7 @@ import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { LaterReturnJob } from './services/filing/laterReturn';
-import { applySyncedLaterSettings } from './core/syncedLaterSettings';
+import { SyncedLaterReader } from './core/syncedLaterSettings';
 import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
 import { personMeetingsExtension, personMeetingsPostProcessor, refreshMeetingBlocks, type MeetingsBlockDeps } from './ui/personMeetingsBlock';
@@ -238,6 +238,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public plaudImport: PlaudRuntime | null = null;
     /** Brings due notes back from the Later folder (does nothing unless the folder is set, valid, and this computer owns the return) */
     public laterReturn: LaterReturnJob | null = null;
+    private readonly syncedLater = new SyncedLaterReader(() => this.settings, () => this.laterReturn);
     /** The one owner of what is waiting; exists only while a feature that feeds the waiting page is on */
     public waitingStore: WaitingStore | null = null;
     private lastUpkeepKey = '';
@@ -2055,11 +2056,7 @@ export default class AIOrganiserPlugin extends Plugin {
      */
     public async onExternalSettingsChange(): Promise<void> {
         // First, and whatever the live pack does: who brings notes back from the Later folder (and its gate) changes at once.
-        try {
-            applySyncedLaterSettings(this.settings, migrateOldSettings(await this.loadData()));
-        } catch (e) {
-            logger.warn('Filing', 'Could not read the synced Later folder settings', e);
-        }
+        await this.syncedLater.apply(async () => migrateOldSettings(await this.loadData()));
         if (!this.livePacks) return;
         const runtime = this.livePacks;
         try {
