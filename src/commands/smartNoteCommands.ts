@@ -157,6 +157,7 @@ async function executeFindResources(plugin: AIOrganiserPlugin): Promise<void> {
         return;
     }
 
+    const notePath = view.file.path;
     const modal = new FindResourcesModal(
         plugin.app,
         plugin.t,
@@ -165,7 +166,7 @@ async function executeFindResources(plugin: AIOrganiserPlugin): Promise<void> {
                 return;
             }
 
-            await findAndShowResources(plugin, content, query);
+            await findAndShowResources(plugin, content, query, notePath);
         }
     );
     modal.open();
@@ -482,7 +483,8 @@ ${returnInstruction}${fullNoteInstructions}
 async function findAndShowResources(
     plugin: AIOrganiserPlugin,
     noteContent: string,
-    query: string
+    query: string,
+    notePath: string
 ): Promise<void> {
     const { provider: serviceType } = getServiceType(pluginContext(plugin));
 
@@ -523,7 +525,7 @@ async function findAndShowResources(
 
         // Show results modal
         const { ResourceResultsModal } = await import('../ui/modals/ResourceResultsModal');
-        const modal = new ResourceResultsModal(plugin.app, plugin.t, results);
+        const modal = new ResourceResultsModal(plugin, results, notePath);
         modal.open();
 
     } catch (error) {

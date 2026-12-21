@@ -2301,11 +2301,18 @@ export const en: Translations = {
         },
         resourceResults: {
             title: "Related resources",
-            description: "Click a link to open it, or copy the URL to add to your note.",
+            description: "Tick the results you want, then add them to your note. Click a title to open it.",
             youtubeSection: "YouTube videos",
             webSection: "Articles & websites",
-            instructions: "Tip: copy URLs you like and paste them into your note, then use \"generate from embedded content\" to extract and summarize them.",
-            closeButton: "Close"
+            instructions: "Chosen results are added as links under a Resources heading. Then use \"generate from embedded content\" to extract and summarize them.",
+            closeButton: "Close",
+            addToNote: "Add {count} to note",
+            addToNoteNone: "Add to note",
+            addedToNote: "Added {count} to Resources.",
+            alreadyInNote: "Those links are already in your Resources section.",
+            copyLink: "Copy link",
+            copyFailed: "Could not copy the link. Select the title and copy it from your note instead.",
+            selectResource: "Select {title}"
         },
         audioSelect: {
             title: "Select audio file",
