@@ -9,7 +9,7 @@ export const DOCUMENTS_KEY = 'aio-documents';
 export const MAX_MEETING_DOCUMENTS = 6;
 
 /** The opening frontmatter: its inner text, and through its closing line. */
-const FRONTMATTER = /^---\r?\n([\s\S]*?\r?\n)?---(?:\r?\n|$)/;
+export const FRONTMATTER = /^---\r?\n([\s\S]*?\r?\n)?---(?:\r?\n|$)/;
 
 /** A vault path that can be stored and read back unchanged: no parent-folder step, no character that ends the link or the line. */
 export function isAgendaPath(path: string): boolean {
@@ -20,7 +20,7 @@ export function isAgendaPath(path: string): boolean {
  * Where a top-level property lies in the frontmatter's inner text: its key line and every line of its value below it (indented lines, and
  * the `- item` lines of a block list, which may start in the first column). `value`: the text after the colon and those lines.
  */
-function propertyOf(fm: string, key: string): { start: number; end: number; first: string; rest: string[] } | null {
+export function propertyOf(fm: string, key: string): { start: number; end: number; first: string; rest: string[] } | null {
     // Each line with its own line break, so the offsets add up to the text.
     const lines = fm.match(/[^\n]*\n|[^\n]+$/g) ?? [];
     const keyLine = new RegExp(`^["']?${key}["']?[ \\t]*:(.*?)\\r?\\n?$`);
@@ -99,7 +99,7 @@ export function withDocumentPaths(note: string, paths: readonly string[]): strin
 }
 
 /** The note with one property set: its whole value replaced where it is, else added; a note without frontmatter gets some. */
-function withProperty(note: string, key: string, line: string): string {
+export function withProperty(note: string, key: string, line: string): string {
     const m = FRONTMATTER.exec(note);
     if (!m) return `---\n${line}---\n${note}`;
     const fm = m[1] ?? '';

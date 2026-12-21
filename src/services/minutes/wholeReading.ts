@@ -60,16 +60,29 @@ export interface WholeRequest {
     transcriptChars: number;
     /** Room for the first try when it does not follow from the length of the transcript */
     firstRoom?: number;
+    /** Output tokens asked for on top of today's room, which also raise its ceiling by as much (the parts of the meeting). Absent: as before. */
+    extraRoom?: number;
+}
+
+/**
+ * The room the parts of a meeting add to an answer: 30 parts at their checked maximum (about 190 tokens each: id, a title of 80
+ * characters, three spans, a short version of 400 characters and the JSON around them) and about 15 % for the part id on every item,
+ * whose own room today's sizing already holds (roughly 40 tokens each). An estimate: no tokenizer, nothing measured yet.
+ */
+export function partsRoom(transcriptChars: number): number {
+    return 6_000 + Math.ceil(0.15 * Math.min(ROOM_MAX, Math.max(ROOM_MIN, ROOM_BASE + Math.ceil(transcriptChars / 5))));
 }
 
 /** The one place that decides whether a request is read whole. Null: it is not tried. */
 export function fitsWhole(req: WholeRequest, model: ModelRoom | null): AnswerRoom | null {
     if (!model || req.transcriptChars > MAX_TRANSCRIPT_CHARS) return null;
-    const first = req.firstRoom ?? Math.min(ROOM_MAX, Math.max(ROOM_MIN, ROOM_BASE + Math.ceil(req.transcriptChars / 5)));
+    const extra = req.extraRoom ?? 0;
+    const ceiling = ROOM_MAX + extra;
+    const first = (req.firstRoom ?? Math.min(ROOM_MAX, Math.max(ROOM_MIN, ROOM_BASE + Math.ceil(req.transcriptChars / 5)))) + extra;
     if (first > model.maxOutputTokens) return null;
     const left = model.windowTokens - cautiousTokens(req.system) - cautiousTokens(req.user) - SPARE_TOKENS;
     if (first > left) return null;
-    const second = Math.min(first * 2, ROOM_MAX, model.maxOutputTokens, left);
+    const second = Math.min(first * 2, ceiling, model.maxOutputTokens, left);
     return second - first >= MIN_MORE ? { first, second } : { first };
 }
 

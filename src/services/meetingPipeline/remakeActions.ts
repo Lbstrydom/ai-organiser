@@ -9,6 +9,7 @@ import { ACTIONS_GUIDANCE, GLANCE_CLOSE, MINUTES_OPEN, NO_ACTIONS, fencedLines, 
 import { replaceOwnedBlocks } from './meetingNoteWriter';
 import type { ExecBriefV1 } from './execBrief';
 import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions } from './meetingActions';
+import { entryOf, partsOf, withParts, type StoredPart } from './meetingParts';
 
 interface Span { start: number; end: number }
 
@@ -174,17 +175,33 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
 }
 
 /** The layout a remake was made for, whether the brief layout is wanted (to plan again at the write), and the brief made, for a brief note. */
-export interface RemakeLayout { plan: LayoutPlan; settingOn: boolean; brief?: ExecBriefV1 }
+export interface RemakeLayout {
+    plan: LayoutPlan; settingOn: boolean; brief?: ExecBriefV1;
+    /** The note's kept parts (`from`, as the remake read them) and the same parts against the new reading (`to`), written back last */
+    parts?: { from: readonly StoredPart[]; to: readonly StoredPart[] };
+}
 
 /**
  * The last steps of every remake's edit: the plan must still hold for the note as it is now (today's path for a note that stays classic),
  * then the conversion, the property, "Your move" and the check of the action set ({@link finishLayout}).
  */
 export function finishRemake(current: string, next: string, layout: RemakeLayout, myNames: readonly string[]): Result<string> {
-    if (layout.plan.current === 'classic' && layout.plan.target === 'classic') {
-        return samePlan(planLayout(current, layout.settingOn), layout.plan) ? ok(next) : err('plaud-process-note-changed');
-    }
-    return finishLayout(current, next, layout.plan, layout.settingOn, myNames, layout.brief);
+    const done: Result<string> = layout.plan.current === 'classic' && layout.plan.target === 'classic'
+        ? (samePlan(planLayout(current, layout.settingOn), layout.plan) ? ok(next) : err<string>('plaud-process-note-changed'))
+        : finishLayout(current, next, layout.plan, layout.settingOn, myNames, layout.brief);
+    return done.ok && layout.parts ? withKeptParts(current, done.value, layout.parts) : done;
+}
+
+/**
+ * The parts written back with the new reading's ids and spans. The body was made for the choices the remake read: when the note keeps
+ * other choices now (changed meanwhile, or made unreadable), nothing is written and the person remakes again.
+ */
+function withKeptParts(current: string, next: string, parts: NonNullable<RemakeLayout['parts']>): Result<string> {
+    // Compared as the note writes them: the same parts, whatever order their fields were made in
+    const same = (a: readonly StoredPart[], b: readonly StoredPart[]): boolean => a.map(entryOf).join('\n') === b.map(entryOf).join('\n');
+    const now = partsOf(current);
+    if (now.kind !== 'valid' || !same(now.parts, parts.from)) return err('plaud-process-note-changed');
+    return ok(same(parts.to, parts.from) ? next : withParts(next, parts.to));
 }
 
 /** The body a remake renders. A conversion renders the actions under the heading the note has now: the swap finds and keeps that line, then it is renamed. */
