@@ -115,3 +115,23 @@ describe('audit A-r1 H2: prototype keys are unknown members', () => {
         expect(() => reconcileStoredPolicy(overrides, r.policy)).not.toThrow();
     });
 });
+
+describe('Cluster C members (PR 4)', () => {
+    it('stay off with the framework on unless overridden, and resolve on when overridden', () => {
+        const on = resolvePolicy({ framework: true }, { planMode: 'storyline' }).policy;
+        for (const m of ['bindings', 'renderChecks', 'renderChecksScored', 'titleRules', 'numberFormat', 'statusColours'] as const) expect(on[m]).toBe(false);
+        expect(on.overflowPolicy).toBe('legacy');
+        const over = resolvePolicy({ framework: true, overrides: { renderChecks: true, renderChecksScored: true, overflowPolicy: 'reflow', bindings: true, numberFormat: true, titleRules: true, statusColours: true } }, { planMode: 'storyline' });
+        expect(over.policy.renderChecks).toBe(true);
+        expect(over.policy.renderChecksScored).toBe(true);
+        expect(over.policy.overflowPolicy).toBe('reflow');
+        expect(over.disabled.filter((d) => d.reason === 'not-built')).toEqual([]);
+    });
+
+    it('scored checks and reflow still need the render checks', () => {
+        const r = resolvePolicy({ framework: true, overrides: { renderChecksScored: true, overflowPolicy: 'reflow' } }, { planMode: 'storyline' });
+        expect(r.policy.renderChecksScored).toBe(false);
+        expect(r.policy.overflowPolicy).toBe('legacy');
+        expect(r.disabled.map((d) => d.reason)).toEqual(['needs-render-checks', 'needs-render-checks']);
+    });
+});

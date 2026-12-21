@@ -70,7 +70,7 @@ export const FORBID_TAGS: readonly string[] = [
 const GLOBAL_ATTRIBUTES = [
     'class', 'id', 'style', 'title', 'lang', 'dir', 'tabindex', 'hidden', 'role',
     'data-slide', 'data-slide-index', 'data-title', 'data-type', 'data-index',
-    'data-num', 'data-element', 'data-bg-hover-label',
+    'data-num', 'data-element', 'data-bg-hover-label', 'data-aio-slide', 'data-aio-role',
     'aria-label', 'aria-hidden', 'aria-describedby', 'aria-labelledby',
 ];
 

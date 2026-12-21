@@ -136,8 +136,10 @@ export function buildHtmlFromDeckIr(
     brandCss: string,
     language?: string,
     placeholderLabel?: string,
+    /** `data-aio-*` markers for the render checks (§5.1); absent/false → today's bytes. */
+    markers?: boolean,
 ): Result<string> {
-    const rendered = renderDeckToHtml(deck, exportTheme, { placeholderLabel });
+    const rendered = renderDeckToHtml(deck, exportTheme, markers ? { placeholderLabel, markers } : { placeholderLabel });
     if (!rendered.ok) return rendered;
 
     // Surface per-slide isolation notices — don't silently drop them (Gemini /

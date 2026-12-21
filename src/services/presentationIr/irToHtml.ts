@@ -39,7 +39,14 @@ export interface RenderHtmlOptions {
     placeholderLabel?: string;
     /** Localised word printed before a slide's sources ("Source"). Default English. */
     sourceLabel?: string;
+    /** Stamp `data-aio-slide` (slide id) and `data-aio-role` (title | subhead | block | source |
+     *  footnote | chart-label) so the code-measured render checks never guess from CSS classes.
+     *  Default off: the HTML is byte-identical to a render without the option. */
+    markers?: boolean;
 }
+
+/** Attribute text for a role marker; empty when markers are off (byte-identical output). */
+const roleAttr = (markers: boolean, role: string): string => (markers ? ` data-aio-role="${role}"` : '');
 
 /** Inline vector icon (resolved symmetrically with PPTX). Empty string when the
  *  icon resolves to `none`, so an unknown/dropped icon is absent in BOTH. */
@@ -72,6 +79,7 @@ export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts:
     if (!deck || !Array.isArray(deck.slides) || deck.slides.length === 0) return err('empty-deck');
     const placeholderLabel = opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL;
     const sourceLabel = opts.sourceLabel ?? DEFAULT_SOURCE_LABEL;
+    const markers = opts.markers === true;
     try {
         const notices: FidelityNotice[] = [];
         // D2 — validate the theme ONCE at the boundary; every downstream colour/
@@ -86,12 +94,12 @@ export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts:
         const sections = deck.slides
             .map((slide, i) => {
                 try {
-                    const html = renderSlide(slide, i, theme, notices, sourceLabel);
+                    const html = renderSlide(slide, i, theme, notices, sourceLabel, markers);
                     builtCount++;
                     return html;
                 } catch (e) {
                     notices.push(slideFailureNotice(i, 'build', e));
-                    return placeholderSection(i, theme, placeholderLabel);
+                    return placeholderSection(i, theme, placeholderLabel, markers ? deck.slides[i]?.id : undefined);
                 }
             })
             .join('\n');
@@ -106,9 +114,9 @@ export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts:
 }
 
 /** User-visible placeholder section for a slide that failed to build (D1). */
-function placeholderSection(index: number, theme: ExportTheme, label: string): string {
+function placeholderSection(index: number, theme: ExportTheme, label: string, markerId?: string): string {
     const body = hx(theme.bodyColor);
-    return slideOpen(index, `background:#ffffff;color:${body};font-family:${cssFont(theme)};display:flex;align-items:center;justify-content:center;padding:90px 110px;`)
+    return slideOpen(index, `background:#ffffff;color:${body};font-family:${cssFont(theme)};display:flex;align-items:center;justify-content:center;padding:90px 110px;`, markerId)
         + `<div style="border:2px dashed ${body}66;border-radius:16px;padding:60px;font-size:32px;font-style:italic;color:${body};opacity:0.7;text-align:center;max-width:60%;">${esc(label)}</div>`
         + '</section>';
 }
@@ -116,14 +124,16 @@ function placeholderSection(index: number, theme: ExportTheme, label: string): s
 /** Common fixed-canvas box for every slide. `class="slide"` so the preview can
  *  count + scale it; all visual styling is inline so it never collides with
  *  whatever theme CSS the wrapper injects. */
-function slideOpen(index: number, inlineExtra: string): string {
+function slideOpen(index: number, inlineExtra: string, markerId?: string): string {
     const base = `position:relative;width:${SLIDE_W}px;height:${SLIDE_H}px;overflow:hidden;box-sizing:border-box;`;
-    return `<section data-slide data-slide-index="${index}" class="slide" style="${base}${inlineExtra}">`;
+    const mark = markerId === undefined ? '' : ` data-aio-slide="${esc(markerId)}"`;
+    return `<section data-slide data-slide-index="${index}"${mark} class="slide" style="${base}${inlineExtra}">`;
 }
 
-function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices: FidelityNotice[], sourceLabel: string): string {
+function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices: FidelityNotice[], sourceLabel: string, markers = false): string {
     const font = cssFont(theme);
     const parts: string[] = [];
+    const markId = markers ? slide.id : undefined;
 
     if (slide.type === 'title' || slide.type === 'section' || slide.type === 'closing') {
         // #4 — same gradient-vs-solid decision as PPTX (shared spec). Per-slide
@@ -135,29 +145,32 @@ function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices:
         const fg = slide.background ? hx(contrastTextColor(slide.background)) : '#fff';
         parts.push(slideOpen(index,
             `background:${bg};color:${fg};font-family:${font};display:flex;flex-direction:column;`
-            + `justify-content:center;align-items:flex-start;padding:120px 140px;`));
+            + `justify-content:center;align-items:flex-start;padding:120px 140px;`, markId));
         const heroTitlePx = ptToPx(slide.type === 'title' ? IR_RENDER_SPEC.font.heroTitlePt : IR_RENDER_SPEC.font.sectionTitlePt);
-        if (slide.title) parts.push(`<h1 style="font-size:${heroTitlePx}px;font-weight:800;color:${fg};line-height:1.1;margin:0;">${esc(slide.title)}</h1>`);
-        if (slide.subtitle) parts.push(`<p style="font-size:${ptToPx(IR_RENDER_SPEC.font.heroSubtitlePt)}px;color:${fg};opacity:0.85;margin:28px 0 0 0;font-weight:300;">${esc(slide.subtitle)}</p>`);
+        if (slide.title) parts.push(`<h1${roleAttr(markers, 'title')} style="font-size:${heroTitlePx}px;font-weight:800;color:${fg};line-height:1.1;margin:0;">${esc(slide.title)}</h1>`);
+        if (slide.subtitle) parts.push(`<p${roleAttr(markers, 'subhead')} style="font-size:${ptToPx(IR_RENDER_SPEC.font.heroSubtitlePt)}px;color:${fg};opacity:0.85;margin:28px 0 0 0;font-weight:300;">${esc(slide.subtitle)}</p>`);
     } else {
         const bg = slide.background ? hx(slide.background) : '#ffffff';
         const titleColor = slide.background ? hx(contrastTextColor(slide.background)) : hx(theme.primaryColor);
         const bodyColor = slide.background ? hx(contrastTextColor(slide.background)) : hx(theme.bodyColor);
         parts.push(slideOpen(index,
-            `background:${bg};color:${bodyColor};font-family:${font};display:flex;flex-direction:column;padding:90px 110px;`));
+            `background:${bg};color:${bodyColor};font-family:${font};display:flex;flex-direction:column;padding:90px 110px;`, markId));
         if (slide.title) {
-            parts.push(`<h1 style="font-size:${ptToPx(IR_RENDER_SPEC.font.slideTitlePt)}px;font-weight:800;color:${titleColor};line-height:1.15;margin:0;">${esc(slide.title)}</h1>`);
+            parts.push(`<h1${roleAttr(markers, 'title')} style="font-size:${ptToPx(IR_RENDER_SPEC.font.slideTitlePt)}px;font-weight:800;color:${titleColor};line-height:1.15;margin:0;">${esc(slide.title)}</h1>`);
             const u = IR_RENDER_SPEC.accentUnderline;   // #2 — same motif/geometry as PPTX
             parts.push(`<div style="width:${Math.round(u.widthIn * PX_PER_IN)}px;height:${Math.round(u.heightIn * PX_PER_IN)}px;background:${hx(theme.accentColor)};border-radius:4px;margin:${Math.round(u.gapBelowTitleIn * PX_PER_IN)}px 0 0 0;"></div>`);
         }
-        if (slide.subtitle) parts.push(`<p style="font-size:${ptToPx(IR_RENDER_SPEC.font.heroSubtitlePt)}px;color:${bodyColor};opacity:0.8;margin:18px 0 0 0;">${esc(slide.subtitle)}</p>`);
+        if (slide.subtitle) parts.push(`<p${roleAttr(markers, 'subhead')} style="font-size:${ptToPx(IR_RENDER_SPEC.font.heroSubtitlePt)}px;color:${bodyColor};opacity:0.8;margin:18px 0 0 0;">${esc(slide.subtitle)}</p>`);
         // #1 vertical fill: centre the body block-group in the available area so a
         // sparse slide doesn't leave the bottom half empty. `safe center` falls back
         // to top-alignment when content overflows, so tall slides never clip the top.
         parts.push(`<div style="flex:1;margin-top:36px;display:flex;flex-direction:column;justify-content:safe center;gap:${inToPx(IR_RENDER_SPEC.geometry.blockGapIn)}px;min-height:0;">`);
-        for (const block of slide.blocks) parts.push(renderBlockSafe(block, index, theme, notices));
+        for (const block of slide.blocks) {
+            const html = renderBlockSafe(block, index, theme, notices, HTML_CONTENT_W_IN, markers);
+            parts.push(markers ? markTopLevelBlock(html) : html);
+        }
         parts.push('</div>');
-        parts.push(footerHtml(slide, theme, bodyColor, sourceLabel));
+        parts.push(footerHtml(slide, theme, bodyColor, sourceLabel, markers));
     }
 
     if (slide.notes) parts.push(`<aside class="speaker-notes" style="display:none;">${esc(slide.notes)}</aside>`);
@@ -167,11 +180,12 @@ function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices:
 
 /** Footnotes + the source line, printed under the content (one line each). Same
  *  text as PPTX via `slideFooterLines`; only properties the sanitizer already allows. */
-function footerHtml(slide: SlideIr, theme: ExportTheme, bodyColor: string, sourceLabel: string): string {
+function footerHtml(slide: SlideIr, theme: ExportTheme, bodyColor: string, sourceLabel: string, markers = false): string {
     const lines = slideFooterLines(slide, sourceLabel);
     if (lines.length === 0) return '';
     const px = ptToPx(IR_RENDER_SPEC.font.footerLinePt(theme));
-    const rows = lines.map(l => `<div style="font-size:${px}px;line-height:1.3;color:${bodyColor};opacity:0.65;">${esc(l)}</div>`).join('');
+    const sourceIdx = (slide.sources ?? []).length > 0 ? lines.length - 1 : -1;
+    const rows = lines.map((l, li) => `<div${roleAttr(markers, li === sourceIdx ? 'source' : 'footnote')} style="font-size:${px}px;line-height:1.3;color:${bodyColor};opacity:0.65;">${esc(l)}</div>`).join('');
     return `<div class="ir-footer" style="margin-top:${inToPx(IR_RENDER_SPEC.geometry.footer.gapIn)}px;">${rows}</div>`;
 }
 
@@ -366,16 +380,21 @@ function renderPatternHtml(block: PatternBlock, theme: ExportTheme, widthIn: num
 
 /** Per-block isolation (audit M6) — a single throwing block is dropped + noticed
  *  instead of sinking the whole slide, matching the PPTX `flowBlocks` contract. */
-function renderBlockSafe(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number = HTML_CONTENT_W_IN): string {
+function renderBlockSafe(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number = HTML_CONTENT_W_IN, markers = false): string {
     try {
-        return renderBlock(block, slideIndex, theme, notices, widthIn);
+        return renderBlock(block, slideIndex, theme, notices, widthIn, markers);
     } catch (e) {
         notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: `block "${block.kind}" failed: ${e instanceof Error ? e.message : String(e)}` });
         return '';
     }
 }
 
-function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number = HTML_CONTENT_W_IN): string {
+/** Stamp the first element of a rendered top-level block as a `block` (markers mode only). */
+function markTopLevelBlock(html: string): string {
+    return html.replace(/^<([a-zA-Z][a-zA-Z0-9]*)/, '<$1 data-aio-role="block"');
+}
+
+function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number = HTML_CONTENT_W_IN, markers = false): string {
     const primary = hx(theme.primaryColor);
     const accent = hx(theme.accentColor);
     const body = hx(theme.bodyColor);
@@ -388,7 +407,7 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
             const norm = normalisePatternBlock(block);
             const drawn = norm.pattern ? renderPatternHtml(norm.pattern, theme, widthIn) : null;
             if (drawn !== null) return drawn;
-            return norm.fallback.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn)).join('');
+            return norm.fallback.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn, markers)).join('');
         }
         case 'heading': {
             const size = ptToPx(IR_RENDER_SPEC.font.headingPt(block.level));
@@ -434,9 +453,9 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
             // #3 chart credibility: axis label/units + source footnote so an index
             // chart isn't an unlabelled set of bars.
             const capPx = ptToPx(IR_RENDER_SPEC.font.captionPt(theme));
-            const axis = block.axisLabel ? `<div style="font-size:${capPx}px;color:${body};opacity:0.75;margin-top:4px;">${esc(block.axisLabel)}</div>` : '';
-            const src = block.source ? `<div style="font-size:${ptToPx(IR_RENDER_SPEC.font.footerPt(theme))}px;color:${body};opacity:0.55;margin-top:2px;font-style:italic;">${esc(block.source)}</div>` : '';
-            const cap = block.caption ? `<div style="font-size:${capPx}px;color:${body};opacity:0.65;margin-top:6px;">${esc(block.caption)}</div>` : '';
+            const axis = block.axisLabel ? `<div${roleAttr(markers, 'chart-label')} style="font-size:${capPx}px;color:${body};opacity:0.75;margin-top:4px;">${esc(block.axisLabel)}</div>` : '';
+            const src = block.source ? `<div${roleAttr(markers, 'chart-label')} style="font-size:${ptToPx(IR_RENDER_SPEC.font.footerPt(theme))}px;color:${body};opacity:0.55;margin-top:2px;font-style:italic;">${esc(block.source)}</div>` : '';
+            const cap = block.caption ? `<div${roleAttr(markers, 'chart-label')} style="font-size:${capPx}px;color:${body};opacity:0.65;margin-top:6px;">${esc(block.caption)}</div>` : '';
             return `<div style="display:flex;flex-direction:column;gap:20px;">${rows}${axis}${cap}${src}</div>`;
         }
         case 'process-flow': {
@@ -479,7 +498,7 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
         case 'two-column': {
             const colW = (HTML_CONTENT_W_IN - COL_GAP) / 2;
             const col = (blocks: LeafBlock[]): string =>
-                `<div class="ir-col" style="flex:1;display:flex;flex-direction:column;gap:${inToPx(IR_RENDER_SPEC.geometry.colSubGapIn)}px;min-width:0;">${blocks.map(b => renderBlockSafe(b, slideIndex, theme, notices, colW)).join('')}</div>`;
+                `<div class="ir-col" style="flex:1;display:flex;flex-direction:column;gap:${inToPx(IR_RENDER_SPEC.geometry.colSubGapIn)}px;min-width:0;">${blocks.map(b => renderBlockSafe(b, slideIndex, theme, notices, colW, markers)).join('')}</div>`;
             return `<div class="ir-cols" style="display:flex;gap:${inToPx(COL_GAP)}px;flex:1;min-height:0;">${col(block.left)}${col(block.right)}</div>`;
         }
         case 'custom': {

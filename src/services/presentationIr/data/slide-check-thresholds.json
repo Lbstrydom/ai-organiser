@@ -24,6 +24,9 @@
     "V-SHARE-SUM": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "fix-shares" },
     "ES-UNMAPPED": { "family": "exec-summary", "severity": "minor", "status": "shadow", "fix": "reorder-or-retitle" },
     "ES-NUMBER-ABSENT": { "family": "exec-summary", "severity": "major", "status": "shadow", "fix": "reconcile-value" },
-    "ES-GAP": { "family": "exec-summary", "severity": "minor", "status": "shadow", "fix": "enrich" }
+    "ES-GAP": { "family": "exec-summary", "severity": "minor", "status": "shadow", "fix": "enrich" },
+    "V-EMPHASIS": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "use-one-emphasis" },
+    "STATUS-CONTRADICTION": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "reconcile-status" },
+    "NUM-PRECISION": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "one-precision" }
   }
 }
