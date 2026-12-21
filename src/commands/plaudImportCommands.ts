@@ -59,7 +59,8 @@ const NAMES_CODES: readonly string[] = ['meeting-transcript-added-stale', 'meeti
 
 /**
  * "Ask who was there" is on, a meeting still waits, or people were named before: only then is there a command and a menu item. Also while
- * the transcript of a call can be added: that is done in the same window, and the right-click menu has no room for an item of its own.
+ * the transcript of a call can be added: that is done in the same window, which "Add to this meeting…" opens from the menu and which stays
+ * reachable by its own command for the meetings that wait.
  */
 const namesOn = (plugin: AIOrganiserPlugin): boolean => !!plugin.plaudImport && (plugin.plaudImport.names.wanted() || addCallTranscriptOn(plugin.settings));
 
