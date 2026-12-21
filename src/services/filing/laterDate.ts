@@ -44,6 +44,14 @@ export function isSetAside(value: unknown, now: number): boolean {
     return d !== null && startOf(d) > now;
 }
 
+/**
+ * True for a note whose return date has come: it has the property with a value and that value is not a day still ahead. An empty property
+ * (`aio-later:`) is no date at all; a malformed value still counts as due, so a typo never hides a note. The waiting page and the return job share this.
+ */
+export function isDue(value: unknown, now: number): boolean {
+    return value !== undefined && value !== null && !isSetAside(value, now);
+}
+
 /** The moment the earliest future day starts, or null when nothing is set aside. */
 export function nextDueAt(values: readonly unknown[], now: number): number | null {
     let next: number | null = null;

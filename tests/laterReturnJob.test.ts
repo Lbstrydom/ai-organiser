@@ -10,7 +10,7 @@ vi.mock('obsidian', async () => {
     return { ...m, Notice };
 });
 const returnDueMock = vi.fn();
-vi.mock('../src/services/filing/laterFolder', () => ({ returnDue: (...a: unknown[]) => returnDueMock(...a) }));
+vi.mock('../src/services/filing/laterFolder', () => ({ RETURN_FAILED: 'later-return-failed', returnDue: (...a: unknown[]) => returnDueMock(...a) }));
 
 import { LaterReturnJob, RETURN_EVERY_MS, RETURN_START_DELAY_MS } from '../src/services/filing/laterReturn';
 import { getTranslations } from '../src/i18n';
@@ -106,13 +106,20 @@ describe('the return job', () => {
         expect(notices[2]).toContain('2 notes could not');
     });
 
-    it('a failing run is logged, never thrown, and the next run still happens', async () => {
+    it('a failing run is logged, never thrown, said once a day, and the next run still happens', async () => {
         const job = new LaterReturnJob(plugin(), () => clock);
         returnDueMock.mockRejectedValueOnce(new Error('boom'));
         await expect(job.run()).resolves.toBeUndefined();
+        expect(notices).toHaveLength(1);
+        expect(notices[0]).toContain('Bringing due notes back from the Later folder failed');
+        returnDueMock.mockRejectedValueOnce(new Error('boom again'));
+        returnDueMock.mockResolvedValueOnce({ ...empty(), errors: [{ source: '', error: 'later-return-failed' }] });
+        await job.run();
+        await job.run();
+        expect(notices).toHaveLength(1);
         expect(job.isRunning()).toBe(false);
         await job.run();
-        expect(returnDueMock).toHaveBeenCalledTimes(2);
+        expect(returnDueMock).toHaveBeenCalledTimes(4);
     });
 
     it('only the page opening starts a run from the page: onOpen calls it, the event refresh does not', () => {

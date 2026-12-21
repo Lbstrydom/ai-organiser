@@ -898,7 +898,7 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
             this.plugin.app,
             () => this.plugin.settings.feedsFolder || '',
             (value) => {
-                let sanitized = (value || '').trim().replaceAll('\\', '/');
+                let sanitized = (value || '').trim().replace(/\\/g, '/');
                 while (sanitized.startsWith('/')) sanitized = sanitized.slice(1);
                 while (sanitized.endsWith('/')) sanitized = sanitized.slice(0, -1);
                 this.plugin.settings.feedsFolder = sanitized;

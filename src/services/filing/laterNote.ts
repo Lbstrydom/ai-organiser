@@ -11,7 +11,7 @@ import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { runExclusive } from '../inboxSweep/sweepCommit';
 import { LATER_KEY, isSetAside, removeLaterChecked, setLaterText, validateLaterDay, writtenDay } from './laterDate';
 import { readLive } from './liveText';
-import { assertWritable, PROTECTED_PATH_ERROR } from '../../core/protectedPaths';
+import { assertWritable, PROTECTED_PATH_ERROR, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
 
 const laterOf = (text: string): unknown => readFrontmatterRecord(text)?.[LATER_KEY];
@@ -75,6 +75,9 @@ export async function setLaterLive(plugin: AIOrganiserPlugin, path: string, day:
     return done.ok ? ok(before) : err(done.error);
 }
 
+/** Failures a Bring back reports as they are, because each one tells the person what to do; any other failure of the write is `filing-failed`. */
+const PRESERVED_ERRORS: ReadonlySet<string> = new Set([PROTECTED_PATH_ERROR, PROTECTION_UNREADABLE_ERROR, 'baseline-changed', 'target-missing']);
+
 /** What happened to one note of a Bring back: its date was changed, it had none, it has a newer date that stays, it is not there, or the write did not take. */
 export interface BringBackItem { path: string; state: 'changed' | 'unchanged' | 'newer' | 'missing' | 'failed' }
 
@@ -111,7 +114,7 @@ export async function bringBackLive(plugin: AIOrganiserPlugin, paths: readonly s
             if (!changed || newer) return ok(cur);
             return wanted === undefined ? removeLaterChecked(cur) : setLaterText(cur, wanted);
         }, (live) => newer || (wanted === undefined ? laterOf(live) === undefined : writtenDay(laterOf(live)) === wanted));
-        if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: done.error === PROTECTED_PATH_ERROR ? PROTECTED_PATH_ERROR : 'filing-failed' }); }
+        if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: PRESERVED_ERRORS.has(done.error) ? done.error : 'filing-failed' }); }
         else items.push({ path, state: newer ? 'newer' : changed ? 'changed' : 'unchanged' });
     }
     return { items, errors, warnings, isPartial: errors.length > 0 && errors.length < items.length };

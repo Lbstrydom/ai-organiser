@@ -88,6 +88,18 @@ describe('an invalid Feeds folder falls back to today\'s paths and says so', () 
     }
 });
 
+describe('a feed folder that leaves the Feeds root', () => {
+    it('is invalid, the helpers keep today\'s paths, and the conflict check sees where it really points', () => {
+        for (const over of [{ newsletterOutputFolder: '../0 Inbox/Newsletters' }, { kindleOutputFolder: 'D:/Books' }, { webReaderOutputFolder: 'a/../../x' }]) {
+            const s = base({ outputRootFolder: 'Output', feedsFolder: 'Streams', ...over });
+            expect(feedsState(s), JSON.stringify(over)).toEqual({ ok: false, code: 'feeds-folder-invalid' });
+            expect(helpers(s)).toEqual(legacy(s));
+        }
+        const s = base({ outputRootFolder: 'Output', feedsFolder: 'Streams', newsletterOutputFolder: '../0 Inbox/Newsletters', protectedFolders: ['0 Inbox'] });
+        expect(feedsConfiguredPaths(s)).toContain('0 Inbox/Newsletters');
+    });
+});
+
 describe('the output-conflict check', () => {
     beforeEach(() => { unregisterProtectedFolders(); });
     const plugin = (s: AIOrganiserSettings) => ({ settings: s, t: en, settingTab: { display: () => undefined }, saveSettings: async () => undefined }) as never;

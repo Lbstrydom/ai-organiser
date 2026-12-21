@@ -447,3 +447,67 @@ describe('the rescue', () => {
         expect(w.text('Later/a.md')).toBe(DATED(FAR));
     });
 });
+
+describe('audit round 1', () => {
+    it('Bring back reads the folder under each note\'s own lock: a setting change between two notes counts', async () => {
+        w.add('Later/a.md', DATED(FAR));
+        w.add('Later/b.md', DATED(FAR));
+        w.afterRename = () => { w.settings.laterFolder = ''; };
+        const r = await bringBackNow(w.plugin(), ['Later/a.md', 'Later/b.md']);
+        expect(r.errors).toEqual([]);
+        expect(w.text('0 Inbox/a.md')).toBe(PLAIN);
+        // the folder is off by the second note: its date goes, it does not move
+        expect(w.text('Later/b.md')).toBe(PLAIN);
+        expect(w.renameFile).toHaveBeenCalledTimes(1);
+    });
+    it('Bring back takes the current home and membership: a note moved out by hand while queued is date-only', async () => {
+        const f = w.add('Later/a.md', DATED(FAR));
+        const queued = bringBackNow(w.plugin(), ['Later/a.md']);
+        // before the lock is reached, the note is moved by hand and the inbox list changes
+        await w.renameFile(f, '2 Areas/Health/a.md');
+        w.settings.sweepInboxFolders = ['1 Other'];
+        const r = await queued;
+        expect(r.items[0].state === 'missing' || r.items[0].state === 'changed').toBe(true);
+        expect(w.files.has('1 Other/a.md')).toBe(false);
+    });
+    it('the rescue skips a note moved by hand or a folder changed after the list was made', async () => {
+        const a = w.add('Later/a.md', DATED(FAR));
+        w.add('Later/b.md', DATED(FAR));
+        const running = emptyLaterFolder(w.plugin());
+        await w.renameFile(a, '2 Areas/Health/a.md');
+        const r = await running;
+        expect(w.files.has('0 Inbox/a.md')).toBe(false);
+        expect(r.items).toEqual(['0 Inbox/b.md']);
+        w = new World();
+        w.add('Later/a.md', DATED(FAR));
+        w.add('Later/b.md', DATED(FAR));
+        w.afterRename = () => { w.settings.laterFolder = '0 Inbox/Later'; };
+        const r2 = await emptyLaterFolder(w.plugin());
+        expect(r2.items).toHaveLength(1);
+    });
+    it('an empty aio-later is no date: not due, not moved; a malformed one still is', async () => {
+        w.add('Later/empty.md', '---\ntitle: Call\naio-later:\n---\nBody.\n');
+        w.add('Later/typo.md', '---\ntitle: Call\naio-later: soon\n---\nBody.\n');
+        const r = await returnDue(w.plugin(), NOW);
+        expect(r.items).toEqual(['0 Inbox/typo.md']);
+        expect(w.files.has('Later/empty.md')).toBe(true);
+    });
+    it('one note that throws does not stop the others, and is reported with its path', async () => {
+        w.add('Later/a.md', DATED(PAST));
+        w.add('Later/b.md', DATED(PAST));
+        let n = 0;
+        w.renameFile.mockImplementationOnce(async () => { n++; throw new Error('disk'); });
+        const r = await returnDue(w.plugin(), NOW);
+        expect(n).toBe(1);
+        expect(r.items).toHaveLength(1);
+        expect(r.errors).toHaveLength(1);
+        expect(r.errors[0].source).toMatch(/^Later\//);
+    });
+    it('a Bring back that cannot write keeps the specific code', async () => {
+        w = new World({ laterFolder: '', protectedFolders: ['0 Inbox/Private'] });
+        w.add('0 Inbox/Private/a.md', DATED(FAR));
+        const r = await bringBackNow(w.plugin(), ['0 Inbox/Private/a.md']);
+        expect(r.errors[0].error).toBe('protected-path');
+    });
+});
+

@@ -8,7 +8,7 @@ import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { isPeopleFile } from '../../core/peopleFiles';
 import type { ProcessItem } from '../process/processProjection';
 import { startsWithDate } from '../../utils/dateInTitle';
-import { LATER_KEY, isSetAside, nextDueAt, writtenDay } from './laterDate';
+import { LATER_KEY, isDue, isSetAside, nextDueAt, writtenDay } from './laterDate';
 import type { DueNote } from '../rhythm/backToday';
 
 /** A note carrying one of these belongs to a meeting or a recording: it is filed with its meeting, never as a plain note. */
@@ -81,7 +81,7 @@ export function scanInbox(files: readonly ScanFile[], o: ScanOptions): InboxScan
         if (value !== undefined) later.push(value);
         if (isSetAside(value, o.now)) { setAside.push({ path: f.path, title: f.basename, until: String(value) }); continue; }
         // An unreadable date counts as due (day ''), so a typo never hides a note.
-        if (o.rhythmOn === true && value !== undefined && value !== null) due.push({ path: f.path, title: f.basename, day: writtenDay(value) ?? '', protected: false });
+        if (o.rhythmOn === true && isDue(value, o.now)) due.push({ path: f.path, title: f.basename, day: writtenDay(value) ?? '', protected: false });
         if (!o.filingOn) continue;
         if (!isPlainInboxNote(f, inInbox, o)) continue;
         const day = new Date(f.ctime).toISOString().slice(0, 10);

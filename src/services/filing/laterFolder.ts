@@ -9,24 +9,24 @@
  * Every move is `moveNoteToFolder` and `followNoteMove`, under the filing lock (`runExclusive`, taken once per note, never across a batch).
  * The lock is not re-entrant, so inside it only the `…Live` writers of `laterNote.ts` are used.
  */
-import { TFile, TFolder } from 'obsidian';
+import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { feedsConfiguredPaths, getPluginManagedFolders } from '../../core/settings';
 import { BatchResult, Result, ok, err } from '../../core/result';
 import { isInsideOrEqual, normalisePath, resolveProtectedFolders } from '../../core/protectedPaths';
-import { notPeopleFile } from '../../core/peopleFiles';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { logger } from '../../utils/logger';
 import { runExclusive } from '../inboxSweep/sweepCommit';
 import { deviceId } from '../operations/operationIndex';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { readLaterDay } from '../rhythm/bringBackOn';
-import { LATER_KEY, isSetAside } from './laterDate';
+import { LATER_KEY, isDue } from './laterDate';
 import { bringBack, bringBackLive, setLaterLive, type BringBackItem } from './laterNote';
 import { moveNoteToFolder } from './moveCore';
 import { filingDeps, REASON, type FilingDeps } from './fileNote';
 import { readLive } from './liveText';
+import { getNotesInScope } from '../../utils/folderContextUtils';
 
 export type LaterFolderCode = 'later-folder-invalid' | 'later-folder-no-inbox';
 export type LaterFolderState = { off: true } | { ok: true; folder: string; home: string } | { ok: false; code: LaterFolderCode };
@@ -84,7 +84,7 @@ export async function claimLaterDevice(plugin: AIOrganiserPlugin): Promise<Resul
     } catch (e) {
         logger.error('Filing', 'Could not save which computer brings notes back', e);
         if (plugin.settings.laterDeviceId === mine) plugin.settings.laterDeviceId = before;
-        return err('setting-not-saved');
+        return err('later-claim-failed');
     }
 }
 
@@ -191,14 +191,17 @@ async function moveHome(plugin: AIOrganiserPlugin, file: TFile, home: string, de
  * the move leaves the note in the inbox with its date (`later-bring-date`). Runs on any computer and allows a date still ahead.
  */
 export async function bringBackNow(plugin: AIOrganiserPlugin, paths: readonly string[], deps: FilingDeps = filingDeps(plugin)): Promise<BatchResult<BringBackItem>> {
-    const state = laterFolderState(plugin.settings);
-    const folder = 'folder' in state ? state.folder : null;
-    if (folder === null || !paths.some((p) => isInsideOrEqual(normalisePath(p), folder))) return bringBack(plugin, paths);
+    // No Later folder set: exactly today's batch.
+    if (typeof plugin.settings.laterFolder !== 'string' || plugin.settings.laterFolder.trim() === '') return bringBack(plugin, paths);
     const all: BatchResult<BringBackItem> = { items: [], errors: [], warnings: [], isPartial: false };
     for (const path of paths) {
-        const one = isInsideOrEqual(normalisePath(path), folder)
-            ? await runExclusive(() => bringOneHome(plugin, path, state as { ok: true; folder: string; home: string }, deps))
-            : await bringBack(plugin, [path]);
+        // The folder, its validity and `home` are read under this note's own lock, so a settings change while it waited, or between two notes, counts.
+        const one = await runExclusive(async () => {
+            const state = laterFolderState(plugin.settings);
+            const live = plugin.app.vault.getAbstractFileByPath(path);
+            if ('folder' in state && live instanceof TFile && isInsideOrEqual(normalisePath(live.path), state.folder)) return bringOneHome(plugin, live, state, deps);
+            return bringBackLive(plugin, [path]);
+        });
         all.items.push(...one.items);
         all.errors.push(...one.errors);
         all.warnings.push(...one.warnings);
@@ -207,9 +210,8 @@ export async function bringBackNow(plugin: AIOrganiserPlugin, paths: readonly st
     return all;
 }
 
-async function bringOneHome(plugin: AIOrganiserPlugin, path: string, state: { folder: string; home: string }, deps: FilingDeps): Promise<BatchResult<BringBackItem>> {
-    const file = plugin.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return { items: [{ path, state: 'missing' }], errors: [], warnings: [`${path}: not found`], isPartial: false };
+async function bringOneHome(plugin: AIOrganiserPlugin, file: TFile, state: { folder: string; home: string }, deps: FilingDeps): Promise<BatchResult<BringBackItem>> {
+    const path = file.path;
     const moved = await moveHome(plugin, file, state.home, deps);
     if (!moved.ok) return failedBatch(path, moved.error);
     const back = await bringBackLive(plugin, [moved.value]);
@@ -219,34 +221,19 @@ async function bringOneHome(plugin: AIOrganiserPlugin, path: string, state: { fo
 
 // ---- the scheduled return --------------------------------------------------------------------------------------------------------
 
-/** Every markdown note under `folder`, from the vault tree (nothing outside it is looked at; people files are not notes to bring back). */
-export function notesUnder(plugin: AIOrganiserPlugin, folder: string): TFile[] {
-    const root = plugin.app.vault.getAbstractFileByPath(folder);
-    if (!(root instanceof TFolder)) return [];
-    const out: TFile[] = [];
-    const walk = (f: TFolder): void => {
-        for (const child of f.children) {
-            if (child instanceof TFolder) walk(child);
-            else if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) out.push(child);
-        }
-    };
-    walk(root);
-    return out;
-}
-
 /** How many notes wait in the Later folder (the settings line, and the rescue button's count). */
 export function laterFolderCount(plugin: AIOrganiserPlugin): number {
     const state = laterFolderState(plugin.settings);
-    return 'folder' in state ? notesUnder(plugin, state.folder).length : 0;
+    return 'folder' in state ? getNotesInScope(plugin.app, state.folder).length : 0;
 }
+
+/** The error of a run that failed as a whole (not one note): its source is empty. */
+export const RETURN_FAILED = 'later-return-failed';
 
 export interface ReturnControl { stopped(): boolean }
 
 const batch = (): BatchResult<string> => ({ items: [], errors: [], warnings: [], isPartial: false });
 const finish = (r: BatchResult<string>): BatchResult<string> => { r.isPartial = r.errors.length > 0 && r.items.length > 0; return r; };
-
-/** True for a note whose `aio-later` has come: it has the property and it is not a day still ahead (an unreadable date counts as due). */
-const dueValue = (value: unknown, now: number): boolean => value !== undefined && !isSetAside(value, now);
 
 /**
  * Bring every due note in the Later folder back to the inbox. Does nothing unless the rhythm is on, the folder is valid and this computer owns
@@ -258,24 +245,31 @@ export async function returnDue(plugin: AIOrganiserPlugin, now: number = Date.no
     try {
         const first = activeLaterFolder(plugin.settings);
         if (!first || laterOwnership(plugin) !== 'this') return result;
-        const due = notesUnder(plugin, first.folder).filter((f) => dueValue((plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined)?.[LATER_KEY], now));
+        const due = getNotesInScope(plugin.app, first.folder).filter((f) => isDue((plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined)?.[LATER_KEY], now));
         for (const candidate of due) {
             if (ctl.stopped()) break;
             let stop = false;
-            await runExclusive(async () => {
+            try {
+              await runExclusive(async () => {
                 const gate = activeLaterFolder(plugin.settings);
                 if (!gate || laterOwnership(plugin) !== 'this' || ctl.stopped()) { stop = true; return; }
                 const live = plugin.app.vault.getAbstractFileByPath(candidate.path);
                 if (!(live instanceof TFile) || !isInsideOrEqual(live.path, gate.folder)) return;
-                if (!dueValue(readFrontmatterRecord(await readLive(plugin, live))?.[LATER_KEY], now)) return;
+                if (!isDue(readFrontmatterRecord(await readLive(plugin, live))?.[LATER_KEY], now)) return;
                 const moved = await moveHome(plugin, live, gate.home, deps);
                 if (moved.ok) result.items.push(moved.value);
                 else { result.errors.push({ source: candidate.path, error: moved.error }); logger.warn('Filing', `${candidate.path} could not come back (${moved.error})`); }
-            });
+              });
+            } catch (e) {
+                // One note's unexpected failure is its own stable error; the others still get their turn.
+                logger.error('Filing', `${candidate.path} could not come back`, e);
+                result.errors.push({ source: candidate.path, error: 'filing-failed' });
+            }
             if (stop) break;
         }
     } catch (e) {
         logger.error('Filing', 'The return from the Later folder failed', e);
+        result.errors.push({ source: '', error: RETURN_FAILED });
     }
     return finish(result);
 }
@@ -288,15 +282,21 @@ export async function emptyLaterFolder(plugin: AIOrganiserPlugin, deps: FilingDe
     const result = batch();
     const state = laterFolderState(plugin.settings);
     if (!('folder' in state)) return result;
-    for (const candidate of notesUnder(plugin, state.folder)) {
-        await runExclusive(async () => {
-            const now = laterFolderState(plugin.settings);
-            const live = plugin.app.vault.getAbstractFileByPath(candidate.path);
-            if (!('folder' in now) || !(live instanceof TFile)) return;
-            const moved = await moveHome(plugin, live, now.home, deps);
-            if (moved.ok) result.items.push(moved.value);
-            else { result.errors.push({ source: candidate.path, error: moved.error }); logger.warn('Filing', `${candidate.path} could not be brought back (${moved.error})`); }
-        });
+    for (const candidate of getNotesInScope(plugin.app, state.folder)) {
+        try {
+            await runExclusive(async () => {
+                // Under the lock: still the note that was listed, and still inside the folder as it is configured now.
+                const now = laterFolderState(plugin.settings);
+                const live = plugin.app.vault.getAbstractFileByPath(candidate.path);
+                if (!('folder' in now) || live !== candidate || !isInsideOrEqual(candidate.path, now.folder)) return;
+                const moved = await moveHome(plugin, candidate, now.home, deps);
+                if (moved.ok) result.items.push(moved.value);
+                else { result.errors.push({ source: candidate.path, error: moved.error }); logger.warn('Filing', `${candidate.path} could not be brought back (${moved.error})`); }
+            });
+        } catch (e) {
+            logger.error('Filing', `${candidate.path} could not be brought back`, e);
+            result.errors.push({ source: candidate.path, error: 'filing-failed' });
+        }
     }
     return finish(result);
 }

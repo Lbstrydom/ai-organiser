@@ -2064,6 +2064,8 @@ export default class AIOrganiserPlugin extends Plugin {
                 const s = this.settings;
                 s.aiWorkspaces = (fresh.aiWorkspaces as typeof s.aiWorkspaces | undefined) ?? s.aiWorkspaces;
                 s.aiWorkspaceLiveRevocations = (fresh.aiWorkspaceLiveRevocations as typeof s.aiWorkspaceLiveRevocations | undefined) ?? s.aiWorkspaceLiveRevocations;
+                // A synced change of who brings notes back from the Later folder (or where it is) reaches a run at once: it re-reads these before each note.
+                for (const key of ['laterFolder', 'laterDeviceId', 'feedsFolder'] as const) if (typeof fresh[key] === 'string') s[key] = fresh[key];
                 runtime.service.bumpEpoch();
             });
             runtime.externalChange();

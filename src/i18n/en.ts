@@ -4448,6 +4448,8 @@ export const en: Translations = {
         "later-undo-taken": { message: "The note was not put back: another note now has its old name.", nextStep: "Rename or move that note, then move this one by hand." },
         "later-undo-date": { message: "The note is back in the inbox, but its earlier return date could not be restored.", nextStep: "Click Undo again, or set the date with Bring back on." },
         "later-return-taken": { message: "The note could not come back to the inbox: another note there has the same name.", nextStep: "Rename one of them, and it will come back on its own." },
+        "later-return-failed": { message: "Bringing due notes back from the Later folder failed.", nextStep: "It tries again in half an hour, and when you open the waiting page. Check that the folder is still there." },
+        "later-claim-failed": { message: "The Later folder was saved, but this computer could not be made the one that brings notes back.", nextStep: "Click Use this computer to try again." },
         "later-bring-date": { message: "The note is back in the inbox, but its return date could not be removed.", nextStep: "It still shows as set aside. Use Bring back again to remove the date." },
         "filing-undo-newer-date": { message: "The note has another return date by now, so it was left as it is.", nextStep: "Choose a new date for it if you want a different day." },
         "newsletter-reset-failed": { message: "The newsletter import history could not be cleared.", nextStep: "Check that the disk is not full, then try again." },

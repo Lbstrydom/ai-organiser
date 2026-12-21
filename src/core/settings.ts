@@ -1618,13 +1618,16 @@ function feedRelative(settings: AIOrganiserSettings, key: FeedKey): string {
     return legacy.startsWith(root) ? legacy.slice(root.length) : legacy.slice(legacy.lastIndexOf('/') + 1);
 }
 
-/** The configured Feeds root with its four destinations, whether or not it is valid (empty when none is set): what the output-conflict check must see. */
+/** The configured Feeds root with its four destinations (normalised), whether or not it is valid (empty when none is set): what the output-conflict check must see. */
 export function feedsConfiguredPaths(settings: AIOrganiserSettings): string[] {
     const raw = typeof settings.feedsFolder === 'string' ? settings.feedsFolder.trim() : '';
     const root = normalisePath(raw);
     if (root === '') return [];
-    return [root, ...(Object.keys(FEED_DEFAULTS) as FeedKey[]).map((k) => `${root}/${feedRelative(settings, k)}`)];
+    return [root, ...(Object.keys(FEED_DEFAULTS) as FeedKey[]).map((k) => normalisePath(`${root}/${feedRelative(settings, k)}`))];
 }
+
+/** A feed folder name that stays inside the Feeds root: no `..`, no leading slash, no drive letter. */
+const feedNameSafe = (rel: string): boolean => rel !== '' && !rel.startsWith('/') && !/^[a-zA-Z]:/.test(rel) && !rel.replace(/\\/g, '/').split('/').includes('..');
 
 /** Off (nothing set), valid (the root), or invalid: the root and each destination must be disjoint from the inbox folders, protected folders and the Later folder. */
 export function feedsState(settings: AIOrganiserSettings): FeedsState {
@@ -1637,6 +1640,14 @@ export function feedsState(settings: AIOrganiserSettings): FeedsState {
         ...resolveProtectedFolders(settings),
         normalisePath(typeof settings.laterFolder === 'string' ? settings.laterFolder : ''),
     ].filter(Boolean);
+    const root = paths[0];
+    // Each destination, once resolved, must lie strictly inside the root (a feed folder setting such as `../0 Inbox/News` would climb out of it).
+    const escapes = (Object.keys(FEED_DEFAULTS) as FeedKey[]).some((k) => {
+        const rel = feedRelative(settings, k);
+        const dest = normalisePath(`${root}/${rel}`);
+        return !feedNameSafe(rel) || !dest.toLowerCase().startsWith(`${root.toLowerCase()}/`);
+    });
+    if (escapes) return { ok: false, code: 'feeds-folder-invalid' };
     const clash = paths.some((p) => others.some((o) => isInsideOrEqual(p, o) || isInsideOrEqual(o, p)));
     return clash ? { ok: false, code: 'feeds-folder-invalid' } : { ok: true, root: paths[0] };
 }

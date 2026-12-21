@@ -483,6 +483,8 @@ export const GUIDANCE_CODES = [
     'later-undo-date',
     'later-return-taken',
     'later-bring-date',
+    'later-return-failed',
+    'later-claim-failed',
     'newsletter-reset-failed',
     'setting-not-saved',
     'settings-unsaved',

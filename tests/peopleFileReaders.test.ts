@@ -108,7 +108,6 @@ const WALKERS: Record<string, { guarded: true } | { why: string }> = {
     'src/ui/modals/TagScopeModal.ts': { guarded: true },
     'src/utils/folderContextUtils.ts': { guarded: true },
     'src/utils/tagUtils.ts': { guarded: true },
-    'src/services/filing/laterFolder.ts': { guarded: true },
     'src/services/chat/projectService.ts': { why: 'the chat projects folder: conversations and _project.md, by their own marker' },
     'src/services/dictionaryService.ts': { why: 'the dictionaries folder: files with a dictionary table' },
     'src/services/participantListService.ts': { why: 'the participant lists folder, which is not where people files are made' },

@@ -96,6 +96,12 @@ function renderPeopleFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): 
         });
 }
 
+/** Make this computer the one that brings notes back; a failed save says so (the folder itself is already saved). */
+async function claimWithNotice(plugin: AIOrganiserPlugin): Promise<void> {
+    const r = await claimLaterDevice(plugin);
+    if (!r.ok) new Notice(formatGuidance(describeError(plugin.t, r.error)), 8000);
+}
+
 /**
  * The Later folder, with what it is doing: why it is not used (the switch is off, or the check that fails), which computer brings notes back
  * (with Use this computer), and, while notes wait in it, the button that brings them all back whatever the switch says.
@@ -113,7 +119,7 @@ function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): v
         if (state.ok) {
             const row = new Setting(status).setDesc(owner === 'this' ? t.rhythm.laterOwnerThis : owner === 'other' ? t.rhythm.laterOwnerOther : t.rhythm.laterOwnerNone);
             if (owner !== 'this') row.addButton((b) => b.setButtonText(t.rhythm.useThisComputer).onClick(() => {
-                void claimLaterDevice(plugin).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(t, r.error)), 8000); draw(); });
+                void claimWithNotice(plugin).then(draw);
             }));
             const waiting = laterFolderCount(plugin);
             if (waiting > 0) {
@@ -144,7 +150,7 @@ function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): v
                     return;
                 }
                 // The computer where the folder is first set is the one that brings notes back; another can take over with Use this computer.
-                if (first) await claimLaterDevice(plugin);
+                if (first) await claimWithNotice(plugin);
                 draw();
             });
             text.inputEl.addEventListener('blur', () => {

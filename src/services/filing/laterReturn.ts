@@ -10,7 +10,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { dayString } from './laterDate';
-import { returnDue } from './laterFolder';
+import { RETURN_FAILED, returnDue } from './laterFolder';
 
 export const RETURN_START_DELAY_MS = 10_000;
 export const RETURN_EVERY_MS = 30 * 60_000;
@@ -45,19 +45,28 @@ export class LaterReturnJob {
 
     isRunning(): boolean { return this.running; }
 
+    /** A run that failed as a whole: one notice a day, whatever the number of runs. */
+    private sayFailed(): void {
+        const key = '\u0000run';
+        if (this.said.has(key)) return;
+        this.said.add(key);
+        new Notice(formatGuidance(describeError(this.plugin.t, RETURN_FAILED)), 10000);
+    }
+
     /** One run now. A run already in progress means this one does nothing. Never rejects. */
     async run(): Promise<void> {
         if (this.stopped || this.running) return;
         this.running = true;
         try {
             const now = this.clock();
-            const out = await returnDue(this.plugin, now, { stopped: () => this.stopped });
-            if (this.stopped) return;
             const today = dayString(new Date(now));
             if (this.saidDay !== today) { this.said.clear(); this.saidDay = today; }
+            const out = await returnDue(this.plugin, now, { stopped: () => this.stopped });
+            if (this.stopped) return;
             const t = this.plugin.t.filing;
             if (out.items.length > 0) new Notice(plural(t.laterReturned, out.items.length), 6000);
-            const fresh = out.errors.filter((e) => !this.said.has(e.source));
+            if (out.errors.some((e) => e.error === RETURN_FAILED)) this.sayFailed();
+            const fresh = out.errors.filter((e) => e.error !== RETURN_FAILED && !this.said.has(e.source));
             if (fresh.length > 0) {
                 for (const e of fresh) this.said.add(e.source);
                 const reason = formatGuidance(describeError(this.plugin.t, fresh[0].error));
@@ -65,6 +74,7 @@ export class LaterReturnJob {
             }
         } catch (e) {
             logger.error('Filing', 'The return from the Later folder failed', e);
+            this.sayFailed();
         } finally {
             this.running = false;
         }
