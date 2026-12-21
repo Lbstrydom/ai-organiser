@@ -115,8 +115,8 @@ describe('Azure mode, every direction (final review B round 2)', () => {
 });
 
 describe('Azure configured, no Azure route for the reviewer: never a personal key', () => {
-    const personalKeys = (): ReturnType<typeof vi.fn> => vi.fn((p: AdapterType) => p === 'claude' || p === 'openai');
-    const directProbes = (hasKey: ReturnType<typeof vi.fn>): unknown[] => hasKey.mock.calls.map((c) => c[0]).filter((p) => p === 'claude' || p === 'openai');
+    const personalKeys = () => vi.fn<(p: AdapterType) => boolean>((p) => p === 'claude' || p === 'openai');
+    const directProbes = (hasKey: ReturnType<typeof personalKeys>): AdapterType[] => hasKey.mock.calls.map((c) => c[0]).filter((p) => p === 'claude' || p === 'openai');
 
     it('generator on Azure: the review runs on the main Azure provider with a stated reason, and no personal key is probed', () => {
         const hasKey = personalKeys();
