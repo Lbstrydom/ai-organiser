@@ -264,9 +264,9 @@ describe('a finished note with other names', () => {
 
 describe('speaker names on the actions a remake keeps', () => {
     /** A finished note whose actions stand under the generic labels, one of them ticked by the person (so the list is the person's). */
-    async function generic(): Promise<{ c: Computer; r: PlaudRuntime }> {
+    async function generic(hotel = 'Call the hotel'): Promise<{ c: Computer; r: PlaudRuntime }> {
         const c = importer({ ...SEND });
-        model.actions = () => [{ text: 'Send the figures to Speaker 1 and Speaker 10', owner: 'Speaker 1' }, { text: 'Call the hotel', owner: 'Speaker 2' }];
+        model.actions = () => [{ text: 'Send the figures to Speaker 1 and Speaker 10', owner: 'Speaker 1' }, { text: hotel, owner: 'Speaker 2' }];
         await seedMeeting(c, 1);
         const r = await go(c);
         expect((await r.names.answer(idOf(1), 'labels', named(), (await open(r)).basis)).ok).toBe(true);
@@ -345,6 +345,25 @@ describe('speaker names on the actions a remake keeps', () => {
         const after = recordOf(r, 'Call the hotel', c);
         expect(after.fingerprint).not.toBe(before.fingerprint);
         expect(after).toMatchObject({ state: 'sent', exportId: before.exportId, remoteTaskId: 'g-task-2' });
+    });
+
+    it('the whole label map heals together, and a heal that cannot be saved still reads as unchanged', async () => {
+        const words = 'Speaker 1 will contact Speaker 2';
+        const { c, r } = await generic(words);
+        await r.actions.claimReviewer();
+        expect(await r.actions.send([await pick(r, words)])).toEqual({ ok: true, value: { sent: 1 } });
+        for (const t of c.settings.sweepApprovals.flatMap((a) => a.tasks)) { t.state = 'exported'; t.remoteTaskId = 'g-task-3'; }
+        await r.actions.open();
+        const before = recordOf(r, words, c);
+        vi.spyOn(r.actions, 'rekeyNow').mockResolvedValueOnce({ ok: false, error: 'disk-full' } as never);
+        expect((await correct(r, 'Alice', 'Bob')).done.ok).toBe(true);
+        expect(under(note(c), 'Alice')).toContain('Alice will contact Bob');
+        vi.spyOn(r.actions.store, 'save').mockResolvedValue({ ok: false, error: 'disk-full' } as never);
+        // Not saved, yet neither offered nor shown as changed
+        const m = await r.actions.open();
+        expect(m.ok && m.value.meetings.flatMap((x) => x.rows).some((row) => row.line.text === 'Alice will contact Bob')).toBe(false);
+        const key = `${idOf(1)}#${idIn(note(c), 'Alice will contact Bob')}`;
+        expect(r.actions.store.get().entries[key].revisions.at(-1)!.fingerprint).toBe(before.fingerprint);
     });
 
     it('a decided action the person edited does not check against its record and keeps its label', async () => {

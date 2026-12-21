@@ -60,15 +60,22 @@ export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: str
     const moves = new Map<string, string>();
     let joined = 0;
     const byHeading = new Map<string, ActionLine[]>();
-    for (const l of parsed.lines) byHeading.set(l.heading, [...(byHeading.get(l.heading) ?? []), l]);
+    for (const l of parsed.lines) { const at = byHeading.get(l.heading); if (at) at.push(l); else byHeading.set(l.heading, [l]); }
     const headingsNow = new Set(byHeading.keys());
+    // Which labels go to which heading: several labels confirmed to one name join under one heading, with or without one that exists.
+    const target = new Map<string, string[]>();
     for (const [label, name] of named) {
         const under = byHeading.get(label) ?? [];
         if (under.length === 0 || !under.every(eligible)) continue;
         const to = ownerHeading(name, myNames);
-        if (headingsNow.has(to)) { for (const l of under) moves.set(l.blockId!, to); joined++; }
-        else renames.set(label, to);
-        headings++;
+        target.set(to, [...(target.get(to) ?? []), label]);
+    }
+    for (const [to, labelsTo] of target) {
+        const exists = headingsNow.has(to) && !named.has(to);
+        labelsTo.forEach((label, i) => {
+            if (exists || i > 0) { for (const l of byHeading.get(label)!) moves.set(l.blockId!, to); joined++; } else renames.set(label, to);
+            headings++;
+        });
     }
     if (renames.size > 0) {
         const section = actionsSection(text);

@@ -61,7 +61,7 @@ import type { Corrected, MeetingNamesService, Rewritten } from './people/meeting
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { actionsForWrite, actionsHeadingFor, layoutGuard, moveActions, parseMeetingActions } from './meetingActions';
-import { finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
+import { withoutGlanceWriteId, finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
@@ -1094,8 +1094,7 @@ export class ProcessingRuntime {
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
             // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.
-            const same = (t: string): string => t.replace(/ write=[\w-]+/g, '');
-            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && !w.swap && after !== null && same(after) === same(w.baseline) ? { unchanged: true as const } : {}) };
+            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && !w.swap && after !== null && withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline) ? { unchanged: true as const } : {}) };
             return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept, ...extra } : { left: decided.error, ...kept, ...extra }) : err(edited.error) };
         });
     }

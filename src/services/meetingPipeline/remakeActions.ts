@@ -5,7 +5,7 @@
  */
 import { err, ok, type Result } from '../../core/result';
 import { finalizeBrief } from './execBriefFinish';
-import { ACTIONS_GUIDANCE, GLANCE_CLOSE, MINUTES_OPEN, NO_ACTIONS, fencedLines, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
+import { ACTIONS_GUIDANCE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, NO_ACTIONS, fencedLines, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
 import { replaceOwnedBlocks } from './meetingNoteWriter';
 import type { ExecBriefV1 } from './execBrief';
 import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions } from './meetingActions';
@@ -201,3 +201,6 @@ export function remadeNote(current: string, rendered: string, how: { layout: Rem
     const next = blocks === null ? null : how.untouched !== null ? swapActions(blocks, how.untouched, rendered) : how.lean ? withoutGuidance(blocks) : blocks;
     return next === null ? err('plaud-process-note-changed') : finishRemake(current, next, how.layout, myNames);
 }
+
+/** The note as the person sees it: only the write id of the glance block's marker is ignored, so two writes of the same text are equal. */
+export const withoutGlanceWriteId = (note: string): string => note.split('\n').map((l) => (l.startsWith(GLANCE_OPEN) ? l.replace(/ write=[\w-]+/, ' write=') : l)).join('\n');

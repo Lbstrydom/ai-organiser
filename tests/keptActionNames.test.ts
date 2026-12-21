@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { en } from '../src/i18n/en';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { withoutGlanceWriteId } from '../src/services/meetingPipeline/remakeActions';
 import { nameKeptActions } from '../src/services/meetingPipeline/keptActionNames';
 
 const NOTE = [
@@ -70,6 +71,33 @@ describe('naming the kept actions', () => {
         const r = nameKeptActions(NOTE.replace(/\n/g, '\r\n'), LABELS, ['Louis'], new Set());
         expect(r.text).toContain('Bo Lund and Speaker 10 [due:: 2026-12-30] ^aio-aaaaaa\r\n');
         expect(r.text.replace(/\r\n/g, '\n')).toBe(nameKeptActions(NOTE, LABELS, ['Louis'], new Set()).text);
+    });
+});
+
+describe('headings are planned against the final set', () => {
+    const two = ['## Actions', '', '### Speaker 1', '', '- [ ] One ^aio-aaaaaa', '', '### Speaker 2', '', '- [ ] Two ^aio-bbbbbb', ''].join('\n');
+    const both = [{ label: 'Speaker 1', name: 'Bo Lund' }, { label: 'Speaker 2', name: 'Bo Lund' }];
+    it('two labels confirmed to one name join under one heading', () => {
+        const r = nameKeptActions(two, both, ['Louis'], new Set());
+        expect(r.text.match(/^### /gm)).toHaveLength(1);
+        expect(rows(r.text).map((l) => [l.blockId, l.heading])).toEqual([['aio-aaaaaa', 'Bo Lund'], ['aio-bbbbbb', 'Bo Lund']]);
+    });
+    it('and under an existing heading of that name', () => {
+        const r = nameKeptActions(two + '\n### Bo Lund\n\n- [ ] Three ^aio-cccccc\n', both, ['Louis'], new Set());
+        expect(r.text.match(/^### /gm)).toHaveLength(1);
+        expect(rows(r.text).every((l) => l.heading === 'Bo Lund')).toBe(true);
+    });
+    it('all labels of a text are named together', () => {
+        const note = ['## Actions', '', '### Speaker 1', '', '- [ ] Speaker 1 will contact Speaker 2 ^aio-aaaaaa', ''].join('\n');
+        expect(nameKeptActions(note, [{ label: 'Speaker 1', name: 'Alice' }, { label: 'Speaker 2', name: 'Bob' }], ['Louis'], new Set()).text).toContain('- [ ] Alice will contact Bob');
+    });
+});
+
+describe('what counts as unchanged', () => {
+    it('ignores the write id of the glance marker only', () => {
+        const a = '<!-- aio:meeting-glance write=abc -->\nText with write=abc in it\n';
+        expect(withoutGlanceWriteId(a)).toBe(withoutGlanceWriteId(a.replace('write=abc -->', 'write=xyz -->')));
+        expect(withoutGlanceWriteId(a)).not.toBe(withoutGlanceWriteId(a.replace('Text with write=abc', 'Text with write=xyz')));
     });
 });
 
