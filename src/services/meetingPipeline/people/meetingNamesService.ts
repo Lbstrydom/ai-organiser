@@ -124,7 +124,8 @@ export interface NamesDeps {
 export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** `left`: why no action moved */
 /** `stayed`: actions that were not moved because whoever has them may be right */
-export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept }
+/** `named`: kept actions that got a speaker's name. `unchanged`: nothing in the note body changed (its actions were kept as they are). */
+export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: true }
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }

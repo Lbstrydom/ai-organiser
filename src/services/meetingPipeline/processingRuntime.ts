@@ -46,6 +46,7 @@ import { dueFor, fencedLines, withoutMinutesTitle, type Layout, type MeetingActi
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
+import { nameKeptActions } from './keptActionNames';
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
 import { kindOf } from './meetingRecord';
@@ -1003,7 +1004,7 @@ export class ProcessingRuntime {
      */
     private async writeNamed(
         names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout },
-    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept }>> {
+    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: true }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
         // Actions moved without a remake: the brief the note was written with, read before the lock, makes "Your move" again
@@ -1013,6 +1014,8 @@ export class ProcessingRuntime {
             let found = false;
             let stayed = 0;
             let bottomKept: BottomKept | undefined;
+            let named = 0;
+            let after: string | null = null;
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
                 recompute: (current) => {
@@ -1023,6 +1026,11 @@ export class ProcessingRuntime {
                     // Moving actions or remaking: a note that does not say clearly which heading holds its actions is not changed.
                     if (!layoutGuard(current).ok) return err('meeting-note-layout-unclear');
                     const finish = (out: string): Result<{ content: string }> => {
+                        const done = finishOne(out);
+                        if (done.ok) after = done.value.content;
+                        return done;
+                    };
+                    const finishOne = (out: string): Result<{ content: string }> => {
                         // Actions moved without a remake: a brief note's "Your move" is made again from the stored brief; a Bottom line the
                         // person edited is left as it is, and the move still goes ahead
                         if (!w.layout) { const moved = refreshFromStore(out, store, mine); bottomKept = moved.kept; return ok({ content: moved.text }); }
@@ -1053,16 +1061,22 @@ export class ProcessingRuntime {
                     if (content === null && w.request) return err(ACTIONS_CHANGED);
                     // The summary is new; open actions keep their words, so the ticked spellings are put into them here.
                     const spelled = w.fixes && w.fixes.length > 0 ? correctActions(content ?? next, w.fixes, decided.value()) : null;
-                    const written = finish(spelled?.text ?? content ?? next);
+                    // The kept actions of a remake: a speaker who has a name now is named in the open actions too (never a decided one).
+                    const keptNames = w.rendered !== undefined ? nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value()) : null;
+                    named = keptNames ? keptNames.headings + keptNames.lines : 0;
+                    const written = finish(keptNames && named > 0 ? keptNames.text : spelled?.text ?? content ?? next);
                     if (!written.ok) return written;
-                    found = (content !== null && (moves ?? []).length > 0) || (spelled?.actions ?? 0) > 0;
+                    found = (content !== null && (moves ?? []).length > 0) || (spelled?.actions ?? 0) > 0 || named > 0;
                     return written;
                 },
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
-            return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept } : { left: decided.error, ...kept }) : err(edited.error) };
+            // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.
+            const same = (t: string): string => t.replace(/ write=[\w-]+/g, '');
+            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && !w.swap && after !== null && same(after) === same(w.baseline) ? { unchanged: true as const } : {}) };
+            return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept, ...extra } : { left: decided.error, ...kept, ...extra }) : err(edited.error) };
         });
     }
 

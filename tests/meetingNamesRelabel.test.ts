@@ -262,6 +262,54 @@ describe('a finished note with other names', () => {
     });
 });
 
+describe('speaker names on the actions a remake keeps', () => {
+    /** A finished note whose actions stand under the generic labels, one of them ticked by the person (so the list is the person's). */
+    async function generic(): Promise<{ c: Computer; r: PlaudRuntime }> {
+        const c = importer({ ...SEND });
+        model.actions = () => [{ text: 'Send the figures to Speaker 1 and Speaker 10', owner: 'Speaker 1' }, { text: 'Call the hotel', owner: 'Speaker 2' }];
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        expect((await r.names.answer(idOf(1), 'labels', named(), (await open(r)).basis)).ok).toBe(true);
+        await rest(r);
+        c.settings.meetingNamesFirst = true;
+        // The headings as an older remake left them: the generic labels
+        c.files.set(pathOf(c), note(c).replace('### Unassigned', '### Speaker 1').replace('- [ ] Send the figures', '- [x] Send the figures').replace(/\n(- \[ \] Call the hotel)/, '\n\n### Speaker 2\n\n$1'));
+        return { c, r };
+    }
+
+    it('names the open actions of a speaker, not Speaker 10, and keeps the tick and the id', async () => {
+        const { c, r } = await generic();
+        const was = note(c);
+        expect(under(was, 'Speaker 1')).toHaveLength(1);
+        const id = idIn(was, 'Send the figures to Speaker 1 and Speaker 10');
+        const { done } = await correct(r, 'Bo Lund', undefined);
+        expect(done.ok).toBe(true);
+        const now = note(c);
+        expect(under(now, 'Bo Lund')).toEqual(['Send the figures to Bo Lund and Speaker 10']);
+        expect(under(now, 'Speaker 2')).toEqual(['Call the hotel']);
+        expect(lineOf(now, 'Send the figures')).toMatch(/^- \[x\] .*\^aio-/);
+        expect(idIn(now, 'Send the figures to Bo Lund and Speaker 10')).toBe(id);
+        expect(done.ok && done.value.named).toBeGreaterThan(0);
+    });
+
+    it('a remake that changes nothing the person can see says so', async () => {
+        const { c, r } = await generic();
+        const was = note(c);
+        const done = await r.processing.regenerate(pathOf(c));
+        expect(done.ok && done.value.unchanged).toBe(true);
+        expect(note(c).replace(/ write=[\w-]+/g, '')).toBe(was.replace(/ write=[\w-]+/g, ''));
+    });
+
+    it('a decided action keeps its words and heading, so its record stays linked', async () => {
+        const { c, r } = await generic();
+        await r.actions.claimReviewer();
+        expect(await r.actions.settle([await pick(r, 'Call the hotel')], 'dismiss')).toEqual({ ok: true, value: undefined });
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(true);
+        expect(under(note(c), 'Speaker 2')).toEqual(['Call the hotel']);
+    });
+});
+
 describe('sending and correcting at the same time', () => {
     it('sent before the write: nothing is written, the list is new, and the second try asks no model', async () => {
         const { c, r } = await finished('names');
