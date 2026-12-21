@@ -2,12 +2,12 @@
  * Transcript corrections: the person's own list of words the transcription gets wrong, fixed before anything reads the transcript.
  *
  * One entry per line of the setting:
- *   `Orenco -> Orinko`   a correction: the left side, as a whole word or phrase and ignoring case, becomes the right side as typed.
- *   `Wärtsilä`           a spelling hint only: sent to the transcription as a term to listen for, nothing is replaced.
+ *   `Talenco -> Talinko`   a correction: the left side, as a whole word or phrase and ignoring case, becomes the right side as typed.
+ *   `Mäkelä`           a spelling hint only: sent to the transcription as a term to listen for, nothing is replaced.
  * The right side of a correction is a hint too, so the transcription learns the right spelling over time.
  *
  * The rules are applied once, in one pass, longest first: a replacement is never matched again, so `A -> B` and `B -> C` do not chain.
- * Words are whole words by letters and digits in any script (`Varsilan` is not `Varsila`): an inflected form needs its own line.
+ * Words are whole words by letters and digits in any script (`Makilan` is not `Makila`): an inflected form needs its own line.
  * The stored transcript file is never changed: corrections apply to the text each step reads, so editing the list and regenerating a
  * note uses the new list, and the original words are never lost. An empty list returns the very same lines.
  */

@@ -11027,5 +11027,4 @@
 .ai-organiser-pick-action-icon { flex: none; padding-top: var(--size-2-1); }
 
 /* File this note: a spelling the person corrected, with its tick */
-.ai-organiser-spelling-row { display: flex; align-items: flex-start; gap: var(--size-4-2); width: 100%; cursor: pointer; }
-.ai-organiser-spelling-row input { margin-top: var(--size-2-2); flex: none; }
+.ai-organiser-spelling-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--size-4-2); }

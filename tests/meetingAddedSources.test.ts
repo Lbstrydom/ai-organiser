@@ -121,7 +121,7 @@ describe('what an added transcript shows', () => {
         expect(toStore('m1', nothingAdded(SHA))).toBeNull();
     });
     it('knows two spellings for the same words', () => {
-        expect(sameWords({ from: 'Orenko', to: 'A' }, { from: 'orenko', to: 'B' })).toBe(true);
+        expect(sameWords({ from: 'Talenko', to: 'A' }, { from: 'talenko', to: 'B' })).toBe(true);
         expect(sameWords({ from: '50', to: '15', in: { at: 1 } }, { from: '50', to: '60', in: { at: 2 } })).toBe(false);
     });
 });

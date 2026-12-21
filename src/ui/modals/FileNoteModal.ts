@@ -247,46 +247,34 @@ export class FileNoteModal extends Modal {
         host.empty();
         host.createEl('h4', { text: t.spellingsHeading });
         host.createDiv({ text: t.spellingsSays, cls: 'setting-item-description' });
-        const ticked = new Set<EditedSpelling>();
         const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
         nameContainer(list, t.spellingsHeading);
-        let remember: HTMLButtonElement | null = null;
+        // One click per spelling: the button is the choice, so nothing is chosen until it is clicked
         for (const s of this.spellings) {
-            const label = list.createEl('li', { cls: 'ai-organiser-action-row' }).createEl('label', { cls: 'ai-organiser-spelling-row' });
-            const box = label.createEl('input', { type: 'checkbox' });
-            const text = label.createDiv({ cls: 'ai-organiser-action-row-text' });
-            text.createDiv({ text: t.spellingAlways.replace('{from}', () => s.from).replace('{to}', () => s.to), cls: 'ai-organiser-action-row-title' });
-            text.createDiv({ text: plural(t.spellingPlaces, s.count), cls: 'setting-item-description' });
-            this.cleanups.push(listen(box, 'change', () => { if (box.checked) ticked.add(s); else ticked.delete(s); if (remember) remember.disabled = ticked.size === 0; }));
+            const row = list.createEl('li', { cls: 'ai-organiser-action-row ai-organiser-spelling-row' });
+            // Not one of the filing buttons: a filing choice that unlocks the window must not re-enable it mid-save
+            const button = row.createEl('button', { text: t.spellingAlways.replace('{from}', () => s.from).replace('{to}', () => s.to) });
+            const said = row.createSpan({ text: plural(t.spellingPlaces, s.count), cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+            this.cleanups.push(listen(button, 'click', () => { void this.rememberSpelling(s, button, said); }));
         }
-        const row = host.createDiv({ cls: 'ai-organiser-filing-row' });
-        // Not one of the filing buttons: a filing choice that unlocks the window must not enable it with nothing ticked
-        remember = row.createEl('button', { text: t.spellingsRemember });
-        this.cleanups.push(listen(remember, 'click', () => { void this.rememberSpellings([...ticked], remember, boxes, said); }));
-        remember.disabled = true;
-        const said = row.createSpan({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
-        const boxes = Array.from(list.querySelectorAll('input'));
     }
 
-    /** While it saves, nothing can be ticked or sent twice. A failure keeps the ticks for another try; a save removes only what it remembered. */
-    private async rememberSpellings(ticked: EditedSpelling[], button: HTMLButtonElement, boxes: HTMLInputElement[], said: HTMLElement): Promise<void> {
+    /** While it saves the button cannot be clicked twice. A failure keeps the button for another try. */
+    private async rememberSpelling(spelling: EditedSpelling, button: HTMLButtonElement, said: HTMLElement): Promise<void> {
         const file = this.app.vault.getAbstractFileByPath(this.path);
         const names = this.plugin.plaudImport?.names;
         const meeting = file instanceof TFile ? this.meetingOf(file) : null;
-        if (!names || !meeting || ticked.length === 0) return;
-        const lock = (on: boolean): void => { button.disabled = on; for (const b of boxes) b.disabled = on; };
-        lock(true);
-        const done = await names.remember(ticked, new Set(ticked.map((s) => s.from)), meeting.there).catch((e: unknown) => {
-            logger.warn('Filing', 'Could not remember the spellings', e);
+        if (!names || !meeting) return;
+        button.disabled = true;
+        const done = await names.remember([spelling], new Set([spelling.from]), meeting.there).catch((e: unknown) => {
+            logger.warn('Filing', 'Could not remember the spelling', e);
             return { ok: false as const, error: 'unknown' };
         });
         if (this.closed) return;
-        if (!done.ok) { lock(false); said.setText(this.plugin.t.filing.spellingsNotRemembered); return; }
-        this.spellings = this.spellings.filter((s) => !ticked.includes(s));
-        const host = this.spellingsHost!;
-        host.empty();
-        if (this.spellings.length > 0) this.drawSpellings();
-        host.createDiv({ text: this.plugin.t.filing.spellingsRemembered, cls: 'setting-item-description', attr: { role: 'status' } });
+        if (!done.ok) { button.disabled = false; said.setText(this.plugin.t.filing.spellingsNotRemembered); return; }
+        this.spellings = this.spellings.filter((s) => s !== spelling);
+        button.remove();
+        said.setText(this.plugin.t.filing.spellingRemembered.replace('{from}', () => spelling.from).replace('{to}', () => spelling.to));
     }
 
     private async clear(file: TFile): Promise<void> {
