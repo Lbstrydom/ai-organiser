@@ -16,7 +16,7 @@ vi.mock('../src/services/filing/newFolderFiling', () => ({
 import { createTFile } from './mocks/obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import {
-    buildFolderPrompt, candidateFolders, filingAiBlocker, filingAiOn, filingTargets, noteForPrompt, parseFolderAnswer, suggestFolderWithAi,
+    buildFolderPrompt, candidateFolders, childFolders, nearSibling, parseNewFolderAnswer, scopeAllowed, filingAiBlocker, filingAiOn, filingTargets, noteForPrompt, parseFolderAnswer, suggestFolderWithAi,
     MAX_CANDIDATES, MAX_CANDIDATE_CHARS, MAX_NOTE_CHARS, MAX_ANSWER_TOKENS,
 } from '../src/services/filing/aiFolderSuggest';
 
@@ -200,5 +200,55 @@ describe('suggestFolderWithAi', () => {
         folders = [...FOLDERS, 'Later', 'Later/x'];
         const t = filingTargets(plugin({ laterFolder: 'Later' }) as never);
         expect(t.some((f) => f.startsWith('4 Archive') || f.startsWith('Later'))).toBe(false);
+    });
+});
+
+describe('the level the person is at, and a new folder there', () => {
+    it('a level is all, a scope root, or an allowed folder inside one; nothing else', () => {
+        const p = plugin();
+        const targets = filingTargets(p as never);
+        expect(['2 Areas', '2 Areas/Infra', '2 Areas/Infra/Sites'].every((s) => scopeAllowed(p as never, targets, s))).toBe(true);
+        expect(scopeAllowed(p as never, targets, null)).toBe(true);
+        for (const s of ['4 Archive', '4 Archive/Old', '0 Inbox', '2 Areas/Nowhere', 'Elsewhere']) expect(scopeAllowed(p as never, targets, s), s).toBe(false);
+        expect(childFolders(targets, '2 Areas')).toEqual(['2 Areas/Infra']);
+    });
+
+    it('a near twin of a folder already there is that folder: case, spacing, punctuation, a plural, a spelling', () => {
+        const kids = ['2 Areas/Infra/Sites', '2 Areas/Infra/Data Centres'];
+        for (const name of ['sites', 'Site', 'data-centres', 'DataCentre', 'Data Centers']) expect(nearSibling(name, kids), name).not.toBeNull();
+        for (const name of ['Power', 'Europe sites', '']) expect(nearSibling(name, kids), name).toBeNull();
+    });
+
+    it('reads the new-folder answer: a twin becomes a pick, a new name one level inside the level, anything else is none', () => {
+        const kids = ['2 Areas/Infra/Sites'];
+        const planNew = (typed: string) => (typed.endsWith('/Bad') ? null : typed);
+        expect(parseNewFolderAnswer('{"name":"site","why":"Same"}', '2 Areas/Infra', kids, planNew)).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Same' }], newFolder: null } });
+        expect(parseNewFolderAnswer('{"name":"Power","why":"Prices"}', '2 Areas/Infra', kids, planNew)).toEqual({ ok: true, value: { picks: [], newFolder: { path: '2 Areas/Infra/Power', typed: '2 Areas/Infra/Power', why: 'Prices' } } });
+        for (const name of ['a/b', 'Bad', '']) expect(parseNewFolderAnswer(JSON.stringify({ name }), '2 Areas/Infra', kids, planNew), name).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+        for (const bad of ['', '{}', '{"folders":[]}', 'nope']) expect(parseNewFolderAnswer(bad, '2 Areas/Infra', kids, planNew)).toEqual({ ok: false, error: 'filing-ai-no-answer' });
+    });
+
+    it('asks for a new folder at the chosen level only, with the folders already there, never at the top', async () => {
+        exists.clear();
+        for (const f of ['2 Areas', '2 Areas/Infra']) exists.add(f.toLowerCase());
+        summarize.mockResolvedValue({ success: true, content: '{"name":"Power","why":"Prices"}' });
+        const r = await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '2 Areas/Infra', kind: 'new' });
+        const prompt = summarize.mock.calls[0][1] as string;
+        expect(prompt).toContain('directly inside the folder "2 Areas/Infra"');
+        expect(prompt).toMatch(/<existing>\nSites\n<\/existing>/);
+        expect(prompt).not.toContain('3 Reference');
+        expect(r.ok && r.value.newFolder?.path).toBe('2 Areas/Infra/Power');
+        summarize.mockClear();
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null, kind: 'new' })).toEqual({ ok: false, error: 'filing-ai-no-folders' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '4 Archive/Old', kind: 'new' })).toEqual({ ok: false, error: 'filing-ai-no-folders' });
+        expect(summarize).not.toHaveBeenCalled();
+        exists.clear();
+    });
+
+    it('a pick within a deeper level sends only the folders at or below it', async () => {
+        await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '2 Areas/Infra' });
+        const prompt = summarize.mock.calls[0][1] as string;
+        expect(prompt).toContain('2 Areas/Infra/Sites');
+        expect(prompt).not.toContain('1 Projects');
     });
 });
