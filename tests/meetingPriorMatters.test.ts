@@ -6,8 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { settleEvidence, type SettledMinutes } from '../src/services/minutes/minutesEvidence';
 import { minutesRows } from '../src/services/meetingPipeline/leanMinutes';
-import { carryForward, priorMattersOf, wholeLineAt, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
-import { talkTimes } from '../src/services/meetingPipeline/talkTimes';
+import { carryForward, priorMattersOf, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
+import { heldAt } from '../src/services/meetingPipeline/talkTimes';
 import { briefInputOf } from '../src/services/meetingPipeline/execBrief';
 import type { ExecBriefV1 } from '../src/services/meetingPipeline/execBriefShape';
 
@@ -61,15 +61,14 @@ describe('a remake that passed over earlier matters', () => {
         expect(out).toMatchObject({ carried: [], dropped: [LANTERN_WRONG] });
         expect(minutesRows(out.settled).some((r) => r.text.includes('lantern'))).toBe(false);
         // Every clause is looked for by itself: brackets, "because", "since", a dash and a semicolon all split a line
-        const clock = talkTimes(LINES);
-        expect(wholeLineAt('Postpone the lantern purchase until spring', clock)).toBe(320);
-        expect(wholeLineAt('Postpone the lantern purchase until spring because the hardware budget for decorations is exhausted', clock)).toBe(320);
-        expect(wholeLineAt('Postpone the lantern purchase until spring since the treasurer refused to sign the invoices', clock)).toBeNull();
-        expect(wholeLineAt('Postpone the lantern purchase until spring - the treasurer refused to sign the invoices', clock)).toBeNull();
-        expect(wholeLineAt('Postpone the lantern purchase until spring; it rains', clock)).toBeNull();
+        expect(heldAt('Postpone the lantern purchase until spring', LINES)).toBe(320);
+        expect(heldAt('Postpone the lantern purchase until spring because the hardware budget for decorations is exhausted', LINES)).toBe(320);
+        expect(heldAt('Postpone the lantern purchase until spring since the treasurer refused to sign the invoices', LINES)).toBeNull();
+        expect(heldAt('Postpone the lantern purchase until spring - the treasurer refused to sign the invoices', LINES)).toBeNull();
+        expect(heldAt('Postpone the lantern purchase until spring; it rains', LINES)).toBeNull();
         // Each clause is said, but an hour apart: no one stretch of talk holds the line
-        expect(wholeLineAt('The treasurer refused to sign the invoices', clock)).toBe(3900);
-        expect(wholeLineAt('Postpone the lantern purchase until spring (the treasurer refused to sign the invoices)', clock)).toBeNull();
+        expect(heldAt('The treasurer refused to sign the invoices', LINES)).toBe(3900);
+        expect(heldAt('Postpone the lantern purchase until spring (the treasurer refused to sign the invoices)', LINES)).toBeNull();
         expect(carryForward(reading(), [LANTERN_WRONG], LINES).dropped).toEqual([LANTERN_WRONG]);
     });
 

@@ -177,6 +177,8 @@ export interface MinutesStylePromptOptions {
     meaning?: true;
     /** With `evidence`: what the meeting did with each matter (a decision made here or elsewhere, a point told or asked about) and its agenda point. Absent: the prompt is unchanged. */
     functions?: true;
+    /** With `functions`: of every agenda point, whether the meeting talked about it and when (`AGENDA_POINTS_SECTION`). Absent: the prompt is unchanged. */
+    agendaPoints?: true;
     /** With `evidence`: the parts of the meeting (the matters it dealt with, with their times and a short version) and the part of every item. Absent: the prompt is unchanged. */
     parts?: true;
 }
@@ -267,6 +269,11 @@ A meeting informs, consults, decides and agrees on follow-up. For each item say 
 - decisions: made "here" when this meeting made it, "elsewhere" when the meeting was only told about a decision taken before or by others ("finance already approved", "the board decided"). When in doubt, "here".
 - notable_points: function "consult" when the point is a view, an objection, an option or advice that was asked for or given; "inform" when it is a fact, an update or a figure that was shared.
 - agenda_item_ref on decisions, actions, notable_points, risks and open_questions: the number of the agenda point (1 is the first) that the item belongs to, or null when it belongs to none or there is no agenda. Only a point the item is plainly about.`;
+
+/** Asked only where the answer is used (the Agenda check): of every agenda point, whether the meeting talked about it, and when */
+export const AGENDA_POINTS_SECTION = `<<< EVERY AGENDA POINT >>>
+- agenda_item_ref: when an agenda point is a heading with more specific points after it, give the most specific point the item is about.
+- agenda_points: when there is an agenda, one entry for every agenda point, in its order, whether or not an item belongs to it: "point" its number (1 is the first); "discussed" true when the meeting talked about the matter of that point, in any words, false when it did not; "at" the time stamp of the transcript line where the meeting took that matter up, copied whole, or "" when it was not discussed. Without an agenda: [].`;
 
 /** The parts of the meeting, so the person can choose per part how fully the note tells it. Only in the whole reading, with parts on. */
 export const PARTS_SECTION = `<<< THE PARTS OF THE MEETING >>>
@@ -639,7 +646,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
   "participants": [
     { "name": "", "role": "", "organisation": "", "attendance": "present | apologies | partial" }
   ],
-  "agenda": ["Item 1", "Item 2"],
+  "agenda": ["Item 1", "Item 2"],${fn && options.agendaPoints ? '\n  "agenda_points": [{ "point": 1, "discussed": true, "at": "" }],' : ''}
   "decisions": [
     {
       "id": "D1",
@@ -747,6 +754,7 @@ the instruction.`
         options.evidence ? EVIDENCE_SECTION : '',
         options.evidence && options.meaning ? MEANING_SECTION : '',
         fn ? FUNCTIONS_SECTION : '',
+        fn && options.agendaPoints ? AGENDA_POINTS_SECTION : '',
         partsOn ? PARTS_SECTION : '',
         dictionarySection,
         contextDocsSection,

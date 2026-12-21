@@ -1,0 +1,184 @@
+/**
+ * A remake of a brief meeting note is reliable: what the note it replaces held comes back when the talk holds it, an agenda point the
+ * meeting talked about is never "not clear", no agenda point is cut with "…", nothing stands twice, and two readings that each pass over a
+ * different matter make one note with both. Every case failed before the fix. Invented meetings only.
+ */
+import { describe, expect, it } from 'vitest';
+import { buildBrief, figureSaid, isExecBrief, type BriefInput, type BriefReply, type Row } from '../src/services/meetingPipeline/execBrief';
+import { BRIEF_STORE_KEEP, withStoredBrief } from '../src/services/meetingPipeline/execBriefFinish';
+import type { ExecBriefV1 } from '../src/services/meetingPipeline/execBriefShape';
+import { minutesRows } from '../src/services/meetingPipeline/leanMinutes';
+import { clausePoint } from '../src/services/meetingPipeline/meetingFunctions';
+import { agendaCheckLines, meetingAgendaPoints } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
+import { carryForward, priorMattersOf, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
+import { settleEvidence } from '../src/services/minutes/minutesEvidence';
+import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
+import { briefReply as reply, briefInput as input } from './helpers/briefFixtures';
+
+/** A club committee meeting about its boat shed. The shed and the crane come up again and again, as such matters do in a meeting. */
+const LINES = [
+    { at: 0, speaker: 'Speaker 1', text: 'Right, the boat shed first, then the crane, then the winter berths.' },
+    { at: 30, speaker: 'Speaker 2', text: 'The boat shed roof leaks again near the slipway door.' },
+    { at: 95, speaker: 'Speaker 1', text: 'For the crane we keep the old hook until spring, nobody wants to pay for the new one now.' },
+    { at: 140, speaker: 'Speaker 3', text: 'The crane inspection is due anyway, the insurer asks for it every year.' },
+    { at: 600, speaker: 'Speaker 2', text: 'The members group for the berths, we do not tie that one to any harbour, it covers all of them.' },
+    { at: 640, speaker: 'Speaker 1', text: 'Fine, one members group across every harbour then.' },
+    { at: 900, speaker: 'Speaker 3', text: 'Usage of the crane is tiny, maybe three percent of its hours.' },
+    { at: 930, speaker: 'Speaker 1', text: 'Let us look at the crane hours again in a month or two, and when it reaches sixty or seventy percent we talk about a second crane.' },
+    { at: 1500, speaker: 'Speaker 2', text: 'Back to the boat shed: the treasurer is away until January, so nothing gets paid before then.' },
+    { at: 1530, speaker: 'Speaker 1', text: 'So the shed repair can slip into January if the treasurer cannot sign.' },
+    { at: 2000, speaker: 'Speaker 2', text: 'The members group of every harbour meets at the harbour office, the members group covers the keys too.' },
+    { at: 2100, speaker: 'Speaker 3', text: 'The treasurer pays every harbour in January, as every year.' },
+    { at: 2400, speaker: 'Speaker 3', text: 'One more thing on the crane, the hook again: the old one stays.' },
+];
+const RAW = {
+    metadata: { title: 'Boat shed', date: '2026-12-10' },
+    participants: [{ name: 'Speaker 1' }, { name: 'Speaker 2' }, { name: 'Speaker 3' }],
+    agenda: [], decisions: [], risks: [], notable_points: [], open_questions: [], deferred_items: [], actions: [],
+};
+const reading = (raw: object = {}) => settleEvidence({ ...RAW, ...raw }, LINES, { day: '2026-12-10' });
+
+/** What an earlier reading found, in its own words: none of them as the talk said it */
+const MEMBERS: PriorMatter = { kind: 'decision', text: 'The members group will not be tied to a harbour; it covers every harbour.' };
+const SECOND_CRANE: PriorMatter = { kind: 'later', text: 'Review crane hours in a month or two and discuss a second crane once usage reaches 60-70%.' };
+const TREASURER: PriorMatter = { kind: 'risk', text: 'The treasurer is away until January, so the shed repair may slip into January.' };
+/** Never said in the meeting */
+const MARINA: PriorMatter = { kind: 'risk', text: 'The marina owner plans to raise the mooring fees next season.' };
+
+describe('failure (a): carry-forward brings back what the earlier note held, in its own words, when the talk holds it', () => {
+    it('a line in other words than the talk, about matters the meeting came back to, is carried; one never said is dropped', () => {
+        const out = carryForward(reading(), [MEMBERS, SECOND_CRANE, TREASURER, MARINA], LINES);
+        expect(out.carried).toEqual([MEMBERS, SECOND_CRANE, TREASURER]);
+        expect(out.dropped).toEqual([MARINA]);
+        const rows = minutesRows(out.settled);
+        expect(rows.find((r) => r.text === MEMBERS.text)).toMatchObject({ kind: 'decision', at: '10:00' });
+        expect(rows.find((r) => r.text === TREASURER.text)).toMatchObject({ kind: 'risk', at: '25:00' });
+    });
+
+    it('a number said in words counts as the number ("sixty or seventy" is 60-70%), and a number never said keeps a line out', () => {
+        expect(carryForward(reading(), [SECOND_CRANE], LINES).carried).toEqual([SECOND_CRANE]);
+        const wrong: PriorMatter = { kind: 'later', text: 'Review crane hours in a month or two and discuss a second crane once usage reaches 80-90%.' };
+        expect(carryForward(reading(), [wrong], LINES).carried).toEqual([]);
+    });
+
+    it('the brief store keeps the brief of a note several remakes back, so its matters can still be carried', () => {
+        const b = { v: 1 } as unknown as ExecBriefV1;
+        let store = withStoredBrief(null, 'm1', 'w0', b);
+        for (let i = 1; i <= 5; i++) store = withStoredBrief(store, 'm1', `w${i}`, b);
+        expect(BRIEF_STORE_KEEP).toBeGreaterThanOrEqual(6);
+        expect(store.briefs.map((x) => x.writeId)).toContain('w0');
+    });
+});
+
+describe('failure (d): two readings that each pass over a different matter make one note with both', () => {
+    it('the second remake carries what the first reading had and the second did not; what the second has stays its own', () => {
+        const first = reading({ decisions: [{ text: 'One members group covers every harbour.', quote: 'one members group across every harbour', source_timecodes: ['10:40'], state: 'agreed', made: 'here' }] });
+        const second = reading({ risks: [{ text: 'The shed repair may slip into January while the treasurer is away.' }] });
+        // The note of the first reading showed its decision; the second reading lacks it
+        const prior = minutesRows(first).filter((r) => r.kind === 'decision').map((r): PriorMatter => ({ kind: 'decision', text: r.text }));
+        const out = carryForward(second, prior, LINES);
+        const kinds = minutesRows(out.settled).map((r) => [r.kind, r.text]);
+        expect(kinds).toEqual(expect.arrayContaining([['decision', 'One members group covers every harbour.'], ['risk', 'The shed repair may slip into January while the treasurer is away.']]));
+        // The second reading's risk is not told twice by carrying the earlier wording of the same matter
+        expect(carryForward(second, [TREASURER], LINES).carried).toEqual([]);
+    });
+
+    it('only Decided and Still open are carried, each from its own section of the note', () => {
+        const brief = {
+            sections: {
+                decided: [{ id: 'D1', text: 'One members group covers every harbour.' }],
+                open: [{ id: 'R1', text: 'The shed repair may slip into January.' }],
+                worth: [{ id: 'N1', text: 'Crane usage is about three percent of its hours.' }],
+            },
+        } as unknown as ExecBriefV1;
+        const note = ['## Decided', '- One members group covers every harbour.', '## Still open', '- The shed repair may slip into January.', '## Worth knowing', '- Crane usage is about three percent of its hours.'].join('\n');
+        expect(priorMattersOf(brief, note)).toEqual([{ kind: 'decision', text: 'One members group covers every harbour.' }, { kind: 'risk', text: 'The shed repair may slip into January.' }]);
+        // Moved by the person from Still open to Decided: it is theirs now, and not carried as the risk it was
+        const moved = ['## Decided', '- One members group covers every harbour.', '- The shed repair may slip into January.', '## Still open'].join('\n');
+        expect(priorMattersOf(brief, moved)).toEqual([{ kind: 'decision', text: 'One members group covers every harbour.' }]);
+    });
+});
+
+const AGENDA = [
+    'Boat shed',
+    'Crane',
+    'Agree the replacement of the slipway door seal before the winter storms, including the quote from the second supplier',
+    'Confirm the berth allocation rules for visiting boats',
+    'Review the club insurance renewal',
+];
+
+describe('failure (b): the Agenda check says what became of each point from the reading itself', () => {
+    it('a point no item names, that the reading says the meeting talked about, is "discussed" with its time, never "not clear"', () => {
+        const points = meetingAgendaPoints(AGENDA, [{ kind: 'decision', agenda: 1 }, { kind: 'later', agenda: 2 }], [
+            { point: 3, discussed: true, at: '00:30' }, { point: 4, discussed: false },
+        ]);
+        expect(points.map((p) => p.state)).toEqual(['settled', 'open', 'discussed', 'not-discussed', 'unsure']);
+        expect(agendaCheckLines(points, [])).toEqual([
+            '- Crane: not agreed',
+            '- Agree the replacement of the slipway door seal before the winter storms: discussed, nothing recorded (00:30)',
+            '- Confirm the berth allocation rules for visiting boats: not discussed',
+            '- Review the club insurance renewal: not clear',
+        ]);
+    });
+
+    it('the reading is asked of every agenda point only where the check uses it, and its answer is kept only where it can be checked', () => {
+        const base = { minutesStyle: 'standard', outputLanguage: 'English', useGTD: false, meetingContext: 'internal', outputAudience: 'internal', evidence: true, functions: true } as const;
+        const asked = getStyleSystemPrompt({ ...base, agendaPoints: true } as never);
+        expect(asked).toContain('"agenda_points"');
+        expect(asked).toContain('give the most specific point the item is about');
+        const settled = settleEvidence({ ...RAW, agenda: AGENDA, agenda_points: [
+            { point: 3, discussed: true, at: '00:30' },
+            { point: 4, discussed: false, at: '' },
+            // Not a time of the transcript, a point that is not there, and a second answer for point 3: all left out
+            { point: 5, discussed: true, at: '07:07' }, { point: 9, discussed: false, at: '' }, { point: 3, discussed: false, at: '' },
+        ] }, LINES, { day: '2026-12-10', agendaPoints: true } as never);
+        expect((settled as { agendaSaid?: unknown }).agendaSaid).toEqual([{ point: 3, discussed: true, at: '00:30' }, { point: 4, discussed: false }]);
+    });
+
+    it('an agenda point is shortened to a label that ends at a word, never with "…"', () => {
+        expect(clausePoint(AGENDA[2], 80)).toBe('Agree the replacement of the slipway door seal before the winter storms');
+        expect(clausePoint('Prepare the berth plan for the visiting season after the harbour master and the club board have agreed it', 80))
+            .toBe('Prepare the berth plan for the visiting season after the harbour master');
+        expect(clausePoint(AGENDA[2])).not.toContain('…');
+    });
+});
+
+const built = (i: BriefInput, r: BriefReply | null): ExecBriefV1 => {
+    const made = buildBrief(i, r);
+    if (!made.ok) throw new Error(made.error);
+    expect(isExecBrief(made.value.brief)).toBe(true);
+    return made.value.brief;
+};
+
+describe('failure (c): nothing stands twice', () => {
+    it('a figure a line already says in other words (a number in words, a range) is not shown again', () => {
+        const lines = ['The crane logs show two lifts per hour per open berth, most of them short.', 'The members group is expected to stay at 10-15 people across every harbour.'];
+        expect(figureSaid({ label: 'Lifts per open berth', values: ['2 lifts per hour'] }, lines)).toBe(true);
+        expect(figureSaid({ label: 'Expected members group size', values: ['10 people, maybe 15 max'] }, lines)).toBe(true);
+        // Another number, or the same number about another subject, stays shown
+        expect(figureSaid({ label: 'Expected members group size', values: ['20 people'] }, lines)).toBe(false);
+        expect(figureSaid({ label: 'Visiting boats per weekend', values: ['2 boats'] }, lines)).toBe(false);
+    });
+
+    it('an option a Still open line already names is not shown again under Options weighed', () => {
+        const rows: Row[] = [
+            { id: 'O1', kind: 'proposed', text: 'Move the dinghies to the north shed with racks and a lock so the slipway stays clear.' },
+            { id: 'O2', kind: 'proposed', text: 'Email members that they must clear the slipway by the 22nd.' },
+        ];
+        const b = built(input(rows), reply({ options: [
+            { name: 'North shed with racks', pros: ['Clears the slipway'], cons: ['Costs a lock'] },
+            { name: 'Email members by the 22nd', pros: ['Quick'], cons: [] },
+        ] }));
+        expect(b.sections.open.some((l) => l.label === 'Options weighed')).toBe(false);
+    });
+
+    it('a point whose matter a Still open line tells does not stand in Worth knowing as well', () => {
+        const rows: Row[] = [
+            { id: 'O1', kind: 'proposed', text: 'Move the dinghies to the north shed with racks and a lock.' },
+            { id: 'N1', kind: 'inform-point', text: 'Speaker 2 suggested moving the dinghies to the north shed with racks and a lock instead of the slipway; Speaker 1 agreed but must first ask the landlord.' },
+        ];
+        const b = built(input(rows), reply({ worth: ['N1'] }));
+        expect(b.sections.worth.map((l) => l.id)).not.toContain('N1');
+        expect(b.detail.alsoDiscussed.map((l) => l.id)).toContain('N1');
+    });
+});

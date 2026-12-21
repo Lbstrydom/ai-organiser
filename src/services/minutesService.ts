@@ -260,6 +260,8 @@ export interface WholeMinutesRequest {
     functions?: true;
     /** Ask for the parts of the meeting and the part of every item (see PARTS_SECTION); absent: the reading is exactly as without it */
     parts?: true;
+    /** With `functions`: ask, of every agenda point, whether it was talked about and when (the Agenda check); absent: the reading is exactly as without it */
+    agendaPoints?: true;
     /** Names, terms and figures from the meeting's documents, only to spell what was said; after the cached part of the prompt */
     words?: readonly string[];
     /** The person's notes after the meeting (`myNotesSection`); absent or empty: the reading is made exactly as without them */
@@ -628,6 +630,7 @@ export class MinutesService {
             ...(whole.meaning ? { meaning: true as const } : {}),
             ...(whole.functions ? { functions: true as const } : {}),
             ...(whole.parts ? { parts: true as const } : {}),
+            ...(whole.functions && whole.agendaPoints ? { agendaPoints: true as const } : {}),
         });
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
         const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words) + myNotesSection(whole.notes);
@@ -662,6 +665,7 @@ export class MinutesService {
             day: input.metadata.date,
             ...(notes ? { notes } : {}),
             ...(whole.parts ? { parts: true as const } : {}),
+            ...(whole.functions && whole.agendaPoints ? { agendaPoints: true as const } : {}),
         });
         logger.debug('Minutes', 'Whole reading', settled.counts);
         this.stopIfCancelled();

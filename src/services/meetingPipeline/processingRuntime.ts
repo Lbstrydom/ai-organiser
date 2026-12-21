@@ -1876,6 +1876,8 @@ export class ProcessingRuntime {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
                                 ...(coverage ? { parts: true as const } : {}),
+                                // Of every agenda point, whether it was talked about and when: only where the Agenda check uses the answer
+                                ...(functions && agendaInCheck ? { agendaPoints: true as const } : {}),
                                 ...(words.length > 0 ? { words } : {}),
                                 ...(notes.length > 0 ? { notes } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
@@ -1905,7 +1907,7 @@ export class ProcessingRuntime {
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // What became of each agenda point, from the checked reading, in every minutes style: the Agenda check is the agenda's place in all of them
-                    forCheck = agendaSource && settled ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled)) } : undefined;
+                    forCheck = agendaSource && settled ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled), settled.agendaSaid) } : undefined;
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
                         const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);

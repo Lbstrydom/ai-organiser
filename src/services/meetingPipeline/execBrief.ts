@@ -18,6 +18,7 @@ import { ownerHeading, plainLine } from './meetingNoteFormat';
 import {
     amountCountOf, clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
 } from './execBriefFigure';
+import { matterWordsOf, plainWordsOf } from './talkTimes';
 import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 import { isRecord } from '../../utils/typeGuards';
 
@@ -252,6 +253,20 @@ const holdsValues = (line: string, values: readonly string[]): boolean => {
     return true;
 };
 
+/**
+ * A line that says the figure in other words: every number of its value, as the line says it ("two" is 2, "10-15" is 10 and 15), with
+ * two thirds of its subject in the same line. Only for a value of one number or more and no direction: "10 people, maybe 15 max" is said by
+ * "stay at 10-15 people", "2 requests per second" by "two 401 requests per second"; "15% more" is left to the amounts.
+ */
+function numbersSaid(f: FigureSaid, line: string): boolean {
+    const subject = subjectWordsOf(f.label);
+    const own = f.values.flatMap((v) => plainWordsOf(v));
+    const numbers = [...new Set(own.filter((w) => /^\d+$/u.test(w)))];
+    if (numbers.length === 0 || subject.length === 0 || f.values.some((v) => labelDirection(v) !== '' || /→/.test(v))) return false;
+    const said = new Set(plainWordsOf(line));
+    return numbers.every((n) => said.has(n)) && subjectCovered(subject, lineWordsOf(line));
+}
+
 /** A figure as it is compared: its label and its values (the value, or both ends of a change) */
 export interface FigureSaid { label: string; values: readonly string[] }
 
@@ -308,6 +323,7 @@ export function figureSaid(f: FigureSaid, lines: readonly string[], kept: readon
     if (values.some((v) => v === '') || words.size === 0) return false;
     const covers = (ws: ReadonlySet<string>): boolean => [...words].every((w) => ws.has(w));
     if (lines.some((l) => holdsValues(l, values) && covers(matterWords(l, true)))) return true;
+    if (lines.some((l) => numbersSaid(f, l))) return true;
     return kept.some((k) => {
         const theirs = new Set([...matterWords(k.label)].filter((w) => !/\p{N}/u.test(w)));
         return k.values.map(bareValue).join('\n') === values.join('\n') && covers(theirs) && theirs.size === words.size;
@@ -394,7 +410,11 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const open = home('open').map((r) => lineOf(r, reader));
     let unusable = 0;
     const usable = (x: unknown): boolean => { const good = plain(x, BRIEF_BOUNDS.line); if (!good) unusable++; return good; };
-    const options = (reply?.options ?? []).filter((o) => usable(o.name)).map((o) => ({ name: o.name, pros: o.pros.filter(usable), cons: o.cons.filter(usable) }));
+    // An option a line of Decided or Still open already names is that line again, under another heading: each matter once
+    const named = [...decided, ...open].map((l) => matterWordsOf(l.text));
+    const namedBy = (name: string): boolean => { const own = matterWordsOf(name); return own.length >= 2 && named.some((ws) => own.every((w) => ws.some((x) => sameWord(x, w)))); };
+    const offered = (reply?.options ?? []).filter((o) => usable(o.name));
+    const options = offered.filter((o) => !namedBy(o.name)).map((o) => ({ name: o.name, pros: o.pros.filter(usable), cons: o.cons.filter(usable) }));
     if (options.length < BRIEF_BOUNDS.options.min) unusable += options.length;
     else {
         open.push({
@@ -412,10 +432,11 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const points = worthRows.filter((r) => r.kind === 'inform-point' || r.kind === 'consult-point');
     const pickedIds = [...new Set(reply?.worth ?? [])].filter((id) => points.some((p) => p.id === id));
     const picked = pickedIds.map((id) => points.find((p) => p.id === id)!);
-    // A point that tells the matter of a Still open line, in other words, does not stand in Worth knowing as well: it goes to Also discussed
-    // (the same comparison that decides whether a bullet tells a row), and the place it frees goes to the next row ranked.
+    // A point that tells the matter of a Still open line, or whose matter the line tells, in other words, does not stand in Worth knowing as
+    // well: it goes to Also discussed (the same comparison that decides whether a bullet tells a row), and the place it frees goes to the
+    // next row ranked.
     const openTexts = open.map((o) => o.text).filter((t) => t !== '');
-    const repeatsOpen = (r: { kind: string; text: string }): boolean => (r.kind === 'inform-point' || r.kind === 'consult-point') && openTexts.some((t) => tellsMatter(r.text, t));
+    const repeatsOpen = (r: { kind: string; text: string }): boolean => (r.kind === 'inform-point' || r.kind === 'consult-point') && openTexts.some((t) => tellsMatter(r.text, t) || tellsMatter(t, r.text));
     const ranked = [...nexts.slice(0, 1), ...told, ...picked];
     const priority = ranked.filter((r) => !repeatsOpen(r));
     const max = WORTH_KNOWING_MAX;

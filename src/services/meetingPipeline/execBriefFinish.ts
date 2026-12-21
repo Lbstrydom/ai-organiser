@@ -85,8 +85,8 @@ export function finalizeBrief(note: string, brief: unknown, myNames: readonly st
  * is used only for the write whose id the note's glance block carries.
  */
 export interface ExecBriefStoreV1 { v: 1; meetingId: string; briefs: Array<{ writeId: string; brief: ExecBriefV1 }> }
-/** Writes kept: the newest, and two before it for a note that was not replaced after all */
-export const BRIEF_STORE_KEEP = 3;
+/** Writes kept: the newest, and nine before it: a note that was not replaced after all, or one put back to an earlier version, still finds the brief its glance was written with (a remake carries its matters forward) */
+export const BRIEF_STORE_KEEP = 10;
 
 export function isExecBriefStore(v: unknown): v is ExecBriefStoreV1 {
     return isRecord(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)

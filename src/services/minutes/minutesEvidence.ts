@@ -114,6 +114,33 @@ export interface SettledMinutes {
     counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
     /** The parts of the meeting, when they were asked and the reading gave usable ones; items then carry `part`, the id of theirs */
     parts?: MeetingPart[];
+    /** What the reading said of each agenda point (`agenda_points`, asked with the functions), when it said something usable (`agendaSaidOf`) */
+    agendaSaid?: AgendaSaid[];
+}
+
+/** Of one agenda point (1 is the first): whether the meeting talked about it and, when it did, the time of the line where it took it up */
+export interface AgendaSaid { point: number; discussed: boolean; at?: string }
+
+/** No agenda of one meeting has more points than this (`MAX_MEETING_AGENDA_POINTS`) */
+const MAX_AGENDA_SAID = 40;
+
+/**
+ * What the reading said of the agenda points, kept only where it can be checked: a point number from 1 to `points`, said once (the first
+ * entry counts), and, for a point talked about, the time stamp of a line of the transcript. A point said to be talked about with no such
+ * time is left out: it is not known, rather than taken on the model's word. Anything else is left out; none: an empty list.
+ */
+export function agendaSaidOf(raw: unknown, points: number, lines: readonly TranscriptLine[]): AgendaSaid[] {
+    const stamps = new Set(lines.map((l) => formatClock(l.at)));
+    const out: AgendaSaid[] = [];
+    for (const e of list(raw)) {
+        if (!isRecord(e)) continue;
+        const point = agendaRef(e.point);
+        if (point === null || point < 1 || point > points || typeof e.discussed !== 'boolean' || out.some((x) => x.point === point)) continue;
+        if (!e.discussed) { out.push({ point, discussed: false }); continue; }
+        const at = parseClock(str(e.at));
+        if (at !== null && stamps.has(formatClock(at))) out.push({ point, discussed: true, at: formatClock(at) });
+    }
+    return out;
 }
 
 export interface EvidenceOptions {
@@ -130,6 +157,8 @@ export interface EvidenceOptions {
     notes?: readonly NoteSource[];
     /** The parts of the meeting were asked: keep them, and the part of every item. Absent: settled as before. */
     parts?: true;
+    /** Of every agenda point, whether it was talked about was asked: keep what can be checked (`agendaSaidOf`). Absent: settled as before. */
+    agendaPoints?: true;
 }
 
 const MAX_QUOTE = 300;
@@ -750,6 +779,9 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         out.noted = noted;
     }
 
+    // A point of the agenda the reading gave back; when it gave none back, any point the reader may hold (it checks against its own agenda)
+    const agendaSaid = opts.agendaPoints ? agendaSaidOf(o.agenda_points, json.agenda.length > 0 ? Math.min(json.agenda.length, MAX_AGENDA_SAID) : MAX_AGENDA_SAID, lines) : [];
+    if (agendaSaid.length > 0) out.agendaSaid = agendaSaid;
     if (opts.parts) {
         const end = lines.length > 0 ? lines[lines.length - 1].at : 0;
         const parts = readParts(o.parts, end);

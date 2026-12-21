@@ -65,8 +65,6 @@ const KIND_STATUS: Readonly<Record<EntryKind, AgendaStatus>> = {
 };
 export const MAX_AGENDA_POINTS = 40;
 const POINT_CHARS = 60;
-/** How far one long first word of an agenda point may run past the limit before it is cut */
-const FIRST_WORD_OVER = 20;
 
 /** The seconds of a time the note writes ("12:40", "1:02:03"); null when it is not one. */
 export function secondsOf(at: string | undefined): number | null {
@@ -88,31 +86,36 @@ export function agendaOutcomes(agenda: readonly string[], entries: readonly Entr
 }
 
 const pointWords = (point: string): string => plainLine(point).replace(/^\s*(?:\d+[.)]|[-*•])\s*/, '');
-function shortPoint(point: string): string {
-    const t = pointWords(point);
-    return t.length > POINT_CHARS ? `${t.slice(0, POINT_CHARS - 1).trimEnd()}…` : t;
-}
+const shortPoint = (point: string): string => clausePoint(point);
+
+/** Words a label never ends on: it would read as cut off */
+const DANGLING: ReadonlySet<string> = new Set(('a an the and or but nor of to in on at by for with from into onto as than that which who whose '
+    + 'is are was were be been being will would can could may might must shall should its their our your his her after before until while '
+    + 'including such like via per about over under between during within without').split(' '));
+/** The words up to the end, without a word it would dangle on and without trailing punctuation */
+const endAtWord = (t: string): string => {
+    const words = t.replace(/[\s,;:.!?-]+$/, '').split(/\s+/);
+    while (words.length > 1 && DANGLING.has(words[words.length - 1].toLowerCase().replace(/[^\p{L}]/gu, ''))) words.pop();
+    return words.join(' ').replace(/[\s,;:.!?-]+$/, '');
+};
 
 /**
- * An agenda point as the brief names it: whole when it fits; else up to its first clause break ("; ", ": ", ". " or " - ") when that
- * leaves words within the limit; else at the last whole word within it. When the first word alone is longer than the limit, that word is
- * kept whole while it is at most 20 characters over, else it is cut at the limit. "…" only when something was left out.
+ * An agenda point as a short label from its own words, never cut inside a word and never marked with "…" (the agenda's own file has the
+ * whole point): whole when it fits, without a full stop at its end; else up to its first clause break ("; ", ": ", ". ", ", " or
+ * " - ") when that leaves a word within the limit; else up to the last whole word within it. It never ends on a word that
+ * would leave it hanging ("and", "of the", "are"). One first word longer than the limit is kept whole.
  */
 export function clausePoint(point: string, max = POINT_CHARS): string {
-    const t = pointWords(point);
-    if (t.length <= max) return t;
-    const brk = /[;:.](?=\s)|\s[-–—]\s/.exec(t);
-    const clause = brk ? t.slice(0, brk.index).replace(/[\s,;:.!?-]+$/, '') : '';
-    // One character is kept for the "…"
-    const room = max - 1;
-    if (clause !== '' && clause.length <= room) return `${clause}…`;
-    const head = t.slice(0, room);
-    const cut = /\s/.test(t[room]) ? head.length : head.lastIndexOf(' ');
-    if (cut > 0) return `${head.slice(0, cut).replace(/[\s,;:.!?-]+$/, '')}…`;
-    // No whole word fits: the first word whole, up to 20 characters over the limit; past that, cut at the limit
-    const first = /^\S+/.exec(t)?.[0] ?? t;
-    if (first.length > max + FIRST_WORD_OVER) return `${t.slice(0, room)}…`;
-    return first.length === t.length ? t : `${first.replace(/[,;:.!?-]+$/, '')}…`;
+    const t = pointWords(point).trim();
+    if (t.length <= max) return t.replace(/(?<![.\d])[.;:,]+$/, '');
+    const brk = /[;:.,](?=\s)|\s[-–—]\s/.exec(t);
+    const clause = brk ? endAtWord(t.slice(0, brk.index)) : '';
+    if (/\p{L}/u.test(clause) && clause.length <= max) return clause;
+    const head = t.slice(0, max + 1);
+    const cut = head.lastIndexOf(' ');
+    if (cut > 0) return endAtWord(head.slice(0, /\s/.test(t[max] ?? ' ') ? max : cut));
+    // No whole word fits: the first word, whole
+    return /^\S+/.exec(t)?.[0] ?? t;
 }
 
 /** One line; '' without an agenda. */

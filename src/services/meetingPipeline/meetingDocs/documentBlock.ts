@@ -75,7 +75,9 @@ export interface DocPart {
     /** A meeting's agenda: its points instead of extracts. */
     agenda?: { points: AgendaPoint[]; leftOut: number };
 }
-export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = { settled: 'Settled', 'taken-on': 'Someone will do it', open: 'Still open', 'not-discussed': 'Not discussed', unsure: 'Not clear' };
+export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = {
+    settled: 'Settled', 'taken-on': 'Someone will do it', discussed: 'Discussed, nothing recorded', open: 'Still open', 'not-discussed': 'Not discussed', unsure: 'Not clear',
+};
 
 /** Plain notes: the points under what became of them, with the time to find it back. The words behind each are shown in the window before it is added. */
 function agendaLines(agenda: NonNullable<DocPart['agenda']>, notRead: number): string[] {
