@@ -2285,8 +2285,8 @@ export function migrateProtectedAndAttachmentSettings(old: Record<string, unknow
         : stored !== undefined && stored !== null && !(typeof stored === 'string' && stored.trim() === '');
     if (damaged) old.protectedListRejected = stored;
     else if (old.protectedListRejected === undefined) old.protectedListRejected = null;
-    // Sticky: by the next load the list reads as [], so only the user's own reconciliation clears it.
-    old.protectedListUnreadable = old.protectedListUnreadable === true || (damaged && readable.length === 0);
+    // Sticky, and set for ANY damage (even when some entries read): a partly lost list is a lost restriction. Only the user's own reconciliation clears it.
+    old.protectedListUnreadable = old.protectedListUnreadable === true || damaged;
     old.protectedFolders = readable;
     old.folderHolds = normaliseFolderHolds(old.folderHolds);
 

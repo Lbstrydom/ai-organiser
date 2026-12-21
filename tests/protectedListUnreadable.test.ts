@@ -39,11 +39,26 @@ describe('protected list: reading the stored value', () => {
         expect(s.protectedListRejected).toEqual(stored);
     });
 
-    it('a partly readable list keeps what it can read, records the original and does not pause', () => {
-        const s = load(['A', null]);
-        expect(s.protectedFolders).toEqual(['A']);
-        expect(s.protectedListUnreadable).toBe(false);
-        expect(s.protectedListRejected).toEqual(['A', null]);
+    it('a partly readable list keeps what it can read, records the original and PAUSES (a lost restriction is never silent)', () => {
+        const s = load(['Private', { folder: 'Confidential' }]);
+        expect(s.protectedFolders).toEqual(['Private']);
+        expect(s.protectedListUnreadable).toBe(true);
+        expect(isProtectionPaused(s)).toBe(true);
+        expect(s.protectedListRejected).toEqual(['Private', { folder: 'Confidential' }]);
+        // the pause is sticky across later loads
+        migrateOldSettings(s as never);
+        expect(s.protectedListUnreadable).toBe(true);
+        expect(s.protectedFolders).toEqual(['Private']);
+    });
+
+    it('a partly damaged list makes the sweep and capture inbox refuse until reconciled', async () => {
+        const s = load(['Private', null], { sweepInboxFolders: ['Inbox'] });
+        expect(sweepBlocker({ settings: { ...DEFAULT_SETTINGS, ...s } } as never)).toBe('protection-list-unreadable');
+        const { reconcileProtection } = await import('../src/commands/protectedFolderCommands');
+        const p = { settings: { ...DEFAULT_SETTINGS, ...s }, saveSettings: async () => {} };
+        expect((await reconcileProtection(p as never, ['Private', 'Confidential'])).ok).toBe(true);
+        expect(p.settings.protectedListUnreadable).toBe(false);
+        expect(p.settings.protectedListRejected).toBeNull();
     });
 
     it('a partly readable list stays flagged for the person across every later load, until they reconcile', () => {
