@@ -2,7 +2,7 @@
  * Context Menu Handler
  * Centralized right-click context menu registration for all plugin items.
  * Contributes the editor's right-click items to the one AI Organiser section
- * (src/ui/pluginMenu.ts): selection items (Highlight, Ask AI, Translate, Add to pending) and
+ * (src/ui/pluginMenu.ts): selection items (Highlight, Ask AI, Translate, Send selection to pending) and
  * cursor items (Digitise on an image line, Edit diagram in a mermaid fence, Quick peek on a source).
  */
 
