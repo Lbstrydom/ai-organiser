@@ -104,7 +104,7 @@ sweep or Plaud import on (AI workspaces alone do not offer it). One control, dra
   entries only) and the sweep approvals' `sourcePath` (`renameApprovals`, idempotent). It runs after every filing and for any rename of a markdown file while
   the import is on (`registerFollowRenames`), so it also holds with the inbox sweep off, and on every computer that sees the rename. The actions ledger is keyed
   by meeting and block id and needs nothing. A task already sent to Google is never changed.
-- **Links by id** (`noteLink.ts`, `noteLinkHandler.ts`): with filing on, a new meeting task carries `obsidian://ai-organiser-note?vault=…&id=<meeting id>&file=<path>`
+- **Links by id** (`noteLink.ts`, `noteLinkHandler.ts`): with filing on, a new meeting task carries `obsidian://ai-organiser-note?vault=…&id=<meeting id>` (short; links made before also carry `&file=<path>`, still read as a fallback)
   instead of the plain open link (off, and for sweep tasks: unchanged bytes). The handler only reads and opens: a well-formed id with exactly one note opens it;
   none tries the path; several opens nothing and says so.
 - **Suggestions** (`suggestFolders.ts`, `filingChoices.ts`): at most three, each with its reason (the project's folder; where earlier meetings with at least two
