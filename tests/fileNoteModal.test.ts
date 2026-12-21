@@ -38,6 +38,8 @@ import { createTFile } from './mocks/obsidian';
 import { FileNoteModal } from '../src/ui/modals/FileNoteModal';
 import { getTranslations } from '../src/i18n';
 import { flush, buttonsIn as buttons } from './helpers/testUtils';
+import { undoMove } from '../src/services/filing/fileNote';
+import { createTFolder } from './mocks/obsidian';
 
 type Opts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string };
 const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
@@ -82,7 +84,18 @@ describe('the filing window', () => {
         expect(at('Pick a date')).toBeLessThan(at('Trash'));
         // Later is no longer among the where-does-it-go choices
         expect(at('Archive')).toBeLessThan(at('Not yet: bring it back'));
+        // Suggested folders, then the Other folder search, then the Archive
+        expect(at('Other folder')).toBeLessThan(at('Archive'));
+        expect(at('File here')).toBeLessThan(at('Other folder'));
         expect(named(el, 'Tomorrow').parentElement).not.toBe(named(el, 'Archive').parentElement);
+    });
+
+    it('with archiveFirst the Archive stays at the top as the main button', () => {
+        const { el } = open({ later: '2026-12-01' });
+        const order = Array.from(el.querySelectorAll('h4, button')).map((n) => n.textContent);
+        expect(order.indexOf('Archive')).toBeLessThan(order.indexOf('Other folder'));
+        expect(order.indexOf('Archive')).toBeLessThan(order.indexOf('File here'));
+        expect(named(el, 'Archive').classList.contains('mod-cta')).toBe(true);
     });
 
     it('Later says when the note stayed in the inbox because it could not be moved', async () => {
@@ -184,7 +197,9 @@ describe('review: failures are not hidden, and the window is clear', () => {
         expect(fileHere[0].getAttribute('aria-label')).toContain('Scoring');
         const input = el.querySelector('.ai-organiser-filing-search input') as HTMLInputElement;
         input.value = 'zzz'; input.dispatchEvent(new Event('input'));
-        expect(el.textContent).toContain('No folder matches');
+        // With no match the window offers (or refuses) a new folder in place of "No folder matches"
+        expect(el.textContent).toContain('New folder');
+        expect(el.textContent).not.toContain('No folder matches');
         input.value = 'acme'; input.dispatchEvent(new Event('input'));
         expect(buttons(el).filter((b) => b.textContent === 'File here').length).toBe(fileHere.length + 1);
         expect(fileHere.filter((b) => b.classList.contains('mod-cta'))).toHaveLength(1);
@@ -432,5 +447,105 @@ describe('spellings corrected in a meeting note', () => {
         expect(el.textContent).not.toContain('Spellings you corrected');
         const ids = (h: string): string => h.replace(/ai-organiser-name-\d+/g, 'id');
         expect(ids(el.innerHTML)).toBe(ids(without));
+    });
+});
+
+describe('filing into a folder that does not exist yet', () => {
+    function openWithVault(folders: string[], settings: Record<string, unknown> = {}) {
+        const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
+        file.stat = { ctime: 0, mtime: 0, size: 1 };
+        planInput.mockReturnValue({ ...INPUT });
+        const entries = new Map<string, unknown>([[file.path, file]]);
+        const add = (path: string) => { const f = createTFolder(path); entries.set(path, f); (entries.get(path.slice(0, path.lastIndexOf('/'))) as { children: unknown[] } | undefined)?.children.push(f); return f; };
+        folders.forEach(add);
+        const made: string[] = [];
+        const trashed: string[] = [];
+        const vault = {
+            getAbstractFileByPath: (p: string) => entries.get(p) ?? null,
+            getAllLoadedFiles: () => [...entries.values()].map((e) => ({ path: (e as { path: string }).path })),
+            read: async () => noteText,
+            createFolder: async (p: string) => { add(p); made.push(p); },
+        };
+        const fileManager = { trashFile: async (f: { path: string }) => { entries.delete(f.path); trashed.push(f.path); const parent = entries.get(f.path.slice(0, f.path.lastIndexOf('/'))) as { children: unknown[] } | undefined; if (parent) parent.children = parent.children.filter((c) => c !== f); } };
+        const plugin = { t: getTranslations('en'), settings: { paraRoots: [{ path: '1 Projects', kind: 'projects' }], protectedFolders: [], sweepInboxFolders: ['0 Inbox'], laterFolder: '', feedsFolder: '', ...settings }, app: { vault, fileManager } };
+        const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
+        modal.open();
+        const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
+        const type = (text: string): void => { const input = el.querySelector('.ai-organiser-filing-search input') as HTMLInputElement; input.value = text; input.dispatchEvent(new Event('input')); };
+        return { el, type, made, trashed, entries, add };
+    }
+    const MOVED = { ok: true, value: { kind: 'moved', receipt: { file: {}, from: '0 Inbox/Scoring workshop.md', to: '1 Projects/Scoring/Phase two/x.md', later: null, renames: 0 } } };
+
+    it('the new-folder row appears only when nothing matches, and marks the part that does not exist yet', () => {
+        const { el, type } = openWithVault(['1 Projects', '1 Projects/Scoring']);
+        type('acme');
+        expect(el.querySelector('.ai-organiser-filing-new')).toBeNull();
+        expect(el.textContent).not.toContain('New folder');
+        type('1 Projects/Scoring/Phase two');
+        const row = el.querySelector('.ai-organiser-filing-new')!;
+        expect(row.textContent).toContain('New folder');
+        expect(row.querySelector('.ai-organiser-filing-new-path')!.textContent).toBe('1 Projects/Scoring/Phase two');
+        expect(row.querySelector('.ai-organiser-filing-new-part')!.textContent).toBe('Phase two');
+        expect(named(el, 'Create and file here')).toBeDefined();
+        // the existing folder's close match still lists first and has no new-folder row
+        type('Scoring');
+        expect(el.querySelector('.ai-organiser-filing-new')).toBeNull();
+    });
+
+    it('a refused path says why under the row and offers no button', () => {
+        const { el, type } = openWithVault(['1 Projects']);
+        type('Elsewhere/Thing');
+        expect(el.querySelector('.ai-organiser-filing-new')!.textContent).toContain('not inside one of your main folders');
+        expect(named(el, 'Create and file here')).toBeUndefined();
+        const none = openWithVault(['1 Projects'], { paraRoots: [] });
+        none.type('1 Projects/Thing');
+        expect(none.el.textContent).toContain('none is set up yet');
+        expect(named(none.el, 'Create and file here')).toBeUndefined();
+    });
+
+    it('Create and file here makes exactly the missing levels and files into the last', async () => {
+        fileNoteMock.mockResolvedValue(MOVED);
+        const { el, type, made } = openWithVault(['1 Projects', '1 Projects/Scoring']);
+        type('1 Projects/Scoring/Phase two/Notes');
+        named(el, 'Create and file here').click();
+        await vi.waitFor(() => expect(notices).toHaveLength(1));
+        expect(made).toEqual(['1 Projects/Scoring/Phase two', '1 Projects/Scoring/Phase two/Notes']);
+        expect(fileNoteMock.mock.calls[0][1]).toEqual({ path: '0 Inbox/Scoring workshop.md', to: { type: 'move', folder: '1 Projects/Scoring/Phase two/Notes' } });
+        expect((notices[0] as DocumentFragment).textContent).toContain('1 Projects/Scoring/Phase two/Notes');
+    });
+
+    it('a failed move removes the folders just made and says what to do', async () => {
+        fileNoteMock.mockResolvedValue({ ok: false, error: 'filing-name-taken' });
+        const { el, type, made, trashed } = openWithVault(['1 Projects']);
+        type('1 Projects/A/B');
+        named(el, 'Create and file here').click();
+        await vi.waitFor(() => expect(trashed).toHaveLength(2));
+        expect(made).toEqual(['1 Projects/A', '1 Projects/A/B']);
+        expect(trashed).toEqual(['1 Projects/A/B', '1 Projects/A']);
+        expect(el.querySelector('[role="status"]')!.textContent).toContain('already has a note with the same name');
+    });
+
+    async function undoAfterFiling(prepare?: (v: ReturnType<typeof openWithVault>) => void) {
+        fileNoteMock.mockResolvedValue(MOVED);
+        vi.mocked(undoMove).mockResolvedValue({ ok: true, value: undefined } as never);
+        const v = openWithVault(['1 Projects']);
+        v.type('1 Projects/A/B');
+        named(v.el, 'Create and file here').click();
+        await vi.waitFor(() => expect(notices).toHaveLength(1));
+        prepare?.(v);
+        (Array.from((notices[0] as DocumentFragment).querySelectorAll('button')).find((b) => b.textContent === 'Undo') as HTMLButtonElement).click();
+        await vi.waitFor(() => expect(notices).toHaveLength(2));
+        return v;
+    }
+
+    it('Undo puts the note back, then removes the folders this filing made while they are empty', async () => {
+        const v = await undoAfterFiling();
+        expect(undoMove).toHaveBeenCalledTimes(1);
+        expect(v.trashed).toEqual(['1 Projects/A/B', '1 Projects/A']);
+    });
+
+    it('Undo keeps a folder that now holds something', async () => {
+        const v = await undoAfterFiling((x) => { (x.entries.get('1 Projects/A/B') as { children: unknown[] }).children.push(createTFile('1 Projects/A/B/other.md')); });
+        expect(v.trashed).toEqual([]);
     });
 });

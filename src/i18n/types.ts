@@ -4931,6 +4931,9 @@ export interface Translations {
         fileHere: string;
         fileHereIn: string;
         noFolderMatches: string;
+        newFolder: string;
+        createAndFile: string;
+        createAndFileIn: string;
         undecidedOne: string;
         undecidedMany: string;
         reviewThem: string;
