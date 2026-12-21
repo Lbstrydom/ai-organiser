@@ -229,6 +229,8 @@ function splitOnAnd(clause: string): string[] {
     return out;
 }
 
+const CLAUSE_NEGATORS = new Set(['not', 'no', 'never', "didn't", 'didnt', "wasn't", 'wasnt', "hasn't", 'hasnt', "haven't", 'failed', 'without']);
+
 function changeStatement(label: string, num: string, texts: readonly string[]): Direction | 'any' | null {
     const want = contentWords(label);
     // One claim at a time: "North grew 5%, while South grew 2%" lends South nothing (audit B-r3 H1).
@@ -238,6 +240,8 @@ function changeStatement(label: string, num: string, texts: readonly string[]): 
         const have = contentWords(text);
         // Every word of the tile's label, so "South revenue" never borrows "North revenue grew 5%" (audit B-r2 H1).
         if (want.size > 0 && ![...want].every((w) => have.has(w))) continue;
+        // "did not grow 5%" states no change (audit B-r5 H1).
+        if (text.toLowerCase().split(/[^\p{L}']+/u).some((w) => CLAUSE_NEGATORS.has(w))) continue;
         const up = UP_WORDS.test(text);
         const down = DOWN_WORDS.test(text);
         if (up && !down) return 'up';

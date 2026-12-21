@@ -88,3 +88,12 @@ describe('resolveReviewerFamily', () => {
         expect(r.ok && r.value.modelOverride).toBeTruthy();
     });
 });
+
+describe('resolveReviewerFamily never throws (audit B-r5 H3)', () => {
+    it('turns a throwing key probe into an error result', () => {
+        const boom = (): boolean => { throw new Error('keychain locked'); };
+        const roles = { storyboardGenerator: null, independentCritic: { provider: 'openai', model: '' } } as unknown as ReviewerFamilyContext['roles'];
+        expect(() => resolveReviewerFamily('structural_critic', ctx(profile('claude', 'latest-sonnet'), [], { hasKey: boom, roles }))).not.toThrow();
+        expect(() => resolveReviewerFamily('structural_critic', ctx(profile('claude', 'latest-sonnet'), [], { hasKey: boom }))).not.toThrow();
+    });
+});

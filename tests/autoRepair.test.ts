@@ -231,3 +231,17 @@ describe('audit B-r4 regressions', () => {
         expect(r.ok && r.value.storyboard.slides[0].core_message.startsWith('FIXED')).toBe(false);
     });
 });
+
+describe('audit B-r5 regressions', () => {
+    it('reports the returned outline when the revision is rejected (H4)', async () => {
+        const target = finding({ id: 'a', subject: { slideId: 's1' } });
+        const revised: ConsultantStoryboard = { ...storyboard(), slides: storyboard().slides.map((s) => ({ ...s, core_message: `FIXED ${s.core_message}` })) };
+        const topic = finding({ id: 't', ruleId: 'TI-TOPIC', predicate: 'TI-TOPIC', subject: { slideId: 's2' } });
+        const r = await runStorylineRepair({
+            storyboard: storyboard(), policy: on, findings: [target], revise: async () => ok(revised),
+            check: (sb) => (sb.slides[0].core_message.startsWith('FIXED') ? { findings: [topic], passes: [pass()] } : { findings: [target], passes: [] }),
+        });
+        expect(r.ok && r.value.report.resolved).toEqual([]);
+        expect(r.ok && r.value.report.end).toBe('stalled');
+    });
+});

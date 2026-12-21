@@ -151,7 +151,9 @@ export async function runStorylineRepair(input: StorylineRepairInput): Promise<R
         const keep = cls.resolved.length > 0 && !newEnforced(before, after);
         const end: RoundEnd = !keep ? 'stalled' : cls.unresolved.length === 0 && cls.unverified.length === 0 ? 'converged' : 'capped';
         logger.debug('Presentation', `storyline repair: ${end} resolved=${cls.resolved.length} unresolved=${cls.unresolved.length} unverified=${cls.unverified.length}`);
-        return ok({ storyboard: keep ? merged : input.storyboard, report: { kind: 'storyline', rounds: 1, end, ...cls } });
+        // A rejected revision changed nothing: the report describes the outline that is returned (audit B-r5 H4).
+        const shown = keep ? cls : classifyTargets(targets, before);
+        return ok({ storyboard: keep ? merged : input.storyboard, report: { kind: 'storyline', rounds: 1, end, ...shown } });
     } catch (e) {
         logger.warn('Presentation', `storyline repair failed: ${e instanceof Error ? e.message : String(e)}`);
         return err('storyline-repair-failed');

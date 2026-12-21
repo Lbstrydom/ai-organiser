@@ -11,7 +11,7 @@
  * Cluster D critic resolves through `independent_critic` for a cross-family check.
  */
 import type { Result } from '../../core/result';
-import { ok } from '../../core/result';
+import { err, ok } from '../../core/result';
 import type { AdapterType } from '../adapters';
 import type { ProviderProfile } from '../providerProfile';
 import type { Fidelity } from '../types';
@@ -227,7 +227,10 @@ const AZURE_SURFACES: readonly AdapterType[] = ['azure-claude', 'azure-openai'];
  * provider with `fellBackToMain: true`, which the handler shows as `critic-model-unavailable`. Never throws.
  */
 export function resolveReviewerFamily(role: PresentationRole, ctx: ReviewerFamilyContext): Result<ResolvedRole> {
-    const plain = (): Result<ResolvedRole> => resolvePresentationRole(role, ctx);
+    // Never throws (audit B-r5 H3): the plain resolution is guarded too, and a failure there is an error result.
+    const plain = (): Result<ResolvedRole> => {
+        try { return resolvePresentationRole(role, ctx); } catch (e) { return err(e instanceof Error ? e.message : String(e)); }
+    };
     if (settingForRole(role) !== 'independentCritic' || ctx.reviewerFamily !== 'other' || ctx.roles.independentCritic) return plain();
     try {
         const generator = resolvePresentationRole('storyboard_generator', ctx);

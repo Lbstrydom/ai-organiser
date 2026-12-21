@@ -352,3 +352,30 @@ describe('audit B-r4 regressions', () => {
         expect(recommendedOption(['Alpha', 'Beta'], 'Beta is the better route; Alpha was rejected')).toBe(1);
     });
 });
+
+describe('audit B-r5 regressions', () => {
+    it('does not take a negated change as stated (H1)', () => {
+        const slide: StoryboardSlide = {
+            ...base, id: 's10', role: 'proof', action_title: 'South revenue led the quarter', suggested_visual: 'bar',
+            core_message: 'North revenue did not grow 5%. South revenue grew 2%. West revenue grew 3%.',
+            visual_data: { type: 'bar', unit: 'm', items: [
+                { label: 'North revenue', value: 40, evidence_span_id: 'e1' },
+                { label: 'South revenue', value: 30, evidence_span_id: 'e1' },
+                { label: 'West revenue', value: 20, evidence_span_id: 'e1' },
+            ] },
+        };
+        const res = accept(slide, 'kpi-row', { tiles: [
+            { itemRef: 's10.r1', delta: '+5%', direction: 'up' },
+            { itemRef: 's10.r2', delta: '+2%', direction: 'up' },
+            { itemRef: 's10.r3', delta: '+3%', direction: 'up' },
+        ] });
+        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+    });
+
+    it('keeps a KPI direction in the loose fallback (H2)', async () => {
+        const { normalisePatternBlock } = await import('../src/services/presentationIr/patternBlocks');
+        const tiles = Array.from({ length: 6 }, (_, i) => ({ value: `${80 + i}`, label: `Metric ${i}`, delta: '5%', direction: 'down' }));
+        const n = normalisePatternBlock({ kind: 'pattern', pattern: 'kpi-row', tiles });
+        expect(JSON.stringify(n.fallback)).toContain('5% — down');
+    });
+});

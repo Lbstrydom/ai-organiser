@@ -242,6 +242,8 @@ function entryLine(e: unknown): string[] {
     const parts = looseTexts(o);
     if (typeof o.status === 'string' && (STATUS_WORDS as readonly string[]).includes(o.status)) parts.push(statusLabel(o.status as StatusWord));
     if (o.recommended === true) parts.push('recommended');
+    // A KPI's direction is a fact too (audit B-r5 H2).
+    if (o.direction === 'up' || o.direction === 'down') parts.push(o.direction);
     return fitLine(parts);
 }
 
