@@ -26,7 +26,7 @@ const EARLIER: ReadonlyArray<readonly [string, string]> = [
 export const DOCS_BLOCK: BlockKind = {
     open: DOCS_OPEN, close: DOCS_CLOSE, heading: DOCS_HEADING, partPrefix: '<!-- aio:meeting-doc ', partClose: PART_CLOSE,
     partOpen: /^<!-- aio:meeting-doc v=1 id=([0-9a-f]{12}) talk=([0-9a-f]{12}) sum=([0-9a-f]{12}) -->$/, changed: 'meeting-docs-block-changed',
-    earlier: EARLIER, above: MINUTES_OPEN,
+    earlier: EARLIER, above: MINUTES_OPEN, headless: true,
 };
 
 const cells = (row: string): string => row.split(' | ').map(harmless).join(' | ');

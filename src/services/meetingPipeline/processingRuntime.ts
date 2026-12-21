@@ -1718,7 +1718,8 @@ export class ProcessingRuntime {
      */
     private async documentsOf(notePath: string, note: string | null, signal: AbortSignal): Promise<ContextDocument[]> {
         const read = this.deps.documentRead?.bind(this.deps);
-        if (note === null || !read) return [];
+        // Off means absent: no document reaches a generation or its digest.
+        if (!meetingDocumentsOn(this.plugin.settings) || note === null || !read) return [];
         const list = documentListOf(note);
         if (list === 'none') return [];
         if (list === 'invalid') { this.tellProblem(notePath, 'meeting-documents-list-invalid'); return []; }

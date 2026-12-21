@@ -545,7 +545,7 @@ describe('the minutes by what the meeting did', () => {
         ],
     };
     it('reads the documents named with the meeting as context: spelling words, slide pointers and a check of figures', async () => {
-        const { c, whole, read, told } = await withAgenda(true, async () => ok(['Hedge', 'Party place', 'Parking']), { 'Decks/party.pptx': DECK });
+        const { c, whole, read, told } = await withAgenda({ meetingDocuments: true }, async () => ok(['Hedge', 'Party place', 'Parking']), { 'Decks/party.pptx': DECK });
         expect(c.journal().rec1.stage).toBe('written');
         expect(read).toEqual(['Decks/party.pptx']);
         expect(told).toEqual([]);
@@ -562,9 +562,18 @@ describe('the minutes by what the meeting did', () => {
         expect(text).not.toContain('Koi, liner');
         expect(text).not.toContain('village hall');
     });
+    it('reads no document, and the digest holds none, while documents are off', async () => {
+        const { c, whole, read, told, runtime } = await withAgenda(true, async () => ok(['Hedge', 'Party place', 'Parking']), { 'Decks/party.pptx': DECK });
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(read).toEqual([]);
+        expect(told).toEqual([]);
+        expect(whole!.prompt).not.toContain('<document_words>');
+        expect(note(c)).not.toContain('party.pptx|');
+        expect(runtime).toBeDefined();
+    });
     it('makes the note without a document that cannot be read, and says so', async () => {
         for (const bad of ['fail', 'throw']) {
-            const { c, whole, told } = await withAgenda(true, async () => ok(['Hedge']), { 'Decks/party.pptx': bad });
+            const { c, whole, told } = await withAgenda({ meetingDocuments: true }, async () => ok(['Hedge']), { 'Decks/party.pptx': bad });
             expect(c.journal().rec1.stage).toBe('written');
             expect(told).toEqual(['meeting-documents-unreadable']);
             expect(whole!.prompt).not.toContain('<document_words>');
@@ -572,13 +581,13 @@ describe('the minutes by what the meeting did', () => {
         }
     });
     it('keeps out a document the keep-out rules now cover, and says so', async () => {
-        const { c, whole, told } = await withAgenda(true, async () => err('meeting-docs-kept-out'), { 'Decks/party.pptx': 'kept' });
+        const { c, whole, told } = await withAgenda({ meetingDocuments: true }, async () => err('meeting-docs-kept-out'), { 'Decks/party.pptx': 'kept' });
         expect(c.journal().rec1.stage).toBe('written');
         expect(told).toEqual(['meeting-docs-kept-out', 'meeting-docs-kept-out']);
         expect(whole!.prompt).not.toContain('<document_words>');
     });
     it('says so when the list of documents in the note is wrong, and reads none of it', async () => {
-        const { c, read, told } = await withAgenda(true, async () => ok(['Hedge']), { '../escape.pdf': DECK });
+        const { c, read, told } = await withAgenda({ meetingDocuments: true }, async () => ok(['Hedge']), { '../escape.pdf': DECK });
         expect(c.journal().rec1.stage).toBe('written');
         expect(read).toEqual([]);
         expect(told).toEqual(['meeting-documents-list-invalid']);

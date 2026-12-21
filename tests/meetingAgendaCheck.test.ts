@@ -3,19 +3,20 @@
  * The "Agenda check" section of a meeting note: the agenda points the meeting did not cover, one link line per document, after the
  * Next steps. Names, words and files here are invented.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { codeOnlyBrief, type BriefInput, type ExecBriefV1, type Row } from '../src/services/meetingPipeline/execBrief';
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import type { BriefMeetingContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
-import { ALL_COVERED, cleanTitle, documentFileText, documentLabel, reflected, reflectedLines } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
+import { ALL_COVERED, cleanTitle, documentFileText, documentLabel, readDocumentFile, reflected, reflectedLines } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
 import {
-    addPart, convertEarlier, DOCS_OPEN, earlierParts, findBlock, renderPart, takeDocuments, type DocPart,
+    addPart, convertEarlier, DOCS_OPEN, earlierParts, findBlock, removePart, renderPart, takeDocuments, type DocPart,
 } from '../src/services/meetingPipeline/meetingDocs/documentBlock';
 import type { AgendaPoint } from '../src/services/meetingPipeline/meetingDocs/agenda';
 import { checksum as checksumOf } from '../src/services/meetingPipeline/meetingDocs/ownedBlock';
 import { err, ok, type Result } from '../src/core/result';
 import { saveDocumentFile } from '../src/services/meetingPipeline/meetingDocs/documentFileWriter';
+import { en } from '../src/i18n/en';
 import { NOTE, signal, world } from './helpers/meetingDocWorld';
 import { NOTES, ID, content, options } from './helpers/meetingDocOffCases';
 
@@ -43,21 +44,20 @@ describe('what the check says about an agenda', () => {
         ]);
     });
 
-    it('leaves out a point that Decided or Still open already say, also one nobody discussed', () => {
-        const note = '## Decided\n- Budget approved for the quarter\n\n## Still open\n- Hiring plan for the autumn is not agreed\n\n## Next steps\n- Parking for visitors: Pat will check\n';
+    it('always lists a point nobody discussed, and leaves out a talked-about point only when a line there reads the same', () => {
+        const note = '## Decided\n- Budget approved for the quarter\n\n## Still open\n- Hiring plan for the autumn.\n\n## Next steps\n- Parking for visitors: Pat will check\n';
         const said = reflectedLines(note);
-        expect(said).toEqual(['- Budget approved for the quarter', '- Hiring plan for the autumn is not agreed']);
-        const got = lines(agendaPart([pt('Hiring plan for the autumn', 'open'), pt('Budget approved for the quarter', 'not-discussed'), pt('Parking for visitors', 'not-discussed')]), said);
-        expect(got.slice(0, -1)).toEqual(['- Parking for visitors: not discussed']);
+        expect(said).toEqual(['- Budget approved for the quarter', '- Hiring plan for the autumn.']);
+        const got = lines(agendaPart([pt('hiring PLAN for the  autumn', 'open'), pt('Budget approved for the quarter', 'not-discussed'), pt('Parking for visitors', 'not-discussed')]), said);
+        expect(got.slice(0, -1)).toEqual(['- Budget approved for the quarter: not discussed', '- Parking for visitors: not discussed']);
     });
 
-    it('does not take a line for the point when a word differs, or when only stop words and one word are shared', () => {
-        const said = ['- Reject the budget'];
-        expect(lines(agendaPart([pt('Approve the budget', 'not-discussed')]), said)[0]).toBe('- Approve the budget: not discussed');
-        expect(reflected('Approve the budget', ['- Approve the budget for this year'])).toBe(true);
-        expect(reflected('The plan for the team', ['- the team will be in the plan'])).toBe(true);
+    it('never takes a similar line for the point: a word that differs keeps it listed', () => {
+        expect(lines(agendaPart([pt('Approve the budget', 'open')]), ['- Reject the budget'])[0]).toBe('- Approve the budget: not agreed');
+        expect(lines(agendaPart([pt('Approve production budget', 'open')]), ['- Approve marketing budget'])[0]).toBe('- Approve production budget: not agreed');
+        expect(lines(agendaPart([pt('Approve production budget', 'unsure')]), ['- Approve production budget for this year'])[0]).toBe('- Approve production budget: not clear');
+        expect(reflected('Approve the budget', ['1. Approve the budget!'])).toBe(true);
         expect(reflected('Budget', ['- Budget approved'])).toBe(false);
-        expect(reflected('Hiring plan', ['- the plan is to hire'])).toBe(false);
     });
 
     it('says in one line that every point was covered, and does not when one is not clear', () => {
@@ -356,5 +356,48 @@ describe('when the note cannot be made today\'s', () => {
             expect(convertEarlier(edited, new Map())).toBeNull();
         }
         expect(earlierParts(base)).not.toBeNull();
+    });
+});
+
+describe('what the person adds to a part', () => {
+    it('is noticed, also a heading line, and the part is then left alone', () => {
+        const note = added(write(fresh, briefContent, true), agendaPart([pt('Parking for visitors', 'not-discussed')]));
+        expect(findBlock(note.split('\n'))).toMatchObject({ state: 'ok', parts: [{ changed: false }] });
+        const edited = note.replace('<!-- /aio:meeting-doc -->', '### My notes\n<!-- /aio:meeting-doc -->');
+        expect(findBlock(edited.split('\n'))).toMatchObject({ state: 'ok', parts: [{ changed: true }] });
+        expect(addPart(edited, renderPart(agendaPart([])), A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+        expect(removePart(edited, A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+    });
+});
+
+describe('the checksum of a document file', () => {
+    it('reads back as whole, and one changed character is not', () => {
+        const text = documentFileText(meetingId, A, 'Agenda', ['- Start 2027', '- Next'], 'Docs/agenda.pdf');
+        expect(readDocumentFile(text)).toEqual({ id: A, of: meetingId, whole: true });
+        expect(readDocumentFile(text.replace(/\r?\n/g, '\r\n'))?.whole).toBe(true);
+        expect(readDocumentFile(text.replace('2027', '2028'))?.whole).toBe(false);
+        expect(readDocumentFile(`${text}x`)?.whole).toBe(false);
+    });
+});
+
+describe('the remake command', () => {
+    it('makes the note today\'s before the summary, and stops without a remake when that fails', async () => {
+        const { DEFAULT_SETTINGS } = await import('../src/core/settings');
+        const order: string[] = [];
+        let upgraded: { ok: boolean; error?: string } = { ok: true };
+        vi.doMock('../src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts', () => ({ meetingDocuments: () => ({ upgradeNote: async () => { order.push('upgrade'); return upgraded; } }) }));
+        const file = { path: 'M/a.md', extension: 'md' };
+        const regenerate = vi.fn(async () => { order.push('remake'); return { ok: true, value: { newActions: 0 } }; });
+        const plugin = { t: en, settings: { ...DEFAULT_SETTINGS, meetingDocuments: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } }, app: { workspace: { getActiveFile: () => file } }, plaudImport: { processing: { regenerate }, names: { meetingOf: () => null } } };
+        vi.resetModules();
+        const fresh2 = await import('../src/commands/plaudImportCommands');
+        await fresh2.regenerateMeetingSummary(plugin as never, file as never);
+        expect(order).toEqual(['upgrade', 'remake']);
+        order.length = 0;
+        upgraded = { ok: false, error: 'meeting-docs-file-not-saved' };
+        await fresh2.regenerateMeetingSummary(plugin as never, file as never);
+        expect(order).toEqual(['upgrade']);
+        expect(regenerate).toHaveBeenCalledTimes(1);
+        vi.doUnmock('../src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts');
     });
 });

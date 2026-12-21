@@ -17,27 +17,13 @@ const PAGES: Record<DocumentKind, [string, string]> = {
     pptx: ['slide', 'slides'], docx: ['section', 'sections'], pdf: ['page', 'pages'], image: ['picture', 'pictures'], xlsx: ['sheet', 'sheets'],
 };
 
-/** Words that never make a line "the same" as another. */
-const STOP_WORDS: ReadonlySet<string> = new Set(['the', 'and', 'for', 'with', 'a', 'an', 'of', 'to', 'in', 'on', 'by', 'be', 'is', 'are', 'will', 'this', 'that']);
+/** A line without its case, punctuation, spacing and leading bullet: two lines that read the same are the same text. */
+const plain = (text: string): string => text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** The words of a line that say something: three letters or more, and no stop word. */
-function wordsOf(text: string): string[] {
-    return (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !STOP_WORDS.has(w));
-}
-
-/**
- * Whether one line of `lines` already says the point: the line holds at least two of the point's content words and two thirds of them.
- * A point of one content word is never taken as said, and neither is one that differs in a word ("Reject" for "Approve"). Decided and
- * Still open already say it, so the check does not say it a second time.
- */
+/** Whether a line of `lines` says the point in the same words (after `plain`). No word heuristic: a point is left out only when it reads the same. */
 export function reflected(point: string, lines: readonly string[]): boolean {
-    const own = [...new Set(wordsOf(point))];
-    if (own.length === 0) return false;
-    const need = Math.max(2, Math.ceil((own.length * 2) / 3));
-    return lines.some((line) => {
-        const there = new Set(wordsOf(line));
-        return own.filter((w) => there.has(w)).length >= need;
-    });
+    const own = plain(point);
+    return own !== '' && lines.some((line) => plain(line) === own);
 }
 
 /** The lines of the note that Decided and Still open hold (the brief layout), or the decision and risk callouts of a classic glance. */
@@ -61,8 +47,8 @@ export function agendaCheckLines(points: readonly AgendaPoint[], said: readonly 
         const word = NOT_SAID[p.state];
         if (word === undefined) return [];
         const point = clausePoint(p.words);
-        // A point that Decided or Still open already say is told there.
-        return reflected(point, said) ? [] : [`- ${harmless(point)}: ${word}`];
+        // A point nobody discussed is always listed; one that was talked about but not settled is left out only when Decided or Still open say it in the same words.
+        return p.state !== 'not-discussed' && reflected(point, said) ? [] : [`- ${harmless(point)}: ${word}`];
     });
     if (missing.length > 0) return missing;
     return points.length > 0 && points.every((p) => NOT_SAID[p.state] === undefined) ? [ALL_COVERED] : [];
@@ -111,7 +97,7 @@ export function readDocumentFile(text: string): { id: string; of: string; whole:
     const of = prop('aio-document-of');
     const sum = prop('aio-document-sum');
     if (id === undefined || of === undefined || sum === undefined) return null;
-    return { id, of, whole: checksum(`\n${text.slice(m[0].length)}`) === sum };
+    return { id, of, whole: checksum(text.slice(m[0].length)) === sum };
 }
 
 // ---- an earlier note's part -------------------------------------------------------------------------------------------------------

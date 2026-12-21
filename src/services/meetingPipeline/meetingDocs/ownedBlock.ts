@@ -26,6 +26,8 @@ export interface BlockKind {
     below?: string;
     /** The line this block stands in front of (the minutes block's opening line): after the actions, else after the actions' section. */
     above?: string;
+    /** Parts of today's version have no `###` line of their own: with this block's own heading, the checksum covers the whole part, so a line the person adds never goes unnoticed. */
+    headless?: boolean;
 }
 
 /** One line of plain text: nothing in it can start a link, embed, tag, comment, HTML, formula, block id or inline field. */
@@ -102,7 +104,7 @@ export function findOwned(kind: BlockKind, lines: readonly string[]): FoundBlock
             if (!open) return { state: 'broken' };
             const [, id, talk, sum] = open.match;
             const inside = lines.slice(open.at + 1, i);
-            const head = inside.findIndex((l) => l.startsWith('### '));
+            const head = kind.headless === true && lines[start + 1]?.trim() === kind.heading ? -1 : inside.findIndex((l) => l.startsWith('### '));
             const own = head >= 0 ? inside[head].slice(4) : [...inside].reverse().find((l) => /^\[\[[^\]]*\]\]$/.test(l.trim())) ?? [...inside].reverse().find((l) => l.trim() !== '') ?? '';
             const name = own.trim().replace(/^\[\[(?:[^\]|]*\|)?([^\]]*)\]\]$/, '$1').replace(/\\(.)/g, '$1').replace(/\u200b/g, '');
             if (parts.some((p) => p.id === id)) return { state: 'broken' };

@@ -84,6 +84,12 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
     const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
+    // With documents on, an earlier note's "documents" part is made the "Agenda check" first: each document goes into its own file, then the note
+    // changes. When that fails the person is told and nothing else is changed, the summary included.
+    if (meetingDocumentsOn(plugin.settings)) {
+        const upgraded = await meetingDocuments(plugin).upgradeNote(file.path);
+        if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, 'meeting-docs-agenda-check-not-updated')), 9000); return; }
+    }
     // Today's remake is called exactly as before; only the parts window asks to reuse the reading
     const res = how.reuse ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
     if (!res.ok) {
@@ -92,12 +98,6 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         const meeting = NAMES_CODES.includes(res.error) ? runtime.names.meetingOf(file.path) : null;
         if (meeting !== null) openMeetingNames(plugin, meeting);
         return;
-    }
-    // With documents on, an earlier note's "documents" part is made the "Agenda check" now: the remake is where the note is made anew.
-    // A conversion that failed is the one outcome told: the summary was remade, the Agenda check was not brought up to date.
-    if (meetingDocumentsOn(plugin.settings)) {
-        const upgraded = await meetingDocuments(plugin).upgradeNote(file.path);
-        if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, 'meeting-docs-agenda-check-not-updated')), 9000); return; }
     }
     if (res.value.unchanged) { new Notice(upToDateText(plugin.t.meetingNames, res.value.unchanged), 8000); return; }
     new Notice([plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), ...(res.value.named ? [plugin.t.meetingNames.namesInKeptActions] : []), ...(res.value.stayed ? [plural(plugin.t.meetingNames.actionsStayed, res.value.stayed)] : [])].join(' '), 8000);

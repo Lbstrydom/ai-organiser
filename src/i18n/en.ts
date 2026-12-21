@@ -4651,7 +4651,7 @@ export const en: Translations = {
         "meeting-docs-no-sheet": { message: "No sheet is ticked.", nextStep: "Tick at least one sheet, or remove the file." },
         "meeting-docs-block-changed": { message: "You changed the documents part of the note.", nextStep: "Nothing was written. Delete that file’s part in the note first if you want a new one." },
         "meeting-docs-file-not-saved": { message: "The document's own file could not be saved beside the meeting's files, so the note was not changed.", nextStep: "Check that the folder of the transcript is not protected and has no other file of that name, then try again." },
-        "meeting-docs-agenda-check-not-updated": { message: "The summary was remade, but the Agenda check in the note could not be updated.", nextStep: "Make the summary again, or add the documents again, and check that the folder of the transcript is not protected." },
+        "meeting-docs-agenda-check-not-updated": { message: "The Agenda check in the note could not be brought up to date, so the summary was not remade.", nextStep: "Check that the folder of the transcript is not protected, then make the summary again." },
         "meeting-tasks-no-column": { message: "The column with the tasks is not known.", nextStep: "Choose under \"Task\" the column that has the names of the tasks." },
         "meeting-tasks-not-whole": { message: "This sheet is not read completely, so a missing task could not be noticed.", nextStep: "Export or filter a smaller list, or take away the tick and add it as a normal file." },
         "meeting-tasks-no-tasks": { message: "No tasks were found in this file.", nextStep: "Choose another sheet or column, or take away the tick for a shared task list." },
