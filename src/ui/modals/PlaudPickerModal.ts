@@ -155,8 +155,10 @@ export class PlaudPickerModal extends Modal {
 
         const visible = this.rows.filter((r) => r.outcome !== null || !this.isHidden(r.rec.id, list));
         if (visible.length === 0) el.createEl('p', { text: t.empty.replace('{date}', describeShortDay(list.since, Date.now())) });
+        const shownRows = visible.slice(0, this.shown);
+        this.drawSelectAll(el, shownRows.filter((r) => this.canTick(r)));
         const listEl = el.createEl('ul', { cls: 'ai-organiser-plaud-list' });
-        for (const row of visible.slice(0, this.shown)) this.drawRow(listEl.createEl('li'), row);
+        for (const row of shownRows) this.drawRow(listEl.createEl('li'), row);
         if (visible.length > this.shown) this.button(el, t.showMore, () => { this.shown += PAGE; this.render(); }, 'more');
 
         // What to do with the ticked recordings sits right under them, not after the sections below
@@ -185,6 +187,26 @@ export class PlaudPickerModal extends Modal {
 
         const footer = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
         this.button(footer, t.close, () => this.close(), 'close');
+    }
+
+    /** A row whose checkbox can be changed now: not busy, and untouched or failed before. Exactly the rows an import would accept. */
+    private canTick(r: Row): boolean {
+        return !this.busy && (r.outcome === null || r.outcome.kind === 'error');
+    }
+
+    /** One tri-state checkbox over the rows that can be ticked now; it never touches a row the import would refuse. */
+    private drawSelectAll(el: HTMLElement, eligible: Row[]): void {
+        if (eligible.length === 0) return;
+        const t = this.plugin.t.plaudImport;
+        const count = eligible.filter((r) => r.ticked).length;
+        const all = count === eligible.length;
+        const some = count > 0 && !all;
+        const label = el.createEl('label', { cls: 'ai-organiser-plaud-selectall' });
+        const box = label.createEl('input', { type: 'checkbox', attr: { 'data-control': 'select-all', 'aria-checked': some ? 'mixed' : String(all) } });
+        box.checked = all;
+        box.indeterminate = some;
+        label.createSpan({ text: t.selectAll });
+        this.cleanups.push(listen(box, 'change', () => { for (const r of eligible) r.ticked = !all; this.render(); }));
     }
 
     /** Ticked, and either untouched or failed before (a failed row can be tried again). */
