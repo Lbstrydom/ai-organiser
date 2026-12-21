@@ -4446,7 +4446,7 @@ export const en: Translations = {
         "later-folder-no-inbox": { message: "The Later folder cannot be used because there is no inbox folder for notes to come back to.", nextStep: "Choose an inbox folder first." },
         "feeds-folder-invalid": { message: "The Feeds folder cannot be used: it is, holds or sits inside an inbox folder, a protected folder or the Later folder, so the feeds stay where they were.", nextStep: "Choose another folder in settings, under configuration." },
         "new-folder-empty": { message: "There is no folder name to make.", nextStep: "Type the folder's path, starting with one of your main folders." },
-        "new-folder-invalid": { message: "That path cannot be used: it climbs out of the vault, starts with a slash or names a drive.", nextStep: "Type the path from the top of the vault, for example a main folder and a new name." },
+        "new-folder-invalid": { message: "That path cannot be used as a new folder: it is too long or too deep, leaves the vault, or runs through a file.", nextStep: "Type a shorter path from the top of the vault, for example a main folder and a new name." },
         "new-folder-no-roots": { message: "A new folder can only be made inside one of your main folders, and none is set up yet.", nextStep: "Choose your main folders in settings, then try again." },
         "new-folder-outside-roots": { message: "That folder is not inside one of your main folders, so it was not offered.", nextStep: "Start the path with one of your main folders." },
         "new-folder-off-limits": { message: "That folder is, or sits inside, a protected, inbox, Later or Feeds folder.", nextStep: "Choose a path in another main folder." },
