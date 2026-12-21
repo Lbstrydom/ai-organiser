@@ -4,6 +4,8 @@
  * happens. The meeting is invented.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { en } from '../src/i18n/en';
+import { upToDateText } from '../src/services/meetingPipeline/people/meetingNamesService';
 
 const ai = vi.hoisted(() => ({ calls: [] as Array<{ prompt: string; options: any }>, answer: (_p: string, _o: any): any => ({ success: false }) }));
 vi.mock('../src/services/llmFacade', () => ({
@@ -308,7 +310,7 @@ describe('the record of a meeting', () => {
             decideAgain: async (_e: unknown, lines: TranscriptLine[]) => ok({ do: 'go', named: { lines: [...lines], answers: ['a1'], labels: [], present: ['Anna'] } }),
         };
         return new ProcessingRuntime(c.plugin, {
-            actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ moved: string; result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+            actions: () => ({ rekeyCandidates: () => new Set<string>(), rekeyVerified: async () => new Set<string>(), rekeyNow: async () => ({ ok: true }), decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ moved: string; result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
             names: () => names as never,
         });
     };
@@ -336,6 +338,24 @@ describe('the record of a meeting', () => {
         expect(ids(section).some((id) => ids(actionsOf(before)).includes(id))).toBe(false);
         expect((own(c, 'written') as { lines: Array<{ line: string }> }).lines.map((l) => l.line)).toEqual(section.split('\n').filter((l) => l.startsWith('- [ ] ')));
         r.stop();
+    });
+
+    it('a remake that renews an untouched list with the same words says the note is already up to date, not that actions were reviewed', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        const r = startNamed(c);
+        await r.start(); await rest(r);
+        const path = c.journal().rec1.notePath;
+        const before = note(c);
+        const done = await r.regenerate(path);
+        r.stop();
+        // The list was renewed (new block ids), so it is the swap path; nothing else a person can see changed
+        expect(note(c).match(/\^aio-\w+/g)).not.toEqual(before.match(/\^aio-\w+/g));
+        expect(done.ok && done.value.unchanged).toBe('swapped');
+        const t = en.meetingNames;
+        expect(upToDateText(t, 'swapped')).toBe('The note is already up to date.');
+        expect(upToDateText(t, 'kept')).toBe('The note is up to date. Its actions were already reviewed, so they were kept as they are.');
     });
 
     it('Regenerate with saved speaker names keeps a list the person ticked', async () => {

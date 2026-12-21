@@ -132,6 +132,19 @@ function appendRevisionInPlace(next: MeetingActionsLedger, key: string, rev: Omi
     next.lastSeq = Math.max(next.lastSeq, seq);
 }
 
+/**
+ * The current revision again for the same action under another fingerprint (a pure relabel of its heading or words): the decision, the
+ * state, the export id and the Google task id stay exactly as they were, so the action is not "changed" and is not offered again.
+ * Null unless the current revision is settled (sent, dismissed, not mine) and made for `from`.
+ */
+export function rekeyedRevision(l: MeetingActionsLedger, key: string, from: string, to: string, text: string, at: string): Omit<Revision, 'rev'> | null {
+    const rev = currentRevision(l, key);
+    if (!rev || l.quarantine.includes(key) || rev.fingerprint !== from || (rev.state !== 'sent' && rev.state !== 'dismissed' && rev.state !== 'not-mine')) return null;
+    const next: Partial<Revision> = { ...rev, fingerprint: to, text, at };
+    delete next.rev;
+    return next as Omit<Revision, 'rev'>;
+}
+
 /** Apply an outbox outcome to the revision that owns the export id (and only it). Unknown ids change nothing. */
 export function applyResultByExportId(l: MeetingActionsLedger, exportId: string, patch: { state: 'sent' | 'failed'; remoteTaskId?: string; code?: string }): MeetingActionsLedger {
     const next = cloneLedger(l);

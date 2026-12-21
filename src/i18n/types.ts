@@ -5394,6 +5394,9 @@ export interface Translations {
         rewriteSays: string;
         rewriting: string;
         rewritten: string;
+        upToDate: string;
+        namesInKeptActions: string;
+        upToDateNow: string;
         twoAnswers: string;
         useThisOne: string;
         differs: string;

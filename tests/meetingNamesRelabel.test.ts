@@ -262,6 +262,139 @@ describe('a finished note with other names', () => {
     });
 });
 
+describe('speaker names on the actions a remake keeps', () => {
+    /** A finished note whose actions stand under the generic labels, one of them ticked by the person (so the list is the person's). */
+    async function generic(hotel = 'Call the hotel'): Promise<{ c: Computer; r: PlaudRuntime }> {
+        const c = importer({ ...SEND });
+        model.actions = () => [{ text: 'Send the figures to Speaker 1 and Speaker 10', owner: 'Speaker 1' }, { text: hotel, owner: 'Speaker 2' }];
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        expect((await r.names.answer(idOf(1), 'labels', named(), (await open(r)).basis)).ok).toBe(true);
+        await rest(r);
+        c.settings.meetingNamesFirst = true;
+        // The headings as an older remake left them: the generic labels
+        c.files.set(pathOf(c), note(c).replace('### Unassigned', '### Speaker 1').replace('- [ ] Send the figures', '- [x] Send the figures').replace(/\n(- \[ \] Call the hotel)/, '\n\n### Speaker 2\n\n$1'));
+        return { c, r };
+    }
+
+    it('names the open actions of a speaker, not Speaker 10, and keeps the tick and the id', async () => {
+        const { c, r } = await generic();
+        const was = note(c);
+        expect(under(was, 'Speaker 1')).toHaveLength(1);
+        const id = idIn(was, 'Send the figures to Speaker 1 and Speaker 10');
+        const { done } = await correct(r, 'Bo Lund', undefined);
+        expect(done.ok).toBe(true);
+        const now = note(c);
+        expect(under(now, 'Bo Lund')).toEqual(['Send the figures to Bo Lund and Speaker 10']);
+        expect(under(now, 'Speaker 2')).toEqual(['Call the hotel']);
+        expect(lineOf(now, 'Send the figures')).toMatch(/^- \[x\] .*\^aio-/);
+        expect(idIn(now, 'Send the figures to Bo Lund and Speaker 10')).toBe(id);
+        expect(done.ok && done.value.named).toBeGreaterThan(0);
+    });
+
+    it('a remake that changes nothing the person can see says so', async () => {
+        const { c, r } = await generic();
+        const was = note(c);
+        const done = await r.processing.regenerate(pathOf(c));
+        expect(done.ok && done.value.unchanged).toBe('kept');
+        expect(note(c).replace(/ write=[\w-]+/g, '')).toBe(was.replace(/ write=[\w-]+/g, ''));
+    });
+
+    /** The record of one action, as the review keeps it */
+    const recordOf = (r: PlaudRuntime, text: string, c: Computer): { state: string; exportId?: string; remoteTaskId?: string; fingerprint: string } => {
+        const key = `${idOf(1)}#${idIn(note(c), text)}`;
+        const rev = r.actions.store.get().entries[key].revisions.at(-1)!;
+        return { state: rev.state, exportId: rev.exportId, remoteTaskId: rev.remoteTaskId, fingerprint: rev.fingerprint };
+    };
+    const offered = async (r: PlaudRuntime, text: string): Promise<boolean> => {
+        const m = await r.actions.open();
+        return m.ok && m.value.meetings.some((x) => x.rows.some((row) => row.line.text === text));
+    };
+
+    it('a sent action is renamed with its heading, and its record stays sent, linked and not offered again', async () => {
+        const { c, r } = await generic();
+        await r.actions.claimReviewer();
+        expect(await r.actions.send([await pick(r, 'Call the hotel')])).toEqual({ ok: true, value: { sent: 1 } });
+        // Google confirmed the create: the outbox says exported, and opening the review folds that into the record
+        for (const t of c.settings.sweepApprovals.flatMap((a) => a.tasks)) { t.state = 'exported'; t.remoteTaskId = 'g-task-1'; }
+        await r.actions.open();
+        const before = recordOf(r, 'Call the hotel', c);
+        expect(before).toMatchObject({ state: 'sent', remoteTaskId: 'g-task-1' });
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Call the hotel']);
+        const after = recordOf(r, 'Call the hotel', c);
+        expect(after).toMatchObject({ state: 'sent', exportId: before.exportId, remoteTaskId: before.remoteTaskId });
+        expect(after.fingerprint).not.toBe(before.fingerprint);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
+    });
+
+    it('a re-key that fails after the note was written is healed at the next read, and nothing is offered again', async () => {
+        const { c, r } = await generic();
+        await r.actions.claimReviewer();
+        expect(await r.actions.send([await pick(r, 'Call the hotel')])).toEqual({ ok: true, value: { sent: 1 } });
+        for (const t of c.settings.sweepApprovals.flatMap((a) => a.tasks)) { t.state = 'exported'; t.remoteTaskId = 'g-task-2'; }
+        await r.actions.open();
+        const before = recordOf(r, 'Call the hotel', c);
+        vi.spyOn(r.actions, 'rekeyNow').mockResolvedValueOnce({ ok: false, error: 'disk-full' } as never);
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Call the hotel']);
+        // The record still has the old key until it is read again
+        expect(recordOf(r, 'Call the hotel', c).fingerprint).toBe(before.fingerprint);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
+        const after = recordOf(r, 'Call the hotel', c);
+        expect(after.fingerprint).not.toBe(before.fingerprint);
+        expect(after).toMatchObject({ state: 'sent', exportId: before.exportId, remoteTaskId: 'g-task-2' });
+    });
+
+    it('the whole label map heals together, and a heal that cannot be saved still reads as unchanged', async () => {
+        const words = 'Speaker 1 will contact Speaker 2';
+        const { c, r } = await generic(words);
+        await r.actions.claimReviewer();
+        expect(await r.actions.send([await pick(r, words)])).toEqual({ ok: true, value: { sent: 1 } });
+        for (const t of c.settings.sweepApprovals.flatMap((a) => a.tasks)) { t.state = 'exported'; t.remoteTaskId = 'g-task-3'; }
+        await r.actions.open();
+        const before = recordOf(r, words, c);
+        vi.spyOn(r.actions, 'rekeyNow').mockResolvedValueOnce({ ok: false, error: 'disk-full' } as never);
+        expect((await correct(r, 'Alice', 'Bob')).done.ok).toBe(true);
+        expect(under(note(c), 'Alice')).toContain('Alice will contact Bob');
+        vi.spyOn(r.actions.store, 'save').mockResolvedValue({ ok: false, error: 'disk-full' } as never);
+        // Not saved, yet neither offered nor shown as changed
+        const m = await r.actions.open();
+        expect(m.ok && m.value.meetings.flatMap((x) => x.rows).some((row) => row.line.text === 'Alice will contact Bob')).toBe(false);
+        const key = `${idOf(1)}#${idIn(note(c), 'Alice will contact Bob')}`;
+        expect(r.actions.store.get().entries[key].revisions.at(-1)!.fingerprint).toBe(before.fingerprint);
+    });
+
+    it('a decided action the person edited does not check against its record and keeps its label', async () => {
+        const { c, r } = await generic();
+        await r.actions.claimReviewer();
+        expect(await r.actions.settle([await pick(r, 'Call the hotel')], 'dismiss')).toEqual({ ok: true, value: undefined });
+        c.files.set(pathOf(c), note(c).replace('Call the hotel', 'Call the hotel today'));
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(true);
+        expect(under(note(c), 'Speaker 2')).toEqual(['Call the hotel today']);
+    });
+
+    it('a note edit the person declines changes nothing: the record keeps its old key', async () => {
+        const { c, r } = await generic();
+        c.settings.enableReviewedEdits = true;
+        await r.actions.claimReviewer();
+        expect(await r.actions.settle([await pick(r, 'Call the hotel')], 'dismiss')).toEqual({ ok: true, value: undefined });
+        const before = recordOf(r, 'Call the hotel', c);
+        const was = note(c);
+        review.answer = 'reject';
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(false);
+        expect(note(c)).toBe(was);
+        expect(recordOf(r, 'Call the hotel', c).fingerprint).toBe(before.fingerprint);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
+        review.answer = 'accept';
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Call the hotel']);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
+    });
+});
+
 describe('sending and correcting at the same time', () => {
     it('sent before the write: nothing is written, the list is new, and the second try asks no model', async () => {
         const { c, r } = await finished('names');

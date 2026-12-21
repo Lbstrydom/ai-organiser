@@ -124,7 +124,11 @@ export interface NamesDeps {
 export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** `left`: why no action moved */
 /** `stayed`: actions that were not moved because whoever has them may be right */
-export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept }
+/** `named`: kept actions that got a speaker's name. `unchanged`: nothing in the note body changed (its actions were kept as they are). */
+/** The notice for a remake that changed nothing the person can see: 'kept' = their reviewed actions were kept, 'swapped' = the untouched list was renewed and is the same. */
+export const upToDateText = (t: { upToDate: string; upToDateNow: string }, kind: 'kept' | 'swapped'): string => (kind === 'kept' ? t.upToDate : t.upToDateNow);
+
+export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped' }
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }
@@ -410,6 +414,11 @@ export class MeetingNamesService {
     knownActions(meetingId: MeetingId, lines: readonly TranscriptLine[] = []): { speakersOf: Record<string, string[]>; filed: FiledNames; said: NonNullable<KnownActions['said']> } {
         const w = this.store.get().written.get(meetingId);
         return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [], said: saidIn(lines) };
+    }
+
+    /** Every name each generic speaker label was confirmed under for this meeting (newest last), for the record's self-heal. */
+    confirmedLabels(meetingId: MeetingId): { label: string; name: string }[] {
+        return (this.store.get().written.get(meetingId)?.filed ?? []).flatMap((f) => f.names.map((name) => ({ label: f.label, name })));
     }
 
     /** Before only the actions move: whose they are, and the names they are filed under from now on. True whether or not the note changes. */

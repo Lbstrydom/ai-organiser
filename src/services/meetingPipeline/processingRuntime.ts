@@ -46,6 +46,7 @@ import { dueFor, fencedLines, withoutMinutesTitle, type Layout, type MeetingActi
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
+import { nameKeptActions, type Renamed } from './keptActionNames';
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
 import { kindOf } from './meetingRecord';
@@ -60,7 +61,7 @@ import type { Corrected, MeetingNamesService, Rewritten } from './people/meeting
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { actionsForWrite, actionsHeadingFor, layoutGuard, moveActions, parseMeetingActions } from './meetingActions';
-import { finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
+import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
@@ -1011,7 +1012,7 @@ export class ProcessingRuntime {
      */
     private async writeNamed(
         names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout },
-    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept }>> {
+    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped' }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
         // Actions moved without a remake: the brief the note was written with, read before the lock, makes "Your move" again
@@ -1021,6 +1022,21 @@ export class ProcessingRuntime {
             let found = false;
             let stayed = 0;
             let bottomKept: BottomKept | undefined;
+            let named = 0;
+            let after: string | null = null;
+            // Decided actions that only differ by a speaker label: the note is written FIRST, then their record is re-keyed (same lock). A
+            // re-key that fails or never runs is healed at the next read, which sees a line that is only a confirmed relabel of its record.
+            // Anything that does not check against the stored fingerprint keeps the label.
+            let rekey: Renamed[] = [];
+            const rekeyable = new Set<string>();
+            if (decided.ok && w.rendered !== undefined && !w.swap) {
+                const service = this.deps.actions();
+                const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId)).renamed;
+                const checked = await service.rekeyVerified(meetingId, tried);
+                const plan = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), checked).renamed;
+                rekey = plan;
+                for (const r of plan) rekeyable.add(r.blockId);
+            }
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
                 recompute: (current) => {
@@ -1031,6 +1047,11 @@ export class ProcessingRuntime {
                     // Moving actions or remaking: a note that does not say clearly which heading holds its actions is not changed.
                     if (!layoutGuard(current).ok) return err('meeting-note-layout-unclear');
                     const finish = (out: string): Result<{ content: string }> => {
+                        const done = finishOne(out);
+                        if (done.ok) after = done.value.content;
+                        return done;
+                    };
+                    const finishOne = (out: string): Result<{ content: string }> => {
                         // Actions moved without a remake: a brief note's "Your move" is made again from the stored brief; a Bottom line the
                         // person edited is left as it is, and the move still goes ahead
                         if (!w.layout) { const moved = refreshFromStore(out, store, mine); bottomKept = moved.kept; return ok({ content: moved.text }); }
@@ -1061,16 +1082,28 @@ export class ProcessingRuntime {
                     if (content === null && w.request) return err(ACTIONS_CHANGED);
                     // The summary is new; open actions keep their words, so the ticked spellings are put into them here.
                     const spelled = w.fixes && w.fixes.length > 0 ? correctActions(content ?? next, w.fixes, decided.value()) : null;
-                    const written = finish(spelled?.text ?? content ?? next);
+                    // The kept actions of a remake: a speaker who has a name now is named in the open actions too (never a decided one).
+                    const keptNames = w.rendered !== undefined ? nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value(), rekeyable) : null;
+                    // The note must now change exactly the decided lines whose record was re-keyed, to the words it was re-keyed for.
+                    const planned = (r: readonly Renamed[]): string => JSON.stringify([...r].map((x) => [x.blockId, x.after.text, x.after.heading]).sort());
+                    if (planned(keptNames?.renamed ?? []) !== planned(rekey)) return err('plaud-process-note-changed');
+                    named = keptNames ? keptNames.headings + keptNames.lines : 0;
+                    const written = finish(keptNames && named > 0 ? keptNames.text : spelled?.text ?? content ?? next);
                     if (!written.ok) return written;
-                    found = (content !== null && (moves ?? []).length > 0) || (spelled?.actions ?? 0) > 0;
+                    found = (content !== null && (moves ?? []).length > 0) || (spelled?.actions ?? 0) > 0 || named > 0;
                     return written;
                 },
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
+            if (edited.ok && rekey.length > 0) {
+                const keyed = await this.deps.actions().rekeyNow(meetingId, rekey).catch((e: unknown) => err<void>(e instanceof Error ? e.message : 'rekey-failed'));
+                if (!keyed.ok) logger.warn('MeetingPipeline', `The actions record was not re-keyed after the relabel (${keyed.error}); the next read heals it`);
+            }
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
-            return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept } : { left: decided.error, ...kept }) : err(edited.error) };
+            // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.
+            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && after !== null && (w.swap ? sameBodyAndIds(after, w.baseline) : withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline)) ? { unchanged: w.swap ? 'swapped' as const : 'kept' as const } : {}) };
+            return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept, ...extra } : { left: decided.error, ...kept, ...extra }) : err(edited.error) };
         });
     }
 
