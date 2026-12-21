@@ -19,7 +19,7 @@ import type { DesignerLlm, DesignOutcome } from '../presentationIr/designerPass'
 import { CallBudget, runDesignerPass, planSlides, planDesignerBatches, designerCallCeiling } from '../presentationIr/designerPass';
 import { runStoryboardChecks, runIrChecks } from '../presentationIr/slideDefects';
 import { runExecSummaryCheck } from '../presentationIr/execSummaryCheck';
-import { slideBodyBudget } from '../presentationIr/slotBudgets';
+import { slideBodyBudget, irSlideBudget } from '../presentationIr/slotBudgets';
 import { buildDeckFromStoryboard } from './consultantStoryboardPipeline';
 
 export interface StorylineBuildOptions {
@@ -50,11 +50,6 @@ function storyboardBudget(slide: ConsultantStoryboard['slides'][number]): number
     return slideBodyBudget(slide.visual_data.type);
 }
 
-/** FILL-* budget of an IR slide: by its main exhibit (the first block that is not text), else prose. */
-function irSlideBudget(slide: SlideDeckIr['slides'][number]): number | undefined {
-    const exhibit = slide.blocks.find((b) => b.kind !== 'paragraph' && b.kind !== 'subhead' && b.kind !== 'heading' && b.kind !== 'caption');
-    return slideBodyBudget(exhibit?.kind ?? 'paragraph');
-}
 
 /** Code checks on an outline (storyline path). Never throws; shadow findings are only logged. */
 export function checkStoryline(storyboard: ConsultantStoryboard, policy: PresentationFeaturePolicy): Finding[] {

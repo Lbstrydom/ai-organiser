@@ -11,6 +11,8 @@
  */
 import contradictions from './data/contradictions.json';
 import type { PlanMode, PresentationFeaturePolicy } from './featurePolicy';
+import type { StructuralFinding } from './structuralAuditTypes';
+import { ARGUMENT_FAULT_KINDS } from './structuralAuditTypes';
 
 export type FindingSource = 'code' | 'reviewer';
 export type FindingStatus = 'shadow' | 'enforced';
@@ -244,4 +246,30 @@ export function countByRule(findings: readonly Finding[]): Record<string, { stor
         else c.storyline++;
     }
     return out;
+}
+
+/**
+ * A critic finding of one of the closed argument-fault kinds (§4.6) as the one `Finding` record, so
+ * arbitration against `data/contradictions.json` works (`figure-conflict` → `X-VALUE`,
+ * `ranking-contradicts-values` → `X-RANK`). Any other dimension returns null: those keep today's path.
+ * `index` keeps ids unique when one run yields several findings of one kind.
+ */
+export function reviewerFindingToFinding(f: StructuralFinding, index = 0): Finding | null {
+    if (!(ARGUMENT_FAULT_KINDS as readonly string[]).includes(f.dimension)) return null;
+    const related = f.relatedSlideIds?.filter((id) => id && id !== f.slideId);
+    return {
+        id: `reviewer:${f.dimension}:${f.slideId ?? 'deck'}:${index}`,
+        source: 'reviewer',
+        family: 'reviewer',
+        ruleId: f.dimension,
+        status: 'enforced',
+        subject: {
+            ...(f.slideId ? { slideId: f.slideId } : {}),
+            // X-RANK passes are recorded on the title, so a ranking finding names the same place.
+            ...(f.dimension === 'ranking-contradicts-values' && f.slideId ? { path: 'title' } : {}),
+            ...(related && related.length > 0 ? { relatedSlideIds: related } : {}),
+        },
+        severity: f.severity,
+        evidence: { kind: 'opinion', detail: boundDetail(f.message) },
+    };
 }

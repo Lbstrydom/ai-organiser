@@ -464,6 +464,7 @@ export const GUIDANCE_CODES = [
     'polish-failed',
     'polish-unavailable',
     'designer-pass-skipped',
+    'kept-worse',
     // Translation
     'translation-truncated',
     // Visual search

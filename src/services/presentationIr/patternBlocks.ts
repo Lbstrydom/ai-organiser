@@ -148,9 +148,16 @@ function coerceTexts(v: unknown, key?: string): unknown {
 /** The strict pattern, or null when the block does not fit its pattern's shape. */
 export function parsePatternBlock(block: unknown): PatternBlock | null {
     const r = PatternBlockSchema.safeParse(block);
-    if (r.success) return r.data;
-    const coerced = PatternBlockSchema.safeParse(coerceTexts(block));
-    return coerced.success ? coerced.data : null;
+    const coerced = r.success ? r : PatternBlockSchema.safeParse(coerceTexts(block));
+    return coerced.success ? tidy(coerced.data) : null;
+}
+
+/** Shape rules a schema cannot say: one recommendation at most (extra marks go, the first stays, §2.5). */
+function tidy(b: PatternBlock): PatternBlock {
+    if (b.pattern !== 'options-recommendation') return b;
+    const first = b.options.findIndex((o) => o.recommended);
+    if (first < 0 || b.options.every((o, i) => i === first || !o.recommended)) return b;
+    return { ...b, options: b.options.map((o, i) => (i === first || !o.recommended ? o : { name: o.name, points: o.points })) };
 }
 
 /**
@@ -249,8 +256,11 @@ export function patternFallback(b: PatternBlock): LeafBlock[] {
         case 'status-cards':
             return [{ kind: 'table', headers: ['Workstream', 'Status', 'Note'], rows: b.cards.map((c) => [t(c.title), c.status ? statusLabel(c.status) : '—', c.note ? t(c.note) : '—']) }];
         case 'comparison-columns': {
-            const headers = ['', ...b.options.map(t)].slice(0, MAX_TABLE_COLUMNS);
-            return [{ kind: 'table', headers: headers.map((h) => h || 'Attribute'), rows: b.attributes.map((a) => [t(a.label), ...b.options.map((_, i) => (a.cells[i] ? t(a.cells[i]) : '—'))].slice(0, MAX_TABLE_COLUMNS)) }];
+            // As many columns as the widest row, so a cell without its option keeps its text.
+            const width = Math.max(b.options.length, ...b.attributes.map((a) => a.cells.length));
+            const cols = Array.from({ length: width }, (_, i) => i);
+            const headers = ['Attribute', ...cols.map((i) => (b.options[i] ? t(b.options[i]) : '—'))].slice(0, MAX_TABLE_COLUMNS);
+            return [{ kind: 'table', headers, rows: b.attributes.map((a) => [t(a.label), ...cols.map((i) => (a.cells[i] ? t(a.cells[i]) : '—'))].slice(0, MAX_TABLE_COLUMNS)) }];
         }
         case 'options-recommendation':
             return [

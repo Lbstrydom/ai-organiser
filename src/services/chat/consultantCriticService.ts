@@ -18,6 +18,8 @@ import { selfCheckStoryboard, buildGroundingAuditPayload } from '../presentation
 import type { StoryboardJudge, JudgeVerdict, StructuralFinding } from './consultantAuditService';
 import { isValidFinding } from './consultantAuditService';
 import type { Fidelity } from '../types';
+import { ARGUMENT_FAULT_KINDS } from '../presentationIr/structuralAuditTypes';
+import type { ArgumentFaultKind } from '../presentationIr/structuralAuditTypes';
 import type { Independence } from '../presentationIr/presentationModelResolver';
 import { independenceFor } from '../presentationIr/presentationModelResolver';
 import { tryExtractJson } from '../../utils/responseParser';
@@ -32,6 +34,8 @@ export interface CriticOptions {
     /** The `fidelity` of the generation call that produced the storyboard being judged. A getter, because the
      *  judge is built before generation finishes (llm-option-fidelity D3). Absent -> independence is unknown. */
     getGeneratorFidelity?: () => Fidelity | undefined;
+    /** The sharper checklist (policy `criticChecklist`, plan §4.6): adds the closed argument-fault kinds. Absent or false → today's prompt, byte-identical. */
+    criticChecklist?: boolean;
     /** Called once after a successful critic call with the recomputed independence. */
     onIndependence?: (independence: Independence) => void;
 }
@@ -42,7 +46,14 @@ function neutralise(s: string): string {
     return s.replace(/</g, '<​');
 }
 
-function buildCriticPrompt(storyboard: ConsultantStoryboard, inferential: readonly ClaimCheck[], catalog: readonly EvidenceSpan[], outputLanguage?: string): string {
+/** The checklist's extra tasks, each naming the anchor the answer must carry (plan §4.6). */
+const CHECKLIST_TASKS = `4. MISSING CONDITION: does the recommendation rest on a condition no slide establishes? Flag it (dimension "missing-what-has-to-be-true", severity "major"; the message must name the condition; slideId = the recommendation's slide, or null).
+5. OVERCLAIMING TITLE: is a slide's title wider, stronger or more general than the sources it cites? Flag it (dimension "title-overclaims-evidence", severity "major", slideId = the slide; the message must quote the overclaiming words).
+6. ALTERNATIVE MISSING: does a recommendation or comparison omit what it was chosen over? Flag it (dimension "alternative-missing", severity "major", slideId = the slide; the message must name the missing alternative).
+7. FIGURE CONFLICT: do two slides state one quantity differently? Flag it (dimension "figure-conflict", severity "major", slideId = the first slide, otherSlideId = the second slide; the message must name the quantity).
+8. RANKING: does a title's ranking contradict the values shown on its own slide? Flag it (dimension "ranking-contradicts-values", severity "major", slideId = the slide; the message must name the item and the value).`;
+
+function buildCriticPrompt(storyboard: ConsultantStoryboard, inferential: readonly ClaimCheck[], catalog: readonly EvidenceSpan[], outputLanguage?: string, checklist = false): string {
     const langLine = outputLanguage && outputLanguage !== 'en' ? `\nWrite all messages in ${neutralise(outputLanguage)}.` : '';
     const slides = storyboard.slides.map((s, i) => `${i + 1}. [${s.role}] id=${s.id} — ${neutralise(s.action_title)}`).join('\n');
     const claims = inferential.map((c, i) => {
@@ -65,18 +76,26 @@ ${claims || '(none)'}
 <task>
 1. GROUNDING: for each numeric claim, decide whether the cited_sources ACTUALLY support that exact number. If a claim is NOT supported by its cited sources, flag it (dimension "grounding", severity "blocker", slideId = the claim's slide).
 2. MECE: do the slides overlap or leave gaps in the argument? Flag overlaps/gaps (dimension "mece", severity "major", slideId null).
-3. LADDERING: does every slide ladder up to the thesis (pyramid principle)? Flag any slide that doesn't follow (dimension "laddering", severity "major", slideId = the slide).
+3. LADDERING: does every slide ladder up to the thesis (pyramid principle)? Flag any slide that doesn't follow (dimension "laddering", severity "major", slideId = the slide).${checklist ? `\n${CHECKLIST_TASKS}` : ''}
 </task>
 
 <output_format>
 Return ONLY a JSON array (no prose, no markdown fences):
-[{"slideId":"<slide id or null>","dimension":"grounding|mece|laddering","severity":"blocker|major|minor","message":"<specific, actionable>"}]
+[{"slideId":"<slide id or null>",${checklist ? '"otherSlideId":"<second slide id, figure-conflict only>",' : ''}"dimension":"grounding|mece|laddering${checklist ? `|${ARGUMENT_FAULT_KINDS.join('|')}` : ''}","severity":"blocker|major|minor","message":"<specific, actionable>"}]
 Return [] when the storyline is sound.
 </output_format>`;
 }
 
+/** The anchor each argument-fault kind must carry; an answer without it is dropped. */
+function hasAnchor(kind: ArgumentFaultKind, slideId: string | undefined, otherSlideId: unknown): boolean {
+    if (kind === 'missing-what-has-to-be-true') return true; // a deck-level condition has no slide; the message names it
+    if (!slideId) return false;
+    if (kind === 'figure-conflict') return typeof otherSlideId === 'string' && otherSlideId !== '' && otherSlideId !== 'null' && otherSlideId !== slideId;
+    return true;
+}
+
 /** Parse + runtime-validate the critic's JSON findings (normalises null/'' slideId → undefined). */
-function parseCriticFindings(content: string): StructuralFinding[] {
+function parseCriticFindings(content: string, checklist: boolean): StructuralFinding[] {
     const parsed = tryExtractJson(content);
     const arr = Array.isArray(parsed) ? parsed : [];
     const out: StructuralFinding[] = [];
@@ -87,7 +106,11 @@ function parseCriticFindings(content: string): StructuralFinding[] {
         // Bound the untrusted diagnostic message (audit M16) so a runaway LLM
         // response can't inject a huge string into the audit/UI.
         const message = typeof r.message === 'string' ? r.message.slice(0, 500) : r.message;
-        const candidate = { slideId, dimension: r.dimension, severity: r.severity, message };
+        const isFault = (ARGUMENT_FAULT_KINDS as readonly unknown[]).includes(r.dimension);
+        // Closed kinds: the argument-fault kinds exist only with the checklist on, and each needs its anchor.
+        if (isFault && (!checklist || !hasAnchor(r.dimension as ArgumentFaultKind, slideId, r.otherSlideId))) continue;
+        const other = typeof r.otherSlideId === 'string' && r.otherSlideId && r.otherSlideId !== 'null' ? r.otherSlideId : undefined;
+        const candidate = { slideId, dimension: r.dimension, severity: r.severity, message, ...(isFault && other ? { relatedSlideIds: [other] } : {}) };
         if (isValidFinding(candidate)) out.push(candidate);
     }
     return out;
@@ -108,7 +131,7 @@ export function buildStoryboardJudge(
         // Nothing for the critic to add when there are no unverified numbers AND the
         // deck is too small to have MECE/laddering structure.
         if (grounding.inferential.length === 0 && storyboard.slides.length < 2) return { findings: [] };
-        const prompt = buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage);
+        const prompt = buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage, options.criticChecklist === true);
         try {
             const r = await summarizeText(context, prompt, {
                 signal: options.signal,
@@ -119,7 +142,7 @@ export function buildStoryboardJudge(
             });
             if (options.signal?.aborted) return { findings: [] };
             if (!r.success || !r.content) return { findings: [] };
-            const findings = parseCriticFindings(r.content);
+            const findings = parseCriticFindings(r.content, options.criticChecklist === true);
             if (!options.getGeneratorFidelity && !options.onIndependence) return { findings };
             // The identity getter and the notice hook are auxiliary: a throw in either must not
             // discard findings the critic already produced.

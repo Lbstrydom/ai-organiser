@@ -208,3 +208,21 @@ describe('pattern answer through the designer pass', () => {
         expect(validateDeckIr(r.value.deck).ok).toBe(true);
     });
 });
+
+describe('pattern block shape rules', () => {
+    it('keeps only the first of several recommended options', () => {
+        const b = parsePatternBlock({ kind: 'pattern', pattern: 'options-recommendation', options: [
+            { name: 'Lease', points: ['Fast'], recommended: true }, { name: 'Build', points: ['Slow'], recommended: true },
+        ] });
+        expect(b?.pattern === 'options-recommendation' && b.options.map((o) => !!o.recommended)).toEqual([true, false]);
+    });
+
+    it('keeps a comparison cell that has no option name in the fallback table', async () => {
+        const { patternFallback } = await import('../src/services/presentationIr/patternBlocks');
+        const b = parsePatternBlock({ kind: 'pattern', pattern: 'comparison-columns', options: ['A', 'B'], attributes: [
+            { label: 'Speed', cells: ['Fast', 'Slow', 'Very slow'] }, { label: 'Cost', cells: ['Low', 'High'] },
+        ] });
+        const fb = b ? patternFallback(b) : [];
+        expect(JSON.stringify(fb)).toContain('Very slow');
+    });
+});

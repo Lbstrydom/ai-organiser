@@ -13,6 +13,7 @@
 import type { ConsultantStoryboard, StoryboardSlide } from '../presentationIr/consultantStoryboard';
 import type { GroundingReport } from '../presentationIr/evidenceGrounding';
 import type { StructuralDimension, Severity, StructuralFinding, StructuralAuditResult } from '../presentationIr/structuralAuditTypes';
+import { ARGUMENT_FAULT_KINDS } from '../presentationIr/structuralAuditTypes';
 import { DECK_LEVEL_KEY } from '../presentationIr/structuralAuditTypes';
 import { logger } from '../../utils/logger';
 
@@ -112,7 +113,7 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
 export interface JudgeVerdict { readonly findings: readonly StructuralFinding[]; }
 export type StoryboardJudge = (storyboard: ConsultantStoryboard) => Promise<JudgeVerdict>;
 
-const DIMENSIONS: readonly StructuralDimension[] = ['grounding', 'action-title', 'one-message', 'chart-appropriateness', 'mece', 'laddering'];
+const DIMENSIONS: readonly StructuralDimension[] = ['grounding', 'action-title', 'one-message', 'chart-appropriateness', 'mece', 'laddering', ...ARGUMENT_FAULT_KINDS];
 const SEVERITIES: readonly Severity[] = ['blocker', 'major', 'minor'];
 
 /** Runtime-validate an LLM judge finding (audit M12 — the seam is LLM-fed). */

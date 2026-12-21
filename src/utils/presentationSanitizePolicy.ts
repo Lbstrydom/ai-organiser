@@ -110,6 +110,9 @@ export const ALLOWED_ATTR: readonly string[] = Array.from(new Set([
 export const ALLOWED_CSS_PROPERTIES: ReadonlySet<string> = new Set([
     'color', 'background-color', 'background',
     'font-size', 'font-weight', 'font-style', 'font-family',
+    // `font-variant-numeric` is a LONGHAND (the shorthand `font-variant` expands to it): tabular
+    // figures for pattern values so a column of numbers lines up. Pure typography.
+    'font-variant-numeric',
     'text-align', 'text-decoration', 'text-transform', 'line-height', 'letter-spacing',
     'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
     'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
