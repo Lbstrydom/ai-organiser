@@ -81,8 +81,12 @@ describe('parseFolderAnswer', () => {
         }
     });
 
+    it('a valid empty answer is "nothing fits"', () => {
+        expect(parseFolderAnswer('{"folders":[],"newFolder":null}', c, planNew)).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+    });
+
     it('an answer that cannot be read is an error, never an empty suggestion', () => {
-        for (const bad of ['', 'no json here', '{not json}', '{"folders":"x"}']) expect(parseFolderAnswer(bad, c, planNew)).toEqual({ ok: false, error: 'filing-ai-no-answer' });
+        for (const bad of ['', 'no json here', '{not json}', '{"folders":"x"}', '{}', '{"message":"unable to answer"}']) expect(parseFolderAnswer(bad, c, planNew)).toEqual({ ok: false, error: 'filing-ai-no-answer' });
     });
 });
 
@@ -161,14 +165,16 @@ describe('suggestFolderWithAi', () => {
         expect(summarize).not.toHaveBeenCalled();
     });
 
-    it('the scope limits the folders sent; a scope that is not a PARA root is ignored', async () => {
+    it('the scope limits the folders sent; a scope that is not offered is refused, never widened', async () => {
         await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference' });
         const prompt = summarize.mock.calls[0][1] as string;
         expect(prompt).toContain('3 Reference/Markets');
         expect(prompt).not.toContain('2 Areas/Infra');
         summarize.mockClear();
-        await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '4 Archive' });
-        expect(summarize.mock.calls[0][1] as string).toContain('2 Areas/Infra');
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '4 Archive' })).toEqual({ ok: false, error: 'filing-ai-no-folders' });
+        // A root that was removed after the window drew its chips
+        expect(await suggestFolderWithAi(plugin({ paraRoots: [{ path: '2 Areas', kind: 'areas' }] }) as never, { path: NOTE, scope: '3 Reference' })).toEqual({ ok: false, error: 'filing-ai-no-folders' });
+        expect(summarize).not.toHaveBeenCalled();
     });
 
     it('a provider failure or a throw is a result, never a rejection', async () => {

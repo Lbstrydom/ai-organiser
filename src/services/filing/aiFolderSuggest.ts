@@ -8,12 +8,13 @@
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { err, ok, type Result } from '../../core/result';
-import { isInsideOrEqual, isProtectionPaused, normalisePath, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
+import { isInsideOrEqual, normalisePath, type PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { feedsConfiguredPaths } from '../../core/settings';
 import { pluginContext, summarizeText } from '../llmFacade';
 import { normaliseParaRoots } from '../projects/paraRoots';
 import { buildSnapshot } from '../inboxSweep/noteSnapshot';
-import { guardSnapshot, policyRevisionOf, propertiesAreReadable, stillAllowed } from '../inboxSweep/sweepGuard';
+import { guardSnapshot, keepOutBlocker, policyRevisionOf, stillAllowed } from '../inboxSweep/sweepGuard';
+import { shortenLine } from '../../utils/smallHelpers';
 import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { noteFilingOn, type GateSettings } from './filingGate';
@@ -44,11 +45,8 @@ export const filingAiOn = (settings: GateSettings & { filingAiSuggest?: boolean 
 
 /** The sweep's own preconditions for sending a note anywhere, as its guidance codes; null when the note may be judged. */
 export function filingAiBlocker(plugin: AIOrganiserPlugin): FilingAiError | null {
-    const s = plugin.settings;
-    if (isProtectionPaused(s)) return PROTECTION_UNREADABLE_ERROR;
-    const anyExclusion = s.sweepExcludedFolders.length + s.sweepExcludedTags.length + s.sweepExcludedProperties.length + s.sweepExcludedTerms.length > 0;
-    if (!anyExclusion && !s.sweepNothingToExclude) return 'sweep-keepout-required';
-    if (!propertiesAreReadable(s.sweepExcludedProperties)) return 'sweep-property-invalid';
+    const keepOut = keepOutBlocker(plugin.settings) as FilingAiError | null;
+    if (keepOut) return keepOut;
     if (!plugin.llmService) return 'sweep-no-provider';
     return null;
 }
@@ -106,8 +104,8 @@ export function candidateFolders(i: CandidateInput): string[] {
         for (let n = 1; n <= parts.length; n++) if (!add(parts.slice(0, n).join('/'))) return out;
         for (const child of usable) if (folderOf(child) === near && !add(child)) return out;
     }
-    const rest = [...usable].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
-    for (const f of rest) if (!add(f)) break;
+    const rest = usable.map((f) => ({ f, depth: f.split('/').length })).sort((a, b) => a.depth - b.depth || a.f.localeCompare(b.f));
+    for (const { f } of rest) if (!add(f)) break;
     return out;
 }
 
@@ -147,13 +145,7 @@ export function buildFolderPrompt(title: string, note: { text: string; cut: bool
     ].join('\n');
 }
 
-const oneLine = (raw: unknown): string => {
-    const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-    if (text.length <= MAX_WHY_CHARS) return text;
-    const cut = text.slice(0, MAX_WHY_CHARS - 1);
-    const space = cut.lastIndexOf(' ');
-    return `${space > MAX_WHY_CHARS / 2 ? cut.slice(0, space) : cut}…`;
-};
+const oneLine = (raw: unknown): string => (typeof raw === 'string' ? shortenLine(raw, MAX_WHY_CHARS) : '');
 
 /**
  * Read the AI's answer. A folder not on the list is dropped; the vault's spelling is used. A new folder is taken only when no folder was
@@ -167,10 +159,11 @@ export function parseFolderAnswer(answer: string, candidates: readonly string[],
     try { data = JSON.parse(answer.slice(start, end + 1)); } catch { return err('filing-ai-no-answer'); }
     if (!data || typeof data !== 'object') return err('filing-ai-no-answer');
     const d = data as { folders?: unknown; newFolder?: unknown };
-    if (d.folders !== undefined && !Array.isArray(d.folders)) return err('filing-ai-no-answer');
+    // The answer must have the shape asked for: a folders list. An object without one is not "nothing fits".
+    if (!Array.isArray(d.folders)) return err('filing-ai-no-answer');
     const byLower = new Map(candidates.map((c) => [c.toLowerCase(), c]));
     const picks: AiPick[] = [];
-    for (const raw of (d.folders as unknown[] | undefined) ?? []) {
+    for (const raw of d.folders as unknown[]) {
         if (picks.length >= 3 || !raw || typeof raw !== 'object') continue;
         const r = raw as { path?: unknown; why?: unknown };
         const folder = typeof r.path === 'string' ? byLower.get(normalisePath(r.path).toLowerCase()) : undefined;
@@ -220,7 +213,9 @@ async function suggestUnguarded(plugin: AIOrganiserPlugin, req: AiRequest): Prom
     if (!judged.allowed) return err('filing-ai-kept-out');
 
     const targets = filingTargets(plugin);
-    const scope = req.scope !== null && filingScopes(plugin, targets).some((s) => s.path === req.scope) ? req.scope : null;
+    // A scope that is no longer offered (a root changed since the window drew) is refused: never widened to every folder.
+    if (req.scope !== null && !filingScopes(plugin, targets).some((s) => s.path === req.scope)) return err('filing-ai-no-folders');
+    const scope = req.scope;
     const near = plugin.settings.enableSemanticSearch ? (await similarNotesFor(plugin.vectorStore, file.path, new Set(targets))).map((n) => folderOf(n.path)) : [];
     const candidates = candidateFolders({ targets, near: [...new Set(near)], scope, excludedTerms: policy.excludedTerms });
     if (candidates.length === 0) return err('filing-ai-no-folders');

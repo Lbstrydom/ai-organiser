@@ -66,7 +66,8 @@ describe('similarNotesFor', () => {
         ]);
         expect(await similarNotesFor(s, '0 Inbox/me.md', allowed)).toEqual([{ path: '3 Reference/Markets/a.md', score: 0.9 }]);
         expect(s.searchByContent).not.toHaveBeenCalled();
-        expect(s.search).toHaveBeenCalledTimes(1);
+        // Fewer than ten notes: the one wider search ran too, and no third
+        expect(s.search).toHaveBeenCalledTimes(2);
     });
 
     it('searches once more, wider, when one note filled the first page, and never a third time', async () => {
@@ -74,6 +75,18 @@ describe('similarNotesFor', () => {
         const s = store([doc('me.md', 0, [1])], page);
         await similarNotesFor(s, 'me.md', allowed);
         expect(s.search.mock.calls.map((c) => c[1])).toEqual([FIRST_FETCH, SECOND_FETCH]);
+    });
+
+    it('a short filtered first page still gets the one wider search', async () => {
+        const s = store([doc('me.md', 0, [1])], (k) => (k === FIRST_FETCH ? [{ document: doc('3 Reference/Markets/a.md', 0), score: 0.5 }] : Array.from({ length: 12 }, (_, i) => ({ document: doc(`3 Reference/Markets/n${i}.md`, 0), score: 0.5 }))));
+        expect(await similarNotesFor(s, 'me.md', allowed)).toHaveLength(10);
+        expect(s.search).toHaveBeenCalledTimes(2);
+    });
+
+    it('an empty filtered first page still gets the one wider search', async () => {
+        const s = store([doc('me.md', 0, [1])], (k) => (k === FIRST_FETCH ? [] : [1, 2, 3].map((i) => ({ document: doc(`3 Reference/Markets/n${i}.md`, 0), score: 0.5 }))));
+        expect(await similarNotesFor(s, 'me.md', allowed)).toHaveLength(3);
+        expect(s.search).toHaveBeenCalledTimes(2);
     });
 
     it('a note that is not indexed gets nothing, and a failing store gives nothing', async () => {

@@ -79,7 +79,9 @@ export async function similarNotesFor(store: IVectorStore | null | undefined, pa
         const keep = (d: VectorDocument): boolean => d.filePath !== path && allowed.has(folderOf(d.filePath));
         let results = await store.search(vector, FIRST_FETCH, keep);
         let notes = distinctNotes(results);
-        if (notes.length < NEIGHBOURS && results.length >= FIRST_FETCH) {
+        // A filtered search returns fewer chunks than asked when most nearby chunks are outside the allowed folders, so a short page does not
+        // mean the index ran out: search once more, wider, whenever too few notes came back.
+        if (notes.length < NEIGHBOURS) {
             results = await store.search(vector, SECOND_FETCH, keep);
             notes = distinctNotes(results);
         }
