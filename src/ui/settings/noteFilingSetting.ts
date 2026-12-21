@@ -19,4 +19,13 @@ export function renderNoteFilingSetting(el: HTMLElement, plugin: AIOrganiserPlug
             applyNoteFilingSetting(plugin);
             onChange?.();
         }));
+    // Only while filing is on: the suggestion is part of the filing window.
+    if (!plugin.settings.noteFiling) return;
+    new Setting(el)
+        .setName(t.aiSettingName)
+        .setDesc(t.aiSettingDesc)
+        .addToggle((tg) => tg.setValue(plugin.settings.filingAiSuggest).onChange(async (value) => {
+            plugin.settings.filingAiSuggest = value;
+            await plugin.saveSettings();
+        }));
 }

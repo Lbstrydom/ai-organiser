@@ -30,7 +30,7 @@ import { validateReportPath } from '../services/inboxSweep/sweepReport';
 import { resolveSweepContexts } from '../services/inboxSweep/sweepContexts';
 import { reviewRoutingFor } from '../services/inboxSweep/reviewRouting';
 import { getProjectService } from '../services/projects/projectService';
-import { propertiesAreReadable, type SweepPolicy } from '../services/inboxSweep/sweepGuard';
+import { keepOutBlocker, type SweepPolicy } from '../services/inboxSweep/sweepGuard';
 import { configuredListIds, selectTasksScript, tasksConfigKey } from '../services/inboxSweep/tasksScriptSelect';
 import { ensureTasksSecret } from '../services/inboxSweep/tasksConnection';
 import { renderConnectDevice } from '../ui/settings/TasksConnectDevice';
@@ -107,9 +107,8 @@ export function sweepBlocker(plugin: AIOrganiserPlugin): string | null {
     const s = plugin.settings;
     if (isProtectionPaused(s)) return PROTECTION_UNREADABLE_ERROR;
     if (s.sweepInboxFolders.length === 0) return 'sweep-no-folders';
-    const anyExclusion = s.sweepExcludedFolders.length + s.sweepExcludedTags.length + s.sweepExcludedProperties.length + s.sweepExcludedTerms.length > 0;
-    if (!anyExclusion && !s.sweepNothingToExclude) return 'sweep-keepout-required';
-    if (!propertiesAreReadable(s.sweepExcludedProperties)) return 'sweep-property-invalid';
+    const keepOut = keepOutBlocker(s);
+    if (keepOut) return keepOut;
     if (!validateReportPath(s.sweepReportPath, s.protectedFolders).ok) return 'sweep-report-invalid';
     if (!plugin.llmService) return 'sweep-no-provider';
     // The capture inbox holds raw captures out of the sweep; until it has loaded it cannot say which.

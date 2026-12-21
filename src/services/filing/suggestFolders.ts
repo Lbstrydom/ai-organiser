@@ -1,11 +1,18 @@
 /**
  * Up to three folders for a note, best first, each with the reason. Pure: the caller hands in the note's title, the folder of its
  * project, where earlier notes were filed, and the folders that are allowed. No match gives nothing: a guess is never shown as a
- * suggestion. People files and note text are never input.
+ * suggestion. People files and note text are never input. `mergeSuggestions` adds the folders of similar notes (`similarFolders.ts`) after them.
  */
-export type SuggestionReason = 'project' | 'earlier' | 'title';
+export type SuggestionReason = 'project' | 'earlier' | 'title' | 'similar';
 
-export interface Suggestion { folder: string; reason: SuggestionReason }
+export interface Suggestion { folder: string; reason: SuggestionReason; /** How many similar notes are there (reason 'similar') */ count?: number }
+
+/** The rule suggestions first, then the folders similar notes agree on, each folder once, at most three in all. */
+export function mergeSuggestions(rules: readonly Suggestion[], similar: ReadonlyArray<{ folder: string; count: number }>): Suggestion[] {
+    const out = [...rules].slice(0, 3);
+    for (const s of similar) if (out.length < 3 && !out.some((o) => o.folder === s.folder)) out.push({ folder: s.folder, reason: 'similar', count: s.count });
+    return out;
+}
 
 export interface SuggestInput {
     title: string;

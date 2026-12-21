@@ -507,6 +507,10 @@ export const GUIDANCE_CODES = [
     'index-rebuild-failed',
     'filing-undecided-actions',
     'filing-busy',
+    'filing-ai-kept-out',
+    'filing-ai-no-folders',
+    'filing-ai-no-answer',
+    'filing-ai-failed',
     // Agendas of the weekly rhythm
     'people-folder-missing',
     'people-folder-invalid',

@@ -14,7 +14,7 @@
  *
  * The guard is data-driven: the plugin ships no built-in company, folder or term.
  */
-import { isInsideOrEqual, normalisePath, resolveProtectedFolders, type ProtectedSource } from '../../core/protectedPaths';
+import { isInsideOrEqual, isProtectionPaused, normalisePath, PROTECTION_UNREADABLE_ERROR, resolveProtectedFolders, type ProtectedSource } from '../../core/protectedPaths';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { normaliseTag, parseSnapshotMetadata, type NoteSnapshot } from './noteSnapshot';
 
@@ -106,4 +106,28 @@ export function guardSnapshot(snapshot: NoteSnapshot, policy: SweepPolicy, curre
  */
 export function stillAllowed(snapshot: GuardedSnapshot, policy: SweepPolicy, currentRevision: string, currentPath: string): boolean {
     return snapshot.policyRevision === currentRevision && snapshot.path === currentPath && exclusionReason(currentPath, snapshot.text, policy) === null;
+}
+
+/** The keep-out settings that decide what may be judged at all */
+export interface KeepOutSettings {
+    protectedListUnreadable?: boolean;
+    sweepExcludedFolders: readonly string[];
+    sweepExcludedTags: readonly string[];
+    sweepExcludedProperties: readonly string[];
+    sweepExcludedTerms: readonly string[];
+    sweepNothingToExclude: boolean;
+}
+
+/**
+ * Before any note is judged for sending: the protected list must be readable, the person must have set what to keep out (or said there is
+ * nothing), and every property rule must be readable. A stable guidance code, or null. The sweep and the folder suggestion both ask this.
+ */
+export type KeepOutBlock = typeof PROTECTION_UNREADABLE_ERROR | 'sweep-keepout-required' | 'sweep-property-invalid';
+
+export function keepOutBlocker(s: KeepOutSettings): KeepOutBlock | null {
+    if (isProtectionPaused(s)) return PROTECTION_UNREADABLE_ERROR;
+    const anyExclusion = s.sweepExcludedFolders.length + s.sweepExcludedTags.length + s.sweepExcludedProperties.length + s.sweepExcludedTerms.length > 0;
+    if (!anyExclusion && !s.sweepNothingToExclude) return 'sweep-keepout-required';
+    if (!propertiesAreReadable(s.sweepExcludedProperties)) return 'sweep-property-invalid';
+    return null;
 }

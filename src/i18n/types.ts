@@ -4925,6 +4925,18 @@ export interface Translations {
         reasonProject: string;
         reasonEarlier: string;
         reasonTitle: string;
+        reasonSimilar: string;
+        aiSettingName: string;
+        aiSettingDesc: string;
+        aiHeading: string;
+        aiLookIn: string;
+        aiAll: string;
+        aiAsk: string;
+        aiAsking: string;
+        aiSuggested: string;
+        aiWhy: string;
+        aiNone: string;
+        aiNewFolder: string;
         archive: string;
         otherFolder: string;
         otherFolderPlaceholder: string;
