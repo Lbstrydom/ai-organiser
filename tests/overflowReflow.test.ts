@@ -108,6 +108,12 @@ describe('overflow policy (plan §5.2)', () => {
         expect(r.notices.some((n) => n.description.startsWith('core-text-overfull'))).toBe(true);
     });
 
+    it('reflow has no page cap: a very long table is exported in full (audit C r4 H3)', async () => {
+        const r = await render(deck(1500), 'reflow');
+        expect(bodyRows(r.calls).length).toBe(1500);
+        expect(r.notices.some((n) => n.description.startsWith('core-text-overfull'))).toBe(false);
+    });
+
     it('the type scale floors core text at 14 and everything at 12, raised to the brand minimum', () => {
         expect(reflowFloorPt('core', theme)).toBe(14);
         expect(reflowFloorPt('secondary', theme, 'footer')).toBe(12);

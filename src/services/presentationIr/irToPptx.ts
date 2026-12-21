@@ -263,18 +263,20 @@ export async function renderDeckToPptx(
     }
 }
 
-/** At most this many continuation slides per logical slide (a runaway guard); past it the rest is reported by count. */
-const MAX_CONTINUATIONS = 50;
-
 async function renderContinuations(pres: PptxLike, slide: SlideIr, index: number, st: RenderState): Promise<void> {
+    // No page cap: every page places at least one row, so the remainder shrinks each time. A
+    // remainder that does not shrink is the only stop, reported, never silent (audit C r4 H3).
+    const size = (bs: readonly Block[]): number => bs.reduce((n, b) => n + (b.kind === 'table' ? b.rows.length : 1), 0);
+    let before = Number.POSITIVE_INFINITY;
     for (let page = 2; st.continuation && st.continuation.length > 0; page++) {
         const blocks = st.continuation;
         st.continuation = undefined;
-        if (page - 1 > MAX_CONTINUATIONS) {
-            const rows = blocks.reduce((n, b) => n + (b.kind === 'table' ? b.rows.length : 1), 0);
-            st.notices.push({ slideIndex: index, blockKind: blocks[0].kind, severity: 'substantive', description: `core-text-overfull: ${rows} rows not exported after ${MAX_CONTINUATIONS} continuation slides.` });
+        const left = size(blocks);
+        if (left >= before) {
+            st.notices.push({ slideIndex: index, blockKind: blocks[0].kind, severity: 'substantive', description: `core-text-overfull: ${left} rows could not be placed on a continuation slide.` });
             return;
         }
+        before = left;
         try {
             const s = pres.addSlide();
             await renderSlide(s, { ...slide, title: `${slide.title ?? ''} (continued, page ${page})`.trim(), blocks }, index, st);

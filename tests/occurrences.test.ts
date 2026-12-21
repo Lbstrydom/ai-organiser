@@ -128,3 +128,17 @@ describe('audit C r2 H2', () => {
         expect(validateOccurrences(irOccurrences(deck), (deck as { bindings: never }).bindings).map((f) => f.ruleId)).toContain('OCC-VALUE-CHANGED');
     });
 });
+
+describe('audit C r4 H1', () => {
+    it('a unit component the binding lacks is a changed value', async () => {
+        const { irOccurrences, validateOccurrences } = await import('../src/services/presentationIr/occurrences');
+        for (const [unit, shown] of [['$', '$60m'], ['m', '$60m']]) {
+            const deck = {
+                schemaVersion: 2,
+                bindings: { c: { id: 'c', value: 60, unit, metric: 'sales', op: 'identity', operands: ['e1#0'], state: 'verified' } },
+                slides: [{ id: 's1', type: 'content', title: 'Sales grew', blocks: [{ kind: 'stat-grid', cards: [{ value: shown, label: 'Sales', bindingId: 'c' }] }] }],
+            } as never;
+            expect(validateOccurrences(irOccurrences(deck), (deck as { bindings: never }).bindings).map((f) => f.ruleId)).toContain('OCC-VALUE-CHANGED');
+        }
+    });
+});

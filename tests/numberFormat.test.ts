@@ -91,3 +91,12 @@ describe('audit C r3 H4', () => {
         expect(valueMatches(4, decimalsOf('4.000', 4), 4.4)).toBe(false);
     });
 });
+
+describe('audit C r4 H2', () => {
+    it('signs and a zero integer part are read right', async () => {
+        const { decimalsOf } = await import('../src/services/presentationIr/numberFormat');
+        expect(decimalsOf('-1,234', -1234)).toBe(0);
+        expect(decimalsOf('0.000', 0)).toBe(3);
+        expect(decimalsOf('-4.125', -4.125)).toBe(3);
+    });
+});

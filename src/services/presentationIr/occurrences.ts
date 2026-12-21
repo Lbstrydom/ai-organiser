@@ -168,7 +168,8 @@ function unitState(boundUnit: string, tokenUnit: string, context: string): 'show
     // whatever the context says ("$120b" for a "$m" binding).
     const sym = (x: string): string => x.replace(/[^$€£%]/g, '');
     const mag = (x: string): string => x.replace(/[$€£%\s]/g, '').toLowerCase();
-    if ((sym(tu) && sym(u) && sym(tu) !== sym(u)) || (mag(tu) && mag(u) && mag(tu) !== mag(u))) return 'changed';
+    // A component the bound unit lacks counts too ("$60m" for "$", audit C r4 H1).
+    if ((sym(tu) && sym(tu) !== sym(u)) || (mag(tu) && mag(tu) !== mag(u))) return 'changed';
     let missing = false;
     for (const [component, shown] of UNIT_SHOWN) {
         if (!component.test(u)) continue;

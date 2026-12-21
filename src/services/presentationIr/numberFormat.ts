@@ -45,8 +45,10 @@ export function decimalsOf(displayed: string, parsedValue?: number): number {
     const repeated = num.split(num[mark]).length > 2;
     // "4.125" or "4.000" is three decimals when the parser did not read the mark as grouping
     // (audit C r2 H3, r3 H4): its value then differs from the digits run together.
+    // A zero integer part is never grouping ("0.000"), and the sign is ignored (audit C r4 H2).
+    if (!both && !repeated && tail.length === 3 && /^0+$/.test(num.slice(0, mark))) return 3;
     if (!both && !repeated && tail.length === 3 && parsedValue !== undefined
-        && Math.abs(parsedValue - Number(num.replace(/[.,]/g, ''))) > 1e-9) return 3;
+        && Math.abs(Math.abs(parsedValue) - Number(num.replace(/[.,]/g, ''))) > 1e-9) return 3;
     if (!both && (repeated || tail.length === 3)) return 0;
     return tail.length;
 }
