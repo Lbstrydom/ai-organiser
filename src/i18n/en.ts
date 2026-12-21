@@ -5543,6 +5543,7 @@ export const en: Translations = {
         noFolderMatches: "No folder matches.",
         newFolder: "New folder",
         browseTop: "Top",
+        browseFolders: "Browse folders",
         browsePath: "Folder path",
         browseOpen: "Open {folder}",
         browseEmpty: "No folders to show.",

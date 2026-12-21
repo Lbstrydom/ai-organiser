@@ -10966,6 +10966,9 @@
 .ai-organiser-filing-browse-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ai-organiser-filing-browse-row .ai-organiser-action-row-buttons { display: flex; flex: 0 0 auto; align-items: center; gap: var(--size-2-2); }
 .ai-organiser-filing-browse-row button { flex: 0 0 auto; white-space: nowrap; }
+.ai-organiser-filing-search-line { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--size-4-2); }
+.ai-organiser-filing-search-line input { flex: 1 1 auto; min-width: 0; width: auto; }
+.ai-organiser-filing-search-toggle { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--size-2-1); white-space: nowrap; }
 .ai-organiser-filing-new-here { margin-top: var(--size-4-3); }
 .ai-organiser-filing-new-here-line { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--size-4-2); }
 .ai-organiser-filing-new-here-line input { flex: 1 1 auto; min-width: 0; width: auto; }
@@ -10987,6 +10990,7 @@
 .is-mobile .ai-organiser-process-muted > button,
 .is-mobile .ai-organiser-filing-search .ai-organiser-action-row-buttons button,
 .is-mobile .ai-organiser-filing-crumb,
+.is-mobile .ai-organiser-filing-search-toggle,
 .is-mobile .ai-organiser-filing-new-here-line button { min-height: 44px; min-width: 44px; }
 
 /* Last met, at the top of a person's note (drawn, never written) */

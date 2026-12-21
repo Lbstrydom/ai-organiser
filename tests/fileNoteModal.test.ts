@@ -204,7 +204,8 @@ describe('review: failures are not hidden, and the window is clear', () => {
         expect(el.textContent).toContain('New folder');
         expect(el.textContent).not.toContain('No folder matches');
         input.value = 'acme'; input.dispatchEvent(new Event('input'));
-        expect(buttons(el).filter((b) => b.textContent === 'File here').length).toBe(fileHere.length - 2);
+        // The browser is folded, so the first list is the suggestions alone; one folder matches acme
+        expect(buttons(el).filter((b) => b.textContent === 'File here').length).toBe(fileHere.length + 1);
         expect(fileHere.filter((b) => b.classList.contains('mod-cta'))).toHaveLength(1);
     });
 
@@ -591,8 +592,10 @@ describe('the folder browser under Other folder', () => {
     const names = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('.ai-organiser-filing-browse-name')).map((e) => e.textContent ?? '');
     const crumbs = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('.ai-organiser-filing-crumb')).map((e) => e.textContent ?? '');
     const row = (el: HTMLElement, name: string): HTMLElement => Array.from(el.querySelectorAll<HTMLElement>('.ai-organiser-filing-browse-row')).find((r) => r.querySelector('.ai-organiser-filing-browse-name')!.textContent === name)!;
-    const typeIn = (el: HTMLElement, text: string): void => { const i = el.querySelector('.ai-organiser-filing-search > input') as HTMLInputElement; i.value = text; i.dispatchEvent(new Event('input')); };
-    const openTree = (folders = TREE) => { offered = folders; return open({ suggestions: undefined }); };
+    const typeIn = (el: HTMLElement, text: string): void => { const i = el.querySelector('.ai-organiser-filing-search input') as HTMLInputElement; i.value = text; i.dispatchEvent(new Event('input')); };
+    // Nothing suggested and no Archive: the browser starts unfolded
+    const NOTHING_ELSE = { folders: [], archive: null };
+    const openTree = (folders = TREE) => { offered = folders; return open(NOTHING_ELSE); };
 
     it('starts at Top with the roots, naturally sorted, each by its own name; the open control only where there are folders inside', () => {
         const { el } = openTree();
@@ -649,6 +652,87 @@ describe('the folder browser under Other folder', () => {
         expect(names(el)).toEqual(['Open', 'Sub']);
     });
 
+    describe('folding', () => {
+        const toggleOf = (el: HTMLElement) => el.querySelector('.ai-organiser-filing-search-toggle') as HTMLButtonElement;
+        const browserOf = (el: HTMLElement) => el.querySelector('.ai-organiser-filing-browser') as HTMLElement;
+        const openWithSuggestion = () => { offered = TREE; return open(); };
+
+        it('is folded by default when a suggestion or the Archive is offered, and says so', () => {
+            const { el } = openWithSuggestion();
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+            expect(toggleOf(el).textContent).toBe('Browse folders');
+            expect(browserOf(el).hidden).toBe(true);
+            expect(el.querySelectorAll('.ai-organiser-filing-crumb')).toHaveLength(0);
+            expect(el.querySelector('.ai-organiser-filing-search input')).not.toBeNull();
+        });
+
+        it('folded with only the Archive offered (no suggestion)', () => {
+            offered = TREE;
+            const { el } = open({ folders: [] });
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+            expect(el.querySelectorAll('.ai-organiser-filing-crumb')).toHaveLength(0);
+        });
+
+        it('is unfolded when nothing else is offered', () => {
+            const { el } = openTree();
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+            expect(browserOf(el).hidden).toBe(false);
+            expect(crumbs(el)).toEqual(['Top']);
+        });
+
+        it('the toggle opens and folds it, and aria-expanded follows', () => {
+            const { el } = openWithSuggestion();
+            toggleOf(el).click();
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+            expect(crumbs(el)).toEqual(['Top']);
+            toggleOf(el).click();
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+            expect(browserOf(el).hidden).toBe(true);
+            expect(el.querySelectorAll('.ai-organiser-filing-crumb')).toHaveLength(0);
+        });
+
+        it('search works while folded, and clearing restores the folded state', () => {
+            const { el } = openWithSuggestion();
+            typeIn(el, 'acme');
+            expect(el.textContent).toContain('2 Areas/Partners/Acme');
+            expect(el.querySelectorAll('.ai-organiser-filing-crumb')).toHaveLength(0);
+            typeIn(el, '');
+            expect(browserOf(el).hidden).toBe(true);
+            expect(el.querySelectorAll('.ai-organiser-filing-crumb')).toHaveLength(0);
+            expect(el.querySelector('.ai-organiser-filing-search-list')!.children).toHaveLength(0);
+        });
+
+        it('clearing restores the unfolded state the person had', () => {
+            const { el } = openWithSuggestion();
+            toggleOf(el).click();
+            typeIn(el, 'acme');
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+            expect(el.querySelectorAll('.ai-organiser-filing-crumb')).toHaveLength(0);
+            typeIn(el, '');
+            expect(crumbs(el)).toEqual(['Top']);
+        });
+
+        it('pressing the toggle while a search is typed clears it and opens the browser', () => {
+            const { el } = openWithSuggestion();
+            typeIn(el, 'acme');
+            toggleOf(el).click();
+            expect((el.querySelector('.ai-organiser-filing-search input') as HTMLInputElement).value).toBe('');
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+            expect(crumbs(el)).toEqual(['Top']);
+        });
+
+        it('opening focuses the first browser row, folding returns focus to the toggle', () => {
+            const { el } = openWithSuggestion();
+            document.body.appendChild(el);
+            try {
+                toggleOf(el).click();
+                expect(document.activeElement).toBe(el.querySelector('.ai-organiser-filing-browse-row button'));
+                toggleOf(el).click();
+                expect(document.activeElement).toBe(toggleOf(el));
+            } finally { el.remove(); }
+        });
+    });
+
     describe('New folder here', () => {
         function vaultOpen() {
             const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
@@ -664,6 +748,7 @@ describe('the folder browser under Other folder', () => {
             const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
             modal.open();
             const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
+            (el.querySelector('.ai-organiser-filing-search-toggle') as HTMLButtonElement).click();
             (row(el, '1 Projects').querySelector('.ai-organiser-filing-open') as HTMLButtonElement).click();
             return { el, made };
         }
@@ -707,7 +792,7 @@ describe('the folder browser under Other folder', () => {
         const openBtn = (el: HTMLElement, name: string) => row(el, name).querySelector('.ai-organiser-filing-open') as HTMLButtonElement;
         const openModal = () => {
             offered = TREE;
-            return open({ suggestions: undefined });
+            return open(NOTHING_ELSE);
         };
 
         it('browsing down and up keeps the listener counts bounded', () => {
