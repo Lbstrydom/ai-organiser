@@ -135,7 +135,7 @@ Invariants:
   and without a copy suffix like " (1)"), to the document's **own file** beside the meeting's transcript (`Agenda (a1b2c3).md`, `aio-document-of`, written
   by `saveDocumentFile`, the one write port, which creates it or rewrites it only while it still is the app's own). Everything else the note used to carry (page
   extracts, "Possibly meant at" quotes, the coverage line) is in that file, with a `Source:` link back to the file in the vault; nothing explains itself in the note.
-  A point that Decided or Still open already say (`reflected`: the exact normalised text of one line there, whatever the point's state) gets no line; when every point was settled or taken on the one line is "All agenda points were covered." (never while a point is not clear); a document that
+  A point that Decided or Still open already say (`reflected`: the exact normalised text of one line there, whatever the point's state) gets no line. The lines open with one count, "9 of 14 agenda points settled" (`settledCount`: settled or taken on, over the points with words of their own; 2026-12-21); when every point was settled or taken on the one line is "All agenda points were covered." instead (never while a point is not clear). A point an item names keeps the point's own checked time in the agenda file when none of its items has one; a document that
   is no agenda has the link alone. The sidecar is written before the note edit, and a failed save changes nothing (`meeting-docs-file-not-saved`).
   **An agenda named with the meeting goes here too** (2026-12-21): while Add documents to this meeting is on, every write of a note whose
   frontmatter names an agenda (`aio-agenda`), the first write from the queue (a meeting that waited for names included) and every remake,
@@ -402,6 +402,7 @@ model or the call fails, today's way runs.
   - *How it went* (`shapeLine`) names the parts of the meeting from the times of its items, for example "updates 0–15 min · decisions 15–45 min".
     A point, a risk or a put-off item is kept with no time, so `talkTimes` finds any item without one by its rare words in the transcript, only when one stretch holds them plainly and no other place comes near (else it has no time, never a near one); the talk is passed in as `lines`, and it feeds this line only, never the body or the agenda line. Main actions do not count (always timed, and a time says where one was promised, not what the talk was). A part named needs at least four items and two thirds of them in one function; a part that is not clear joins its neighbour only when it mostly holds the same function and the joined stretch is clear, else it is "mixed" (two items or more) or left out. Minutes are rounded to five.
     It says nothing for a meeting under 15 minutes, with fewer than six timed items, with fewer than half of its items placed, with less than half of it clear, or where one thing fills it all. It never measures who spoke how long.
+    **Brief notes have no How it went line** (2026-12-21): it came and went between remakes of one recording. A brief stores `detail.shape` as '' and never renders one, a brief stored with one included; the classic minutes keep the line (`leanMinutes` outline).
   - *Documents read with the meeting* (`documentContext.ts`): with the setting on, a deck, report or PDF ticked in **Add documents to
     this meeting** is not compared or copied. It is named in the note (`aio-documents`, a list of up to 6 vault links, beside `aio-agenda`) in one
     `applyNoteEdit` write, which also takes out an unchanged earlier part of that file, and the window runs the remake. At every remake the files are
@@ -510,10 +511,16 @@ style; guided is read as standard). A long meeting is told part by part, and the
   approve: …", "… — dismissed", "Rejected alternative: …") is theirs: the old matter is not carried over it. Each one the new reading already tells
   (`heldBy`: `tellsMatter` either way against every row, or three shared words of substance by stem, half of the shorter line's, two of them
   words that stand in at most two rows) is left to the new reading. Any other comes back, as its own kind and in its own words, only when the
-  transcript holds the whole line (`heldAt` in `talkTimes.ts`, 2026-12-21): one stretch of three minutes holds every clause (split at brackets,
-  semicolons, "because", "since" and a dash), each with all its numbers (a number said in words counts: "sixty or seventy" holds 60-70%),
-  three in five of its other words by stem ("harbours" holds "harbour"), and one word that is not everywhere in the talk; the speaker's name
-  counts as said in a line. Unlike `talkTimes` it does not ask that the stretch be the only place the words stand, so a line about a matter the
+  transcript holds the whole line (`heldAt` in `heldTalk.ts`, 2026-12-21): one stretch of three minutes holds every clause (split at brackets,
+  semicolons, "because", "since" and a dash), by two tests apart: all its numbers, and three in five of its other words by stem ("harbours"
+  holds "harbour") with one that is not everywhere in the talk; the speaker's name counts as said in a line. Numbers are read whole
+  (`plainWordsOf`: "twenty-five" is 25, "one hundred and five" 105, "two thousand" 2000, "1.5" one number, "sixty or seventy" and "60-70%"
+  two; a scale word alone stays a word). A negation just before the clause's words in a line of the stretch ("we do not keep the hook"), with
+  none in the clause, means not held; a line opening with "no" answers what came before. The stretch slides once over the talk with its
+  words counted, and the same reading of numbers, with the unit after each (`numbersWithUnits`, `unitsAgree`: ms is not seconds, a
+  percentage is never a plain number), is what `numbersSaid` compares figures by. The lines carried are read only under their own section's
+  heading, never a callout elsewhere. Briefs are kept one turn per store file (`keepBriefIn`, `oneAtATimeByKey`), so two writes of one
+  meeting that finish together each keep theirs. Unlike `talkTimes` it does not ask that the stretch be the only place the words stand, so a line about a matter the
   meeting came back to is carried (the earlier rule dropped 11 of 15 lines of a real remake). Worth knowing is not carried: a point told is the
   reading's to pick, and one in other words would stand twice. One clause not found drops the whole matter; a line is never trimmed to the part found, and nothing is invented. A put-off line
   keeps the reason it was shown with; the brief pairs a deferred item's reason with its row by the row's words, never by its place in the list. Too short to judge: left to the new reading. A remake reads the note once: `regenerate` passes that

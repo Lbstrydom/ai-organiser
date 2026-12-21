@@ -39,7 +39,7 @@ import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcriptionRecipient } from './meetingEgress';
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
-import { BRIEF_STORE_UNREADABLE, glanceWriteId, isExecBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
+import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, parseBriefStore, refreshFromStore, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -1455,13 +1455,7 @@ export class ProcessingRuntime {
      */
     private async keepBrief(meetingId: string, writeId: string, brief: ExecBriefV1): Promise<void> {
         try {
-            const dir = `${this.plugin.manifest.dir ?? ''}/plaud-processing`;
-            if (!(await this.plugin.app.vault.adapter.exists(dir))) await this.plugin.app.vault.adapter.mkdir(dir);
-            const path = this.briefStorePath(meetingId);
-            // Damaged content is replaced: it could serve no write. A file that only could not be read this time throws here and keeps its older briefs.
-            const old = (await this.plugin.app.vault.adapter.exists(path)) ? parseBriefStore(await this.plugin.app.vault.adapter.read(path), meetingId) : null;
-            const next = withStoredBrief(old, meetingId, writeId, brief);
-            await this.plugin.app.vault.adapter.write(path, JSON.stringify(next));
+            await keepBriefIn(this.plugin.app.vault.adapter, `${this.plugin.manifest.dir ?? ''}/plaud-processing`, this.briefStorePath(meetingId), meetingId, writeId, brief);
         } catch (e) {
             logger.warn('MeetingPipeline', 'Could not keep the brief the note was written with', e);
         }
@@ -2008,13 +2002,3 @@ export function isNoteContent(v: unknown): v is NoteContent {
 }
 
 export { MEETING_CSS_CLASS };
-
-/** The stored briefs in this text, or null when it does not parse or is not this meeting's store. */
-function parseBriefStore(text: string, meetingId: string): ExecBriefStoreV1 | null {
-    try {
-        const parsed: unknown = JSON.parse(text);
-        return isExecBriefStore(parsed) && parsed.meetingId === meetingId ? parsed : null;
-    } catch {
-        return null;
-    }
-}

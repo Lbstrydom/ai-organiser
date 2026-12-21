@@ -3,18 +3,12 @@
  * rule; every rule is general (no meeting's own words).
  */
 import { describe, expect, it } from 'vitest';
-import { BRIEF_BOUNDS, buildBrief, figureSaid, isExecBrief, type BriefInput, type BriefReply, type Row } from '../src/services/meetingPipeline/execBrief';
+import { BRIEF_BOUNDS, figureSaid, type Row } from '../src/services/meetingPipeline/execBrief';
 import { agendaSummary, renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import { clausePoint } from '../src/services/meetingPipeline/meetingFunctions';
 import type { Figure } from '../src/services/meetingPipeline/glanceSections';
-import { briefReply as reply, briefInput as input, figure as fig } from './helpers/briefFixtures';
+import { briefReply as reply, briefInput as input, builtBrief as brief, figure as fig } from './helpers/briefFixtures';
 
-const brief = (i: BriefInput, r: BriefReply | null) => {
-    const made = buildBrief(i, r);
-    if (!made.ok) throw new Error(made.error);
-    expect(isExecBrief(made.value.brief)).toBe(true);
-    return made.value.brief;
-};
 const points = (n: number): Row[] => Array.from({ length: n }, (_, i): Row => ({ id: `N${i + 1}`, kind: 'inform-point', text: `Point ${i + 1} on the plant upgrade` }));
 
 describe('rule 1: figures count inside Worth knowing, and a figure already said is dropped', () => {

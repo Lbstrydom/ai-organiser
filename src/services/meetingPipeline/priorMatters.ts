@@ -18,7 +18,7 @@ import { BRIEF_HEADING, type ExecBriefV1 } from './execBriefShape';
 import { minutesRows } from './leanMinutes';
 import { reflected, reflectedLines } from './meetingDocs/agendaCheck';
 import { bullet } from './execBriefRender';
-import { heldAt, matterWordsOf } from './talkTimes';
+import { heldAt, matterWordsOf } from './heldTalk';
 import { formatClock, type TranscriptLine } from './transcriptFile';
 
 /** The kind a brief line was, by the letter of its id: D decided, Q question, R risk, O not agreed, P put off. */
@@ -41,7 +41,8 @@ export function priorMattersOf(brief: ExecBriefV1, note: string): PriorMatter[] 
         { lines: brief.sections.open, heading: BRIEF_HEADING.open },
     ];
     for (const { lines, heading } of sections) {
-        const shown = reflectedLines(note, [heading]);
+        // Only the lines under the section's own heading: a callout or a line elsewhere in the note is not that section
+        const shown = reflectedLines(note, [heading], false);
         for (const line of lines) {
             const kind = line.id === undefined ? undefined : KIND_OF[line.id.charAt(0)];
             if (kind === undefined || line.text.trim() === '' || !reflected(bullet(line, false), shown)) continue;

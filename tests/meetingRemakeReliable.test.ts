@@ -4,8 +4,10 @@
  * different matter make one note with both. Every case failed before the fix. Invented meetings only.
  */
 import { describe, expect, it } from 'vitest';
-import { buildBrief, figureSaid, isExecBrief, type BriefInput, type BriefReply, type Row } from '../src/services/meetingPipeline/execBrief';
-import { BRIEF_STORE_KEEP, withStoredBrief } from '../src/services/meetingPipeline/execBriefFinish';
+import { figureSaid, type Row } from '../src/services/meetingPipeline/execBrief';
+import { BRIEF_STORE_KEEP, keepBriefIn, withStoredBrief } from '../src/services/meetingPipeline/execBriefFinish';
+import { renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
+import { heldAt, numbersWithUnits, plainWordsOf, unitsAgree } from '../src/services/meetingPipeline/heldTalk';
 import type { ExecBriefV1 } from '../src/services/meetingPipeline/execBriefShape';
 import { minutesRows } from '../src/services/meetingPipeline/leanMinutes';
 import { clausePoint } from '../src/services/meetingPipeline/meetingFunctions';
@@ -13,7 +15,7 @@ import { agendaCheckLines, meetingAgendaPoints } from '../src/services/meetingPi
 import { carryForward, priorMattersOf, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
-import { briefReply as reply, briefInput as input } from './helpers/briefFixtures';
+import { briefReply as reply, briefInput as input, builtBrief as built } from './helpers/briefFixtures';
 
 /** A club committee meeting about its boat shed. The shed and the crane come up again and again, as such matters do in a meeting. */
 const LINES = [
@@ -114,6 +116,7 @@ describe('failure (b): the Agenda check says what became of each point from the 
         ]);
         expect(points.map((p) => p.state)).toEqual(['settled', 'open', 'discussed', 'not-discussed', 'unsure']);
         expect(agendaCheckLines(points, [])).toEqual([
+            '1 of 5 agenda points settled',
             '- Crane: not agreed',
             '- Agree the replacement of the slipway door seal before the winter storms: discussed, nothing recorded (00:30)',
             '- Confirm the berth allocation rules for visiting boats: not discussed',
@@ -143,12 +146,6 @@ describe('failure (b): the Agenda check says what became of each point from the 
     });
 });
 
-const built = (i: BriefInput, r: BriefReply | null): ExecBriefV1 => {
-    const made = buildBrief(i, r);
-    if (!made.ok) throw new Error(made.error);
-    expect(isExecBrief(made.value.brief)).toBe(true);
-    return made.value.brief;
-};
 
 describe('failure (c): nothing stands twice', () => {
     it('a figure a line already says in other words (a number in words, a range) is not shown again', () => {
@@ -180,5 +177,83 @@ describe('failure (c): nothing stands twice', () => {
         const b = built(input(rows), reply({ worth: ['N1'] }));
         expect(b.sections.worth.map((l) => l.id)).not.toContain('N1');
         expect(b.detail.alsoDiscussed.map((l) => l.id)).toContain('N1');
+    });
+});
+
+describe('brief notes have no "How it went" line', () => {
+    it('a new brief stores none, and a brief stored with one renders without it', () => {
+        const b = built(input([{ id: 'D1', kind: 'decision', text: 'One members group covers every harbour.' }], { shape: '**How it went:** updates 0–15 min · decisions 15–45 min' }), null);
+        expect(b.detail.shape).toBe('');
+        const old: ExecBriefV1 = { ...b, detail: { ...b.detail, shape: '**How it went:** updates 0–15 min' } };
+        const md = renderBriefBody({ kind: 'meeting', layout: 'brief', brief: old, actions: [] }, { writeId: 'w1' } as never);
+        expect(md).not.toContain('How it went');
+    });
+});
+
+describe('audit round 1', () => {
+    it('H1: two writes of one meeting that keep their briefs together both stay in the store', async () => {
+        const disk = new Map<string, string>();
+        const files = {
+            exists: async (p: string) => p === 'dir' || disk.has(p),
+            read: async (p: string) => { const t = disk.get(p) ?? ''; await new Promise((r) => setTimeout(r, 5)); return t; },
+            write: async (p: string, t: string) => { disk.set(p, t); },
+            mkdir: async () => undefined,
+        };
+        const b = built(input([{ id: 'D1', kind: 'decision', text: 'One members group covers every harbour.' }]), null);
+        await Promise.all([keepBriefIn(files, 'dir', 'dir/m1.json', 'm1', 'wA', b), keepBriefIn(files, 'dir', 'dir/m1.json', 'm1', 'wB', b)]);
+        const kept = JSON.parse(disk.get('dir/m1.json')!) as { briefs: Array<{ writeId: string }> };
+        expect(kept.briefs.map((x) => x.writeId).sort()).toEqual(['wA', 'wB']);
+    });
+
+    it('H2: a point an item names keeps the point\'s own checked time when the item has none, and not when it has one', () => {
+        const said = [{ point: 1, discussed: true, at: '00:30' }, { point: 2, discussed: true, at: '01:35' }];
+        const points = meetingAgendaPoints(['Boat shed', 'Crane'], [{ kind: 'decision', agenda: 1 }, { kind: 'decision', agenda: 2, at: '02:20' }], said);
+        expect(points[0]).toEqual({ words: 'Boat shed', state: 'settled', said: { at: 30, text: '' } });
+        expect(points[1]).toEqual({ words: 'Crane', state: 'settled' });
+    });
+
+    it('H3: a clause needs all its numbers and three in five of its other words, each test apart', () => {
+        const talk = [{ at: 0, speaker: 'Speaker 1', text: 'The crane hours at the shed were 60, 70 and 80 last month.' }];
+        expect(heldAt('Crane hours at the shed were 60, 70 and 80', talk)).toBe(0);
+        // Every number, but three of six words: the numbers do not make up for words the talk never said
+        expect(heldAt('Crane hours shed members committee boatyard at 60, 70 and 80', talk)).toBeNull();
+        // Every word, but a number never said
+        expect(heldAt('Crane hours at the shed were 60, 70 and 90', talk)).toBeNull();
+    });
+
+    it('H4/H5/M5: number words are read as whole numbers, decimals as one, and ranges stay ranges', () => {
+        expect(plainWordsOf('twenty-five boats')).toEqual(['25', 'boats']);
+        expect(plainWordsOf('one hundred and five boats')).toEqual(['105', 'boats']);
+        expect(plainWordsOf('two thousand euros')).toEqual(['2000', 'euros']);
+        expect(plainWordsOf('a hundred boats')).toEqual(['a', '100', 'boats']);
+        expect(plainWordsOf('1.5 million and 1,500 boats')).toEqual(['1.5', 'million', 'and', '1500', 'boats']);
+        expect(plainWordsOf('ten fifteen people, sixty or seventy percent, 60-70%')).toEqual(['10', '15', 'people', '60', 'or', '70', 'percent', '60', '70']);
+        // "twenty-one" is 21, never 20 and 1
+        expect(figureSaid({ label: 'Crane lifts per week', values: ['20 lifts'] }, ['Crane lifts reached twenty-one per week.'])).toBe(false);
+        expect(figureSaid({ label: 'Crane lifts per week', values: ['21 lifts'] }, ['Crane lifts reached twenty-one per week.'])).toBe(true);
+    });
+
+    it('M3: a number said with another unit is another figure', () => {
+        expect(figureSaid({ label: 'Crane response time', values: ['200 ms'] }, ['The crane response time is 200 seconds.'])).toBe(false);
+        expect(figureSaid({ label: 'Crane response time', values: ['200 ms'] }, ['The crane response time is 200 milliseconds.'])).toBe(true);
+        expect(unitsAgree('%', '')).toBe(false);
+        expect(unitsAgree('ms', 's')).toBe(false);
+        expect(unitsAgree('', 's')).toBe(true);
+        expect(numbersWithUnits('usage reaches 60-70%')).toEqual([{ n: '60', unit: '' }, { n: '70', unit: '%' }]);
+    });
+
+    it('M4: a line the talk says the other way round is not held', () => {
+        const yes = [{ at: 0, speaker: 'Speaker 1', text: 'We keep the old crane hook until spring.' }];
+        const no = [{ at: 0, speaker: 'Speaker 1', text: 'We do not keep the old crane hook until spring.' }];
+        expect(heldAt('Keep the old crane hook until spring', yes)).toBe(0);
+        expect(heldAt('Keep the old crane hook until spring', no)).toBeNull();
+        // A line that opens with "no" answers what was said before it
+        expect(heldAt('Keep the old crane hook until spring', [{ at: 0, speaker: 'Speaker 2', text: 'No, keep the old crane hook until spring.' }])).toBe(0);
+    });
+
+    it('M6: only the lines under a section\'s own heading are that section, never a callout elsewhere in the note', () => {
+        const brief = { sections: { decided: [{ id: 'D1', text: 'One members group covers every harbour.' }], open: [], worth: [] } } as unknown as ExecBriefV1;
+        const note = ['## Decided', '', '## Notes', '> [!aio-decision]', '> - One members group covers every harbour.'].join('\n');
+        expect(priorMattersOf(brief, note)).toEqual([]);
     });
 });

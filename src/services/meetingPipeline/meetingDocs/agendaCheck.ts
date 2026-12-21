@@ -36,9 +36,9 @@ const SAID_SECTIONS: readonly string[] = ['## Decided', '## Still open'];
 
 /**
  * The lines of the note that Decided and Still open hold (the brief layout), or the decision and risk callouts of a classic glance.
- * `sections`: other `##` headings to read instead of those two.
+ * `sections`: other `##` headings to read instead of those two. `callouts: false`: the lines under those headings only.
  */
-export function reflectedLines(note: string, sections: readonly string[] = SAID_SECTIONS): string[] {
+export function reflectedLines(note: string, sections: readonly string[] = SAID_SECTIONS, callouts = true): string[] {
     const out: string[] = [];
     let inside = false;
     let callout = false;
@@ -47,16 +47,20 @@ export function reflectedLines(note: string, sections: readonly string[] = SAID_
         callout = l.startsWith('>') && (callout || /^>\s*\[!aio-(?:decision|risk)\]/.test(l));
         if (/^##\s/.test(l)) inside = sections.includes(l);
         else if (l.startsWith('<!--')) inside = false;
-        else if ((inside && l !== '') || callout) out.push(l);
+        else if ((inside && l !== '') || (callouts && callout)) out.push(l);
     }
     return out;
 }
 
 /**
- * The lines the check writes for one agenda: the points not covered or not settled (not already in `said`), or the one line when every
- * point was covered. A point talked about with nothing recorded gives the time it was taken up, so the person can find it.
+ * The lines the check writes for one agenda: first how many of its points were settled (`settledCount`), then the points not covered or
+ * not settled (not already in `said`); or the one line when every point was covered. A point talked about with nothing recorded gives the
+ * time it was taken up, so the person can find it. Only points with words of their own count.
  */
-export function agendaCheckLines(points: readonly AgendaPoint[], said: readonly string[]): string[] {
+export function agendaCheckLines(all: readonly AgendaPoint[], said: readonly string[]): string[] {
+    const points = all.filter((p) => clausePoint(p.words, CHECK_POINT_CHARS) !== '');
+    const settled = points.filter((p) => NOT_SAID[p.state] === undefined).length;
+    if (points.length > 0 && settled === points.length) return [ALL_COVERED];
     const missing = points.flatMap((p) => {
         const word = NOT_SAID[p.state];
         if (word === undefined) return [];
@@ -65,9 +69,11 @@ export function agendaCheckLines(points: readonly AgendaPoint[], said: readonly 
         // A point not covered is left out only when Decided or Still open say it in the same words (every state alike).
         return reflected(point, said) || reflected(p.words, said) ? [] : [`- ${harmless(point)}: ${word}${at}`];
     });
-    if (missing.length > 0) return missing;
-    return points.length > 0 && points.every((p) => NOT_SAID[p.state] === undefined) ? [ALL_COVERED] : [];
+    return points.length === 0 ? [] : [settledCount(settled, points.length), ...missing];
 }
+
+/** "9 of 14 agenda points settled": settled is decided, told, dropped or taken on by someone */
+export const settledCount = (settled: number, total: number): string => `${settled} of ${total} agenda ${total === 1 ? 'point' : 'points'} settled`;
 
 /** The agenda file named with the meeting, as one read found it: the points were made from these very bytes. */
 export interface AgendaSource { path: string; sha256: string; name: string; pages: number }
@@ -106,13 +112,16 @@ const STRENGTH: ReadonlyArray<(kind: EntryKind) => boolean> = [
  * talked about, with the time it was taken up, is "discussed"; not talked about is "not discussed". Only a point the reading said
  * nothing usable of is "not clear".
  */
-export function meetingAgendaPoints(points: readonly string[], items: readonly { kind: EntryKind; agenda?: number }[], said: readonly AgendaSaid[] = []): AgendaPoint[] {
+export function meetingAgendaPoints(points: readonly string[], items: readonly { kind: EntryKind; agenda?: number; at?: string }[], said: readonly AgendaSaid[] = []): AgendaPoint[] {
     return points.slice(0, MAX_AGENDA_POINTS).map((words, i): AgendaPoint => {
-        const its = items.filter((x) => x.agenda === i + 1).map((x) => x.kind);
+        const tied = items.filter((x) => x.agenda === i + 1);
+        const its = tied.map((x) => x.kind);
         const strongest = STRENGTH.map((test) => its.find(test)).find((k) => k !== undefined);
-        if (strongest !== undefined) return { words, state: ITEM_STATE[strongest] };
         const of = said.find((x) => x.point === i + 1);
         const at = of?.discussed ? secondsOf(of.at) : null;
+        // The point's own time, checked against the transcript, when none of its items has one: the file says where it was taken up
+        const timed = at !== null && !tied.some((x) => secondsOf(x.at) !== null) ? { said: { at, text: '' } } : {};
+        if (strongest !== undefined) return { words, state: ITEM_STATE[strongest], ...timed };
         if (at !== null) return { words, state: 'discussed', said: { at, text: '' } };
         return { words, state: of?.discussed === false ? 'not-discussed' : 'unsure' };
     });

@@ -34,12 +34,13 @@ const pt = (words: string, state: AgendaPoint['state']): AgendaPoint => ({ words
 const lines = (part: DocPart, said: string[] = []): string[] => renderPart(part, said).split('\n').slice(1, -1);
 
 describe('what the check says about an agenda', () => {
-    it('has one line for each point that was not discussed or not agreed, and none for the others', () => {
+    it('counts the points settled first, then has one line for each point that was not discussed or not agreed, and none for the others', () => {
         const got = lines(agendaPart([
             pt('Approve the quarterly budget', 'settled'), pt('Parking for visitors', 'not-discussed'), pt('Hiring plan for the autumn', 'open'),
             pt('Book the offsite venue', 'taken-on'), pt('Server migration dates', 'unsure'),
         ]));
         expect(got).toEqual([
+            '2 of 5 agenda points settled',
             '- Parking for visitors: not discussed', '- Hiring plan for the autumn: not agreed', '- Server migration dates: not clear',
             '[[Meetings/Agenda (aaaaaa).md|App team meeting agenda (2 pages)]]',
         ]);
@@ -50,12 +51,12 @@ describe('what the check says about an agenda', () => {
         const said = reflectedLines(note);
         expect(said).toEqual(['- Budget approved for the quarter', '- Hiring plan for the autumn.']);
         const got = lines(agendaPart([pt('hiring PLAN for the  autumn', 'open'), pt('Budget approved for the quarter', 'not-discussed'), pt('Parking for visitors', 'not-discussed')]), said);
-        expect(got.slice(0, -1)).toEqual(['- Parking for visitors: not discussed']);
+        expect(got.slice(0, -1)).toEqual(['0 of 3 agenda points settled', '- Parking for visitors: not discussed']);
     });
 
     it('is as strict for a point nobody discussed as for any other', () => {
         expect(lines(agendaPart([pt('Parking for visitors', 'not-discussed')]), ['- Parking for visitors'])).not.toContain('- Parking for visitors: not discussed');
-        expect(lines(agendaPart([pt('Parking for visitors', 'not-discussed')]), ['- Parking'])[0]).toBe('- Parking for visitors: not discussed');
+        expect(lines(agendaPart([pt('Parking for visitors', 'not-discussed')]), ['- Parking'])).toEqual(['0 of 1 agenda point settled', '- Parking for visitors: not discussed', expect.stringMatching(/^\[\[/)]);
     });
 
     it('reads a classic callout line as the text it holds, and still only an exact one', () => {
@@ -75,16 +76,18 @@ describe('what the check says about an agenda', () => {
     });
 
     it('never takes a similar line for the point: a word that differs keeps it listed', () => {
-        expect(lines(agendaPart([pt('Approve the budget', 'open')]), ['- Reject the budget'])[0]).toBe('- Approve the budget: not agreed');
-        expect(lines(agendaPart([pt('Approve production budget', 'open')]), ['- Approve marketing budget'])[0]).toBe('- Approve production budget: not agreed');
-        expect(lines(agendaPart([pt('Approve production budget', 'unsure')]), ['- Approve production budget for this year'])[0]).toBe('- Approve production budget: not clear');
+        expect(lines(agendaPart([pt('Approve the budget', 'open')]), ['- Reject the budget'])[1]).toBe('- Approve the budget: not agreed');
+        expect(lines(agendaPart([pt('Approve production budget', 'open')]), ['- Approve marketing budget'])[1]).toBe('- Approve production budget: not agreed');
+        expect(lines(agendaPart([pt('Approve production budget', 'unsure')]), ['- Approve production budget for this year'])[1]).toBe('- Approve production budget: not clear');
         expect(reflected('Approve the budget', ['1. Approve the budget!'])).toBe(true);
         expect(reflected('Budget', ['- Budget approved'])).toBe(false);
     });
 
     it('says in one line that every point was covered, and does not when one is not clear', () => {
         expect(lines(agendaPart([pt('Approve the quarterly budget', 'settled'), pt('Book the offsite venue', 'taken-on')]))).toEqual([ALL_COVERED, expect.stringMatching(/^\[\[/)]);
-        expect(lines(agendaPart([pt('Approve the quarterly budget', 'settled'), pt('Book the offsite venue', 'unsure')]))[0]).toBe('- Book the offsite venue: not clear');
+        expect(lines(agendaPart([pt('Approve the quarterly budget', 'settled'), pt('Book the offsite venue', 'unsure')])).slice(0, 2)).toEqual(['1 of 2 agenda points settled', '- Book the offsite venue: not clear']);
+        // Only points with words of their own count
+        expect(lines(agendaPart([pt('Approve the quarterly budget', 'settled'), pt('  ', 'unsure'), pt('Book the offsite venue', 'open')])).slice(0, 2)).toEqual(['1 of 2 agenda points settled', '- Book the offsite venue: not agreed']);
     });
 
     it('shows a document that is no agenda as its link alone', () => {

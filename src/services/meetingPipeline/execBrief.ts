@@ -18,7 +18,7 @@ import { ownerHeading, plainLine } from './meetingNoteFormat';
 import {
     amountCountOf, clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
 } from './execBriefFigure';
-import { matterWordsOf, plainWordsOf } from './talkTimes';
+import { matterWordsOf, numbersWithUnits, unitsAgree } from './heldTalk';
 import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 import { isRecord } from '../../utils/typeGuards';
 
@@ -88,7 +88,7 @@ export interface BriefInput {
     header: { attendees: string[]; apologies: string[]; documents: string[] };
     /** The "Check these" markdown the minutes already make, or '' */
     checks: string;
-    /** How the meeting went, or '' */
+    /** How the meeting went (the classic minutes' line), or ''; never shown in a brief, whose stored `detail.shape` is always '' */
     shape: string;
     /** The reader's names */
     reader: readonly string[];
@@ -254,17 +254,17 @@ const holdsValues = (line: string, values: readonly string[]): boolean => {
 };
 
 /**
- * A line that says the figure in other words: every number of its value, as the line says it ("two" is 2, "10-15" is 10 and 15), with
- * two thirds of its subject in the same line. Only for a value of one number or more and no direction: "10 people, maybe 15 max" is said by
- * "stay at 10-15 people", "2 requests per second" by "two 401 requests per second"; "15% more" is left to the amounts.
+ * A line that says the figure in other words: every number of its value, as the line says it ("two" is 2, "twenty-one" is 21, "10-15" is
+ * 10 and 15, "1.5" is one number), each with the same unit where both name one (a percentage is never a plain number), and two thirds of
+ * its subject in the same line. Only for a value of one number or more and no direction: "10 people, maybe 15 max" is said by "stay at
+ * 10-15 people", "2 requests per second" by "two 401 requests per second"; "15% more" is left to the amounts.
  */
 function numbersSaid(f: FigureSaid, line: string): boolean {
     const subject = subjectWordsOf(f.label);
-    const own = f.values.flatMap((v) => plainWordsOf(v));
-    const numbers = [...new Set(own.filter((w) => /^\d+$/u.test(w)))];
-    if (numbers.length === 0 || subject.length === 0 || f.values.some((v) => labelDirection(v) !== '' || /→/.test(v))) return false;
-    const said = new Set(plainWordsOf(line));
-    return numbers.every((n) => said.has(n)) && subjectCovered(subject, lineWordsOf(line));
+    const own = f.values.flatMap(numbersWithUnits);
+    if (own.length === 0 || subject.length === 0 || f.values.some((v) => labelDirection(v) !== '' || /→/.test(v))) return false;
+    const there = numbersWithUnits(line);
+    return own.every((o) => there.some((t) => t.n === o.n && unitsAgree(o.unit, t.unit))) && subjectCovered(subject, lineWordsOf(line));
 }
 
 /** A figure as it is compared: its label and its values (the value, or both ends of a change) */
@@ -561,7 +561,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const brief: ExecBriefV1 = {
         v: 1, bottom, sections: { decided, open, worth, added }, aboutActions,
         ...(agenda ? { agenda } : {}),
-        detail: { header, byPoint, alsoDiscussed, dropped, small, checks: withoutMarkers(input.checks), shape: withoutMarkers(input.shape.replace(/[\r\n]+/g, ' ')) },
+        detail: { header, byPoint, alsoDiscussed, dropped, small, checks: withoutMarkers(input.checks), shape: '' },
         emphasis: 'default',
     };
     // The builder never makes what the stored validator would refuse on reuse

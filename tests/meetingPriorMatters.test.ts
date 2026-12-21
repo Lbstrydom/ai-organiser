@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { settleEvidence, type SettledMinutes } from '../src/services/minutes/minutesEvidence';
 import { minutesRows } from '../src/services/meetingPipeline/leanMinutes';
 import { carryForward, priorMattersOf, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
-import { heldAt } from '../src/services/meetingPipeline/talkTimes';
+import { heldAt } from '../src/services/meetingPipeline/heldTalk';
 import { briefInputOf } from '../src/services/meetingPipeline/execBrief';
 import type { ExecBriefV1 } from '../src/services/meetingPipeline/execBriefShape';
 
