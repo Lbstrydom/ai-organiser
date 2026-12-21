@@ -526,17 +526,26 @@ describe('filing into a folder that does not exist yet', () => {
         expect(el.querySelector('[role="status"]')!.textContent).toContain('already has a note with the same name');
     });
 
+    /** The filing really puts the note in the new folder and the undo really takes it out, so cleanup can only come after the note left. */
     async function undoAfterFiling(prepare?: (v: ReturnType<typeof openWithVault>) => void) {
-        fileNoteMock.mockResolvedValue(MOVED);
-        vi.mocked(undoMove).mockResolvedValue({ ok: true, value: undefined } as never);
         const v = openWithVault(['1 Projects']);
+        // The folder object is taken when the note goes in, because it leaves the vault once it is trashed
+        let folder: { children: unknown[] } | undefined;
+        const inside = (): { children: unknown[] } => (folder ??= v.entries.get('1 Projects/A/B') as { children: unknown[] });
+        const note = createTFile('1 Projects/A/B/Scoring workshop.md');
+        fileNoteMock.mockImplementation(async () => { inside().children.push(note); return MOVED; });
+        vi.mocked(undoMove).mockImplementation(async () => { inside().children = inside().children.filter((c) => c !== note); return { ok: true, value: undefined } as never; });
         v.type('1 Projects/A/B');
         named(v.el, 'Create and file here').click();
         await vi.waitFor(() => expect(notices).toHaveLength(1));
+        // Filed: the folder holds the note, and nothing has been removed
+        expect(inside().children).toContain(note);
+        expect(v.trashed).toEqual([]);
         prepare?.(v);
         (Array.from((notices[0] as DocumentFragment).querySelectorAll('button')).find((b) => b.textContent === 'Undo') as HTMLButtonElement).click();
         await vi.waitFor(() => expect(notices.length).toBeGreaterThanOrEqual(2));
         await flush();
+        expect(inside().children).not.toContain(note);
         return v;
     }
 

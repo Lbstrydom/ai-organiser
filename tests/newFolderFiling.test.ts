@@ -110,6 +110,19 @@ describe('removeCreatedFolders', () => {
 });
 
 describe('something appears while the folders are made', () => {
+    it('a folder differing only in case counts as there: final level refuses, a middle level is used and not ours', async () => {
+        const fin = fakePlugin(['1 Projects'], { afterCreate: (path, put) => { if (path === '1 Projects/A') put('1 Projects/A/b', createTFolder('1 Projects/A/b')); } });
+        expect(await fileIntoNewFolder(fin.plugin, '1 Projects/A/B', '0 Inbox/a.md')).toEqual({ ok: false, error: 'new-folder-exists' });
+        expect(fileNoteMock).not.toHaveBeenCalled();
+        const mid = fakePlugin(['1 Projects'], { afterCreate: (path, put) => { if (path === '1 Projects/A') put('1 Projects/A/b', createTFolder('1 Projects/A/b')); } });
+        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'moved', receipt: {} } });
+        const r = await fileIntoNewFolder(mid.plugin, '1 Projects/A/B/C', '0 Inbox/a.md');
+        // The level below the case-different folder is made under its real spelling, and it is the one filed into
+        expect(mid.created).toEqual(['1 Projects/A', '1 Projects/A/b/C']);
+        expect(fileNoteMock.mock.calls.at(-1)![1]).toMatchObject({ to: { folder: '1 Projects/A/b/C' } });
+        expect(r.ok && r.value.created.map((c) => c.path)).toEqual(['1 Projects/A', '1 Projects/A/b/C']);
+    });
+
     it('a folder that appears at a middle level is used and never removed as ours', async () => {
         const p = fakePlugin(['1 Projects'], { afterCreate: (path, put) => { if (path === '1 Projects/A') put('1 Projects/A/B', createTFolder('1 Projects/A/B')); } });
         fileNoteMock.mockResolvedValue({ ok: false, error: 'filing-failed' });

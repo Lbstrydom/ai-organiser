@@ -3,7 +3,7 @@
  * through `fileNote`, the same path as every other "File here". When the move fails the folders just made are removed again, and an Undo of
  * the move removes them too: only a folder this action created, and only while it is still empty.
  */
-import { TFile, TFolder } from 'obsidian';
+import { TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { assertWritable, normalisePath } from '../../core/protectedPaths';
 import { feedsConfiguredPaths } from '../../core/settings';
@@ -77,17 +77,23 @@ export async function fileIntoNewFolder(plugin: AIOrganiserPlugin, typed: string
     if (!planned.ok) return err(planned.reason);
     const { plan } = planned;
     const created: CreatedFolder[] = [];
+    let target = plan.path;
     const undo = async (code: string): Promise<Result<NewFolderFiled>> => {
         report.left.push(...(await removeCreatedFolders(plugin, created)).left);
         return err(code);
     };
     try {
-        for (const [i, level] of plan.missing.entries()) {
-            // Something may have appeared since the plan: a folder in the middle is used (not ours), a folder at the end or any file stops it.
-            const there = plugin.app.vault.getAbstractFileByPath(level);
-            if (there instanceof TFile) return await undo('new-folder-invalid');
-            if (there instanceof TFolder) {
+        // The folder the levels are made under, in the vault's own spelling: it moves down as a level turns out to exist in another case.
+        let parent = plan.existing;
+        for (const [i, planned] of plan.missing.entries()) {
+            const name = planned.slice(planned.lastIndexOf('/') + 1);
+            const level = parent === '' ? name : `${parent}/${name}`;
+            // Something may have appeared since the plan, found without regard to case: a folder in the middle is used (not ours), a folder at the end or any file stops it.
+            const there = buildPathIndex(plugin).get(lower(level));
+            if (there && !there.folder) return await undo('new-folder-invalid');
+            if (there) {
                 if (i === plan.missing.length - 1) return await undo('new-folder-exists');
+                parent = there.path;
                 continue;
             }
             if (!assertWritable(plugin.settings, 'create', { path: level, folder: true }).ok) return await undo('filing-protected');
@@ -95,12 +101,14 @@ export async function fileIntoNewFolder(plugin: AIOrganiserPlugin, typed: string
             const folder = made instanceof TFolder ? made : plugin.app.vault.getAbstractFileByPath(level);
             if (!(folder instanceof TFolder)) return await undo('new-folder-create-failed');
             created.push({ path: level, folder });
+            parent = level;
         }
+        target = parent;
     } catch (e) {
         logger.error('Filing', 'The new folder could not be made', e);
         return await undo('new-folder-create-failed');
     }
-    const filed = await fileNote(plugin, { path: notePath, to: { type: 'move', folder: plan.path } });
+    const filed = await fileNote(plugin, { path: notePath, to: { type: 'move', folder: target } });
     if (!filed.ok) return await undo(filed.error);
     return ok({ filed: filed.value, created });
 }
