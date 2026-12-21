@@ -36,9 +36,11 @@ export class PresentationExporter {
         /** Pre-resolved brand assets (icons/logo). Threaded into the rich IR
          *  renderer; absent → Lucide-only (unchanged). */
         brandAssets?: ResolvedBrandAssets;
+        /** Plan §5.2; absent → 'legacy' (today's output). */
+        overflowPolicy?: 'legacy' | 'reflow';
     }): Promise<void> {
         const fileName = sanitizeFileName(extractDeckTitle(opts.html)) + '.pptx';
-        const richBuffer = await this.tryRichPptx(opts.deckIr, opts.theme, opts.ctx, opts.brandAssets);
+        const richBuffer = await this.tryRichPptx(opts.deckIr, opts.theme, opts.ctx, opts.brandAssets, opts.overflowPolicy);
         if (richBuffer) {
             this.downloadBuffer(richBuffer, fileName);
             return;
@@ -59,6 +61,7 @@ export class PresentationExporter {
     private async tryRichPptx(
         deckIr: SlideDeckIr | null, theme: ExportTheme, ctx: ModalContext,
         brandAssets?: ResolvedBrandAssets,
+        overflowPolicy?: 'legacy' | 'reflow',
     ): Promise<ArrayBuffer | null> {
         if (!deckIr) return null;
         try {
@@ -66,6 +69,7 @@ export class PresentationExporter {
             const result = await renderDeckToPptx(deckIr, theme, {
                 placeholderLabel: ctx.plugin.t.progress.presentation.slideRenderFailed,
                 ...(brandAssets ? { brandAssets } : {}),
+                ...(overflowPolicy === 'reflow' ? { overflowPolicy } : {}),
             });
             if (result.ok) return result.value.buffer;
             logger.warn('Presentation', `IR PPTX render failed: ${result.error}`);

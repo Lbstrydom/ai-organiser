@@ -18,6 +18,7 @@
  * Pure, dependency-light, fully unit-testable. The LLM inferential tier is a seam
  * (an injected judge), not baked in here.
  */
+import { decimalsOf, roundHalfUp } from './numberFormat';
 import type { ConsultantStoryboard, EvidenceSpan, StoryboardSlide, VisualData } from './consultantStoryboard';
 
 export type GroundingTier = 'exact' | 'numeric' | 'inferential' | 'grounded-text' | 'ungrounded';
@@ -249,4 +250,190 @@ export function slideIsGrounded(report: GroundingReport, slide: StoryboardSlide)
     return !report.blockers.some((b) => b.slideId === slide.id)
         && !report.inferential.some((c) => c.slideId === slide.id)
         && !report.danglingSpanIds.length; // dangling anywhere is a contract break
+}
+
+// ── Numeric binding (plan §4.1, R8) ──────────────────────────────────────────
+
+export type NumericScale = 'absolute' | 'percent' | 'fraction';
+
+/** One number found in an evidence span; `id` is `<spanId>#<n>` (n = index among the span's numbers). */
+export interface NumericOperand {
+    readonly id: string;
+    readonly spanId: string;
+    /** Finite. A percent is on the 0-100 scale; a magnitude suffix is part of `unit`, not multiplied in. */
+    readonly value: number;
+    /** Normalised: currency symbol + magnitude letter (k m b t) + '%', e.g. '$m', '%', ''. */
+    readonly unit: string;
+    /** `fraction` is reserved for callers that mark a 0-1 ratio; extraction yields absolute or percent. */
+    readonly scale: NumericScale;
+    readonly locator: { readonly start: number; readonly end: number };
+}
+
+export type BindingOp = 'identity' | 'sum' | 'difference' | 'ratio' | 'percent-change' | 'share';
+export type BindingState = 'verified' | 'inferential' | 'invalid' | 'legacy';
+
+export interface NumericBinding {
+    readonly id: string;
+    readonly value: number;
+    readonly unit: string;
+    readonly metric: string;
+    readonly population?: string;
+    readonly period?: string;
+    readonly op: BindingOp;
+    /** Ordered operand ids. */
+    readonly operands: readonly string[];
+    readonly rounding?: { readonly decimals: number; readonly mode: 'half-up' };
+}
+
+export interface BindingCheck {
+    readonly state: BindingState;
+    readonly reason?: string;
+}
+
+/** Normalise a unit string ("USD m", "percent", "$ million") to the operand unit form. */
+export function normaliseUnit(unit: string | undefined): string {
+    let u = (unit ?? '').toLowerCase().replace(/\s+/g, '');
+    u = u.replace(/percent|pct/g, '%').replace(/trillion|tn/g, 't').replace(/billion|bn/g, 'b')
+        .replace(/million|mn/g, 'm').replace(/thousand/g, 'k');
+    return u;
+}
+
+/** Parse one number token (as NUMERIC_RE yields it) into value, normalised unit and scale. */
+export function parseNumberToken(token: string): { value: number; unit: string; scale: NumericScale } | null {
+    const norm = normaliseNumeric(token);
+    if (norm === null) return null;
+    const t = token.toLowerCase();
+    const pct = /%|percent/.test(t);
+    const value = pct ? norm * 100 : norm;
+    if (!Number.isFinite(value)) return null;
+    const cur = t.match(/[$€£]/)?.[0] ?? '';
+    const unit = `${cur}${magnitudeKey(token)}${pct ? '%' : ''}`;
+    return { value: Math.round(value * 1e9) / 1e9, unit, scale: pct ? 'percent' : 'absolute' };
+}
+
+/** Every number in a span's text, in order, using the one number grammar of this file. */
+export function extractOperands(span: EvidenceSpan): NumericOperand[] {
+    const out: NumericOperand[] = [];
+    const text = span.text ?? '';
+    for (const m of text.matchAll(new RegExp(NUMERIC_RE.source, 'gi'))) {
+        if (!/\d/.test(m[0])) continue;
+        const parsed = parseNumberToken(m[0]);
+        if (!parsed) continue;
+        const lead = m[0].length - m[0].trimStart().length;
+        const start = (m.index ?? 0) + lead;
+        out.push({
+            id: `${span.id}#${out.length}`,
+            spanId: span.id,
+            value: parsed.value,
+            unit: parsed.unit,
+            scale: parsed.scale,
+            locator: { start, end: (m.index ?? 0) + m[0].trimEnd().length },
+        });
+    }
+    return out;
+}
+
+const OP_ARITY: Record<BindingOp, (n: number) => boolean> = {
+    identity: (n) => n === 1,
+    sum: (n) => n >= 2,
+    difference: (n) => n === 2,
+    ratio: (n) => n === 2,
+    'percent-change': (n) => n === 2,
+    share: (n) => n === 2,
+};
+
+function compute(op: BindingOp, v: readonly number[]): number | null {
+    const [a, b] = v;
+    switch (op) {
+        case 'identity': return a;
+        case 'sum': return v.reduce((s, x) => s + x, 0);
+        case 'difference': return a - b;
+        case 'ratio': return b === 0 ? null : a / b;
+        case 'percent-change': return a === 0 ? null : ((b - a) / a) * 100;
+        case 'share': return b === 0 ? null : (a / b) * 100;
+        default: return null;
+    }
+}
+
+function words(s: string): string[] {
+    return (s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+}
+
+/** Are all significant words of `phrase` (by 5-letter stem) present in `haystack`? */
+function phraseShown(phrase: string, haystack: string): boolean {
+    const ws = words(phrase);
+    if (ws.length === 0) return false;
+    const hay = haystack.toLowerCase();
+    return ws.every((w) => hay.includes(w.slice(0, 5)));
+}
+
+export function periodShown(period: string, haystack: string): boolean {
+    const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const p = squash(period);
+    return p.length > 0 && squash(haystack).includes(p);
+}
+
+/**
+ * Check one binding against the evidence catalog (§4.1). `undefined`/`null` is a legacy
+ * (unbound) number. An operand that cannot be resolved is invalid, never guessed.
+ */
+export function checkBinding(binding: NumericBinding | null | undefined, catalog: readonly EvidenceSpan[]): BindingCheck {
+    if (!binding) return { state: 'legacy' };
+    if (!Number.isFinite(binding.value)) return { state: 'invalid', reason: 'binding value is not finite' };
+    const ids = Array.isArray(binding.operands) ? binding.operands : [];
+    // Own keys only: "toString" or "__proto__" are unknown ops, never prototype lookups (audit C r3 H2).
+    const arity = Object.prototype.hasOwnProperty.call(OP_ARITY, binding.op) ? OP_ARITY[binding.op] : undefined;
+    if (!arity) return { state: 'invalid', reason: `unknown op "${String(binding.op)}"` };
+    if (!arity(ids.length)) return { state: 'invalid', reason: `op ${binding.op} cannot take ${ids.length} operand(s)` };
+
+    const byId = new Map(catalog.map((s) => [s.id, s]));
+    const operands: NumericOperand[] = [];
+    const spans = new Set<EvidenceSpan>();
+    for (const id of ids) {
+        const cut = typeof id === 'string' ? id.lastIndexOf('#') : -1;
+        const span = cut > 0 ? byId.get(id.slice(0, cut)) : undefined;
+        const op = span ? extractOperands(span).find((o) => o.id === id) : undefined;
+        if (!span || !op) return { state: 'invalid', reason: `operand ${String(id)} does not resolve` };
+        operands.push(op);
+        spans.add(span);
+    }
+
+    // Units: summed, subtracted, shared and compared operands must agree; identity/sum/difference
+    // must also equal the binding unit; a share or percent change is a percentage.
+    const bu = normaliseUnit(binding.unit);
+    const first = operands[0].unit;
+    if (operands.some((o) => o.unit !== first)) return { state: 'invalid', reason: 'operand units differ' };
+    if (['identity', 'sum', 'difference'].includes(binding.op) && first !== bu) {
+        return { state: 'invalid', reason: `unit mismatch: operands "${first}" vs binding "${bu}"` };
+    }
+    if ((binding.op === 'share' || binding.op === 'percent-change') && bu !== '%') {
+        return { state: 'invalid', reason: `${binding.op} must carry unit %` };
+    }
+    // A ratio of like units is unitless (shown bare or as a multiple, "5x").
+    if (binding.op === 'ratio' && bu !== '' && bu !== 'x') {
+        return { state: 'invalid', reason: `ratio of "${first}" values cannot carry unit "${bu}"` };
+    }
+
+    const result = compute(binding.op, operands.map((o) => o.value));
+    if (result === null) return { state: 'invalid', reason: 'zero denominator' };
+    if (!Number.isFinite(result)) return { state: 'invalid', reason: 'result is not finite' };
+
+    let ok: boolean;
+    if (binding.rounding) {
+        const d = Math.max(0, Math.floor(binding.rounding.decimals));
+        // The shown value must BE the half-up rounding of the recomputed result, not merely near it.
+        ok = Math.abs(roundHalfUp(result, d) - binding.value) <= 1e-9 * Math.max(1, Math.abs(binding.value));
+    } else {
+        ok = Math.abs(result - binding.value) <= 1e-9 * Math.max(1, Math.abs(result));
+    }
+    if (!ok) {
+        const d = binding.rounding ? binding.rounding.decimals : decimalsOf(String(binding.value));
+        return { state: 'invalid', reason: `recomputed ${roundHalfUp(result, Math.min(d + 2, 6))} does not match ${binding.value}` };
+    }
+
+    const text = [...spans].map((s) => s.text ?? '').join(' ');
+    if (!phraseShown(binding.metric ?? '', text)) return { state: 'inferential', reason: 'metric not confirmed in the cited text' };
+    if (binding.period && !periodShown(binding.period, text)) return { state: 'inferential', reason: 'period not confirmed in the cited text' };
+    if (binding.population && !phraseShown(binding.population, text)) return { state: 'inferential', reason: 'population not confirmed in the cited text' };
+    return { state: 'verified' };
 }
