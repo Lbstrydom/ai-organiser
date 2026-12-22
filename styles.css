@@ -7651,6 +7651,10 @@
     display: flex;
     flex-direction: column;
 }
+/* The slide takes the height that is left, so the buttons stay below it and not over its thumbnails. */
+.ai-organiser-pres-narrow > .ai-organiser-chat-context { flex: 1 1 0; }
+/* Room for the round chat button, which floats in the corner beside the actions. */
+.ai-organiser-pres-narrow > .ai-organiser-chat-actions { padding-right: 64px; }
 /* Desktop-only rail chrome hidden on narrow. */
 .ai-organiser-pres-narrow .ai-organiser-pres-resizer,
 .ai-organiser-pres-narrow .ai-organiser-pres-rail-toggle { display: none; }
@@ -7771,6 +7775,16 @@
 }
 .ai-organiser-chat-modal-content.ai-organiser-pres-create.ai-organiser-pres-reviewing > .ai-organiser-chat-actions {
     margin-bottom: 0;
+}
+/* On a phone the form is taller than the window: it scrolls in a short box, and the outline gets the room. */
+@media (max-width: 600px) {
+    .ai-organiser-chat-modal-content.ai-organiser-pres-create.ai-organiser-pres-reviewing > .ai-organiser-chat-context {
+        max-height: 6.5rem;
+        overflow-y: auto;
+    }
+    .ai-organiser-chat-modal-content.ai-organiser-pres-create.ai-organiser-pres-reviewing .ai-organiser-chat-area {
+        min-height: 14rem;
+    }
 }
 
 /* ── Slides filmstrip (Phase 2) ─────────────────────────────────────────────
