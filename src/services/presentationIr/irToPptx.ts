@@ -577,6 +577,8 @@ function textBlockHeight(block: Block, w: number, theme: ExportTheme): number | 
 const PICTURE_KINDS: ReadonlySet<Block['kind']> = new Set(['image', 'svg', 'custom']);
 /** A picture is never made lower than this to keep room for its captions. */
 const MIN_PICTURE_IN = 1.5;
+/** Heights are added up in inches: a sum that lands on the edge must not count as over it. */
+const ROUNDING_IN = 0.001;
 
 function captionRoom(blocks: readonly Block[], i: number, box: Box, y: number, st: RenderState, gap: number): number {
     if (!st.template || !PICTURE_KINDS.has(blocks[i].kind)) return 0;
@@ -600,7 +602,7 @@ async function stackBlocks(
         if (continues && i > 0) {
             const need = textBlockHeight(block, box.w, st.theme);
             // A table that already continues comes first there, so what follows it stays after it.
-            if (st.continuation || y >= footerY || (need !== null && y + need > footerY)) {
+            if (st.continuation || y >= footerY || (need !== null && y + need > footerY + ROUNDING_IN)) {
                 st.continuation = [...(st.continuation ?? []), ...blocks.slice(i)];
                 st.notices.push({ slideIndex, blockKind: block.kind, severity: 'info', description: 'the rest of this slide continues on a new slide.' });
                 return;
