@@ -23,7 +23,9 @@ const fileNoteMock = vi.fn();
 vi.mock('../src/services/filing/fileNote', () => ({ fileNote: (...a: unknown[]) => fileNoteMock(...a), undoMove: vi.fn() }));
 const planInput = vi.fn();
 vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: (...a: unknown[]) => planInput(...a), standingFor: async () => ({ undecided: 0, sentTasks: false }) }));
-vi.mock('../src/services/filing/otherFolders', async (orig) => ({ ...(await orig<object>()), otherFolders: () => ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'], pluginOwnedFolders: () => [] }));
+const ORIGINAL_OFFERED = ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'];
+let offered = ORIGINAL_OFFERED;
+vi.mock('../src/services/filing/otherFolders', async (orig) => ({ ...(await orig<object>()), otherFolders: () => offered, pluginOwnedFolders: () => [] }));
 vi.mock('../src/services/inboxSweep/sweepFiling', () => ({ filingFoldersFor: () => ['1 Projects/Scoring', '2 Areas/Partners'], pluginArchiveFolder: () => null }));
 vi.mock('../src/services/filing/laterFolder', () => ({ setLaterAndPark: vi.fn(), undoLater: vi.fn() }));
 vi.mock('../src/ui/views/processRefresh', () => ({ refreshProcessViews: vi.fn() }));
@@ -34,7 +36,6 @@ const ask = vi.fn();
 vi.mock('../src/services/filing/aiFolderSuggest', async (orig) => ({
     ...(await orig<object>()),
     filingTargets: () => ['1 Projects/Scoring', '2 Areas/Partners', '3 Reference/Markets', '3 Reference/Markets/Energy'],
-    filingScopes: () => [{ path: '1 Projects', kind: 'projects' }, { path: '3 Reference', kind: 'reference' }],
     suggestFolderWithAi: (...a: unknown[]) => ask(...a),
 }));
 
@@ -75,7 +76,7 @@ const golden = JSON.parse(fs.readFileSync('tests/fixtures/fileNoteModal-off.json
 const noIds = (html: string): string => html.replace(/ai-organiser-name-\d+/g, 'ai-organiser-name-N');
 const later = () => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(() => { document.body.replaceChildren(); ask.mockReset(); neighbours.mockReset(); neighbours.mockResolvedValue([]); fileNoteMock.mockReset(); });
+beforeEach(() => { offered = ORIGINAL_OFFERED; document.body.replaceChildren(); ask.mockReset(); neighbours.mockReset(); neighbours.mockResolvedValue([]); fileNoteMock.mockReset(); });
 
 describe('Suggest a folder off', () => {
     it('the window is byte-identical to before the feature, and the index is not read', async () => {
@@ -91,102 +92,210 @@ describe('Suggest a folder off', () => {
     });
 });
 
-describe('Suggest a folder on', () => {
-    it('offers Ask AI under Where does it go?, with All pressed and one chip per PARA root', () => {
-        const { el } = open({ title: 'European datacentre deep research' }, ON);
+describe('Ask AI off', () => {
+    it('there is no Ask AI button and nothing asks, with the feature off in any way', async () => {
+        for (const settings of [{}, { ...ON, filingAiSuggest: false }, { ...ON, noteFiling: false }]) {
+            const { el } = open({}, settings);
+            offered = ['3 Reference/Markets'];
+            await later();
+            expect(buttons(el).some((b) => b.textContent === 'Ask AI' || (b.getAttribute('aria-label') ?? '').startsWith('Ask AI'))).toBe(false);
+            expect(ask).not.toHaveBeenCalled();
+        }
+    });
+});
+
+describe('Ask AI on: the browse area is the one place to look', () => {
+    const TREE = ['1 Projects', '1 Projects/Scoring', '2 Areas', '2 Areas/Partners', '3 Reference', '3 Reference/Markets', '3 Reference/Markets/Energy', '3 Reference/Markets/Power'];
+    const openOn = (over: Record<string, unknown> = {}) => { offered = TREE; return open({ title: 'European datacentre deep research', ...over }, ON); };
+    const askButton = (el: HTMLElement) => buttons(el).find((b) => b.textContent === 'Ask AI')!;
+    /** Open each folder on the way down, from wherever the browser is */
+    const into = (el: HTMLElement, folder: string): void => { for (const part of folder.split('/')) buttons(el).find((b) => b.getAttribute('aria-label') === `Open ${part}` && b.isConnected)?.click(); };
+    const rowTitles = (el: HTMLElement) => Array.from(el.querySelectorAll('.ai-organiser-filing-browse-row .ai-organiser-action-row-title')).map((n) => n.textContent);
+
+    it('the old Ask AI block is gone: no Look in, no chips, no Choose a folder, no two suggest buttons; one Ask AI button, one crumb each', () => {
+        const { el } = openOn();
+        const text = el.textContent ?? '';
+        for (const gone of ['Look in', 'Choose a folder', 'Suggest a folder', 'Suggest a new folder here']) expect(text, gone).not.toContain(gone);
+        expect(el.querySelector('select')).toBeNull();
+        expect(el.querySelector('.ai-organiser-filing-chip')).toBeNull();
+        expect(buttons(el).filter((b) => b.textContent === 'Ask AI')).toHaveLength(1);
+        into(el, '3 Reference');
+        expect(buttons(el).filter((b) => b.textContent === '3 Reference')).toHaveLength(1);
         const order = Array.from(el.querySelectorAll('h4, button')).map((n) => n.textContent);
-        expect(order.indexOf('Suggest a folder')).toBeGreaterThan(order.indexOf('Where does it go?'));
-        expect(order.indexOf('Suggest a folder')).toBeLessThan(order.indexOf('Other folder'));
-        const chips = ['All', '1 Projects', '3 Reference'].map((l) => named(el, l));
-        expect(chips.map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+        expect(order.indexOf('Ask AI')).toBeGreaterThan(order.indexOf('Browse folders'));
     });
 
     it('similar notes add their folder with the count after the rule suggestion', async () => {
         neighbours.mockResolvedValue([1, 2, 3].map((i) => ({ path: `3 Reference/Markets/n${i}.md`, score: 0.8 })));
-        const { el } = open({}, ON);
+        const { el } = openOn({ title: 'x' });
         await vi.waitFor(() => expect(el.textContent).toContain('3 Reference/Markets · 3 similar notes are here'));
-        const list = listNamed(el, 'Suggested folders')!;
-        expect(Array.from(list.querySelectorAll('button')).map((b) => b.getAttribute('aria-label'))).toEqual(['File in 1 Projects/Scoring', 'File in 3 Reference/Markets']);
     });
 
-    it('asking shows the status, then up to three AI rows in their own list; File here files there', async () => {
-        let answer!: (v: unknown) => void;
-        ask.mockReturnValue(new Promise((r) => { answer = r; }));
-        fileNoteMock.mockResolvedValue({ ok: false, error: 'filing-name-taken' });
-        const { el } = open({ title: 'European datacentre deep research' }, ON);
-        named(el, 'Suggest a folder').click();
-        expect(named(el, 'Suggest a folder').disabled).toBe(true);
-        expect(el.textContent).toContain('Looking at your folders…');
-        answer({ ok: true, value: { picks: [{ folder: '3 Reference/Markets', why: 'Prices and sites' }, { folder: '2 Areas/Partners', why: '' }, { folder: '1 Projects/Scoring', why: 'x' }], newFolder: null } });
-        await vi.waitFor(() => expect(listNamed(el, 'Suggested by AI')).toBeDefined());
-        const list = listNamed(el, 'Suggested by AI')!;
-        expect(list.querySelectorAll('button')).toHaveLength(3);
-        expect(list.textContent).toContain('3 Reference/Markets · AI: Prices and sites');
-        expect(el.textContent).not.toContain('Looking at your folders…');
-        (list.querySelector('button') as HTMLButtonElement).click();
-        await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
-        expect(fileNoteMock.mock.calls[0][1]).toEqual({ path: '0 Inbox/Scoring workshop.md', to: { type: 'move', folder: '3 Reference/Markets' } });
-    });
-
-    it('a mixed result: three suggested folders and three AI picks, each list its own three', async () => {
-        neighbours.mockResolvedValue([...[1, 2, 3].map((i) => ({ path: `3 Reference/Markets/n${i}.md`, score: 0.8 }))]);
-        ask.mockResolvedValue({ ok: true, value: { picks: ['3 Reference/Markets', '2 Areas/Partners', '1 Projects/Scoring'].map((folder) => ({ folder, why: 'r' })), newFolder: null } });
-        const { el } = open({ projectFolder: '2 Areas/Partners' }, ON);
-        await vi.waitFor(() => expect(listNamed(el, 'Suggested folders')!.querySelectorAll('button')).toHaveLength(3));
-        named(el, 'Suggest a folder').click();
-        await vi.waitFor(() => expect(listNamed(el, 'Suggested by AI')!.querySelectorAll('button')).toHaveLength(3));
-    });
-
-    it('a new folder is its own row with Create and file here', async () => {
-        ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Europe', typed: '3 Reference/Markets/Europe', why: 'A new region' } } });
-        const { el } = open({ title: 'x' }, ON);
-        named(el, 'Suggest a folder').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('New folder: 3 Reference/Markets/Europe'));
-        expect(buttons(el).find((b) => b.getAttribute('aria-label') === 'Create 3 Reference/Markets/Europe and file here')).toBeDefined();
-    });
-
-    it('nothing fits, or a failure: says so, and the button comes back', async () => {
+    it('the AI scope follows the browsed level: the top, then a folder, then a deeper one', async () => {
         ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: null } });
-        const { el } = open({ title: 'x' }, ON);
-        named(el, 'Suggest a folder').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('No folder fits.'));
-        ask.mockResolvedValue({ ok: false, error: 'filing-ai-kept-out' });
-        named(el, 'Suggest a folder').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('keep-out rules'));
-        expect(named(el, 'Suggest a folder').disabled).toBe(false);
+        const { el } = openOn();
+        askButton(el).click();
+        await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+        expect(ask.mock.calls[0][1]).toMatchObject({ scope: null });
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        into(el, '3 Reference');
+        askButton(el).click();
+        await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+        expect(ask.mock.calls[1][1]).toMatchObject({ scope: '3 Reference' });
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(3));
+        expect(ask.mock.calls[2][1]).toMatchObject({ scope: '3 Reference/Markets' });
     });
 
-    it('changing the scope mid-request ends it: the button is back, a new request can start, the old answer changes nothing', async () => {
+    it('existing-folder picks are marked AI pick and move to the top of the level; filing there files', async () => {
+        ask.mockResolvedValue({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Power', why: 'Prices' }], newFolder: null } });
+        fileNoteMock.mockResolvedValue({ ok: false, error: 'filing-name-taken' });
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        expect(rowTitles(el)).toEqual(['Markets', 'Energy', 'Power']);
+        askButton(el).click();
+        await vi.waitFor(() => expect(el.textContent).toContain('AI pick'));
+        expect(rowTitles(el)).toEqual(['Markets', 'Power', 'Energy']);
+        expect(el.textContent).toContain('AI pick · Prices');
+        buttons(el).find((b) => b.getAttribute('aria-label') === 'File in 3 Reference/Markets/Power')!.click();
+        await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
+        expect(fileNoteMock.mock.calls[0][1]).toEqual({ path: '0 Inbox/Scoring workshop.md', to: { type: 'move', folder: '3 Reference/Markets/Power' } });
+    });
+
+    it('a stale answer is dropped after navigating: the old level\'s picks never paint on the new one', async () => {
         const answers: Array<(v: unknown) => void> = [];
         ask.mockImplementation(() => new Promise((r) => { answers.push(r); }));
-        const { el } = open({ title: 'x' }, ON);
-        named(el, 'Suggest a folder').click();
+        const { el } = openOn();
+        into(el, '3 Reference');
+        askButton(el).click();
         const signal = (ask.mock.calls[0][1] as { signal: AbortSignal }).signal;
-        named(el, '3 Reference').click();
+        into(el, '3 Reference/Markets');
         expect(signal.aborted).toBe(true);
-        expect(named(el, 'Suggest a folder').disabled).toBe(false);
+        expect(askButton(el).disabled).toBe(false);
         expect(el.textContent).not.toContain('Looking at your folders…');
-        expect(named(el, '3 Reference').getAttribute('aria-pressed')).toBe('true');
-        named(el, 'Suggest a folder').click();
-        expect((ask.mock.calls[1][1] as { scope: string }).scope).toBe('3 Reference');
-        answers[0]({ ok: true, value: { picks: [{ folder: '2 Areas/Partners', why: 'old' }], newFolder: null } });
+        answers[0]({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Energy', why: 'old' }], newFolder: null } });
         await later();
-        expect(listNamed(el, 'Suggested by AI')).toBeUndefined();
-        answers[1]({ ok: true, value: { picks: [{ folder: '3 Reference/Markets', why: 'new' }], newFolder: null } });
-        await vi.waitFor(() => expect(listNamed(el, 'Suggested by AI')!.textContent).toContain('new'));
+        expect(el.textContent).not.toContain('AI pick');
+        // The new level asks afresh and shows its own answer
+        askButton(el).click();
+        expect(ask.mock.calls[1][1]).toMatchObject({ scope: '3 Reference/Markets' });
+        answers[1]({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Power', why: 'new' }], newFolder: null } });
+        await vi.waitFor(() => expect(el.textContent).toContain('AI pick · new'));
+    });
+
+    it('going back up and down clears the picks too', async () => {
+        ask.mockResolvedValue({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Power', why: 'x' }], newFolder: null } });
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        await vi.waitFor(() => expect(el.textContent).toContain('AI pick'));
+        buttons(el).find((b) => b.textContent === 'Top')!.click();
+        expect(el.textContent).not.toContain('AI pick');
+        into(el, '3 Reference');
+        expect(el.textContent).not.toContain('AI pick');
+    });
+
+    it('a new-folder pick only prefills the box for the person to edit; nothing is created', async () => {
+        ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Sites', typed: '3 Reference/Markets/Sites', why: 'Places' } } });
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        await vi.waitFor(() => expect((el.querySelector('input[aria-label="Name of the new folder"]') as HTMLInputElement).value).toBe('Sites'));
+        expect(el.textContent).toContain('AI suggests this new folder: Places');
+        expect(fileNoteMock).not.toHaveBeenCalled();
+        expect(buttons(el).filter((b) => b.textContent === 'Create and file here')).toHaveLength(1);
+    });
+
+    it('a twin says it already exists, and a folder of the same name elsewhere is listed as that, not as an AI pick', async () => {
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Energy', why: 'Power prices', how: 'exists' }], newFolder: null } });
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        await vi.waitFor(() => expect(el.textContent).toContain('AI pick · Already exists: Power prices'));
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Scoring', typed: '3 Reference/Markets/Scoring', why: 'x' }, elsewhere: { folder: '1 Projects/Scoring', project: true } } });
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        askButton(el).click();
+        await vi.waitFor(() => expect(el.textContent).toContain('Or the project of the same name: 1 Projects/Scoring'));
+        expect(el.textContent).not.toContain('AI pick');
+    });
+
+    it('a name the person is typing is never replaced by a proposal, or lost when the answer arrives', async () => {
+        let answer!: (v: unknown) => void;
+        ask.mockReturnValue(new Promise((r) => { answer = r; }));
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        const box = () => el.querySelector('input[aria-label="Name of the new folder"]') as HTMLInputElement;
+        box().value = 'My own name';
+        box().dispatchEvent(new Event('input'));
+        box().focus();
+        answer({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Sites', typed: '3 Reference/Markets/Sites', why: 'Places' } } });
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        expect(el.textContent).not.toContain('AI suggests this new folder');
+        expect(box().value).toBe('My own name');
+        expect(document.activeElement).toBe(box());
+    });
+
+    it('an emptied name box stays empty, and focus elsewhere in the window is left there', async () => {
+        let answer!: (v: unknown) => void;
+        ask.mockReturnValue(new Promise((r) => { answer = r; }));
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        const box = () => el.querySelector('input[aria-label="Name of the new folder"]') as HTMLInputElement;
+        box().value = '';
+        box().dispatchEvent(new Event('input'));
+        const search = el.querySelector('input[aria-label="Other folder"]') as HTMLInputElement;
+        search.focus();
+        answer({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Sites', typed: '3 Reference/Markets/Sites', why: 'Places' } } });
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        expect(el.textContent).not.toContain('AI suggests this new folder');
+        expect(box().value).toBe('');
+        expect(document.activeElement).toBe(search);
+    });
+
+    it('at the top there is no New folder box to prefill, and a new-folder answer shows nothing', async () => {
+        ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/New', typed: '3 Reference/New', why: 'x' } } });
+        const { el } = openOn();
+        expect(el.querySelector('input[aria-label="Name of the new folder"]')).toBeNull();
+        askButton(el).click();
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        expect(el.querySelector('input[aria-label="Name of the new folder"]')).toBeNull();
+        expect(fileNoteMock).not.toHaveBeenCalled();
+    });
+
+    it('nothing fits says so; a refusal shows its own rule and names a folder or tag only', async () => {
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: null } });
+        const { el } = openOn();
+        askButton(el).click();
+        await vi.waitFor(() => expect(el.textContent).toContain('No folder here fits'));
+        for (const [error, text] of [['filing-ai-out-term', 'A word you keep out'], ['filing-ai-out-tag', 'a tag you keep out'], ['filing-ai-out-protected', 'protected folder']] as const) {
+            ask.mockResolvedValueOnce({ ok: false, error });
+            askButton(el).click();
+            await vi.waitFor(() => expect(el.textContent).toContain(text));
+            expect(askButton(el).disabled).toBe(false);
+        }
     });
 
     it('an answer after the window closed is dropped, and closing aborts the request', async () => {
         let answer!: (v: unknown) => void;
         ask.mockReturnValue(new Promise((r) => { answer = r; }));
-        const { el, modal } = open({ title: 'x' }, ON);
-        named(el, 'Suggest a folder').click();
+        const { el, modal } = openOn();
+        askButton(el).click();
         const signal = (ask.mock.calls[0][1] as { signal: AbortSignal }).signal;
         modal.close();
         expect(signal.aborted).toBe(true);
         answer({ ok: true, value: { picks: [{ folder: '2 Areas/Partners', why: 'late' }], newFolder: null } });
         await later();
         expect(el.textContent).not.toContain('late');
+    });
+
+    it('Archive, Later and Trash are unchanged', () => {
+        const { el } = openOn();
+        expect(buttons(el).some((b) => b.textContent === 'Archive')).toBe(true);
+        expect(Array.from(el.querySelectorAll('h4')).map((h) => h.textContent)).toContain('Not yet: bring it back');
     });
 
     it('similar notes that arrive during a filing are not drawn', async () => {
@@ -210,74 +319,5 @@ describe('Suggest a folder on', () => {
         await vi.waitFor(() => expect(el.textContent).toContain('similar notes are here'));
         expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('File in 1 Projects/Scoring');
         expect(document.activeElement).not.toBe(first);
-    });
-});
-
-describe('Suggest a folder at the level the person is at', () => {
-    const select = (el: HTMLElement): HTMLSelectElement | null => el.querySelector('select[aria-label="Look inside"]');
-    const choose = (s: HTMLSelectElement, value: string): void => { s.value = value; s.dispatchEvent(new Event('change')); };
-
-    it('at the top there is no level row and no new-folder button', () => {
-        const { el } = open({ title: 'European datacentre deep research' }, ON);
-        expect(select(el)).toBeNull();
-        expect(named(el, 'Suggest a new folder here')).toBeUndefined();
-    });
-
-    it('a root shows where you are and the folders inside; going deeper keeps the root chip pressed and the way back', () => {
-        const { el } = open({ title: 'European datacentre deep research' }, ON);
-        named(el, '3 Reference').click();
-        expect(el.querySelector('[aria-current="true"]')?.textContent).toBe('3 Reference');
-        expect(Array.from(select(el)!.options).map((o) => o.value)).toEqual(['', '3 Reference/Markets']);
-        choose(select(el)!, '3 Reference/Markets');
-        expect(el.querySelector('[aria-current="true"]')?.textContent).toBe('Markets');
-        expect(named(el, '3 Reference').getAttribute('aria-pressed')).toBe('true');
-        expect(Array.from(select(el)!.options).map((o) => o.value)).toEqual(['', '3 Reference/Markets/Energy']);
-        const crumbs = buttons(el).filter((b) => b.textContent === '3 Reference');
-        crumbs[crumbs.length - 1].click();
-        expect(el.querySelector('[aria-current="true"]')?.textContent).toBe('3 Reference');
-    });
-
-    it('Suggest a folder asks within the level; Suggest a new folder here asks for one new folder there', async () => {
-        ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Datacentres', typed: '3 Reference/Markets/Datacentres', why: 'Sites and power' } } });
-        const { el } = open({ title: 'European datacentre deep research' }, ON);
-        named(el, '3 Reference').click();
-        choose(select(el)!, '3 Reference/Markets');
-        named(el, 'Suggest a folder').click();
-        await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
-        expect(ask.mock.calls[0][1]).toMatchObject({ scope: '3 Reference/Markets', kind: 'pick' });
-        await vi.waitFor(() => expect(named(el, 'Suggest a new folder here').disabled).toBe(false));
-        named(el, 'Suggest a new folder here').click();
-        expect(named(el, 'Suggest a folder').disabled).toBe(true);
-        await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
-        expect(ask.mock.calls[1][1]).toMatchObject({ scope: '3 Reference/Markets', kind: 'new' });
-        await vi.waitFor(() => expect(el.textContent).toContain('New folder: 3 Reference/Markets/Datacentres'));
-    });
-
-    it('a new-folder answer that names a folder already there offers that folder; none says so', async () => {
-        ask.mockResolvedValueOnce({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Energy', why: 'Power prices', how: 'exists' }], newFolder: null } });
-        const { el } = open({ title: 'European datacentre deep research' }, ON);
-        named(el, '3 Reference').click();
-        choose(select(el)!, '3 Reference/Markets');
-        named(el, 'Suggest a new folder here').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('3 Reference/Markets/Energy · Already exists: Power prices'));
-        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: null } });
-        named(el, 'Suggest a new folder here').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('No new folder needed here.'));
-    });
-
-    it('a folder of the same name elsewhere comes after the new folder, with its whole path, never as "Already exists"', async () => {
-        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Bridge', typed: '3 Reference/Markets/Bridge', why: 'Bridge costs' }, elsewhere: { folder: '1 Projects/Bridge', project: true } } });
-        const { el } = open({ title: 'European datacentre deep research' }, ON);
-        named(el, '3 Reference').click();
-        choose(select(el)!, '3 Reference/Markets');
-        named(el, 'Suggest a new folder here').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('Or the project of the same name: 1 Projects/Bridge'));
-        const text = el.textContent ?? '';
-        expect(text.indexOf('New folder: 3 Reference/Markets/Bridge')).toBeGreaterThan(-1);
-        expect(text.indexOf('New folder: 3 Reference/Markets/Bridge')).toBeLessThan(text.indexOf('Or the project of the same name'));
-        expect(text).not.toContain('Already exists');
-        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Photos', typed: '3 Reference/Markets/Photos', why: 'x' }, elsewhere: { folder: '3 Reference/Photos', project: false } } });
-        named(el, 'Suggest a new folder here').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('Or the folder of the same name: 3 Reference/Photos'));
     });
 });
