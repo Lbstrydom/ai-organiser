@@ -22,10 +22,13 @@ const TOP: ReadonlySet<SectionId> = new Set(['bottom', 'decided', 'open']);
 export const bullet = (l: Line, timed: boolean): string => `- ${l.label ? `${l.label}:${l.text === '' ? '' : ' '}` : ''}${l.text}${timed && l.at ? ` (${l.at})` : ''}`;
 const withUnder = (l: Line, timed: boolean): string[] => [bullet(l, timed), ...(l.under ?? []).map((u) => `  ${bullet(u, false)}`)];
 /** A figure of Worth knowing: its value in bold, or the new value of a change */
-const figure = (l: Line): string => {
+export const figure = (l: Line): string => {
     const at = l.text.lastIndexOf(' → ');
     return at < 0 ? `- ${l.label}: **${l.text}**` : `- ${l.label}: ${l.text.slice(0, at)} → **${l.text.slice(at + 3)}**`;
 };
+
+/** The subheadings of Detailed minutes, as the note shows them under `###` */
+export const DETAIL_SUBHEADING = { byPoint: 'Agenda by point', alsoDiscussed: 'Also discussed', small: 'Smaller follow-ups', dropped: 'Dropped' } as const;
 
 /** A later note about an action, which it names */
 const aboutAction = (a: ExecBriefV1['aboutActions'][number]): string => `- ${a.later.label}, on "${a.action}": ${a.later.text}`;
@@ -52,7 +55,7 @@ function sectionBody(id: SectionId, b: ExecBriefV1): string[] {
             // No "How it went" line: the shape a brief stored before is never shown (it came and went between remakes of one recording)
             return [
                 ...d.header,
-                sub('Agenda by point', d.byPoint), sub('Also discussed', d.alsoDiscussed), sub('Smaller follow-ups', d.small), sub('Dropped', d.dropped),
+                sub(DETAIL_SUBHEADING.byPoint, d.byPoint), sub(DETAIL_SUBHEADING.alsoDiscussed, d.alsoDiscussed), sub(DETAIL_SUBHEADING.small, d.small), sub(DETAIL_SUBHEADING.dropped, d.dropped),
                 d.checks.trim(),
             ].filter((x) => x !== '').join('\n\n').split('\n').filter((l, i, all) => all.length > 1 || l !== '');
         }
@@ -82,7 +85,7 @@ export interface BriefProblem { code: 'empty-section' | 'bottom-bullets' | 'miss
 
 const TOP_TIMELESS: ReadonlySet<SectionId> = new Set(['bottom', 'decided', 'open', 'worth', 'added']);
 /** The moment in the recording as the render puts it behind a line */
-const MOMENT = / \((?:\d+:)?\d{1,2}:\d{2}\)$/;
+export const MOMENT = / \((?:\d+:)?\d{1,2}:\d{2}\)$/;
 
 /**
  * Whether a top line is one of the brief's own lines with a moment put behind it. Judged against the brief, never by the look of the

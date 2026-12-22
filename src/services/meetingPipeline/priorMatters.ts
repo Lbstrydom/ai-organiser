@@ -2,8 +2,8 @@
  * A remake accounts for what the note it replaces said (pure). Each remake reads the whole meeting anew, and one reading can pass over a
  * decision, a risk, an open question or a put-off item that the last one found: the remade note would then lose it without a word, and
  * two remakes of one recording would differ in what they hold. So every line of Decided and Still open that the note still shows is a
- * matter the new reading must account for. Worth knowing is not: a point told is the reading's to pick, and one said again in other words
- * would stand twice.
+ * matter the new reading must account for. Worth knowing, Also discussed, Smaller follow-ups and the Bottom line are kept after the brief is
+ * made, for the same talk only (`remakeKeep.ts`).
  *
  * Of the same talk (`talkChanged` false or unknown: no added call transcript, document or correction since), the note's lines are the record
  * the person has read and may have edited: each is KEPT exactly as the note says it, in its kind and words. It is matched only against the
@@ -35,8 +35,8 @@ const OPEN_LABEL: Readonly<Record<string, PriorKind>> = { 'risk': 'risk', 'put o
 
 export interface PriorMatter { kind: PriorKind; text: string }
 
-/** A top line of Decided or Still open as the note shows it: its words (the bullet and a quote mark aside), and the lines indented under it */
-interface NoteLine { section: 'decided' | 'open'; text: string; under: string[] }
+/** A top line of Decided or Still open as the note shows it */
+type NoteLine = SectionBullet<'decided' | 'open'>;
 
 /** A bullet of the note: how far it is indented and its words; null for any other line */
 function bulletOf(raw: string): { indent: number; text: string } | null {
@@ -44,48 +44,58 @@ function bulletOf(raw: string): { indent: number; text: string } | null {
     return m ? { indent: m[1].replace(/\t/g, '    ').length, text: m[2].trim() } : null;
 }
 
+/** A top bullet of a note section as the note shows it: its words (the bullet and a quote mark aside), and the bullets indented right under it */
+export interface SectionBullet<K extends string> { section: K; text: string; under: string[] }
+
 /**
- * The bullets under the note's own Decided and Still open headings (outside fenced code), each with the bullets indented under it. Nesting is
- * by indent within the section: its least indented bullets are top lines, whatever that indent is (a list indented as a whole keeps every
- * line), and a deeper bullet belongs to the nearest less indented one before it. A bullet with none before it is a top line.
+ * The bullets under the note's own headings that `sectionAt` names (outside fenced code), each with the bullets indented under it.
+ * `sectionAt` gets every heading line (trimmed) and the section before it, and returns the section it opens, or null for one whose
+ * bullets are not wanted; an HTML comment line ends any section. Nesting is by indent within the section: its least indented bullets are
+ * top lines, whatever that indent is (a list indented as a whole keeps every line), and a deeper bullet belongs to the nearest less
+ * indented one before it. A bullet with none before it is a top line. `deep`: a bullet indented deeper than right under a top line counts
+ * under it too, in its order (else it is left out: a note about an option is no option).
  */
-function noteLines(note: string): NoteLine[] {
+export function sectionBullets<K extends string>(note: string, sectionAt: (heading: string, current: K | null) => K | null, deep = false): Array<SectionBullet<K>> {
     const all = note.split(/\r?\n/);
     const fenced = fencedLines(all);
-    const found: Array<{ section: NoteLine['section']; indent: number; text: string; run: number }> = [];
-    let section: NoteLine['section'] | null = null;
+    const found: Array<{ section: K; indent: number; text: string; run: number }> = [];
+    let section: K | null = null;
     let run = 0;
     all.forEach((raw, i) => {
         if (fenced[i]) return;
         const l = raw.trim();
-        if (/^#{1,6}\s/.test(l)) { section = l === BRIEF_HEADING.decided ? 'decided' : l === BRIEF_HEADING.open ? 'open' : null; run++; return; }
+        if (/^#{1,6}\s/.test(l)) { section = sectionAt(l, section); run++; return; }
         if (l.startsWith('<!--')) { section = null; run++; return; }
         const b = section === null ? null : bulletOf(raw);
         if (section !== null && b !== null && b.text !== '') found.push({ section, indent: b.indent, text: b.text, run });
     });
-    const out: NoteLine[] = [];
+    const out: Array<SectionBullet<K>> = [];
     for (const r of new Set(found.map((f) => f.run))) {
         const its = found.filter((f) => f.run === r);
         const least = Math.min(...its.map((f) => f.indent));
         // Each bullet with the top line it belongs to: the nearest less indented bullet before it, up to a top line
-        const stack: Array<{ indent: number; top: NoteLine }> = [];
+        const stack: Array<{ indent: number; top: SectionBullet<K> }> = [];
         for (const f of its) {
             while (stack.length > 0 && stack[stack.length - 1].indent >= f.indent) stack.pop();
             if (f.indent === least || stack.length === 0) {
-                const top: NoteLine = { section: f.section, text: f.text, under: [] };
+                const top: SectionBullet<K> = { section: f.section, text: f.text, under: [] };
                 out.push(top);
                 stack.length = 0;
                 stack.push({ indent: f.indent, top });
             } else {
                 const top = stack[0].top;
                 // Only a bullet right under a top line is one of its own (an option under Options weighed); deeper ones are notes about those
-                if (stack.length === 1) top.under.push(f.text);
+                if (stack.length === 1 || deep) top.under.push(f.text);
                 stack.push({ indent: f.indent, top });
             }
         }
     }
     return out;
 }
+
+/** The top lines of the note's own Decided and Still open sections (`sectionBullets`) */
+const noteLines = (note: string): NoteLine[] =>
+    sectionBullets<NoteLine['section']>(note, (l) => (l === BRIEF_HEADING.decided ? 'decided' : l === BRIEF_HEADING.open ? 'open' : null));
 
 /** "Label: words" split at the first colon of a short label; no label: null */
 const labelled = (text: string): { label: string; rest: string } | null => {

@@ -10,6 +10,7 @@ import type { ReadDocument } from './meetingDocs/documentTypes';
 import { isAgendaForCheck, keepSettledBefore, listedBefore, meetingAgendaPoints, reflectedLines, type AgendaForCheck, type AgendaRead, type AgendaSource } from './meetingDocs/agendaCheck';
 import { partLinesOf } from './meetingDocs/documentBlock';
 import { carryForward, priorMattersOf, withoutTakenOut, type PriorMatter } from './priorMatters';
+import { keepShownLines, shownLinesOf, withoutTakenOutShown } from './remakeKeep';
 import { execLayoutOn, meetingFunctionsOn } from './meetingFunctions';
 import { getModelOutputLimit } from '../tokenLimits';
 import type AIOrganiserPlugin from '../../main';
@@ -210,6 +211,8 @@ export class ProcessingRuntime {
     private readonly readingUnused = new Set<string>();
     /** The last text that was made but not written because its actions had changed */
     private unwritten: { key: string; content: NoteContent; until: number; inputs: string; parts?: RemakeLayout['parts'] } | null = null;
+    /** The briefs a remake of the same talk made with the note's own lines kept (`withShown`): only theirs lose a line taken out meanwhile */
+    private readonly keptShown = new WeakSet<ExecBriefV1>();
     /** Digest of what the last generation read besides the transcript: the person's notes, agenda, documents and the settings it follows */
     private generatedWith: { meetingId: string; digest: string } | null = null;
     /** The parts the last generation reconciled against the note's kept ones, for the remake to write back; only with Full or brief by part */
@@ -874,11 +877,14 @@ export class ProcessingRuntime {
         // The parts belong to the content they were made with: a retry of kept content writes back the same ones
         const parts = reuse && keep ? keep.parts : this.partsFor(entry.meetingId);
         const layout: RemakeLayout = { plan, settingOn, ...(made.value.kind === 'meeting' && made.value.layout === 'brief' ? { brief: made.value.brief } : {}), ...(parts ? { parts } : {}) };
-        // At the moment of writing: a line of Decided or Still open the person took out while the remake ran is not written back
+        // At the moment of writing: a line of Decided or Still open the person took out while the remake ran is not written back, nor, when
+        // the remake kept them from the note, one of Worth knowing, Also discussed or Smaller follow-ups
         const baselineText = text.value;
         let wrote: { rendered: string; layout: RemakeLayout } = { rendered, layout };
         const renderFor = (current: string): { rendered: string; layout: RemakeLayout } => {
-            const brief = layout.brief ? withoutTakenOut(layout.brief, baselineText, current) : undefined;
+            const decidedKept = layout.brief ? withoutTakenOut(layout.brief, baselineText, current) : undefined;
+            // The other sections only where the remake kept them from the note (the same talk): elsewhere the new reading's lines are its own
+            const brief = decidedKept && layout.brief && this.keptShown.has(layout.brief) ? withoutTakenOutShown(decidedKept, baselineText, current) : decidedKept;
             wrote = brief === undefined || brief === layout.brief || made.value.kind !== 'meeting' || made.value.layout !== 'brief'
                 ? { rendered, layout }
                 : { rendered: renderRemake({ ...made.value, brief }, plan, opts), layout: { ...layout, brief } };
@@ -1765,12 +1771,29 @@ export class ProcessingRuntime {
      * note made on another computer, or whose stored briefs were lost, keeps them too. The stored brief its glance block was rendered from,
      * when it is on file, is a hint: the kind and words of a line it rendered, and what the talk was (`heard`). Not a brief note: none.
      */
-    private async priorOf(meetingId: string, note: string): Promise<{ matters: PriorMatter[]; heard?: string }> {
+    private async priorOf(meetingId: string, note: string): Promise<Prior> {
         if (layoutOf(note) !== 'brief') return { matters: [] };
         const writeId = glanceWriteId(note);
         const store = writeId === undefined ? null : await this.briefStore(meetingId);
         const stored = store?.ok && store.value !== null ? store.value.briefs.find((b) => b.writeId === writeId) : undefined;
-        return { matters: priorMattersOf(stored?.brief ?? null, note), ...(stored?.brief.heard !== undefined ? { heard: stored.brief.heard } : {}) };
+        return {
+            matters: priorMattersOf(stored?.brief ?? null, note), note, brief: stored?.brief ?? null,
+            ...(stored?.brief.heard !== undefined ? { heard: stored.brief.heard } : {}),
+        };
+    }
+
+    /**
+     * The rest of the note of the same talk, kept as the note shows it (`keepShownLines`): Worth knowing, Also discussed, Smaller follow-ups,
+     * and the Bottom line while Decided and Still open are as they were. Changed talk, or no brief note being remade: the brief as made.
+     */
+    private withShown(content: NoteContent, prior: Prior, heard: string | undefined): Result<NoteContent> {
+        if (content.kind !== 'meeting' || content.layout !== 'brief' || prior.note === undefined || talkChangedOf(prior, heard)) return ok(content);
+        const out = keepShownLines(content.brief, prior.note, prior.brief ?? null);
+        // Never the new reading in their place: lines the reader has seen are not lost without a word. Start fresh makes a new take.
+        if (out.refused) { logger.warn('MeetingPipeline', `The remake could not keep the note's other lines (${out.refused})`); return err('meeting-remake-keep-failed'); }
+        logger.debug('MeetingPipeline', `The remake kept the note's lines: Worth knowing ${out.counts.worth.kept} kept, ${out.counts.worth.added} added; Also discussed ${out.counts.also.kept} kept, ${out.counts.also.added} added; Smaller follow-ups ${out.counts.small.kept} kept, ${out.counts.small.added} added; Bottom line ${out.bottom}`);
+        this.keptShown.add(out.brief);
+        return ok({ ...content, brief: out.brief });
     }
 
     /**
@@ -1779,10 +1802,9 @@ export class ProcessingRuntime {
      * talk's now: an added call transcript, documents, notes or corrections) does the new reading win, and earlier lines the talk does not
      * hold whole are dropped (`carryForward`).
      */
-    private withPrior(settled: SettledMinutes | undefined, prior: { matters: readonly PriorMatter[]; heard?: string }, lines: readonly TranscriptLine[], heard: string | undefined, agenda: readonly string[]): SettledMinutes | undefined {
+    private withPrior(settled: SettledMinutes | undefined, prior: Prior, lines: readonly TranscriptLine[], heard: string | undefined, agenda: readonly string[]): SettledMinutes | undefined {
         if (!settled || prior.matters.length === 0) return settled;
-        const talkChanged = prior.heard !== undefined && heard !== undefined && prior.heard !== heard;
-        const out = carryForward(settled, prior.matters, lines, { talkChanged, agenda });
+        const out = carryForward(settled, prior.matters, lines, { talkChanged: talkChangedOf(prior, heard), agenda });
         if (out.carried.length > 0 || out.dropped.length > 0) logger.debug('MeetingPipeline', `The remake kept ${out.carried.length} earlier line(s) as written (${out.replaced} reading row(s) told the same matter again); ${out.dropped.length} the changed talk does not hold were dropped`);
         return out.settled;
     }
@@ -1837,7 +1859,9 @@ export class ProcessingRuntime {
             // The earlier matters the remake would carry, as the note shows them now: a person's change to Decided or Still open makes it anew
             // Under the same condition as the making (`generate`: a remake, to a brief note, with the functions and a note read)
             const prior = target === 'brief' && functions && noteText !== null ? (await this.priorOf(entry.meetingId, noteText)).matters : [];
-            return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts, prior);
+            // And the other lines a remake of the same talk keeps: a hand edit there makes it anew too
+            const shown = target === 'brief' && functions && noteText !== null && layoutOf(noteText) === 'brief' ? shownLinesOf(noteText) : [];
+            return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts, prior, shown);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
             if (left > 0) this.quiet.set(entry.notePath, left); else this.quiet.delete(entry.notePath);
@@ -1849,13 +1873,13 @@ export class ProcessingRuntime {
      * itself counts only while it is on, so adding it changed no digest of a note made without it. `prior`: the earlier matters a remake
      * carries (`priorMattersOf`, their exact lines), only when there are some.
      */
-    private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null, prior: readonly PriorMatter[] = []): Promise<string> {
+    private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null, prior: readonly PriorMatter[] = [], shown: readonly string[] = []): Promise<string> {
         // The settings a generation follows; the people the app remembers change as the meeting is named, so they are not part of it.
         const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>)
             .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage') && !(k === 'meetingPartCoverage' && v !== true))
             .sort(([a], [b]) => (a < b ? -1 : 1));
         // Earlier matters count only when there are some, so a note without them keeps the digest it always had
-        return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : []), ...(prior.length > 0 ? [{ prior }] : [])]));
+        return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : []), ...(prior.length > 0 || shown.length > 0 ? [shown.length > 0 ? { prior, shown } : { prior }] : [])]));
     }
 
     /** The parts of the meeting as its last reading on this computer gave them (the Update window lists them); null without one. */
@@ -1944,7 +1968,7 @@ export class ProcessingRuntime {
         const shownAgenda = agendaInCheck ? [] : agenda;
         let forCheck: AgendaForCheck | undefined;
         // A remake of a brief note accounts for the matters the note it replaces showed (`priorMatters.ts`).
-        const prior = again && !fresh && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
+        const prior: Prior = again && !fresh && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
         const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
         const words = documents.length > 0 ? wordsOf(documents) : [];
         const added = entry.kind === 'meeting' && transcriptPath
@@ -1961,7 +1985,7 @@ export class ProcessingRuntime {
         const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath, snapshot) : null;
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
-        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior.matters) };
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior.matters, prior.note !== undefined ? shownLinesOf(prior.note) : []) };
         // What the reading was given, kept with a brief so its remake knows whether that changed since (`ExecBriefV1.heard`): the talk, and
         // the documents and the person's notes when there are any (a note without them keeps the hash it always had); names are not part of it
         const talk = lines.map((l) => [l.at, l.text]);
@@ -2070,10 +2094,13 @@ export class ProcessingRuntime {
             return voice.ok ? ok({ ...voice.value, actions: voice.value.actions.map((a) => withDue(a, dueFor(a.due, this.recordedOf(entry)))) }) : voice;
         }
         const made = await generateMeetingContent(lines, ports, signal);
+        // Before the reading counts as used: a remake that cannot keep the note's lines writes nothing, and the next remake takes the reading again
+        const shown = made.ok && made.value.kind === 'meeting' ? this.withShown(made.value, prior, heard) : null;
+        if (shown !== null && !shown.ok) return shown;
         if (made.ok) this.readingUnused.delete(entry.meetingId);
         if (made.ok && records) await records.done(entry.meetingId);
-        if (!made.ok || made.value.kind !== 'meeting') return made;
-        return ok({ ...made.value, ...(used !== undefined ? { added: used } : {}), ...(forCheck ? { agendaCheck: forCheck } : {}) });
+        if (!made.ok || made.value.kind !== 'meeting' || shown === null) return made;
+        return ok({ ...shown.value, ...(used !== undefined ? { added: used } : {}), ...(forCheck ? { agendaCheck: forCheck } : {}) });
     }
 }
 
@@ -2091,6 +2118,15 @@ function firstWriteLayout(s: Parameters<typeof execLayoutOn>[0], note: string | 
     }
     return 'brief';
 }
+
+/**
+ * What a remake knows of the brief note it replaces: the matters of Decided and Still open; when the note is a brief note, its text and the
+ * brief its glance block was rendered from (null when not on file); and the talk that brief was made from (`heard`).
+ */
+interface Prior { matters: PriorMatter[]; note?: string; brief?: ExecBriefV1 | null; heard?: string }
+
+/** The talk changed since the note was made: its brief kept what it heard and that is not what was heard now. Unknown: not changed. */
+const talkChangedOf = (prior: Prior, heard: string | undefined): boolean => prior.heard !== undefined && heard !== undefined && prior.heard !== heard;
 
 /** What of an agenda counts for reusing a text: its points, and the file they came from when it is known (the points alone as before) */
 const agendaDigest = (read: { points: string[]; source?: AgendaSource }): unknown => (read.source ? [read.points, read.source.sha256] : read.points);
