@@ -88,6 +88,8 @@ interface TypedShape {
 function treeLines(items: readonly SlideItem[]): SlideItem[] | null {
     const lines = lineItems(items);
     if (lines.length < 3 || lines.length > TYPED_TREE_MAX_NODES) return null;
+    // A tree node has no place for a status: such lines stay a list, which shows it.
+    if (lines.some((i) => i.status)) return null;
     if (lines.filter((i) => (i.depth ?? 0) === 0).length !== 1 || (lines[0].depth ?? 0) !== 0) return null;
     return lines;
 }
