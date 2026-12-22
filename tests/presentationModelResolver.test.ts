@@ -48,7 +48,7 @@ describe('resolveReviewerFamily', () => {
         expect(r.ok && r.value.fellBackToMain).toBe(true);
     });
 
-    it('no other-family provider configured → main, flagged so the handler shows critic-model-unavailable', () => {
+    it('no other-family provider configured → main, flagged so the handler shows reviewer-no-other-model', () => {
         const r = resolveReviewerFamily('structural_critic', ctx(profile('claude', 'latest-sonnet'), ['claude']));
         expect(r.ok && r.value).toMatchObject({ provider: 'claude', fellBackToMain: true, crossProvider: false, modelOverride: '' });
         expect(r.ok && r.value.warning).toBeTruthy();

@@ -33,13 +33,13 @@ import {
 import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
 import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyleRender';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
-import { contrastTextColor, stripBulletPrefix } from './slideIr';
+import { contrastTextColor, isDarkSlide, stripBulletPrefix } from './slideIr';
 import { reflowFloorPt } from './typeScale';
 import { MIN_TRACK_IN, barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
 import { MIN_SPARE_IN, bodyGrowth, grownPt, grownTheme, wordsFit } from './bodyGrowth';
 import { IR_RENDER_SPEC } from './irRenderSpec';
 import { fontFloor } from './fontFloor';
-import { resolvePresentationIcon } from './iconRegistry';
+import { resolveDeckIcon, type DeckIcon } from './iconRegistry';
 import {
     base64, createSvgAssetCache, gradientSvgMarkup, renderIconSvgMarkup, addSvgImageSafe,
     type SvgAssetCache,
@@ -177,34 +177,27 @@ const iconColor = (theme: ExportTheme): string =>
     IR_RENDER_SPEC.icon.colorRole === 'primary' ? theme.primaryColor : theme.accentColor;
 
 /**
- * Draw a resolved icon at `rect`, preferring a brand-asset PNG over the Lucide
- * vector (plan §5a G2 / §6).
- *
- * Lookup: the resolved Lucide name doubles as the brand concept key (both are
- * lowercase-hyphen normalised). When `brandAssets.icons` has the concept, the
- * variant PNG matching the slide background is used; on a miss (or no assets) we
- * fall back to the existing Lucide SVG path. `onFail` fires only if the Lucide
- * fallback itself fails (brand-PNG failure silently falls through to Lucide).
+ * Draw a resolved icon at `rect`: the brand PNG when there is one (plan §5a G2 / §6), else the built-in vector.
+ * A name only the brand folder has no vector to fall back to, so a failed PNG calls `onFail`.
  */
 function drawIcon(
-    s: SlideLike, iconName: string, rect: { x: number; y: number; w: number; h: number },
+    s: SlideLike, icon: DeckIcon, rect: { x: number; y: number; w: number; h: number },
     st: RenderState, onFail: () => void,
 ): void {
-    const brand = st.brandAssets?.icons.get(iconName);
-    if (brand) {
-        // dark bg → light icon; light bg → dark icon.
-        const png = st.slideBgDark ? brand.lightPng : brand.darkPng;
-        if (png) {
-            try { s.addImage({ data: png, x: rect.x, y: rect.y, w: rect.w, h: rect.h }); return; }
-            catch (e) {
-                // Fidelity downgrade — surface it instead of silently falling back
-                // to the generic Lucide vector (audit M9/M13).
-                logger.warn('Brand', `brand icon raster failed, using Lucide fallback for "${iconName}"`, e);
-            }
+    if (icon.png) {
+        try { s.addImage({ data: icon.png, x: rect.x, y: rect.y, w: rect.w, h: rect.h }); return; }
+        catch (e) {
+            // Fidelity downgrade — surface it instead of silently falling back (audit M9/M13).
+            logger.warn('Brand', `brand icon raster failed for "${icon.name}"`, e);
         }
     }
-    addSvgImageSafe(s, renderIconSvgMarkup(iconName, iconColor(st.theme)), rect, onFail, st.svgCache);
+    if (!icon.builtIn) { onFail(); return; }
+    addSvgImageSafe(s, renderIconSvgMarkup(icon.name, iconColor(st.theme)), rect, onFail, st.svgCache);
 }
+
+/** The deck's icon for one `icon` field on the current slide. */
+const iconFor = (raw: string | undefined, st: RenderState): DeckIcon | null =>
+    resolveDeckIcon(raw, st.brandAssets?.icons, st.slideBgDark);
 
 // Min-font floor helpers (`clampFixedFont`/`fontFloor`/`MinFontRole`) now live in
 // `./fontFloor` — the shared home so the spec + both renderers apply identical
@@ -478,9 +471,7 @@ async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: Rend
     // Slide background darkness drives the brand-icon variant (dark bg → light
     // icon). Content slides are white unless a per-slide background overrides it;
     // title/section/closing carry a dark brand bg. Mirrors IR_RENDER_SPEC.
-    st.slideBgDark = slide.background
-        ? contrastTextColor(slide.background) === 'ffffff'
-        : slide.type !== 'content';
+    st.slideBgDark = isDarkSlide(slide);
 
     if (slide.type === 'title' || slide.type === 'section' || slide.type === 'closing') {
         // #4 — gradient via a full-bleed SVG image (a single vector fill, no
@@ -813,11 +804,11 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
                 s.addShape('roundRect', { x, y: box.y, w, h, rectRadius: IR_RENDER_SPEC.geometry.cardRadiusIn, fill: { color: lighten(theme.accentColor) }, line: { color: hx(theme.accentColor), width: 1 } });
                 // #5 — vector icon above the value (resolved symmetrically with HTML);
                 // value carries NO emoji. #6 — value font shrinks as the row crowds.
-                const ic = resolvePresentationIcon(card.icon);
+                const ic = iconFor(card.icon, st);
                 let valueY = top + 0.18 * st.scale;
-                if (ic.kind === 'svg') {
+                if (ic) {
                     const isz = IR_RENDER_SPEC.icon.statCardSizeIn;
-                    drawIcon(s, ic.name, { x: x + (w - isz) / 2, y: top + 0.1, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'stat-grid', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
+                    drawIcon(s, ic, { x: x + (w - isz) / 2, y: top + 0.1, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'stat-grid', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
                     valueY = top + 0.1 + isz + 0.02;
                 }
                 // Stat value shrinks as the row crowds — lower-bound at body floor.
@@ -836,7 +827,7 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
             const gap = 0.28;
             const stepW = (box.w - gap * (n - 1)) / n;
             const stepFont = IR_RENDER_SPEC.font.processStepPt(theme);
-            const iconH = block.steps.some(st2 => resolvePresentationIcon(st2.icon).kind === 'svg')
+            const iconH = block.steps.some(st2 => iconFor(st2.icon, st) !== null)
                 ? IR_RENDER_SPEC.icon.processStepSizeIn + 0.12 : 0;
             // Card height grows to fit the tallest step text (title + sub) instead
             // of a fixed 1.0" that clipped long steps + overlapped the next block.
@@ -854,11 +845,11 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
                 const x = box.x + i * (stepW + gap);
                 s.addShape('roundRect', { x, y: box.y, w: stepW, h, rectRadius: IR_RENDER_SPEC.geometry.stepRadiusIn, fill: { color: lighten(theme.accentColor) }, line: { color: hx(theme.accentColor), width: 1 } });
                 // #5 — vector icon at the top of the step (resolved symmetrically with HTML).
-                const ic = resolvePresentationIcon(step.icon);
+                const ic = iconFor(step.icon, st);
                 let textY = box.y; let textH = h; let textValign: 'top' | 'middle' = 'middle';
-                if (ic.kind === 'svg') {
+                if (ic) {
                     const isz = IR_RENDER_SPEC.icon.processStepSizeIn;
-                    drawIcon(s, ic.name, { x: x + (stepW - isz) / 2, y: top + 0.08, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'process-flow', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
+                    drawIcon(s, ic, { x: x + (stepW - isz) / 2, y: top + 0.08, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'process-flow', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
                     textY = top + 0.08 + isz; textH = Math.min(h, natural) - (0.08 + isz); textValign = 'top';
                 }
                 s.addText(step.title + (step.sub ? `\n${step.sub}` : ''), { x, y: textY, w: stepW, h: textH, fontFace: theme.fontFace, fontSize: stepFont, bold: true, color: hx(theme.primaryColor), align: 'center', valign: textValign });

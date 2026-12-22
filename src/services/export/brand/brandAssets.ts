@@ -21,6 +21,7 @@ import { type App, TFile, TFolder, normalizePath } from 'obsidian';
 import type { AIOrganiserSettings } from '../../../core/settings';
 import { logger } from '../../../utils/logger';
 import { sanitizeSvgMarkup } from '../../../utils/svgSanitize';
+import { isKnownIcon } from '../../presentationIr/iconRegistry';
 import { serializeCssFontFamily, coerceFontWeight, coerceFontStyle } from '../../presentationIr/themeSafe';
 
 export type BrandVariant = 'light' | 'dark';
@@ -166,6 +167,7 @@ function cacheSet(key: string, value: CacheEntry): void {
 export function clearBrandAssetCache(): void {
     rasterCache.clear();
     fontCssCache.clear();
+    manifestCache = null;
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
@@ -438,6 +440,30 @@ async function loadManifest(app: App, folder: string): Promise<IconManifest> {
         logger.warn('BrandAssets', `icon manifest parse failed: ${e instanceof Error ? e.message : String(e)}`);
         return {};
     }
+}
+
+/** How many brand-only icon names a deck prompt may list, and how long one may be. */
+export const MAX_BRAND_ICON_NAMES = 100;
+const MAX_BRAND_ICON_NAME_CHARS = 40;
+
+/**
+ * The names `icons/index.json` adds beyond the built-in icons, sorted and bounded. A name is offered only when it
+ * is plain kebab-case and maps to an SVG file of an accepted size directly in `icons/`. No icon file is read.
+ */
+export async function listBrandIconNames(app: App, settings: AIOrganiserSettings): Promise<string[]> {
+    const folder = getBrandFolder(settings);
+    const manifest = await loadManifest(app, folder);
+    return Object.entries(manifest)
+        .filter(([name, fileName]) => {
+            // An `icon-` prefix is stripped from a deck's icon field, so such a name could never match.
+            if (name.length > MAX_BRAND_ICON_NAME_CHARS || isKnownIcon(name) || name.startsWith('icon-')) return false;
+            if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || !/^[^/\\]+\.svg$/i.test(fileName)) return false;
+            const file = getFileAt(app, `${folder}/${ICONS_DIR}/${fileName}`);
+            return file !== null && file.stat.size <= MAX_SVG_BYTES;
+        })
+        .map(([name]) => name)
+        .sort()
+        .slice(0, MAX_BRAND_ICON_NAMES);
 }
 
 /**

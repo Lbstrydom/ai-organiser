@@ -105,6 +105,12 @@ describe('independenceFor', () => {
         expect(independenceFor(a, b)).toBe('unknown');
     });
 
+    it('different: Azure Claude and Azure OpenAI, even when a deployment reports an alias', () => {
+        const a = fid({ provider: 'azure-claude', reportedModel: 'claude-opus-4-6' });
+        expect(independenceFor(a, fid({ provider: 'azure-openai', reportedModel: 'gpt-chat-latest' }))).toBe('different');
+        expect(independenceFor(a, fid({ provider: 'openrouter', reportedModel: 'x-latest' }))).toBe('unknown');
+    });
+
     it('unknown: missing fidelity is never independent', () => {
         const a = fid({ provider: 'claude', reportedModel: 'claude-sonnet-4-6' });
         expect(independenceFor(undefined, a)).toBe('unknown');
@@ -115,11 +121,11 @@ describe('independenceFor', () => {
 
 // ── guidance code ────────────────────────────────────────────────────────────
 
-describe('critic-model-unavailable guidance', () => {
-    it('is registered with two-sentence English guidance', () => {
-        expect(GUIDANCE_CODES).toContain('critic-model-unavailable');
-        const g = describeError(en, 'critic-model-unavailable');
-        expect(g).toBe(en.guidance['critic-model-unavailable']);
+describe('reviewer guidance', () => {
+    it.each(['reviewer-not-set-up', 'reviewer-cannot-switch', 'reviewer-no-other-model', 'reviewer-failed'] as const)('%s is registered with two-sentence English guidance', (code) => {
+        expect(GUIDANCE_CODES).toContain(code);
+        const g = describeError(en, code);
+        expect(g).toBe(en.guidance[code]);
         expect(g.message.length).toBeGreaterThan(5);
         expect(g.nextStep.length).toBeGreaterThan(5);
     });
@@ -153,19 +159,21 @@ const rows: Row[] = [
       role: { provider: 'gemini', resolvedModel: 'gemini-flash', modelOverride: '', crossProvider: true, family: 'gemini' }, expect: 'specialist' },
 ];
 
-function makeRun(mainProvider: string) {
+function makeRun(mainProvider: string, independentCritic: string | null = null) {
     const settings = {
         serviceType: mainProvider === 'local' ? 'local' : 'cloud',
         cloudServiceType: mainProvider,
         cloudApiKey: 'main-key',
         cloudEndpoint: 'https://example.test/v1',
         providerSettings: { gemini: { apiKey: 'g-key' } },
-        presentationModelRoles: { storyboardGenerator: null, independentCritic: null },
+        presentationModelRoles: { storyboardGenerator: null, independentCritic },
         debugMode: false,
         summaryLanguage: 'en',
     };
     const llmCtx = { llmService: { summarizeText: vi.fn() }, settings };
-    const ctx = { app: {}, plugin: { t: en, settings }, fullPlugin: { t: en, settings } };
+    // Keys sit in the plain-text settings here; presentationReviewerAzure.test.ts covers SecretStorage.
+    const fullPlugin = { t: en, settings, secretStorageService: { isAvailable: () => false } };
+    const ctx = { app: {}, plugin: { t: en, settings }, fullPlugin };
     return { ctx, llmCtx, abort: new AbortController(), settings } as never as {
         ctx: unknown; llmCtx: { llmService: unknown }; abort: AbortController;
     };
@@ -227,16 +235,14 @@ describe('resolveRoleRun — critic routing matrix', () => {
 
 // ── notice precedence ────────────────────────────────────────────────────────
 
-type Dg = { reason: string; ranOn: 'main'; provider: string; model: string };
+type Dg = { reason: string; chosen: boolean; ranOn: 'main'; provider: string; model: string };
 type Announce = (r: unknown, downgrade: Dg | undefined, independence: string) => void;
 const announce = (h: PresentationModeHandler, r: unknown, d: Dg | undefined, i: string) =>
     (h as unknown as { announceCritic: Announce }).announceCritic(r, d, i);
 
 describe('critic notice — one per run, with precedence', () => {
-    const downgrade = { reason: 'deployment-routed', ranOn: 'main' as const, provider: 'azure-openai', model: 'gpt-main' };
-    const u = en.modals.unifiedChat;
-    // The notice names why the critic did not run as chosen and the route it actually used.
-    const guidanceText = [formatGuidance(en.guidance['critic-model-unavailable']), u.criticReasonDeployment, u.criticRanOn.replace('{model}', 'gpt-main').replace('{provider}', 'azure-openai')].join(' ');
+    const downgrade = { reason: 'deployment-routed', chosen: true, ranOn: 'main' as const, provider: 'azure-openai', model: 'gpt-main' };
+    const guidanceText = formatGuidance(en.guidance['reviewer-cannot-switch']);
     beforeEach(() => clearMockNotices());
 
     it('no downgrade and different: no notice', () => {
@@ -260,11 +266,18 @@ describe('critic notice — one per run, with precedence', () => {
         expect(mockNotices).toEqual([guidanceText]);
     });
 
-    it('downgrade and same / unknown: downgrade text followed by the independence outcome', () => {
+    it('downgrade and same / unknown: the same one message, nothing repeated', () => {
         announce(new PresentationModeHandler(), makeRun('claude'), downgrade, 'same');
         announce(new PresentationModeHandler(), makeRun('claude'), downgrade, 'unknown');
-        expect(mockNotices[0]).toBe(`${guidanceText} ${en.modals.unifiedChat.criticSameModel}`);
-        expect(mockNotices[1]).toBe(`${guidanceText} ${en.modals.unifiedChat.criticUnknownModel}`);
+        expect(mockNotices).toEqual([guidanceText, guidanceText]);
+    });
+
+    it('nothing chosen: said only when the review was not independent', () => {
+        const unchosen = { ...downgrade, reason: 'provider-unavailable', chosen: false };
+        announce(new PresentationModeHandler(), makeRun('claude'), unchosen, 'different');
+        expect(mockNotices).toEqual([]);
+        announce(new PresentationModeHandler(), makeRun('claude'), unchosen, 'same');
+        expect(mockNotices).toEqual([formatGuidance(en.guidance['reviewer-no-other-model'])]);
     });
 
     it('shows at most one notice per run', () => {
@@ -422,25 +435,21 @@ describe('critic provider could not be used (no key / unknown provider)', () => 
     it('is a downgrade onto main that records the route actually used', async () => {
         forcedRole = fellBack('claude');
         mockProfile = { provider: 'claude', model: 'claude-main' };
-        const r = makeRun('claude');
+        const r = makeRun('claude', 'gemini');
         const run = await resolveRoleRun(new PresentationModeHandler(), r, 'structural_critic');
         expect(run.context).toBe(r.llmCtx);
         expect(run.modelOverride).toBe('');
-        expect(run.downgrade).toEqual({ reason: 'provider-unavailable', ranOn: 'main', provider: 'claude', model: 'claude-main' });
+        expect(run.downgrade).toEqual({ reason: 'provider-unavailable', chosen: true, ranOn: 'main', provider: 'claude', model: 'claude-main' });
     });
 
-    it('the visible notice names the route used and the reason, not only the independence outcome', async () => {
+    it('the visible notice says the chosen reviewer is not set up, once', async () => {
         forcedRole = fellBack('claude');
         mockProfile = { provider: 'claude', model: 'claude-main' };
         const h = new PresentationModeHandler();
-        const r = makeRun('claude');
+        const r = makeRun('claude', 'gemini');
         const run = await resolveRoleRun(h, r, 'structural_critic');
         announce(h, r, run.downgrade as never, 'same');
-        const u = en.modals.unifiedChat;
-        expect(mockNotices).toHaveLength(1);
-        expect(mockNotices[0]).toContain(u.criticReasonUnavailable);
-        expect(mockNotices[0]).toContain('claude-main (claude)');
-        expect(mockNotices[0]).toContain(u.criticSameModel);
+        expect(mockNotices).toEqual([formatGuidance(en.guidance['reviewer-not-set-up'])]);
     });
 
     it('the generator role is not downgraded when its provider falls back', async () => {

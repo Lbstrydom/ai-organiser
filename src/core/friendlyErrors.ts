@@ -455,8 +455,11 @@ export const GUIDANCE_CODES = [
     'features-reload-failed',
     'activation-reload-unsupported',
     'activation-reenable-failed',
-    // Critic model routing
-    'critic-model-unavailable',
+    // Slide reviewer routing
+    'reviewer-not-set-up',
+    'reviewer-cannot-switch',
+    'reviewer-no-other-model',
+    'reviewer-failed',
     // Model or deployment names
     'model-not-found',
     'model-replace-unsaved',
