@@ -183,6 +183,16 @@ describe('the layout setting says when it has no effect (251 C9)', () => {
         return el;
     };
     const says = (el: HTMLElement): string | undefined => Array.from(el.querySelectorAll('p')).map((p) => p.textContent ?? '').find((x) => x.startsWith('This has no effect yet'));
+    it('says it again when another setting of the page changes what a layout needs', () => {
+        installObsidianDomShims();
+        const el = document.createElement('div');
+        const settings = settingsOf({ meetingExecLayout: true, meetingReadWhole: true, meetingNoteFunctions: true });
+        const refresh = renderMeetingNoteLayout(el, { settings, t: en, saveSettings: async () => undefined } as never);
+        expect(says(el)).toBeUndefined();
+        settings.minutesStyle = 'detailed';
+        refresh();
+        expect(says(el)).toBe(`This has no effect yet. It needs: ${mp.execLayoutNeedsStyle}.`);
+    });
     it('one choice writes the two switches, and names the settings a layout still needs', async () => {
         const settings = settingsOf({});
         const el = draw(settings);

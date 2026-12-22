@@ -51,6 +51,7 @@ export class MinutesSettingsSection extends BaseSettingSection {
                     });
             });
 
+        let layoutNeeds: (() => void) | null = null;
         new Setting(this.containerEl)
             .setName(t.settings.minutes?.style || 'Minutes style')
             .setDesc(t.settings.minutes?.styleDesc || 'Default output format for meeting minutes')
@@ -61,11 +62,12 @@ export class MinutesSettingsSection extends BaseSettingSection {
                 .setValue(this.plugin.settings.minutesStyle)
                 .onChange((value) => {
                     this.plugin.settings.minutesStyle = value as MinutesStyle;
+                    layoutNeeds?.();
                     void this.plugin.saveSettings();
                 }));
 
         // Notes made from imported recordings: only where that is on
-        if (isFeatureEnabled(this.plugin.settings, 'plaud-import')) renderMeetingNoteLayout(this.containerEl, this.plugin);
+        if (isFeatureEnabled(this.plugin.settings, 'plaud-import')) layoutNeeds = renderMeetingNoteLayout(this.containerEl, this.plugin);
 
         new Setting(this.containerEl)
             .setName(t.settings.minutes?.obsidianTasks || 'Obsidian tasks format')

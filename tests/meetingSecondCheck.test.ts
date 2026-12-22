@@ -105,8 +105,7 @@ describe('the reply', () => {
 describe('in the minutes service', () => {
     const TEXT = LINES.map((l) => `[0${Math.floor(l.at / 60)}:${String(l.at % 60).padStart(2, '0')}] ${l.speaker}: ${l.text}`).join('\n');
     const REPLY = JSON.stringify({ fix: [], missed: [missed({})] });
-    const run = async (check: () => { success: boolean; content?: string; error?: string }, over: Partial<WholeMinutesRequest> = {}, allowed?: () => boolean) => {
-        const labels: string[] = [];
+    const run = async (check: () => { success: boolean; content?: string; error?: string }, over: Partial<WholeMinutesRequest> = {}, allowed?: () => boolean, labels: string[] = []) => {
         const kept: SettledMinutes[] = [];
         let failures = 0;
         const plugin = {
@@ -130,10 +129,12 @@ describe('in the minutes service', () => {
         const both = await run(reply, {}, () => { asked++; return true; });
         expect([asked, both.labels]).toEqual([2, ['minutes-whole', 'minutes-check']]);
         let first = true;
-        await expect(run(reply, {}, () => { const now = first; first = false; return now; })).rejects.toThrow();
-        const sent: string[] = [];
-        await expect(run(reply, {}, () => false).then((r) => sent.push(...r.labels))).rejects.toThrow();
-        expect(sent).toEqual([]);
+        const once: string[] = [];
+        await expect(run(reply, {}, () => { const now = first; first = false; return now; }, once)).rejects.toThrow('consent');
+        expect(once).toEqual(['minutes-whole']);
+        const none: string[] = [];
+        await expect(run(reply, {}, () => false, none)).rejects.toThrow('consent');
+        expect(none).toEqual([]);
     });
     it('asks once more after the reading and keeps both, the checked one last', async () => {
         const r = await run(() => ({ success: true, content: REPLY }));

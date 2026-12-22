@@ -3,7 +3,7 @@ import { Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { execLayoutNeeds, type ExecLayoutNeed } from '../../services/meetingPipeline/meetingFunctions';
 
-export function renderMeetingNoteLayout(el: HTMLElement, plugin: AIOrganiserPlugin): void {
+export function renderMeetingNoteLayout(el: HTMLElement, plugin: AIOrganiserPlugin): () => void {
     const s = plugin.settings;
     const mp = plugin.t.meetingPipeline;
     const needName: Record<ExecLayoutNeed, string> = { 'read-whole': mp.readWholeName, functions: mp.functionsName, 'standard-style': mp.execLayoutNeedsStyle };
@@ -30,4 +30,6 @@ export function renderMeetingNoteLayout(el: HTMLElement, plugin: AIOrganiserPlug
             }));
     note = el.createEl('p', { cls: 'setting-item-description' });
     showNeeds();
+    // For the page's other settings that change what a layout needs
+    return showNeeds;
 }
