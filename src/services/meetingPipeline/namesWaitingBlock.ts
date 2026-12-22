@@ -29,9 +29,10 @@ const split = (text: string): { head: string; body: string } => {
     return m ? { head: m[0], body: text.slice(m[0].length) } : { head: '', body: text };
 };
 
-export const hasNamesWaiting = (text: string): boolean => {
+/** `damaged`: the markers are there but cannot be read as one block, so nothing is written or taken as gone. */
+export const namesWaitingState = (text: string): 'there' | 'gone' | 'damaged' => {
     const f = findMarkedBlock(text, NAMES_WAITING_MARKERS);
-    return f.ok && f.value !== null;
+    return !f.ok ? 'damaged' : f.value === null ? 'gone' : 'there';
 };
 
 /**

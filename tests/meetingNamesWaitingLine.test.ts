@@ -144,6 +144,15 @@ describe('a recording that waits', () => {
         expect(c.journal().rec1.namesLine).toBeUndefined();
     });
 
+    it('takes away a leftover line at start even when the record of it was never saved', async () => {
+        const c = importer();
+        await seedMeeting(c, 1, undefined, { stage: 'failed', failedStage: 'generating', code: 'plaud-process-interrupted', attempts: 9 });
+        const put = putNamesWaiting(note(c, 1), renderNamesWaiting('Test', idOf(1)));
+        c.files.set(pathOf(c, 1), (put as { value: string }).value);
+        await go(c);
+        expect(note(c, 1)).not.toContain('aio:names-waiting');
+    });
+
     it('leaves a note in a protected folder alone', async () => {
         const c = importer({ protectedFolders: ['0 Inbox'] });
         await seedMeeting(c, 1);

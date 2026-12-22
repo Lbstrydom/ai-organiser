@@ -33,7 +33,7 @@ import { pathExclusion } from '../captureInbox/capturePolicy';
 import { spokenTasks } from '../captureInbox/spokenTasks';
 import { suggestSpeakerNames } from '../speakerNames/speakerNameSuggester';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
-import { hasNamesWaiting, putNamesWaiting, renderNamesWaiting, stripNamesWaiting } from './namesWaitingBlock';
+import { namesWaitingState, putNamesWaiting, renderNamesWaiting, stripNamesWaiting } from './namesWaitingBlock';
 import { createPlaudVaultPort, type PlaudVaultPort } from '../plaudImport/plaudWriter';
 import { displayTitle } from '../plaudImport/plaudParse';
 import { parseDurationSec } from '../plaudImport/plaudTypes';
@@ -512,7 +512,9 @@ export class ProcessingRuntime {
             if (!this.plugin.settings.meetingNamesFirst || !this.stillWaits(entry.plaudId) || !this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
             if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== entry.meetingId) return;
-            if (!hasNamesWaiting(text.value)) {
+            const state = namesWaitingState(text.value);
+            if (state === 'damaged') return;
+            if (state === 'gone') {
                 const block = renderNamesWaiting(this.plugin.app.vault.getName(), entry.meetingId);
                 const done = await applyNoteEdit(this.plugin, {
                     kind: 'composite', filePath: entry.notePath, baseline: text.value,
@@ -533,7 +535,9 @@ export class ProcessingRuntime {
             if (!this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
             if (!text.ok || text.value === null) return;
-            if (hasNamesWaiting(text.value)) {
+            const state = namesWaitingState(text.value);
+            if (state === 'damaged') return;
+            if (state === 'there') {
                 const done = await applyNoteEdit(this.plugin, {
                     kind: 'composite', filePath: entry.notePath, baseline: text.value,
                     recompute: (current) => (isMeetingNote(current)?.meetingId === entry.meetingId ? ok({ content: stripNamesWaiting(current) }) : err('plaud-process-note-changed')),
@@ -551,7 +555,8 @@ export class ProcessingRuntime {
     private async settleNamesLines(): Promise<void> {
         if (!this.deps.ownsImport()) return;
         for (const e of this.entries()) {
-            if (!isWaitingForNames(e)) { if (e.namesLine) await this.removeNamesLine(e); }
+            // An unfinished meeting is looked at even without the flag: the line may have been written and the flag not saved.
+            if (!isWaitingForNames(e)) { if (e.namesLine || !TERMINAL_STAGES.includes(e.stage)) await this.removeNamesLine(e); }
             else if (!e.namesLine && this.plugin.settings.meetingNamesFirst) await this.showNamesLine(e);
         }
     }
