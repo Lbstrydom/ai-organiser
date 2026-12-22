@@ -16,7 +16,7 @@ import { classifyUrlSource, extractDomain } from '../../../utils/urlUtils';
 import { ACADEMIC_DOMAINS } from '../academicUtils';
 import { claudeSupportsDynamicWebSearch, resolveLatestModel } from '../../adapters/modelCapabilities';
 import { PROVIDER_MODELS } from '../../adapters/modelRegistry';
-import { getAzureClaudeModels } from '../../../core/modelCatalog';
+import { getAzureAutoClaudeIds } from '../../../core/modelCatalog';
 import { getCachedModels } from '../../adapters/dynamicModelService';
 import { logger } from '../../../utils/logger';
 import { abortableSleep } from '../../../utils/abortableSleep';
@@ -88,7 +88,7 @@ function resolveLatestSonnetSentinel(requested: string, azure: boolean): string 
     if (!requested.startsWith('latest-')) return requested;
     const live = azure ? null : getCachedModels('claude');
     const staticIds = azure
-        ? getAzureClaudeModels().map(m => m.id)
+        ? getAzureAutoClaudeIds()
         : Object.keys(PROVIDER_MODELS.claude || {}).filter(id => !id.startsWith('latest-'));
     const availableIds = live && live.length > 0 ? live.map(m => m.id) : staticIds;
     return resolveLatestModel('claude', requested, availableIds) ?? requested;

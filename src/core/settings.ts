@@ -913,6 +913,7 @@ export interface AIOrganiserSettings {
     azureDeploymentRpmSeedV2: boolean;
     /** One-time additive seed of the gpt-6.2-sol RPM row. */
     azureDeploymentRpmSeedV3: boolean;
+    azureDeploymentRpmSeedV4: boolean;
     /** Azure Speech key — transient; migrated to SecretStorage (AZURE_SPEECH) on save. */
     azureSpeechApiKey?: string;
     /** Per-task model selection (concrete catalog ids; drives modelCatalog lookups). */
@@ -970,6 +971,8 @@ export const DEFAULT_AZURE_DEPLOYMENT_RPM: Record<string, number> = {
     // still be named after either generation (deployment names are user-chosen).
     // 250 RPM: the same conservative figure as claude-opus-5-5. A deployment's real request quota is
     // resource configuration, never derived from a TPM allocation; a tenant with more edits this row.
+    'claude-sonnet-5-6': 250,
+    'claude-opus-5-6': 250,
     'claude-sonnet-5-5': 250,
     'claude-opus-5-5': 250,
     'claude-sonnet-5': 200,
@@ -1492,6 +1495,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureSpeechRpmSeedV1: false,
     azureDeploymentRpmSeedV2: false,
     azureDeploymentRpmSeedV3: false,
+    azureDeploymentRpmSeedV4: false,
     taskModels: {
         tagging: AZURE_DEFAULT_CLAUDE_MODEL,
         summarization: AZURE_DEFAULT_CLAUDE_MODEL,
@@ -2718,6 +2722,19 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.azureDeploymentRpmSeedV3 = true;
     }
     if (typeof s.azureDeploymentRpmSeedV3 !== 'boolean') s.azureDeploymentRpmSeedV3 = false;
+    // One-time ADDITIVE seed of the Sonnet 5.6 / Opus 5.6 rows (same rules as V2). Pacing only:
+    // no default or chosen model moves to them.
+    if (isAzureUserForV3 && s.azureDeploymentRpmSeedV4 !== true) {
+        const rpm = s.azurePerDeploymentRpm;
+        if (rpm && typeof rpm === 'object' && Object.keys(rpm).length > 0) {
+            const map = rpm as Record<string, number>;
+            for (const k of ['claude-sonnet-5-6', 'claude-opus-5-6'] as const) {
+                if (!(k in map)) map[k] = DEFAULT_AZURE_DEPLOYMENT_RPM[k];
+            }
+        }
+        s.azureDeploymentRpmSeedV4 = true;
+    }
+    if (typeof s.azureDeploymentRpmSeedV4 !== 'boolean') s.azureDeploymentRpmSeedV4 = false;
     s.azureMaxConcurrentRequests = boundedInt(s.azureMaxConcurrentRequests, 4, 1, 10);
     s.azureMaxRpm = boundedInt(s.azureMaxRpm, 60, 1, 600);
     // Per-deployment RPM map: keep only string→finite-positive-int entries (drop blanks/garbage).
