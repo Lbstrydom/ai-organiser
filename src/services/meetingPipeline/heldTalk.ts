@@ -96,19 +96,25 @@ export const unitsAgree = (a: string, b: string): boolean => a === b || ((a === 
 const SCALE: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
 /**
  * The amounts of a text, "414M" and "414 million" alike; a percentage is told apart from a plain number, and an amount below zero ("-10M",
- * "minus 10 million") from one above it. The dash of a range ("4-5 days") is no minus.
+ * "$-10M", "minus $10 million") from one above it. The dash of a range ("4-5 days") is no minus. `sum`: a percentage, or an amount with a
+ * scale or a currency sign, so never a date, a year or a count.
  */
-const amountsOf = (text: string): string[] => [...text.toLowerCase().matchAll(/((?<![^\s(])(?:[-−–][$€£]?|minus\s+))?(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(%|(?:percent|thousand|million|billion|bn|mn|k|m)\b)?/g)].map((m) => {
-    const n = (m[1] === undefined ? 1 : -1) * Number(m[2].replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.'));
-    return m[3] === '%' || m[3] === 'percent' ? `${n}%` : String(n * (SCALE[m[3] ?? ''] ?? 1));
-});
-/** Whether `text` gives every figure `row` gives, two or more, about the same thing (a word of substance in common), however they are written */
+const amountsOf = (text: string): Array<{ key: string; sum: boolean }> =>
+    [...text.toLowerCase().matchAll(/((?<![\p{L}\d])[-−–]|(?<!\p{L})minus\s+)?([$€£])?(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(%|(?:percent|thousand|million|billion|bn|mn|k|m)\b)?/gu)].map((m) => {
+        const n = (m[1] === undefined ? 1 : -1) * Number(m[3].replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.'));
+        const key = m[4] === '%' || m[4] === 'percent' ? `${n}%` : String(n * (SCALE[m[4] ?? ''] ?? 1));
+        return { key, sum: m[2] !== undefined || m[4] !== undefined };
+    });
+/**
+ * Whether `text` gives every number `row` gives, two or more of them sums, about the same thing (a word of substance in common), however
+ * they are written. A date or a count alone never makes two lines one matter.
+ */
 export function sameFigures(row: string, text: string): boolean {
-    const mine = [...new Set(amountsOf(row))];
-    if (mine.length < 2) return false;
-    const theirs = new Set(amountsOf(text));
+    const mine = amountsOf(row);
+    if (new Set(mine.filter((a) => a.sum).map((a) => a.key)).size < 2) return false;
+    const theirs = new Set(amountsOf(text).map((a) => a.key));
     const words = matterWordsOf(text);
-    return mine.every((a) => theirs.has(a)) && matterWordsOf(row).some((x) => !/^\d/.test(x) && words.includes(x));
+    return mine.every((a) => theirs.has(a.key)) && matterWordsOf(row).some((x) => !/^\d/.test(x) && words.includes(x));
 }
 
 /** Words that turn what a line says around */
