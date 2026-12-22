@@ -49,7 +49,7 @@ export class PresentationThemeResolver {
             s.exportColorScheme, s.exportPrimaryColor, s.exportAccentColor,
             s.exportFontFace, String(s.exportFontSize),
             String(s.exportMinFontBody), String(s.exportMinFontCaption), String(s.exportMinFontTable),
-        ].join('|');
+        ].join('|') + templateSignature(ctx, brandEnabled);
         if (this.cache?.sig === sig) return this.cache.theme;
 
         let theme: ExportTheme;
@@ -71,6 +71,24 @@ export class PresentationThemeResolver {
                 const { exampleBrandTheme } = await import('../../../services/export/brand/exampleBrandTheme');
                 theme = toExportTheme(exampleBrandTheme);
             }
+            // A confirmed PowerPoint template owns colours and fonts (D6), so the preview matches the export, and
+            // the brand fonts are not embedded only to be dropped. A template that cannot be used leaves the preview
+            // on the brand theme; the export says why.
+            if (s.slideTemplateEnabled) {
+                const { templateServiceFor } = await import('../../../services/slideTemplate/templateProfileService');
+                const active = await templateServiceFor(ctx.app).loadActive(s, true);
+                if (active.ok && active.value) {
+                    const { profileTheme, templateBrandTheme } = await import('../../../services/slideTemplate/templateTheme');
+                    const { resolveTheme } = await import('../../../services/export/exportTheme');
+                    const fallback = resolveTheme(
+                        s.exportColorScheme, s.exportPrimaryColor, s.exportAccentColor, s.exportFontFace, s.exportFontSize,
+                        s.exportMinFontBody, s.exportMinFontCaption, s.exportMinFontTable,
+                    );
+                    theme = templateBrandTheme(profileTheme(active.value.profile, active.value.inspection), fallback, brand.ok ? theme : null).theme;
+                    this.cache = { sig, theme };
+                    return theme;
+                }
+            }
             // Embed brand woff2 fonts (bound to the bare primary family) so the
             // preview/PDF render the true brand face. Absent fonts → undefined →
             // named-font + fallback (graceful). The real example theme has no
@@ -88,4 +106,14 @@ export class PresentationThemeResolver {
         this.cache = { sig, theme };
         return theme;
     }
+}
+
+/** Busts the memo when the template switch, file or confirmation changes; empty while the switch is off. */
+function templateSignature(ctx: ModalContext, brandEnabled: boolean): string {
+    const s = ctx.fullPlugin.settings;
+    if (!brandEnabled || !s.slideTemplateEnabled) return '';
+    const file = ctx.app?.vault?.getAbstractFileByPath ? ctx.app.vault.getAbstractFileByPath(s.slideTemplatePath) : null;
+    const stamp = file instanceof TFile ? `${file.stat.mtime}:${file.stat.size}` : '';
+    const profile = s.slideTemplateProfile;
+    return `|template:${s.slideTemplatePath}|${stamp}|${profile ? `${profile.sha256}:${profile.confirmedAt}` : ''}`;
 }

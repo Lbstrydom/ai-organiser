@@ -88,7 +88,7 @@ import {
     REFINEMENT_SOFT_BUDGET_MS, REFINEMENT_HARD_BUDGET_MS,
 } from '../../services/chat/presentationConstants';
 import {
-    isBrandAvailable, resolveTheme,
+    isBrandAvailable, isOnBrandAvailable, resolveTheme,
     type BrandTheme,
 } from '../../services/chat/brandThemeService';
 import { extractDeckTitle, countSlides, buildWebSearchGroundingPrompt, GROUNDED_QUERY_MAX_CHARS } from '../../services/prompts/presentationChatPrompts';
@@ -160,6 +160,8 @@ export class PresentationModeHandler implements ChatModeHandler {
     private brandEnabled = false;
     private brandTheme: BrandTheme | null = null;
     private brandAvailable = false;
+    /** The brand-guidelines file itself exists: the brand check reads its checklist, a template alone has none. */
+    private brandFileAvailable = false;
     // F7 — live On-brand re-render scheduler (monotonic last-write-wins).
     // `brandReqId` is bumped on EVERY toggle request (incl. queued) so no stale
     // in-flight render can commit; `pendingBrand` holds the latest desired state
@@ -372,7 +374,8 @@ export class PresentationModeHandler implements ChatModeHandler {
         container.empty();
 
         // Check brand availability
-        this.brandAvailable = isBrandAvailable(ctx.app, ctx.plugin.settings);
+        this.brandFileAvailable = isBrandAvailable(ctx.app, ctx.plugin.settings);
+        this.brandAvailable = isOnBrandAvailable(ctx.app, ctx.plugin.settings);
 
         // Brand toggle — always shown, disabled with instructions if no file
         this.renderBrandToggle(container, ctx);
@@ -1673,7 +1676,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 { id: 'export-pptx', labelKey: 'actionExportPptx' },
             ],
         }];
-        if (this.brandEnabled && this.brandAvailable) {
+        if (this.brandEnabled && this.brandFileAvailable) {
             actions.push({ id: 'check-brand', labelKey: 'actionCheckBrand', tooltipKey: 'actionCheckBrandTooltip', isEnabled: enabled, requiresEditor: false });
         }
         actions.push({ id: 'polish', labelKey: 'actionPolish', tooltipKey: 'actionPolishTooltip', isEnabled: enabled, requiresEditor: false });
@@ -2102,6 +2105,28 @@ export class PresentationModeHandler implements ChatModeHandler {
             // Resolve brand assets (icons/logo) ONCE up front — bounded to the
             // icon concepts the deck actually references (plan §5a). The pure IR
             // renderer consumes the pre-resolved PNGs; warnings surface to the log.
+            // A PowerPoint template, when switched on for an on-brand deck, replaces the rich path entirely (plan
+            // D1, D7): its own theme, its own layouts, and a refusal with guidance when it cannot be used.
+            if (this.brandEnabled && ctx.fullPlugin.settings.slideTemplateEnabled) {
+                const concepts = collectDeckIconConcepts(this.deck.deckIr);
+                const branded = await resolveBrandRenderContext(ctx.app, ctx.fullPlugin.settings, true, concepts, theme, { template: true });
+                if (!branded.ok) throw new Error(formatGuidance(describeError(ctx.plugin.t, branded.error)));
+                const template = branded.value.template;
+                if (template) {
+                    for (const w of branded.value.warnings) logger.warn('Presentation', `brand: ${w}`);
+                    const policy = this.renderPolicy(ctx);
+                    const { statusColors } = houseStyleOptions(policy, branded.value.theme);
+                    await this.exporter.exportTemplatePptx({
+                        html: this.deck.html, deckIr: this.deck.deckIr, theme: branded.value.theme, template, ctx,
+                        brandAssets: branded.value.assets,
+                        ...(policy.overflowPolicy === 'reflow' ? { overflowPolicy: policy.overflowPolicy } : {}),
+                        ...(statusColors ? { statusColors } : {}),
+                    });
+                    this.canvas.navigateToSlide(this.deck.activeSlideIndex);
+                    callbacks.notify(ctx.plugin.t.progress.presentation.templateExported);
+                    return;
+                }
+            }
             const brandAssets = await this.resolveBrandAssetsForExport(ctx);
             const policy = this.renderPolicy(ctx);
             const overflowPolicy = policy.overflowPolicy;

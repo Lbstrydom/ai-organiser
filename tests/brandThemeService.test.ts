@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-    getDefaultTheme, loadBrandTheme, isBrandAvailable, resolveTheme,
+    getDefaultTheme, loadBrandTheme, isBrandAvailable, isOnBrandAvailable, resolveTheme,
     BRAND_MIN_FONT_DEFAULTS, BRAND_LAYOUT_DEFAULTS,
 } from '../src/services/chat/brandThemeService';
 import {
@@ -31,6 +31,23 @@ describe('isBrandAvailable — file-only (reconciled with loadBrandTheme)', () =
     });
     it('false when nothing is there', () => {
         expect(isBrandAvailable(makeApp(null), SETTINGS)).toBe(false);
+    });
+});
+
+describe('isOnBrandAvailable — the brand file, or a confirmed PowerPoint template', () => {
+    const TEMPLATE_ON = { ...SETTINGS, slideTemplateEnabled: true, slideTemplatePath: 'Brand/House.potx', slideTemplateProfile: { version: 1 } } as unknown as AIOrganiserSettings;
+    it('true with a confirmed template and no brand file (the template is the brand)', () => {
+        expect(isOnBrandAvailable(makeApp(null), TEMPLATE_ON)).toBe(true);
+    });
+    it('false while the template switch is off, whatever is saved (off path unchanged)', () => {
+        expect(isOnBrandAvailable(makeApp(null), { ...TEMPLATE_ON, slideTemplateEnabled: false } as AIOrganiserSettings)).toBe(false);
+    });
+    it('false with a template switched on but not yet confirmed, or with no file chosen', () => {
+        expect(isOnBrandAvailable(makeApp(null), { ...TEMPLATE_ON, slideTemplateProfile: undefined } as unknown as AIOrganiserSettings)).toBe(false);
+        expect(isOnBrandAvailable(makeApp(null), { ...TEMPLATE_ON, slideTemplatePath: '  ' } as AIOrganiserSettings)).toBe(false);
+    });
+    it('true with the brand file, as before', () => {
+        expect(isOnBrandAvailable(makeApp(createTFile('x/brand-guidelines.md')), SETTINGS)).toBe(true);
     });
 });
 

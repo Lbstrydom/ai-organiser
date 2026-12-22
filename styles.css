@@ -11153,3 +11153,68 @@
     font-size: 0.85em;
     cursor: pointer;
 }
+
+/* ── PowerPoint template: settings block and layout review window ── */
+.ai-organiser-template-file {
+    font-family: var(--font-monospace);
+    word-break: break-all;
+}
+
+.ai-organiser-template-status {
+    margin: 0 0 var(--size-4-4);
+}
+
+.ai-organiser-template-review-icon {
+    display: inline-flex;
+    align-items: center;
+    margin-right: var(--size-4-2);
+    color: var(--text-accent);
+    vertical-align: middle;
+}
+
+.ai-organiser-template-summary {
+    display: flex;
+    flex-direction: column;
+    row-gap: var(--size-4-1);
+    margin-bottom: var(--size-4-4);
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
+.ai-organiser-template-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--size-4-3);
+    row-gap: var(--size-4-2);
+    margin-top: var(--size-4-2);
+}
+
+.ai-organiser-template-swatch {
+    display: inline-flex;
+    align-items: center;
+    column-gap: var(--size-4-1);
+    font-family: var(--font-monospace);
+    font-size: var(--font-ui-smaller);
+}
+
+.ai-organiser-template-swatch-chip {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    background-color: var(--ai-organiser-swatch);
+}
+
+.ai-organiser-template-rows {
+    margin-bottom: var(--size-4-4);
+}
+
+.ai-organiser-template-message:empty {
+    display: none;
+}
+
+.ai-organiser-template-message {
+    margin-bottom: var(--size-4-3);
+    color: var(--text-error);
+}

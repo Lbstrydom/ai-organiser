@@ -28,6 +28,7 @@ import type { ApprovalRecord, Disposition, Filing, SweepLedger } from '../servic
 import type { ReportedItems } from '../services/inboxSweep/sweepItemIdentity';
 import type { Proposal, RunSummary } from '../services/upkeep/upkeepTasks';
 import { DEFAULT_AUDIO_MODE, deriveAudioMode, type NewsletterAudioMode } from '../services/newsletter/newsletterAudioMode';
+import { parseTemplateProfile, type TemplateProfile } from '../services/slideTemplate/templateTypes';
 import { DEFAULT_READ_MODE, isReadMode, type NewsletterReadMode } from '../services/newsletter/newsletterReadMode';
 import { normaliseCleanupDays, normaliseWhenBehind, type WhenBehind } from '../services/newsletter/catchUp/catchUpTypes';
 
@@ -188,6 +189,10 @@ export interface AIOrganiserSettings {
     // === BRAND FIDELITY (Plan B) ===
     brandFolderPath: string;             // Vault folder holding brand-guidelines.md + logo-*.png + icons/
     onBrandByDefault: boolean;           // Apply the brand theme to exports by default
+    // Own PowerPoint template (docs/features/presentation.md): default off, byte-identical when off.
+    slideTemplateEnabled: boolean;
+    slideTemplatePath: string;           // Vault path of the user's .potx / .pptx
+    slideTemplateProfile: TemplateProfile | null; // The confirmed layout matching; null until the user confirms it
     presentationExportEngine: 'structured-ir'; // Only the structured-IR engine remains (legacy HTML retired 2026-06; migrateOldSettings coerces stored 'html-legacy')
     // Slides side-rail workspace layout (per-device UI prefs). railWidthPx is the
     // user's RAW chosen width — clamped only at apply time so a large-monitor
@@ -1056,6 +1061,9 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // Brand fidelity (Plan B)
     brandFolderPath: '999_Brand',
     onBrandByDefault: false,
+    slideTemplateEnabled: false,
+    slideTemplatePath: '',
+    slideTemplateProfile: null,
     // Default to the structured-IR engine (faithful PPTX). Falls back to legacy
     // HTML generation if IR generation fails, and to legacy PPTX export for
     // decks edited after generation (stale-IR guard) — so this is safe-by-default.
@@ -1993,6 +2001,12 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // Slide designer framework: a stored file without the keys resolves the feature off.
     if (typeof oldSettings.presentationDesignerFramework !== 'boolean') oldSettings.presentationDesignerFramework = false;
     if (!isPlainRecord(oldSettings.presentationDesignerOverrides)) oldSettings.presentationDesignerOverrides = {};
+
+    // A stored template profile is read through its one reader: anything it refuses (another schema version, a broken
+    // binding) becomes null, so the user reviews the template again instead of exporting with a guess (D3).
+    if (oldSettings.slideTemplateProfile !== undefined && oldSettings.slideTemplateProfile !== null && !parseTemplateProfile(oldSettings.slideTemplateProfile).ok) {
+        oldSettings.slideTemplateProfile = null;
+    }
 
     // The retired "comprehensive" length is now "detailed". "detailed" is a current
     // value and this runs on every load, so it is never rewritten.

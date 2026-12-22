@@ -21,6 +21,7 @@ import { extractDeckTitle } from '../../../services/prompts/presentationChatProm
 import { logger } from '../../../utils/logger';
 import { assertWritable } from '../../../core/protectedPaths';
 import { describeError, formatGuidance } from '../../../core/friendlyErrors';
+import type { ActiveTemplate } from '../../../services/slideTemplate/templateProfileService';
 
 export class PresentationExporter {
     /**
@@ -56,6 +57,60 @@ export class PresentationExporter {
         // triggers its own browser download.)
         const { exportToPptx } = await import('dom-to-pptx');
         await exportToPptx(opts.allSlides, { fileName });
+    }
+
+    /**
+     * Build + download a deck inside the user's PowerPoint template (plan D1): the deck is planned onto the confirmed
+     * layouts, the drawn content is rendered, and the slides are grafted into the template's own package. Fails closed:
+     * any failure throws the template's guidance, and nothing falls back to a deck without the template.
+     */
+    async exportTemplatePptx(opts: {
+        html: string;
+        deckIr: SlideDeckIr | null;
+        theme: ExportTheme;
+        template: ActiveTemplate;
+        ctx: ModalContext;
+        brandAssets?: ResolvedBrandAssets;
+        overflowPolicy?: 'legacy' | 'reflow';
+        statusColors?: StatusColors;
+    }): Promise<{ notices: number }> {
+        const t = opts.ctx.plugin.t;
+        const fail = (code: string): Error => new Error(formatGuidance(describeError(t, code)));
+        if (!opts.deckIr) throw fail('slide-template-write-failed');
+        const { planTemplateSlides } = await import('../../../services/slideTemplate/templateLayoutResolver');
+        const { writeTemplatePackage } = await import('../../../services/slideTemplate/templatePackageWriter');
+        const { browserXmlPorts } = await import('../../../services/slideTemplate/templateProfileService');
+        const { renderDeckToPptx } = await import('../../../services/presentationIr');
+        const { profile, inspection, bytes } = opts.template;
+        const plan = planTemplateSlides(opts.deckIr, profile, inspection, opts.theme.minFont?.body ?? 0);
+        if (!plan.ok) throw fail(plan.error);
+        const rendered = await renderDeckToPptx(opts.deckIr, opts.theme, {
+            placeholderLabel: t.progress.presentation.slideRenderFailed,
+            template: plan.value,
+            ...(opts.brandAssets ? { brandAssets: opts.brandAssets } : {}),
+            ...(opts.overflowPolicy === 'reflow' ? { overflowPolicy: opts.overflowPolicy } : {}),
+            ...(opts.statusColors ? { statusColors: opts.statusColors } : {}),
+        });
+        if (!rendered.ok || !rendered.value.templatePlan) {
+            logger.warn('Presentation', `template PPTX render failed: ${rendered.ok ? 'no plan' : rendered.error}`);
+            throw fail(!rendered.ok && rendered.error === 'slide-template-content-too-large' ? rendered.error : 'slide-template-write-failed');
+        }
+        const slides = [];
+        for (const o of rendered.value.templatePlan) {
+            const binding = profile.bindings[o.archetype];
+            if (!binding) throw fail('slide-template-not-confirmed');
+            slides.push({ layoutPath: o.layoutPath, binding: binding.slots, slots: o.slots });
+        }
+        const written = await writeTemplatePackage(
+            { template: bytes, generated: new Uint8Array(rendered.value.buffer), slides, inspection, title: extractDeckTitle(opts.html) },
+            browserXmlPorts(),
+        );
+        if (!written.ok) throw fail(written.error);
+        for (const n of rendered.value.notices) logger.debug('Presentation', `template export: ${n.description}`);
+        const out = new ArrayBuffer(written.value.byteLength);
+        new Uint8Array(out).set(written.value);
+        this.downloadBuffer(out, sanitizeFileName(extractDeckTitle(opts.html)) + '.pptx');
+        return { notices: rendered.value.notices.length };
     }
 
     /**

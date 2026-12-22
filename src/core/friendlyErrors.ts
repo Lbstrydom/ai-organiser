@@ -526,6 +526,21 @@ export const GUIDANCE_CODES = [
     'raise-undo-failed',
     'report-line-gone',
     'sweep-keys-moved',
+    // Own PowerPoint template
+    'slide-template-unreadable',
+    'slide-template-not-widescreen',
+    'slide-template-no-layouts',
+    'slide-template-changed',
+    'slide-template-not-confirmed',
+    'slide-template-missing',
+    'slide-template-write-failed',
+    'slide-template-content-too-large',
+    'slide-template-macro',
+    'slide-template-too-large',
+    'slide-template-active-content',
+    'slide-template-geometry',
+    'slide-template-protected',
+    'slide-template-cancelled',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

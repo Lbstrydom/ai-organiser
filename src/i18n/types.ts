@@ -653,6 +653,43 @@ export interface Translations {
             minFontCaptionTitle: string;
             minFontTableTitle: string;
             setupGuideText: string;
+            template: {
+                heading: string;
+                desc: string;
+                enableTitle: string;
+                enableDesc: string;
+                fileTitle: string;
+                fileDesc: string;
+                chooseButton: string;
+                chooserPlaceholder: string;
+                chooserEmpty: string;
+                reviewButton: string;
+                statusOff: string;
+                statusNoFile: string;
+                statusReading: string;
+                statusNeedsReview: string;
+                statusConfirmed: string;
+                statusChanged: string;
+                reviewTitle: string;
+                reviewIntro: string;
+                summarySize: string;
+                summaryFonts: string;
+                summaryLogo: string;
+                summaryNoLogo: string;
+                coloursLabel: string;
+                needed: string;
+                notUsed: string;
+                rowMatched: string;
+                rowCheck: string;
+                archetypes: Record<'title-slide' | 'content-slide' | 'section-divider' | 'content-subtitle' | 'content-two-column' | 'end-slide', string>;
+                reasons: Record<'archetype-guess' | 'ambiguous-body' | 'no-title' | 'untyped-and-unindexed-placeholder', string>;
+                issues: Record<'layout-missing' | 'missing-role' | 'unknown-placeholder' | 'shared-placeholder' | 'too-small' | 'theme-differs' | 'colour-map-differs', string>;
+                confirm: string;
+                saving: string;
+                cancel: string;
+                changedDuringReview: string;
+                saveFailed: string;
+            };
         };
         semanticSearch: {
             title: string;
@@ -6419,6 +6456,8 @@ export interface ProgressStrings {
         refining: string;
         exporting: string;
         slideRenderFailed: string;
+        /** Notice after a deck was exported inside the PowerPoint template. */
+        templateExported: string;
     };
     kindle: {
         authenticating: string;

@@ -292,6 +292,18 @@ export function isBrandAvailable(app: App, settings: AIOrganiserSettings): boole
 }
 
 /**
+ * Whether a deck can be made on-brand: the brand file exists, or a PowerPoint template is switched on, chosen and
+ * confirmed (its colours, fonts and logo are the brand, so brand-guidelines.md is optional). With the template switch
+ * off this is exactly `isBrandAvailable`.
+ */
+export function isOnBrandAvailable(app: App, settings: AIOrganiserSettings): boolean {
+    if (isBrandAvailable(app, settings)) return true;
+    return settings.slideTemplateEnabled === true
+        && (settings.slideTemplatePath ?? '').trim() !== ''
+        && settings.slideTemplateProfile !== undefined && settings.slideTemplateProfile !== null;
+}
+
+/**
  * Load + parse the brand-guidelines file. Returns a `Result` that distinguishes
  * the failure modes (missing / not-a-file / read-error) instead of collapsing
  * them all to `null` — the service-boundary convention. Parsing itself never
