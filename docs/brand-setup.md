@@ -108,6 +108,24 @@ Add an `icons/` subfolder with one `.svg` per concept, plus an optional
 }
 ```
 
+A concept named like a built-in icon (for example `leaf` or `trending-up`)
+replaces that icon. Any other name adds an icon of your own: an on-brand deck is
+told the name and may use it on a figure card or a process step. Both the
+preview and the PowerPoint file draw your file.
+
+- Use lowercase words joined by hyphens, at most 40 characters, not starting
+  with `icon-`. Other characters are cleaned from the name first.
+- The file must sit directly in `icons/`, be an `.svg`, and be at most 256 KB.
+- Up to 100 added names are offered, in alphabetical order.
+- Only the icons a deck uses are read. A missing or unreadable file means no
+  icon.
+- Name icons by what they show. The names are sent to your AI provider with the
+  deck request; the files are not.
+- Single-colour line icons work best: they are recoloured to suit the slide.
+- A preview shows at most 50 images, so very icon-heavy decks may show fewer
+  icons than the PowerPoint file.
+- Brand icons are read when the brand file (`brand-guidelines.md`) is readable.
+
 ## 4b. Optional: embedded fonts
 
 By default your brand font is only **named** in CSS — so the slide preview and the

@@ -183,7 +183,7 @@ const processFlowBlock = z.object({
     steps: z.array(z.object({
         title: text,
         sub: text.optional(),
-        icon: z.string().max(16).optional(),   // single emoji accent (optional)
+        icon: z.string().max(64).optional(),   // an icon name (old decks: one emoji)
     }).strict()).min(2).max(8),
 }).strict();
 
@@ -530,6 +530,11 @@ export function contrastTextColor(hex: string): string {
     const b = parseInt(h.slice(4, 6), 16) || 0;
     const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     return lum > 0.6 ? '1a1a2e' : 'ffffff';
+}
+
+/** Brand icons are drawn light on a dark slide: a dark background override, else the brand-dark title/section/closing. */
+export function isDarkSlide(slide: { type: string; background?: string }): boolean {
+    return slide.background ? contrastTextColor(slide.background) === 'ffffff' : slide.type !== 'content';
 }
 
 /**

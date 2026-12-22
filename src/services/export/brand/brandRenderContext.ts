@@ -18,7 +18,11 @@ import type { ExportTheme } from '../exportTheme';
 import { loadBrandTheme } from '../../chat/brandThemeService';
 import { toExportTheme } from './brandExportTheme';
 import { exampleBrandTheme } from './exampleBrandTheme';
-import { getBrandIcon, getBrandFonts, inspectBrandFontCandidates, normalizeBrandConcept } from './brandAssets';
+import { getBrandIcon, getBrandFonts, inspectBrandFontCandidates, listBrandIconNames, normalizeBrandConcept } from './brandAssets';
+import { MAX_ATTR_CHARS } from '../../../utils/presentationSanitizePolicy';
+import { collectDeckIconConcepts } from '../../presentationIr/deckIconConcepts';
+import type { SlideDeckIr } from '../../presentationIr/slideIr';
+import { logger } from '../../../utils/logger';
 import { mapWithConcurrency } from '../../../utils/mapWithConcurrency';
 import { templateServiceFor, type ActiveTemplate } from '../../slideTemplate/templateProfileService';
 import { profileTheme, templateBrandTheme } from '../../slideTemplate/templateTheme';
@@ -156,24 +160,7 @@ async function resolveBrandContext(
         // Logo DRAWING is deferred (no renderer consumer yet), so we do NOT resolve
         // + raster the logos here — that work would be wasted (audit M4).
 
-        // Resolve icons for the used concepts only — light + dark each — with
-        // bounded concurrency so a concept-heavy deck doesn't fan out unbounded
-        // vault reads + offscreen rasters (audit M10/M14).
-        const uniqueConcepts = Array.from(
-            new Set(usedConcepts.map(normalizeBrandConcept).filter((c) => c.length > 0)),
-        );
-        await mapWithConcurrency(uniqueConcepts, ICON_RESOLVE_CONCURRENCY, async (concept) => {
-            const [lightPng, darkPng] = await Promise.all([
-                getBrandIcon(app, settings, concept, 'light'),
-                getBrandIcon(app, settings, concept, 'dark'),
-            ]);
-            if (lightPng || darkPng) {
-                icons.set(concept, {
-                    ...(lightPng ? { lightPng } : {}),
-                    ...(darkPng ? { darkPng } : {}),
-                });
-            }
-        });
+        for (const [concept, pngs] of await resolveBrandIcons(app, settings, usedConcepts)) icons.set(concept, pngs);
     } catch (e) {
         warnings.push(`brand asset resolution degraded: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -186,4 +173,50 @@ async function resolveBrandContext(
         source: 'brand',
         warnings,
     });
+}
+
+/** Icons for the used concepts only, light + dark each, read with bounded concurrency (audit M10/M14). */
+async function resolveBrandIcons(app: App, settings: AIOrganiserSettings, usedConcepts: string[]): Promise<ResolvedBrandAssets['icons']> {
+    const icons: ResolvedBrandAssets['icons'] = new Map();
+    const unique = Array.from(new Set(usedConcepts.map(normalizeBrandConcept).filter((c) => c.length > 0)));
+    // The preview sanitiser drops a longer attribute, so such a PNG is used in neither output.
+    const usable = (png: string | null) => (png && png.length <= MAX_ATTR_CHARS ? png : null);
+    await mapWithConcurrency(unique, ICON_RESOLVE_CONCURRENCY, async (concept) => {
+        const [lightPng, darkPng] = (await Promise.all([
+            getBrandIcon(app, settings, concept, 'light'),
+            getBrandIcon(app, settings, concept, 'dark'),
+        ])).map(usable);
+        if (lightPng || darkPng) icons.set(concept, { ...(lightPng ? { lightPng } : {}), ...(darkPng ? { darkPng } : {}) });
+    });
+    return icons;
+}
+
+/** The brand-only icon names a deck may use: none when off-brand or without a readable brand file. */
+export async function listDeckBrandIconNames(app: App, settings: AIOrganiserSettings, brandEnabled: boolean): Promise<string[]> {
+    if (!brandEnabled) return [];
+    try {
+        if (!(await loadBrandTheme(app, settings)).ok) return [];
+        return await listBrandIconNames(app, settings);
+    } catch (e) {
+        logger.warn('Brand', 'brand icon names unavailable', e);
+        return [];
+    }
+}
+
+/** The brand icons one deck draws in the preview: the same PNGs its PowerPoint export resolves. */
+export async function resolveDeckBrandIcons(
+    app: App,
+    settings: AIOrganiserSettings,
+    brandEnabled: boolean,
+    deck: SlideDeckIr,
+): Promise<ResolvedBrandAssets['icons']> {
+    if (!brandEnabled) return new Map();
+    try {
+        if (!(await loadBrandTheme(app, settings)).ok) return new Map();
+        const extra = new Set(await listBrandIconNames(app, settings));
+        return await resolveBrandIcons(app, settings, collectDeckIconConcepts(deck, extra));
+    } catch (e) {
+        logger.warn('Brand', 'brand icons unavailable', e);
+        return new Map();
+    }
 }

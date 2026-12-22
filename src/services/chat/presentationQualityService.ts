@@ -13,6 +13,7 @@ import { ok, err } from '../../core/result';
 import type { QualityFinding, QualityFindingCategory, FindingSeverity } from './presentationTypes';
 import { buildFastScanPrompt, buildDeepScanPrompt } from '../prompts/presentationQualityPrompts';
 import { LARGE_DECK_THRESHOLD } from './presentationConstants';
+import { stripBrandIconData } from '../presentationIr/irToHtml';
 import { tryExtractJson } from '../../utils/responseParser';
 import { logger } from '../../utils/logger';
 
@@ -172,7 +173,9 @@ async function runScan(
     if (signal?.aborted) return err('Aborted');
 
     // H5/H11 fix: sampleLargeDeck returns SampledDeck (with indexMap) or plain string
-    const sampled = sampleLargeDeck(html, slideCount);
+    // Brand icon image data is bulk a model cannot use.
+    const deckHtml = stripBrandIconData(html);
+    const sampled = sampleLargeDeck(deckHtml, slideCount);
     const scannedHtml = typeof sampled === 'string' ? sampled : sampled.html;
     const indexMap = typeof sampled === 'string' ? null : sampled.indexMap;
 
