@@ -82,11 +82,11 @@ const WS_RATE_LIMIT_MARKER = WEB_SEARCH_RATE_LIMITED_MARKER;
 /** Resolve a `latest-*` Claude sentinel to a concrete model id Anthropic will
  *  actually accept. Mirrors the resolver in CloudLLMService (cloudService.ts:34-45)
  *  so the two paths can't drift. Passthrough for already-concrete ids.
- *  On Azure the offline list is the Azure catalog: the direct registry names
- *  models a tenant has no deployment for. */
+ *  Azure resolves against the Azure catalog only: the direct list, live cache
+ *  included, names models a tenant has no deployment for. */
 function resolveLatestSonnetSentinel(requested: string, azure: boolean): string {
     if (!requested.startsWith('latest-')) return requested;
-    const live = getCachedModels('claude');
+    const live = azure ? null : getCachedModels('claude');
     const staticIds = azure
         ? getAzureClaudeModels().map(m => m.id)
         : Object.keys(PROVIDER_MODELS.claude || {}).filter(id => !id.startsWith('latest-'));

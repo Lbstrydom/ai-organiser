@@ -10,6 +10,12 @@ vi.mock('obsidian', async () => {
     return { ...mod, requestUrl: vi.fn() };
 });
 
+const liveCache = vi.hoisted(() => ({ claude: null as null | { id: string }[] }));
+vi.mock('../src/services/adapters/dynamicModelService', async (original) => ({
+    ...await original<typeof import('../src/services/adapters/dynamicModelService')>(),
+    getCachedModels: (provider: string) => provider === 'claude' ? liveCache.claude : null,
+}));
+
 import { requestUrl, App } from 'obsidian';
 import { CloudLLMService, computeAvailableModelIds } from '../src/services/cloudService';
 import { ClaudeWebSearchAdapter } from '../src/services/research/adapters/claudeWebSearchAdapter';
@@ -27,6 +33,7 @@ const STABLE = 'Stable instructions. '.repeat(600);
 beforeEach(() => {
     vi.clearAllMocks();
     disposeAzurePacers();
+    liveCache.claude = null;
     mockRequestUrl.mockResolvedValue({ status: 200, headers: {}, text: '', json: { content: [{ type: 'text', text: 'ok' }] } });
 });
 
@@ -74,5 +81,18 @@ describe('Azure is untouched by the direct-Claude model lists', () => {
             await adapter.searchAndSynthesize('question');
             const { url, headers, body } = sent();
             expect({ url, headers, body }).toMatchSnapshot();
+        });
+
+    it.each(['latest-sonnet', 'latest-opus'])(
+        'a refreshed direct-Claude list does not reach Azure web search, model %s', async (model) => {
+            const send = async () => {
+                mockRequestUrl.mockClear();
+                const adapter = new ClaudeWebSearchAdapter(async () => 'k', { model, azureEndpointBase: BASE });
+                await adapter.searchAndSynthesize('question');
+                return sent().body;
+            };
+            const before = await send();
+            liveCache.claude = [{ id: 'claude-opus-5-6' }, { id: 'claude-sonnet-5-6' }];
+            expect(await send()).toBe(before);
         });
 });
