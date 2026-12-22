@@ -98,6 +98,15 @@ export function withDocumentPaths(note: string, paths: readonly string[]): strin
     return withProperty(note, DOCUMENTS_KEY, `${DOCUMENTS_KEY}: [${unique.map((p) => `"[[${p}]]"`).join(', ')}]\n`);
 }
 
+/** The note without one property and every line of its value. */
+export function withoutProperty(note: string, key: string): string {
+    const m = FRONTMATTER.exec(note);
+    const fm = m?.[1] ?? '';
+    const at = m ? propertyOf(fm, key) : null;
+    if (!m || !at) return note;
+    return `---\n${fm.slice(0, at.start)}${fm.slice(at.end)}${m[0].slice(m[0].lastIndexOf('---'))}${note.slice(m[0].length)}`;
+}
+
 /** The note with one property set: its whole value replaced where it is, else added; a note without frontmatter gets some. */
 export function withProperty(note: string, key: string, line: string): string {
     const m = FRONTMATTER.exec(note);

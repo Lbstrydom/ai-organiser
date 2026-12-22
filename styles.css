@@ -10956,6 +10956,7 @@
 .ai-organiser-meeting-docs-buttons button,
 .ai-organiser-meeting-docs-line button { height: auto; max-width: 100%; white-space: normal; }
 .ai-organiser-meeting-docs-check { display: flex; align-items: flex-start; gap: var(--size-4-2); min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-meeting-docs-what { display: flex; flex-direction: column; gap: var(--size-2-2); min-width: 0; margin: var(--size-4-2) 0; padding: var(--size-2-2) var(--size-4-2); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
 .ai-organiser-meeting-docs-file { padding: var(--size-4-2); border-inline-start: var(--size-2-1) solid var(--background-modifier-border); margin-block: var(--size-4-2); min-width: 0; }
 .ai-organiser-meeting-docs-text { overflow-wrap: anywhere; white-space: pre-line; margin-block: var(--size-2-1); }
 .ai-organiser-task-list-choice { display: flex; flex-direction: column; gap: var(--size-2-1); min-width: 0; font-size: var(--font-ui-smaller); }

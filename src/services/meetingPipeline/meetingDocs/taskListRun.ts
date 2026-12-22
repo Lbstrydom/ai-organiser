@@ -40,7 +40,10 @@ export type ListState =
     /** More requests are needed than were approved: nothing is sent until {@link TaskListRun.approve}. */
     | { at: 'approve'; found: number; extra: number }
     | { at: 'ready'; results: ListResult[] };
-export interface ListPlan { /** Known before anything is sent. */ first: number; /** At most this many more, for checking. */ checks: number; talkSends: number }
+export interface ListPlan { /** Known before anything is sent. */ first: number; /** At most this many more, for checking. */ checks: number; talkSends: number; /** In how many parts the talk is compared; above 1 the meeting is a long one. */ talkParts: number }
+/** One step of the run with its own requests: reading pictures of lists, finding what was spoken about, checking it. */
+export interface ListStep { kind: 'picture' | 'find' | 'check'; done: number; total: number }
+type ListProgress = { done: number; total: number; step: ListStep };
 
 /** A stand-in for what a picture may hold, for counting requests before it is read. */
 const guessed = (): TaskRow[] => Array.from({ length: MAX_PICTURE_ROWS }, (_, i): TaskRow => ({
@@ -58,7 +61,10 @@ export function planLists(input: Pick<RunInput, 'lists' | 'actions' | 'talk' | '
     if (!finds.ok) return finds;
     const first = finds.value.length + input.lists.filter((l) => !l.list).length;
     if (used + first > MAX_REQUESTS_PER_RUN) return err('meeting-tasks-too-many');
-    return ok({ first, checks: Math.min(checksExpected(inputs, input.talk, input.limits), MAX_REQUESTS_PER_RUN - used - first), talkSends: finds.value.filter((r) => r.kind === 'find').length });
+    // One find per group of tasks and part of the talk: the most parts any group needs.
+    const parts = new Map<readonly TaskRow[], number>();
+    for (const r of finds.value) if (r.kind === 'find') parts.set(r.rows, (parts.get(r.rows) ?? 0) + 1);
+    return ok({ first, checks: Math.min(checksExpected(inputs, input.talk, input.limits), MAX_REQUESTS_PER_RUN - used - first), talkSends: finds.value.filter((r) => r.kind === 'find').length, talkParts: Math.max(0, ...parts.values()) });
 }
 
 interface Step<A> { request: TaskRequest; answer?: A }
@@ -91,7 +97,18 @@ export class TaskListRun {
         return this.rows.filter((r) => r === null).length + left(this.finds) + left(this.checks);
     }
 
-    get progress(): { done: number; total: number } { return { done: this.sent, total: this.sent + this.open() }; }
+    get progress(): ListProgress { return { done: this.sent, total: this.sent + this.open(), step: this.step() }; }
+
+    /** The first step with something still to ask; else the last one there was. */
+    private step(): ListStep {
+        const of = (kind: ListStep['kind'], total: number, left: number): ListStep => ({ kind, done: total - left, total });
+        const left = (steps: Array<Step<unknown>>): number => steps.filter((s) => s.answer === undefined).length;
+        const pictures = this.d.lists.filter((l) => !l.list).length;
+        const unread = this.rows.filter((r) => r === null).length;
+        if (unread > 0 || !this.finds) return of('picture', pictures, unread);
+        if (left(this.finds) > 0 || !this.checks?.length) return of('find', this.finds.length, left(this.finds));
+        return of('check', this.checks.length, left(this.checks));
+    }
     /** Requests the next press would send. */
     get remaining(): number { return this.open(); }
 
@@ -105,7 +122,7 @@ export class TaskListRun {
         return ok(undefined);
     }
 
-    async advance(signal: AbortSignal, onProgress: (p: { done: number; total: number }) => void): Promise<Result<ListState>> {
+    async advance(signal: AbortSignal, onProgress: (p: ListProgress) => void): Promise<Result<ListState>> {
         const pictures = await this.readPictures(signal, onProgress);
         if (!pictures.ok) return pictures;
         if (!this.finds) {
@@ -138,13 +155,14 @@ export class TaskListRun {
         return this.rows.map((r) => ({ open: r?.eligible.open ?? [], all: r?.eligible.all ?? [], actions: this.d.actions }));
     }
 
-    private async readPictures(signal: AbortSignal, onProgress: (p: { done: number; total: number }) => void): Promise<Result<void>> {
+    private async readPictures(signal: AbortSignal, onProgress: (p: ListProgress) => void): Promise<Result<void>> {
         for (const [i, source] of this.d.lists.entries()) {
             if (this.rows[i] !== null) continue;
             const picture = this.images[i] ?? await source.picture?.() ?? null;
             if (!picture) return err('meeting-docs-picture-unreadable');
             this.images[i] = picture;
             const images = this.pictureOf(i);
+            onProgress(this.progress);
             const answer = await this.request({
                 parts: [{ type: 'text', text: buildListPicturePrompt(PICTURE_ID, images.length, MAX_PICTURE_ROWS) }, ...images.map((p): ContentPart => ({ type: 'image', data: p.base64, mediaType: p.mediaType }))],
                 maxTokens: Math.min(PICTURE_ANSWER_TOKENS, this.d.limits.outputLimit),
@@ -160,7 +178,7 @@ export class TaskListRun {
     }
 
     /** Answers the open requests in order. Gives a state when the person has to approve more first, null when all are answered. */
-    private async work<A>(steps: Array<Step<A>>, unsettled: (r: TaskRequest) => A | null, parse: (content: string, r: TaskRequest) => Result<A>, signal: AbortSignal, onProgress: (p: { done: number; total: number }) => void): Promise<Result<Extract<ListState, { at: 'approve' }> | null>> {
+    private async work<A>(steps: Array<Step<A>>, unsettled: (r: TaskRequest) => A | null, parse: (content: string, r: TaskRequest) => Result<A>, signal: AbortSignal, onProgress: (p: ListProgress) => void): Promise<Result<Extract<ListState, { at: 'approve' }> | null>> {
         const open = (): number => steps.filter((s) => s.answer === undefined).length;
         const ask = (): Result<Extract<ListState, { at: 'approve' }>> => (this.used + this.sent + open() > MAX_REQUESTS_EVER ? err('meeting-tasks-too-many')
             : ok({ at: 'approve', found: this.joined.reduce((n, f) => n + f.tasks.size, 0), extra: open() }));
@@ -170,6 +188,7 @@ export class TaskListRun {
             const step = steps[i];
             if (step.answer !== undefined) continue;
             if (this.sent >= this.approved) return ask();
+            onProgress(this.progress);
             const answer = await this.request({ prompt: promptOf(step.request), maxTokens: Math.min(answerTokens(step.request), this.d.limits.outputLimit) }, signal);
             const parsed = answer.ok ? parse(answer.value, step.request) : answer;
             if (!parsed.ok) {
