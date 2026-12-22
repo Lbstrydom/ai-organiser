@@ -574,7 +574,7 @@ export interface AIOrganiserSettings {
     meetingNoteFunctions: boolean;
     /** Meeting pipeline, with meetingNoteFunctions: a new meeting note is laid out for a quick read (Bottom line, Decided, Still open, Next steps). Default off; a note keeps its layout in its own `aio-layout` property. */
     meetingExecLayout: boolean;
-    /** A meeting note laid out in levels (In short, Decided, Still open, Actions, folded Topics). Off by default; not shown in the settings yet. */
+    /** A meeting note laid out in levels (In short, Decided, Still open, Actions, folded Topics). Off by default; needs what the brief layout needs. */
     meetingLevelsLayout: boolean;
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;

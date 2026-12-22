@@ -47,7 +47,7 @@ const model = (): Promise<ReviewModel> => buildReviewModel([0, 1].map((i) => ({
 })), emptyLedger(), []);
 async function open(on = true): Promise<void> {
     const service = { open: async () => ({ ok: true, value: await model() }), reviewer: () => 'this', canSend: () => true };
-    new MeetingActionsReviewModal({} as never, { t: en, settings: { ...DEFAULT_SETTINGS, meetingLevelsLayout: on, meetingMyNames: ['Louis'] } } as never, service as never).open();
+    new MeetingActionsReviewModal({} as never, { t: en, settings: { ...DEFAULT_SETTINGS, meetingLevelsLayout: on, meetingReadWhole: true, meetingNoteFunctions: true, meetingMyNames: ['Louis'] } } as never, service as never).open();
     await flush(20);
 }
 const groups = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>('details.ai-organiser-meeting-group'));

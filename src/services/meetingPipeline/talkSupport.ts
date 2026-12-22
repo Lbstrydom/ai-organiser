@@ -21,7 +21,7 @@ const saidAs = (n: string): string[] => {
     return [n, ...[1e3, 1e6, 1e9].filter((k) => v >= k).map((k) => String(Math.round((v / k) * 1e6) / 1e6)), ...(/^20[2-4]\d$/.test(n) ? [n.slice(2)] : [])];
 };
 /** Words that tell the talk is about a time, so a year worked out from it counts as said */
-const TIME_WORD = /\b(?:this year|next year|last year|year end|quarter|q[1-4]|january|february|march|april|may|june|july|august|september|october|november|december|month)\b/i;
+const TIME_WORD = /\b(?:this year|next year|last year|year end|quarter|q[1-4]|january|february|april|june|july|august|september|october|november|december|month|(?:in|by|of|from|until) (?:march|may)|(?:march|may) \d)\b/i;
 
 /** A day, or words that put something in time: without one, a date a model worked out stands on nothing */
 const DAY_WORD = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:today|tonight|tomorrow|week|weeks|month|quarter|year|q[1-4]|easter|christmas|summer|spring|autumn|winter|january|february|march|april|june|july|august|september|october|november|december)\b|\b(?:end of|by the|before|until|deadline)\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}[./]\d{1,2}\b|\b(?:in|on|by|of) may\b|\bmay \d/i;

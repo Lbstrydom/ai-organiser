@@ -30,6 +30,7 @@ import { linkAttendees } from '../../services/rhythm/attendeeLinks';
 import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
 import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
 import { ConfirmationModal } from './ConfirmationModal';
+import { levelsLayoutOn } from '../../services/meetingPipeline/meetingFunctions';
 import { openExistingNote, openLinkedNote } from '../utils/openExistingNote';
 
 /** Meetings whose agendas are read together; the first batch is what opening waits for, the others follow */
@@ -151,7 +152,7 @@ export class MeetingActionsReviewModal extends Modal {
         return map[state] ?? '';
     }
 
-    private ownTicksOnly(): boolean { return this.plugin.settings.meetingLevelsLayout === true; }
+    private ownTicksOnly(): boolean { return levelsLayoutOn(this.plugin.settings); }
 
     /** The person's own tick or untick, which the window never undoes */
     private tick(key: string, on: boolean): void {
