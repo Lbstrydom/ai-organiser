@@ -13,14 +13,14 @@
 import type { Block, SlideDeckIr } from './slideIr';
 import { normalizeIconName, resolvePresentationIcon } from './iconRegistry';
 
-function addConcept(icon: string | undefined, out: Set<string>, extra: ReadonlySet<string> | undefined): void {
+function addConcept(icon: string | undefined, out: string[], extra: ReadonlySet<string> | undefined): void {
     const ic = resolvePresentationIcon(icon);
-    if (ic.kind === 'svg') { out.add(ic.name); return; }
+    if (ic.kind === 'svg') { out.push(ic.name); return; }
     const name = normalizeIconName(icon ?? '');
-    if (extra?.has(name)) out.add(name);
+    if (extra?.has(name)) out.push(name);
 }
 
-function blockConcepts(block: Block, out: Set<string>, extra?: ReadonlySet<string>): void {
+function blockConcepts(block: Block, out: string[], extra?: ReadonlySet<string>): void {
     switch (block.kind) {
         case 'stat-grid':
             for (const card of block.cards) {
@@ -41,12 +41,17 @@ function blockConcepts(block: Block, out: Set<string>, extra?: ReadonlySet<strin
     }
 }
 
-/** Unique icon names the deck references. `extra` are the brand folder's own names, kept beside the built-in ones. */
-export function collectDeckIconConcepts(deck: SlideDeckIr | null | undefined, extra?: ReadonlySet<string>): string[] {
+/** Every icon placement in deck order, repeats included. `extra` are the brand folder's own names. */
+export function collectDeckIconPlacements(deck: SlideDeckIr | null | undefined, extra?: ReadonlySet<string>): string[] {
     if (!deck || !Array.isArray(deck.slides)) return [];
-    const out = new Set<string>();
+    const out: string[] = [];
     for (const slide of deck.slides) {
         for (const block of slide.blocks) blockConcepts(block, out, extra);
     }
-    return Array.from(out);
+    return out;
+}
+
+/** Unique icon names the deck references, built-in ones plus `extra`. */
+export function collectDeckIconConcepts(deck: SlideDeckIr | null | undefined, extra?: ReadonlySet<string>): string[] {
+    return Array.from(new Set(collectDeckIconPlacements(deck, extra)));
 }

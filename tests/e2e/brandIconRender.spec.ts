@@ -55,7 +55,7 @@ test('a brand-only icon shows in the preview and the PowerPoint file', async ({ 
         const PS = (window as unknown as { PS: { sanitizePresentation(h: string): { html: string } } }).PS;
         document.getElementById('host')!.innerHTML = PS.sanitizePresentation(raw).html;
         await Promise.all(Array.from(document.images, (i) => i.decode()));
-        return Array.from(document.querySelectorAll<HTMLImageElement>('img.aio-brand-icon'))
+        return Array.from(document.querySelectorAll<HTMLImageElement>('img.ai-organiser-brand-icon'))
             .map((i) => ({ src: i.src, width: i.getBoundingClientRect().width, natural: i.naturalWidth }));
     }, html.value.html);
     expect(painted).toHaveLength(1);

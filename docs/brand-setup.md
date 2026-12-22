@@ -122,8 +122,8 @@ preview and the PowerPoint file draw your file.
 - Name icons by what they show. The names are sent to your AI provider with the
   deck request; the files are not.
 - Single-colour line icons work best: they are recoloured to suit the slide.
-- A preview shows at most 50 images, so very icon-heavy decks may show fewer
-  icons than the PowerPoint file.
+- A deck draws at most 50 brand icons. Past that, further names are left to the
+  built-in icon, or to none, in the preview and the PowerPoint file alike.
 - Brand icons are read when the brand file (`brand-guidelines.md`) is readable.
 
 ## 4b. Optional: embedded fonts

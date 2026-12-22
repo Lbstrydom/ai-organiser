@@ -19,8 +19,8 @@ import { loadBrandTheme } from '../../chat/brandThemeService';
 import { toExportTheme } from './brandExportTheme';
 import { exampleBrandTheme } from './exampleBrandTheme';
 import { getBrandIcon, getBrandFonts, inspectBrandFontCandidates, listBrandIconNames, normalizeBrandConcept } from './brandAssets';
-import { MAX_ATTR_CHARS } from '../../../utils/presentationSanitizePolicy';
-import { collectDeckIconConcepts } from '../../presentationIr/deckIconConcepts';
+import { MAX_ATTR_CHARS, MAX_IMAGE_COUNT, MAX_INPUT_CHARS } from '../../../utils/presentationSanitizePolicy';
+import { collectDeckIconPlacements } from '../../presentationIr/deckIconConcepts';
 import type { SlideDeckIr } from '../../presentationIr/slideIr';
 import { logger } from '../../../utils/logger';
 import { mapWithConcurrency } from '../../../utils/mapWithConcurrency';
@@ -175,7 +175,35 @@ async function resolveBrandContext(
     });
 }
 
-/** Icons for the used concepts only, light + dark each, read with bounded concurrency (audit M10/M14). */
+/** Share of the preview sanitiser's whole-document budget that brand icon data may take. */
+const MAX_ICON_DOCUMENT_CHARS = MAX_INPUT_CHARS / 2;
+
+/**
+ * The preview sanitiser caps images and document size, so icons are kept by name, in deck order, while all of a
+ * name's placements still fit. The export gets the same set, so the two outputs never differ.
+ */
+function withinPreviewBudget(icons: ResolvedBrandAssets['icons'], placements: string[]): ResolvedBrandAssets['icons'] {
+    const counts = new Map<string, number>();
+    for (const name of placements) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const kept: ResolvedBrandAssets['icons'] = new Map();
+    let images = 0;
+    let chars = 0;
+    for (const [name, count] of counts) {
+        const pngs = icons.get(name);
+        if (!pngs) continue;
+        const size = count * Math.max(pngs.lightPng?.length ?? 0, pngs.darkPng?.length ?? 0);
+        if (images + count > MAX_IMAGE_COUNT || chars + size > MAX_ICON_DOCUMENT_CHARS) continue;
+        images += count;
+        chars += size;
+        kept.set(name, pngs);
+    }
+    return kept;
+}
+
+/**
+ * Icons for the used concepts only, light + dark each, read with bounded concurrency (audit M10/M14).
+ * `usedConcepts` lists a name once per placement in the deck.
+ */
 async function resolveBrandIcons(app: App, settings: AIOrganiserSettings, usedConcepts: string[]): Promise<ResolvedBrandAssets['icons']> {
     const icons: ResolvedBrandAssets['icons'] = new Map();
     const unique = Array.from(new Set(usedConcepts.map(normalizeBrandConcept).filter((c) => c.length > 0)));
@@ -188,7 +216,7 @@ async function resolveBrandIcons(app: App, settings: AIOrganiserSettings, usedCo
         ])).map(usable);
         if (lightPng || darkPng) icons.set(concept, { ...(lightPng ? { lightPng } : {}), ...(darkPng ? { darkPng } : {}) });
     });
-    return icons;
+    return withinPreviewBudget(icons, usedConcepts.map(normalizeBrandConcept));
 }
 
 /** The brand-only icon names a deck may use: none when off-brand or without a readable brand file. */
@@ -214,7 +242,7 @@ export async function resolveDeckBrandIcons(
     try {
         if (!(await loadBrandTheme(app, settings)).ok) return new Map();
         const extra = new Set(await listBrandIconNames(app, settings));
-        return await resolveBrandIcons(app, settings, collectDeckIconConcepts(deck, extra));
+        return await resolveBrandIcons(app, settings, collectDeckIconPlacements(deck, extra));
     } catch (e) {
         logger.warn('Brand', 'brand icons unavailable', e);
         return new Map();

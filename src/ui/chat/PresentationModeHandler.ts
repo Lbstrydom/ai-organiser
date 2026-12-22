@@ -101,7 +101,7 @@ import { PresentationThemeResolver } from './presentation/presentationThemeResol
 import { PresentationExporter } from './presentation/presentationExporter';
 import { brandFileStamp, brandGuidelinesPath } from '../../services/export/brand/brandAssets';
 import { resolveBrandRenderContext, type ResolvedBrandAssets, listDeckBrandIconNames, resolveDeckBrandIcons } from '../../services/export/brand/brandRenderContext';
-import { collectDeckIconConcepts } from '../../services/presentationIr/deckIconConcepts';
+import { collectDeckIconPlacements } from '../../services/presentationIr/deckIconConcepts';
 import type { BrandIconSet } from '../../services/presentationIr/iconRegistry';
 import { EditScopeController } from './presentation/editScopeController';
 import { PresentationDeckStore } from './presentation/presentationDeckStore';
@@ -1352,9 +1352,10 @@ export class PresentationModeHandler implements ChatModeHandler {
                 .map(f => `[${f.severity}] ${f.slideIndex !== undefined ? `Slide ${f.slideIndex + 1}: ` : ''}${f.issue} → ${f.suggestion}`)
                 .join('\n')}`
             : 'Polish the deck: tighten wording, sharpen the visual hierarchy, and ensure one idea per slide. Keep the facts and the slide count unchanged.';
-        const exportTheme = await this.themeResolver.resolve(ctx, this.brandEnabled);
+        const brandEnabled = this.brandEnabled;
+        const exportTheme = await this.themeResolver.resolve(ctx, brandEnabled);
         const refined = await refineDeckIr(llmCtx, {
-            ...(await this.brandIconOption(ctx)),
+            ...(await this.brandIconOption(ctx, brandEnabled)),
             currentDeck: this.deck.deckIr,
             userRequest: polishRequest,
             outputLanguage: ctx.plugin.settings.summaryLanguage,
@@ -1368,7 +1369,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             return err('polish-failed');
         }
         const polished = this.keepBetter(ctx, this.deck.deckIr, refined.value);
-        const brandIcons = await this.previewIcons(ctx, polished);
+        const brandIcons = await this.previewIcons(ctx, polished, brandEnabled);
         if (abort.signal.aborted || superseded()) return ok(undefined);
         const built = buildHtmlFromDeckIr(polished, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(ctx, exportTheme, brandIcons));
         if (!built.ok) {
@@ -1400,9 +1401,10 @@ export class PresentationModeHandler implements ChatModeHandler {
         this.renderProgress(r.streamCb, t, 0, undefined, 0);
         const elapsedTimer = this.startElapsedTicker(controller, r.streamCb, t, undefined);
         try {
-            const exportTheme = await this.themeResolver.resolve(r.ctx, this.brandEnabled);
+            const brandEnabled = this.brandEnabled;
+            const exportTheme = await this.themeResolver.resolve(r.ctx, brandEnabled);
             const refined = await refineDeckIr(r.llmCtx, {
-                ...(await this.brandIconOption(r.ctx)),
+                ...(await this.brandIconOption(r.ctx, brandEnabled)),
                 currentDeck: this.deck.deckIr,
                 userRequest: r.effectiveQuery,
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
@@ -1420,7 +1422,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 return { finalContent: t.slideRefineFailed.replace('{error}', refined.error) };
             }
             const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
-            const brandIcons = await this.previewIcons(r.ctx, next);
+            const brandIcons = await this.previewIcons(r.ctx, next, brandEnabled);
             if (r.abort.signal.aborted) return { finalContent: t.generationCancelled };
             const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(r.ctx, exportTheme, brandIcons));
             if (!built.ok) {
@@ -1508,8 +1510,9 @@ export class PresentationModeHandler implements ChatModeHandler {
         this.renderProgress(r.streamCb, t, 0, undefined, 0);
         const elapsedTimer = this.startElapsedTicker(controller, r.streamCb, t, undefined);
         try {
+            const brandEnabled = this.brandEnabled;
             const refined = await refineDeckIrSelective(r.llmCtx, {
-                ...(await this.brandIconOption(r.ctx)),
+                ...(await this.brandIconOption(r.ctx, brandEnabled)),
                 currentDeck: this.deck.deckIr,
                 selections: indices.map(slideIndex => ({ slideIndex, instruction })),
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
@@ -1524,9 +1527,9 @@ export class PresentationModeHandler implements ChatModeHandler {
                 this.deck.lastError = refined.error;
                 return { finalContent: t.slideEditFailed.replace('{error}', refined.error) };
             }
-            const exportTheme = await this.themeResolver.resolve(r.ctx, this.brandEnabled);
+            const exportTheme = await this.themeResolver.resolve(r.ctx, brandEnabled);
             const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
-            const brandIcons = await this.previewIcons(r.ctx, next);
+            const brandIcons = await this.previewIcons(r.ctx, next, brandEnabled);
             // Clear or dispose during these awaits force-releases this run: re-check before committing.
             if (r.abort.signal.aborted || !this.run.owns(r.abort)) return { finalContent: t.generationCancelled };
             const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(r.ctx, exportTheme, brandIcons));
@@ -2189,7 +2192,7 @@ export class PresentationModeHandler implements ChatModeHandler {
     /** The icon names an on-brand export resolves: built-in ones, plus the brand folder's own. */
     private async exportIconConcepts(ctx: ModalContext): Promise<string[]> {
         const extra = this.brandEnabled ? await listDeckBrandIconNames(ctx.app, ctx.fullPlugin.settings, true) : [];
-        return collectDeckIconConcepts(this.deck.deckIr, new Set(extra));
+        return collectDeckIconPlacements(this.deck.deckIr, new Set(extra));
     }
 
     /**
@@ -2521,8 +2524,9 @@ export class PresentationModeHandler implements ChatModeHandler {
                 resolvePhase: () => tSlice.progressLabel,
             },
             async () => {
+                const brandEnabled = this.brandEnabled;
                 const refined = await refineDeckIrSelective(llmCtx, {
-                    ...(await this.brandIconOption(ctx)),
+                    ...(await this.brandIconOption(ctx, brandEnabled)),
                     currentDeck: this.deck.deckIr!,
                     selections: draft.selections,
                     deckWideFindings,
@@ -2538,9 +2542,9 @@ export class PresentationModeHandler implements ChatModeHandler {
                     if (code === 'aborted') return err('cancelled');
                     return err(tSlice.errorByCode[code] ?? tSlice.errorByCode['unexpected-exception']);
                 }
-                const exportTheme = await this.themeResolver.resolve(ctx, this.brandEnabled);
+                const exportTheme = await this.themeResolver.resolve(ctx, brandEnabled);
                 const next = this.keepBetter(ctx, this.deck.deckIr, refined.value);
-                const brandIcons = await this.previewIcons(ctx, next);
+                const brandIcons = await this.previewIcons(ctx, next, brandEnabled);
                 const built = buildHtmlFromDeckIr(next, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(ctx, exportTheme, brandIcons));
                 if (!built.ok) return err(tSlice.errorByCode['invalid-deck-after-splice']);
                 return ok({ refined: next, html: built.value });
@@ -2742,13 +2746,16 @@ export class PresentationModeHandler implements ChatModeHandler {
         this.brandRendering = true;
         const prevSlide = this.deck.activeSlideIndex;
         try {
+            const deckIr = this.deck.deckIr;
             const exportTheme = await this.themeResolver.resolve(ctx, brandEnabled);
             const themeCss = (await resolveTheme(ctx.app, ctx.plugin.settings, brandEnabled)).css;
-            const brandIcons = await this.previewIcons(ctx, this.deck.deckIr, brandEnabled);
+            const brandIcons = await this.previewIcons(ctx, deckIr, brandEnabled);
+            // Cleared or replaced while the assets were read: nothing to re-theme.
+            if (this.deck.deckIr !== deckIr) return 'skipped-no-deck';
             // Staleness gate: a newer toggle superseded us while resolving.
             if (reqId !== this.brandReqId) return 'queued';
             const built = buildHtmlFromDeckIr(
-                this.deck.deckIr, exportTheme, themeCss,
+                deckIr, exportTheme, themeCss,
                 ctx.plugin.settings.summaryLanguage,
                 ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(ctx, exportTheme, brandIcons),
             );

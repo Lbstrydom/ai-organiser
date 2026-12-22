@@ -63,7 +63,7 @@ export interface RenderHtmlOptions {
 type SlideTheme = ExportTheme & { icons?: { set: BrandIconSet; dark: boolean } };
 
 /** Marks a brand icon `<img>`, so its image data can be left out of what a model reads. */
-export const BRAND_ICON_CLASS = 'aio-brand-icon';
+export const BRAND_ICON_CLASS = 'ai-organiser-brand-icon';
 
 /** Attribute text for a role marker; empty when markers are off (byte-identical output). */
 const roleAttr = (markers: boolean, role: string): string => (markers ? ` data-aio-role="${role}"` : '');

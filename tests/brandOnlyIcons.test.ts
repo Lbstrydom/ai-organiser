@@ -166,6 +166,18 @@ describe('brand-only icons in the outputs', () => {
         expect(reads).toEqual([]);
     });
 
+    it('keeps preview and file alike past the preview image limit', async () => {
+        const stats = (icon: string) => ({ kind: 'stat-grid' as const, cards: Array.from({ length: 6 }, () => ({ value: '1', label: 'L', icon })) });
+        const heavy: SlideDeckIr = {
+            schemaVersion: IR_SCHEMA_VERSION,
+            slides: Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, type: 'content' as const, title: 'T', blocks: [stats(i < 8 ? 'widget' : 'gadget')] })),
+        };
+        const vault = makeApp(index('widget', 'gadget'), svgs('widget', 'gadget'));
+        const inPreview = imgSources(await preview(heavy, vault, true));
+        expect(inPreview).toHaveLength(48);
+        expect((await exportedImages(heavy, vault, true)).filter((d) => d.startsWith('data:image/png'))).toEqual(inPreview);
+    });
+
     it('takes the white icon on a dark slide', () => {
         const set = new Map([['widget', { lightPng: 'L', darkPng: 'D' }]]);
         expect(resolveDeckIcon('widget', set, true)?.png).toBe('L');
