@@ -485,46 +485,75 @@ export class ProcessingRuntime {
         return r;
     }
 
+    /** Line edits run one at a time, so an answer given while the line is being written cannot be overtaken by that write. */
+    private namesLineChain: Promise<void> = Promise.resolve();
+    private inTurn(work: () => Promise<void>): Promise<void> {
+        this.namesLineChain = this.namesLineChain.then(work).catch((e: unknown) => { logger.warn('MeetingPipeline', 'The names line could not be updated', e); });
+        return this.namesLineChain;
+    }
+
+    private stillWaits(plaudId: string): boolean {
+        const now = this.store.get().entries[plaudId];
+        return !!now && isWaitingForNames(now);
+    }
+
+    private async markNamesLine(plaudId: string, there: boolean): Promise<void> {
+        const now = this.store.get().entries[plaudId];
+        if (!now || !!now.namesLine === there) return;
+        const next: JournalEntry = { ...now, namesLine: true };
+        if (!there) delete next.namesLine;
+        const saved = await this.transcribePorts().saveEntry(next);
+        if (!saved.ok) logger.warn('MeetingPipeline', `The names line could not be recorded (${saved.error})`);
+    }
+
     /** One owned line on a note that waits for names, with a link that opens the naming window for it. With the setting off, never written. */
-    private async showNamesLine(entry: JournalEntry): Promise<void> {
-        try {
-            if (!this.plugin.settings.meetingNamesFirst || !this.notePathAllowed(entry.notePath)) return;
+    private showNamesLine(entry: JournalEntry): Promise<void> {
+        return this.inTurn(async () => {
+            if (!this.plugin.settings.meetingNamesFirst || !this.stillWaits(entry.plaudId) || !this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
             if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== entry.meetingId) return;
             if (!hasNamesWaiting(text.value)) {
-                const block = renderNamesWaiting(this.plugin.app.vault.getName(), entry.notePath);
+                const block = renderNamesWaiting(this.plugin.app.vault.getName(), entry.meetingId);
                 const done = await applyNoteEdit(this.plugin, {
                     kind: 'composite', filePath: entry.notePath, baseline: text.value,
                     recompute: (current) => {
-                        if (isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
+                        if (!this.stillWaits(entry.plaudId) || isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
                         const put = putNamesWaiting(current, block);
                         return put.ok ? ok({ content: put.value }) : err(put.error);
                     },
                 }, { review: false });
                 if (!done.ok) { logger.warn('MeetingPipeline', `Could not add the names line to ${entry.notePath} (${done.error})`); return; }
             }
-            const now = this.store.get().entries[entry.plaudId];
-            if (now && isWaitingForNames(now) && !now.namesLine) await this.transcribePorts().saveEntry({ ...now, namesLine: true });
-        } catch (e) { logger.warn('MeetingPipeline', 'The names line could not be written', e); }
+            await this.markNamesLine(entry.plaudId, true);
+        });
     }
 
-    private async removeNamesLine(entry: JournalEntry): Promise<void> {
-        try {
+    private removeNamesLine(entry: JournalEntry): Promise<void> {
+        return this.inTurn(async () => {
             if (!this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
-            if (!text.ok || text.value === null || !hasNamesWaiting(text.value)) return;
-            const done = await applyNoteEdit(this.plugin, {
-                kind: 'composite', filePath: entry.notePath, baseline: text.value,
-                recompute: (current) => (isMeetingNote(current)?.meetingId === entry.meetingId ? ok({ content: stripNamesWaiting(current) }) : err('plaud-process-note-changed')),
-            }, { review: false });
-            if (!done.ok) logger.warn('MeetingPipeline', `Could not remove the names line from ${entry.notePath} (${done.error})`);
-        } catch (e) { logger.warn('MeetingPipeline', 'The names line could not be removed', e); }
+            if (!text.ok || text.value === null) return;
+            if (hasNamesWaiting(text.value)) {
+                const done = await applyNoteEdit(this.plugin, {
+                    kind: 'composite', filePath: entry.notePath, baseline: text.value,
+                    recompute: (current) => (isMeetingNote(current)?.meetingId === entry.meetingId ? ok({ content: stripNamesWaiting(current) }) : err('plaud-process-note-changed')),
+                }, { review: false });
+                if (!done.ok) { logger.warn('MeetingPipeline', `Could not remove the names line from ${entry.notePath} (${done.error})`); return; }
+            }
+            await this.markNamesLine(entry.plaudId, false);
+        });
     }
 
-    /** At start: a meeting that already waits gets its line once (the flag in its entry), here or when it began to wait. */
+    /**
+     * At start: a meeting that already waits gets its line once (the flag in its entry), and a line left behind on a meeting that no
+     * longer waits (the removal failed or the app was closed in between) is taken away.
+     */
     private async settleNamesLines(): Promise<void> {
-        if (!this.plugin.settings.meetingNamesFirst || !this.deps.ownsImport()) return;
-        for (const e of this.entries()) if (isWaitingForNames(e) && !e.namesLine) await this.showNamesLine(e);
+        if (!this.deps.ownsImport()) return;
+        for (const e of this.entries()) {
+            if (!isWaitingForNames(e)) { if (e.namesLine) await this.removeNamesLine(e); }
+            else if (!e.namesLine && this.plugin.settings.meetingNamesFirst) await this.showNamesLine(e);
+        }
     }
     /** A held meeting whose note is gone: nothing is left to write to, so it is let go like a recording handed elsewhere. */
     async dropHeld(plaudId: string): Promise<Result<void>> {

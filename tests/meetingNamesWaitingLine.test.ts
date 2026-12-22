@@ -39,7 +39,7 @@ afterEach(() => { for (const r of running.splice(0)) r.stop(); vi.useRealTimers(
 
 describe('the block, pure', () => {
     it('sits below the title, once, and goes without a trace', () => {
-        const block = renderNamesWaiting('Test', '0 Inbox/A b.md');
+        const block = renderNamesWaiting('Test', 'abc');
         const put = putNamesWaiting(IMPORTED, block);
         expect(put.ok && put.value).toBe(IMPORTED.replace('# Meeting 1\n\n', `# Meeting 1\n\n${block}\n\n`));
         const again = putNamesWaiting((put as { value: string }).value, block);
@@ -47,11 +47,11 @@ describe('the block, pure', () => {
         expect(stripNamesWaiting((put as { value: string }).value)).toBe(IMPORTED);
         expect(stripNamesWaiting(IMPORTED)).toBe(IMPORTED);
     });
-    it('says what to do and nothing about how it works, and its link names the note', () => {
-        const block = renderNamesWaiting('Test', '0 Inbox/A b.md');
+    it('says what to do and nothing about how it works, and its link names the meeting', () => {
+        const block = renderNamesWaiting('My (vault', 'abc');
         expect(block).toContain(NAMES_WAITING_TEXT);
-        expect(block).toContain('[Name the speakers](obsidian://ai-organiser-name-speakers?vault=Test&file=0%20Inbox%2FA%20b.md)');
-        expect(namesLink('V w', 'x/y.md')).toBe('obsidian://ai-organiser-name-speakers?vault=V%20w&file=x%2Fy.md');
+        expect(block).toContain('[Name the speakers](obsidian://ai-organiser-name-speakers?vault=My%20%28vault&meeting=abc)');
+        expect(namesLink('V)', 'x')).toBe('obsidian://ai-organiser-name-speakers?vault=V%29&meeting=x');
         expect(block).not.toMatch(/journal|pipeline|kept-out|queue/i);
     });
     it('is left alone when its markers are damaged', () => {
@@ -71,10 +71,10 @@ describe('a recording that waits', () => {
         for (const n of [1, 2]) {
             expect(c.journal()[`rec${n}`]).toMatchObject({ ...WAITING, namesLine: true });
             expect(count(note(c, n))).toBe(1);
-            expect(note(c, n)).toContain(`# Meeting ${n}\n\n${NAMES_WAITING_START}\n> ${NAMES_WAITING_TEXT} [Name the speakers](${namesLink('Test', pathOf(c, n))})`);
+            expect(note(c, n)).toContain(`# Meeting ${n}\n\n${NAMES_WAITING_START}\n> ${NAMES_WAITING_TEXT} [Name the speakers](${namesLink('Test', idOf(n))})`);
             expect(note(c, n)).toContain(`![[rec${n}.mp3]]`);
         }
-        expect(note(c, 1)).not.toContain(encodeURIComponent(pathOf(c, 2)));
+        expect(note(c, 1)).not.toContain(idOf(2));
     });
 
     it('gives a meeting that already waits its line once, and does not put it back after the person deletes it', async () => {
@@ -96,6 +96,8 @@ describe('a recording that waits', () => {
         expect(c.journal().rec1.stage).toBe('written');
         expect(note(c, 1)).not.toContain('aio:names-waiting');
         expect(note(c, 1)).toContain('Anna Berg');
+        // The record of the line is cleared at the latest at the next start
+        r.stop(); await go(c);
         expect(c.journal().rec1.namesLine).toBeUndefined();
     });
 
@@ -118,6 +120,28 @@ describe('a recording that waits', () => {
         expect((await r.processing.handToCaptureInbox('rec1')).ok).toBe(true);
         expect(note(c, 1)).not.toContain('aio:names-waiting');
         expect(note(c, 1)).not.toContain('aio-meeting-id');
+    });
+
+    it('does not add the line after a quick answer has already let the meeting go on', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const entry = c.journal().rec1;
+        await answer(r, 1, 'labels');
+        // The write that was still pending when the answer came
+        await (r.processing as unknown as { showNamesLine(e: typeof entry): Promise<void> }).showNamesLine(entry);
+        expect(note(c, 1)).not.toContain('aio:names-waiting');
+    });
+
+    it('takes away at start a line that was left behind after the answer', async () => {
+        const c = importer();
+        await seedMeeting(c, 1, undefined, { namesLine: true });
+        c.settings.meetingNamesFirst = false;
+        const put = putNamesWaiting(note(c, 1), renderNamesWaiting('Test', idOf(1)));
+        c.files.set(pathOf(c, 1), (put as { value: string }).value);
+        await go(c);
+        expect(note(c, 1)).not.toContain('aio:names-waiting');
+        expect(c.journal().rec1.namesLine).toBeUndefined();
     });
 
     it('leaves a note in a protected folder alone', async () => {

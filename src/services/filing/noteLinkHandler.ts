@@ -34,14 +34,16 @@ export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
 }
 
 /**
- * The link in the "Name the speakers" line of a recording that waits (`obsidian://ai-organiser-name-speakers?vault=…&file=…`): opens the
- * naming window for that one note. It only opens a window; a path the names service does not know as a meeting opens nothing.
+ * The link in the "Name the speakers" line of a recording that waits (`obsidian://ai-organiser-name-speakers?vault=…&meeting=…`): opens the
+ * naming window for that one meeting's note. It only opens a window; an id the names service does not know opens nothing.
  */
 export function registerNamesLinkHandler(plugin: AIOrganiserPlugin): void {
     plugin.registerObsidianProtocolHandler(NAMES_LINK_ACTION, (params) => {
         if (!plaudImportActive(plugin.settings) || !plugin.settings.meetingNamesFirst) return;
-        const file = typeof params.file === 'string' ? plugin.app.vault.getAbstractFileByPath(params.file) : null;
-        if (!(file instanceof TFile) || plugin.plaudImport?.names.meetingOf(file.path) == null) { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); return; }
+        const names = plugin.plaudImport?.names;
+        const path = typeof params.meeting === 'string' ? names?.notePathOf(params.meeting) : null;
+        const file = path ? plugin.app.vault.getAbstractFileByPath(path) : null;
+        if (!(file instanceof TFile) || names?.meetingOf(file.path) !== params.meeting) { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); return; }
         void import('../../commands/plaudImportCommands').then((m) => { m.nameMeetingSpeakers(plugin, file); }).catch(() => { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); });
     });
 }

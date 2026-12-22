@@ -15,11 +15,14 @@ export const NAMES_WAITING_MARKERS: BlockMarkers = { start: NAMES_WAITING_START,
 export const NAMES_WAITING_TEXT = 'Transcribed. Name the speakers to get the summary.';
 export const NAMES_WAITING_ACTION = 'Name the speakers';
 
-/** The link of the block: the vault and the note's path. Only opens the window; the handler checks that the note is one that waits. */
-export const namesLink = (vaultName: string, notePath: string): string => `obsidian://${NAMES_LINK_ACTION}?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(notePath)}`;
+/** Brackets too: the link stands inside a markdown `(…)`, which an unmatched one would end early. */
+const part = (s: string): string => encodeURIComponent(s).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
 
-export const renderNamesWaiting = (vaultName: string, notePath: string): string =>
-    `${NAMES_WAITING_START}\n> ${NAMES_WAITING_TEXT} [${NAMES_WAITING_ACTION}](${namesLink(vaultName, notePath)})\n${NAMES_WAITING_END}`;
+/** The link of the block: the vault and the meeting's id, which a rename does not change. It only opens the window. */
+export const namesLink = (vaultName: string, meetingId: string): string => `obsidian://${NAMES_LINK_ACTION}?vault=${part(vaultName)}&meeting=${part(meetingId)}`;
+
+export const renderNamesWaiting = (vaultName: string, meetingId: string): string =>
+    `${NAMES_WAITING_START}\n> ${NAMES_WAITING_TEXT} [${NAMES_WAITING_ACTION}](${namesLink(vaultName, meetingId)})\n${NAMES_WAITING_END}`;
 
 const split = (text: string): { head: string; body: string } => {
     const m = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
