@@ -20,7 +20,7 @@ import { assertWritable, isInsideOrEqual, isProtectedPath, normalisePath } from 
 import { getLanguageNameForPrompt } from '../languages';
 import { logger } from '../../utils/logger';
 import { sha256Hex } from '../attachmentDuplicateService';
-import { convertToWav } from '../../utils/audioToWav';
+import { convertToWav, wavBytes } from '../../utils/audioToWav';
 import { transcribeAudioFromData, transcribeAudioWithFullWorkflow, type TranscriptionOptions } from '../audioTranscriptionService';
 import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
 import { createDiarizationProviderFor, resolveDiarizationFor } from '../diarization/diarizationSelection';
@@ -76,11 +76,11 @@ import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxR
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
 import { ProcessingJournalStore } from './processingJournalStore';
-import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
+import { DIARIZED_MAX_BYTES, LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, isAudioTooLong, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
 import { sameRecipient } from './meetingConsent';
 import { PHRASE_RULES, resolveSpeechModelRequest, sendsHints } from '../azure/speechModel';
 import type { DiarizationResult } from '../diarization/types';
-import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec } from '../audioSplitService';
+import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec, recodeWhole } from '../audioSplitService';
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
 import { apartSections } from './apartSections';
@@ -88,6 +88,7 @@ import { leanMinutes, minutesRows, type LeanMinutes } from './leanMinutes';
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 import { MeetingRecords, clearOldWork, workFiles, type NoteState, type RecordPorts } from './meetingRecord';
 import { keepWrittenLines, linesAsWritten, readWrittenLines } from './writtenActions';
+import { loadInvite, saveInvite, speakerCap } from './people/inviteStore';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
@@ -166,8 +167,10 @@ const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bufferOf(b));
 const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().encode(t));
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
 
-/** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try without speaker labels. */
-const AUDIO_TOO_LONG = /AudioLengthLimitExceeded|http-413/i;
+/** A request for a whole recording, or for a part of hours, can take this long */
+const SPEECH_LONG_TIMEOUT_MS = 30 * 60 * 1000;
+/** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try with a copy it can read. */
+const LONG_COPY_FAILED = 'long-copy-failed';
 const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
 /** The speaker service decoded the audio and found nothing to transcribe (Azure Speech answers a silent clip with no phrases). */
 const NO_SPEECH = /\bno-phrases\b/;
@@ -630,12 +633,17 @@ export class ProcessingRuntime {
         const existing = j.entries[claim.plaudId];
         if (existing && existing.stage !== 'importing') return err('plaud-process-note-changed');
         const meetingId = existing?.meetingId ?? crypto.randomUUID();
+        // An invite is for a meeting: it helps the spelling, the naming window and, for this one recording, the speaker cap.
+        const invite = claim.kind === 'meeting' ? claim.invite : undefined;
+        const cap = invite ? speakerCap(invite.invited, claim.planned?.present ?? []) : null;
         j.entries[claim.plaudId] = {
             plaudId: claim.plaudId, meetingId, kind: claim.kind, kindSource: claim.kindSource, notePath: claim.notePath,
             audioPath: claim.audioPath, audioSha256: claim.audioSha256, stage: 'importing', attempts: 0, at: new Date().toISOString(),
+            ...(cap === null ? {} : { maxSpeakers: cap }),
         };
         const saved = await this.store.save(j);
         if (!saved.ok) return err(saved.error);
+        if (invite && !saveInvite(this.plugin.app, meetingId, invite)) logger.warn('MeetingPipeline', 'The invite could not be kept for a new recording');
         // Help for the spelling and the naming window: without it the import goes on, and the window asks with nobody ticked.
         if (claim.planned && claim.kind === 'meeting') {
             // A planner that throws is one that could not keep it: the claim is saved, so the import still goes on
@@ -1001,6 +1009,8 @@ export class ProcessingRuntime {
         const write = (stillUntouched: (current: string) => boolean): Promise<Result<unknown>> => applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline,
             recompute: (current) => {
+                // Another meeting's note may stand here by now
+                if (isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
                 const late = addedCounts();
                 if (late !== null) return err(late);
                 // Everything that made the list untouched is checked again at the moment of writing, not only the section's words.
@@ -1394,18 +1404,18 @@ export class ProcessingRuntime {
     /** The long-recording path (desktop only): FFmpeg split, per-part provider calls, per-part durable results. */
     private longPorts(): LongRecordingPorts {
         const plugin = this.plugin;
-        const snapshotAllowed: LongRecordingPorts['snapshotAllowed'] = async (snapshot) => {
+        const snapshotAllowed: LongRecordingPorts['snapshotAllowed'] = async (snapshot, entry) => {
             const resolved = await resolveMeetingEgress(plugin);
             if (!sameRecipient(snapshot.recipient, resolved.diarization)) return err('plaud-process-consent-stale');
             // What the parts are asked for is pinned too: a setting changed since the plan would mix two recognitions in one transcript.
             const s = plugin.settings;
             const model = s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default';
             if (model !== snapshot.model) return err('plaud-process-split-settings-changed');
-            if ((typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null) !== snapshot.maxSpeakers) return err('plaud-process-split-settings-changed');
+            if (this.speakerLimit(entry) !== snapshot.maxSpeakers) return err('plaud-process-split-settings-changed');
             // Planned before names and terms went to the default model: its parts go on without them.
             if (sendsHints(s) && snapshot.phraseRules === undefined) return ok(undefined);
             // Someone removed or renamed since is not sent any more as before, not even in the parts that are left.
-            const names = await this.splitPhrases(snapshot);
+            const names = await this.splitPhrases(snapshot, entry);
             return names !== null && (await phrasesSha(plugin, names)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
         };
         return {
@@ -1419,7 +1429,7 @@ export class ProcessingRuntime {
                 return {
                     recipient: resolved.diarization ?? { provider: '', host: '', deployment: '' },
                     model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
-                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'word', phrasesSha256: await phrasesSha(plugin, names),
+                    locale: null, maxSpeakers: this.speakerLimit(entry), timestamps: 'word', phrasesSha256: await phrasesSha(plugin, names),
                     ...(people === null ? {} : { phrasePeople: people }),
                     ...(sendsHints(s) ? { phraseRules: PHRASE_RULES } : {}),
                 };
@@ -1428,7 +1438,7 @@ export class ProcessingRuntime {
             beforePart: async (entry) => {
                 const consent = await this.checkEgress('diarization');
                 if (!consent.ok) return consent;
-                return entry.split ? snapshotAllowed(entry.split.snapshot) : err('plaud-process-split-failed');
+                return entry.split ? snapshotAllowed(entry.split.snapshot, entry) : err('plaud-process-split-failed');
             },
             prepare: async (entry, signal) => {
                 const audio = await this.vault.readAudio(entry.audioPath);
@@ -1441,7 +1451,7 @@ export class ProcessingRuntime {
             transcribePart: async (bytes, i, signal, entry, refused) => {
                 try {
                     const bare = sendsHints(plugin.settings) && (entry.split?.hintsRefused === true || entry.split?.snapshot.phraseRules === undefined);
-                    const names = bare ? [] : entry.split ? await this.splitPhrases(entry.split.snapshot) : phraseNames(plugin.settings);
+                    const names = bare ? [] : entry.split ? await this.splitPhrases(entry.split.snapshot, entry) : phraseNames(plugin.settings);
                     if (names === null) return err('plaud-process-split-settings-changed');
                     // Chosen after the names, which took time, and checked without another wait: the part goes to the recipient that was approved.
                     const sel = await resolveDiarizationFor(plugin);
@@ -1450,7 +1460,7 @@ export class ProcessingRuntime {
                     if (!agreed.ok) return err(agreed.error);
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names,
+                    const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: names, maxSpeakers: entry.maxSpeakers,
                         withoutPhrases: bare, onPhrasesRefused: refused });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
@@ -1514,18 +1524,63 @@ export class ProcessingRuntime {
         if (!service?.helpsSpelling()) return { names: rest, people: null };
         await service.refresh();
         const people = service.phrasePeople(entry.meetingId) ?? [];
-        return { names: phraseNamesWith(service.namesOf(people) ?? [], rest), people };
+        return { names: phraseNamesWith([...this.invitedNames(service, entry), ...(service.namesOf(people) ?? [])], rest), people };
+    }
+
+    /** Who was on the recording's invite, under the name each has now. None: the list is as it was. */
+    private invitedNames(service: NamesPort, entry: JournalEntry | undefined): string[] {
+        if (!entry) return [];
+        return loadInvite(this.plugin.app, entry.meetingId).invited.flatMap((i) => (i.id === undefined ? [i.name] : service.namesOf([i.id]) ?? []));
+    }
+
+    /** The speaker cap for one recording: from its invite, else the setting. */
+    private speakerLimit(entry: JournalEntry | undefined): number | null {
+        const setting = this.plugin.settings.azureSpeechMaxSpeakers;
+        return entry?.maxSpeakers ?? (typeof setting === 'number' ? setting : null);
+    }
+
+    /**
+     * For a check by hand: transcribe one vault recording whole, with speakers, as processing would send it. Nothing is written anywhere.
+     * The consent and keep-out rules apply.
+     */
+    async transcribeOnce(audioPath: string, options: { maxSpeakers?: number } = {}): Promise<Result<{ durationSec: number; speakers: string[]; lines: TranscriptLine[] }>> {
+        const plugin = this.plugin;
+        if (!this.readAllowed(audioPath)) return err('plaud-process-kept-out');
+        const audio = await this.vault.readAudio(audioPath);
+        if (!audio.ok || !audio.value) return err('plaud-process-audio-changed');
+        const consent = await this.checkEgress('diarization');
+        if (!consent.ok) return consent;
+        const sel = await resolveDiarizationFor(plugin);
+        if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
+        const agreed = this.agreedTo('diarization', diarizationRecipient(sel, plugin.settings));
+        if (!agreed.ok) return err(agreed.error);
+        const name = audioPath.slice(audioPath.lastIndexOf('/') + 1);
+        const provider = createDiarizationProviderFor(plugin, sel.providerName);
+        const send = (bytes: Uint8Array, filename: string, mimeType?: string): ReturnType<typeof provider.transcribeWithDiarization> => provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), {
+            filename, ...(mimeType ? { mimeType } : {}), timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: phraseNames(plugin.settings), maxSpeakers: options.maxSpeakers,
+        });
+        let res = await send(audio.value, name);
+        if (!res.ok && AUDIO_NOT_DECODED.test(String(res.error))) {
+            const copy = await this.readableCopy(audio.value, name, undefined);
+            if (!copy.ok) return err(copy.error);
+            const still = this.agreedTo('diarization', diarizationRecipient(sel, plugin.settings));
+            if (!still.ok) return err(still.error);
+            res = await send(copy.value.bytes, copy.value.name, copy.value.mime);
+        }
+        if (!res.ok) return err(String(res.error));
+        const { lines } = heardOf(res.value);
+        return ok({ durationSec: (res.value.labelled.segments.at(-1)?.endMs ?? 0) / 1000, speakers: distinctSpeakers(lines), lines });
     }
 
     /** The spelling help a split was planned with, or null when one of its people was removed or the setting is off now. */
-    private async splitPhrases(snapshot: SplitSnapshot): Promise<readonly string[] | null> {
+    private async splitPhrases(snapshot: SplitSnapshot, entry?: JournalEntry): Promise<readonly string[] | null> {
         const rest = phraseNames(this.plugin.settings);
         if (!snapshot.phrasePeople) return rest;
         const service = this.deps.names?.();
         if (!service?.helpsSpelling()) return null;
         await service.refresh();
         const names = service.namesOf(snapshot.phrasePeople);
-        return names && phraseNamesWith(names, rest);
+        return names && phraseNamesWith([...this.invitedNames(service, entry), ...names], rest);
     }
 
     private async transcribeProvider(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<Heard>> {
@@ -1542,7 +1597,7 @@ export class ProcessingRuntime {
                 if (!agreed.ok) return err(agreed.error);
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
-                const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: name, phraseNames: spelling });
+                const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: name, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers });
                 if (res.ok) return ok(heardOf(res.value));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
@@ -1550,26 +1605,28 @@ export class ProcessingRuntime {
                 // A recording the speaker service cannot decode (Plaud's Opus audio, for one) is still transcribed, without speaker labels:
                 // a meeting without names is far better than no meeting. The plain provider is a separate consent recipient, so it is checked first.
                 // The service said the recording is longer than one request takes (the duration probe was unavailable or wrong).
-                if (AUDIO_TOO_LONG.test(String(res.error))) return err('plaud-process-audio-too-long');
+                if (isAudioTooLong(String(res.error))) return err('plaud-process-audio-too-long');
                 if (!AUDIO_NOT_DECODED.test(String(res.error)) || signal.aborted) return err('plaud-process-transcribe-failed');
-                // First choice: re-encode it as WAV (the shell decodes Opus itself) and keep the speaker labels.
-                const wav = await convertToWav(bytes);
+                // First choice: send a copy it can read and keep the speaker labels.
+                const copy = await this.readableCopy(bytes, name, signal);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
-                if (wav.ok) {
+                if (copy.ok) {
                     // The permission is checked again just before this send: the conversion took time and the recipient may have changed.
-                    const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
                     // Chosen anew, so the copy goes to the recipient that is checked here, not to one chosen before the conversion.
                     const now = await resolveDiarizationFor(plugin);
                     if (now.kind !== 'available') return err('plaud-process-consent-stale');
                     const still = this.agreedTo('diarization', diarizationRecipient(now, plugin.settings));
                     if (!still.ok) return err(still.error);
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
-                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
+                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(copy.value.bytes), { signal, filename: copy.value.name, mimeType: copy.value.mime, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers });
                     if (again.ok) return ok(heardOf(again.value));
-                    logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
+                    logger.warn('MeetingPipeline', `Speaker transcription of the ${copy.value.mime} copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
-                }
+                    if (isAudioTooLong(String(again.error))) return err('plaud-process-audio-too-long');
+                    // A long recording without speakers is of little use: a fault of the moment is tried again, never settled for.
+                    if (copy.value.long && !AUDIO_NOT_DECODED.test(String(again.error))) return err('plaud-process-transcribe-failed');
+                } else if (copy.error === LONG_COPY_FAILED) return err('plaud-process-transcribe-failed');
                 const plainRoute: Route | null = bytes.byteLength <= PLAIN_DIRECT_MAX_BYTES ? 'plain' : (Platform.isMobile ? null : 'plain-chunked');
                 if (plainRoute === null) return err('plaud-process-transcribe-failed');
                 const allowed = await this.checkEgress('transcription');
@@ -1582,6 +1639,22 @@ export class ProcessingRuntime {
             logger.warn('MeetingPipeline', 'Transcription failed', e);
             return err('plaud-process-transcribe-failed');
         }
+    }
+
+    /**
+     * A copy of a recording the speaker service could not decode, in a format it can. WAV, by the shell's own codecs; a recording whose WAV
+     * would be over the upload limit (from about 1 h 49 min) is made a compact MP3 by FFmpeg instead, else it would lose its speakers.
+     */
+    private async readableCopy(bytes: Uint8Array, name: string, signal: AbortSignal | undefined): Promise<Result<{ bytes: Uint8Array; name: string; mime: string; long: boolean }>> {
+        const stem = name.replace(/\.[^.]+$/, '');
+        const ext = name.split('.').pop() ?? 'bin';
+        const probed = await probeAudioDurationSec(bytes, ext);
+        if (probed.ok && wavBytes(probed.value) > DIARIZED_MAX_BYTES && (await checkSplitCapability()).ok) {
+            const mp3 = await recodeWhole(bytes, ext, signal);
+            return mp3.ok ? ok({ bytes: mp3.value, name: `${stem}.mp3`, mime: 'audio/mpeg', long: true }) : err(LONG_COPY_FAILED);
+        }
+        const wav = await convertToWav(bytes);
+        return wav.ok ? ok({ bytes: wav.value, name: `${stem}.wav`, mime: 'audio/wav', long: false }) : err(wav.error);
     }
 
     /** The plain lane: one provider call over the bytes, or the vault file with FFmpeg chunking for a large file. */

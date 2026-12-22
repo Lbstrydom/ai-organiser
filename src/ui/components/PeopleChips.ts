@@ -6,6 +6,7 @@ import { setIcon } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type { MeetingNamesService, PersonRef } from '../../services/meetingPipeline/people/meetingNamesService';
 import type { Person } from '../../services/meetingPipeline/people/meetingPeople';
+import { sameFullName } from '../../services/meetingPipeline/people/personName';
 import { listen } from '../utils/domUtils';
 import { nameContainer } from '../utils/domUtils';
 
@@ -13,7 +14,8 @@ const FIRST_PEOPLE = 60;
 const MORE_PEOPLE = 60;
 
 /** `add`: the button that makes a new person of what was typed */
-export interface Choice { key: string; name: string; ref: PersonRef; add?: true }
+/** `declined`: the invite says they declined, so ticking all of the invite leaves them out */
+export interface Choice { key: string; name: string; ref: PersonRef; add?: true; declined?: true }
 export const chosen = (p: { id: string; name: string }): Choice => ({ key: `id:${p.id}`, name: p.name, ref: { id: p.id } });
 export const typed = (name: string): Choice => ({ key: `name:${name.trim().toLowerCase()}`, name: name.trim(), ref: { name: name.trim() } });
 
@@ -43,6 +45,9 @@ export class PeopleChips {
     /** The people in the order of this opening: it does not change under the pointer */
     private order: Person[] = [];
     private front: Choice[] = [];
+    /** Those on the invite, offered first under their own heading; `tickAll` says they all were there */
+    private invited: Choice[] = [];
+    private tickAll: (() => void) | null = null;
     private input: HTMLInputElement | null = null;
     private peopleEl: HTMLElement | null = null;
 
@@ -63,6 +68,12 @@ export class PeopleChips {
     /** Someone who was picked and is not among them yet stays in sight. */
     keep(c: Choice): void { if (![...this.front, ...this.order.map(chosen)].some((x) => x.key === c.key)) this.front = [...this.front, c]; }
     focus(): void { this.input?.focus(); }
+
+    /** Who is on the invite. Being invited ticks nobody. */
+    setInvited(invited: Choice[], tickAll: () => void): void {
+        this.invited = [...invited].sort(byName);
+        this.tickAll = tickAll;
+    }
 
     /** The filter field and the people under it. `parts` gets what has to be undone when they are drawn again. */
     draw(el: HTMLElement, parts: Array<() => void>): void {
@@ -166,15 +177,18 @@ export class PeopleChips {
     private results(): Choice[] {
         const wanted = this.filter.trim().toLowerCase();
         const all = this.order.map(chosen);
+        const onInvite = new Set(this.invited.map((c) => c.key));
         if (wanted === '') {
             // One list from A to Z. A name that was typed and is not kept yet stands in it too; picking never moves anybody.
             const have = new Set(all.map((c) => c.key));
-            return [...all, ...this.front.filter((c) => !have.has(c.key))].sort(byName);
+            return [...all, ...this.front.filter((c) => !have.has(c.key))].filter((c) => !onInvite.has(c.key)).sort(byName);
         }
-        const kept = this.order.filter((p) => [p.name, ...p.aliases].some((n) => n.toLowerCase().includes(wanted))).map(chosen);
-        const added = this.front.filter((c) => c.key.startsWith('name:') && c.name.toLowerCase().includes(wanted));
-        const seen = this.seen().filter((c) => c.name.toLowerCase().includes(wanted) && !added.some((a) => a.key === c.key));
-        const exact = [...this.order.map((p) => p.name), ...added.map((c) => c.name), ...seen.map((c) => c.name)].some((n) => n.toLowerCase() === wanted);
+        // A part of the name, or the whole name written another way (`Surname, First`).
+        const fits = (n: string): boolean => n.toLowerCase().includes(wanted) || sameFullName(n, wanted);
+        const kept = this.order.filter((p) => [p.name, ...p.aliases].some(fits)).map(chosen);
+        const added = [...new Map([...this.front, ...this.invited].map((c) => [c.key, c])).values()].filter((c) => c.key.startsWith('name:') && fits(c.name));
+        const seen = this.seen().filter((c) => fits(c.name) && !added.some((a) => a.key === c.key));
+        const exact = [...this.order.map((p) => p.name), ...added.map((c) => c.name), ...seen.map((c) => c.name)].some((n) => n.toLowerCase() === wanted || sameFullName(n, wanted));
         return [...[...added, ...kept].sort(byName), ...seen.sort(byName), ...(exact ? [] : [{ ...typed(this.filter), add: true as const }])];
     }
     private seen(): Choice[] { return this.names.seenBefore().map(typed).sort(byName); }
@@ -193,12 +207,28 @@ export class PeopleChips {
         const page = Math.max(this.shown, filtering ? FIRST_PEOPLE + MORE_PEOPLE : this.front.length);
         const found = [...people.slice(0, page), ...all.filter((c) => c.add)];
         const seen = new Set((filtering || this.order.length === 0 ? this.seen() : []).map((c) => c.key));
-        const unconfirmed = filtering ? [] : [...this.seen().filter((c) => seen.has(c.key) && !found.some((f) => f.key === c.key))].slice(0, MORE_PEOPLE);
+        const invited = filtering ? [] : this.invited;
+        const unconfirmed = filtering ? [] : [...this.seen().filter((c) => seen.has(c.key) && ![...found, ...invited].some((f) => f.key === c.key))].slice(0, MORE_PEOPLE);
         const group = (into: HTMLElement, list: Choice[]): void => list.forEach((c) => {
             const b = into.createEl('button', { text: c.add ? t.add.replace('{name}', () => c.name) : c.name, cls: 'ai-organiser-names-person', attr: { type: 'button', 'data-control': `person-${c.key}` } });
             if (!c.add) b.setAttribute('aria-pressed', String(this.isTicked(c.key)));
             b.addEventListener('click', () => { this.clearFilter(); this.onPick(c); });
         });
+        if (invited.length > 0) {
+            const head = el.createDiv({ cls: 'ai-organiser-names-line' });
+            head.createEl('strong', { text: t.onInvite });
+            const all = head.createEl('button', { text: t.tickAll, attr: { type: 'button', 'data-control': 'tick-all' } });
+            all.disabled = invited.every((c) => c.declined || this.isTicked(c.key));
+            all.addEventListener('click', () => this.tickAll?.());
+            el.createDiv({ cls: 'setting-item-description', text: t.invitedNotPresent });
+            const declined = invited.filter((c) => c.declined).map((c) => c.name);
+            if (declined.length > 0) el.createDiv({ cls: 'setting-item-description', text: t.declinedOnes.replace('{names}', () => declined.join(', ')) });
+            const first = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
+            nameContainer(first, t.onInvite);
+            first.addEventListener('keydown', (e) => this.arrows(e, first));
+            group(first, invited);
+            el.createEl('strong', { text: t.notOnInvite });
+        }
         const main = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
         nameContainer(main, t.peopleHeading);
         main.addEventListener('keydown', (e) => this.arrows(e, main));

@@ -18,6 +18,7 @@ export const STITCH_MIN_MATCHED_MS = 3000;
 export const STITCH_MIN_ANCHOR_WORDS = 4;
 export const STITCH_ANCHOR_TOLERANCE_MS = 400;
 export const STITCH_MAX_CANDIDATES = 8;
+/** The most of one side of a join that is compared, per minute of overlap (and for an overlap of up to a minute) */
 export const STITCH_MAX_WINDOW_SEGMENTS = 200;
 export const STITCH_MAX_WINDOW_WORDS = 600;
 
@@ -118,11 +119,11 @@ function pairSegments(A: GSeg[], B: GSeg[], probe?: StitchProbe): Pair[] {
 interface Anchor { a: number; b: number }
 
 /** The start (in B's time) of the middle word of the longest run of equal words at equal times, or null. */
-function findAnchor(A: GSeg[], B: GSeg[], winStart: number, winEnd: number, probe?: StitchProbe): Anchor | null {
+function findAnchor(A: GSeg[], B: GSeg[], winStart: number, winEnd: number, maxWords: number, probe?: StitchProbe): Anchor | null {
     const wa = A.flatMap((s) => s.words ?? []).filter((w) => w.startMs >= winStart && w.startMs < winEnd);
     const wb = B.flatMap((s) => s.words ?? []).filter((w) => w.startMs >= winStart && w.startMs < winEnd);
     if (wa.length === 0 || wb.length === 0) return null;
-    if (wa.length > STITCH_MAX_WINDOW_WORDS || wb.length > STITCH_MAX_WINDOW_WORDS) return null;
+    if (wa.length > maxWords || wb.length > maxWords) return null;
     const ta = wa.map((w) => norm(w.text).join(''));
     const tb = wb.map((w) => norm(w.text).join(''));
     let best = 0; let bestEndJ = -1; let bestEndI = -1;
@@ -160,12 +161,16 @@ export function stitchParts(partsIn: readonly StitchPart[], overlapSec: number, 
 
     const bounds: Boundary[] = [];
     const overlapMsTotal = overlapSec * 1000;
+    // A longer overlap holds more speech: the bounds grow with it (a minute or less keeps them as they were).
+    const minutes = Math.max(1, Math.ceil(overlapSec / 60));
+    const maxSegments = STITCH_MAX_WINDOW_SEGMENTS * minutes;
+    const maxWords = STITCH_MAX_WINDOW_WORDS * minutes;
     for (let k = 0; k + 1 < parts.length; k++) {
         const winStart = parts[k + 1].startSec * 1000;
         const winEnd = winStart + overlapMsTotal;
         const A = segs[k].filter((s) => s.end > winStart && s.start < winEnd);
         const B = segs[k + 1].filter((s) => s.end > winStart && s.start < winEnd);
-        const tooMany = A.length > STITCH_MAX_WINDOW_SEGMENTS || B.length > STITCH_MAX_WINDOW_SEGMENTS;
+        const tooMany = A.length > maxSegments || B.length > maxSegments;
         const pairs = tooMany ? [] : pairSegments(A, B, probe);
 
         // Votes: local speaker of part k+1 -> global id of part k, weighted by shared milliseconds.
@@ -196,7 +201,7 @@ export function stitchParts(partsIn: readonly StitchPart[], overlapSec: number, 
         }
         gmaps.push(gmap);
 
-        const anchor = tooMany ? null : findAnchor(A, B, winStart, winEnd, probe);
+        const anchor = tooMany ? null : findAnchor(A, B, winStart, winEnd, maxWords, probe);
         if (anchor) bounds.push({ t: anchor.b, tA: anchor.a, anchored: true });
         else { bounds.push({ t: winEnd, tA: winEnd, anchored: false, paired: new Set(pairs.filter((x) => [...x.b.tokens].every((t) => x.a.tokens.has(t))).map((x) => x.b)) }); report.unresolvedBoundaries++; }
     }

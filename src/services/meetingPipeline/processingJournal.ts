@@ -4,6 +4,7 @@
  *
  * Ownership of a note is the `aio-meeting-id` key IN the note; the journal only says how far the work got.
  */
+import { AZURE_SPEECH_MAX_SPEAKERS_MAX, AZURE_SPEECH_MAX_SPEAKERS_MIN } from '../../core/constants';
 import type { KindSource, RecordingKind } from '../plaudImport/plaudTypes';
 import { isRecord } from '../../utils/typeGuards';
 import type { TranscriptFormat, TranscriptPlatform } from './meetingTranscriptParse';
@@ -144,6 +145,8 @@ export interface JournalEntry {
     inbox?: InboxOrigin;
     /** The note was given the "Name the speakers" line (see `namesWaitingBlock.ts`). Cleared only once the line is seen to be gone, so a failed removal is tried again at start. */
     namesLine?: true;
+    /** The most speakers to look for in this recording, from its invite; absent: the setting */
+    maxSpeakers?: number;
 }
 
 export interface ProcessingJournal {
@@ -246,6 +249,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(source ? { source } : {}),
         ...(inbox ? { inbox } : {}),
         ...(raw.namesLine === true ? { namesLine: true as const } : {}),
+        ...(Number.isInteger(raw.maxSpeakers) && (raw.maxSpeakers as number) >= AZURE_SPEECH_MAX_SPEAKERS_MIN && (raw.maxSpeakers as number) <= AZURE_SPEECH_MAX_SPEAKERS_MAX ? { maxSpeakers: raw.maxSpeakers as number } : {}),
     };
 }
 

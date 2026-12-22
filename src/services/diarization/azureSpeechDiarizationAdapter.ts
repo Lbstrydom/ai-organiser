@@ -96,7 +96,7 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
         const defaultCall = (phrases?: string[]): ReturnType<typeof fastTranscribeRequest> => fastTranscribeRequest({
             ...base,
             locales: locale ? [locale] : undefined,
-            diarization: { enabled: true, maxSpeakers: clampMaxSpeakers(settings.azureSpeechMaxSpeakers) },
+            diarization: { enabled: true, maxSpeakers: clampMaxSpeakers(options.maxSpeakers ?? settings.azureSpeechMaxSpeakers) },
             ...(phrases ? { phrases } : {}),
         });
         let hints = 0;

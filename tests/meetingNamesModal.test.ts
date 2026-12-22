@@ -47,7 +47,7 @@ import { plural } from '../src/utils/plural';
 import { en } from '../src/i18n/en';
 import { playSample } from '../src/ui/components/playSample';
 import { installObsidianDomShims } from './helpers/obsidianDom';
-import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer, importer, launcher } from './helpers/meetingNamesWorld';
+import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer, importer, launcher, know } from './helpers/meetingNamesWorld';
 import { idOf } from './helpers/testUtils';
 
 installObsidianDomShims();
@@ -73,12 +73,6 @@ const type = (w: MeetingNamesModal, value: string): void => { const f = filter(w
 const key = (el: HTMLElement, k: string): void => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
 const speaker = (w: MeetingNamesModal, name: string): void => { w.contentEl.querySelector(`[data-control="speaker-${name}"]`)!.dispatchEvent(new Event('change')); };
 const note = (c: Computer, n: number): string => c.files.get(c.journal()[`rec${n}`].notePath)!;
-const know = async (r: PlaudRuntime, n: number, names: string[]): Promise<void> => {
-    const v = await r.names.open(idOf(n));
-    if (!v.ok) throw new Error(v.error);
-    expect((await r.names.answer(idOf(n), 'named', { labels: [], present: names.map((name) => ({ name })) }, v.value.basis)).ok).toBe(true);
-    await rest(r);
-};
 
 beforeEach(() => { resetModel(); });
 afterEach(() => { for (const w of windows.splice(0)) w.close(); for (const r of running.splice(0)) r.stop(); vi.restoreAllMocks(); });

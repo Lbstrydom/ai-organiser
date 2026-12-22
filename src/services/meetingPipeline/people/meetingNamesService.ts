@@ -941,7 +941,8 @@ export class MeetingNamesService {
         if ('id' in ref) { const id = c.finalId(ref.id); const p = id ? c.people.get(id) : undefined; return p ? { id: p.id, name: p.name } : null; }
         const name = cleanSpeakerName(ref.name);
         if (name === '') return null;
-        const kept = keptPerson(c, name);
+        // As typed first: an addition such as "(External)" is still told apart from the name before it is cleaned.
+        const kept = keptPerson(c, ref.name) ?? keptPerson(c, name);
         if (kept) return { id: kept.id, name: kept.name };
         const before = Object.entries(added).find(([, p]) => sameNameKey(p.name) === sameNameKey(name));
         if (before) return { id: before[0], name: before[1].name };

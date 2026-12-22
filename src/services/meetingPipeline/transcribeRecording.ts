@@ -10,7 +10,7 @@ import { Result, err, ok } from '../../core/result';
 import { parseTranscriptFile, renderTranscriptFile, type TranscriptLine, type TranscriptMade, type TranscriptMeta } from './transcriptFile';
 import { advance, isInboxKey, type JournalEntry, type SplitRecord } from './processingJournal';
 import { isTranscriptKey } from './transcriptImport';
-import { exceedsLimit, diarizedLimit, minBytesForLimit, planSplit, SPLIT_MAX_TOTAL_SEC, type SpeechModelId } from '../azure/speechLimits';
+import { exceedsLimit, diarizedLimit, minBytesForLimit, planSplit, SPLIT_MAX_TOTAL_SEC, SPLIT_OVERLAP_SEC, SPLIT_REFUSED_PART_SEC, type SpeechModelId } from '../azure/speechLimits';
 import { newSplitRecord, transcribeInParts, type LongPorts } from './longRecording';
 
 /** The providers' caps and the pipeline's own. */
@@ -39,7 +39,7 @@ export interface LongRecordingPorts extends LongPorts {
     /** The request the parts will be sent with, pinned for this recording. */
     makeSnapshot(entry: JournalEntry): Promise<SplitRecord['snapshot']>;
     /** Whether the snapshot's recipient is still the approved one. */
-    snapshotAllowed(snapshot: SplitRecord['snapshot']): Promise<Result<void>>;
+    snapshotAllowed(snapshot: SplitRecord['snapshot'], entry?: JournalEntry): Promise<Result<void>>;
     /** Remove the part sidecars of a committed transcript. Best effort, never throws. */
     discardParts(entry: JournalEntry): Promise<void>;
 }
@@ -153,6 +153,28 @@ async function reusePlaudTranscript(entry: JournalEntry, p: TranscribePorts, sig
     return publishTranscript(working, intent, got.value, p, { source: 'plaud' });
 }
 
+/** Whether the speech service's error says the recording is longer than one request takes. */
+export const isAudioTooLong = (error: string): boolean => /AudioLengthLimitExceeded|http-413|http-(?:400|422):[\s\S]*audio[^"]{0,40}(?:too long|(?:length|duration)[^"]{0,30}(?:exceed|limit|too))/i.test(error);
+
+/** No splitter here: say what the person can do about it, by cause. */
+const cannotSplit = (why: string): string => (why === 'split-mobile' ? 'plaud-process-audio-too-long-mobile' : 'plaud-process-audio-too-long-no-ffmpeg');
+
+/**
+ * The provider refused the whole recording for its length although the plan said it fits: cut it into parts instead. The error stays when
+ * there is nothing to cut with, or the parts would not be shorter than what was refused.
+ */
+async function splitRefused(entry: JournalEntry, audio: Uint8Array, long: LongRecordingPorts, uuid: () => string): Promise<Result<SplitRecord>> {
+    const refused = 'plaud-process-audio-too-long';
+    const capable = await long.canSplit();
+    if (!capable.ok) return err(cannotSplit(capable.error));
+    const probed = await long.probeDuration(audio, entry.audioPath.split('.').pop() ?? 'bin');
+    if (!probed.ok || probed.value > SPLIT_MAX_TOTAL_SEC) return err(refused);
+    const target = Math.min(SPLIT_REFUSED_PART_SEC, Math.ceil(probed.value / 2) + SPLIT_OVERLAP_SEC);
+    const plan = planSplit(probed.value, diarizedLimit(long.model()), target);
+    if (plan.partCount < 2) return err(refused);
+    return ok(newSplitRecord(uuid(), entry.audioSha256, probed.value, plan, await long.makeSnapshot(entry)));
+}
+
 export async function transcribeRecording(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed>> {
     const reused = await reuseRecorded(entry, p);
     if (!reused.ok) return err(reused.error);
@@ -178,7 +200,7 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
         if (split) {
             // A resume honours the request the split was planned with, and its consent.
             route = 'diarized-split';
-            const same = await p.long.snapshotAllowed(split.snapshot);
+            const same = await p.long.snapshotAllowed(split.snapshot, entry);
             if (!same.ok) return err(same.error);
         } else {
             const limit = diarizedLimit(p.long.model());
@@ -187,7 +209,7 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
                 const capable = await p.long.canSplit();
                 // A probe that failed leaves the recording to be tried whole; the provider's own length error is then reported as such.
                 if (probed.ok && exceedsLimit(probed.value, limit, capable.ok)) {
-                    if (!capable.ok) return err(capable.error === 'split-mobile' ? 'plaud-process-audio-too-long-mobile' : 'plaud-process-audio-too-long-no-ffmpeg');
+                    if (!capable.ok) return err(cannotSplit(capable.error));
                     if (probed.value > SPLIT_MAX_TOTAL_SEC) return err('plaud-process-audio-too-long');
                     route = 'diarized-split';
                     split = newSplitRecord(p.uuid(), entry.audioSha256, probed.value, planSplit(probed.value, limit), await p.long.makeSnapshot(entry));
@@ -206,21 +228,34 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
     const marked = await p.saveEntry(intentEntry);
     if (!marked.ok) return err(marked.error);
 
-    let lines: TranscriptLine[];
+    let lines: TranscriptLine[] = [];
     let meta: TranscriptMeta | undefined;
     let made: TranscriptMade | undefined;
     let working = intentEntry;
+    // A split is only ever planned where the parts can be made (`p.long`).
+    if (route !== 'diarized-split') {
+        const heard = await p.transcribe(route, audio.value, intentEntry, signal);
+        if (heard.ok) ({ lines, made } = heard.value);
+        else if (route !== 'diarized' || heard.error !== 'plaud-process-audio-too-long' || !p.long || signal.aborted) return err(heard.error);
+        else {
+            const cut = await splitRefused(intentEntry, audio.value, p.long, () => p.uuid());
+            if (!cut.ok) return err(cut.error);
+            const again = await p.egressAllowed('diarized-split');
+            if (!again.ok) return err(again.error);
+            // The plan is journaled before any part is sent, like one made at the start.
+            working = { ...intentEntry, split: cut.value };
+            const kept = await p.saveEntry(working);
+            if (!kept.ok) return err(kept.error);
+            route = 'diarized-split';
+        }
+    }
     if (route === 'diarized-split' && p.long) {
-        const parts = await transcribeInParts(intentEntry, p.long, signal);
+        const parts = await transcribeInParts(working, p.long, signal);
         if (!parts.ok) return err(parts.error);
         lines = parts.value.lines;
         meta = parts.value.meta;
         made = parts.value.made;
         working = parts.value.entry;
-    } else {
-        const heard = await p.transcribe(route, audio.value, intentEntry, signal);
-        if (!heard.ok) return err(heard.error);
-        ({ lines, made } = heard.value);
     }
     if (signal.aborted) return err('plaud-cancelled');
     // The provider answered, but heard nothing (a silent or accidental recording): not a provider or key problem.

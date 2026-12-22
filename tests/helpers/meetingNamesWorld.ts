@@ -14,6 +14,7 @@ import { renderTranscriptFile, type TranscriptLine } from '../../src/services/me
 import { sha256Hex } from '../../src/services/attachmentDuplicateService';
 import type { PlaudRuntime } from '../../src/services/plaudImport/plaudRuntime';
 import { createTFile, TFolder, type TFile } from '../mocks/obsidian';
+import { idOf } from './testUtils';
 
 export const WHO = { provider: 'p', host: 'h', deployment: 'd' };
 export const CONSENT = { at: '2026-12-01T00:00:00Z', recipients: { transcription: WHO, diarization: null, llm: WHO } };
@@ -297,3 +298,12 @@ export const launcher = (running: PlaudRuntime[]) => async (c: Computer): Promis
     running.push(r);
     return r;
 };
+
+/** A meeting whose names are settled, so these people are kept. */
+export async function know(r: PlaudRuntime, n: number, names: string[]): Promise<void> {
+    const v = await r.names.open(idOf(n));
+    if (!v.ok) throw new Error(v.error);
+    const answered = await r.names.answer(idOf(n), 'named', { labels: [], present: names.map((name) => ({ name })) }, v.value.basis);
+    if (!answered.ok) throw new Error(answered.error);
+    await rest(r);
+}

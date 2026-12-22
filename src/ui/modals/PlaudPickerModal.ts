@@ -15,6 +15,8 @@ import { guessRecordingKind, type ImportKind, type PlaudRecording, type Recordin
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
 import { isUnderWay, isWaitingForNames, type JournalEntry } from '../../services/meetingPipeline/processingJournal';
 import { openMeetingNames } from './MeetingNamesModal';
+import { plural } from '../../utils/plural';
+import { isEmptyInvite, type Invite } from '../../services/meetingPipeline/people/inviteStore';
 import { MeetingPresentModal } from './MeetingPresentModal';
 import type { Choice } from '../components/PeopleChips';
 import { isAudioTarget } from '../../services/plaudImport/plaudBlock';
@@ -40,6 +42,8 @@ interface Row {
     kind: ImportKind;
     /** Who was there, as far as the person said so before the import */
     present?: Choice[];
+    /** Who is on the invite, as pasted */
+    invite?: Invite;
 }
 
 type View =
@@ -109,7 +113,7 @@ export class PlaudPickerModal extends Modal {
         const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
         // Rows already dealt with in this window keep their result until the window closes; the rest come from the list.
         const previous = new Map(this.rows.map((r) => [r.rec.id, r]));
-        this.rows = [...kept.values(), ...newestFirst(listed.value.rows.filter((r) => !kept.has(r.id))).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id)?.kind ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' }, present: previous.get(rec.id)?.present }))];
+        this.rows = [...kept.values(), ...newestFirst(listed.value.rows.filter((r) => !kept.has(r.id))).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id)?.kind ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' }, present: previous.get(rec.id)?.present, invite: previous.get(rec.id)?.invite }))];
         this.runtime.recordNew(listed.value.rows.length);
         this.view = { status: 'ready', list: listed.value };
         this.render();
@@ -274,13 +278,16 @@ export class PlaudPickerModal extends Modal {
         const t = this.plugin.t.meetingNames;
         const present = row.present ?? [];
         if (present.length > 0) text.createDiv({ cls: 'setting-item-description', text: `${t.whoWasThere} ${present.map((c) => c.name).join(', ')}` });
+        const invited = row.invite?.invited.length ?? 0;
+        if (invited > 0) text.createDiv({ cls: 'setting-item-description', text: plural(t.inviteCount, invited) });
         const b = this.button(head.createDiv({ cls: 'ai-organiser-plaud-row-actions' }), t.whoWasThere, () => {
-            new MeetingPresentModal(this.app, this.plugin, this.runtime.names, row.rec.title, present, (chosen) => {
+            new MeetingPresentModal(this.app, this.plugin, this.runtime.names, row.rec.title, present, (chosen, invite) => {
                 row.present = chosen;
+                row.invite = isEmptyInvite(invite) ? undefined : invite;
                 this.render();
                 // The button that had the focus before the small window was drawn again.
                 if (!this.closed) this.restoreFocus({ id: row.rec.id, control: 'present', order: this.rowOrder() });
-            }).open();
+            }, row.invite).open();
         }, 'present', false, row.rec.id, `${t.whoWasThere} ${row.rec.title}`);
         b.setDisabled(this.busy);
     }
@@ -522,7 +529,8 @@ export class PlaudPickerModal extends Modal {
         this.setBusy(true);
         const kinds = this.runtime.processingOn() ? Object.fromEntries(todo.map((r) => [r.rec.id, r.kind])) : undefined;
         const present = todo.filter((r) => r.kind.kind === 'meeting' && this.runtime.names.on()).flatMap((r) => (r.present && r.present.length > 0 ? [[r.rec.id, r.present.map((c) => c.ref)] as const] : []));
-        const res = await this.runtime.service.importMany(todo.map((r) => r.rec), kinds ? { kinds, ...(present.length > 0 ? { present: Object.fromEntries(present) } : {}) } : {});
+        const invites = todo.filter((r) => r.kind.kind === 'meeting' && this.runtime.names.on()).flatMap((r) => (r.invite ? [[r.rec.id, r.invite] as const] : []));
+        const res = await this.runtime.service.importMany(todo.map((r) => r.rec), kinds ? { kinds, ...(present.length > 0 ? { present: Object.fromEntries(present) } : {}), ...(invites.length > 0 ? { invites: Object.fromEntries(invites) } : {}) } : {});
         for (const r of todo) r.busy = null;
         if (!res.ok) {
             this.setBusy(false);

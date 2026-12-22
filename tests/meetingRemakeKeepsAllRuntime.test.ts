@@ -173,6 +173,19 @@ describe('a remake of a brief note', () => {
         expect(worthOf(note(c))[0]).toBe(`- ${NURSERY}`);
     });
 
+    it('writes nothing when another meeting\'s note stands at its path by then', async () => {
+        const { c, r, path } = await written();
+        const id = /aio-meeting-id: (\S+)/.exec(note(c))?.[1] ?? '';
+        expect(id).not.toBe('');
+        const other = note(c).replaceAll(id, '99999999-e89b-42d3-a456-426614174999');
+        answers = { found: SECOND, brief: brief(['N1', 'N2'], 'The garden is the place for the party') };
+        const answer = ai.answer;
+        ai.answer = (p, o) => { c.files.set(path, other); return answer(p, o); };
+        expect(await r.regenerate(path)).toMatchObject({ ok: false, error: 'plaud-process-note-changed' });
+        r.stop();
+        expect(c.files.get(path)).toBe(other);
+    });
+
     it('after the talk changed lets the new reading win, as before', async () => {
         const { c, r, path } = await written();
         // The brief the note was written with heard other talk (an added call transcript, a correction or notes since)

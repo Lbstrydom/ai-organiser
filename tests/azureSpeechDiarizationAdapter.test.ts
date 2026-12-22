@@ -281,3 +281,14 @@ describe('normalizeSpeechLocale (§2e)', () => {
         expect(normalizeSpeechLocale(undefined)).toBeNull();
     });
 });
+
+describe('AzureSpeechDiarizationAdapter — a cap for one recording', () => {
+    it('is sent instead of the setting, which it does not change', async () => {
+        mockRequestUrl.mockReset();
+        mockRequestUrl.mockResolvedValueOnce(okResponse(FIXTURE));
+        const plugin = makePlugin();
+        await new AzureSpeechDiarizationAdapter(plugin).transcribeWithDiarization(makeApp(), bytes(), { filename: 'a.mp3', maxSpeakers: 11 });
+        expect(bodyText(mockRequestUrl.mock.calls[0][0])).toContain('"maxSpeakers":11');
+        expect(plugin.settings.azureSpeechMaxSpeakers).toBe(4);
+    });
+});

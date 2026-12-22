@@ -46,6 +46,8 @@ export interface DiarizationOptions {
     timestamps?: 'segment' | 'word';
     /** Azure Speech with MAI: names added to the phrase list after the person's own (the meeting pipeline's people you meet). Absent adds nothing. */
     phraseNames?: readonly string[];
+    /** The most speakers to look for in this one recording (Azure Speech); absent: the setting. */
+    maxSpeakers?: number;
     /** Azure Speech, default model: send no names and terms, whatever the settings say (they were refused for an earlier part). */
     withoutPhrases?: boolean;
     /** Azure Speech, default model: the list was refused. Awaited before the one request without it; an error stops there. */

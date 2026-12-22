@@ -15,6 +15,8 @@ import type { MeetingId } from '../../services/meetingPipeline/people/peopleFile
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { listen } from '../utils/domUtils';
 import { PeopleChips, chosen, typed, type Choice, type PeopleEditing } from '../components/PeopleChips';
+import { InvitePanel, inviteChoices } from '../components/InvitePanel';
+import { loadInvite, noInvite, saveInvite, type Invite } from '../../services/meetingPipeline/people/inviteStore';
 import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
@@ -89,6 +91,9 @@ export class MeetingNamesModal extends Modal {
     private drawAhead: (() => void) | null = null;
     private refocus: (() => void) | null = null;
     private readonly panel: AddedTranscriptPanel;
+    /** Who is on the invite of the meeting shown */
+    private invite: Invite = noInvite();
+    private readonly invites: InvitePanel;
 
     private body!: HTMLElement;
     private live!: HTMLElement;
@@ -110,6 +115,28 @@ export class MeetingNamesModal extends Modal {
             redraw: () => this.render(),
         });
         this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c), this.editing());
+        this.invites = new InvitePanel(plugin, names, {
+            invite: () => this.invite,
+            changed: (next) => {
+                this.invite = next;
+                this.keepInvite();
+                this.showInvited();
+                if (!this.busy) this.render();
+            },
+            redraw: () => { if (!this.busy) this.render(); },
+            renamed: (id, name) => { this.follow(id, chosen({ id, name })); this.people.sort(this.folder, this.present()); },
+            say: (text) => this.live.setText(text),
+        });
+    }
+
+    private showInvited(): void {
+        const invited = inviteChoices(this.names, this.invite.invited);
+        for (const c of invited) this.people.keep(c);
+        this.people.setInvited(invited, () => {
+            for (const c of invited) if (!c.declined && !this.isPresent(c.key)) this.ticked.set(c.key, c);
+            this.live.setText(invited.map((c) => this.sayPresent(c)).join('. '));
+            this.render();
+        });
     }
 
     private draftPorts(): DraftPorts {
@@ -130,6 +157,10 @@ export class MeetingNamesModal extends Modal {
         if (!saved && this.slots.size === 0 && this.ticked.size === 0) { clearDraft(this.draftPorts(), v.meetingId); return; }
         const one = (c: Choice): DraftPerson => ('id' in c.ref ? { id: c.ref.id, name: c.name } : { name: c.name });
         if (!saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256, [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one))) new Notice(this.t.draftNotKept, 6000);
+    }
+
+    private keepInvite(): void {
+        if (this.view && !saveInvite(this.app, this.view.meetingId, this.invite)) new Notice(this.t.draftNotKept, 6000);
     }
 
     /** The draft of this meeting, when the speakers are the same. People removed since are left out; renamed ones carry their new name. */
@@ -174,6 +205,10 @@ export class MeetingNamesModal extends Modal {
                 if (!r.ok) return this.say(r.error);
                 for (const [l, c] of [...this.slots]) if (c.key === `id:${id}`) this.slots.delete(l);
                 this.ticked.delete(`id:${id}`);
+                // Someone removed is not offered again from the invite either.
+                this.invite = { ...this.invite, invited: this.invite.invited.filter((i) => i.id !== id && sameNameKey(i.name) !== sameNameKey(p.name)) };
+                this.keepInvite();
+                this.showInvited();
                 this.people.sort(this.folder, this.present());
                 this.live.setText(this.t.removedLive.replace('{name}', () => p.name));
                 this.render();
@@ -201,12 +236,15 @@ export class MeetingNamesModal extends Modal {
         // Outside the part that is drawn again, so a sample goes on playing while a name is clicked.
         this.audio = this.contentEl.createEl('audio', { attr: { preload: 'none' } });
         this.cleanups.push(this.names.store.subscribe(() => this.reloadSoon()));
+        this.cleanups.push(listen(this.modalEl, 'paste', (e) => { if (this.view && this.invites.takePicture(e.clipboardData)) e.preventDefault(); }));
         this.queue = this.only !== null ? [this.only] : this.names.list().filter((r) => ACTIONABLE.has(r.state)).map((r) => r.meetingId);
         void this.show();
     }
 
     onClose(): void {
         this.closed = true;
+        this.invites.keepTyped();
+        this.invites.reset();
         this.keepDraft();
         this.comparing?.abort();
         if (this.reload !== null) window.clearTimeout(this.reload);
@@ -219,6 +257,8 @@ export class MeetingNamesModal extends Modal {
     // ---- which meeting -----------------------------------------------------------------------------------------------------------
 
     private async show(): Promise<void> {
+        this.invites.keepTyped();
+        this.invites.reset();
         this.view = null;
         this.error = null;
         this.problem = null;
@@ -428,6 +468,8 @@ export class MeetingNamesModal extends Modal {
         // An action that did not follow these names before was left where it is: moving it now has to be chosen.
         if (this.canAdd()) this.staying = new Set(this.names.planActions(v, v.current?.labels ?? [], this.choices())?.moves.map((m) => m.id) ?? []);
         this.people.sort(v.folder, this.present());
+        this.invite = loadInvite(this.app, v.meetingId);
+        this.showInvited();
         // Opening says who is meant by a click; after a name nobody is chosen by itself (see pick).
         this.selected = v.readOnly ? null : v.speakers.find((s) => !this.slots.has(s.label))?.label ?? null;
         const file = v.audioPath === null ? null : this.app.vault.getAbstractFileByPath(v.audioPath);
@@ -541,6 +583,7 @@ export class MeetingNamesModal extends Modal {
         this.done++;
         this.settled.add(v.meetingId);
         clearDraft(this.draftPorts(), v.meetingId);
+        saveInvite(this.app, v.meetingId, noInvite());
         const plan = this.planned(v, names, this.choices());
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
@@ -605,7 +648,7 @@ export class MeetingNamesModal extends Modal {
         await this.act(async () => {
             const r = await this.names.skipAll(rows.map(({ meetingId, basis }) => ({ meetingId, basis })));
             if (!r.ok) { this.problem = r.error; return; }
-            for (const { meetingId } of rows) { this.settled.add(meetingId); clearDraft(this.draftPorts(), meetingId); }
+            for (const { meetingId } of rows) { this.settled.add(meetingId); clearDraft(this.draftPorts(), meetingId); saveInvite(this.app, meetingId, noInvite()); }
             new Notice(r.value.changed === 0 ? plural(this.t.skippedAll, r.value.skipped)
                 : this.t.skippedSome.replace('{done}', String(r.value.skipped)).replace('{all}', String(rows.length)).replace('{left}', String(r.value.changed)) + (r.value.stopped === undefined ? '' : ` ${this.say(r.value.stopped)}`), 8000);
             this.close();
@@ -727,12 +770,15 @@ export class MeetingNamesModal extends Modal {
         if (v.differing.length > 0) this.drawDiffering(el, v);
         const panel = this.canAdd() ? this.panelState(v) : null;
         if (panel) this.panel.drawTop(el, this.parts, panel, (code) => this.say(code));
-        this.drawSpeakers(el, v, panel);
-        if (panel) this.panel.drawChoices(el, this.parts, panel);
+        // From the top: the invite, who was there, the speakers.
+        this.invites.draw(el, this.parts);
         el.createEl('h4', { text: v.speakers.length > 0 ? t.peopleHeading : t.whoWasThere });
         if (v.speakers.length > 0) el.createEl('p', { cls: 'setting-item-description', text: this.selected === null ? t.clickSaysThere : t.clickNames.replace('{label}', this.selected) });
         if (panel) this.panel.drawAlsoSpoke(el, this.parts, panel, (name) => this.isPresent(this.known(name).key));
         this.people.draw(el, this.parts);
+        if (v.speakers.length > 0) el.createEl('h4', { text: t.speakersHeading });
+        this.drawSpeakers(el, v, panel);
+        if (panel) this.panel.drawChoices(el, this.parts, panel);
         this.drawActions(el, v);
         this.drawDocuments(el);
         this.drawButtons(el, v);
@@ -812,6 +858,7 @@ export class MeetingNamesModal extends Modal {
             if (url !== null && start !== undefined) {
                 this.parts.push(renderSampleButton(line, { tooltip: this.plugin.t.minutes.speakerPlayPreview, speaker: s.label, onPlay: () => { this.audio.src = sampleUrl(url, start * 1000); playSample(this.audio, start * 1000); } }));
             }
+            if (this.selected === s.label) this.drawGive(row, s.label);
             for (const q of s.quotes) this.drawQuote(row, v, q.at, q.text);
             if (panel) { this.panel.drawSpeaker(row, this.parts, panel, s.label, (name) => this.known(name).key === slot?.key || sameNameKey(name) === sameNameKey(slot?.name ?? '')); this.panel.drawSplit(row, this.parts, panel, s.label); }
             if (s.suggested && !slot && this.guessCounts(s.label)) {
@@ -824,6 +871,25 @@ export class MeetingNamesModal extends Modal {
         }
         const also = list.createDiv({ cls: `ai-organiser-names-speaker${this.selected === null ? ' is-selected' : ''}` });
         radio(also, null, t.alsoThere);
+    }
+
+    /**
+     * Those already here, beside the chosen speaker, so that one person heard as several speakers takes one click each. First those with
+     * a speaker, in the order they were given, with how many they have in this meeting; then those only ticked.
+     */
+    private drawGive(row: HTMLElement, label: string): void {
+        const present = this.present();
+        if (present.length === 0) return;
+        const box = row.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
+        const heading = this.t.giveTo.replace('{label}', () => label);
+        nameContainer(box, heading);
+        box.createSpan({ cls: 'setting-item-description', text: heading });
+        const held = [...this.slots.values()];
+        for (const c of present) {
+            const count = held.filter((x) => x.key === c.key).length;
+            const text = count === 0 ? c.name : plural(this.t.giveCount.replace('{name}', () => c.name), count);
+            this.button(box, text, `give-${c.key}`, () => this.pick(c)).setAttribute('aria-pressed', String(this.slots.get(label)?.key === c.key));
+        }
     }
 
     private drawQuote(row: HTMLElement, v: NamesView, at: number, text: string): void {

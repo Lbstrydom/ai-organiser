@@ -13,33 +13,43 @@ export interface RouteLimit {
 
 /**
  * Sources:
- * - Documented (Microsoft Learn, REST reference api-version 2025-10-15): audio "shorter than 2 hours ... smaller than 250 MB"; the MAI-Transcribe
- *   page says diarization "supports shorter recordings", with no figure. The app caps uploads at 200 MB, below Azure's 250 MB.
- * - Measured 2026-12-12 on the plugin's own Speech resource, real Plaud audio, mono 16 kHz 32 kbps MP3, diarization on: 30, 60, 90, 125, 180
- *   and 240 minutes (up to 57.6 MB) were ALL accepted, full duration returned, by BOTH the default model and MAI-Transcribe-2.5. No limit was hit.
- *   The documented 2 h and the guessed 60 min for MAI are therefore not enforced at this bitrate.
- * The diarized route is set at 3 h (below the 4 h probed). The plain route was NOT probed (diarization was on for every probe), so it keeps
- * the documented 2 h. The size cap is kept. If Azure starts enforcing the documented figure, the provider's length error maps to `plaud-process-audio-too-long`.
+ * - Documented (Microsoft Learn, "Quotas and limits for Azure Speech", page updated 2026-12-15): fast transcription takes "< 5 hours per file"
+ *   and "< 500 MB". The table has no separate figure for diarization, so it covers both routes below. The app caps uploads at 200 MB,
+ *   below Azure's 500 MB. A 5 h recording fits under it at the bitrates the pipeline sends (32 kbps recorder audio is 72 MB; the 64 kbps
+ *   copy that parts are cut from is at most 142 MB for the longest part).
+ * - Measured 2026-12-12 on the plugin's own Speech resource, real Plaud audio, mono 16 kHz 32 kbps MP3, diarization on: up to 240 minutes
+ *   (57.6 MB) were accepted, full duration returned, by BOTH the default model and MAI-Transcribe-2.5.
+ * If Azure refuses a whole recording for its length all the same, the pipeline cuts it into parts of at most `SPLIT_REFUSED_PART_SEC`.
  */
-const MEASURED_SAFE_SEC = 3 * 3600;
-const DOCUMENTED_SEC = 2 * 3600;
+const DOCUMENTED_SEC = 5 * 3600;
+const MAX_BYTES = 200 * 1024 * 1024;
 export const SPEECH_ROUTE_LIMITS: Record<SpeechModelId, { diarized: RouteLimit; plain: RouteLimit }> = {
     'default': {
-        diarized: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
-        plain: { maxSec: DOCUMENTED_SEC, maxBytes: 200 * 1024 * 1024 },
+        diarized: { maxSec: DOCUMENTED_SEC, maxBytes: MAX_BYTES },
+        plain: { maxSec: DOCUMENTED_SEC, maxBytes: MAX_BYTES },
     },
     'mai-transcribe': {
-        diarized: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
-        plain: { maxSec: DOCUMENTED_SEC, maxBytes: 200 * 1024 * 1024 },
+        diarized: { maxSec: DOCUMENTED_SEC, maxBytes: MAX_BYTES },
+        plain: { maxSec: DOCUMENTED_SEC, maxBytes: MAX_BYTES },
     },
 };
 
-/** Where splitting is possible, a recording within this share of the limit is split rather than risk a rejected upload. */
-export const ROUTE_LIMIT_MARGIN = 0.95;
-/** Aim for parts of about 50 minutes (the brief says 45 to 60). */
-export const SPLIT_TARGET_PART_SEC = 50 * 60;
-/** Each part overlaps the next by this much, so speakers can be matched across the join. */
-export const SPLIT_OVERLAP_SEC = 60;
+/**
+ * Where splitting is possible, a recording this close to the limit is split rather than risk a rejected upload: whole up to 4 h 55 min.
+ * A fixed time, not a share: the error to allow for is in measuring a duration, which does not grow with the recording.
+ */
+export const ROUTE_LIMIT_HEADROOM_SEC = 5 * 60;
+/**
+ * Each part overlaps the next by this much, so speakers can be matched across the join. Somebody who is not heard on both sides becomes
+ * a new speaker in the next part. In one minute only those talking right then are heard; in ten, most of a meeting's speakers are, and
+ * a recording that is split at all has few joins, so it adds about 3% of audio per join.
+ */
+export const SPLIT_OVERLAP_SEC = 10 * 60;
+/**
+ * The longest part when Azure has refused a whole recording for its length: then the documented figure does not hold, and 2 hours is the
+ * lowest Azure has documented for this service.
+ */
+export const SPLIT_REFUSED_PART_SEC = 2 * 3600;
 /** At most this many parts are in transcription at once. */
 export const SPLIT_MAX_PARALLEL = 2;
 /** The plugin splits recordings up to this long. */
@@ -58,10 +68,10 @@ export function minBytesForLimit(limit: RouteLimit): number {
     return limit.maxSec * MIN_PLAUSIBLE_BYTES_PER_SEC;
 }
 
-/** True when the duration is over what one request takes: the raw limit, or the margin where splitting is available. */
+/** True when the duration is over what one request takes: the raw limit, or less the headroom where splitting is available. */
 export function exceedsLimit(durationSec: number, limit: RouteLimit, splitAvailable: boolean): boolean {
     // The service accepts audio SHORTER than its limit, so the limit itself is already too long.
-    return splitAvailable ? durationSec > limit.maxSec * ROUTE_LIMIT_MARGIN : durationSec >= limit.maxSec;
+    return splitAvailable ? durationSec > limit.maxSec - ROUTE_LIMIT_HEADROOM_SEC : durationSec >= limit.maxSec;
 }
 
 export interface SplitPlan {
@@ -74,11 +84,12 @@ export interface SplitPlan {
 }
 
 /**
- * Evenly sized parts of at most `min(target, limit * margin)`, each overlapping the next by `overlapSec`, so there is never a
- * three-minute tail part. Part i covers `[start_i, start_i + partSec]` with starts `partSec - overlapSec` apart. Pure.
+ * As few parts as the limit allows, evenly sized (never a three-minute tail), each overlapping the next by `overlapSec`: long parts give
+ * few joins, and a speaker can only be lost at a join. Part i covers `[start_i, start_i + partSec]`, starts `partSec - overlapSec` apart.
+ * `target`: a shorter longest part than the limit's. Pure.
  */
-export function planSplit(durationSec: number, limit: RouteLimit, target = SPLIT_TARGET_PART_SEC, overlapSec = SPLIT_OVERLAP_SEC): SplitPlan {
-    const maxPart = Math.max(overlapSec * 2, Math.min(target, limit.maxSec * ROUTE_LIMIT_MARGIN));
+export function planSplit(durationSec: number, limit: RouteLimit, target = limit.maxSec - ROUTE_LIMIT_HEADROOM_SEC, overlapSec = SPLIT_OVERLAP_SEC): SplitPlan {
+    const maxPart = Math.max(overlapSec * 2, Math.min(target, limit.maxSec - ROUTE_LIMIT_HEADROOM_SEC));
     if (durationSec <= maxPart) return { partCount: 1, partSec: Math.ceil(durationSec), overlapSec, startsSec: [0] };
     const partCount = Math.ceil((durationSec - overlapSec) / (maxPart - overlapSec));
     const partSec = Math.ceil((durationSec + (partCount - 1) * overlapSec) / partCount);

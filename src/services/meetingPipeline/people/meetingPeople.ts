@@ -9,6 +9,7 @@ import {
     LIMITS, canonical, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type MergedRecord, type PeopleFile, type PersonId, type PersonRecord, type RemovedRecord, type WaitingRecord,
     type WrittenRecord,
 } from './peopleFile';
+import { nameWords, nearName, sameFullName } from './personName';
 
 export interface Person { id: PersonId; name: string; aliases: string[] }
 
@@ -194,23 +195,58 @@ export function answerPatch(c: CombinedPeople, meeting: MeetingId, a: NewAnswer,
     return { ...(Object.keys(people).length > 0 ? { people } : {}), answers: { [meeting]: { ...a, n: c.maxN + 1, replaces } } };
 }
 
-/** A name is one already kept (by its name, else by an alias only one person has), or undefined. */
+/** Whether a person is known by this name, however it is written. */
+const knownBy = (p: Person, name: string): boolean => [p.name, ...p.aliases].some((n) => sameFullName(n, name));
+
+/** A name is one already kept (by its name, else by an alias only one person has, else written another way for only one), or undefined. */
 export function keptPerson(c: CombinedPeople, name: string): Person | undefined {
     const k = sameNameKey(name);
     const all = [...c.people.values()];
     const exact = all.find((p) => sameNameKey(p.name) === k);
     if (exact) return exact;
     const alias = all.filter((p) => p.aliases.some((a) => sameNameKey(a) === k));
-    return alias.length === 1 ? alias[0] : undefined;
+    if (alias.length > 0) return alias.length === 1 ? alias[0] : undefined;
+    const other = all.filter((p) => knownBy(p, name));
+    return other.length === 1 ? other[0] : undefined;
 }
 
 /** A heard name as a kept person: by full name or alias, or by first name when exactly one kept person has it. */
 export function matchSuggestion(c: CombinedPeople, name: string): Person | undefined {
     const kept = keptPerson(c, name);
-    const k = sameNameKey(name);
-    if (kept || k.includes(' ')) return kept;
-    const first = [...c.people.values()].filter((p) => sameNameKey(p.name).split(' ')[0] === k);
+    const words = nameWords(name);
+    if (kept || words.length !== 1) return kept;
+    const first = [...c.people.values()].filter((p) => nameWords(p.name)[0] === words[0]);
     return first.length === 1 ? first[0] : undefined;
+}
+
+export type InviteMatch =
+    | { kind: 'kept'; person: Person }
+    /** Kept with a first name only, and invited with a surname: offered, never done by itself */
+    | { kind: 'surname'; person: Person; full: string }
+    /** Could be one of these, or somebody new: the person says which */
+    | { kind: 'question'; options: Person[] }
+    | { kind: 'new' };
+
+/** What a name on an invite is among the kept people. `invited`: every name on it, so two with one first name are asked about. */
+export function matchInvitee(c: CombinedPeople, name: string, invited: readonly string[]): InviteMatch {
+    const all = [...c.people.values()];
+    const exact = all.find((p) => sameNameKey(p.name) === sameNameKey(name));
+    if (exact) return { kind: 'kept', person: exact };
+    const written = all.filter((p) => knownBy(p, name));
+    if (written.length > 0) return written.length === 1 ? { kind: 'kept', person: written[0] } : { kind: 'question', options: written };
+    const words = nameWords(name);
+    const shared = invited.some((o) => nameWords(o)[0] === words[0] && !sameFullName(o, name));
+    const sameFirst = all.filter((p) => nameWords(p.name)[0] === words[0]);
+    if (words.length > 1) {
+        // Only a person kept without a surname: another surname is another person.
+        const bare = sameFirst.filter((p) => nameWords(p.name).length === 1);
+        if (bare.length === 1 && sameFirst.length === 1 && !shared) return { kind: 'surname', person: bare[0], full: name };
+        if (bare.length > 0) return { kind: 'question', options: bare };
+    } else if (sameFirst.length > 0) {
+        return sameFirst.length === 1 && !shared ? { kind: 'kept', person: sameFirst[0] } : { kind: 'question', options: sameFirst };
+    }
+    const near = all.filter((p) => [p.name, ...p.aliases].some((n) => nearName(n, name)));
+    return near.length > 0 ? { kind: 'question', options: near } : { kind: 'new' };
 }
 
 // ---- keeping, renaming, merging, removing ------------------------------------------------------------------------------------------
