@@ -27,6 +27,7 @@ const MAX_TEXT = 800;     // labels / titles / cells — short by nature
 const MAX_PROSE = 1500;   // core_message / thesis — the supporting paragraph
 export const MAX_SLIDES = 40; // SSOT for the per-deck slide ceiling (schema + service + UI cap)
 const MAX_SERIES_POINTS = 30;
+const MAX_CITED = 40;     // sources one slide may cite; more are left off, never a dead outline
 
 /** A bounded string that TRUNCATES at a word boundary (with an ellipsis) instead of
  *  HARD-FAILING the whole storyboard on a length overage. Consultant `core_message`s
@@ -65,6 +66,8 @@ export const evidenceSpanSchema = z.object({
     text: z.string().min(1).max(4000),
     char_range: z.tuple([z.number().int().min(0), z.number().int().min(0)]).optional(),
     value: z.string().max(120).optional(),
+    /** The headings the text stands under in its source (absent in catalogues stored before it existed). */
+    section: z.string().max(300).optional(),
 }).strict();
 export type EvidenceSpan = z.infer<typeof evidenceSpanSchema>;
 
@@ -180,7 +183,7 @@ const storyboardSlideObject = z.object({
     action_title: text,
     core_message: prose,
     /** ids into the deck's evidence catalog backing the title's claims. */
-    evidence_span_ids: z.array(spanId).max(40).default([]),
+    evidence_span_ids: z.array(spanId).transform((ids) => ids.slice(0, MAX_CITED)).default([]),
     suggested_visual: suggestedVisualSchema,
     // SYSTEMATIC FINISHER (2026-06-08): any visual_data too malformed to render
     // (e.g. a line with <2 points, a harvey with >8 columns, a missing required

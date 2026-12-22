@@ -1,0 +1,81 @@
+/** The whole source reaches the outline prompt, in its own order, without the plugin's markings (both kinds of outline). */
+import { describe, expect, it } from 'vitest';
+import { buildEvidenceCatalog, buildSourceCatalog } from '../src/services/presentationIr/evidenceCatalog';
+import { outlineSourceText } from '../src/services/presentationIr/outlineSourceText';
+import { buildStoryboardPrompt } from '../src/services/presentationIr/storyboardPrompts';
+import { ACTION_LINES, DECIDED, LAST_ACTION, NOTE_LEVELS, NOTE_TODAY, OPEN, TOPIC_LINES, TOPIC_NAMES } from './helpers/outlineMeetingNote';
+
+const LAYOUTS = [['today', NOTE_TODAY], ['levels', NOTE_LEVELS]] as const;
+const catalogueOf = (note: string) => buildEvidenceCatalog([{ ref: 'Museum.md', content: outlineSourceText(note) }]);
+const solid = (s: string): string => s.replace(/\s+/g, '');
+
+describe.each(LAYOUTS)('a meeting note in the %s layout', (_name, note) => {
+    const spans = catalogueOf(note);
+    const evidence = buildStoryboardPrompt('Make a presentation', spans).split('<evidence_catalog>\n').pop() ?? '';
+
+    it('reaches the prompt whole, the last item of the long list too', () => {
+        for (const line of [...DECIDED, ...OPEN, ...ACTION_LINES, ...TOPIC_LINES, LAST_ACTION]) expect(evidence).toContain(line);
+    });
+    it('keeps the order of the note, and each topic stands with its text', () => {
+        const at = [DECIDED[0], OPEN[0], ACTION_LINES[0], TOPIC_LINES[0], TOPIC_LINES[TOPIC_LINES.length - 1]].map((l) => evidence.indexOf(l));
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+        for (const t of TOPIC_NAMES) expect(spans.some((s) => s.text.includes(t) && s.text.length > t.length + 10), t).toBe(true);
+    });
+    it('carries no marking of the plugin', () => {
+        expect(evidence).not.toMatch(/aio-|aio:|plaud|::|\[ \]|\^|\.m4a|\[!|write=|\(\d+:\d\d(:\d\d)?\)|\[\[/);
+    });
+    it('keeps what the fields say', () => {
+        expect(evidence).toContain('due 2027-01-10');
+        if (_name === 'levels') expect(evidence).toContain('date needed');
+    });
+});
+
+describe('outlineSourceText', () => {
+    it('gives a plain text back as it is, times and quotes included', () => {
+        const plain = '# Plan\n\nLunch moves to noon (12:30).\n\n> A quote that stays.\n\n- one\n- two\n';
+        expect(outlineSourceText(plain)).toBe(plain);
+    });
+    it('leaves fenced code alone', () => {
+        const code = '```\n<!-- keep --> [due:: x] ^aio-abc123\n```\n';
+        expect(outlineSourceText(code)).toBe(code);
+    });
+    it('gives text after a callout back to the section it stands in', () => {
+        const out = outlineSourceText('## Topics\n\n> [!note]- Roof\n> - It leaks\n\nAll agreed.\n');
+        expect(out.indexOf('### Roof')).toBeLessThan(out.lastIndexOf('## Topics'));
+        expect(out.lastIndexOf('## Topics')).toBeLessThan(out.indexOf('All agreed.'));
+    });
+    it('reads links and removes comments over several lines', () => {
+        expect(outlineSourceText('See [[a/b|the plan]] and [[Notes/Roof]].\n<!-- one\ntwo -->\nEnd')).toBe('See the plan and Roof.\n\nEnd');
+    });
+});
+
+describe('buildSourceCatalog', () => {
+    it('splits a long block and loses nothing', () => {
+        const list = Array.from({ length: 60 }, (_, i) => `- Point ${i} about the slipway and its many uses in spring`).join('\n');
+        const oneLine = Array.from({ length: 80 }, (_, i) => `Sentence ${i} says a thing.`).join(' ');
+        const noSpaces = 'x'.repeat(2000);
+        for (const content of [list, oneLine, noSpaces]) {
+            const { spans, leftOut } = buildSourceCatalog([{ ref: 's', content }]);
+            expect(solid(spans.map((s) => s.text).join(''))).toBe(solid(content));
+            expect(Math.max(...spans.map((s) => s.text.length))).toBeLessThanOrEqual(600);
+            expect(leftOut).toEqual([]);
+        }
+        expect(buildSourceCatalog([{ ref: 's', content: oneLine }]).spans.every((s) => s.text.endsWith('.'))).toBe(true);
+    });
+    it('has no limit on the number of spans', () => {
+        const content = Array.from({ length: 200 }, (_, i) => `Item ${i}`).join('\n\n');
+        expect(buildSourceCatalog([{ ref: 's', content }]).spans).toHaveLength(200);
+    });
+    it('names what did not fit the budget, and nothing after it slips in', () => {
+        const content = '# A\nfirst text here\n# B\nsecond text that is far too long to fit in this budget\n# C\nc';
+        const { spans, leftOut } = buildSourceCatalog([{ ref: 's', content }], { maxTotalChars: 40 });
+        expect(spans.map((s) => s.section)).toEqual(['A']);
+        expect(leftOut).toEqual([{ ref: 's', section: 'B' }, { ref: 's', section: 'C' }]);
+    });
+    it('starts its ids where the caller says', () => {
+        expect(buildSourceCatalog([{ ref: 's', content: 'a\n\nb' }], { firstId: 8 }).spans.map((s) => s.id)).toEqual(['e8', 'e9']);
+    });
+    it('keeps a heading in code out of the sections', () => {
+        expect(buildSourceCatalog([{ ref: 's', content: '# A\n```\n# not a heading\n```' }]).spans.map((s) => s.section)).toEqual(['A']);
+    });
+});

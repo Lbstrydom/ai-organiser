@@ -1,73 +1,125 @@
 /**
- * Evidence catalog builder (plan §4) — turns the deck's resolved sources (notes,
- * web-search results, the active note) into a flat list of `EvidenceSpan`s the
- * storyboard generator cites and the grounding self-check verifies against.
+ * Evidence catalogue: the deck's resolved sources (notes, web results, the open note) as a flat list of
+ * `EvidenceSpan`s the storyboard generator cites and the grounding check verifies against.
  *
- * v1 ranking is **number-bearing-first** under a TPM-aware char budget: paragraphs
- * that contain a digit are the groundable evidence (a deck's claims are numeric),
- * so they're kept ahead of prose until the budget fills. Full embedding-based
- * retrieval-ranking (plan §4's richer form) is a later refinement — this baseline
- * is deterministic, dependency-free, and unit-testable, and never fabricates: a
- * span's `text` is a verbatim slice of a real source.
+ * The whole source, in its own order: a heading stands with the text under it, a block longer than one
+ * span is split at a line, sentence or word end and never cut, and only the character budget limits. What
+ * does not fit is returned, so the person can be told. Pure; a span's `text` is always the source's own text.
  */
 import type { EvidenceSpan } from './consultantStoryboard';
+import { fencedLines } from '../meetingPipeline/meetingNoteFormat';
 
 export interface CatalogOptions {
-    /** TPM-aware total character budget for the catalog (default 40 000). */
+    /** Total character budget for the catalogue (default 40 000). */
     maxTotalChars?: number;
-    /** Max spans emitted (default 60). */
-    maxSpans?: number;
-    /** Max characters per span (longer paragraphs are truncated, default 600). */
+    /** Max characters per span; a longer block becomes several spans (default 600). */
     maxSpanChars?: number;
+    /** The number of the first id (default 1): spans added to a catalogue never reuse an id. */
+    firstId?: number;
 }
 
-const DEFAULTS = { maxTotalChars: 40_000, maxSpans: 60, maxSpanChars: 600 };
-const HAS_DIGIT = /\d/;
+const DEFAULTS = { maxTotalChars: 40_000, maxSpanChars: 600 };
 
 export interface CatalogSourceInput {
     ref: string;
     content: string;
 }
 
-interface Candidate { ref: string; text: string; hasNumber: boolean; order: number; }
-
-function splitParagraphs(content: string, maxSpanChars: number): string[] {
-    return content
-        .split(/\n\s*\n+/)
-        .map((p) => p.replace(/\s+/g, ' ').trim())
-        .filter((p) => p.length > 0)
-        .map((p) => (p.length > maxSpanChars ? p.slice(0, maxSpanChars).trim() : p));
+export interface SourceCatalog {
+    readonly spans: EvidenceSpan[];
+    /** The sections that did not fit the budget, in order; `section` is '' for text without a heading. */
+    readonly leftOut: ReadonlyArray<{ ref: string; section: string }>;
 }
 
-/**
- * Build the evidence catalog. Pure. Number-bearing paragraphs are emitted first
- * (stable within their rank), then prose, until the span/char budget fills.
- * Ids are short + stable (`e1`, `e2`, …) to keep the generator prompt compact.
- */
-export function buildEvidenceCatalog(sources: readonly CatalogSourceInput[], options: CatalogOptions = {}): EvidenceSpan[] {
-    const maxTotalChars = options.maxTotalChars ?? DEFAULTS.maxTotalChars;
-    const maxSpans = options.maxSpans ?? DEFAULTS.maxSpans;
-    const maxSpanChars = options.maxSpanChars ?? DEFAULTS.maxSpanChars;
+interface Block { section: string; text: string; }
 
-    const candidates: Candidate[] = [];
-    let order = 0;
+/** Pack pieces into chunks of at most `max`; a piece longer than that is split by the next, finer rule. */
+function pack(text: string, max: number, rules: readonly RegExp[]): string[] {
+    if (text.length <= max) return [text];
+    const [rule, ...finer] = rules;
+    if (!rule) return Array.from({ length: Math.ceil(text.length / max) }, (_, i) => text.slice(i * max, (i + 1) * max));
+    const out: string[] = [];
+    let chunk = '';
+    for (const piece of text.split(rule)) {
+        if (chunk && chunk.length + piece.length > max) { out.push(chunk); chunk = ''; }
+        if (piece.length > max) {
+            const parts = pack(piece, max, finer);
+            chunk = parts.pop() ?? '';
+            out.push(...parts);
+        } else chunk += piece;
+    }
+    if (chunk) out.push(chunk);
+    return out;
+}
+/** Line ends, sentence ends, word ends; each keeps the break with the text before it. */
+const BREAKS = [/(?<=\n)/, /(?<=[.!?;]\s)/, /(?<=\s)/];
+
+/** The blocks of a source (split at blank lines), each under the headings it stands under; headings open the next block. */
+function blocksOf(content: string): Block[] {
+    const lines = content.split(/\r?\n/);
+    const fenced = fencedLines(lines);
+    const headingOf = (i: number): RegExpExecArray | null => (fenced[i] ? null : /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(lines[i]));
+    // One level-1 heading is the title of the source, not a section of it.
+    const oneTitle = lines.filter((_, i) => headingOf(i)?.[1].length === 1).length === 1 && lines.some((_, i) => (headingOf(i)?.[1].length ?? 1) > 1);
+    const blocks: Block[] = [];
+    let path: Array<{ level: number; name: string }> = [];
+    let heads: string[] = [];
+    let body: string[] = [];
+    const section = (): string => path.filter((p) => !(oneTitle && p.level === 1)).map((p) => p.name).join(' / ').slice(0, 300);
+    const flush = (): void => {
+        if (body.length > 0) { blocks.push({ section: section(), text: [...heads, ...body].join('\n') }); heads = []; body = []; }
+    };
+    lines.forEach((line, i) => {
+        const h = headingOf(i);
+        if (h && h[2]) {
+            flush();
+            // A heading with nothing under it, followed by one that is not below it, is still said
+            if (heads.length > 0 && path.length > 0 && path[path.length - 1].level >= h[1].length) { blocks.push({ section: section(), text: heads.join('\n') }); heads = []; }
+            path = [...path.filter((p) => p.level < h[1].length), { level: h[1].length, name: h[2] }];
+            heads.push(h[2]);
+        } else if (line.trim() === '' && !fenced[i]) flush();
+        else body.push(line.trimEnd());
+    });
+    flush();
+    if (heads.length > 0) blocks.push({ section: section(), text: heads.join('\n') });
+    return blocks;
+}
+
+/** Build the catalogue. Ids are short and stable (`e1`, `e2`, …). */
+export function buildSourceCatalog(sources: readonly CatalogSourceInput[], options: CatalogOptions = {}): SourceCatalog {
+    const maxTotalChars = options.maxTotalChars ?? DEFAULTS.maxTotalChars;
+    const maxSpanChars = options.maxSpanChars ?? DEFAULTS.maxSpanChars;
+    const firstId = options.firstId ?? 1;
+    const spans: EvidenceSpan[] = [];
+    const leftOut: Array<{ ref: string; section: string }> = [];
+    let used = 0;
+    let full = false;
     for (const src of sources) {
         if (!src || typeof src.content !== 'string') continue;
         const ref = src.ref || 'source';
-        for (const text of splitParagraphs(src.content, maxSpanChars)) {
-            candidates.push({ ref, text, hasNumber: HAS_DIGIT.test(text), order: order++ });
+        for (const block of blocksOf(src.content)) {
+            for (const chunk of pack(block.text, maxSpanChars, BREAKS)) {
+                const text = chunk.trim();
+                if (!text) continue;
+                full ||= used + text.length > maxTotalChars && spans.length > 0;
+                if (full) {
+                    if (!leftOut.some((l) => l.ref === ref && l.section === block.section)) leftOut.push({ ref, section: block.section });
+                    continue;
+                }
+                spans.push({ id: `e${firstId + spans.length}`, source_ref: ref, text, ...(block.section ? { section: block.section } : {}) });
+                used += text.length;
+            }
         }
     }
-    // Number-bearing first; ties keep document order (stable).
-    candidates.sort((a, b) => (a.hasNumber === b.hasNumber ? a.order - b.order : a.hasNumber ? -1 : 1));
+    return { spans, leftOut };
+}
 
-    const out: EvidenceSpan[] = [];
-    let usedChars = 0;
-    for (const c of candidates) {
-        if (out.length >= maxSpans) break;
-        if (usedChars + c.text.length > maxTotalChars && out.length > 0) break;
-        out.push({ id: `e${out.length + 1}`, source_ref: c.ref, text: c.text });
-        usedChars += c.text.length;
-    }
-    return out;
+/** {@link buildSourceCatalog} without the list of what did not fit. */
+export function buildEvidenceCatalog(sources: readonly CatalogSourceInput[], options: CatalogOptions = {}): EvidenceSpan[] {
+    return buildSourceCatalog(sources, options).spans;
+}
+
+/** The first id that no span of the catalogue has, as a number for `firstId`. */
+export function nextSpanId(catalog: readonly EvidenceSpan[]): number {
+    return catalog.reduce((n, s) => Math.max(n, Number(/^e(\d+)$/.exec(s.id)?.[1] ?? 0)), 0) + 1;
 }
