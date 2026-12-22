@@ -220,12 +220,12 @@ export const NO_OWNER = 'No owner yet';
 /** Under the heading of a person who was not at the meeting */
 export const AWAY_LINE = '*Was not at the meeting: tell them.*';
 
-/** A name the speaker step gave a diarization label keeps the label in brackets: "Kenneth (Speaker 6)". */
+/** A name the speaker step gave a diarization label keeps the label in brackets: "Rowan (Speaker 6)". */
 const NAMED_LABEL = /\s*\((?:speaker|participant|guest|voice)\s*\d+\)$/i;
 
 /**
  * The heading an owner is filed under: the person's own names collapse to the first one, TBC and empty to Unassigned, and a named
- * speaker label ("Kenneth (Speaker 6)") files under the name. `nobody`: what the layout calls nobody ({@link NO_OWNER}).
+ * speaker label ("Rowan (Speaker 6)") files under the name. `nobody`: what the layout calls nobody ({@link NO_OWNER}).
  */
 export function ownerHeading(owner: string, myNames: readonly string[], nobody = 'Unassigned'): string {
     const clean = ownerName(owner);
