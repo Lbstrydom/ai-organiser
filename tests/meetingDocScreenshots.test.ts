@@ -119,14 +119,14 @@ describe('a run over screenshots', () => {
         expect(found.ok && found.value.links[0].lines[0]).toMatchObject({ text: BOARD, more: [{ base64: 'cccc' }] });
         expect((await w.service.add(run, [0])).ok).toBe(true);
         const note = w.state.files.get(NOTE)!;
-        const own = [...w.state.files.entries()].filter(([path]) => path !== NOTE && path.startsWith('Transcripts/Screenshot a (')).map(([, text]) => text).join('\n');
+        const own = [...w.state.files.entries()].filter(([path]) => path !== NOTE && path.startsWith('Transcripts/Picture 1 (')).map(([, text]) => text).join('\n');
         expect(own).toContain('- Task | Owner | Due | State\n- Order paint | Alex Example | 3 May | Late');
         expect(own).toContain('Read by AI from the picture.');
         expect(note).not.toContain('Order paint');
-        expect(note).toContain('Screenshot a (1 picture)');
+        expect(note).toContain('Picture 1 (1 picture)');
         expect(withoutDocuments(note)).toBe(before);
         const opened = await w.service.open(NOTE);
-        expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'Screenshot a (1 picture)', changed: false }]);
+        expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'Picture 1 (1 picture)', changed: false }]);
     });
 
     it('keeps the order of several screenshots, one request each', async () => {
@@ -139,7 +139,7 @@ describe('a run over screenshots', () => {
         await w.service.find(run, signal(), () => {});
         expect((await w.service.add(run, [0, 1])).ok).toBe(true);
         const note = w.state.files.get(NOTE)!;
-        expect(note.indexOf('Screenshot a (')).toBeLessThan(note.indexOf('Screenshot b ('));
+        expect(note.indexOf('Picture 1 (')).toBeLessThan(note.indexOf('Picture 2 ('));
     });
 
     it('marks a text that did not fit', async () => {

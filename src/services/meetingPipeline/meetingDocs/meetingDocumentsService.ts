@@ -15,7 +15,7 @@ import { isMeetingNote } from '../meetingClaim';
 import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import { correctLines, parseCorrections } from '../transcriptCorrections';
 import {
-    addPart, convertEarlier, documentBody, earlierParts, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type Coverage, type SheetCoverage,
+    addPart, convertEarlier, documentBody, earlierParts, findBlock, partFileOf, relabelPart, removePart, renderPart, retitle, type DocPart, type Extract, type ExtractLine, type FoundPart, type Coverage, type SheetCoverage,
 } from './documentBlock';
 import { documentKindOf, readDocument, type ReaderPorts } from './documentReader';
 import { suggestDocuments, type DocumentSources, type SourceFile, type SuggestionCandidate } from './documentSources';
@@ -25,8 +25,10 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import { cleanTitle, documentFileName, documentFileText, reflectedLines, type AgendaForCheck, type AgendaRead } from './agendaCheck';
-import { documentListOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths } from '../agendaLink';
+import { cleanTitle, documentFileName, documentFileText, documentLabel, reflectedLines, type AgendaForCheck, type AgendaRead } from './agendaCheck';
+import { AGENDA_KEY, agendaPathOf, documentListOf, DOCUMENTS_KEY, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths, withoutProperty } from '../agendaLink';
+import { isRawPictureName, pictureAgenda, pictureName } from './pictureAgenda';
+import { pictureDocument, pictureFile, type PictureFile } from './pictureFile';
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaPointsOf, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
@@ -83,7 +85,14 @@ export interface DocumentsPorts {
     saveDocumentFile?(near: string, name: string, text: string): Promise<Result<string>>;
 }
 
-export interface ExistingSource { id: string; name: string; talk: string; changed: boolean }
+export interface ExistingSource {
+    id: string;
+    name: string;
+    talk: string;
+    changed: boolean;
+    /** A picture added earlier whose text is on file: it can be made the agenda, or a document, without the picture. */
+    picture?: { agenda: boolean };
+}
 export interface Opened {
     sources: ExistingSource[];
     recipient: Recipient;
@@ -103,6 +112,8 @@ export interface PickedDocument {
     vaultPath?: string;
     doc: ReadDocument;
     options: { notes: boolean; hidden: boolean };
+    /** Set for a picture's own document file read back: the part of the note it belongs to. */
+    partId?: string;
 }
 export interface Chosen {
     picked: PickedDocument;
@@ -113,6 +124,8 @@ export interface Chosen {
     list?: ListOptions;
     /** The person says it is the meeting's agenda: its points are compared with the talk, no extracts are copied. */
     agenda?: true;
+    /** A picture that is only read here, not compared: the note's remake reads its text, as the agenda or as context. */
+    readOnly?: true;
 }
 export interface ListOptions extends ListChoice {
     /** The sheet with the list, by its number; without meaning for a picture. */
@@ -140,7 +153,7 @@ export interface FoundList { name: string; tool: Tool; picture: PictureImage[]; 
 export type ListsState = { at: 'approve'; found: number; extra: number } | { at: 'ready'; lists: FoundList[] };
 export interface Preview {
     recipient: Recipient;
-    files: Array<{ name: string; places: number; compared: number; pictures: number; rows: number; keptOut: number; agenda?: true }>;
+    files: Array<{ name: string; places: number; compared: number; pictures: number; rows: number; keptOut: number; agenda?: true; readOnly?: true }>;
     /** All requests of the run, and how often the transcript goes out. */
     requests: number;
     transcriptSends: number;
@@ -159,6 +172,25 @@ export interface Progress { done: number; total: number; step?: ListStep }
 export interface Pasted { name: string; bytes: Uint8Array }
 /** A file to name with the meeting, and the id of its earlier documents part, if there is one. */
 export interface Named { picked: PickedDocument; replaceId?: string }
+/** Files of the vault named with the meeting by the same press. */
+export interface NamedFiles { agenda?: Named; documents: readonly Named[] }
+/** An edit that named files with the meeting: the note before and after, so it can be taken back when the remake does not happen. */
+export interface NamedEdit { before: string; after: string; agenda: boolean; documents: boolean }
+export interface Added { added: number; lists?: number; named?: NamedEdit }
+/** What was read from one picture of the run. */
+export interface ReadPicture {
+    /** Its number among the run's files */
+    file: number;
+    /** What the note will call it */
+    name: string;
+    /** The person or the app says it is the agenda */
+    agenda: boolean;
+    /** It reads like an agenda */
+    looks: boolean;
+    topics: string[];
+    /** Some text was read from it */
+    read: boolean;
+}
 
 export type DocumentPick = { vaultPath: string } | { diskPath: string } | { pasted: Pasted };
 export interface PictureTexts {
@@ -247,7 +279,7 @@ export class MeetingDocumentsService {
             const { files, claimed } = this.d.inboxFiles();
             const recorded = this.d.recordedMs(notePath);
             return ok({
-                sources: block.state === 'ok' ? block.parts.map((p: FoundPart) => ({ id: p.id, name: p.name, talk: p.talk, changed: p.changed })) : [],
+                sources: await this.openedSources(note.value, block.state === 'ok' ? block.parts : []),
                 recipient: this.d.recipient(),
                 passages: passagesOf(note.value.lines).length,
                 suggestions: recorded === null ? [] : suggestDocuments(files.filter((f) => pathExclusion(f.path, this.d.policy()) === null), recorded, claimed),
@@ -275,6 +307,42 @@ export class MeetingDocumentsService {
         });
     }
 
+
+    private async openedSources(note: Note, parts: readonly FoundPart[]): Promise<ExistingSource[]> {
+        const pictures = this.agendaWithMeeting() ? await this.notePictures(note.text, note.meetingId) : [];
+        const agenda = agendaPathOf(note.text);
+        return parts.map((p) => {
+            const picture = pictures.find((x) => x.id === p.id);
+            return { id: p.id, name: p.name, talk: p.talk, changed: p.changed, ...(picture ? { picture: { agenda: picture.path === agenda } } : {}) };
+        });
+    }
+
+    /** The pictures the note's documents block holds whose text is on file, whole, and may be read. */
+    private async notePictures(note: string, meetingId: string): Promise<Array<{ id: string; path: string; own: PictureFile }>> {
+        const block = findBlock(note.split(/\r?\n/));
+        if (block.state !== 'ok') return [];
+        const out: Array<{ id: string; path: string; own: PictureFile }> = [];
+        for (const part of block.parts) {
+            const path = part.changed || part.legacy ? null : partFileOf(note, part.id);
+            if (path === null) continue;
+            const read = await this.readPictureFile(path, meetingId);
+            if (read.ok) out.push({ id: part.id, path, own: read.value.own });
+        }
+        return out;
+    }
+
+    /** A picture's own file, only as the app wrote it for this meeting; keep-out rules apply to it as to any file. */
+    private async readPictureFile(path: string, meetingId: string): Promise<Result<{ own: PictureFile; raw: string }>> {
+        const policy = this.d.policy();
+        if (pathExclusion(path, policy) !== null) return err('meeting-docs-kept-out');
+        const raw = await this.d.readText(path);
+        if (!raw.ok || raw.value === null) return err('meeting-docs-unreadable');
+        const own = pictureFile(raw.value);
+        if (!own || !own.whole || own.of !== meetingId) return err('meeting-docs-unreadable');
+        // With its properties, and again as plain text, so a word in either keeps it out.
+        if (exclusionReason(path, raw.value, policy) !== null || exclusionReason(path, `\n${own.title}\n${own.text}`, policy) !== null) return err('meeting-docs-kept-out');
+        return ok({ own, raw: raw.value });
+    }
 
     private openedLists(note: Note): NonNullable<Opened['lists']> {
         const block = findTaskBlock(note.text);
@@ -352,7 +420,7 @@ export class MeetingDocumentsService {
         if (chosen.length < all.length && !note.lists) return err('meeting-docs-run-ended');
         const files: RunFile[] = chosen.map((c) => {
             // A screenshot is nothing but its picture, so there is nothing to leave out.
-            const use = !c.agenda && (c.picked.doc.kind === 'image' || (c.pictures && vision));
+            const use = c.picked.doc.kind === 'image' || (!c.agenda && !c.readOnly && c.pictures && vision);
             const full = c.picked.doc;
             const doc: ReadDocument = use ? full : { ...full, pictures: [], places: full.places.map((p) => ({ ...p, parts: p.parts.filter((x) => x.picture === undefined) })) };
             const rows = doc.kind === 'xlsx' ? this.allowedRows(c, doc, note) : { doc, keptOut: 0, sheetsNotChosen: 0 };
@@ -374,17 +442,7 @@ export class MeetingDocumentsService {
             for (let i = 0; i < f.doc.pictures.length; i += perRequest) batches.push({ file, pictures: f.doc.pictures.slice(i, i + perRequest) });
         }
         const recipient = this.d.recipient();
-        const agendas = files.filter((f) => f.agenda).length;
-        // The parts of the talk are the same objects for every file; an agenda takes the whole talk in one.
-        const talkParts = Math.max(new Set(plan.value.requests.map((r) => r.passages)).size, Math.min(agendas, 1));
-        const preview: Preview = {
-            recipient,
-            files: files.map((f, i) => ({ name: f.picked.name, places: f.doc.counts.total, compared: plan.value.compared[i], pictures: f.doc.pictures.length, rows: rowsOf(f.doc), keptOut: f.keptOut, ...(f.agenda ? { agenda: true as const } : {}) })),
-            requests: batches.length + plan.value.requests.length + agendas,
-            transcriptSends: plan.value.requests.length + agendas,
-            steps: { pictures: batches.length, compare: plan.value.requests.length, agenda: agendas },
-            talkParts,
-        };
+        const preview: Preview = previewOf(recipient, files, plan.value, batches.length);
         if (chosen.length === all.length || !note.lists) return ok({ preview, files, plan: plan.value, passages, batches, recipient });
         const lists = this.listSources(all);
         if (!lists.ok) return lists;
@@ -641,16 +699,19 @@ export class MeetingDocumentsService {
                 onProgress({ done: run.pictureBatches.length + run.answers.size, total: run.handle.preview.requests });
             }
             for (const [i, file] of run.files.entries()) {
-                if (!file.agenda || run.agendas.has(i)) continue;
+                if (!file.agenda || file.readOnly || run.agendas.has(i)) continue;
                 if (signal.aborted) return err('meeting-docs-cancelled');
+                const agendaDoc = agendaDocument(file);
+                // A picture in which no point was found: the transcript is not sent for it.
+                if (file.doc.kind === 'image' && agendaText(agendaDoc) === '') { run.agendas.set(i, { points: [], leftOut: 0 }); continue; }
                 const may = await this.maySend(run);
                 if (!may.ok) return may;
                 if (signal.aborted) return err('meeting-docs-cancelled');
                 onProgress({ done: run.pictureBatches.length + run.answers.size + run.agendas.size, total: run.handle.preview.requests });
-                const answer = await this.d.askText(agendaPrompt(run.passages, file.doc), Math.min(AGENDA_ANSWER_TOKENS, this.d.outputLimit()), signal);
+                const answer = await this.d.askText(agendaPrompt(run.passages, agendaDoc), Math.min(AGENDA_ANSWER_TOKENS, this.d.outputLimit()), signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                 if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');
-                const parsed = parseAgendaAnswer(answer.content ?? '', run.passages, file.doc);
+                const parsed = parseAgendaAnswer(answer.content ?? '', run.passages, agendaDoc);
                 if (!parsed.ok) return parsed;
                 run.agendas.set(i, parsed.value);
                 onProgress({ done: run.pictureBatches.length + run.answers.size + run.agendas.size, total: run.handle.preview.requests });
@@ -690,10 +751,49 @@ export class MeetingDocumentsService {
         return out;
     }
 
+    /** What a file is called in the note: a picture named only after its capture takes the title read from it. */
+    private partName(run: Run, file: number): string {
+        const f = run.files[file];
+        if (f.doc.kind !== 'image') return f.picked.name;
+        return pictureName(f.picked.name, textOfPicture(f), f.agenda === true, run.files.slice(0, file + 1).filter((x) => x.doc.kind === 'image').length);
+    }
+
+    /** The pictures of the run as they were read, and which of them reads like an agenda. Nothing is sent. */
+    pictures(handle: ComparisonRun): ReadPicture[] {
+        const run = this.live(handle);
+        if (!run) return [];
+        return run.files.flatMap((f, i): ReadPicture[] => {
+            if (f.doc.kind !== 'image') return [];
+            const text = textOfPicture(f);
+            const read = pictureAgenda(text);
+            return [{ file: i, name: this.partName(run, i), agenda: f.agenda === true, looks: read.looks, topics: read.topics.map((t) => t.topic), read: text.trim() !== '' }];
+        });
+    }
+
+    /**
+     * Which picture of the run is the agenda (`null`: none), said after the pictures were read and before anything else is sent. The
+     * requests are planned again: an agenda picture is not compared as a document.
+     */
+    sortPictures(handle: ComparisonRun, agenda: number | null): Result<void> {
+        const run = this.live(handle);
+        if (!run) return err('meeting-docs-run-ended');
+        const files = run.files.map((f, i) => (f.doc.kind === 'image' ? { ...f, agenda: i === agenda ? true as const : undefined } : f));
+        // Pictures that are only read are in no request: their part can be said until the note is written.
+        if (files.every((f) => f.doc.kind !== 'image' || f.readOnly)) { run.files = files; return ok(undefined); }
+        if (run.answers.size > 0 || run.agendas.size > 0 || run.links !== null) return err('meeting-docs-run-ended');
+        const plan = planFiles({ passages: run.passages, files, providerChars: this.d.providerChars(), picturesPerRequest: pictureBudget(this.d.outputLimit()).perRequest });
+        if (!plan.ok) return err(plan.error);
+        run.files = files;
+        run.plan = plan.value;
+        const lists = run.handle.preview.lists;
+        (run.handle as { preview: Preview }).preview = { ...previewOf(run.recipient, files, plan.value, run.pictureBatches.length), ...(lists ? { lists } : {}) };
+        return ok(undefined);
+    }
+
     private agendaPart(run: Run, file: number, agenda: AgendaResult): DocPart {
         const { picked, doc } = run.files[file];
         return {
-            id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts: [], agenda,
+            id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: this.partName(run, file), extracts: [], agenda,
             ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
             coverage: coverageOf(run.files[file], doc.places.length),
         };
@@ -719,28 +819,49 @@ export class MeetingDocumentsService {
         extracts.sort((a, b) => a.place - b.place || (a.row ?? 0) - (b.row ?? 0));
         const picked = f.picked;
         return {
-            id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts,
+            id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: this.partName(run, file), extracts,
             ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
             ...(doc.unnamedSections ? { unnamedSections: true as const } : {}),
             coverage: coverageOf(f, run.plan.compared[file]),
         };
     }
 
+    /** A picture that was only read here: its whole text, as its own file holds it, so the note can name that file. */
+    private picturePart(run: Run, file: number): DocPart {
+        const f = run.files[file];
+        const { picked, doc } = f;
+        return {
+            id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: this.partName(run, file),
+            extracts: [{ place: 1, title: '', lines: [{ kind: 'picture', text: textOfPicture(f) }], said: [] }],
+            ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
+            coverage: coverageOf(f, doc.places.length),
+        };
+    }
+
     /**
      * Writes the ticked links, one part per file, in one edit. `replace` names, per file number, an earlier part to take the place of.
      * The run is used up only when the edit has succeeded. `lists`: per shared task list what the person decided; they go in with the same edit.
+     * `named`: files of the vault named with the meeting by this press. A picture that was only read is named by its own file, in the same
+     * edit; `named` in the result then says what to take back if the note cannot be made again.
      */
     async add(handle: ComparisonRun, chosen: readonly number[], replace: Readonly<Record<number, string>> = {}, lists: ReadonlyArray<ListDecision & { replaceId?: string }> = [],
         /** Numbers of the files whose agenda check goes into the note. */
-        agendas: readonly number[] = []): Promise<Result<{ added: number; lists?: number }>> {
+        agendas: readonly number[] = [], named?: NamedFiles): Promise<Result<Added>> {
         return guard(async () => {
             const run = this.live(handle);
-            if (!run || (!run.links && run.files.length > 0) || (chosen.length === 0 && lists.length === 0 && agendas.length === 0)) return err('meeting-docs-run-ended');
+            if (!run || (!run.links && run.files.length > 0)) return err('meeting-docs-run-ended');
+            const readOnly = run.files.flatMap((f, i) => (f.readOnly && textOfPicture(f).trim() !== '' ? [i] : []));
+            const vault = [...(named?.agenda ? [named.agenda] : []), ...(named?.documents ?? [])];
+            if (chosen.length === 0 && lists.length === 0 && agendas.length === 0 && readOnly.length === 0 && vault.length === 0) return err('meeting-docs-run-ended');
             if (agendas.some((f) => !run.agendas.get(f)?.points.length)) return err('meeting-docs-run-ended');
             if (lists.length > 0 && (!run.lists?.found || lists.length !== run.lists.files.length)) return err('meeting-docs-run-ended');
             const links = chosen.map((id) => run.links?.[id]);
             if (links.some((l) => l === undefined) || new Set(chosen).size !== chosen.length) return err('meeting-docs-run-ended');
             if (!this.d.enabled()) return err('meeting-docs-run-ended');
+            if (vault.length > 0) {
+                const may = this.mayName(vault);
+                if (!may.ok) return may;
+            }
             const note = await this.readNote(run.notePath);
             if (!note.ok) return note;
             if (note.value.meetingId !== run.meetingId) return err('meeting-docs-not-meeting');
@@ -748,7 +869,8 @@ export class MeetingDocumentsService {
             if (!this.d.writable(run.notePath)) return err('meeting-docs-kept-out');
             if (lists.length > 0 && note.value.lists?.talk !== run.lists?.talk) return err(note.value.lists ? 'meeting-docs-transcript-changed' : 'meeting-docs-run-ended');
             let listsAdded = 0;
-            const parts = run.files.flatMap((_, file) => {
+            const parts = run.files.flatMap((f, file): Array<{ part: DocPart; replaceId: string | undefined; role?: 'agenda' | 'document' }> => {
+                if (readOnly.includes(file)) return [{ part: this.picturePart(run, file), replaceId: replace[file], role: f.agenda ? 'agenda' : 'document' }];
                 const agenda = agendas.includes(file) ? run.agendas.get(file) : undefined;
                 if (agenda) return [{ part: this.agendaPart(run, file, agenda), replaceId: replace[file] }];
                 const own = (links as FoundLink[]).filter((l) => l.file === file);
@@ -759,11 +881,19 @@ export class MeetingDocumentsService {
                 const made = await this.saveFile(x.part.name, x.part.id, run.meetingId, note.value.transcript, documentBody(x.part), x.part.link);
                 if (!made.ok) return made;
                 if (made.value !== undefined) x.part.file = made.value;
+                // Without its own file there is nothing the note could name.
+                else if (x.role) return err('meeting-docs-file-not-saved');
             }
             // A part about to be replaced keeps no earlier file: the one just written is its file.
             const replaced = new Set(parts.flatMap((x) => [x.part.id, ...(x.replaceId !== undefined ? [x.replaceId] : [])]));
             const earlier = await this.saveEarlier(note.value.text, run.meetingId, note.value.transcript, replaced);
             if (!earlier.ok) return earlier;
+            const pictureAgendaFile = parts.find((x) => x.role === 'agenda')?.part.file;
+            const agendaPath = pictureAgendaFile ?? named?.agenda?.picked.vaultPath;
+            const documents = [...parts.flatMap((x) => (x.role === 'document' && x.part.file !== undefined ? [x.part.file] : [])),
+                ...(named?.documents ?? []).flatMap((n) => (n.picked.vaultPath === undefined ? [] : [n.picked.vaultPath]))];
+            const naming = agendaPath !== undefined || documents.length > 0;
+            let edit: NamedEdit | undefined;
             const apply = (current: string): Result<string> => {
                 // Cancel, closing or a new press may have come while the note was read.
                 if (this.run !== run) return err('meeting-docs-run-ended');
@@ -788,14 +918,76 @@ export class MeetingDocumentsService {
                     text = next.value;
                     listsAdded++;
                 }
+                if (naming) {
+                    const next = withNames(text, agendaPath, documents);
+                    if (!next.ok) return next;
+                    const cleared = dropEarlierChecks(next.value, vault);
+                    if (!cleared.ok) return cleared;
+                    text = cleared.value;
+                    edit = { before: current, after: text, agenda: agendaPath !== undefined, documents: documents.length > 0 };
+                }
                 return text === current && lists.length > 0 && parts.length === 0 && listsAdded === 0 ? err('meeting-tasks-nothing-ticked') : ok(text);
             };
             const written = await this.writeNote(run.notePath, note.value.text, apply);
             if (!written.ok) return written;
             run.used = true;
             if (this.run === run) this.drop();
-            return ok({ added: chosen.length, ...(lists.length > 0 ? { lists: listsAdded } : {}) });
+            return ok({ added: chosen.length, ...(lists.length > 0 ? { lists: listsAdded } : {}), ...(edit ? { named: edit } : {}) });
         });
+    }
+
+    /** Files of the vault may be named: every one in the vault, so every computer finds the same one, and none kept out. */
+    private mayName(files: readonly Named[]): Result<void> {
+        if (!this.agendaWithMeeting()) return err('meeting-docs-run-ended');
+        for (const n of files) {
+            const path = n.picked.vaultPath;
+            if (path === undefined) return err('meeting-docs-agenda-not-in-vault');
+            if (pathExclusion(path, this.d.policy()) !== null) return err('meeting-docs-kept-out');
+        }
+        return ok(undefined);
+    }
+
+    /**
+     * Makes a picture that is already in the note its agenda (`agendaId`), or none of them (`null`), from the text on file: the picture is
+     * not needed and nothing is sent. Every other picture on file is named as a document. The window then makes the note again.
+     */
+    async changeRoles(notePath: string, agendaId: string | null): Promise<Result<NamedEdit>> {
+        return guard(async () => {
+            if (!this.d.enabled() || !this.agendaWithMeeting()) return err('meeting-docs-run-ended');
+            const note = await this.readNote(notePath);
+            if (!note.ok) return note;
+            const pictures = await this.notePictures(note.value.text, note.value.meetingId);
+            const chosen = agendaId === null ? undefined : pictures.find((p) => p.id === agendaId);
+            if (agendaId !== null && !chosen) return err('meeting-docs-unreadable');
+            let edit: NamedEdit | undefined;
+            const written = await this.writeNote(notePath, note.value.text, (current) => {
+                if (isMeetingNote(current)?.meetingId !== note.value.meetingId) return err('meeting-docs-not-meeting');
+                const was = agendaPathOf(current);
+                // An agenda that is one of these pictures is taken away; one the person named otherwise stays.
+                const agenda = chosen ? chosen.path : pictures.some((p) => p.path === was) ? null : undefined;
+                const documents = pictures.filter((p) => p !== chosen).map((p) => p.path);
+                const named = withNames(current, agenda, documents);
+                if (!named.ok) return named;
+                let text = named.value;
+                for (const [i, p] of pictures.entries()) {
+                    const isAgenda = p === chosen;
+                    const derived = [true, false].some((a) => p.own.title === pictureName('Screenshot', p.own.text, a, i + 1));
+                    const name = isRawPictureName(p.own.title) || derived ? pictureName('Screenshot', p.own.text, isAgenda, i + 1) : p.own.title;
+                    // A picture that was the agenda keeps its link only: one note shows one check.
+                    text = relabelPart(text, p.id, documentLabel(name, 'image', 1), p.path === was && !isAgenda);
+                }
+                text = retitle(text);
+                edit = { before: current, after: text, agenda: chosen !== undefined, documents: documents.length > 0 };
+                return ok(text);
+            });
+            if (!written.ok) return written;
+            return edit ? ok(edit) : err('meeting-docs-unreadable');
+        });
+    }
+
+    /** Takes back an edit that named files, when the note could not be made again. A note that changed meanwhile is left as it is. */
+    async undoNamed(notePath: string, edit: NamedEdit): Promise<Result<void>> {
+        return guard(async () => this.writeNote(notePath, edit.after, (current) => (current === edit.after ? ok(edit.before) : err('meeting-docs-block-changed'))));
     }
 
     private async saveFile(name: string, id: string, meetingId: string, near: string, body: readonly string[], source?: string): Promise<Result<string | undefined>> {
@@ -847,21 +1039,30 @@ export class MeetingDocumentsService {
      * sent: the window then runs the remake, which reads the agenda with the meeting. The file must be in the vault, so every computer finds the same one.
      */
     async useAgenda(notePath: string, picked: PickedDocument, replaceId?: string): Promise<Result<void>> {
-        return this.nameWithMeeting(notePath, { agenda: { picked, ...(replaceId !== undefined ? { replaceId } : {}) }, documents: [] });
+        const named = await this.nameWithMeeting(notePath, { agenda: { picked, ...(replaceId !== undefined ? { replaceId } : {}) }, documents: [] });
+        return named.ok ? ok(undefined) : named;
     }
 
     /**
      * A file named with the meeting (the agenda or a document), read again at a remake. The keep-out rules are applied now, not when it was
      * named: its folder, and every word of its text, as for anything sent. `notes`: with the speaker notes of a deck.
      */
-    async readNamed(vaultPath: string, notes: boolean, signal: AbortSignal): Promise<Result<ReadDocument>> {
+    async readNamed(vaultPath: string, notes: boolean, signal: AbortSignal, meetingId?: string): Promise<Result<ReadDocument>> {
         return guard(async () => {
-            const picked = await this.readNamedFile(vaultPath, notes, signal);
+            const picked = await this.readNamedFile(vaultPath, notes, signal, meetingId);
             return picked.ok ? ok(picked.value.doc) : picked;
         });
     }
 
-    private async readNamedFile(vaultPath: string, notes: boolean, signal: AbortSignal): Promise<Result<PickedDocument>> {
+    private async readNamedFile(vaultPath: string, notes: boolean, signal: AbortSignal, meetingId?: string): Promise<Result<PickedDocument>> {
+        // The only Markdown file that is read with a meeting is one the app wrote for a picture of that meeting.
+        if (/\.md$/i.test(vaultPath)) {
+            if (!this.d.enabled() || meetingId === undefined) return err('meeting-docs-unreadable');
+            const read = await this.readPictureFile(vaultPath, meetingId);
+            if (!read.ok) return read;
+            const { own, raw } = read.value;
+            return ok({ hash: await this.d.sha256(new TextEncoder().encode(raw)), name: own.title, vaultPath, doc: pictureDocument(own.text), options: { notes: false, hidden: false }, partId: own.id });
+        }
         const picked = await this.read({ vaultPath }, { notes, hidden: false, signal });
         if (!picked.ok) return err(picked.error);
         const text = picked.value.doc.places.filter((p) => p.hidden !== true).flatMap((p) => [p.title, ...p.parts.map((x) => x.text)]).join('\n');
@@ -874,14 +1075,15 @@ export class MeetingDocumentsService {
      * The points of the agenda the note names, for the meeting's reading, with the read they came from (the file's whole checksum, its
      * name and its pages), so its part of the Agenda check is written only from these very bytes (`agendaFromMeeting`).
      */
-    async readAgenda(vaultPath: string, signal: AbortSignal): Promise<Result<AgendaRead>> {
+    async readAgenda(vaultPath: string, signal: AbortSignal, meetingId?: string): Promise<Result<AgendaRead>> {
         return guard(async () => {
-            const picked = await this.readNamedFile(vaultPath, false, signal);
+            const picked = await this.readNamedFile(vaultPath, false, signal, meetingId);
             if (!picked.ok) return err(picked.error);
             const points = agendaPointsOf(picked.value.doc);
             if (!points.ok) return points;
-            const { name, hash, doc } = picked.value;
-            return ok({ points: points.value, source: { path: vaultPath, sha256: hash, name, pages: doc.counts.total } });
+            const { name, hash, doc, partId } = picked.value;
+            const text = partId === undefined ? '' : agendaText(doc);
+            return ok({ points: points.value, source: { path: vaultPath, sha256: hash, name: partId === undefined ? name : pictureName(name, text, true, 1), pages: doc.counts.total, ...(partId !== undefined ? { partId } : {}) } });
         });
     }
 
@@ -898,17 +1100,22 @@ export class MeetingDocumentsService {
             const note = await this.readNote(notePath);
             if (!note.ok) return note;
             const { source } = check;
-            const picked = await this.readNamedFile(source.path, false, signal);
+            const picked = await this.readNamedFile(source.path, false, signal, note.value.meetingId);
             if (!picked.ok) return err(picked.error);
             if (picked.value.hash !== source.sha256) return err('meeting-agenda-changed');
+            const own = picked.value.partId;
             const part: DocPart = {
-                id: hex12(source.sha256), talk: note.value.talk, kind: picked.value.doc.kind, name: source.name, extracts: [], link: source.path,
+                id: own ?? hex12(source.sha256), talk: note.value.talk, kind: picked.value.doc.kind, name: source.name, extracts: [],
                 agenda: { points: [...check.points], leftOut: 0 },
                 coverage: { compared: source.pages, total: source.pages, notRead: 0, hiddenLeftOut: 0 },
+                // A picture's own file is what was read: it is linked, and never written over with the check.
+                ...(own === undefined ? { link: source.path } : { file: source.path }),
             };
-            const made = await this.saveFile(source.name, part.id, note.value.meetingId, note.value.transcript, documentBody(part), source.path);
-            if (!made.ok) return made;
-            if (made.value !== undefined) part.file = made.value;
+            if (own === undefined) {
+                const made = await this.saveFile(source.name, part.id, note.value.meetingId, note.value.transcript, documentBody(part), source.path);
+                if (!made.ok) return made;
+                if (made.value !== undefined) part.file = made.value;
+            }
             const earlier = await this.saveEarlier(note.value.text, note.value.meetingId, note.value.transcript, new Set([part.id]));
             if (!earlier.ok) return earlier;
             return this.writeNote(notePath, note.value.text, (current) => {
@@ -930,47 +1137,25 @@ export class MeetingDocumentsService {
      * out an earlier check of the same files. Nothing is sent: the window then runs the remake, which reads them with the meeting. Every file
      * must be in the vault, so every computer finds the same one.
      */
-    async nameWithMeeting(notePath: string, named: { agenda?: Named; documents: readonly Named[] }): Promise<Result<void>> {
+    async nameWithMeeting(notePath: string, named: NamedFiles): Promise<Result<NamedEdit>> {
         return guard(async () => {
             if (!this.d.enabled() || !this.agendaWithMeeting()) return err('meeting-docs-run-ended');
             const all = [...(named.agenda ? [named.agenda] : []), ...named.documents];
-            if (all.length === 0) return ok(undefined);
-            for (const n of all) {
-                const path = n.picked.vaultPath;
-                if (path === undefined) return err('meeting-docs-agenda-not-in-vault');
-                if (pathExclusion(path, this.d.policy()) !== null) return err('meeting-docs-kept-out');
-            }
+            const may = this.mayName(all);
+            if (!may.ok) return may;
             const note = await this.d.readText(notePath);
             if (!note.ok || note.value === null || !isMeetingNote(note.value)) return err('meeting-docs-not-meeting');
             if (!this.d.writable(notePath)) return err('meeting-docs-kept-out');
-            return this.writeNote(notePath, note.value, (current) => {
+            let edit: NamedEdit = { before: note.value, after: note.value, agenda: named.agenda !== undefined, documents: named.documents.length > 0 };
+            const written = await this.writeNote(notePath, note.value, (current) => {
                 if (!isMeetingNote(current)) return err('meeting-docs-not-meeting');
-                let next: string | null = current;
-                if (named.agenda?.picked.vaultPath !== undefined) next = withAgendaPath(next, named.agenda.picked.vaultPath);
-                const paths = named.documents.flatMap((n) => (n.picked.vaultPath === undefined ? [] : [n.picked.vaultPath]));
-                if (next !== null && paths.length > 0) {
-                    const list = documentListOf(next);
-                    // A list that is wrong is the person's to fix: it is never rewritten, so no file they named is dropped.
-                    if (list === 'invalid') return err('meeting-documents-list-invalid');
-                    const before = list === 'none' ? [] : list;
-                    const combined = [...before, ...paths.filter((p) => !before.includes(p))];
-                    if (combined.length > MAX_MEETING_DOCUMENTS) return err('meeting-documents-too-many');
-                    next = withDocumentPaths(next, combined);
-                }
-                if (next === null) return err('meeting-docs-agenda-not-in-vault');
-                // An earlier check of these files goes in the same edit. One the person changed stays, as a remove would leave it;
-                // a part that is there and unchanged but cannot be taken out stops the whole edit.
-                // Only the part of this very file (its id is its content's hash), never one of another file with the same name.
-                for (const id of all.flatMap((n) => (n.replaceId === undefined || n.replaceId !== hex12(n.picked.hash) ? [] : [n.replaceId]))) {
-                    const block = findBlock(next.split(/\r?\n/));
-                    const part = block.state === 'ok' ? block.parts.find((x) => x.id === id) : undefined;
-                    if (part === undefined || part.changed) continue;
-                    const removed = removePart(next, id);
-                    if (!removed.ok) return removed;
-                    next = removed.value;
-                }
-                return ok(next);
+                const next = withNames(current, named.agenda?.picked.vaultPath, named.documents.flatMap((n) => (n.picked.vaultPath === undefined ? [] : [n.picked.vaultPath])));
+                if (!next.ok) return next;
+                const cleared = dropEarlierChecks(next.value, all);
+                if (cleared.ok) edit = { ...edit, before: current, after: cleared.value };
+                return cleared;
             });
+            return written.ok ? ok(edit) : written;
         });
     }
 
@@ -981,7 +1166,13 @@ export class MeetingDocumentsService {
             if (!note.ok || note.value === null) return err('meeting-docs-not-meeting');
             if (!isMeetingNote(note.value)) return err('meeting-docs-not-meeting');
             if (!this.d.writable(notePath)) return err('meeting-docs-kept-out');
-            return this.writeNote(notePath, note.value, (current) => (isMeetingNote(current) ? (list ? removeTaskPart : removePart)(current, id) : err('meeting-docs-not-meeting')));
+            return this.writeNote(notePath, note.value, (current) => {
+                if (!isMeetingNote(current)) return err('meeting-docs-not-meeting');
+                if (list) return removeTaskPart(current, id);
+                const file = partFileOf(current, id);
+                const removed = removePart(current, id);
+                return removed.ok && file !== null ? ok(unnamed(removed.value, file)) : removed;
+            });
         });
     }
 
@@ -1035,25 +1226,95 @@ export function actionsOf(note: string): Result<NoteAction[]> {
         .map((a, i) => ({ id: `A${i + 1}`, ...a })));
 }
 
+/** All the text read from a picture of the run. */
+const textOfPicture = (f: RunFile): string => (f.doc.kind === 'image' ? [...f.texts.values()].map((t) => t.text).join('\n') : '');
+
+/** An agenda as it is compared here: a picture's is the topics found in its text, one line each. */
+const agendaDocument = (f: RunFile): ReadDocument => (f.doc.kind === 'image'
+    ? pictureDocument(pictureAgenda(textOfPicture(f)).topics.map((t) => `- ${t.topic}`).join('\n'))
+    : f.doc);
+
+/** The note with a file no longer named with the meeting. A list of documents the person wrote wrongly stays as it is. */
+function unnamed(note: string, path: string): string {
+    const next = agendaPathOf(note) === path ? withoutProperty(note, AGENDA_KEY) : note;
+    const list = documentListOf(next);
+    if (list === 'none' || list === 'invalid' || !list.includes(path)) return next;
+    const rest = list.filter((p) => p !== path);
+    return rest.length === 0 ? withoutProperty(next, DOCUMENTS_KEY) : withDocumentPaths(next, rest) ?? next;
+}
+
+/**
+ * The note naming its agenda (`agenda`: a path, `null` for none, left out to keep what it names) and these documents besides those it
+ * named before. The agenda is never also a document.
+ */
+function withNames(note: string, agenda: string | null | undefined, documents: readonly string[]): Result<string> {
+    let next: string | null = agenda === undefined ? note : agenda === null ? withoutProperty(note, AGENDA_KEY) : withAgendaPath(note, agenda);
+    if (next === null) return err('meeting-docs-agenda-not-in-vault');
+    const list = documentListOf(next);
+    // A list that is wrong is the person's to fix: it is never rewritten, so no file they named is dropped.
+    if (list === 'invalid') return documents.length > 0 ? err('meeting-documents-list-invalid') : ok(next);
+    const before = list === 'none' ? [] : list;
+    // A file that is made the agenda now is no longer listed as a document from before.
+    const combined = [...new Set([...before.filter((p) => p !== agenda), ...documents])];
+    if (combined.length > MAX_MEETING_DOCUMENTS) return err('meeting-documents-too-many');
+    if (combined.join('\n') === before.join('\n')) return ok(next);
+    next = combined.length === 0 ? withoutProperty(next, DOCUMENTS_KEY) : withDocumentPaths(next, combined);
+    return next === null ? err('meeting-docs-agenda-not-in-vault') : ok(next);
+}
+
+/**
+ * The note without an earlier check of these very files (a part's id is its content's hash, never one of another file with the same
+ * name), in the edit that names them. One the person changed stays, as a remove would leave it.
+ */
+function dropEarlierChecks(note: string, files: readonly Named[]): Result<string> {
+    let next = note;
+    for (const id of files.flatMap((n) => (n.replaceId === undefined || n.replaceId !== hex12(n.picked.hash) ? [] : [n.replaceId]))) {
+        const block = findBlock(next.split(/\r?\n/));
+        const part = block.state === 'ok' ? block.parts.find((x) => x.id === id) : undefined;
+        if (part === undefined || part.changed) continue;
+        const removed = removePart(next, id);
+        if (!removed.ok) return removed;
+        next = removed.value;
+    }
+    return ok(next);
+}
+
+/** What a press with this plan would send; shared task lists are added by the caller. */
+function previewOf(recipient: Recipient, files: readonly RunFile[], plan: LinkPlan, pictureRequests: number): Preview {
+    const agendas = files.filter((f) => f.agenda && !f.readOnly).length;
+    // The parts of the talk are the same objects for every file; an agenda takes the whole talk in one.
+    const talkParts = Math.max(new Set(plan.requests.map((r) => r.passages)).size, Math.min(agendas, 1));
+    return {
+        recipient,
+        files: files.map((f, i) => ({ name: f.picked.name, places: f.doc.counts.total, compared: plan.compared[i] ?? 0, pictures: f.doc.pictures.length, rows: rowsOf(f.doc), keptOut: f.keptOut, ...(f.agenda ? { agenda: true as const } : {}), ...(f.readOnly ? { readOnly: true as const } : {}) })),
+        requests: pictureRequests + plan.requests.length + agendas,
+        transcriptSends: plan.requests.length + agendas,
+        steps: { pictures: pictureRequests, compare: plan.requests.length, agenda: agendas },
+        talkParts,
+    };
+}
+
 const agendaPrompt = (passages: readonly Passage[], doc: ReadDocument): string => buildAgendaPrompt(talkData(passages), agendaData(agendaText(doc)));
 
 /** The link requests of the documents, and one request for each agenda, which takes the whole talk. */
 function planFiles(input: { passages: readonly Passage[]; files: readonly RunFile[]; providerChars: number; picturesPerRequest: number }): ReturnType<typeof planRequests> {
-    const documents = input.files.map((f, i) => ({ f, i })).filter((x) => !x.f.agenda);
-    const agendas = input.files.map((f, i) => ({ f, i })).filter((x) => x.f.agenda);
+    const documents = input.files.map((f, i) => ({ f, i })).filter((x) => !x.f.agenda && !x.f.readOnly);
+    const agendas = input.files.map((f, i) => ({ f, i })).filter((x) => x.f.agenda && !x.f.readOnly);
     const none = { ok: true as const, value: { requests: [], compared: [], pictureRequests: 0, total: 0 } };
     const plan = documents.length === 0 ? none
         : planRequests({ passages: input.passages, files: documents.map((x) => x.f.doc), providerChars: input.providerChars, picturesPerRequest: input.picturesPerRequest });
     // `planRequests` counts the documents only; the caller counts all files.
     if (!plan.ok) return { ...plan, file: documents[plan.file]?.i ?? plan.file };
-    if (agendas.length === 0) return plan;
-    const limit = Math.min(MAX_AGENDA_REQUEST_CHARS, input.providerChars);
-    const total = plan.value.total + agendas.length;
-    const tooLong = agendas.find((a) => agendaPrompt(input.passages, a.f.doc).length > limit);
-    if (tooLong || total > MAX_REQUESTS_PER_RUN || input.passages.length === 0) return { ok: false, error: 'meeting-docs-too-much', file: (tooLong ?? agendas[0]).i };
+    // Numbered over all files again, also when a file that is only read stands between them.
     const compared = input.files.map(() => 0);
     plan.value.compared.forEach((n, i) => { compared[documents[i].i] = n; });
-    return { ok: true, value: { requests: plan.value.requests.map((r) => ({ ...r, file: documents[r.file].i })), compared, pictureRequests: plan.value.pictureRequests, total } };
+    const all = { ...plan.value, requests: plan.value.requests.map((r) => ({ ...r, file: documents[r.file].i })), compared };
+    if (agendas.length === 0) return { ok: true, value: all };
+    const limit = Math.min(MAX_AGENDA_REQUEST_CHARS, input.providerChars);
+    const total = plan.value.total + agendas.length;
+    const tooLong = agendas.find((a) => agendaPrompt(input.passages, agendaDocument(a.f)).length > limit);
+    if (tooLong || total > MAX_REQUESTS_PER_RUN || input.passages.length === 0) return { ok: false, error: 'meeting-docs-too-much', file: (tooLong ?? agendas[0]).i };
+    return { ok: true, value: { ...all, total } };
 }
 
 const rowsOf = (doc: ReadDocument): number => (doc.kind === 'xlsx' ? doc.places.reduce((n, p) => n + p.parts.length, 0) : 0);

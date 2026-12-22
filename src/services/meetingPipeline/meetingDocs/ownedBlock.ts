@@ -12,6 +12,8 @@ export interface BlockKind {
     close: string;
     /** The two fixed lines at the top. */
     heading: string;
+    /** Another heading a block of today may carry: the block's content decides which of the two it has. */
+    alsoHeading?: string;
     /** The second fixed line; none: the heading is the only fixed line (the note never explains itself). */
     sentence?: string;
     partPrefix: string;
@@ -108,7 +110,7 @@ export function findOwned(kind: BlockKind, lines: readonly string[]): FoundBlock
             const first = inside.findIndex((l) => l.trim() !== '');
             const legacy = kind.headless === true && first >= 0 && inside[first].startsWith('### ');
             // An oldest-format part (under an earlier heading) may carry its `###` line anywhere; today's heading never does.
-            const oldBlock = kind.headless === true && lines[start + 1]?.trim() !== kind.heading;
+            const oldBlock = kind.headless === true && !todays(kind, lines, start);
             const head = kind.headless !== true || oldBlock ? inside.findIndex((l) => l.startsWith('### ')) : (legacy ? first : -1);
             const own = head >= 0 ? inside[head].slice(4) : [...inside].reverse().find((l) => /^\[\[[^\]]*\]\]$/.test(l.trim())) ?? [...inside].reverse().find((l) => l.trim() !== '') ?? '';
             const name = own.trim().replace(/^\[\[(?:[^\]|]*\|)?([^\]]*)\]\]$/, '$1').replace(/\\(.)/g, '$1').replace(/\u200b/g, '');
@@ -122,6 +124,13 @@ export function findOwned(kind: BlockKind, lines: readonly string[]): FoundBlock
 }
 
 export const linesOf = (text: string): string[] => text.split(/\r?\n/);
+
+/** Whether the block that starts at `start` has one of today's headings, not an earlier version's heading and sentence. */
+function todays(kind: BlockKind, lines: readonly string[], start: number): boolean {
+    const heading = lines[start + 1]?.trim();
+    if (heading === kind.heading) return true;
+    return heading === kind.alsoHeading && !(kind.earlier ?? []).some(([h, sentence]) => h === heading && lines[start + 3]?.trim() === sentence);
+}
 
 /** `block` set into `lines` with one empty line around it: behind the line it belongs to, or after "At a glance", else before the actions, else at the end. */
 function insertBlock(kind: BlockKind, lines: string[], block: readonly string[]): string[] {
@@ -211,7 +220,7 @@ export function removeOwnedPart(kind: BlockKind, note: string, id: string): Resu
     if (!part || part.changed) return err(kind.changed);
     if (block.parts.length > 1) return ok(dropPart(lines, part).join(eolOf(note)));
     const around = [...lines.slice(block.start + 1, part.start), ...lines.slice(part.end + 1, block.end)].map((l) => l.trim()).filter((l) => l !== '');
-    const ours: Array<ReadonlyArray<string | undefined>> = [[kind.heading, kind.sentence], ...(kind.earlier ?? [])];
+    const ours: Array<ReadonlyArray<string | undefined>> = [[kind.heading, kind.sentence], [kind.alsoHeading], ...(kind.earlier ?? [])];
     if (ours.some((fixed) => { const lines2 = fixed.filter((x): x is string => x !== undefined); return around.length === lines2.length && lines2.every((x, i) => around[i] === x); })) return ok(cut(lines, block.start, block.end).join(eolOf(note)));
     // Their text is in the block: only our part and the two outer markers go.
     const drop = new Set([block.start, block.end]);

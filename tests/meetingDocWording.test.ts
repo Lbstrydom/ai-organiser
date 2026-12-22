@@ -2,20 +2,7 @@
 /** The documents window in plain words: the choice per file, what the send line names, what is under Details, and the progress of each step. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('obsidian', async (orig) => {
-    const real = await orig<typeof import('./mocks/obsidian')>();
-    class DomModal {
-        contentEl = document.createElement('div');
-        modalEl = document.createElement('div');
-        constructor(public app: unknown) {}
-        setTitle(t: string): void { this.modalEl.setAttribute('data-title', t); }
-        onOpen(): void { /* the window's own */ }
-        onClose(): void { /* the window's own */ }
-        open(): void { document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
-        close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); this.onClose(); }
-    }
-    return { ...real, Modal: DomModal };
-});
+vi.mock('obsidian', async (orig) => (await import('./helpers/domModal')).withDomModal(orig));
 const picker = vi.hoisted(() => ({ paths: [] as string[] }));
 vi.mock('../src/ui/utils/filePickers', () => ({ tryNativeFilePicker: vi.fn(async () => picker.paths), openVaultFilePicker: vi.fn() }));
 
@@ -57,7 +44,8 @@ const radio = (label: string): HTMLInputElement => {
     if (!found) throw new Error(`no choice ${label}`);
     return found;
 };
-const DOCUMENT = 'Agenda, slides or document';
+const AGENDA = 'Meeting agenda';
+const DOCUMENT = 'Slides or another document';
 const LIST = "Our team's to-do list (Planner or Excel)";
 const HELP = 'Checks each task against what was said, and suggests which to close, move or give to someone else. Nothing is changed in your list.';
 
@@ -85,11 +73,11 @@ describe('what is this file', () => {
         await open(w.service, [BOARD]);
         const group = document.body.querySelector('fieldset') as HTMLFieldSetElement;
         expect(group.querySelector('legend')?.textContent).toBe('What is this? board.png');
-        expect(radios()).toEqual([[DOCUMENT, true], [LIST, false]]);
+        expect(radios()).toEqual([[AGENDA, false], [DOCUMENT, true], [LIST, false]]);
         expect(text()).not.toContain(HELP);
         expect(preview.mock.lastCall?.[0][0].list).toBeUndefined();
         radio(LIST).click();
-        expect(radios()).toEqual([[DOCUMENT, false], [LIST, true]]);
+        expect(radios()).toEqual([[AGENDA, false], [DOCUMENT, false], [LIST, true]]);
         expect(document.getElementById(radio(LIST).getAttribute('aria-describedby') ?? '')?.textContent).toBe(HELP);
         expect(preview.mock.lastCall?.[0][0].list).toBeDefined();
         radio(DOCUMENT).click();
@@ -109,15 +97,15 @@ describe('what is this file', () => {
         w.state.disk.set(BOARD, screenshot());
         await open(w.service, [PLAN, BOARD]);
         const names = Array.from(document.body.querySelectorAll<HTMLInputElement>('input[type=radio]')).map((r) => r.name);
-        expect([names.length, new Set(names).size]).toEqual([4, 2]);
+        // A spreadsheet is never the agenda
+        expect([names.length, new Set(names).size]).toEqual([5, 2]);
     });
 
-    it('is not asked while shared task lists are off', async () => {
+    it('offers no team list while shared task lists are off, and asks nothing about a spreadsheet then', async () => {
         const w = await watched();
         w.state.disk.set(PLAN, plannerBook(ROWS));
         await open(w.service, [PLAN, SHOTS[0]]);
-        expect(radios()).toEqual([]);
-        expect(text()).not.toContain('What is this?');
+        expect(radios()).toEqual([[AGENDA, false], [DOCUMENT, true]]);
     });
 });
 
@@ -174,7 +162,7 @@ describe('the send line', () => {
         radio(LIST).click();
         expect(sendLine()).toBe('Sends the picture of a shared task list, what is read from it, 3 open actions of this note and the transcript with speaker names to your AI provider.');
         expect(details()).toContain('Requests for the shared task list:');
-        expect(details()).not.toContain('transcript is sent');
+        expect(details()).toContain('For the shared task list the transcript is sent 1 time.');
     });
 
     it('says a meeting is long only when the transcript goes in parts', async () => {

@@ -207,7 +207,7 @@ describe('a note of an earlier version', () => {
         const note = earlierNote();
         const got = convertEarlier(note, new Map([[A, FILE]]));
         if (got === null) throw new Error('not converted');
-        expect(got).toContain('## Agenda check');
+        expect(got).toContain('## Documents');
         expect(got).toContain('[[Meetings/Agenda (aaaaaa).md|App team meeting agenda (2 pages)]]');
         for (const gone of ['From the documents', 'Text copied from files', 'On the page', OLD_PAGE, 'Possibly meant', 'Compared on', 'read by AI', '[!aio-document]', 'Page 1', 'agenda.pdf']) expect(got).not.toContain(gone);
         expect(got.indexOf('## Next steps')).toBeLessThan(got.indexOf(DOCS_OPEN));
@@ -273,7 +273,7 @@ describe('a note of an earlier version', () => {
         const before = w.state.files.get(NOTE);
         expect(await w.service.upgradeNote(NOTE)).toEqual({ ok: true, value: { converted: 1 } });
         const note = w.state.files.get(NOTE) ?? '';
-        expect(note).toContain('## Agenda check');
+        expect(note).toContain('## Documents');
         expect(note).not.toMatch(/Possibly meant|On the page|Compared on|From the documents/);
         const own = [...w.state.files.entries()].find(([path]) => path.startsWith('Transcripts/App team meeting agenda'));
         expect(own?.[1]).toContain(OLD_PAGE);
@@ -315,7 +315,7 @@ describe('a note of an earlier version', () => {
         if (!found.ok) throw new Error(found.error);
         expect((await w.service.add(run, [0])).ok).toBe(true);
         const note = w.state.files.get(NOTE) ?? '';
-        expect(note).toContain('## Agenda check');
+        expect(note).toContain('## Documents');
         expect(note).not.toMatch(/Possibly meant|On the page|### |From the documents/);
         expect(findBlock(note.split('\n'))).toMatchObject({ state: 'ok', parts: [{ id: A }, { changed: false }] });
     });

@@ -128,14 +128,33 @@ actions and speaker names), with "This is a long meeting, so it may take a few m
 count and how often the transcript goes out are folded under **Details**. Progress counts one step at a time, each with its own total
 (reading pictures, comparing, the agenda; for a list: its picture, comparing, checking), never the run's total beside one step's name.
 
+**What is this?** (`tests/meetingDocPictureAgenda.test.ts`). One control per file: "Meeting agenda", "Slides or another document"
+(default) and, with `meetingTaskList`, "Our team's to-do list (Planner or Excel)". A spreadsheet is never the agenda. Only one file is
+the agenda; choosing a second moves the choice. A file whose name says agenda is preselected. A picture is judged from the text read
+from it, in code with no request (`meetingDocs/pictureAgenda.ts`): at least three numbered or timed topic lines, and never a table of
+figures. That is decided before any comparison request, so an agenda picture costs no extract comparison. With Read the whole meeting at
+once off, the window then stops to show the choice before it compares the agenda itself.
+
+**The note is made again after Add** (Read the whole meeting at once on). A deck, report or PDF of the vault and every read picture are
+named with the meeting (`aio-agenda`, `aio-documents`) and the Regenerate path runs, which keeps actions, ticks and hand edits. A picture
+is never saved: what is named is the app's own document file with the text read from it (`meetingDocs/pictureFile.ts`; only a whole,
+unchanged file of this meeting is accepted, and keep-out and protected rules apply). A picture that is not the agenda is read for names
+and figures only, never pointed to or copied. If the remake fails or must wait for names, the naming is taken back (`undoNamed`, only
+while the note is unchanged) and the window says the note was not changed. The window says before the press that the transcript is sent
+again. A picture that was added earlier has the same choice under "Already in the note"; choosing the agenda there renames its link,
+sets the frontmatter (`changeRoles`) and runs the same remake, without reading the picture again.
+
+A picture captured as "Screenshot …" or "Pasted …" is linked by the title read from it (plus "agenda"), else "Agenda" or "Picture n".
+
 Invariants:
 
-- **The summary never sees a document.** The comparison sends document text and transcript passages and gets back pairs of ids only;
+- **The summary never sees a compared document** (files read with the meeting are the stated exception, below). The comparison sends document text and transcript passages and gets back pairs of ids only;
   the note's extract lines are copied from the file, never written by the model.
 - **Nothing is sent before Send**, the window names the recipient, and a changed recipient, transcript or privacy rule drops the run.
   Keep-out words, protected and excluded folders are checked on file paths, text and text read from pictures.
 - **Text read from a picture is labelled as such** and shown beside the picture before it can be added.
-- **The documents part is the "Agenda check"** (2026-12-21; was "Documents", and before that "From the documents"). It stands after Next steps and before
+- **The documents part** is headed "Agenda check" only when an agenda was checked, else "Documents" (`retitle`; an older heading
+  still parses, and a part changed by hand is never rewritten). It stands after Next steps and before
   the minutes block (`above: MINUTES_OPEN`), in the brief and the classic layout, and says only two things: for an agenda, one line per point the meeting
   did not cover or settle ("<point>: discussed, nothing recorded (mm:ss)", "<point>: not discussed", "<point>: not agreed", "<point>: not clear" when the one reading could not tell), taken from the
   point-by-point agenda comparison (`agenda.ts`); and one link line per document, "<clean title> (2 pages)" (`agendaCheck.ts`: file name without extension
@@ -217,7 +236,8 @@ Invariants:
   the heading row are not sent; the heading row is a guess (the first wide row of words), so the window shows the column names. **Every read row is compared** (pieces of rows times parts of the talk; too many is refused). A row
   with a keep-out word is taken out before anything is sent and counted.
 
-- **An agenda** (a tick, set by itself when the file name says agenda; not for spreadsheets and pictures): no extracts are copied.
+- **An agenda** (the "Meeting agenda" choice; not for spreadsheets): no extracts are copied. With Read the whole meeting at once it is
+  named with the meeting and the remake reads it; otherwise the window compares it:
   One request with the whole talk asks per point "settled", "taken on" (someone does it afterwards), "open" or "not discussed" (`agenda.ts`). Code keeps only words that
   stand in the agenda, and any of the first three without a passage is "Not clear". The check is one model reading, and says so.
 
@@ -229,8 +249,8 @@ while the setting is off.
 
 Setting `meetingTaskList`, default off, shown under `meetingDocuments` and working only together with it (`meetingTaskListOn` in
 `plaudGate.ts`). In **Add documents to this meeting** an Excel export or a screenshot of a team's list (Microsoft Planner or another
-tool) can be taken as a shared task list: each such file asks **What is this?**, "Agenda, slides or document" (chosen, except for a
-file that looks like a Planner export) or "Our team's to-do list (Planner or Excel)". Every open task is then compared with the talk, and the note gets a block that says what to
+tool) can be taken as a shared task list: the third answer to **What is this?**, "Our team's to-do list (Planner or Excel)"
+(chosen for a file that looks like a Planner export). Every open task is then compared with the talk, and the note gets a block that says what to
 change in that tool. The plugin never changes the tool. Code: `meetingDocs/task*.ts`, `ui/components/TaskListPanel.ts`,
 `prompts/meetingTaskPrompts.ts`.
 
@@ -418,7 +438,7 @@ model or the call fails, today's way runs.
   - *The agenda line* (`agendaLine`) gives each point what became of it, with the time: decided > action > put off > open > discussed >
     no record. A point is never called "not discussed": a meeting can talk about it without naming it. The points come from the agenda file
     that the note names in its own frontmatter (`aio-agenda: "[[path]]"`, `agendaLink.ts`), so every computer finds the same file. The line is
-    output only and is never read back. In **Add documents to this meeting**, the agenda tick then saves the file with the meeting in one
+    output only and is never read back. In **Add documents to this meeting**, the agenda choice then saves the file with the meeting in one
     write (`useAgenda`, which also removes an earlier, unchanged agenda check of that file) and sends nothing; then the window makes the note again (the Regenerate path, actions kept), which reads the agenda with the meeting. If that remake fails, the note only names its agenda and the next remake reads it.
     The remake's one snapshot of the note is read as the editor shows it (the Plaud vault port's `readLive`; every other reader, link baselines, hashes and change checks included, keeps `readText`, the file): the agenda name is written into the open
     editor, and the file on disk follows about two seconds later, so a remake that read the file never saw the agenda (the defect of 2026-12-21).
@@ -429,8 +449,8 @@ model or the call fails, today's way runs.
     A point, a risk or a put-off item is kept with no time, so `talkTimes` finds any item without one by its rare words in the transcript, only when one stretch holds them plainly and no other place comes near (else it has no time, never a near one); the talk is passed in as `lines`, and it feeds this line only, never the body or the agenda line. Main actions do not count (always timed, and a time says where one was promised, not what the talk was). A part named needs at least four items and two thirds of them in one function; a part that is not clear joins its neighbour only when it mostly holds the same function and the joined stretch is clear, else it is "mixed" (two items or more) or left out. Minutes are rounded to five.
     It says nothing for a meeting under 15 minutes, with fewer than six timed items, with fewer than half of its items placed, with less than half of it clear, or where one thing fills it all. It never measures who spoke how long.
     **Brief notes have no How it went line** (2026-12-21): it came and went between remakes of one recording. A brief stores `detail.shape` as '' and never renders one, a brief stored with one included; the classic minutes keep the line (`leanMinutes` outline).
-  - *Documents read with the meeting* (`documentContext.ts`): with the setting on, a deck, report or PDF ticked in **Add documents to
-    this meeting** is not compared or copied. It is named in the note (`aio-documents`, a list of up to 6 vault links, beside `aio-agenda`) in one
+  - *Documents read with the meeting* (`documentContext.ts`): with the setting on, a deck, report or PDF in **Add documents to
+    this meeting** is not compared or copied, and a picture is named by its own text file. It is named in the note (`aio-documents`, a list of up to 6 vault links, beside `aio-agenda`) in one
     `applyNoteEdit` write, which also takes out an unchanged earlier part of that file, and the window runs the remake. At every remake the files are
     read as text (no pictures, no model call) and used three bounded ways, while the minutes still come only from the talk:
     the names, terms and figures (`wordsOf`, at most 6,000 characters) go into the reading after the cached system prompt, only to spell
@@ -438,8 +458,8 @@ model or the call fails, today's way runs.
     the talk around its time, weighted by how few places share them, named only with a clear margin), as `(12:40, slide 7)`; and where such a
     line's percentage, amount or day differs from the only one of that kind on its slide, "Check these" lists it (`differences`: "Said 15%,
     slide 7 shows 50%"). Names are not compared. The glance shows one `**Documents:**` line with links. A document that cannot be read is
-    left out with a notice (`meeting-documents-unreadable`); a seventh is refused (`meeting-documents-too-many`). Spreadsheets, pictures and
-    shared task lists keep their own flow.
+    left out with a notice (`meeting-documents-unreadable`); a seventh is refused (`meeting-documents-too-many`). A picture's file gives
+    names and figures only: no pointer, figure check or Documents line comes from it. Spreadsheets and shared task lists keep their own flow.
 - **A person named for a task owns it** (`settleOwner`), also when they were not in the meeting: "Maria will prepare the slides" comes before the owner in the answer, and no speaker takes their place. The name stays as it was said. Code acts on plain words only and only in English; whether "I asked Maria" gives her the task is the model's to judge, because a word list took tasks away from people who had said yes. Two people with that name leave the owner open. Those, and an answer that named someone else, are in `ownerOpen` and under "Check these".
 
 ## Update this meeting note (default off)

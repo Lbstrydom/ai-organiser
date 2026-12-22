@@ -2,7 +2,8 @@
  * The block of a meeting note that holds what was copied from documents (pure). One outer block, one part per file. Every source
  * text is made harmless, a part the person changed by hand is never replaced or removed, and nothing outside the block is rewritten.
  */
-import { err, type Result } from '../../../core/result';
+import { err, ok, type Result } from '../../../core/result';
+import { eolOf } from '../../../utils/smallHelpers';
 import { MINUTES_OPEN } from '../meetingNoteFormat';
 import { formatClock } from '../transcriptFile';
 import type { AgendaPoint, AgendaState } from './agenda';
@@ -17,6 +18,8 @@ export { checksum, harmless, type FoundBlock, type FoundPart } from './ownedBloc
 export const DOCS_OPEN = '<!-- aio:meeting-docs -->';
 export const DOCS_CLOSE = '<!-- /aio:meeting-docs -->';
 export const DOCS_HEADING = '## Agenda check';
+/** The heading while no agenda was checked: the block then only links to the documents. */
+export const PLAIN_HEADING = '## Documents';
 const PART_CLOSE = '<!-- /aio:meeting-doc -->';
 /** The fixed lines of the earlier versions, so a block written by one is still known as the plugin's. */
 const EARLIER: ReadonlyArray<readonly [string, string]> = [
@@ -24,7 +27,7 @@ const EARLIER: ReadonlyArray<readonly [string, string]> = [
     ['## Documents', 'Files that belong to this meeting. What they say was not necessarily said.'],
 ];
 export const DOCS_BLOCK: BlockKind = {
-    open: DOCS_OPEN, close: DOCS_CLOSE, heading: DOCS_HEADING, partPrefix: '<!-- aio:meeting-doc ', partClose: PART_CLOSE,
+    open: DOCS_OPEN, close: DOCS_CLOSE, heading: DOCS_HEADING, alsoHeading: PLAIN_HEADING, partPrefix: '<!-- aio:meeting-doc ', partClose: PART_CLOSE,
     partOpen: /^<!-- aio:meeting-doc v=1 id=([0-9a-f]{12}) talk=([0-9a-f]{12}) sum=([0-9a-f]{12}) -->$/, changed: 'meeting-docs-block-changed',
     earlier: EARLIER, above: MINUTES_OPEN, headless: true,
 };
@@ -183,8 +186,57 @@ function stuckEarlier(note: string): boolean {
     const old = EARLIER.some(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence) || block.parts.some((p) => p.legacy);
     return old && earlierParts(note) === null;
 }
-export const addPart = (note: string, part: string, id: string, replaceId?: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : addOwnedPart(DOCS_BLOCK, note, part, id, replaceId));
-export const removePart = (note: string, id: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : removeOwnedPart(DOCS_BLOCK, note, id));
+/** A line the check of an agenda writes: its presence is what makes the block an "Agenda check". */
+const CHECKED = /^(?:All agenda points were covered\.|\d+ of \d+ agenda points? settled)$/;
+
+/** The block's heading as its parts say it. Only one of today's two headings is changed; parts are never touched. */
+export function retitle(note: string): string {
+    const lines = linesOf(note);
+    const block = findBlock(lines);
+    if (block.state !== 'ok' || block.parts.some((p) => p.legacy)) return note;
+    const now = lines[block.start + 1]?.trim();
+    if (now !== DOCS_HEADING && now !== PLAIN_HEADING) return note;
+    // A heading with the sentence of an earlier version below it is that version's block, not ours to rename.
+    if (EARLIER.some(([heading, sentence]) => heading === now && lines[block.start + 3]?.trim() === sentence)) return note;
+    const checked = block.parts.some((p) => lines.slice(p.start + 1, p.end).some((l) => CHECKED.test(l.trim())));
+    const want = checked ? DOCS_HEADING : PLAIN_HEADING;
+    if (want === now) return note;
+    lines[block.start + 1] = want;
+    return lines.join(eolOf(note));
+}
+
+const retitled = (made: Result<string>): Result<string> => (made.ok ? ok(retitle(made.value)) : made);
+export const addPart = (note: string, part: string, id: string, replaceId?: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : retitled(addOwnedPart(DOCS_BLOCK, note, part, id, replaceId)));
+export const removePart = (note: string, id: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : retitled(removeOwnedPart(DOCS_BLOCK, note, id)));
+
+const PART_LINK = /^\[\[([^\]|]+)\|[^\]]*\]\]$/;
+
+/** The vault path of the document's own file that a part links to; null when it links none. */
+export function partFileOf(note: string, id: string): string | null {
+    const lines = partLinesOf(note, id) ?? [];
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const path = PART_LINK.exec(lines[i].trim())?.[1];
+        if (path !== undefined) return path;
+    }
+    return null;
+}
+
+/** The note with one part's link called `label`; a part the person changed, or one without a link, stays as it is. `linkOnly`: the part keeps nothing but its link. */
+export function relabelPart(note: string, id: string, label: string, linkOnly = false): string {
+    const lines = linesOf(note);
+    const block = findBlock(lines);
+    const part = block.state === 'ok' ? block.parts.find((p) => p.id === id && !p.legacy && !p.changed) : undefined;
+    const open = part === undefined ? null : DOCS_BLOCK.partOpen.exec(lines[part.start].trimEnd());
+    if (!part || !open) return note;
+    const inside = lines.slice(part.start + 1, part.end);
+    const at = inside.map((l) => PART_LINK.test(l.trim())).lastIndexOf(true);
+    if (at < 0) return note;
+    const next = linkLine(label, PART_LINK.exec(inside[at].trim())?.[1]);
+    if (next === inside[at].trim() && (!linkOnly || inside.length === 1)) return note;
+    inside[at] = next;
+    if (linkOnly) inside.splice(0, inside.length, next);
+    return [...lines.slice(0, part.start), ...assemblePart(part.id, open[2], inside).split('\n'), ...lines.slice(part.end + 1)].join(eolOf(note));
+}
 export const takeDocuments = (body: string): { rest: string; block: string } => takeOwned(DOCS_BLOCK, body);
 export const putDocuments = (note: string, block: string): string => putOwned(DOCS_BLOCK, note, block);
 
@@ -249,5 +301,5 @@ export function convertEarlier(note: string, files: ReadonlyMap<string, string>)
         return assemblePart(p.id, p.talk, [...(points ? agendaCheckLines(points, said) : []), linkLine(documentLabel(p.name, places?.kind, places?.n), files.get(p.id))]);
     });
     const own = [DOCS_OPEN, DOCS_HEADING, '', ...fresh.flatMap((x, i) => (i === 0 ? [x] : ['', x])), DOCS_CLOSE];
-    return putOwned(DOCS_BLOCK, takeOwned(DOCS_BLOCK, note).rest, own.join('\n'));
+    return retitle(putOwned(DOCS_BLOCK, takeOwned(DOCS_BLOCK, note).rest, own.join('\n')));
 }

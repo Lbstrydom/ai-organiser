@@ -5336,6 +5336,7 @@ export interface Translations {
         hiddenSlides: string;
         replaceEarlier: string;
         whatIsThis: string;
+        asAgenda: string;
         asDocument: string;
         sends: string;
         sendsText: string;
@@ -5370,7 +5371,6 @@ export interface Translations {
         placeTotal: string;
         pictureCount: string;
         linksFound: string;
-        isAgenda: string;
         agendaCheck: string;
         agendaNoPoints: string;
         agendaLeftOut: string;
@@ -5382,7 +5382,17 @@ export interface Translations {
         documentsNamed: string;
         documentsSave: string;
         documentsRemaking: string;
-        madeAfterNames: string;
+        notChanged: string;
+        notChangedNames: string;
+        keptAdded: string;
+        pictureSort: string;
+        goOn: string;
+        pictureContext: string;
+        agendaPointsFound: string;
+        remakeAfterAdd: string;
+        remakeNow: string;
+        remakeRequests: string;
+        updateNote: string;
         documentsRemade: string;
         readWithMeeting: string;
         changedNoRemove: string;

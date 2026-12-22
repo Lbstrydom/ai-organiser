@@ -2,7 +2,8 @@
 /**
  * With the setting for shared task lists off, and with it on and no list ticked, everything is as it was before the feature: what is sent,
  * the windows, the note. The fixture was written by the code of 4654a90b (`GOLDEN=write`); the documents window's `chosen` view was
- * written again when its send line was put in plain words (the requests and the note in it did not change).
+ * written again when its send line was put in plain words, and `chosen` and `note` when the file choice got its three
+ * answers and a block with no agenda checked became "Documents" (the requests did not change).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
