@@ -247,6 +247,9 @@ describe('the level the person is at, and a new folder there', () => {
         expect(findTwin('photography ', level, offer, all)).toEqual({ folder: '3 Reference/Photography', offer: true });
         expect(findTwin('Photogrphy', level, offer, all)).toBeNull();
         expect(findTwin('Power', level, ['1 Projects/Tower'], ['1 Projects/Tower'])).toBeNull();
+        // English plurals, elsewhere too
+        for (const [name, there] of [['Companies', '2 Areas/Company'], ['Boxes', '2 Areas/Box'], ['Strategy', '2 Areas/Strategies'], ['Glass', '2 Areas/Glass']]) expect(findTwin(name, [], [there], [there]), name).toEqual({ folder: there, offer: true });
+        expect(findTwin('Glas', [], ['2 Areas/Glass'], ['2 Areas/Glass'])).toBeNull();
     });
 
     it('a new folder named like a folder elsewhere in the vault is filed there instead, for both requests', async () => {

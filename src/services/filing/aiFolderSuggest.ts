@@ -92,7 +92,13 @@ export function childFolders(targets: readonly string[], parent: string): string
     return targets.filter((t) => folderOf(t) === parent).sort((a, b) => a.localeCompare(b));
 }
 
-const nameKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').replace(/s$/, '');
+/** A folder name for comparing: lower case, letters and digits only, an English plural made singular (companies, boxes, sites) */
+function nameKey(name: string): string {
+    const k = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    if (k.length > 4 && k.endsWith('ies')) return `${k.slice(0, -3)}y`;
+    if (/(?:s|x|z|ch|sh)es$/.test(k)) return k.slice(0, -2);
+    return k.endsWith('s') && !k.endsWith('ss') ? k.slice(0, -1) : k;
+}
 
 /** An existing sub-folder whose name is the same as `name` or nearly (one edit from 5 letters, two from 8; case, spaces, punctuation and a plural ignored); null when none */
 export function nearSibling(name: string, siblings: readonly string[], fuzzy = true): string | null {
