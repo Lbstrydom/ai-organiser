@@ -202,9 +202,10 @@ function asksOf(raw: unknown, x: LevelsInput, g: Grounding): { actions: MeetingA
     for (const a of list(raw, BOUNDS.asks)) {
         let text = clean(a.text, LEVELS_BOUNDS.text);
         const at = g.talk.place(a.at);
-        if (text === '' || at === null || !g.talk.quoted(str(a.quote), at) || !g.talk.numbersSaid(text, at)) { g.dropped++; continue; }
+        const quote = str(a.quote);
+        if (text === '' || at === null || !g.talk.quoted(quote, at) || !g.talk.numbersSaid(text, at) || !g.talk.wordsSaid(text, at, quote)) { g.dropped++; continue; }
         const by = clean(a.by, LEVELS_BOUNDS.lead);
-        const due = dueFor(by, x.day);
+        const due = hasTimeWord(quote) ? dueFor(by, x.day) : undefined;
         if (by !== '' && !due && g.talk.wordsSaid(by, at)) text = `${text} (by ${by})`;
         texts.push(text);
         const who = str(a.who);
@@ -302,12 +303,14 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
 
     // Told by a topic, a row needs no second line under "Also said"; an action is never taken for told
     const briefed = briefTopics(x.source.briefParts);
-    const bullets = topics.flatMap((t) => t.bullets.map((b) => b.text));
     const actionIds = new Set(x.source.actionIds);
-    levels.topics = [...topics, ...briefed].slice(0, LEVELS_BOUNDS.topics);
+    // A part told in brief always has its callout; the topics give way to it at the bound
+    levels.topics = [...topics.slice(0, Math.max(0, LEVELS_BOUNDS.topics - briefed.length)), ...briefed].slice(0, LEVELS_BOUNDS.topics);
+    const toldBy = levels.topics.filter((t) => !briefed.includes(t)).flatMap((t) => t.bullets.map((b) => b.text));
+    const calledOut = levels.topics.filter((t) => briefed.includes(t));
     levels.also = [
         ...levels.also.filter((l) => (l.id !== undefined && actionIds.has(l.id))
-            || (holdersOf(l.text, bullets).length === 0 && !briefed.some((t) => l.text.startsWith(`**${t.title}**`)))),
+            || (holdersOf(l.text, toldBy).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
         ...asks.said,
     ];
     const next = nextDay(reply?.next_meeting, x, g.talk);

@@ -38,7 +38,7 @@ export function evidenceOf(a: MeetingAction): ActionEvidence | null {
 /** The lines of the actions section that read exactly as these actions were written. A line the person changed already is not among them. */
 export function linesAsWritten(note: string, actions: readonly MeetingAction[], myNames: readonly string[]): WrittenLine[] {
     const layout = layoutOf(note);
-    const nobody = layout === 'levels' ? NO_OWNER : 'Unassigned';
+    const nobody = layout !== undefined && isLevels(layout) ? NO_OWNER : 'Unassigned';
     const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames, nobody), line: actionLine(a, '', layout) }));
     const out: WrittenLine[] = [];
     let person = '';

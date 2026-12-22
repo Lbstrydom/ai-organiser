@@ -97,10 +97,13 @@ function applyFixes(out: SettledMinutes, fixes: readonly CheckFix[], talk: Talk,
         const due = fix.due !== '' && timed && /^\d{4}-\d{2}-\d{2}$/.test(proven.due) ? proven.due : '';
         if (action) {
             action.text = text;
+            // New words are borne out by the fix's quote, not by the old one
+            if (fix.text !== '' && out.evidence[fix.id]) { const { quote, at: heard } = proven.evidence; out.evidence[fix.id] = { ...out.evidence[fix.id], quote, at: heard }; }
             if (due) { action.due_date = due; delete out.evidence[fix.id].dueSaid; }
             if (fix.owner !== '') takeOwner(out, fix.id, proven);
         } else if (decision) {
             decision.text = text;
+            if (fix.text !== '') out.decisionTimes[fix.id] = at;
             if (due) decision.due_date = due;
         } else if (question) {
             question.text = text;

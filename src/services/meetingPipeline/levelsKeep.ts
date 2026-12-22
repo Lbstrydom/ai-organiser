@@ -5,7 +5,7 @@
  */
 import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
 import { LEVELS_HEADING, type LevelsV1, type Topic } from './execBriefShape';
-import { MINUTES_CLOSE, GLANCE_CLOSE, fencedLines, sectionEnd } from './meetingNoteFormat';
+import { MINUTES_CLOSE, MINUTES_OPEN, GLANCE_CLOSE, GLANCE_OPEN, fencedLines, sectionEnd } from './meetingNoteFormat';
 import { secondsOf } from './meetingFunctions';
 import { heldBy } from './priorMatters';
 
@@ -33,6 +33,11 @@ function inShortOf(note: string): ExecBriefV1['bottom'] | null {
 }
 
 /** The brief to store with a remade note: the new reading's decisions, open matters and actions, the note's reading layers */
+function rebound(changes: NonNullable<LevelsV1['changes']>, made: ExecBriefV1): NonNullable<LevelsV1['changes']> {
+    const decided = made.sections.decided;
+    return changes.map((c, i) => ({ ...c, id: decided.find((l) => l.text === c.text)?.id ?? `C${i + 1}` }));
+}
+
 export function keepLevelsBrief(made: ExecBriefV1, kept: LevelsKept, note: string): ExecBriefV1 {
     const prior = kept.prior.levels;
     const now = made.levels;
@@ -41,7 +46,7 @@ export function keepLevelsBrief(made: ExecBriefV1, kept: LevelsKept, note: strin
     const levels: LevelsV1 = {
         ...now,
         topics: [...prior.topics.filter((t) => !topicIn(t)), ...now.topics.filter(topicIn)],
-        ...(prior.changes ? { changes: prior.changes } : {}), ...(prior.meaning ? { meaning: prior.meaning } : {}),
+        ...(prior.changes ? { changes: rebound(prior.changes, made) } : {}), ...(prior.meaning ? { meaning: prior.meaning } : {}),
         ...(prior.terms ? { terms: prior.terms } : {}),
         // The ids of the old reading mean nothing in the new one
         ...(prior.questions ? { questions: prior.questions.map(({ id: _id, ...q }) => q) } : {}),
@@ -58,7 +63,15 @@ interface Section { start: number; end: number }
 /** A section of an owned block, up to the next heading or the block's end; null when the note has none */
 function find(lines: readonly string[], heading: string): Section | null {
     const fenced = fencedLines(lines as string[]);
-    const start = lines.findIndex((l, i) => !fenced[i] && l.trim() === heading);
+    // Only in the app's own blocks: a heading of the person's own elsewhere in the note is not the section
+    let owned = false;
+    const start = lines.findIndex((l, i) => {
+        if (fenced[i]) return false;
+        const t = l.trim();
+        if (t.startsWith(GLANCE_OPEN) || t.startsWith(MINUTES_OPEN)) owned = true;
+        else if (t === GLANCE_CLOSE || t === MINUTES_CLOSE) owned = false;
+        return owned && t === heading;
+    });
     if (start < 0) return null;
     let end = sectionEnd(lines as string[], fenced, start + 1);
     const close = lines.findIndex((l, i) => i > start && i < end && !fenced[i] && (l.trim() === GLANCE_CLOSE || l.trim() === MINUTES_CLOSE));
@@ -111,7 +124,8 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
         const made = find(out, heading);
         // Taken out by the person: it stays out. Never had: the new one stands.
         if (!theirs) {
-            if (made && had.length > 0 && kept.changed.length === 0 && hadSection(kept.prior, heading)) out.splice(made.start, made.end - made.start + 1);
+            const fresh = heading === LEVELS_HEADING.topics && kept.changed.length > 0;
+            if (made && !fresh && hadSection(kept.prior, heading)) out.splice(made.start, made.end - made.start + (out[made.end]?.trim() === '' ? 1 : 0));
             continue;
         }
         if (!made) continue;

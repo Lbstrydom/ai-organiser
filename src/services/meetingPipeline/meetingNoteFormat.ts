@@ -278,7 +278,7 @@ export const drawActionIds = (count: number): string[] => idsFor(count, new Set(
 /** `heading`: the layout's actions heading; the classic one when absent. */
 export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean; heading?: string; layout?: Layout }, taken: Set<string> = new Set()): string {
     const layout = opts.layout ?? 'classic';
-    const nobody = layout === 'levels' ? NO_OWNER : 'Unassigned';
+    const nobody = layout !== undefined && isLevels(layout) ? NO_OWNER : 'Unassigned';
     const heading = opts.heading ?? ACTIONS_HEADING;
     const newId = opts.newId ?? randomId;
     const clean = writtenActions(actions);
