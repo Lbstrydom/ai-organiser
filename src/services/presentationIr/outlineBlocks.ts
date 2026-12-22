@@ -55,7 +55,8 @@ export function outlineBlocks(items: readonly OutlineItem[]): Block[] {
     const lead = leadOf(items);
     const rest = lead ? items.slice(1) : items;
     const head: Block[] = lead ? [{ kind: 'paragraph', text: itemDisplayText(lead) }] : [];
-    if (flat(rest) && allOf(rest, 'step') && rest.length >= 2 && rest.length <= MAX_PROCESS) {
+    // A process has no place for a status: steps that carry one stay a list, which shows it.
+    if (flat(rest) && allOf(rest, 'step') && rest.length >= 2 && rest.length <= MAX_PROCESS && rest.every((s) => !s.status)) {
         return [...head, { kind: 'process-flow', steps: rest.map((s) => ({ title: s.text, ...(s.detail ? { sub: s.detail } : {}) })) }];
     }
     if (flat(rest) && allOf(rest, 'figure') && rest.length >= 2 && rest.length <= MAX_CARDS) {
@@ -85,8 +86,8 @@ function visualTexts(v: VisualData): string[] | null {
 }
 
 /**
- * True when a text visual only restates the slide's own lines: at least half of its words are
- * the lines' words, and it holds no number the lines do not. Under the content contract such a
+ * True when a text visual only restates the slide's own lines: every row is at least half the
+ * lines' words, and it holds no number the lines do not. Under the content contract such a
  * visual is not drawn beside the lines (or beside the exhibit built from them), so nothing shows twice.
  */
 export function visualRestatesLines(v: VisualData, items: readonly OutlineItem[]): boolean {
@@ -95,10 +96,11 @@ export function visualRestatesLines(v: VisualData, items: readonly OutlineItem[]
     const lineText = items.map((i) => `${itemDisplayText(i)}`).join(' ');
     const lineWords = contentWords(lineText);
     const lineNumbers = new Set(numberTokens(lineText));
-    const rowText = rows.join(' ');
-    if (numberTokens(rowText).some((n) => !lineNumbers.has(n))) return false;
-    const words = [...contentWords(rowText)];
-    if (words.length === 0) return false;
-    return words.filter((w) => lineWords.has(w)).length / words.length >= 0.5;
+    if (numberTokens(rows.join(' ')).some((n) => !lineNumbers.has(n))) return false;
+    // EVERY row must be at least half the lines' own words: one row of its own keeps the visual.
+    return rows.every((row) => {
+        const words = [...contentWords(row)];
+        return words.length > 0 && words.filter((w) => lineWords.has(w)).length / words.length >= 0.5;
+    });
 }
 

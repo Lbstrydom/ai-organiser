@@ -215,7 +215,7 @@ describe('audit round 1: nothing is lost by an edit or a split', () => {
         const big = Array.from({ length: 5000 }, (_, i) => `line ${i}`);
         const r = normaliseOutline(big);
         expect(r.lines).toHaveLength(20);
-        expect(r.warnings).toContain('outline: 4980 line(s) past 20 dropped');
+        expect(r.warnings).toContain('outline: lines past 20 dropped');
     });
     it('a split after a parent keeps its whole subtree on the first slide', () => {
         const lines = [{ text: 'Phase 1 of the plan', children: [{ text: 'Phase 1 detail one' }, { text: 'Phase 1 detail two' }] }, { text: 'Phase 2 of the plan' }, { text: 'Phase 3 of the plan' }];
@@ -282,5 +282,41 @@ describe('persona run: nothing shows twice, trade-offs read by code', () => {
         const withData = { type: 'table', columns: ['Option', 'Cost'], rows: [{ cells: [{ text: 'Reduces dependence on a single carrier' }, { text: '€1.4m' }] }] };
         const ir2 = translateStoryboardToIr(sb([slide('s1', 'Trade-off', lines, { suggested_visual: 'table', visual_data: withData })]));
         expect(ir2.ok && ir2.value.slides[1].blocks.length).toBe(2);
+    });
+});
+
+describe('audit round 2', () => {
+    it('kpi-row takes one run of figures; a point between figures keeps it from being offered', () => {
+        const run3 = sb([slide('s1', 'T', [{ text: 'Adoption is ahead.' }, { text: 'Figure: 70% — adoption' }, { text: 'Figure: 20% — savings' }, { text: 'Figure: 90% — satisfaction' }])]);
+        expect(menuOf(run3)).toContain('kpi-row');
+        const split = sb([slide('s1', 'T', [{ text: 'Figure: 70% — adoption' }, { text: 'Adoption is ahead.' }, { text: 'Figure: 20% — savings' }, { text: 'Figure: 90% — satisfaction' }])]);
+        expect(menuOf(split)).not.toContain('kpi-row');
+    });
+    it('a chain of empty parents is bounded, never a stack overflow', () => {
+        let node: Record<string, unknown> = { text: 'leaf' };
+        for (let i = 0; i < 20000; i++) node = { text: '', children: [node] };
+        const r = normaliseOutline([node]);
+        expect(r.lines).toEqual([]);
+        expect(r.warnings).toContain('outline: lines past 20 dropped');
+    });
+    it('a dropped visual is still reported when every line was removed by hand', () => {
+        const s = sb([slide('s1', 'North leads sales', [{ text: 'North sells most.' }], { suggested_visual: 'bar', visual_data: { type: 'bar', items: [] } })]);
+        const md = storyboardToMarkdown(s).replace('- North sells most.\n', '');
+        const back = markdownToStoryboard(md, { items: true });
+        expect(back.ok && back.value.storyboard.slides[0].visual_dropped).toBe('bar');
+        const grounding = { blockers: [], danglingSpanIds: [], inferential: [] } as unknown as Parameters<typeof auditStoryboard>[1];
+        expect(back.ok && auditStoryboard(back.value.storyboard, grounding).findings.some((f) => f.message.startsWith('The bar chart had no usable data'))).toBe(true);
+    });
+    it('steps with a status stay a list that shows it', () => {
+        expect(outlineBlocks(outlineItems('s', [{ text: 'Step: Map [done]' }, { text: 'Step: Rank' }]))).toEqual([{ kind: 'bullets', items: ['Map · Done', 'Rank'] }]);
+    });
+    it('a table with one row of its own is kept beside the lines', () => {
+        const lines = [{ text: 'Pro: reduces dependence on a single carrier' }, { text: 'Con: two carriers add management overhead' }];
+        const table = { type: 'table', columns: ['Pros', 'Cons'], rows: [
+            { cells: [{ text: 'Less single-carrier dependence' }, { text: 'More management overhead' }] },
+            { cells: [{ text: 'Board approval needs legal sign-off first' }, { text: 'Union consultation lengthens notice' }] },
+        ] };
+        const ir = translateStoryboardToIr(sb([slide('s1', 'Trade-off', lines, { suggested_visual: 'table', visual_data: table })]));
+        expect(ir.ok && ir.value.slides[1].blocks.length).toBe(2);
     });
 });

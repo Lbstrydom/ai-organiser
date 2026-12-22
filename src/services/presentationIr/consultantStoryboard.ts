@@ -220,7 +220,6 @@ const storyboardSlideObject = z.object({
     // of HARD-FAILING a mismatch (was a rejecting .refine) — the data type is
     // authoritative; the label just follows. The translator reads visual_data.type.
     s.suggested_visual = s.visual_data.type;
-    if (s.points === undefined || s.points.length === 0) delete s.visual_dropped;
     if (s.points !== undefined) {
         if (s.points.length === 0) delete s.points;
         else s.core_message = truncateAtWord(outlineMessage(s.points, s.id), MAX_PROSE);

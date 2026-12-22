@@ -15,7 +15,7 @@ import type { ConsultantStoryboard, StoryboardSlide } from './consultantStoryboa
 import type { StructuralFinding } from './structuralAuditTypes';
 import { DECK_LEVEL_KEY } from './structuralAuditTypes';
 import { encodeAnchor, encodeMetaComment, SLIDE_ANCHOR } from './dotDashAnchor';
-import { outlineToMarkdownLines } from './outlineItems';
+import { outlineToMarkdownLines, singleLine } from './outlineItems';
 
 function slideAnchor(slide: StoryboardSlide): string {
     // Compact machine state — id/role/visual + the full visual_data + evidence ids.
@@ -38,13 +38,8 @@ function slideAnchor(slide: StoryboardSlide): string {
  * machine state rides the base64 anchor, so the human prose lines must stay single-line.
  */
 function oneLine(s: string): string {
-    return s
-        .replace(/\s*\n+\s*/g, ' ')
-        // Defang HTML-comment tokens (audit H5) so a human field can't forge a
-        // hidden `<!-- aio-slide … -->` anchor that the parser would trust.
-        .replace(/<!--/g, '< !--')
-        .replace(/-->/g, '-- >')
-        .trim();
+    // Defang HTML-comment tokens (audit H5) so a human field can't forge a hidden anchor.
+    return singleLine(s);
 }
 
 /** The italic line under the thesis when the caller gives none (the saved note's wording). */

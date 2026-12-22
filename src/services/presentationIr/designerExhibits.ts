@@ -63,14 +63,21 @@ function roadmapBlock(slide: StoryboardSlide, items: readonly SlideItem[]): Bloc
         if (blank(when) || !label || when.length > cap('roadmap', 'when') || label.length > cap('roadmap', 'label')) return null;
         milestones.push({ label, when });
     }
+    return plannedTimeline(milestones);
+}
+
+/**
+ * The one construction of a designed roadmap, from table rows or outline lines: dates when every
+ * `when` parses, else phases; every milestone planned (a designer cites no verified date), with its
+ * stated status. The strict block only: one that would degrade (or lose a milestone) is not offered.
+ */
+export function plannedTimeline(milestones: readonly { label: string; when: string; status?: 'done' | 'current' | 'planned' }[]): Block | null {
     const dated = milestones.every((m) => parseTemporalToken(m.when) !== null);
     const raw = {
         kind: 'timeline', scale: dated ? 'dates' : 'phases',
-        // Every milestone is planned: a designer has no verified date reference to cite.
-        milestones: milestones.map((m) => ({ label: m.label, ...(dated ? { date: m.when } : { phase: m.when }), provenance: { kind: 'planned' } })),
+        milestones: milestones.map((m) => ({ label: m.label, ...(dated ? { date: m.when } : { phase: m.when }), ...(m.status ? { status: m.status } : {}), provenance: { kind: 'planned' } })),
     };
     const n = normaliseTimelineBlock(raw);
-    // The strict block only: a degraded timeline (dates that do not parse, too many) is not offered.
     if (!n.block || n.block.milestones.length !== milestones.length) return null;
     return n.block as unknown as Block;
 }

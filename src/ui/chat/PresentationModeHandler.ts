@@ -1995,14 +1995,22 @@ export class PresentationModeHandler implements ChatModeHandler {
             // IR editing survive a reload.
             deckIr: this.deck.deckIr ?? undefined,
             // The exhibit members the deck was built under, so a reload validates it the same way.
-            ...(this.deck.featurePolicy && (this.deck.featurePolicy.timeline || this.deck.featurePolicy.tree)
-                ? { exhibits: { timeline: this.deck.featurePolicy.timeline, tree: this.deck.featurePolicy.tree } }
-                : {}),
+            ...this.exhibitsForSave(),
             createdAt: this.deck.versions[0]?.timestamp
                 ? new Date(this.deck.versions[0].timestamp).toISOString()
                 : new Date().toISOString(),
             lastActiveAt: new Date().toISOString(),
         };
+    }
+
+    /** Exhibit members a restored deck was saved with, until the deck is rebuilt under a resolved policy. */
+    private savedExhibits: { timeline: boolean; tree: boolean } | null = null;
+
+    /** The exhibit members to persist: the deck's resolved policy, else what the restored snapshot carried. */
+    private exhibitsForSave(): { exhibits?: { timeline: boolean; tree: boolean } } {
+        const p = this.deck.featurePolicy;
+        const ex = p ? { timeline: p.timeline, tree: p.tree } : this.savedExhibits;
+        return ex && (ex.timeline || ex.tree) ? { exhibits: ex } : {};
     }
 
     restoreState(data: unknown): boolean {
@@ -2041,6 +2049,8 @@ export class PresentationModeHandler implements ChatModeHandler {
         const saved = (data as { exhibits?: { timeline?: unknown; tree?: unknown } } | null)?.exhibits;
         const exhibits = { timeline: saved?.timeline === true, tree: saved?.tree === true };
         const validated = rawIr != null ? validateDeckIr(rawIr, { policy: exhibits }) : null;
+        // Kept for the next save, so a restored deck that is saved again keeps them.
+        this.savedExhibits = exhibits.timeline || exhibits.tree ? exhibits : null;
         this.deck.deckIr = validated?.ok ? validated.value : null;
         this.deck.versions = session.versions.slice(0, MAX_VERSIONS);
         this.deck.versionIndex = this.deck.versions.length - 1;

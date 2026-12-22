@@ -23,9 +23,8 @@ import type { MenuEntry, MenuSlot } from './designerMenu';
 import type { VisualCapability } from './visualCapabilities';
 import { budgetFor, processTitleMax } from './slotBudgets';
 import { itemDisplayText } from './outlineItems';
-import { normaliseTimelineBlock } from './timelineBlocks';
+import { plannedTimeline } from './designerExhibits';
 import { normaliseTreeBlock } from './treeBlocks';
-import { parseTemporalToken } from './evidenceGrounding';
 import { treeFits } from './treeSvg';
 
 /** A typed tree: at most three levels (the outline's own nesting cap) and twelve nodes. */
@@ -109,15 +108,8 @@ function treeBlock(lines: readonly SlideItem[], type: 'issue' | 'org', labelCap:
 function roadmapFromLines(items: readonly SlideItem[]): { block: Block; pool: SlideItem[] } | null {
     const ms = run(items, 'milestone', 2, 12);
     if (!ms || ms.some((m) => !m.when || m.when.length > cap('roadmap', 'when') || m.text.length > cap('roadmap', 'label'))) return null;
-    const dated = ms.every((m) => parseTemporalToken(m.when!) !== null);
-    const raw = {
-        kind: 'timeline', scale: dated ? 'dates' : 'phases',
-        // The outline states no evidence reference for a milestone: every one is planned, its status as written.
-        milestones: ms.map((m) => ({ label: m.text, ...(dated ? { date: m.when } : { phase: m.when }), ...(m.status ? { status: m.status } : {}), provenance: { kind: 'planned' } })),
-    };
-    const n = normaliseTimelineBlock(raw);
-    if (!n.block || n.block.milestones.length !== ms.length) return null;
-    return { block: n.block as unknown as Block, pool: ms };
+    const block = plannedTimeline(ms.map((m) => ({ label: m.text, when: m.when!, ...(m.status ? { status: m.status } : {}) })));
+    return block ? { block, pool: ms } : null;
 }
 
 /** The typed shape of a pattern on this slide, or null (the table-based patterns are not typed). */
@@ -132,8 +124,9 @@ function shapeFor(id: string, slide: StoryboardSlide, items: readonly SlideItem[
             return { itemKind: 'row', pool: lines, slots: [slot('figure', 1, cap('key-figure', 'label'), 'row')] };
         }
         case 'kpi-row': {
-            const figs = lines.filter((i) => i.role === 'figure');
-            if (figs.length < 3 || figs.length > 5 || !flat(lines) || lines.some((i) => i.role !== 'figure' && i.role !== 'point')) return null;
+            // One run of figures, like every typed pattern: the points around it keep their places.
+            const figs = run(items, 'figure', 3, 5);
+            if (!figs || lines.some((i) => i.role !== 'figure' && i.role !== 'point')) return null;
             if (figs.some((f) => !f.value || f.value.length > cap('kpi-row', 'value'))) return null;
             return { itemKind: 'row', pool: figs, slots: [slot('tiles', figs.length, cap('kpi-row', 'label'), 'row')] };
         }

@@ -101,10 +101,10 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
             }
         }
         // Content contract: a visual is never lost or left empty without a word in the outline check.
+        if (slide.visual_dropped) {
+            findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_dropped} chart had no usable data, so it was left out. Add its figures or choose another visual.` });
+        }
         if (slide.points?.length) {
-            if (slide.visual_dropped) {
-                findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_dropped} chart had no usable data, so it was left out. Add its figures or choose another visual.` });
-            }
             const kinds = new Set(outlineItems(slide.id, slide.points).map((i) => i.kind));
             if (slide.visual_data.type === 'stat-grid' && !kinds.has('figure')) {
                 findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'Stat cards were asked for, but no line starts with "Figure:". Add them, or the points show as a list.' });

@@ -109,7 +109,7 @@ export function markdownToStoryboard(md: string, options: ParseOptions = {}): Re
 
         // Under the contract the lines ARE the slide's content; the schema derives the message from them.
         const points = options.items ? outlineFromMarkdown(body) : [];
-        slides.push({ id, role, action_title: title, core_message, evidence_span_ids, suggested_visual, visual_data, ...(points.length ? { points, ...(visual_dropped ? { visual_dropped } : {}) } : {}) });
+        slides.push({ id, role, action_title: title, core_message, evidence_span_ids, suggested_visual, visual_data, ...(points.length ? { points } : {}), ...(options.items && visual_dropped ? { visual_dropped } : {}) });
     }
 
     // Restore the LLM's section groupings (renderer-gate MEDIUM); omit when absent so

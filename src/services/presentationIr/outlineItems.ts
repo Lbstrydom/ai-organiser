@@ -42,6 +42,9 @@ export const MAX_OUTLINE_DEPTH = 3;
 /** Lines per slide: one slide carries one message. Extra lines are dropped with a warning. */
 export const MAX_OUTLINE_LINES = 20;
 /** A line's length; a longer line is cut at a word boundary. */
+/** Entries looked at, kept or not, and how deep nesting is followed (the work bound). */
+const MAX_OUTLINE_VISITED = 200;
+const MAX_OUTLINE_NESTING = 12;
 export const MAX_OUTLINE_LINE_CHARS = 300;
 /** A figure's value is short ("70%", "$1.2bn", "3 of 5"). */
 const MAX_FIGURE_VALUE = 24;
@@ -162,8 +165,17 @@ export function outlineMessage(lines: readonly OutlineLine[], slideId = 's'): st
 }
 
 /** A clean single line: no newline, no HTML comment token (it could forge a hidden anchor), no leading bullet. */
+/**
+ * One line of human text in the outline note: newlines collapsed and HTML-comment tokens defanged,
+ * so no field can start a new heading or bullet or forge a hidden `<!-- aio-slide … -->` anchor.
+ * The one home of that rule (the serializer's titles and messages use it too).
+ */
+export function singleLine(s: string): string {
+    return s.replace(/\s*\n+\s*/g, ' ').replace(/<!--/g, '< !--').replace(/-->/g, '-- >').trim();
+}
+
 function cleanLine(s: string): string {
-    let t = s.replace(/\s*\n+\s*/g, ' ').replace(/<!--/g, '< !--').replace(/-->/g, '-- >').trim();
+    let t = singleLine(s);
     t = t.replace(/^(?:[-*+\u2022]\s+)+/, '').trim();
     if (t.length > MAX_OUTLINE_LINE_CHARS) {
         let cut = t.slice(0, MAX_OUTLINE_LINE_CHARS).replace(/\s+\S*$/, '').trimEnd();
@@ -186,34 +198,36 @@ export interface NormalisedOutline {
 export function normaliseOutline(value: unknown): NormalisedOutline {
     const warnings: string[] = [];
     let count = 0;
-    let dropped = 0;
-    const read = (list: unknown, depth: number): OutlineLine[] => {
-        if (!Array.isArray(list)) return [];
+    // Every entry looked at counts, kept or not, and nesting is followed only so deep: the work is
+    // bounded by these, not by what survives (an input of empty parents cannot run away).
+    let visited = 0;
+    let truncated = false;
+    const read = (list: unknown, depth: number, nesting = 0): OutlineLine[] => {
+        if (!Array.isArray(list) || nesting > MAX_OUTLINE_NESTING) { if (Array.isArray(list)) truncated = true; return []; }
         const out: OutlineLine[] = [];
         for (const raw of list) {
-            // Past the cap nothing more is read or cleaned: the work is bounded, not just the output.
-            if (count >= MAX_OUTLINE_LINES) { dropped++; continue; }
+            if (count >= MAX_OUTLINE_LINES || ++visited > MAX_OUTLINE_VISITED) { truncated = true; break; }
             const text = typeof raw === 'string' ? raw : raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string' ? (raw as { text: string }).text : null;
             const kids = raw && typeof raw === 'object' ? (raw as { children?: unknown }).children : undefined;
             const t = text === null ? '' : cleanLine(text);
             // A line with no words of its own never takes its children with it: they move up into its place.
-            if (!t) { out.push(...read(kids, depth)); continue; }
+            if (!t) { out.push(...read(kids, depth, nesting + 1)); continue; }
             count++;
             if (depth + 1 >= MAX_OUTLINE_DEPTH) {
                 // Too deep: the line stays, and its children follow it as siblings.
                 out.push({ text: t });
-                const flat = read(kids, depth);
+                const flat = read(kids, depth, nesting + 1);
                 if (flat.length) warnings.push('outline nesting deeper than three levels kept one level up');
                 out.push(...flat);
             } else {
-                const children = read(kids, depth + 1);
+                const children = read(kids, depth + 1, nesting + 1);
                 out.push(children.length ? { text: t, children } : { text: t });
             }
         }
         return out;
     };
     const lines = read(value, 0);
-    if (dropped) warnings.push(`outline: ${dropped} line(s) past ${MAX_OUTLINE_LINES} dropped`);
+    if (truncated) warnings.push(`outline: lines past ${MAX_OUTLINE_LINES} dropped`);
     return { lines, warnings };
 }
 
