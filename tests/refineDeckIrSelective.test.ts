@@ -345,3 +345,13 @@ describe('buildSelectivePrompt', () => {
         expect(prompt).toMatch(/WITHOUT dropping substance/i);
     });
 });
+
+describe('refineDeckIrSelective — all or nothing at the slide cap (remediation final gate)', () => {
+    it('a split that would push a full deck past the cap fails closed (validation rejects; the count guard is the backstop if it ever degrades instead)', async () => {
+        const full = { schemaVersion: IR_SCHEMA_VERSION, slides: Array.from({ length: 60 }, (_, i) => contentSlide(`s${i}`, `Slide ${i}`)) } as unknown as SlideDeckIr;
+        const { ctx } = makeCtx(async () => ({ success: true, content: JSON.stringify({ slices: [{ slideIndex: 0, slides: [contentSlide('x', 'A'), contentSlide('y', 'B')] }] }) }));
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: full, selections: [{ slideIndex: 0, instruction: 'split' }] });
+        expect(res.ok).toBe(false);
+        expect(!res.ok && parseRefineErrorCode(res.error)).toBe('invalid-deck-after-splice');
+    });
+});

@@ -109,13 +109,15 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
             if (visualRestatesLines(slide.visual_data, outlineItems(slide.id, slide.points))) {
                 findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_data.type} seems to repeat this slide's lines, so the slide would say it twice. Keep one: remove the lines or the ${slide.visual_data.type}.` });
             }
-            const kinds = new Set(outlineItems(slide.id, slide.points).map((i) => i.kind));
-            if (slide.visual_data.type === 'stat-grid' && !kinds.has('figure')) {
-                findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'Stat cards were asked for, but no line starts with "Figure:". Add them, or the points show as a list.' });
-            }
-            if (slide.visual_data.type === 'process-flow' && !kinds.has('step')) {
-                findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'A process was asked for, but no line starts with "Step:". Add them, or the points show as a list.' });
-            }
+        }
+        // Stat cards and a process carry no data of their own: their content is the slide's typed lines.
+        // With none (or no lines at all) the slide would silently become a paragraph, so it is a finding.
+        const kinds = new Set(outlineItems(slide.id, slide.points).map((i) => i.kind));
+        if (slide.visual_data.type === 'stat-grid' && !kinds.has('figure')) {
+            findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'Stat cards were asked for, but no line starts with "Figure:". Add them, or the slide shows its text only.' });
+        }
+        if (slide.visual_data.type === 'process-flow' && !kinds.has('step')) {
+            findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'A process was asked for, but no line starts with "Step:". Add them, or the slide shows its text only.' });
         }
         // Chart appropriateness is language-agnostic.
         const isChart = ['bar', 'line', 'waterfall', '2x2', 'harvey'].includes(slide.visual_data.type);

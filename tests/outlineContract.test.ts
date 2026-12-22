@@ -13,6 +13,7 @@ import type { DesignerLlm } from '../src/services/presentationIr/designerPass';
 import { ok, err } from '../src/core/result';
 import { slideItems } from '../src/services/presentationIr/designerItems';
 import { auditStoryboard } from '../src/services/chat/consultantAuditService';
+import { registerInternalText } from '../src/services/presentationIr/displayText';
 
 const on = resolvePolicy({ framework: true, overrides: { timeline: true, tree: true } }, { planMode: 'storyline' }).policy;
 
@@ -343,5 +344,19 @@ describe('audit round 3: nothing typed is lost or silently removed', () => {
         expect(ir.ok && JSON.stringify(ir.value.slides[1].blocks)).toContain('Cancel the pilot');
         const grounding = { blockers: [], danglingSpanIds: [], inferential: [] } as unknown as Parameters<typeof auditStoryboard>[1];
         expect(auditStoryboard(s, grounding).findings.some((f) => f.message.includes('seems to repeat'))).toBe(true);
+    });
+});
+
+describe('remediation final gate', () => {
+    it('stat cards or a process asked for on a slide with no lines at all is a finding, not a silent paragraph', () => {
+        const grounding = { blockers: [], danglingSpanIds: [], inferential: [] } as unknown as Parameters<typeof auditStoryboard>[1];
+        for (const [type, word] of [['stat-grid', 'Figure:'], ['process-flow', 'Step:']] as const) {
+            const s = sb([slide('s1', 'T', [], { core_message: 'Costs fell this year.', suggested_visual: type, visual_data: { type } })]);
+            expect(auditStoryboard(s, grounding).findings.some((f) => f.message.includes(word))).toBe(true);
+        }
+    });
+    it('the display-text registry refuses a bare word, which would drop ordinary slides', () => {
+        expect(() => registerInternalText('test', ['planned'])).toThrow(/bare word/);
+        expect(() => registerInternalText('test', ['(test-only phrase)'])).not.toThrow();
     });
 });

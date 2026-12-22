@@ -23,7 +23,10 @@ const PHRASES = new Map<string, string>();   // lower-cased phrase → owner
 export function registerInternalText(owner: string, phrases: readonly string[]): void {
     for (const p of phrases) {
         const k = p.trim().toLowerCase();
-        if (k.length >= 4) PHRASES.set(k, owner);
+        // Enforced, not just documented: a bare word ("planned", "sourced") would match ordinary
+        // content and drop real slides. A phrase must be a composed form (a space or punctuation).
+        if (k.length < 4 || /^[\p{L}\p{N}]+$/u.test(k)) throw new Error(`displayText: "${p}" from ${owner} is a bare word; register a composed phrase`);
+        PHRASES.set(k, owner);
     }
 }
 
