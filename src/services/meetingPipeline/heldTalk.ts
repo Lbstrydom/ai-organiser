@@ -93,6 +93,21 @@ export function numbersWithUnits(text: string): Array<{ n: string; unit: string 
 /** Two units may name the same amount: the same, or one of them none, except that a percentage is never a plain number */
 export const unitsAgree = (a: string, b: string): boolean => a === b || ((a === '' || b === '') && a !== '%' && b !== '%');
 
+const SCALE: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
+/** The amounts of a text, "414M" and "414 million" alike; a percentage is told apart from a plain number */
+const amountsOf = (text: string): string[] => [...text.toLowerCase().matchAll(/(\d+(?:[.,]\d+)*)\s*(%|(?:percent|thousand|million|billion|bn|mn|k|m)\b)?/g)].map((m) => {
+    const n = Number(m[1].replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.'));
+    return m[2] === '%' || m[2] === 'percent' ? `${n}%` : String(n * (SCALE[m[2] ?? ''] ?? 1));
+});
+/** Whether `text` gives every figure `row` gives, two or more, about the same thing (a word of substance in common), however they are written */
+export function sameFigures(row: string, text: string): boolean {
+    const mine = [...new Set(amountsOf(row))];
+    if (mine.length < 2) return false;
+    const theirs = new Set(amountsOf(text));
+    const words = matterWordsOf(text);
+    return mine.every((a) => theirs.has(a)) && matterWordsOf(row).some((x) => !/^\d/.test(x) && words.includes(x));
+}
+
 /** Words that turn what a line says around */
 const NEGATION: ReadonlySet<string> = new Set(['not', 'no', 'never', 'without', 'nor', 'cannot', 'neither']);
 /** How close a negation must stand to a word to be about it */

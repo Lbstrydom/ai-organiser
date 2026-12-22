@@ -13,11 +13,14 @@
  * - Worth knowing keeps its limit: kept lines first, then additions; an addition with no room goes to Also discussed, as the builder does;
  * - the Bottom line is kept as the note shows it while Decided and Still open show the same lines as before, and its bullets still rest on
  *   lines of the brief; otherwise it is the new reading's.
+ * `onlyNew` (a document was added to a finished note, `CarryOptions.onlyNew`): a row with the same figures as a line of the note is that
+ * line's matter too, and the Bottom line is kept whatever was added at the top.
  * No model call. A result the stored validator would refuse is never returned: then the new reading's brief stands as it was made.
  */
 import { BRIEF_BOUNDS, bulletRests, codeBottomLine, figureSaid, isExecBrief, repeatsLine, storable, tellsMatter, type FigureSaid } from './execBrief';
 import { BRIEF_HEADING, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, type ExecBriefV1, type Line } from './execBriefShape';
 import { DETAIL_SUBHEADING, MOMENT, bullet, figure } from './execBriefRender';
+import { sameFigures } from './heldTalk';
 import { holdersOf, sectionBullets, type SectionBullet } from './priorMatters';
 
 /** The sections of a brief note whose lines are read here, by the headings the render gives them */
@@ -69,6 +72,9 @@ export function shownLinesOf(note: string): string[] {
     return noteParts(note).filter((b) => b.section === 'worth' || b.section === 'also' || b.section === 'small' || b.section === 'bottom')
         .map((b) => [b.section, b.text, ...b.under].join('\n'));
 }
+
+/** Every line the note shows outside Decided, Still open and the Bottom line, its actions included, as words */
+export const otherLinesOf = (note: string): string[] => noteParts(note).filter((b) => SAYS.has(b.section) && b.section !== 'decided' && b.section !== 'open').flatMap((b) => [b.text, ...b.under]);
 
 /** How many lines of a section were kept from the note and how many the new reading added */
 export interface KeptCount { kept: number; added: number }
@@ -140,7 +146,7 @@ const topShown = (lines: ReadonlyArray<{ text: string; under: readonly string[] 
  * figure of a kept line, and the ids of the Bottom line's bullets. Without it every shown line is kept all the same, nothing taken out is
  * known, and the Bottom line is the new reading's.
  */
-export function keepShownLines(made: ExecBriefV1, note: string, before: ExecBriefV1 | null): KeptShown {
+export function keepShownLines(made: ExecBriefV1, note: string, before: ExecBriefV1 | null, onlyNew = false): KeptShown {
     const parts = noteParts(note);
     const of = (p: Part): Array<SectionBullet<Part>> => parts.filter((b) => b.section === p);
     const counts: Record<Kept, KeptCount> = { worth: { kept: 0, added: 0 }, also: { kept: 0, added: 0 }, small: { kept: 0, added: 0 } };
@@ -179,7 +185,7 @@ export function keepShownLines(made: ExecBriefV1, note: string, before: ExecBrie
             const says = saysOf(l);
             // The same follow-up at the same moment is the same one, however many rows of the reading stand there
             const sameTime = part === 'small' && l.at !== undefined ? kept.small.find((k) => k.at === l.at) : undefined;
-            if (sameTime || said(l, sayings)) {
+            if (sameTime || said(l, sayings) || (onlyNew && sayings.some((t) => sameFigures(says, t)))) {
                 // A kept line of the same matter takes the row's id, so what the reading keyed by it (a bullet of the Bottom line) still finds it
                 const holder = sameTime?.id === '' ? sameTime : sameTime ? undefined : KEPT.flatMap((p) => kept[p]).find((k) => k.id === '' && said(l, [saysOf(k)]));
                 if (holder && l.id !== undefined) holder.id = l.id;
@@ -220,7 +226,7 @@ export function keepShownLines(made: ExecBriefV1, note: string, before: ExecBrie
     const noteTop = topShown([...of('decided'), ...of('open')]);
     const madeTop = topShown([...made.sections.decided, ...made.sections.open].map((l) => ({ text: shownAs('decided', l), under: underOf(l) })));
     const own = of('bottom').map((b) => b.text).filter((t) => !`- ${t}`.startsWith(YOUR_MOVE_PREFIX));
-    const keptBottom = noteTop === madeTop ? bottomAgain(before, body, own) : null;
+    const keptBottom = onlyNew || noteTop === madeTop ? bottomAgain(before, body, own) : null;
     const remade: ExecBriefV1 = { ...body, bottom: restingBottom(made.bottom, body) };
     const brief: ExecBriefV1 | null = keptBottom ? { ...body, bottom: keptBottom } : null;
     if (brief !== null && isExecBrief(brief)) return { brief, counts, bottom: 'kept' };
