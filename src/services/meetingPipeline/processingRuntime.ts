@@ -972,6 +972,7 @@ export class ProcessingRuntime {
         const renames = renamesOf(writtenNames(answer.labels, names.knownActions(entry.meetingId).filed), answer.labels, answer.present);
         if (renames === null) return null;
         const writeId = crypto.randomUUID();
+        const wroteWith = glanceWriteId(text.value);
         const rendered = renamedNote(text.value, renames, writeId);
         // Everyone named now must already stand in the summary under their old name: a person it never mentions needs a new reading
         const shown = [...answer.labels.filter((l) => !isGenericSpeaker(l.name)).map((l) => l.name), ...answer.present];
@@ -981,8 +982,7 @@ export class ProcessingRuntime {
         let store: Result<ExecBriefStoreV1 | null> | undefined;
         if (layoutOf(text.value) === 'brief') {
             const read = await this.briefStore(entry.meetingId);
-            const was = glanceWriteId(text.value);
-            const stored = read.ok && read.value !== null && was !== undefined ? read.value.briefs.find((b) => b.writeId === was) : undefined;
+            const stored = read.ok && read.value !== null && wroteWith !== undefined ? read.value.briefs.find((b) => b.writeId === wroteWith) : undefined;
             brief = stored ? renamedBrief(stored.brief, renames) ?? undefined : undefined;
             if (!brief || !read.ok || read.value === null) return null;
             store = ok(withStoredBrief(read.value, entry.meetingId, writeId, brief));
@@ -991,8 +991,9 @@ export class ProcessingRuntime {
             notePath, baseline: text.value, writeId, rendered, newActions: 0, heard: parsed.lines, request, fixes: [],
             // An added call transcript changed while the edit waited: the names alone may not be all that changed
             addedCounts: () => (this.added.counts(entry.meetingId, addedFile.value?.sha256) ? null : ANSWER_CHANGED),
-            // The note as it is at the write; one whose glance block is gone gets nothing (no owned block replaced: refused as changed)
-            renderFor: (current) => ({ rendered: renamedNote(current, renames, writeId) ?? '' }), ...(store ? { store } : {}),
+            // The note as it is at the write; one whose glance block is gone, or was written again meanwhile (another brief), gets nothing:
+            // no owned block is replaced, and the write is refused as changed
+            renderFor: (current) => ({ rendered: glanceWriteId(current) === wroteWith ? renamedNote(current, renames, writeId) ?? '' : '' }), ...(store ? { store } : {}),
         });
         if (done.ok && brief) await this.keepBrief(entry.meetingId, writeId, brief);
         if (done.ok && used !== undefined) await this.noteMade(entry, used, answer);
