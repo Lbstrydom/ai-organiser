@@ -2750,6 +2750,15 @@
     padding-bottom: var(--size-2-2);
 }
 
+/* Why the buttons wait: a line of its own above them */
+.ai-organiser-chat-actions-wait {
+    order: -1;
+    flex-basis: 100%;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+}
+
 .ai-organiser-progress {
     display: flex;
     gap: 8px;

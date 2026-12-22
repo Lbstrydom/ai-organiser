@@ -1184,6 +1184,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         pending.storyboard = next.storyboard;
         pending.storylineMarkdown = storyboardToMarkdown(next.storyboard, { kind, intro: t.outlineNoteIntro });
         pending.chat = next.chat;
+        r.streamCb.updateMessage?.(next.chat);   // shown with the change itself, before the note is written: closing now loses nothing
         const syncNote = await this.syncOutlineNote(r.ctx, pending);
         this.setPhase('storyline-review');
         return { early: [usedNote, syncNote, next.chat].filter(Boolean).join('\n\n') };
@@ -1315,9 +1316,10 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (!revised.ok) return { early: t.storylineReviseFailed.replace('{error}', revised.error) };
         pending.storyboard = revised.value.storyboard;
         pending.storylineMarkdown = revised.value.storylineMarkdown;
+        pending.chat = this.outlineForChat(t, revised.value.storyboard, revised.value.audit, pending.catalog, kind);
+        r.streamCb.updateMessage?.(pending.chat);   // as in the switch: what is shown is what is kept
         const syncNote = await this.syncOutlineNote(r.ctx, pending);
         this.setPhase('storyline-review'); // clear the transient "Drafting outline…" label
-        pending.chat = this.outlineForChat(t, revised.value.storyboard, revised.value.audit, pending.catalog, kind);
         return { early: [usedNote, syncNote, pending.chat].filter(Boolean).join('\n\n') };
     }
 
@@ -1812,10 +1814,15 @@ export class PresentationModeHandler implements ChatModeHandler {
         return actions;
     }
 
+    getWaitNote(t: Translations): string | null {
+        return this.pendingStoryline && !this.deck.html ? t.modals.unifiedChat.outlineBusy : null;
+    }
+
     async handleAction(actionId: string, ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
         switch (actionId) {
             case 'save-storyline-note': return this.handleSaveStorylineNote(ctx, callbacks);
             case 'switch-outline-kind': {
+                if (this.run.isLocked()) { callbacks.notify(ctx.plugin.t.modals.unifiedChat.presentationBusy); return; }
                 if (this.pendingStoryline) this.hooks.send?.(ctx.plugin.t.modals.unifiedChat[this.switchLabel(this.pendingStoryline.kind ?? 'persuade')]);
                 return;
             }
@@ -1834,6 +1841,9 @@ export class PresentationModeHandler implements ChatModeHandler {
         const t = ctx.plugin.t.modals.unifiedChat;
         const pending = this.pendingStoryline;
         if (!pending) { callbacks.notify(t.storylineNoteRequired); return; }
+        // Never beside a revision or a switch: it would write the outline that is being replaced.
+        if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
+        const held = this.run.lock();
         try {
             // Edits made in the note since the last save are taken in first, never overwritten.
             const adopted = await this.adoptSavedOutlineEdits(ctx, pending);
@@ -1845,6 +1855,8 @@ export class PresentationModeHandler implements ChatModeHandler {
             callbacks.rerenderActions();
         } catch (e) {
             callbacks.notify(t.storylineWriteFailed.replace('{error}', e instanceof Error ? e.message : String(e)));
+        } finally {
+            this.run.unlock(held);
         }
     }
 
@@ -2918,6 +2930,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             const cls = classifyStorylineNote(md);
             if (cls.kind === 'empty') { new Notice(t.storylineNoteEmpty); return; }
             if (cls.kind !== 'ok') { new Notice(t.storylineNoteRequired); return; }
+            if (this.run.isLocked()) { new Notice(t.presentationBusy); return; }   // the note read is async
             this.seedBrandDefault(ctx);   // the command can run before the panel was ever drawn
 
             const held = this.run.begin(() => { /* deterministic build — no thinking sink needed */ }, t);

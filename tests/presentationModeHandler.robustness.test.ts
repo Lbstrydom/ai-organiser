@@ -100,7 +100,7 @@ async function savedStoryline() {
     vi.spyOn(handler, 'resolveStoryboardModel').mockReturnValue('');
     reviseMock.mockResolvedValue(ok({ storyboard: board('Revised title'), storylineMarkdown: SECOND, audit: { bySlide: new Map() } }));
     const send = (originalQuery: string) => handler.handlePendingStoryline({
-        ctx, originalQuery, abort: new AbortController(), llmCtx: {},
+        ctx, originalQuery, abort: new AbortController(), llmCtx: {}, streamCb: {},
     });
     return { handler, ctx, files, send, revise: () => send('make the title sharper') };
 }

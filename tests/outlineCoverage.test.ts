@@ -69,3 +69,8 @@ describe('leftOutOf', () => {
         expect(leftOutLine(got, en.modals.unifiedChat)).toContain(en.modals.unifiedChat.outlineOpenNote);
     });
 });
+
+it('the note\'s own Agenda check is never named as left out', () => {
+    const catalog = buildEvidenceCatalog([{ ref: 'active note', content: '# Museum\n\n## Agenda check\n\nAll agenda points were covered.\n\nPicture of the agenda\n\n## Boats\n\n- Measure the slipway timber' }]);
+    expect(leftOutOf(catalog, outline([{ title: 'Paint the workshop doors', lines: ['Order green paint'] }])).map((l) => l.name)).toEqual(['Boats']);
+});

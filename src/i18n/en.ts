@@ -3040,6 +3040,7 @@ export const en: Translations = {
             outlineChatIntro: "_Reply with changes, or click **Create slides**. Click **Save outline** to keep it as a note you can edit. Need more data? Type `/search <query>`._",
             outlineSourceCut: '_Too long to read whole: only the first part of these was used: {names}._',
             outlineOpenNote: 'the open note',
+            outlineBusy: 'Working on the outline. Its buttons work again when this is done.',
             outlineLeftOut: '_Left out: {names}. Reply to add any of them._',
             outlineLeftOutPoints: '{n} of {of} points under {name}',
             outlineAndMore: 'and {n} more',

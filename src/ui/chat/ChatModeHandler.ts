@@ -180,6 +180,8 @@ export interface ChatModeHandler {
     renderContextPanel(container: HTMLElement, ctx: ModalContext): void;
     buildPrompt(query: string, history: string, ctx: ModalContext): Promise<SendResult>;
     getActionDescriptors(t: Translations): ActionDescriptor[];
+    /** Said beside the buttons while they wait for work that is running; null = nothing to say. */
+    getWaitNote?(t: Translations): string | null;
     handleAction?(actionId: string, ctx: ModalContext, callbacks: ActionCallbacks): Promise<void>;
     /** Called when the user clears chat history. Reset handler-owned conversational state. */
     onClear?(): void;

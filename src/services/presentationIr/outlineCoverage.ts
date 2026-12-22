@@ -3,6 +3,7 @@
  * words on the slides. A help for the person, not a verdict: it names what they may want back. Pure.
  */
 import { matterWordsOf } from '../meetingPipeline/heldTalk';
+import { DOCS_HEADING } from '../meetingPipeline/meetingDocs/documentBlock';
 import { sameWord } from '../meetingPipeline/execBriefFigure';
 import type { ConsultantStoryboard, EvidenceSpan, StoryboardSlide } from './consultantStoryboard';
 
@@ -20,6 +21,8 @@ const POINT_SHARE = 0.4;
 /** When less than this share of the slides' own words stands in the source, words say nothing (another language): citations decide. */
 const WORDS_USABLE = 0.35;
 const ACTIONS = /^(?:actions?|action items|next steps|asked of you)$/i;
+/** The meeting note's own check of its agenda: bookkeeping of the plugin, not a matter of the meeting. */
+const BOOKKEEPING = DOCS_HEADING.replace(/^#+\s*/, '');
 const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
 
 interface Section { name: string; source?: true; points: Array<{ words: string[]; spanIds: string[] }> }
@@ -33,6 +36,7 @@ function sectionsOf(catalog: readonly EvidenceSpan[]): Section[] {
         if (!title) continue;
         // Actions grouped by person are one list to a reader, whoever they are for
         const names = span.section ? title.split(' / ') : [title];
+        if (span.section && names.includes(BOOKKEEPING)) continue;
         const list = names.findIndex((n) => ACTIONS.test(n));
         const own = list >= 0 ? names.slice(0, list + 1) : names;
         const key = `${span.source_ref}\u0000${own.join(' / ')}`;
