@@ -27,6 +27,7 @@ import {
 } from './irLayout';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
+import { reflowFloorPt } from './typeScale';
 import { IR_RENDER_SPEC } from './irRenderSpec';
 import { fontFloor } from './fontFloor';
 import { resolvePresentationIcon } from './iconRegistry';
@@ -80,6 +81,9 @@ export interface RenderPptxOptions {
      *  slide background is used; else the existing Lucide path. Absent → Lucide
      *  only (byte-identical to today). */
     brandAssets?: ResolvedBrandAssets;
+    /** Plan §5.2. 'reflow': no shrink-to-fit, no silent row truncation (rows continue on a
+     *  continuation slide), text at or above its role floor. Absent/'legacy' → today's output. */
+    overflowPolicy?: 'legacy' | 'reflow';
     // NOTE(brand): a centred-logo draw on closing slides is deferred. The inert
     // `drawLogo?: boolean` option was removed (audit M14 — no shipped no-op flag);
     // logos still RESOLVE via `brandAssets.logoLightPng/logoDarkPng` for future
@@ -116,6 +120,10 @@ interface RenderState {
     /** Whether the CURRENT slide's background is dark — selects the icon variant
      *  (dark bg → light icon, light bg → dark icon). Reset per slide. */
     slideBgDark: boolean;
+    /** Overflow policy for this export (plan §5.2). */
+    reflow: boolean;
+    /** Blocks that did not fit the current slide under reflow: rendered on a continuation slide. */
+    continuation?: Block[];
 }
 
 const RASTER_PX_PER_IN = 96;   // rasteriser pixel hint — NOT the 144 canvas density (debt D6)
@@ -200,7 +208,7 @@ export async function renderDeckToPptx(
     // D2 — validate the theme ONCE at the boundary (config-sourced, not Zod).
     const safeTheme = sanitizeExportTheme(theme, f =>
         notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` }));
-    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, brandAssets: opts.brandAssets, slideBgDark: false };
+    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow' };
 
     let pres: PptxLike;
     try {
@@ -237,6 +245,8 @@ export async function renderDeckToPptx(
             state.notices.push(slideFailureNotice(i, 'build', e));
             try { buildPptxPlaceholder(s, state); } catch { /* never throw */ }
         }
+        // Reflow: what did not fit continues on its own slide, never truncated (plan §5.2, §7.3).
+        await renderContinuations(pres, deck.slides[i], i, state);
     }
 
     // Nothing rendered → don't hand back an all-placeholder deck as success
@@ -250,6 +260,30 @@ export async function renderDeckToPptx(
         return ok({ buffer, slideCount, notices: state.notices, downgrades: state.downgrades });
     } catch (e) {
         return err(`fatal: pptx write failed: ${msg(e)}`);
+    }
+}
+
+async function renderContinuations(pres: PptxLike, slide: SlideIr, index: number, st: RenderState): Promise<void> {
+    // No page cap: every page places at least one row, so the remainder shrinks each time. A
+    // remainder that does not shrink is the only stop, reported, never silent (audit C r4 H3).
+    const size = (bs: readonly Block[]): number => bs.reduce((n, b) => n + (b.kind === 'table' ? b.rows.length : 1), 0);
+    let before = Number.POSITIVE_INFINITY;
+    for (let page = 2; st.continuation && st.continuation.length > 0; page++) {
+        const blocks = st.continuation;
+        st.continuation = undefined;
+        const left = size(blocks);
+        if (left >= before) {
+            st.notices.push({ slideIndex: index, blockKind: blocks[0].kind, severity: 'substantive', description: `core-text-overfull: ${left} rows could not be placed on a continuation slide.` });
+            return;
+        }
+        before = left;
+        try {
+            const s = pres.addSlide();
+            await renderSlide(s, { ...slide, title: `${slide.title ?? ''} (continued, page ${page})`.trim(), blocks }, index, st);
+        } catch (e) {
+            st.notices.push(slideFailureNotice(index, 'build', e));
+            return;
+        }
     }
 }
 
@@ -323,13 +357,20 @@ async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: Rend
     // content zone so a block never runs under them (the HTML footer sits in the flex flow).
     const footerLines = slideFooterLines(slide, st.sourceLabel);
     if (footerLines.length > 0) {
-        const pt = IR_RENDER_SPEC.font.footerLinePt(theme);
+        const pt = st.reflow ? Math.max(IR_RENDER_SPEC.font.footerLinePt(theme), reflowFloorPt('secondary', theme, 'footer')) : IR_RENDER_SPEC.font.footerLinePt(theme);
         const fg = IR_RENDER_SPEC.geometry.footer;
         // Capped so a long footer can never swallow the content zone; sits ABOVE the (brand) footer band.
-        const h = Math.min(fg.maxIn, footerLines.reduce((acc, l) => acc + estimateTextHeight(l, geom.width, pt), 0));
+        const natural = footerLines.reduce((acc, l) => acc + estimateTextHeight(l, geom.width, pt), 0);
+        // Reflow cannot shrink, so the band takes the text's full height (up to half the content
+        // zone); past that the overfull footer is reported, never silently squeezed.
+        const reflowCap = (geom.footerY - geom.top) / 2;
+        const h = st.reflow ? Math.min(natural, reflowCap) : Math.min(fg.maxIn, natural);
+        if (st.reflow && natural > reflowCap) {
+            st.notices.push({ slideIndex: index, blockKind: 'paragraph', severity: 'substantive', description: 'core-text-overfull: footnotes and sources do not fit their band at the minimum font.' });
+        }
         const y = geom.footerY - fg.bandClearIn - h;
         const color = slide.background ? contrastTextColor(slide.background) : hx(theme.bodyColor);
-        s.addText(footerLines.join('\n'), { x: geom.left, y, w: geom.width, h, fontFace: theme.fontFace, fontSize: pt, color, transparency: 35, valign: 'bottom', fit: 'shrink' });
+        s.addText(footerLines.join('\n'), { x: geom.left, y, w: geom.width, h, fontFace: theme.fontFace, fontSize: pt, color, transparency: 35, valign: 'bottom', ...(st.reflow ? {} : { fit: 'shrink' as const }) });
         st.footerY = Math.min(st.footerY, y - fg.gapIn);
     }
     await flowBlocks(s, slide.blocks, { x: geom.left, y: geom.top, w: geom.width }, index, st);
@@ -714,6 +755,28 @@ function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState
 
 const TABLE_ROW_H = 0.35;
 
+/** Height of one table row whose cells wrap at their column width (reflow, plan §5.2). */
+function reflowRowHeight(cells: readonly string[], colW: readonly number[], pt: number): number {
+    // 0.1 in of cell padding each side; estimateTextHeight already adds its own leading.
+    return Math.max(TABLE_ROW_H, ...cells.map((c, i) => estimateTextHeight(c ?? '', Math.max(0.3, (colW[i] ?? 1) - 0.2), pt)));
+}
+
+/**
+ * How many body rows fit under the header by their measured heights. At least one, so a page
+ * always advances; `overfull` says that one row does not fit even alone (reported, audit C r3 H1).
+ */
+function reflowRowsThatFit(block: Extract<Block, { kind: 'table' }>, width: number, pt: number, available: number): { n: number; overfull: boolean } {
+    const colW = tableColumnWidths(block.headers, block.rows, width);
+    let used = reflowRowHeight(block.headers, colW, pt);
+    let n = 0;
+    for (const row of block.rows) {
+        used += reflowRowHeight(row, colW, pt);
+        if (used > available) break;
+        n++;
+    }
+    return { n: Math.max(1, n), overfull: n === 0 && block.rows.length > 0 };
+}
+
 function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box: Box, slideIndex: number, st: RenderState): number {
     if (block.style === 'matrix-2x2') return render2x2Pptx(s, block, box, st);
     // 'rating' renders as a normal table — the harvey glyphs are already in the
@@ -722,19 +785,34 @@ function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box
     const available = st.footerY - box.y;
     // Slice rows to those that actually fit (G3) — drawing N rows into a
     // too-small height squashes them illegibly. +1 for the header row.
-    const maxBodyRows = Math.max(1, Math.floor(available / TABLE_ROW_H) - 1);
-    const shown = block.rows.slice(0, maxBodyRows);
-    if (shown.length < block.rows.length) {
+    const pt = st.reflow ? Math.max(IR_RENDER_SPEC.font.tablePt(theme), reflowFloorPt('secondary', theme, 'table')) : IR_RENDER_SPEC.font.tablePt(theme);
+    const fit = st.reflow ? reflowRowsThatFit(block, box.w, pt, available) : null;
+    if (fit?.overfull) {
+        st.notices.push({ slideIndex, blockKind: 'table', severity: 'substantive', description: 'core-text-overfull: a table row does not fit the space left on the slide at the minimum font.' });
+    }
+    const shown = fit
+        ? block.rows.slice(0, fit.n)
+        : block.rows.slice(0, Math.max(1, Math.floor(available / TABLE_ROW_H) - 1));
+    if (shown.length < block.rows.length && st.reflow) {
+        // Lossless: the rest continues on its own slide with the header repeated (plan §7.3).
+        st.continuation = [...(st.continuation ?? []), { ...block, rows: block.rows.slice(shown.length) }];
+        st.notices.push({ slideIndex, blockKind: 'table', severity: 'info', description: `table continued on a new slide (${shown.length}/${block.rows.length} rows here).` });
+    } else if (shown.length < block.rows.length) {
         st.notices.push({ slideIndex, blockKind: 'table', severity: 'substantive', description: `table truncated to ${shown.length}/${block.rows.length} rows to fit the slide.` });
     }
-    const colW = tableColumnWidths(block.headers, shown, box.w);
+    // Reflow measures rows at the widths of the whole table, so it renders at those same widths.
+    const colW = tableColumnWidths(block.headers, st.reflow ? block.rows : shown, box.w);
     const header = block.headers.map(hh => ({ text: hh, options: { bold: true, color: 'FFFFFF', fill: { color: hx(IR_RENDER_SPEC.tableHeaderFill(theme)) } } }));
     const body = shown.map(r => r.map(c => ({ text: c, options: { color: hx(theme.bodyColor) } })));
-    const h = Math.min(available, (body.length + 1) * TABLE_ROW_H);
+    // Reflow reports the measured height, so the blocks below start under the real table (audit C r2 H1).
+    const h = st.reflow
+        ? Math.min(available, [block.headers, ...shown].reduce((acc, r) => acc + reflowRowHeight(r, colW, pt), 0))
+        : Math.min(available, (body.length + 1) * TABLE_ROW_H);
     s.addTable([header, ...body], {
         x: box.x, y: box.y, w: box.w, colW,
-        // Shrink-to-fit (body − 3, hard floor 9), lower-bounded at the table floor.
-        fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.tablePt(theme),
+        // Shrink-to-fit (body − 3, hard floor 9), lower-bounded at the table floor; under reflow
+        // never below the secondary floor (12 pt or the brand's table minimum).
+        fontFace: theme.fontFace, fontSize: pt,
         border: { type: 'solid', pt: 0.5, color: 'DDDDDD' }, autoPage: false, valign: 'middle',
     });
     return h;

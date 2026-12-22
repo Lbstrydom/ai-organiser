@@ -107,6 +107,7 @@ export class SlideIframePreview {
     private state: PreviewState = 'idle';
     private resizeObserver: ResizeObserver | null = null;
     private renderToken = 0; // Guard stale iframe load callbacks (M13)
+    private revision = 0; // Bumped whenever the srcdoc or a DOM fix changes what is painted
     private keyHandler: ((e: KeyboardEvent) => void) | null = null;
     private keyHandlerTarget: HTMLElement | null = null; // Track actual listener target (M3)
     private domFixStyle: HTMLStyleElement | null = null; // Reusable style tag for applyDomFixes (M4)
@@ -173,9 +174,60 @@ export class SlideIframePreview {
     getActiveIndex(): number { return this.currentSlideIndex; }
     getIframeDocument(): Document | null { return this.iframe?.contentDocument ?? null; }
 
+    /** Counter bumped on every srcdoc change and every DOM fix, so a measurement can tell that the
+     *  render it read has since been replaced. */
+    get renderRevision(): number { return this.revision; }
+
+    /**
+     * Resolves once the iframe has loaded, `document.fonts.ready` has settled and every `<img>` has
+     * decoded, or after `timeoutMs` / when `signal` aborts. `ready` is false on timeout, abort, a
+     * detached iframe, or when the render changed while waiting (`revision` is the one measured).
+     * Never rejects.
+     */
+    async whenReady(signal?: AbortSignal, timeoutMs = 3000): Promise<{ revision: number; ready: boolean }> {
+        const revision = this.revision;
+        const iframe = this.iframe;
+        if (!iframe || signal?.aborted) return { revision, ready: false };
+        let detach: (() => void) | undefined;
+        const work = (async (): Promise<boolean> => {
+            const loaded = (): Document | null => {
+                const d = iframe.contentDocument;
+                return d && d.readyState === 'complete' && this.state === 'ready' ? d : null;
+            };
+            if (!loaded()) {
+                await new Promise<void>((resolve) => {
+                    const done = (): void => { iframe.removeEventListener('load', done); resolve(); };
+                    // A timeout or abort detaches the listener too, so repeated waits leave nothing behind.
+                    detach = (): void => { iframe.removeEventListener('load', done); resolve(); };
+                    iframe.addEventListener('load', done);
+                    if (loaded()) done();
+                });
+            }
+            const doc = iframe.contentDocument;
+            if (!doc) return false;
+            await doc.fonts?.ready;
+            // A broken image is not ready: the checks would measure a layout the user does not see.
+            const decoded = await Promise.all(Array.from(doc.images).map((img) => img.decode().then(() => true, () => false)));
+            return decoded.every(Boolean);
+        })().catch(() => false);
+        let timer: number | undefined;
+        let onAbort: (() => void) | undefined;
+        const limit = new Promise<boolean>((resolve) => {
+            timer = window.setTimeout(() => resolve(false), timeoutMs);
+            onAbort = (): void => resolve(false);
+            signal?.addEventListener('abort', onAbort);
+        });
+        const ok = await Promise.race([work, limit]);
+        if (timer !== undefined) window.clearTimeout(timer);
+        if (onAbort) signal?.removeEventListener('abort', onAbort);
+        detach?.();
+        return { revision, ready: ok && this.revision === revision && this.iframe === iframe && iframe.isConnected };
+    }
+
     applyDomFixes(fixes: DomFix[]): void {
         const doc = this.getIframeDocument();
         if (!doc) return;
+        this.revision++;
 
         // Sanitize CSS from audit LLM output before injecting into iframe
         const safeFixes = fixes.filter(fix =>
@@ -240,6 +292,7 @@ export class SlideIframePreview {
 
     private render(): void {
         this.renderToken++; // Invalidate prior iframe loads
+        this.revision++;
 
         // M11 fix: dispose keyHandler before container.empty() to prevent listener leak
         if (this.keyHandler) {

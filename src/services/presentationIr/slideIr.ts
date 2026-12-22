@@ -21,6 +21,7 @@
 import { z } from 'zod';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
+import type { BindingOp, BindingState, NumericBinding } from './evidenceGrounding';
 import { LoosePatternBlockSchema, normalisePatternBlock } from './patternBlocks';
 
 /** Bumped only on a breaking schema change. */
@@ -49,6 +50,55 @@ const HEX_COLOR = /^#?[0-9a-fA-F]{6}$/;
 
 const text = z.string().min(1).max(MAX_TEXT);
 
+// ── Numeric binding annotations (plan §4.1) ──────────────────────────────────
+// All OPTIONAL and DEGRADING: an absent field leaves a deck byte-identical; a malformed one
+// is dropped rather than rejecting the deck. An id with no matching binding is kept as is.
+const MAX_BINDING_ID = 64;
+const MAX_BINDING_IDS = 24;
+const bindingIdField = z.unknown().transform((v): string | undefined =>
+    typeof v === 'string' && v.length > 0 && v.length <= MAX_BINDING_ID ? v : undefined).optional();
+const bindingIdsField = z.unknown().transform((v): string[] | undefined => {
+    if (!Array.isArray(v)) return undefined;
+    const ids = v.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= MAX_BINDING_ID).slice(0, MAX_BINDING_IDS);
+    return ids.length > 0 ? ids : undefined;
+}).optional();
+/** Table cell bindings, keyed "row,col" (0-based, body rows). */
+const cellBindingsField = z.unknown().transform((v): Record<string, string> | undefined => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    const out: Record<string, string> = {};
+    for (const [k, id] of Object.entries(v as Record<string, unknown>)) {
+        if (/^\d{1,3},\d{1,2}$/.test(k) && typeof id === 'string' && id.length > 0 && id.length <= MAX_BINDING_ID) out[k] = id;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}).optional();
+
+const BINDING_OPS: readonly BindingOp[] = ['identity', 'sum', 'difference', 'ratio', 'percent-change', 'share'];
+const BINDING_STATES: readonly BindingState[] = ['verified', 'inferential', 'invalid', 'legacy'];
+export type DeckBinding = NumericBinding & { state: BindingState };
+const MAX_DECK_BINDINGS = 400;
+/** Keep only well-formed binding records; anything else is dropped, never a rejection. */
+const bindingsField = z.unknown().transform((v): Record<string, DeckBinding> | undefined => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    const out: Record<string, DeckBinding> = {};
+    for (const [id, raw] of Object.entries(v as Record<string, unknown>).slice(0, MAX_DECK_BINDINGS)) {
+        const b = raw as Partial<DeckBinding> | null;
+        if (!b || typeof b !== 'object' || !id || id.length > MAX_BINDING_ID) continue;
+        if (typeof b.value !== 'number' || !Number.isFinite(b.value)) continue;
+        if (typeof b.metric !== 'string' || typeof b.unit !== 'string') continue;
+        if (!BINDING_OPS.includes(b.op as BindingOp) || !Array.isArray(b.operands)) continue;
+        const state = BINDING_STATES.includes(b.state as BindingState) ? (b.state as BindingState) : 'legacy';
+        out[id] = {
+            id, value: b.value, unit: b.unit, metric: b.metric, op: b.op as BindingOp,
+            operands: b.operands.filter((o): o is string => typeof o === 'string'), state,
+            ...(typeof b.population === 'string' ? { population: b.population } : {}),
+            ...(typeof b.period === 'string' ? { period: b.period } : {}),
+            ...(b.rounding && typeof b.rounding.decimals === 'number' && Number.isFinite(b.rounding.decimals)
+                ? { rounding: { decimals: b.rounding.decimals, mode: 'half-up' as const } } : {}),
+        };
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}).optional();
+
 /** UTF-8 byte length — string `.length` undercounts multi-byte content (M3). */
 function utf8Bytes(value: unknown): number {
     const s = typeof value === 'string' ? value : JSON.stringify(value);
@@ -70,6 +120,7 @@ const paragraphBlock = z.object({
     kind: z.literal('paragraph'),
     text,
     emphasis: z.boolean().optional(),
+    bindingIds: bindingIdsField,
 }).strict();
 
 /** A real sub-headline / kicker: the short lead-in line under a title or above a
@@ -87,6 +138,7 @@ const bulletsBlock = z.object({
     kind: z.literal('bullets'),
     items: z.array(text).min(1).max(MAX_BLOCKS_PER_SLIDE),
     ordered: z.boolean().optional(),
+    bindingIds: bindingIdsField,
 }).strict();
 
 const statGridBlock = z.object({
@@ -95,6 +147,7 @@ const statGridBlock = z.object({
         value: text,
         label: text,
         icon: z.string().max(64).optional(),
+        bindingId: bindingIdField,
     }).strict()).min(1).max(6),
 }).strict();
 
@@ -104,6 +157,7 @@ const barChartBlock = z.object({
         label: text,
         pct: z.number().min(0).max(100),
         color: z.string().regex(HEX_COLOR, 'color must be a 6-digit hex').optional(),
+        bindingId: bindingIdField,
     }).strict()).min(1).max(12),
     /** What the bar values represent + their unit, e.g. "Relative CO₂ per kWh (diesel = 100)".
      *  Without it an index chart is uninterpretable — strongly encouraged for credibility. */
@@ -132,6 +186,7 @@ const tableBlock = z.object({
      *  alternative. Optional + additive — renderers without the enhancement render a
      *  plain table (legacy decks never emit it, so SlideIrSchema strict-parse is unaffected). */
     style: z.union([z.literal('matrix-2x2'), z.literal('rating')]).optional(),
+    cellBindings: cellBindingsField,
 }).strict();
 
 const imageBlock = z.object({
@@ -151,6 +206,7 @@ const calloutBlock = z.object({
     text,
     cite: text.optional(),
     variant: z.union([z.literal('info'), z.literal('warn')]).optional(),
+    bindingIds: bindingIdsField,
 }).strict();
 
 const captionBlock = z.object({
@@ -172,8 +228,8 @@ const customBlock = z.object({
 const chartNum = z.number();
 const waterfallBlock = z.object({
     kind: z.literal('waterfall'),
-    base: z.object({ label: text, value: chartNum }).strict(),
-    deltas: z.array(z.object({ label: text, value: chartNum }).strict()).min(1).max(10),
+    base: z.object({ label: text, value: chartNum, bindingId: bindingIdField }).strict(),
+    deltas: z.array(z.object({ label: text, value: chartNum, bindingId: bindingIdField }).strict()).min(1).max(10),
     total: z.object({ label: text }).strict().optional(),
     unit: text.optional(),
     caption: text.optional(),
@@ -183,7 +239,7 @@ const lineChartBlock = z.object({
     kind: z.literal('line-chart'),
     series: z.array(z.object({
         label: text,
-        points: z.array(z.object({ x: text, y: chartNum }).strict()).min(2).max(20),
+        points: z.array(z.object({ x: text, y: chartNum, bindingId: bindingIdField }).strict()).min(2).max(20),
     }).strict()).min(1).max(4),
     unit: text.optional(),
     caption: text.optional(),
@@ -276,6 +332,8 @@ export const SlideDeckIrSchema = z.object({
     schemaVersion: z.union([z.literal(IR_SCHEMA_VERSION), z.literal(IR_SCHEMA_VERSION_PATTERNS)]),
     title: text.optional(),
     slides: z.array(SlideIrSchema).min(1).max(MAX_SLIDES),
+    /** Numeric binding table (plan §4.1): id -> binding + state. Optional; absent = legacy numbers. */
+    bindings: bindingsField,
 }).strict().superRefine((deck, ctx) => {
     // Deck-size cap enforced at the schema level too (G4) so callers using the
     // schema directly (not just validateDeckIr) get the bound.

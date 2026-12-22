@@ -33,7 +33,7 @@ vi.mock('../src/services/filing/similarFolders', async (orig) => ({ ...(await or
 const ask = vi.fn();
 vi.mock('../src/services/filing/aiFolderSuggest', async (orig) => ({
     ...(await orig<object>()),
-    filingTargets: () => ['1 Projects/Scoring', '2 Areas/Partners', '3 Reference/Markets'],
+    filingTargets: () => ['1 Projects/Scoring', '2 Areas/Partners', '3 Reference/Markets', '3 Reference/Markets/Energy'],
     filingScopes: () => [{ path: '1 Projects', kind: 'projects' }, { path: '3 Reference', kind: 'reference' }],
     suggestFolderWithAi: (...a: unknown[]) => ask(...a),
 }));
@@ -210,5 +210,58 @@ describe('Suggest a folder on', () => {
         await vi.waitFor(() => expect(el.textContent).toContain('similar notes are here'));
         expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('File in 1 Projects/Scoring');
         expect(document.activeElement).not.toBe(first);
+    });
+});
+
+describe('Suggest a folder at the level the person is at', () => {
+    const select = (el: HTMLElement): HTMLSelectElement | null => el.querySelector('select[aria-label="Look inside"]');
+    const choose = (s: HTMLSelectElement, value: string): void => { s.value = value; s.dispatchEvent(new Event('change')); };
+
+    it('at the top there is no level row and no new-folder button', () => {
+        const { el } = open({ title: 'European datacentre deep research' }, ON);
+        expect(select(el)).toBeNull();
+        expect(named(el, 'Suggest a new folder here')).toBeUndefined();
+    });
+
+    it('a root shows where you are and the folders inside; going deeper keeps the root chip pressed and the way back', () => {
+        const { el } = open({ title: 'European datacentre deep research' }, ON);
+        named(el, '3 Reference').click();
+        expect(el.querySelector('[aria-current="true"]')?.textContent).toBe('3 Reference');
+        expect(Array.from(select(el)!.options).map((o) => o.value)).toEqual(['', '3 Reference/Markets']);
+        choose(select(el)!, '3 Reference/Markets');
+        expect(el.querySelector('[aria-current="true"]')?.textContent).toBe('Markets');
+        expect(named(el, '3 Reference').getAttribute('aria-pressed')).toBe('true');
+        expect(Array.from(select(el)!.options).map((o) => o.value)).toEqual(['', '3 Reference/Markets/Energy']);
+        const crumbs = buttons(el).filter((b) => b.textContent === '3 Reference');
+        crumbs[crumbs.length - 1].click();
+        expect(el.querySelector('[aria-current="true"]')?.textContent).toBe('3 Reference');
+    });
+
+    it('Suggest a folder asks within the level; Suggest a new folder here asks for one new folder there', async () => {
+        ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Datacentres', typed: '3 Reference/Markets/Datacentres', why: 'Sites and power' } } });
+        const { el } = open({ title: 'European datacentre deep research' }, ON);
+        named(el, '3 Reference').click();
+        choose(select(el)!, '3 Reference/Markets');
+        named(el, 'Suggest a folder').click();
+        await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+        expect(ask.mock.calls[0][1]).toMatchObject({ scope: '3 Reference/Markets', kind: 'pick' });
+        await vi.waitFor(() => expect(named(el, 'Suggest a new folder here').disabled).toBe(false));
+        named(el, 'Suggest a new folder here').click();
+        expect(named(el, 'Suggest a folder').disabled).toBe(true);
+        await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+        expect(ask.mock.calls[1][1]).toMatchObject({ scope: '3 Reference/Markets', kind: 'new' });
+        await vi.waitFor(() => expect(el.textContent).toContain('New folder: 3 Reference/Markets/Datacentres'));
+    });
+
+    it('a new-folder answer that names a folder already there offers that folder; none says so', async () => {
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Energy', why: 'Power prices' }], newFolder: null } });
+        const { el } = open({ title: 'European datacentre deep research' }, ON);
+        named(el, '3 Reference').click();
+        choose(select(el)!, '3 Reference/Markets');
+        named(el, 'Suggest a new folder here').click();
+        await vi.waitFor(() => expect(el.textContent).toContain('3 Reference/Markets/Energy · Already here: Power prices'));
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: null } });
+        named(el, 'Suggest a new folder here').click();
+        await vi.waitFor(() => expect(el.textContent).toContain('No new folder needed here.'));
     });
 });

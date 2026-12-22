@@ -29,9 +29,10 @@ import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
 import { plural } from '../../utils/plural';
 import { mergeSuggestions, type Suggestion } from '../../services/filing/suggestFolders';
 import { similarNotesFor, voteFolders, type FolderVote } from '../../services/filing/similarFolders';
-import { filingAiOn, filingScopes, filingTargets, suggestFolderWithAi, type AiFolders } from '../../services/filing/aiFolderSuggest';
+import { childFolders, holdsExcludedTerm, filingAiOn, filingScopes, filingTargets, suggestFolderWithAi, type AiFolders } from '../../services/filing/aiFolderSuggest';
+import { isInsideOrEqual } from '../../core/protectedPaths';
 
-type AiState = { state: 'idle' } | { state: 'asking' } | { state: 'done'; result: AiFolders } | { state: 'failed'; error: string };
+type AiState = { state: 'idle' } | { state: 'asking' } | { state: 'done'; result: AiFolders; kind: 'pick' | 'new' } | { state: 'failed'; error: string };
 
 export interface FileNoteOptions {
     /** Opened from the waiting page: the notice offers Next */
@@ -106,6 +107,8 @@ export class FileNoteModal extends Modal {
     private suggestHost: HTMLElement | null = null;
     private aiResults: HTMLElement | null = null;
     private aiButton: HTMLButtonElement | null = null;
+    private aiNewButton: HTMLButtonElement | null = null;
+    private levelHost: HTMLElement | null = null;
     private aiStatus: HTMLElement | null = null;
     private chips: Array<{ path: string | null; button: HTMLButtonElement }> = [];
     private ai: AiState = { state: 'idle' };
@@ -295,11 +298,47 @@ export class FileNoteModal extends Modal {
         this.chips = [];
         const scopes: Array<{ path: string | null; label: string }> = [{ path: null, label: t.aiAll }, ...filingScopes(this.plugin, this.aiTargets()).map((s) => ({ path: s.path, label: leaf(s.path) }))];
         for (const s of scopes) this.chips.push({ path: s.path, button: this.button(chips, s.label, () => this.setScope(file, s.path), 'ai-organiser-filing-chip') });
-        this.aiButton = this.button(row, t.aiAsk, () => { void this.askAi(file); });
+        this.aiButton = this.button(row, t.aiAsk, () => { void this.askAi(file, 'pick'); });
+        this.levelHost = box.createDiv({ cls: 'ai-organiser-filing-ai-row' });
+        this.drawLevel(file);
         this.aiStatus = box.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
         this.aiResults = box.createDiv();
         this.syncAi();
         this.drawAiResults(file);
+    }
+
+    /** Below a chosen level: the way back up, the folders inside it, and "a new folder here". Nothing at the top level. */
+    private drawLevel(file: TFile): void {
+        const host = this.levelHost;
+        if (!host) return;
+        const t = this.plugin.t.filing;
+        const had = host.contains(activeDocument.activeElement);
+        host.empty();
+        this.aiNewButton = null;
+        const scope = this.aiScope;
+        if (scope === null) return;
+        const root = filingScopes(this.plugin, this.aiTargets()).find((r) => isInsideOrEqual(scope, r.path));
+        if (!root) return;
+        const crumbs = host.createDiv({ cls: 'ai-organiser-filing-ai-chips', attr: { role: 'group' } });
+        nameContainer(crumbs, t.aiLookIn);
+        const depth = root.path.split('/').length;
+        const parts = scope.split('/');
+        for (let n = depth; n <= parts.length; n++) {
+            const path = parts.slice(0, n).join('/');
+            if (n === parts.length) crumbs.createSpan({ text: parts[n - 1], cls: 'ai-organiser-filing-chip', attr: { 'aria-current': 'true' } });
+            else this.button(crumbs, parts[n - 1], () => this.setScope(file, path), 'ai-organiser-filing-chip');
+        }
+        const inside = childFolders(this.aiTargets(), scope).filter((c) => !holdsExcludedTerm(c, this.plugin.settings.sweepExcludedTerms ?? []));
+        let select: HTMLSelectElement | null = null;
+        if (inside.length > 0) {
+            select = host.createEl('select', { cls: 'dropdown', attr: { 'aria-label': t.aiDeeper } });
+            select.createEl('option', { text: t.aiDeeperNone, attr: { value: '' } });
+            for (const c of inside) select.createEl('option', { text: leaf(c), attr: { value: c } });
+            const sel = select;
+            this.cleanups.push(listen(sel, 'change', () => { if (!this.busy && sel.value !== '') this.setScope(file, sel.value); }));
+        }
+        this.aiNewButton = this.button(host, t.aiAskNew, () => { void this.askAi(file, 'new'); });
+        if (had) (select ?? this.aiNewButton).focus();
     }
 
     /** The AI controls' state: one chip pressed, the button off while asking or filing, the status line. Never redraws them. */
@@ -307,7 +346,9 @@ export class FileNoteModal extends Modal {
         if (!this.aiButton) return;
         const t = this.plugin.t.filing;
         this.aiButton.disabled = this.busy || this.ai.state === 'asking';
-        for (const c of this.chips) c.button.setAttribute('aria-pressed', String(c.path === this.aiScope));
+        if (this.aiNewButton) this.aiNewButton.disabled = this.aiButton.disabled;
+        const scope = this.aiScope;
+        for (const c of this.chips) c.button.setAttribute('aria-pressed', String(c.path === null ? scope === null : scope !== null && isInsideOrEqual(scope, c.path)));
         const text = this.ai.state === 'asking' ? t.aiAsking : this.ai.state === 'failed' ? formatGuidance(describeError(this.plugin.t, this.ai.error)) : '';
         this.aiStatus?.setText(text);
     }
@@ -320,11 +361,12 @@ export class FileNoteModal extends Modal {
         this.aiAbort = null;
         this.aiSeq++;
         this.ai = { state: 'idle' };
+        this.drawLevel(file);
         this.syncAi();
         this.drawAiResults(file);
     }
 
-    private async askAi(file: TFile): Promise<void> {
+    private async askAi(file: TFile, kind: 'pick' | 'new'): Promise<void> {
         if (this.ai.state === 'asking' || !filingAiOn(this.plugin.settings)) return;
         const seq = ++this.aiSeq;
         const ctl = new AbortController();
@@ -332,11 +374,11 @@ export class FileNoteModal extends Modal {
         this.ai = { state: 'asking' };
         this.syncAi();
         this.drawAiResults(file);
-        const r = await suggestFolderWithAi(this.plugin, { path: file.path, scope: this.aiScope, signal: ctl.signal });
+        const r = await suggestFolderWithAi(this.plugin, { path: file.path, scope: this.aiScope, kind, signal: ctl.signal });
         // A newer request, a new scope, a closed window or a filing that started meanwhile: this answer is not shown.
         if (this.closed || seq !== this.aiSeq) return;
         this.aiAbort = null;
-        this.ai = this.busy ? { state: 'idle' } : r.ok ? { state: 'done', result: r.value } : { state: 'failed', error: r.error };
+        this.ai = this.busy ? { state: 'idle' } : r.ok ? { state: 'done', result: r.value, kind } : { state: 'failed', error: r.error };
         this.syncAi();
         this.drawAiResults(file);
     }
@@ -349,12 +391,13 @@ export class FileNoteModal extends Modal {
             host.empty();
             if (this.ai.state !== 'done') return;
             const { picks, newFolder } = this.ai.result;
-            if (picks.length === 0 && !newFolder) { host.createDiv({ text: t.aiNone, cls: 'setting-item-description' }); return; }
+            const fresh = this.ai.kind === 'new';
+            if (picks.length === 0 && !newFolder) { host.createDiv({ text: fresh ? t.aiNoNew : t.aiNone, cls: 'setting-item-description' }); return; }
             host.createDiv({ text: t.aiSuggested, cls: 'setting-item-description' });
             const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
             nameContainer(list, t.aiSuggested);
             for (const p of picks) {
-                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${t.aiWhy.replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', () => p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
+                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${(fresh ? t.aiAlreadyHere : t.aiWhy).replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', () => p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
             }
             if (newFolder) {
                 const title = t.aiNewFolder.replace('{folder}', () => newFolder.path);

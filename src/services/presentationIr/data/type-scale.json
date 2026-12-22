@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "Plan §5.2 role table, in points. Used only under overflowPolicy 'reflow'; 'legacy' keeps today's sizes.",
+  "roles": {
+    "core": [16, 14],
+    "dense": [14],
+    "secondary": [12],
+    "title": [24, 20]
+  },
+  "floors": { "core": 14, "any": 12 }
+}

@@ -138,6 +138,8 @@ export const POLICY_MEMBERS: readonly PolicyMember[] = Object.keys(MEMBER_DOMAIN
 export const BUILT_MEMBERS: ReadonlySet<PolicyMember> = new Set<PolicyMember>([
     'capabilityGuide', 'computedVisuals', 'judgementVisuals', 'designerPass', 'slideChecks', 'execSummaryCheck', 'patterns',
     'criticChecklist', 'keepIfBetter', 'autoRepair', 'reviewerFamily',
+    // Cluster C (PR 4): built, but off unless overridden, even with the framework on (§2.1 defaults).
+    'bindings', 'renderChecks', 'renderChecksScored', 'titleRules', 'numberFormat', 'statusColours', 'overflowPolicy',
 ]);
 
 export type DisableReason =

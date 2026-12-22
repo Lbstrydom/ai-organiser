@@ -12,6 +12,7 @@
  *                any → empty (discard / clear)
  */
 
+import { runRenderChecks, type RenderFinding, type RenderRule } from '../../services/presentationIr/renderChecks';
 import { getPresentationOutputFullPath } from '../../core/settings';
 import { Notice, Platform, TFile } from 'obsidian';
 import type { Translations } from '../../i18n/types';
@@ -73,7 +74,7 @@ import { PresentationSourceService, DEFAULT_CREATION_CONFIG } from '../../servic
 import { CreationSourceController } from '../../services/chat/creationSourceController';
 import { computeSourceBudgetChars } from '../../services/chat/presentationSourceBudget';
 import { parseSearchCommand } from '../../services/chat/searchCommand';
-import type { CreationConfig, PromptSource, QualityFinding } from '../../services/chat/presentationTypes';
+import type { CreationConfig, PromptSource, QualityFinding, QualityFindingCategory } from '../../services/chat/presentationTypes';
 import { runFastScan, deduplicateFindings } from '../../services/chat/presentationQualityService';
 import { sanitizePresentation } from '../../services/chat/presentationSanitizer';
 import { LongRunningOpController } from '../../services/longRunningOp/progressController';
@@ -712,7 +713,7 @@ export class PresentationModeHandler implements ChatModeHandler {
 
             const built = buildHtmlFromDeckIr(
                 irResult.value, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage,
-                r.ctx.plugin.t.progress.presentation.slideRenderFailed,
+                r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(r.ctx),
             );
             if (!built.ok) {
                 logger.error('Presentation', `[IR-gen] IR→HTML render failed: ${built.error}`);
@@ -903,6 +904,22 @@ export class PresentationModeHandler implements ChatModeHandler {
         for (const d of resolved.disabled) logger.debug('Presentation', `designer framework: ${d.member} off (${d.reason})`);
         this.deck.featurePolicy = resolved.policy;
         return resolved.policy;
+    }
+
+    /** The policy for rendering and checks: the deck's resolved policy, else today's settings (no side effect). */
+    private renderPolicy(ctx: ModalContext): PresentationFeaturePolicy {
+        if (this.deck.featurePolicy) return this.deck.featurePolicy;
+        const s = ctx.fullPlugin.settings;
+        this.lastRenderPolicy = resolvePolicy({ framework: s.presentationDesignerFramework === true, overrides: s.presentationDesignerOverrides }, { planMode: 'storyline' }).policy;
+        return this.lastRenderPolicy;
+    }
+
+    /** The policy the last preview was rendered with when the deck has none of its own. */
+    private lastRenderPolicy: PresentationFeaturePolicy | null = null;
+
+    /** Render-check markers ride the preview HTML only with `renderChecks` on (§2.1: all-off is byte-identical). */
+    private renderMarkers(ctx: ModalContext): boolean {
+        return this.renderPolicy(ctx).renderChecks;
     }
 
     /** The designer's model call: the slide_designer role (default: the outline writer's model), cached prefix. */
@@ -1293,7 +1310,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             return err('polish-failed');
         }
         const polished = this.keepBetter(ctx, this.deck.deckIr, refined.value);
-        const built = buildHtmlFromDeckIr(polished, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed);
+        const built = buildHtmlFromDeckIr(polished, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx));
         if (!built.ok) {
             logger.error('Presentation', `[IR-polish] IR→HTML failed: ${built.error}`);
             return err('polish-failed');
@@ -1341,7 +1358,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 return { finalContent: t.slideRefineFailed.replace('{error}', refined.error) };
             }
             const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
-            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed);
+            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(r.ctx));
             if (!built.ok) {
                 logger.error('Presentation', `[IR-refine] IR→HTML failed: ${built.error}`);
                 this.setPhase('error');
@@ -1443,7 +1460,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             }
             const exportTheme = await this.themeResolver.resolve(r.ctx, this.brandEnabled);
             const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
-            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed);
+            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(r.ctx));
             if (!built.ok) {
                 this.setPhase('error');
                 this.deck.lastError = built.error;
@@ -2028,7 +2045,8 @@ export class PresentationModeHandler implements ChatModeHandler {
             // icon concepts the deck actually references (plan §5a). The pure IR
             // renderer consumes the pre-resolved PNGs; warnings surface to the log.
             const brandAssets = await this.resolveBrandAssetsForExport(ctx);
-            await this.exporter.exportPptx({ html: this.deck.html, deckIr: this.deck.deckIr, theme, allSlides, ctx, ...(brandAssets ? { brandAssets } : {}) });
+            const overflowPolicy = this.renderPolicy(ctx).overflowPolicy;
+            await this.exporter.exportPptx({ html: this.deck.html, deckIr: this.deck.deckIr, theme, allSlides, ctx, ...(brandAssets ? { brandAssets } : {}), ...(overflowPolicy === 'reflow' ? { overflowPolicy } : {}) });
 
             // Restore single-slide view
             this.canvas.navigateToSlide(this.deck.activeSlideIndex);
@@ -2391,7 +2409,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 }
                 const exportTheme = await this.themeResolver.resolve(ctx, this.brandEnabled);
                 const next = this.keepBetter(ctx, this.deck.deckIr, refined.value);
-                const built = buildHtmlFromDeckIr(next, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed);
+                const built = buildHtmlFromDeckIr(next, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx));
                 if (!built.ok) return err(tSlice.errorByCode['invalid-deck-after-splice']);
                 return ok({ refined: next, html: built.value });
             },
@@ -2582,7 +2600,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             const built = buildHtmlFromDeckIr(
                 this.deck.deckIr, exportTheme, themeCss,
                 ctx.plugin.settings.summaryLanguage,
-                ctx.plugin.t.progress.presentation.slideRenderFailed,
+                ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx),
             );
             if (!built.ok) {
                 logger.warn('Presentation', `brand re-render html failed: ${built.error}`);
@@ -2687,7 +2705,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const html = buildHtmlFromDeckIr(
             deckIr, exportTheme, themeCss,
             ctx.plugin.settings.summaryLanguage,
-            ctx.plugin.t.progress.presentation.slideRenderFailed,
+            ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx),
         );
         if (!html.ok) { new Notice(t.storylineParseFailed.replace('{error}', html.error)); return false; }
         this.commitNewDeck({ ir: deckIr, builtHtml: html.value, label, renderedBrandEnabled: requestedBrand });
@@ -2807,6 +2825,60 @@ export class PresentationModeHandler implements ChatModeHandler {
         // they never change the score (plan §2.2: no v2 member changes today's score).
         const shown = this.shownSlideFindings();
         if (shown.length > 0) this.deck.qualityResult = { ...this.deck.qualityResult, findings: [...this.deck.qualityResult.findings, ...shown] };
+        const policy = this.deck.featurePolicy ?? this.lastRenderPolicy;
+        if (policy?.renderChecks) void this.runRenderChecksWhenReady(policy, findings, auditViolationCount);
     }
 
+    /**
+     * Code-measured render checks (plan §5) once fonts and images of THIS revision are ready.
+     * Advisory unless `renderChecksScored`; a newer render or a changed result discards the run.
+     */
+    private async runRenderChecksWhenReady(policy: PresentationFeaturePolicy, structure: QualityFinding[], auditViolationCount: number): Promise<void> {
+        // Freshness is the preview revision and the deck HTML, not the result object: the fast
+        // scan may legitimately replace that object while we wait (audit C r1 M3).
+        const html = this.deck.html;
+        const startRevision = this.canvas.renderRevision;
+        const superseded = (): boolean => this.deck.html !== html || this.canvas.renderRevision !== startRevision || !this.deck.qualityResult;
+        const notMeasured: QualityFinding[] = [{ category: 'structure', severity: 'LOW', issue: 'Layout checks could not measure this preview.', suggestion: 'Reopen the preview once fonts and images have loaded to check the layout.' }];
+        let render: QualityFinding[];
+        try {
+            const { ready } = await this.canvas.whenReady();
+            if (superseded()) return;
+            const doc = ready ? this.canvas.getIframeDocument() : null;
+            const result = doc ? runRenderChecks({ doc }) : null;
+            if (!result || result.outcome === 'unavailable') {
+                // Never a silent pass: say the layout was not measured (audit C r1 M8).
+                render = notMeasured;
+            } else {
+                render = toQualityFindings(result.findings, policy.titleRules);
+            }
+        } catch (e) {
+            logger.debug('Presentation', `render checks failed: ${e instanceof Error ? e.message : String(e)}`);
+            render = notMeasured;
+        }
+        const current = this.deck.qualityResult;
+        if (superseded() || !current || render.length === 0) return;
+        const others = current.findings.slice(structure.length);
+        this.deck.qualityResult = policy.renderChecksScored
+            ? { ...computeQualityScore([...structure, ...render], auditViolationCount), findings: [...structure, ...render, ...others] }
+            : { ...current, findings: [...current.findings, ...render] };
+        this.canvas.setQuality(this.deck.qualityResult);
+    }
+
+}
+
+const RENDER_CATEGORY: Record<RenderRule, QualityFindingCategory> = {
+    'render-overflow': 'overflow', 'render-clipped': 'overflow', 'title-too-long': 'typography', 'source-hidden': 'structure',
+    'font-below-minimum': 'typography', 'block-collision': 'spacing', 'reading-order': 'alignment',
+};
+
+/** Render findings as quality findings; with `titleRules` the two-row title rule is enforced (HIGH, §3 R4). */
+function toQualityFindings(findings: readonly RenderFinding[], titleRules: boolean): QualityFinding[] {
+    return findings.map((f) => ({
+        slideIndex: f.slideIndex,
+        category: RENDER_CATEGORY[f.rule] ?? 'structure',
+        issue: f.issue,
+        suggestion: f.suggestion,
+        severity: f.rule === 'title-too-long' && titleRules ? 'HIGH' : f.severity,
+    }));
 }

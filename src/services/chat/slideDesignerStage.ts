@@ -7,6 +7,9 @@
  * check runs. Every path returns a deck or the error the old build would have returned;
  * a designer or check failure never fails or delays a build.
  */
+import { precisionConflicts } from '../presentationIr/numberFormat';
+import { irOccurrences, validateOccurrences } from '../presentationIr/occurrences';
+import { runHouseRules } from '../presentationIr/houseRules';
 import type { Result } from '../../core/result';
 import { ok } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -17,7 +20,7 @@ import type { Finding } from '../presentationIr/findings';
 import { countByRule } from '../presentationIr/findings';
 import type { DesignerLlm, DesignOutcome } from '../presentationIr/designerPass';
 import { CallBudget, runDesignerPass, planSlides, planDesignerBatches, designerCallCeiling } from '../presentationIr/designerPass';
-import { runStoryboardChecks, runIrChecks } from '../presentationIr/slideDefects';
+import { runStoryboardChecks, runIrChecks, codeFinding } from '../presentationIr/slideDefects';
 import { runExecSummaryCheck } from '../presentationIr/execSummaryCheck';
 import { slideBodyBudget, irSlideBudget } from '../presentationIr/slotBudgets';
 import { deckRepairCalls, roundsAllowed, runDeckRepair, runStorylineRepair, type RepairReport, type StorylineRepairInput } from '../presentationIr/autoRepair';
@@ -99,13 +102,25 @@ export async function repairStoryline(
 export function checkDirectDeck(deck: SlideDeckIr, policy: PresentationFeaturePolicy): Finding[] {
     if (policy.slideChecks === 'off') return [];
     try {
-        const findings = [...runIrChecks(deck, { budgetFor: irSlideBudget }).findings];
+        const findings = [...runIrChecks(deck, { budgetFor: irSlideBudget }).findings, ...runHouseRules(deck, { policy, path: 'direct' }),
+            ...(policy.bindings ? validateOccurrences(irOccurrences(deck), deck.bindings) : []),
+            ...(policy.numberFormat ? precisionFindings(deck) : [])];
         logCalibration(findings);
         return findings;
     } catch (e) {
         logger.debug('Presentation', `slide-checks-skipped: ${e instanceof Error ? e.message : String(e)}`);
         return [];
     }
+}
+
+/** R11: one metric shown at different precisions across the deck (shadow, §3). */
+function precisionFindings(deck: SlideDeckIr): Finding[] {
+    return precisionConflicts(irOccurrences(deck), deck.bindings ?? {}).map((c, i) => {
+        const first = c.occurrences[0];
+        return codeFinding('NUM-PRECISION', `NUM-PRECISION:${first?.slideId ?? 'deck'}:${i}`,
+            { slideId: first?.slideId, path: first?.path, relatedSlideIds: [...new Set(c.occurrences.map((o) => o.slideId))] },
+            'ir-text', `"${c.metric}" is shown with ${c.decimals.join(' and ')} decimals; use one precision.`, 'direct');
+    });
 }
 
 /** Shadow telemetry: a debug line per rule with its storyline/direct counts (§4.5, O8 calibration). */

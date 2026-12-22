@@ -125,6 +125,15 @@ export class PresentationCanvasView {
         return this.preview?.getIframeDocument() ?? null;
     }
 
+    /** Render checks wait for fonts and images of the current preview revision (plan §5.1). */
+    async whenReady(signal?: AbortSignal): Promise<{ revision: number; ready: boolean }> {
+        return this.preview ? this.preview.whenReady(signal) : { revision: -1, ready: false };
+    }
+
+    get renderRevision(): number {
+        return this.preview?.renderRevision ?? -1;
+    }
+
     applyDomFixes(violations: Parameters<SlideIframePreview['applyDomFixes']>[0]): void {
         this.preview?.applyDomFixes(violations);
     }
