@@ -10,6 +10,7 @@ import { isStoredExecBrief } from '../execBrief';
 import type { ExecBriefV1 } from '../execBriefShape';
 import { isGenericSpeaker } from '../speakerLabels';
 import type { FiledNames } from './relabelActions';
+import { escapeRegExp } from '../../../utils/smallHelpers';
 
 export interface Rename { from: string; to: string }
 
@@ -26,8 +27,7 @@ const WORD_TOO = /^(?:january|february|march|april|may|june|july|august|septembe
 
 const firstWord = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
 
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const wordIn = (word: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escape(word)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(name);
+const wordIn = (word: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(word)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(name);
 
 /**
  * What changes, from the names the note was written with to the names now, by speaker label. A full name that changes its first word changes
@@ -71,7 +71,7 @@ export function renamesOf(before: readonly { label: string; name: string }[], af
 export function renameText(text: string, renames: readonly Rename[]): string {
     if (renames.length === 0) return text;
     const byFrom = new Map(renames.map((r) => [r.from, r.to]));
-    const pattern = [...byFrom.keys()].sort((a, b) => b.length - a.length).map(escape).join('|');
+    const pattern = [...byFrom.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
     return text.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${pattern})(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), (m) => byFrom.get(m) ?? m);
 }
 
@@ -104,7 +104,7 @@ export function namesShown(note: string, names: readonly string[]): boolean {
     const blocks = OWNED.map(([open, close]) => { const span = blockSpan(note, open, close); return span ? note.slice(span.start, span.end) : ''; }).join('\n');
     return names.every((n) => {
         const name = n.trim();
-        return name === '' || new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escape(name)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(blocks);
+        return name === '' || new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(blocks);
     });
 }
 
