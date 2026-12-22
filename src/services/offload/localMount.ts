@@ -142,31 +142,52 @@ const sameIdentity = (a: BigStats, b: BigStats): boolean => a.dev === b.dev && a
 /** What this module put into a file it created: the bytes that reached it. */
 interface Written { size: number; sha256: string }
 
+/** What this module put into a file it created: the bytes that reached it. */
+interface Written { size: number; sha256: string }
+
+/**
+ * Run `work` to its end, but give up after 2 seconds without a sign of life (a stalled drive). `work` says it is alive with
+ * `alive`, and asks `gaveUp` before doing anything that must not happen once nobody waits for it.
+ */
+function unlessStalled(work: (alive: () => void, gaveUp: () => boolean) => Promise<unknown>): Promise<void> {
+    return new Promise((resolve) => {
+        let over = false;
+        let timer = 0;
+        const done = (): void => { window.clearTimeout(timer); resolve(); };
+        const alive = (): void => {
+            window.clearTimeout(timer);
+            if (!over) timer = window.setTimeout(() => { over = true; resolve(); }, 2000);
+        };
+        alive();
+        work(alive, () => over).then(done, done);
+    });
+}
+
 /**
  * Remove a copy this module made, only if the path certainly still names that file and it still holds what was written into it
  * (nothing, for a copy that stopped before its first byte): a copy left behind is better than someone else's file or change
- * removed. A file system without file ids (0) is told apart by the creation time. Node has no delete that checks in the same
- * step, so a change in the instant between the last look and the delete is not caught.
+ * removed, so a drive that stops answering keeps the file. A file system without file ids (0) is told apart by the creation
+ * time. Node has no delete that checks in the same step, so a change in the instant between the last look and the delete is not
+ * caught.
  */
 async function removeOwn(deps: NodeDeps, dest: string, made: BigStats | null, written: Written): Promise<void> {
-    const look = () => deps.fs.promises.lstat(dest, { bigint: true }).catch(() => null);
-    const there = await look();
-    if (!there || !made || !sameIdentity(there, made) || (there.ino === 0n && there.birthtimeNs !== made.birthtimeNs)) return;
-    if (there.size !== BigInt(written.size)) return;
-    const now = await hashStream(deps, dest);
-    if (!now.ok || now.value.sha256 !== written.sha256) return;
-    // Reading it back took time: the path must still name the same, untouched file.
-    const still = await look();
-    if (!still || !sameIdentity(still, there) || still.size !== there.size || still.mtimeNs !== there.mtimeNs) return;
-    await deps.fs.promises.unlink(dest).catch(() => undefined);
-}
-
-/** Wait for `work` to end either way, but not for longer than 2 seconds (a stalled drive). */
-function settled(work: Promise<unknown>): Promise<void> {
-    return new Promise((resolve) => {
-        const timer = window.setTimeout(resolve, 2000);
-        const done = (): void => { window.clearTimeout(timer); resolve(); };
-        work.then(done, done);
+    if (!made) return;
+    await unlessStalled(async (alive, gaveUp) => {
+        /** The file at the path, if it is the one made here and has the written size. */
+        const look = async (): Promise<BigStats | null> => {
+            const there = await deps.fs.promises.lstat(dest, { bigint: true });
+            alive();
+            const same = sameIdentity(there, made) && (there.ino !== 0n || there.birthtimeNs === made.birthtimeNs);
+            return same && there.size === BigInt(written.size) ? there : null;
+        };
+        const there = await look();
+        if (!there) return;
+        const now = await hashStream(deps, dest, { onProgress: alive });
+        if (!now.ok || now.value.sha256 !== written.sha256) return;
+        // Reading it back took time: the path must still name the same, untouched file.
+        const still = await look();
+        if (!still || still.mtimeNs !== there.mtimeNs || gaveUp()) return;
+        await deps.fs.promises.unlink(dest);
     });
 }
 
@@ -183,7 +204,7 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
         return err((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'dest-exists' : 'copy-failed');
     }
     /** Identity of the file this call created, so cleanup never removes something else at the same path */
-    const made = await handle.stat({ bigint: true }).catch(() => null);
+    let made: BigStats | null = null;
     const read = deps.crypto.createHash('sha256');
     const wrote = deps.crypto.createHash('sha256');
     let size = 0;
@@ -198,6 +219,7 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
     options.signal?.addEventListener('abort', onAbort, { once: true });
     const stopIfCancelled = (): void => { if (options.signal?.aborted) throw new Error('cancelled'); };
     try {
+        await Promise.race([handle.stat({ bigint: true }).then((st) => { made = st; }, () => undefined), aborted]);
         stopIfCancelled();
         input = deps.fs.createReadStream(src, { highWaterMark: 1 << 20 });
         for await (const chunk of input as AsyncIterable<Buffer>) {
@@ -220,13 +242,13 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
             }
             stopIfCancelled();
         }
-        await handle.close();
+        await Promise.race([handle.close(), aborted]);
         return ok({ sha256: read.digest('hex'), size, made });
     } catch {
         // Wait for a write still under way and for the close, then remove only a file this call created, holding only what it wrote.
         input?.destroy();
-        await settled(writing);
-        await settled(handle.close());
+        await unlessStalled(() => writing);
+        await unlessStalled(() => handle.close());
         await removeOwn(deps, dest, made, { size: written, sha256: wrote.digest('hex') });
         return err(options.signal?.aborted ? 'cancelled' : 'copy-failed');
     } finally {

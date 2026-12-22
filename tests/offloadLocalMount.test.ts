@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import * as crypto from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import { checkMountFolder, checkMountFolderWithin, collisionName, isSafeFileName, placeFile, resolveDestination } from '../src/services/offload/localMount';
 import { hashStream, streamFingerprinter, type NodeDeps } from '../src/services/offload/fingerprint';
 
@@ -260,6 +261,52 @@ describe('placeFile', () => {
 			// trying again, with the source back, gets the wanted name
 			fs.writeFileSync(gone(), 'x');
 			expect(await placeFile(deps, root, gone(), 'Ghost.pdf', { sha256: sha('x'), size: 1 })).toMatchObject({ ok: true, value: { destName: 'Ghost.pdf' } });
+		});
+
+		/** The 2 s a stalled drive is waited for pass at once. */
+		const impatient = () => {
+			const real = globalThis.setTimeout;
+			vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === 2000 ? 20 : ms)) as typeof setTimeout);
+		};
+		afterEach(() => vi.restoreAllMocks());
+		const cancelledCopy = async (faked: NodeDeps) => {
+			const ctl = new AbortController();
+			const res = await placeFile(faked, fs.realpathSync(mount), src, 'Big.pdf', expectedOf(data), { signal: ctl.signal, onProgress: () => ctl.abort() });
+			expect(res).toEqual({ ok: false, error: 'cancelled' });
+			return fs.readdirSync(mount);
+		};
+
+		it('gives up reading back from a drive that stopped answering, and keeps the file', async () => {
+			impatient();
+			const createReadStream = (p: string, o: object) => (p === src ? fs.createReadStream(p, o) : new PassThrough());
+			expect(await cancelledCopy({ ...deps, fs: { ...fs, createReadStream } } as unknown as NodeDeps)).toEqual(['Big.pdf']);
+		});
+
+		it('can be cancelled while the finished copy is being closed', async () => {
+			impatient();
+			const ctl = new AbortController();
+			const open = async (p: string, flags: string) => {
+				const handle = await fs.promises.open(p, flags);
+				const close = handle.close.bind(handle);
+				return Object.assign(handle, { close: () => { void close(); ctl.abort(); return new Promise<void>(() => undefined); } });
+			};
+			const faked = { ...deps, fs: { ...fs, promises: { ...fs.promises, open } } } as unknown as NodeDeps;
+			expect(await placeFile(faked, fs.realpathSync(mount), src, 'Big.pdf', expectedOf(data), { signal: ctl.signal })).toEqual({ ok: false, error: 'cancelled' });
+			expect(fs.readdirSync(mount)).toEqual([]);
+		});
+
+		it('without file ids, keeps a file that took its place while it was being read back', async () => {
+			let looks = 0;
+			const open = async (p: string, flags: string) => {
+				const handle = await fs.promises.open(p, flags);
+				const stat = handle.stat.bind(handle);
+				return Object.assign(handle, { stat: async (o: { bigint: true }) => Object.assign(await stat(o), { ino: 0n, birthtimeNs: 7n }) });
+			};
+			const lstat = async (p: string, o?: { bigint: true }) => (o
+				? Object.assign(await fs.promises.lstat(p, o), { ino: 0n, birthtimeNs: ++looks === 1 ? 7n : 8n, mtimeNs: 1n })
+				: fs.promises.lstat(p));
+			expect(await cancelledCopy({ ...deps, fs: { ...fs, promises: { ...fs.promises, open, lstat } } } as unknown as NodeDeps)).toEqual(['Big.pdf']);
+			expect(looks).toBe(2);
 		});
 
 		it.each([
