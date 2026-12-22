@@ -214,7 +214,7 @@ export class BedrockAdapter extends BaseAdapter {
         }
         // A Bedrock Claude id names the provider and the family (`[region.]anthropic.claude-…`).
         if (!this.claudeModelId.startsWith('claude-')) {
-            return 'Only Anthropic Claude models are supported on Amazon Bedrock (for example global.anthropic.claude-sonnet-4-6)';
+            return 'Only Anthropic Claude models are supported on Amazon Bedrock (for example global.anthropic.claude-sonnet-5-6)';
         }
         const pastedModel = bedrockEndpointModelId(this.configuredEndpoint);
         if (pastedModel !== undefined && pastedModel !== this.config.modelName) {

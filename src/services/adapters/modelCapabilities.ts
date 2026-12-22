@@ -85,14 +85,15 @@ export function claudeSupportsAdaptiveThinking(modelId: string | undefined | nul
 
 /**
  * Is thinking permanently ON for this Claude model — i.e. can it NOT be turned
- * off? Opus 5.5 (2026-09) is the first: `thinking: {type:'disabled'}` returns
+ * off? Opus from 5.5 and Sonnet from 5.6: `thinking: {type:'disabled'}` returns
  * 400 at every effort level. Sonnet 5.5 rejects `disabled` too but accepts
  * `between_tools`, so it is not listed here; see claudeThinksByDefault for
  * the wider set that thinks when `thinking` is omitted.
  */
 export function claudeThinkingAlwaysOn(modelId: string | undefined | null): boolean {
     const p = parseClaudeModel(modelId);
-    return !!p && p.tier === 'opus' && versionAtLeast(p, 5, 5);
+    if (p?.tier === 'opus') return versionAtLeast(p, 5, 5);
+    return p?.tier === 'sonnet' && versionAtLeast(p, 5, 6);
 }
 
 /**
@@ -140,7 +141,7 @@ export function isClaudeModelId(modelId: string | undefined | null): boolean {
 
 /**
  * Minimum cacheable prompt prefix, in tokens, per Anthropic's prompt-caching
- * docs (checked 2026-10-22). Keyed exactly by (tier, major, minor): the minimum
+ * docs (checked 2026-12-22). Keyed exactly by (tier, major, minor): the minimum
  * is NOT monotonic across generations (512 on the newest models, 4096 on Opus
  * 4.5/4.6 and Haiku 4.5), so a newer version must not inherit an older row.
  * Add a row when Anthropic publishes one. Below the minimum a `cache_control`
@@ -148,8 +149,8 @@ export function isClaudeModelId(modelId: string | undefined | null): boolean {
  */
 const CLAUDE_CACHE_MIN_TOKENS: Readonly<Record<string, number>> = {
     'opus-4-0': 1024, 'opus-4-1': 1024, 'opus-4-5': 4096, 'opus-4-6': 4096,
-    'opus-4-7': 2048, 'opus-4-8': 1024, 'opus-5-0': 512, 'opus-5-5': 512,
-    'sonnet-4-0': 1024, 'sonnet-4-5': 1024, 'sonnet-4-6': 1024, 'sonnet-5-0': 1024, 'sonnet-5-5': 512,
+    'opus-4-7': 2048, 'opus-4-8': 1024, 'opus-5-0': 512, 'opus-5-5': 512, 'opus-5-6': 512,
+    'sonnet-4-0': 1024, 'sonnet-4-5': 1024, 'sonnet-4-6': 1024, 'sonnet-5-0': 1024, 'sonnet-5-5': 512, 'sonnet-5-6': 512,
     'haiku-4-5': 4096, 'haiku-5-5': 512,
     'fable-5-0': 512, 'fable-5-1': 512,
     'mythos-5-0': 512, 'mythos-5-1': 512,
@@ -193,7 +194,7 @@ export interface ClaudePrice {
 }
 
 /**
- * First-party Claude API list prices, USD per million tokens (checked 2026-10-06 against
+ * First-party Claude API list prices, USD per million tokens (checked 2026-12-22 against
  * Anthropic's model table). Keyed like CLAUDE_CACHE_MIN_TOKENS, by (tier, major, minor);
  * a version outside the table has no price. Bedrock and Vertex are partner-priced and are
  * not covered. Add a row when Anthropic publishes one.
@@ -202,9 +203,9 @@ const CLAUDE_PRICE_PER_MTOK: Readonly<Record<string, ClaudePrice>> = {
     'fable-5-0': { input: 10, output: 50 }, 'fable-5-1': { input: 10, output: 50 },
     'opus-4-6': { input: 5, output: 25 }, 'opus-4-7': { input: 5, output: 25 },
     'opus-4-8': { input: 5, output: 25 }, 'opus-5-0': { input: 5, output: 25 },
-    'opus-5-5': { input: 4, output: 20 },
+    'opus-5-5': { input: 4, output: 20 }, 'opus-5-6': { input: 4, output: 20 },
     'sonnet-4-6': { input: 3, output: 15 }, 'sonnet-5-0': { input: 2, output: 10 },
-    'sonnet-5-5': { input: 2, output: 10 },
+    'sonnet-5-5': { input: 2, output: 10 }, 'sonnet-5-6': { input: 2, output: 10 },
     'haiku-4-5': { input: 1, output: 5 },
     'haiku-5-5': { input: 0.10, output: 0.50, longContext: { above: 100_000, input: 0.50, output: 2.50 } },
 };
