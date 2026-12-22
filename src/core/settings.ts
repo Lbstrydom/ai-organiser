@@ -994,6 +994,24 @@ export const DEFAULT_AZURE_DEPLOYMENT_RPM: Record<string, number> = {
     'speech-fast-transcription': 120,
 };
 
+/**
+ * Add default pacing rows to a saved per-deployment map, once per guard. Only into a populated map
+ * (an empty one is a deliberate clear) and only where absent (a tuned row is never overwritten; a row
+ * deleted later stays deleted, because the guard is consumed). Names are already canonical here.
+ */
+function seedRpmRows(
+    s: Record<string, unknown>, isAzureUser: boolean, guard: string, rows: readonly string[],
+): void {
+    if (isAzureUser && s[guard] !== true) {
+        const map = s.azurePerDeploymentRpm as Record<string, number> | undefined;
+        if (map && typeof map === 'object' && Object.keys(map).length > 0) {
+            for (const k of rows) if (!(k in map)) map[k] = DEFAULT_AZURE_DEPLOYMENT_RPM[k];
+        }
+        s[guard] = true;
+    }
+    if (typeof s[guard] !== 'boolean') s[guard] = false;
+}
+
 export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     serviceType: 'cloud',
     localEndpoint: 'http://localhost:11434/v1/chat/completions',
@@ -2677,64 +2695,13 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         if (isEmpty) s.azurePerDeploymentRpm = { ...DEFAULT_AZURE_DEPLOYMENT_RPM };
         s.azureDeploymentRpmSeededV1 = true;
     }
-    // One-time ADDITIVE seed of the Azure AI Speech op buckets (azure-audio):
-    // vaults seeded before speech existed have a populated map without the
-    // `speech-*` rows, so speech would pace at the conservative 60-RPM global
-    // fallback. Only-if-absent merge — never clobbers a user-tuned row; a later
-    // deliberate delete is respected (guard consumed). Default-FALSE guard.
-    if (isAzureUserForV3 && s.azureSpeechRpmSeedV1 !== true) {
-        const rpm = s.azurePerDeploymentRpm;
-        // Merge ONLY into a populated map: an empty map is a deliberate clear
-        // (the V1 guard above respects it — so do we). Fresh vaults get the
-        // speech rows via DEFAULT_SETTINGS.
-        if (rpm && typeof rpm === 'object' && Object.keys(rpm).length > 0) {
-            const map = rpm as Record<string, number>;
-            for (const k of ['speech-tts', 'speech-fast-transcription'] as const) {
-                if (!(k in map)) map[k] = DEFAULT_AZURE_DEPLOYMENT_RPM[k];
-            }
-        }
-        s.azureSpeechRpmSeedV1 = true;
-    }
-    if (typeof s.azureSpeechRpmSeedV1 !== 'boolean') s.azureSpeechRpmSeedV1 = false;
-    // One-time ADDITIVE seed of the Sonnet 5.5 / Opus 5.5 / GPT-6.1 rows — same rules as
-    // the speech seed above: populated map only, only-if-absent, never clobbers a tuned row.
-    if (isAzureUserForV3 && s.azureDeploymentRpmSeedV2 !== true) {
-        const rpm = s.azurePerDeploymentRpm;
-        if (rpm && typeof rpm === 'object' && Object.keys(rpm).length > 0) {
-            const map = rpm as Record<string, number>;
-            for (const k of ['claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-6.1-sol'] as const) {
-                if (!(k in map)) map[k] = DEFAULT_AZURE_DEPLOYMENT_RPM[k];
-            }
-        }
-        s.azureDeploymentRpmSeedV2 = true;
-    }
-    if (typeof s.azureDeploymentRpmSeedV2 !== 'boolean') s.azureDeploymentRpmSeedV2 = false;
-    // One-time ADDITIVE seed of the gpt-6.2-sol row (same rules as V2: populated map only,
-    // only-if-absent, never clobbers a tuned row).
-    if (isAzureUserForV3 && s.azureDeploymentRpmSeedV3 !== true) {
-        const rpm = s.azurePerDeploymentRpm;
-        if (rpm && typeof rpm === 'object' && Object.keys(rpm).length > 0) {
-            const map = rpm as Record<string, number>;
-            // Presence is judged on trimmed keys: the map is normalised (names trimmed) later, so a
-            // padded user key must count as present or the seed would overwrite it after the trim.
-            if (!Object.keys(map).some(k => k.trim() === 'gpt-6.2-sol')) map['gpt-6.2-sol'] = DEFAULT_AZURE_DEPLOYMENT_RPM['gpt-6.2-sol'];
-        }
-        s.azureDeploymentRpmSeedV3 = true;
-    }
-    if (typeof s.azureDeploymentRpmSeedV3 !== 'boolean') s.azureDeploymentRpmSeedV3 = false;
-    // One-time ADDITIVE seed of the Sonnet 5.6 / Opus 5.6 rows (same rules as V2). Pacing only:
+    // One-time ADDITIVE pacing seeds, oldest first (see seedRpmRows). Speech: vaults seeded before speech
+    // existed would pace it at the conservative 60-RPM global fallback. The model rows are pacing only:
     // no default or chosen model moves to them.
-    if (isAzureUserForV3 && s.azureDeploymentRpmSeedV4 !== true) {
-        const rpm = s.azurePerDeploymentRpm;
-        if (rpm && typeof rpm === 'object' && Object.keys(rpm).length > 0) {
-            const map = rpm as Record<string, number>;
-            for (const k of ['claude-sonnet-5-6', 'claude-opus-5-6'] as const) {
-                if (!(k in map)) map[k] = DEFAULT_AZURE_DEPLOYMENT_RPM[k];
-            }
-        }
-        s.azureDeploymentRpmSeedV4 = true;
-    }
-    if (typeof s.azureDeploymentRpmSeedV4 !== 'boolean') s.azureDeploymentRpmSeedV4 = false;
+    seedRpmRows(s, isAzureUserForV3, 'azureSpeechRpmSeedV1', ['speech-tts', 'speech-fast-transcription']);
+    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV2', ['claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-6.1-sol']);
+    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV3', ['gpt-6.2-sol']);
+    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV4', ['claude-sonnet-5-6', 'claude-opus-5-6']);
     s.azureMaxConcurrentRequests = boundedInt(s.azureMaxConcurrentRequests, 4, 1, 10);
     s.azureMaxRpm = boundedInt(s.azureMaxRpm, 60, 1, 600);
     // Per-deployment RPM map: keep only string→finite-positive-int entries (drop blanks/garbage).
