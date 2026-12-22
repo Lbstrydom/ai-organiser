@@ -147,6 +147,17 @@ describe('writeTemplatePackage', () => {
         expect(await text(z, 'docProps/app.xml')).toContain('<Slides>3</Slides>');
     });
 
+    it('writes a title with dollar signs into core.xml as text, never as a replacement pattern', async () => {
+        for (const title of ['$2bn growth plan', '$1M budget', 'Costs $& savings', "Plan $' and $`"]) {
+            const { input } = await setup();
+            const r = await writeTemplatePackage({ ...input, title }, xmlPorts);
+            if (!r.ok) throw new Error(r.error);
+            const core = await text(await JSZip.loadAsync(r.value), 'docProps/core.xml');
+            expect(() => parseXml(core)).not.toThrow();
+            expect(core).toContain(`<dc:title>${title.replace(/&/g, '&amp;')}</dc:title>`);
+        }
+    });
+
     it('drops the custom properties part when no label property remains', async () => {
         const { input } = await setup({ tamper: async (zip) => {
             const xml = (await zip.file('docProps/custom.xml')?.async('string')) ?? '';

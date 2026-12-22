@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { bindLayoutAs } from '../src/services/slideTemplate/templateDeriver';
 import { fitsPlaceholder, planTemplateSlides, textParas, type OutputSlide } from '../src/services/slideTemplate/templateLayoutResolver';
 import { EMU_PER_IN, SOURCE_BAND_EMU, usableBodyRect } from '../src/services/slideTemplate/templateTypes';
 import type { Block, SlideDeckIr, SlideIr } from '../src/services/presentationIr/slideIr';
@@ -89,6 +90,20 @@ describe('planTemplateSlides', () => {
         expect(out.map((o) => [o.archetype, o.part])).toEqual([['section-divider', 'main'], ['end-slide', 'end']]);
         expect(out[1].extraNotes).toBe('Thank you');
         expect(out[1].notices.join(' ')).toMatch(/notes/);
+    });
+
+    it('keeps a closing subtitle on an end layout with a title, even when the slide has no title', async () => {
+        const { profile, inspection } = await scannedProfile();
+        // An end slide bound to a layout with a title placeholder (the divider's layout serves).
+        const layout = inspection.layouts.find((l) => l.path === profile.bindings['section-divider']!.layoutPath)!;
+        const endBinding = bindLayoutAs('end-slide', layout);
+        expect(endBinding?.slots.title).toBeDefined();
+        const p = { ...profile, bindings: { ...profile.bindings, 'end-slide': endBinding! } };
+        const r = planTemplateSlides(deckOf(slide({ type: 'closing', title: '', subtitle: 'Questions welcome' })), p, inspection, 12);
+        if (!r.ok) throw new Error(r.error);
+        const end = r.value.plan[r.value.plan.length - 1];
+        expect(end.archetype).toBe('end-slide');
+        expect(end.slots.title).toBe('Questions welcome');
     });
 
     it('puts closing content on a content slide before the end slide', async () => {

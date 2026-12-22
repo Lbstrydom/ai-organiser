@@ -98,6 +98,8 @@ describe('Match template layouts window', () => {
         expect(chips.length).toBeGreaterThan(0);
         expect(chips[0].style.getPropertyValue('--ai-organiser-swatch')).toMatch(/^#[0-9A-F]{6}$/i);
         expect(el.querySelector('.ai-organiser-template-swatches')?.getAttribute('aria-label')).toBe(t.coloursLabel);
+        // A named element needs a role: a generic div may not carry aria-label.
+        expect(el.querySelector('.ai-organiser-template-swatches')?.getAttribute('role')).toBe('group');
     });
 
     it('confirms the chosen layouts and closes once the save succeeded', async () => {

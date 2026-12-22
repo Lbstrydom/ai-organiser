@@ -61,7 +61,6 @@ describe('exporting a deck inside the template', () => {
     it('writes a presentation on the template\'s own layouts, with titles in placeholders and native exhibits', async () => {
         const { ex, downloads, ctx } = exporter();
         const r = await ex.exportTemplatePptx({ html: HTML, deckIr: DECK, theme, template: await active(), ctx });
-        expect(r.notices).toBeGreaterThanOrEqual(0);
         expect(downloads).toHaveLength(1);
         expect(downloads[0].name).toMatch(/\.pptx$/);
         const z = await JSZip.loadAsync(downloads[0].buffer);

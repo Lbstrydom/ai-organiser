@@ -190,7 +190,8 @@ function closingSlide(env: Env, i: number, s: SlideIr): OutputSlide[] {
     const hasBlocks = s.blocks.length > 0;
     if (end.slots.title && (!hasBlocks || end.slots.body)) {
         const out = entry(i, 'end-slide', end);
-        if (s.title) out.slots.title = [s.title, s.subtitle].filter(Boolean).join('\n');
+        const words = [s.title, s.subtitle].filter(Boolean).join('\n');
+        if (words) out.slots.title = words;
         if (hasBlocks) fillBody(env, out, end, s.blocks, undefined, false);
         return [out];
     }

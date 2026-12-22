@@ -162,7 +162,7 @@ straight into it: its own masters, layouts, footers, logo and end slide, fully e
 3. **Choose file** and pick the template. The plugin reads it on your device (desktop and
    mobile); nothing is uploaded.
 4. **Review layouts** shows which of the template's layouts it will use for each kind of slide
-   (cover, content, section divider, two columns, agenda, end slide). Change any match that is
+   (cover, content, section divider, content with subtitle, two columns, end slide). Change any match that is
    wrong, then confirm. The cover and content layouts are required.
 5. Export a deck to PowerPoint with **On-brand** ticked. Titles and text go into the template's
    own placeholders; timelines, trees and other drawings are drawn inside the content area.

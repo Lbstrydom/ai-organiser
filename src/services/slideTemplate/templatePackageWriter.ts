@@ -608,13 +608,15 @@ async function checkWorkbook(bytes: Uint8Array, type: string, ports: WriterPorts
 
 function setTag(xml: string, tag: string, value: string): string {
     const re = new RegExp(`<${tag}(\\s[^>]*)?(/>|>[\\s\\S]*?</${tag}>)`);
-    return re.test(xml) ? xml.replace(re, value === '' ? `<${tag}/>` : `<${tag}>${escapeXml(value)}</${tag}>`) : xml;
+    // A function replacer: a value with '$' is text, never a replacement pattern ('$2bn' must not insert a capture group).
+    const element = value === '' ? `<${tag}/>` : `<${tag}>${escapeXml(value)}</${tag}>`;
+    return re.test(xml) ? xml.replace(re, () => element) : xml;
 }
 
 function coreXml(xml: string, title: string): string {
     let out = setTag(xml, 'dc:title', title);
     for (const tag of ['dc:creator', 'cp:lastModifiedBy', 'dc:description', 'dc:subject', 'cp:keywords']) out = setTag(out, tag, '');
-    if (!/<dc:title[\s>/]/.test(out) && title) out = out.replace(/<\/cp:coreProperties>/, `<dc:title>${escapeXml(title)}</dc:title></cp:coreProperties>`);
+    if (!/<dc:title[\s>/]/.test(out) && title) out = out.replace(/<\/cp:coreProperties>/, () => `<dc:title>${escapeXml(title)}</dc:title></cp:coreProperties>`);
     return out;
 }
 

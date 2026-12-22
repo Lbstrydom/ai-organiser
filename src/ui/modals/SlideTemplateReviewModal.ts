@@ -72,7 +72,7 @@ export class SlideTemplateReviewModal extends Modal {
         }
         el.createDiv({ text: inspection.logo ? this.t.summaryLogo : this.t.summaryNoLogo });
         if (!theme) return;
-        const swatches = el.createDiv({ cls: 'ai-organiser-template-swatches', attr: { 'aria-label': this.t.coloursLabel } });
+        const swatches = el.createDiv({ cls: 'ai-organiser-template-swatches', attr: { role: 'group', 'aria-label': this.t.coloursLabel } });
         for (const slot of THEME_COLOR_SLOTS) {
             const hex = theme.colors[slot];
             if (!hex) continue;
