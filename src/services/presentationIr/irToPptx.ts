@@ -150,6 +150,8 @@ interface RenderState {
     continuation?: Block[];
     /** Set when a block was left off a slide (clipped or failed): template mode refuses such a deck. */
     contentLost?: boolean;
+    /** A template deck: a caption keeps its room under a picture, and blocks past the body area continue on the next slide. */
+    template?: boolean;
 }
 
 const RASTER_PX_PER_IN = 96;   // rasteriser pixel hint — NOT the 144 canvas density (debt D6)
@@ -241,7 +243,8 @@ export async function renderDeckToPptx(
     } catch (e) {
         return err(`fatal: pptxgenjs init failed: ${msg(e)}`);
     }
-    if (opts.template) return renderTemplateDeck(pres, deck, opts.template, state);
+    // A template deck always reflows: it never ships with rows or blocks missing, and refusing a whole deck over one full slide helps nobody.
+    if (opts.template) return renderTemplateDeck(pres, deck, opts.template, { ...state, reflow: true, template: true });
 
     // D1 — every slide is added; one that fails to render degrades to a VISIBLE
     // placeholder card (+ notice) instead of either sinking the deck or shipping
@@ -316,13 +319,13 @@ async function renderTemplateDeck(pres: PptxLike, deck: SlideDeckIr, target: Tem
                 st.contentLost = true;
             }
             // A template deck never ships with content missing (plan D7): a dropped block refuses the export.
-            if (st.contentLost) return err('slide-template-content-too-large');
+            if (st.contentLost) return err(contentTooLarge(piece.sourceIndex));
             // Reflow: what did not fit continues on a slide of the same layout, never truncated.
             const rest = st.continuation;
             st.continuation = undefined;
             const left = rest ? rest.reduce((n, b) => n + (b.kind === 'table' ? b.rows.length : 1), 0) : 0;
             if (!rest || left === 0) break;
-            if (left >= before) return err('slide-template-content-too-large');
+            if (left >= before) return err(contentTooLarge(piece.sourceIndex));
             before = left;
             const title = `${planned.slots.title ?? slide.title ?? ''} (continued, page ${page})`.trim();
             piece = { ...planned, slots: { title }, blocks: rest, extraNotes: undefined, notices: [] };
@@ -337,6 +340,10 @@ async function renderTemplateDeck(pres: PptxLike, deck: SlideDeckIr, target: Tem
         return err(`fatal: pptx write failed: ${msg(e)}`);
     }
 }
+
+/** The refusal code with the number of the slide it is about, so the message can say which one to shorten. */
+export const CONTENT_TOO_LARGE = 'slide-template-content-too-large';
+const contentTooLarge = (sourceIndex: number): string => `${CONTENT_TOO_LARGE}:${sourceIndex + 1}`;
 
 /** Band text when sources move to the notes; generated content, never a UI string. */
 const TEMPLATE_SOURCES_IN_NOTES = 'Sources in speaker notes.';
@@ -545,26 +552,73 @@ async function flowBlocks(s: SlideLike, blocks: Block[], box: Box, slideIndex: n
     await stackBlocks(s, blocks, box, slideIndex, st, IR_RENDER_SPEC.geometry.blockGapIn, {
         clipped: (k) => `block "${k}" clipped — content exceeds slide.`,
         failed: (k, e) => `block "${k}" failed: ${e}`,
-    });
+    }, st.template === true);
 }
 
-/** Stack blocks down a box; a block past the footer, or one that throws, is left off with a notice and marks the slide. */
+/** The height a text block needs at width `w` (inches); null for a block that is not plain text. */
+function textBlockHeight(block: Block, w: number, theme: ExportTheme): number | null {
+    switch (block.kind) {
+        case 'heading': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.headingPt(block.level));
+        case 'paragraph': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.paragraphPt(theme));
+        case 'subhead': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.subheadPt(theme));
+        case 'caption': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.captionPt(theme));
+        case 'callout': return estimateTextHeight(block.text, w - 0.4, theme.fontSize) + 0.3;
+        case 'bullets':
+            // Measure each item's WRAPPED height instead of a flat 0.32"/item: a long multi-line bullet otherwise
+            // under-measures, so the next block (or the footer) overlaps the overflow. Bullet glyph + indent is about 0.3".
+            return Math.max(0.4, block.items.reduce(
+                (acc, it) => acc + estimateTextHeight(stripBulletPrefix(it), Math.max(0.5, w - IR_RENDER_SPEC.geometry.bulletIndentIn), theme.fontSize) + 0.04,
+                0.1));
+        default: return null;
+    }
+}
+
+/** Pictures fill the room they get, so the captions right under one need theirs kept free. */
+const PICTURE_KINDS: ReadonlySet<Block['kind']> = new Set(['image', 'svg', 'custom']);
+/** A picture is never made lower than this to keep room for its captions. */
+const MIN_PICTURE_IN = 1.5;
+
+function captionRoom(blocks: readonly Block[], i: number, box: Box, y: number, st: RenderState, gap: number): number {
+    if (!st.template || !PICTURE_KINDS.has(blocks[i].kind)) return 0;
+    let room = 0;
+    for (let j = i + 1; j < blocks.length && blocks[j].kind === 'caption'; j++) room += gap + (textBlockHeight(blocks[j], box.w, st.theme) ?? 0);
+    return st.footerY - y - room >= MIN_PICTURE_IN ? room : 0;
+}
+
+/**
+ * Stack blocks down a box; a block past the footer, or one that throws, is left off with a notice and marks the slide.
+ * With `continues` (the body of a template slide) what does not fit goes to the next slide instead, in order.
+ */
 async function stackBlocks(
     s: SlideLike, blocks: readonly Block[], box: Box, slideIndex: number, st: RenderState, gap: number,
     say: { clipped: (kind: string) => string; failed: (kind: string, error: string) => string },
+    continues = false,
 ): Promise<void> {
     let y = box.y;
-    for (const block of blocks) {
+    const footerY = st.footerY;
+    for (const [i, block] of blocks.entries()) {
+        if (continues && i > 0) {
+            const need = textBlockHeight(block, box.w, st.theme);
+            // A table that already continues comes first there, so what follows it stays after it.
+            if (st.continuation || y >= footerY || (need !== null && y + need > footerY)) {
+                st.continuation = [...(st.continuation ?? []), ...blocks.slice(i)];
+                st.notices.push({ slideIndex, blockKind: block.kind, severity: 'info', description: 'the rest of this slide continues on a new slide.' });
+                return;
+            }
+        }
         if (y >= st.footerY) {
             st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: say.clipped(block.kind) });
             st.contentLost = true;
             continue;
         }
         try {
+            st.footerY = footerY - captionRoom(blocks, i, box, y, st, gap);
             y += await renderBlock(s, block, { x: box.x, y, w: box.w }, slideIndex, st) + gap;
         } catch (e) {
             st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: say.failed(block.kind, msg(e)) });
             st.contentLost = true;
+        } finally {
+            st.footerY = footerY;
         }
     }
 }
@@ -606,43 +660,37 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
         }
         case 'heading': {
             const size = IR_RENDER_SPEC.font.headingPt(block.level);
-            const h = clampH(estimateTextHeight(block.text, box.w, size), box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: size, bold: true, color: hx(theme.primaryColor), valign: 'top' });
             return h;
         }
         case 'paragraph': {
             const para = IR_RENDER_SPEC.font.paragraphPt(theme);
-            const h = clampH(estimateTextHeight(block.text, box.w, para), box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: para, bold: Boolean(block.emphasis), color: hx(theme.bodyColor), valign: 'top' });
             return h;
         }
         case 'subhead': {
             const size = IR_RENDER_SPEC.font.subheadPt(theme);
-            const h = clampH(estimateTextHeight(block.text, box.w, size), box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: size, bold: true, color: hx(theme.primaryColor), valign: 'top' });
             return h;
         }
         case 'caption': {
             // Shrink-to-fit derivation (body − 2), lower-bounded at the caption floor.
             const captionSize = IR_RENDER_SPEC.font.captionPt(theme);
-            const h = clampH(estimateTextHeight(block.text, box.w, captionSize), box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: captionSize, italic: true, color: hx(theme.bodyColor), valign: 'top' });
             return h;
         }
         case 'bullets': {
             const lines = block.items.map(it => ({ text: stripBulletPrefix(it), options: { bullet: block.ordered ? { type: 'number' as const } : true } }));
-            // Measure each item's WRAPPED height instead of a flat 0.32"/item — a
-            // long multi-line bullet otherwise under-measures, so the next block
-            // (or the footer) overlaps the overflow. Bullet glyph + indent ≈ 0.3".
-            const natural = block.items.reduce(
-                (acc, it) => acc + estimateTextHeight(stripBulletPrefix(it), Math.max(0.5, box.w - IR_RENDER_SPEC.geometry.bulletIndentIn), theme.fontSize) + 0.04,
-                0.1);
-            const h = clampH(Math.max(0.4, natural), box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
             s.addText(lines, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: theme.fontSize, color: hx(theme.bodyColor), valign: 'top' });
             return h;
         }
         case 'callout': {
-            const h = clampH(estimateTextHeight(block.text, box.w - 0.4, theme.fontSize) + 0.3, box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
             const stripe = IR_RENDER_SPEC.calloutStripe.widthIn;   // #6 — left accent stripe (matches HTML border-left)
             s.addShape('rect', { x: box.x, y: box.y, w: box.w, h, fill: { color: lighten(theme.accentColor) }, line: { color: hx(theme.accentColor), width: 0.5 } });
             s.addShape('rect', { x: box.x, y: box.y, w: stripe, h, fill: { color: hx(theme.accentColor) }, line: { width: 0 } });

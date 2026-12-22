@@ -97,6 +97,25 @@ describe('exporting a deck inside the template', () => {
         expect(allNotes).toContain('Say the dates.');
     });
 
+    it('exports a slide with text and a table, every shape with its own id', async () => {
+        const { ex, downloads, ctx } = exporter();
+        const table = { kind: 'table', headers: ['Country', 'Value'], rows: [['North', '7'], ['South', '3']] } as unknown as Block;
+        const deck = { slides: [DECK.slides[0], slide({ title: 'Trade', blocks: [{ kind: 'two-column', left: [{ kind: 'paragraph', text: 'Prices move' }], right: [{ kind: 'caption', text: 'By value' }, table] } as unknown as Block] })] } as SlideDeckIr;
+        await ex.exportTemplatePptx({ html: HTML, deckIr: deck, theme, template: await active(), ctx });
+        const xml = await text(await JSZip.loadAsync(downloads[0].buffer), 'ppt/slides/slide2.xml');
+        for (const cell of ['Country', 'North', 'South', 'By value', 'Prices move']) expect(xml).toContain(cell);
+        const ids = [...xml.matchAll(/<p:cNvPr\b[^>]*\bid="(\d+)"/g)].map((m) => m[1]);
+        expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('names the slide that is too full', async () => {
+        const { ex, downloads, ctx } = exporter();
+        const left = Array.from({ length: 30 }, () => ({ kind: 'paragraph', text: 'with words '.repeat(20) }) as Block);
+        const deck = { slides: [DECK.slides[0], slide({ title: 'Full', blocks: [{ kind: 'two-column', left, right: [] } as unknown as Block] })] } as SlideDeckIr;
+        await expect(ex.exportTemplatePptx({ html: HTML, deckIr: deck, theme, template: await active(), ctx })).rejects.toThrow(/^Slide 2: Some content/);
+        expect(downloads).toHaveLength(0);
+    });
+
     it('refuses a deck without slide data rather than export without the template', async () => {
         const { ex, downloads, ctx } = exporter();
         await expect(ex.exportTemplatePptx({ html: HTML, deckIr: null, theme, template: await active(), ctx })).rejects.toThrow();
