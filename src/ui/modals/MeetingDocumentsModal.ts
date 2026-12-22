@@ -3,6 +3,7 @@
  * what is on screen; every rule, check and write is in `MeetingDocumentsService`. Closing the window drops the run.
  */
 import { App, Modal, Platform, TFile } from 'obsidian';
+import { err } from '../../core/result';
 import { NAMES_WAITING } from '../../services/meetingPipeline/processingJournal';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -475,17 +476,18 @@ export class MeetingDocumentsModal extends Modal {
     private async remakeNote(): Promise<void> {
         const runtime = this.plugin.plaudImport;
         const named = this.named;
-        if (!named || !runtime || this.remake === 'running') return;
+        if (!named || this.remake === 'running') return;
         this.remake = 'running';
         this.render();
-        const made = await runtime.processing.regenerate(this.notePath);
-        if (made.ok) {
+        // Without the pipeline the note cannot be made again, which is treated as any other failure.
+        const made = runtime ? await runtime.processing.regenerate(this.notePath) : err('meeting-docs-run-ended');
+        if (made.ok && runtime) {
             // The note was made, but its agenda gave no line: say why, not that the line was added.
             const problem = runtime.processing.agendaProblemOf(this.notePath);
             this.remake = problem ? { problem } : 'done';
         } else {
             const undone = await this.service.undoNamed(this.notePath, named);
-            this.remake = { failed: made.error, undone: undone.ok };
+            this.remake = { failed: made.ok ? 'meeting-docs-run-ended' : made.error, undone: undone.ok };
         }
         if (!this.closed) this.render();
     }

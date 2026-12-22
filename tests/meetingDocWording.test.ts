@@ -212,7 +212,6 @@ describe('progress, step by step', () => {
     it('gives the agenda its own step', async () => {
         const w = await watched();
         w.state.disk.set('C:\\invented\\agenda.pptx', w.bytes);
-        w.state.disk.set('C:\\invented\\review.pptx', new Uint8Array([...w.bytes]));
         await open(w.service, [DECK, 'C:\\invented\\agenda.pptx']);
         await send();
         expect(w.said.at(-1)).toBe('Comparing the agenda with the meeting…');
@@ -246,5 +245,13 @@ describe('progress, step by step', () => {
         await send();
         expect(said[0]).toBe('Reading your picture of the shared task list…');
         expect(said[1]).toMatch(/^Comparing the shared task list with the meeting… part 1 of \d+$/);
+    });
+});
+
+describe('the choices that guidance names', () => {
+    it('are the ones on screen', () => {
+        for (const code of ['meeting-tasks-not-whole', 'meeting-tasks-no-tasks'] as const) {
+            expect(en.guidance[code].nextStep).toContain(`"${en.meetingDocs.asDocument}"`);
+        }
     });
 });

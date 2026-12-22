@@ -186,6 +186,18 @@ describe('a picture that is the agenda', () => {
         expect(text()).not.toContain(en.meetingDocs.agendaAdded);
     });
 
+    it('leaves the note as it was when nothing can make it again', async () => {
+        const r = await room([PROGRAMME]);
+        picker.paths = [AGENDA_PICTURE];
+        new MeetingDocumentsModal({} as never, { t: en } as never, r.service, NOTE).open();
+        await flush(60);
+        await r.press(en.meetingDocs.chooseFile);
+        await r.press(/^Send to /);
+        await r.press(en.meetingDocs.addToNote);
+        expect(r.note()).toBe(noteText);
+        expect(text()).toContain('The note was not changed.');
+    });
+
     it('with whole-meeting reading off, is shown before it is compared, and compared here', async () => {
         const r = await room([PROGRAMME], { functions: false });
         r.state.reply = '{"points":[]}';
