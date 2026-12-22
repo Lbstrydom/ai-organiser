@@ -41,6 +41,19 @@ function isEnglishOutput(lang: string | undefined): boolean {
     return !lang || lang === 'en' || lang.toLowerCase().startsWith('en');
 }
 
+const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The owners a title leaves out while it names others: a reader would take the slide to be about the named ones only. [] = the title is fair. */
+function ownersLeftOutOfTitle(slide: StoryboardSlide): string[] {
+    const owners = [...new Set(outlineItems(slide.id, slide.points).flatMap((i) => (i.owner ? [i.owner.trim()] : [])))];
+    if (owners.length < 2) return [];
+    const words = new Set(wordsOf(slide.action_title));
+    // As written: "will" is not Will. A first name is enough; a word that two owners share ("Team North", "Team South") says neither
+    const parts = owners.map((o) => wordsOf(o).filter((w) => w.length > 1));
+    const named = parts.map((p, i) => p.some((w) => words.has(w) && parts.every((q, j) => j === i || !q.includes(w))));
+    return named.includes(true) ? owners.filter((_, i) => !named[i]) : [];
+}
+
 function isLabelLike(title: string): boolean {
     if (VERBS.test(title)) return false;
     if (LABEL_PATTERNS.test(title)) return true;
@@ -107,6 +120,10 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
                 findings.push({ slideId: slide.id, dimension: 'one-message', severity: 'minor', message: `Title may carry more than one message: "${slide.action_title}".` });
             }
         }
+        const unnamed = options.kind === 'summarise' ? ownersLeftOutOfTitle(slide) : [];
+        if (unnamed.length > 0) {
+            findings.push({ slideId: slide.id, dimension: 'action-title', severity: 'minor', certain: outlineItems(slide.id, slide.points).flatMap((i) => wordsOf(i.owner ?? '')).filter((w) => w.length > 2), message: `The title names some of the people with an action here, but not ${unnamed.join(', ')}. Name no one in it, or all of them.` });
+        }
         // Content contract: a visual is never lost or left empty without a word in the outline check.
         if (slide.visual_dropped) {
             findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_dropped} chart had no usable data, so it was left out. Add its figures or choose another visual.` });
@@ -159,8 +176,9 @@ const MAX_SUMMARY_POINTS = 6;
 
 /** The short list of a summary: blockers, then the reviewer's points, then code's. What the reviewer has judged itself is not guessed at again. */
 function summaryFindings(base: readonly StructuralFinding[], extra: readonly StructuralFinding[], reviewed: boolean): StructuralFinding[] {
-    const own = reviewed ? base.filter((f) => f.severity === 'blocker' || (f.dimension !== 'grounding' && f.dimension !== 'action-title')) : base;
-    const all = [...extra, ...own];
+    const seen = (f: StructuralFinding): boolean => extra.some((x) => x.dimension === f.dimension && x.slideId === f.slideId && !!f.certain?.some((w) => wordsOf(x.message).includes(w)));
+    const own = reviewed ? base.filter((f) => f.severity === 'blocker' || (f.certain ? !seen(f) : f.dimension !== 'grounding' && f.dimension !== 'action-title')) : base;
+    const all = [...own.filter((f) => f.certain), ...extra, ...own.filter((f) => !f.certain)];
     const points = all.filter((f) => f.severity !== 'blocker');
     if (points.length > MAX_SUMMARY_POINTS) logger.debug('Presentation', `outline check: ${points.length - MAX_SUMMARY_POINTS} lesser point(s) of a summary not shown`);
     return [...all.filter((f) => f.severity === 'blocker'), ...points.slice(0, MAX_SUMMARY_POINTS)];

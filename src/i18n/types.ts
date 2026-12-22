@@ -3011,6 +3011,7 @@ export interface Translations {
             outlineSourceCut: string;
             outlineOpenNote: string;
             outlineLeftOut: string;
+            outlineBusy: string;
             outlineLeftOutPoints: string;
             outlineAndMore: string;
             outlineSwitchUnavailable: string;

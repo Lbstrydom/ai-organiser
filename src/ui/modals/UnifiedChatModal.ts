@@ -117,6 +117,9 @@ export class UnifiedChatModal extends Modal {
 
     private requestGeneration = 0;
     private isProcessing = false;
+    /** A handler's button action is running; `sendNext` is what it wants sent when it ends. */
+    private actionRunning = false;
+    private sendNext?: string;
 
     private modeBarEl?: HTMLElement;
     private contextEl?: HTMLElement;
@@ -222,7 +225,7 @@ export class UnifiedChatModal extends Modal {
             { mode: 'free', handler: this.freeChatHandler, feature: CHATMODE_FEATURE['free'] },
             { mode: 'presentation', handler: new PresentationModeHandler({
                 refreshInput: () => this.updateInputState(),
-                send: (text) => void this.handleSend(text),
+                send: (text) => this.sendForPerson(text),
                 ...(this.persistenceService ? { openSaved: () => void this.openSavedPresentations() } : {}),
             }), feature: CHATMODE_FEATURE['presentation'] },
         ];
@@ -305,6 +308,7 @@ export class UnifiedChatModal extends Modal {
     onClose(): void {
         this.profileChangeUnsub?.();
         this.profileChangeUnsub = undefined;
+        this.closeOpenReply();
         if (this.plugin.settings.enableChatPersistence && this.persistenceService) {
             void this.persistenceService.saveNow(this.buildConversationState());
         }
@@ -611,6 +615,9 @@ export class UnifiedChatModal extends Modal {
             }
         }
 
+        const waitNote = this.isProcessing ? this.getActiveHandler().getWaitNote?.(this.plugin.t) : null;
+        if (waitNote) this.actionsEl.createDiv({ cls: 'ai-organiser-chat-actions-wait', text: waitNote, attr: { role: 'status' } });
+
         const exportButton = new ButtonComponent(this.actionsEl)
             .setButtonText(t.export)
             .onClick(() => void this.handleExport());
@@ -891,6 +898,7 @@ export class UnifiedChatModal extends Modal {
     private switchMode(mode: ChatMode): void {
         if (this.activeMode === mode) return;
 
+        this.closeOpenReply();
         // Persist outgoing mode immediately (bypass debounce)
         if (this.activeMode && this.plugin.settings.enableChatPersistence && this.persistenceService) {
             void this.persistenceService.saveNow(this.buildConversationState());
@@ -926,6 +934,7 @@ export class UnifiedChatModal extends Modal {
 
         this.isProcessing = true;
         this.updateInputState();
+        this.renderActionsBar();   // the buttons wait as well: they act on what this send may change
         this.showThinkingIndicator();
 
         this.addMessage({
@@ -1278,12 +1287,29 @@ export class UnifiedChatModal extends Modal {
         this.notify(this.plugin.t.modals.unifiedChat.answerInserted);
     }
 
+    /** What a button says for the person. Sent when its own action has ended: until then the chat is busy and takes no message. */
+    private sendForPerson(text: string): void {
+        if (this.actionRunning) this.sendNext = text;
+        else void this.handleSend(text);
+    }
+
+    /** A reply that was still being made when the window closed or the mode changed says so, instead of staying empty. */
+    private closeOpenReply(): void {
+        if (!this.isProcessing || !this.activeMode) return;
+        const last = this.getActiveHistory().at(-1);
+        if (last?.role === 'assistant' && !last.content) last.content = this.plugin.t.modals.unifiedChat.generationCancelled;
+    }
+
     private async handleAction(actionId: string): Promise<void> {
+        // One thing at a time: a button drawn before a send began must not act on what that send is changing.
+        if (this.isProcessing) return;
         // AD-2: delegate to handler if it owns actions
         const handler = this.getActiveHandler();
         if (handler.handleAction) {
             // Sync modal processing state to prevent concurrent sends/clears during handler actions
+            const gen = this.requestGeneration;
             this.isProcessing = true;
+            this.actionRunning = true;
             this.updateInputState();
             this.renderActionsBar();
             const callbacks: ActionCallbacks = {
@@ -1305,9 +1331,16 @@ export class UnifiedChatModal extends Modal {
             try {
                 await handler.handleAction(actionId, this.ctx, callbacks);
             } finally {
-                this.isProcessing = false;
-                this.updateInputState();
-                this.renderActionsBar();
+                const next = this.sendNext;
+                this.sendNext = undefined;
+                this.actionRunning = false;
+                // After a mode change or a close, what runs now is not this action's to release
+                if (!isStaleGeneration(gen, this.requestGeneration)) {
+                    this.isProcessing = false;
+                    this.updateInputState();
+                    this.renderActionsBar();
+                    if (next !== undefined) void this.handleSend(next);
+                }
                 this.triggerAutosave();
             }
             return;
