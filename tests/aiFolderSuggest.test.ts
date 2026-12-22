@@ -5,6 +5,7 @@ vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 const summarize = vi.fn();
 vi.mock('../src/services/llmFacade', () => ({ pluginContext: (p: unknown) => p, summarizeText: (...a: unknown[]) => summarize(...a) }));
 let folders: string[] = [];
+let hidden: string[] = [];
 vi.mock('../src/services/filing/otherFolders', async (orig) => ({ ...(await orig<object>()), otherFolders: () => folders, pluginOwnedFolders: () => ['AI-Organiser'] }));
 let live = 'A note about European datacentre sites and power prices.';
 vi.mock('../src/services/filing/liveText', () => ({ readLive: async () => live }));
@@ -101,7 +102,7 @@ function plugin(over: Record<string, unknown> = {}) {
     };
     const embedding = { generateEmbedding: vi.fn() };
     const vectorStore = { getDocumentsByFile: vi.fn(async () => []), search: vi.fn(async () => []), searchByContent: vi.fn() };
-    return { settings, llmService: {}, embeddingService: embedding, vectorStore, app: { vault: { getAbstractFileByPath: (p: string) => (p === NOTE ? file : null), getAllLoadedFiles: () => folders.map(createTFolder) } } };
+    return { settings, llmService: {}, embeddingService: embedding, vectorStore, app: { vault: { getAbstractFileByPath: (p: string) => (p === NOTE ? file : null), getAllLoadedFiles: () => [...folders, ...hidden].map(createTFolder) } } };
 }
 
 beforeEach(() => {
@@ -259,6 +260,11 @@ describe('the level the person is at, and a new folder there', () => {
         expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets', kind: 'new' })).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Places' }], newFolder: null } });
         summarize.mockResolvedValue({ success: true, content: '{"folders":[],"newFolder":{"parent":"3 Reference/Markets","name":"Sites","why":"Places"}}' });
         expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Places' }], newFolder: null } });
+        // A hidden folder is no twin
+        hidden = ['.obsidian', '.obsidian/plugins'];
+        summarize.mockResolvedValue({ success: true, content: '{"name":"Plugins","why":"Add-ons"}' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets', kind: 'new' })).toEqual({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Plugins', typed: '3 Reference/Markets/Plugins', why: 'Add-ons' } } });
+        hidden = [];
         // Only in the archive: not offered, and no twin is made either
         summarize.mockResolvedValue({ success: true, content: '{"name":"Old","why":"x"}' });
         expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets', kind: 'new' })).toEqual({ ok: true, value: { picks: [], newFolder: null } });

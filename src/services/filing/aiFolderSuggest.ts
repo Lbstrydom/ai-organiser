@@ -164,10 +164,11 @@ export function findTwin(name: string, level: readonly string[], offerable: read
     return hidden === null ? null : { folder: hidden, offer: false };
 }
 
-/** Every folder of the vault, compared with locally only (never sent) */
+/** Every folder of the vault but hidden ones, compared with locally only (never sent) */
 function vaultFolders(plugin: AIOrganiserPlugin): string[] {
     const files = plugin.app?.vault?.getAllLoadedFiles?.() ?? [];
-    return files.filter((f): f is TFolder => f instanceof TFolder && f.path !== '' && f.path !== '/').map((f) => f.path);
+    // Hidden folders (.obsidian, .trash) are not where notes live, so a name there is no twin.
+    return files.filter((f): f is TFolder => f instanceof TFolder && f.path !== '' && f.path !== '/' && !f.path.split('/').some((p) => p.startsWith('.'))).map((f) => f.path);
 }
 
 export interface CandidateInput {
