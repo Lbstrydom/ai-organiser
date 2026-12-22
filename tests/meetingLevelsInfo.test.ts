@@ -27,7 +27,7 @@ const render = (kind: 'levels' | 'info', told: number[]): { body: string; layout
     const made = buildLevels(x, reply);
     if (!made.ok) throw new Error(made.error);
     const layout = made.value.brief.levels!.kind;
-    return { layout, body: renderLevelsBody({ kind: 'meeting', layout, brief: made.value.brief, actions: made.value.actions }, { writeId: 'w1', myNames: ['Anna Berg'], newId: () => `a${String(n++).padStart(5, '0')}` }) };
+    return { layout, body: renderLevelsBody({ layout, brief: made.value.brief, actions: made.value.actions }, { writeId: 'w1', myNames: ['Anna Berg'], newId: () => `a${String(n++).padStart(5, '0')}` }) };
 };
 
 /** Every set of rows the topics could tell, the empty one included */

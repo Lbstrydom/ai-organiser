@@ -110,6 +110,8 @@ describe('a meeting note in levels', () => {
         expect(text).toContain('dig a pond');
         expect(text).not.toContain('build a pond one day');
         expect(text).not.toMatch(/^> \[!\S+ Planning/m);
+        expect(text.split('(00:40)')).toHaveLength(2);
+        expect(text.split('(01:10)').length).toBeLessThanOrEqual(3);
     });
 
     it('switches to information and back with the same block ids and the ticked action kept', async () => {
