@@ -3,6 +3,7 @@
  * an Outlook invitation. Line text is escaped, never interpolated as markup. Block ids and inline fields are not copied.
  */
 import { parseMeetingActions, type ActionLine } from './meetingActions';
+import { AWAY_LINE } from './meetingNoteFormat';
 
 export interface TeamCopy { html: string; plain: string; count: number }
 
@@ -38,12 +39,14 @@ export function buildTeamCopy(noteText: string, myNames: readonly string[], voic
     const plain: string[] = [];
     for (const g of groups(parsed.lines, voice)) {
         if (g.heading !== '') { html.push(`<p><strong>${escapeHtml(g.heading)}</strong></p>`); plain.push(g.heading); }
+        if (g.lines.some((l) => l.away)) { const note = AWAY_LINE.replace(/\*/g, ''); html.push(`<p><em>${escapeHtml(note)}</em></p>`); plain.push(note); }
         const items: string[] = [];
         for (const l of g.lines) {
             const due = shortDate(l.due);
-            const suffix = due ? ` (due ${due})` : '';
-            items.push(`<li>${l.ticked ? `<s>${escapeHtml(l.text)}</s>` : escapeHtml(l.text)}${escapeHtml(suffix)}</li>`);
-            plain.push(`- ${l.text}${suffix}${l.ticked ? ' [done]' : ''}`);
+            const suffix = due ? ` (due ${due})` : l.dueNeeded ? ' (date needed)' : '';
+            const why = l.why ? `Why: ${l.why}` : '';
+            items.push(`<li>${l.ticked ? `<s>${escapeHtml(l.text)}</s>` : escapeHtml(l.text)}${escapeHtml(suffix)}${why ? `<br>${escapeHtml(why)}` : ''}</li>`);
+            plain.push(`- ${l.text}${suffix}${l.ticked ? ' [done]' : ''}`, ...(why ? [`  ${why}`] : []));
         }
         html.push(`<ul>${items.join('')}</ul>`);
         plain.push('');

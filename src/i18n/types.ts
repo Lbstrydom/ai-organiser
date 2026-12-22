@@ -5769,6 +5769,13 @@ export interface Translations {
         wordAgenda: string;
         wordWorthKnowing: string;
         wordAddedSince: string;
+        wordInShort: string;
+        wordChanges: string;
+        wordTopics: string;
+        wordQuestions: string;
+        wordAsked: string;
+        wordWhy: string;
+        wordDateNeeded: string;
         wordAction: string;
         wordOwner: string;
         wordDue: string;

@@ -28,6 +28,8 @@ export interface ActionLine {
     why?: string;
     /** The layouts in levels: the line says a date is still needed */
     dueNeeded?: true;
+    /** The layouts in levels: the owner heading says they were not at the meeting */
+    away?: true;
 }
 
 export interface ParsedActions {
@@ -195,15 +197,14 @@ export function blockEnd(lines: readonly string[], at: number): number {
     return end;
 }
 
-/** The Why line under the action on line `i`, before anything else with a checkbox */
-function whyUnder(lines: readonly string[], fenced: readonly boolean[], i: number): string | undefined {
+/** The index of the Why line under the action on line `i`, before anything else with a checkbox; -1: it has none */
+export function whyLineOf(lines: readonly string[], fenced: readonly boolean[], i: number): number {
     const end = blockEnd(lines, i);
     for (let k = i + 1; k < end; k++) {
-        if (LINE.test(lines[k])) return undefined;
-        const why = fenced[k] ? null : WHY_LINE.exec(lines[k]);
-        if (why) return why[2].trim();
+        if (LINE.test(lines[k])) return -1;
+        if (!fenced[k] && WHY_LINE.test(lines[k])) return k;
     }
-    return undefined;
+    return -1;
 }
 
 export function parseMeetingActions(text: string, myNames: readonly string[], voice: boolean): ParsedActions {
@@ -212,11 +213,13 @@ export function parseMeetingActions(text: string, myNames: readonly string[], vo
     const out: ActionLine[] = [];
     if (!section) return { lines: out, duplicateIds: new Set() };
     let heading = '';
+    let away = false;
     let top: { line: number; until: number } | null = null;
     section.lines.forEach((raw, i) => {
         if (section.fenced[i]) return;
         const h = /^###\s+(.*?)\s*$/.exec(raw);
-        if (h) { heading = h[1]; return; }
+        if (h) { heading = h[1]; away = false; return; }
+        if (levels && raw.trim() === AWAY_LINE) { away = true; return; }
         const m = LINE.exec(raw);
         if (!m) return;
         if (top === null || i >= top.until) top = { line: section.first + i, until: blockEnd(section.lines, i) };
@@ -235,8 +238,9 @@ export function parseMeetingActions(text: string, myNames: readonly string[], vo
         });
         const clean = levels ? unbolded(plainLine(body)) : plainLine(body);
         if (clean === '') return;
-        const why = levels ? whyUnder(section.lines, section.fenced, i) : undefined;
-        out.push({ ...(why ? { why } : {}), ...(dueNeeded ? { dueNeeded: true as const } : {}), ...(id ? { blockId: id } : {}), text: clean, ...(due ? { due } : {}), ...(at ? { at } : {}), ticked: m[1] !== ' ', heading, ownerKind: ownerKindOf(heading, myNames, voice), line: section.first + i, ...(under === undefined ? {} : { under }) });
+        const k = levels ? whyLineOf(section.lines, section.fenced, i) : -1;
+        const why = k < 0 ? undefined : WHY_LINE.exec(section.lines[k])![2].trim();
+        out.push({ ...(why ? { why } : {}), ...(dueNeeded ? { dueNeeded: true as const } : {}), ...(away ? { away: true as const } : {}), ...(id ? { blockId: id } : {}), text: clean, ...(due ? { due } : {}), ...(at ? { at } : {}), ticked: m[1] !== ' ', heading, ownerKind: ownerKindOf(heading, myNames, voice), line: section.first + i, ...(under === undefined ? {} : { under }) });
     });
     const seen = new Set<string>();
     const dup = new Set<string>();

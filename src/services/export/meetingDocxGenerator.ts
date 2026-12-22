@@ -10,8 +10,8 @@ import { safeHex } from '../presentationIr/themeSafe';
 
 export interface MeetingDocxLabels {
     /** `next`: the actions section of a brief note ("Next steps"), drawn like `actions` */
-    sections: Record<TextSectionId | 'actions' | 'next', string>;
-    action: string; owner: string; due: string; status: string; done: string; open: string; unassigned: string;
+    sections: Record<TextSectionId | 'actions' | 'next' | 'asked', string>;
+    action: string; owner: string; due: string; status: string; done: string; open: string; unassigned: string; why: string; dateNeeded: string;
     /** A `YYYY-MM-DD` as the reader should see it */
     formatDate: (iso: string, style: 'long' | 'short') => string;
 }
@@ -96,7 +96,7 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
     const color = hex?.ok ? hex.hex : undefined;
 
     const runs = (list: readonly Run[], extra: { bold?: boolean; italics?: boolean; size?: number; color?: string } = {}): DocxTextRun[] => list.map((r) => new TextRun({
-        text: xmlSafe(r.text), ...extra, ...(r.bold ? { bold: true } : {}), ...(r.italic ? { italics: true } : {}), ...(r.strike ? { strike: true } : {}),
+        text: xmlSafe(r.text), ...extra, ...(r.newLine ? { break: 1 } : {}), ...(r.bold ? { bold: true } : {}), ...(r.italic ? { italics: true } : {}), ...(r.strike ? { strike: true } : {}),
     }));
     const LEVELS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
     const gap = (): DocxParagraph => new Paragraph({ children: [], spacing: { before: 0, after: 60, line: 120 } });
@@ -184,15 +184,15 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
 
     const renderActions = (actions: readonly DocumentAction[], sink: Array<DocxParagraph | DocxTable>): void => {
         const owners = doc.kind === 'meeting';
-        const due = actions.some((a) => a.due);
+        const due = actions.some((a) => a.due || a.dueNeeded);
         const status = actions.some((a) => a.done);
         const cell = (text: string): Run[] => [{ text }];
         const rows = [
             [cell(labels.action), ...(owners ? [cell(labels.owner)] : []), ...(due ? [cell(labels.due)] : []), ...(status ? [cell(labels.status)] : [])],
             ...actions.map((a) => [
-                a.runs,
+                a.why ? [...a.runs, { text: `${labels.why}: ${a.why}`, italic: true, newLine: true as const }] : a.runs,
                 ...(owners ? [cell(a.owner || labels.unassigned)] : []),
-                ...(due ? [cell(a.due ? labels.formatDate(a.due, 'short') : '')] : []),
+                ...(due ? [cell(a.due ? labels.formatDate(a.due, 'short') : a.dueNeeded ? labels.dateNeeded : '')] : []),
                 ...(status ? [cell(a.done ? labels.done : labels.open)] : []),
             ]),
         ];
@@ -204,7 +204,8 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
     if (doc.date) children.push(new Paragraph({ children: [new TextRun({ text: labels.formatDate(doc.date, 'long'), color: GREY })], spacing: { after: 200 } }));
     const ordered = new Map<number, OrderedItem>();
     for (const s of doc.sections) {
-        const label = s.id === 'actions' && doc.layout === 'brief' ? labels.sections.next : labels.sections[s.id];
+        const own = doc.layout === 'brief' ? labels.sections.next : doc.layout === 'info' ? labels.sections.asked : labels.sections.actions;
+        const label = s.id === 'actions' ? own : labels.sections[s.id];
         children.push(new Paragraph({ children: [new TextRun(label)], heading: HeadingLevel.HEADING_1, keepNext: true, spacing: { before: 280, after: 120 } }));
         if (s.id === 'actions') renderActions(s.actions, children);
         else { orderedLists(s.blocks, ordered); render(s.blocks, children, false); }

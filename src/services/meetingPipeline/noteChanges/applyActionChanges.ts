@@ -9,8 +9,8 @@
  * due and at come only from trusted fields. The function is pure, so running it on the note as it is now checks the whole write set.
  */
 import { Result, err, ok } from '../../../core/result';
-import { actionsSection, blockEnd, layoutGuard, moveActions, parseMeetingActions, type ActionLine } from '../meetingActions';
-import { NO_ACTIONS, actionLine, ownerHeading, plainLine, validDue } from '../meetingNoteFormat';
+import { actionsSection, blockEnd, layoutGuard, layoutOf, moveActions, parseMeetingActions, sameOwnerHeading, type ActionLine } from '../meetingActions';
+import { AWAY_LINE, NO_ACTIONS, actionLine, ownerHeading, plainLine, validDue, type Layout } from '../meetingNoteFormat';
 import type { End } from './readChanges';
 
 export const NOTE_CHANGED = 'meeting-changes-note-changed';
@@ -43,7 +43,7 @@ export const actionText = (raw: string): string => safe(raw, ACTION_TEXT_LIMIT);
 export const ownerLabel = (raw: string): string => safe(raw.replace(/#/g, ' '), OWNER_LIMIT).replace(/\s+/g, ' ').trim();
 
 const norm = (s: string): string => plainLine(s).toLowerCase().replace(/\s+/g, ' ').trim();
-const sameHeading = (a: string, b: string): boolean => norm(a) === norm(b);
+const sameHeading = sameOwnerHeading;
 
 /** The heading a patch files its line under, or undefined when it does not move it. */
 export const headingOf = (p: Patch, myNames: readonly string[]): string | undefined => (p.owner === undefined ? undefined : ownerHeading(ownerLabel(p.owner) || 'Unassigned', myNames));
@@ -64,11 +64,14 @@ export const newHeading = (n: Pick<NewAction, 'owner'>, myNames: readonly string
 const isAccepted = (l: ActionLine, n: NewAction, myNames: readonly string[]): boolean =>
     l.text === actionText(n.text) && sameHeading(l.heading, newHeading(n, myNames)) && (l.due ?? '') === (n.due ?? '');
 
-/** The line with its due field set to `due`, or without one. Before `[at::` or the block id, as the writer puts it. */
-export function setDue(raw: string, due: string | null): string {
+/**
+ * The line with its due field set to `due`, or without one. Before `[at::` or the block id, as the writer puts it. In a note in this
+ * `layout`, a date taken away from an action of a working meeting is needed again.
+ */
+export function setDue(raw: string, due: string | null, layout: Layout = 'classic'): string {
     const cr = raw.endsWith('\r') ? '\r' : '';
     let line = (cr ? raw.slice(0, -1) : raw).replace(/\s*\[due:: [^\]]*\]/g, '');
-    const day = due === null ? undefined : validDue(due);
+    const day = (due === null ? undefined : validDue(due)) ?? (layout === 'levels' ? 'needed' : undefined);
     if (day) {
         const at = line.search(/\s\[at:: |\s\^aio-[a-z0-9]{6}\s*$/);
         line = at < 0 ? `${line.trimEnd()} [due:: ${day}]` : `${line.slice(0, at)} [due:: ${day}]${line.slice(at)}`;
@@ -134,7 +137,7 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
     const rows = text.split('\n');
     for (const { patch, line } of todo) {
         if (patch.end === 'cancel') continue;
-        if (patch.due !== undefined) rows[line.line - 1] = setDue(rows[line.line - 1], patch.due);
+        if (patch.due !== undefined) rows[line.line - 1] = setDue(rows[line.line - 1], patch.due, layoutOf(text));
         if (patch.end === 'done') rows[line.line - 1] = tick(rows[line.line - 1]);
     }
     let out = rows.join('\n');
@@ -172,7 +175,7 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
         const kept = body.filter((l, i) => section.fenced[i] || (l.trim() !== NO_ACTIONS && !(l.trim() === '' && body[i - 1]?.trim() === NO_ACTIONS)));
         let end = kept.length;
         while (end > 0 && kept[end - 1].trim() === '') end--;
-        const lines = adds.map((n) => `${actionLine({ text: actionText(n.text), owner: '', ...(n.due ? { due: n.due } : {}) }, n.blockId.replace(/^aio-/, ''))}${eol}`);
+        const lines = adds.map((n) => `${actionLine({ text: actionText(n.text), owner: '', ...(n.due ? { due: n.due } : {}) }, n.blockId.replace(/^aio-/, ''), layoutOf(out))}${eol}`);
         out = [...all.slice(0, section.first - 1), ...kept.slice(0, end), ...lines, ...kept.slice(end), ...all.slice(section.first - 1 + body.length)].join('\n');
         const filed = moveActions(out, new Map(adds.map((n) => [n.blockId, newHeading(n, myNames)])), mine);
         if (filed === null) return err(CANNOT_MOVE);
@@ -198,12 +201,17 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
         }
         // Headings whose group has nothing left once the lines go
         let heading: { at: number; name: string; has: boolean } | null = null;
-        const close = (): void => { if (heading && !heading.has && emptied.has(heading.name)) drop.add(heading.at); };
+        const close = (): void => {
+            if (!heading || heading.has || !emptied.has(heading.name)) return;
+            drop.add(heading.at);
+            // With nobody left under it, the line saying its owner was away goes too
+            for (let k = heading.at + 1; k < section.first - 1 + section.lines.length && !/^###\s/.test(all[k]); k++) if (all[k].trim() === AWAY_LINE) drop.add(k);
+        };
         section.lines.forEach((l, i) => {
             const at = section.first - 1 + i;
             const h = section.fenced[i] ? null : /^###\s+(.*?)\s*$/.exec(l);
             if (h) { close(); heading = { at, name: h[1], has: false }; return; }
-            if (heading && !drop.has(at) && l.trim() !== '') heading.has = true;
+            if (heading && !drop.has(at) && l.trim() !== '' && l.trim() !== AWAY_LINE) heading.has = true;
         });
         close();
         const left = all.filter((_, i) => !drop.has(i));

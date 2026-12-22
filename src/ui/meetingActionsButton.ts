@@ -1,6 +1,6 @@
 /**
- * The "Review actions" button next to the actions heading of a meeting or voice note (`## Actions`, or `## Next steps` in a brief
- * note), in Reading view and Live Preview: the way from the note to the window that sends actions to Google Tasks. Display only: the note's text is never touched.
+ * The "Review actions" button next to the actions heading of a meeting or voice note (`## Actions`, `## Next steps` in a brief
+ * note, `## Asked of you` in an information meeting's), in Reading view and Live Preview: the way from the note to the window that sends actions to Google Tasks. Display only: the note's text is never touched.
  */
 import { RangeSetBuilder, StateEffect } from '@codemirror/state';
 import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
@@ -9,7 +9,7 @@ import { actionsHeadingFor, actionsHeadingLine, actionsHeadingOf } from '../serv
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
 
 /** The heading texts that may hold a note's actions, one per layout. */
-const CANDIDATES: ReadonlySet<string> = new Set((['classic', 'brief'] as const).map((l) => actionsHeadingFor(l).replace(/^#+\s*/, '')));
+const CANDIDATES: ReadonlySet<string> = new Set((['classic', 'brief', 'info'] as const).map((l) => actionsHeadingFor(l).replace(/^#+\s*/, '')));
 
 export interface ActionsButtonDeps {
     /** Off (feature off, or a device without the review) shows no button. */
