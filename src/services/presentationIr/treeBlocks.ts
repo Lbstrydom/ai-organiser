@@ -65,9 +65,11 @@ function parseRaw(block: unknown): Raw {
     const ids = new Set<string>();
     const nextSuffix = new Map<string, number>();
     let duplicate = false;
-    let omitted = 0;
-    for (const r of Array.isArray(o.nodes) ? o.nodes : []) {
-        if (nodes.length >= MAX_PROCESSED_NODES) { omitted++; continue; }
+    // The caps count INSPECTED entries (valid or not), so a million null entries cost the cap, not the length (audit r2 M3).
+    const rawNodes: unknown[] = Array.isArray(o.nodes) ? o.nodes : [];
+    const omitted = Math.max(0, rawNodes.length - MAX_PROCESSED_NODES);
+    for (let ni = 0, nEnd = Math.min(rawNodes.length, MAX_PROCESSED_NODES); ni < nEnd; ni++) {
+        const r = rawNodes[ni];
         if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
         const n = r as Record<string, unknown>;
         const label = typeof n.label === 'string' ? n.label.trim() : '';
@@ -87,8 +89,10 @@ function parseRaw(block: unknown): Raw {
     }
     const edges: TreeEdge[] = [];
     let dangling = false;
-    for (const r of Array.isArray(o.edges) ? o.edges : []) {
-        if (edges.length >= MAX_PROCESSED_EDGES) break;
+    const rawEdges: unknown[] = Array.isArray(o.edges) ? o.edges : [];
+    if (rawEdges.length > MAX_PROCESSED_EDGES) dangling = true;
+    for (let ei = 0, eEnd = Math.min(rawEdges.length, MAX_PROCESSED_EDGES); ei < eEnd; ei++) {
+        const r = rawEdges[ei];
         if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
         const e = r as Record<string, unknown>;
         if (typeof e.from !== 'string' || typeof e.to !== 'string') { dangling = true; continue; }

@@ -420,6 +420,18 @@ export function normalisePatternBlock(block: unknown): { pattern: PatternBlock |
 
 const QUOTE_MARKS: readonly [string, string][] = [['"', '"'], ['\u201C', '\u201D'], ['\u2018', '\u2019'], ["'", "'"]];
 
+/** The text without ONE enclosing pair of quotation marks (the pairs verbatimQuote tolerates); inner punctuation is kept. */
+export function stripEnclosingQuotes(text: string): string {
+    const trimmed = text.trim();
+    for (const [open, close] of QUOTE_MARKS) {
+        if (trimmed.length > 2 && trimmed.startsWith(open) && trimmed.endsWith(close)) {
+            const inner = trimmed.slice(open.length, trimmed.length - close.length).trim();
+            if (inner.length > 0) return inner;
+        }
+    }
+    return text;
+}
+
 /**
  * The quote as it appears in a source: the text, trimmed of surrounding whitespace (and of one
  * pair of enclosing quotation marks), when it is an EXACT substring of one of `sources`. Any other
@@ -457,7 +469,7 @@ export function groundQuoteBlock(
     for (const q of block.quotes) {
         const exact = verbatimQuote(q.text.text, typeof sources === 'function' ? sources(q) : sources);
         if (exact !== null) run.push({ ...q, text: { ...q.text, text: exact } });
-        else { flush(); out.push({ kind: 'paragraph', text: q.text.text }); }
+        else { flush(); out.push({ kind: 'paragraph', text: stripEnclosingQuotes(q.text.text) }); }
     }
     flush();
     return out;

@@ -402,7 +402,10 @@ function drawTracker(s: SlideLike, strip: TrackerStrip, geom: SlideGeometry, st:
     strip.sections.forEach((name, i) => {
         const on = i === strip.current;
         const x = geom.left + i * (cw + gap);
-        s.addText(name, { x, y: TRACKER_Y, w: cw, h: TRACKER_H - 0.04, margin: 0, fontFace: theme.fontFace, fontSize: pt, bold: on, color: on ? hx(theme.primaryColor) : hx(theme.bodyColor), ...(on ? {} : { transparency: 40 }), valign: 'middle', fit: 'shrink' });
+        // Under reflow no text shrinks to fit (audit r2 M5): the name is cut with an ellipsis by code, at the role size, as the HTML cell clips it.
+        const maxChars = Math.max(1, Math.floor(cw / ((pt * 0.6) / 72)));
+        const label = st.reflow && name.length > maxChars ? `${name.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…` : name;
+        s.addText(label, { x, y: TRACKER_Y, w: cw, h: TRACKER_H - 0.04, margin: 0, fontFace: theme.fontFace, fontSize: pt, bold: on, color: on ? hx(theme.primaryColor) : hx(theme.bodyColor), ...(on ? {} : { transparency: 40 }), valign: 'middle', ...(st.reflow ? {} : { fit: 'shrink' as const }) });
         s.addShape('rect', { x, y: TRACKER_Y + TRACKER_H - 0.03, w: cw, h: 0.03, fill: { color: on ? hx(theme.accentColor) : 'E2E8F0' }, line: { width: 0 } });
     });
 }

@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import type { LeafBlock } from './slideIr';
 import {
-    checkMilestone, isValidIsoDate, isoPrecision, parseTemporalToken, verifyTemporalRefs,
+    checkMilestone, isValidIsoDate, isoPrecision, parseTemporalToken, verifyTemporalRefs, verifyTextRefs,
     type MilestoneProvenance, type TemporalRef, type TextRef,
 } from './evidenceGrounding';
 import type { EvidenceSpan } from './consultantStoryboard';
@@ -74,6 +74,12 @@ export interface NormalisedTimeline {
     warnings: string[];
 }
 
+/** Clip the label part first so the trailing annotations (status, provenance, unverified mark) always survive within MAX_TEXT (audit r2 H2). */
+const clipTagged = (head: string, tail: string): string => {
+    const room = MAX_TEXT - tail.length;
+    const h = head.length > room ? `${head.slice(0, Math.max(0, room - 1)).trimEnd()}…` : head;
+    return clip(h + tail);
+};
 const clip = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1).trimEnd()}…` : s);
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim().length > 0 ? clip(v.trim()) : undefined);
 
@@ -195,7 +201,7 @@ export function normaliseTimelineBlock(block: unknown, refs?: TimelineRefs): Nor
         }
         const tags = [...(only.status ? [timelineStatusWord(only.status)] : []), ...(only.provenance.kind === 'sourced' || only.invalid ? [provenanceWord(only)] : [])];
         warnings.push('a one-milestone timeline became a paragraph');
-        return { block: null, fallback: [{ kind: 'paragraph', text: clip(tags.length ? `${milestoneLine(only)} (${tags.join('; ')})` : milestoneLine(only)) }], warnings };
+        return { block: null, fallback: [{ kind: 'paragraph', text: clipTagged(milestoneLine(only), tags.length ? ` (${tags.join('; ')})` : '') }], warnings };
     }
 
     // Which scale? Dates only when every milestone has a date that parses; otherwise phases.
@@ -319,7 +325,7 @@ function markUnverified<R extends TemporalRef | TextRef>(refs: Record<string, R>
 export function resolveDeckRefs(raw: { temporalRefs?: unknown; textRefs?: unknown }, evidence?: readonly EvidenceSpan[]): TimelineRefs {
     const t = coerceTemporalRefs(raw.temporalRefs);
     const x = coerceTextRefs(raw.textRefs);
-    if (evidence) return { temporalRefs: verifyTemporalRefs(t, evidence), textRefs: verifyTemporalRefs(x, evidence) };
+    if (evidence) return { temporalRefs: verifyTemporalRefs(t, evidence), textRefs: verifyTextRefs(x, evidence) };
     return { temporalRefs: markUnverified(t), textRefs: markUnverified(x) };
 }
 

@@ -147,6 +147,12 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
     const pad = Math.min(0.25, env.w / 10);
     const groups = groupMilestones(b, Math.max(0, env.w - 2 * pad), pad);
 
+    // Markers must stay distinguishable on the true scale: overlapping ones fall to the next mode (audit r2 M2/M15).
+    const byX = [...groups].sort((a, c) => a.x - c.x);
+    for (let i = 1; i < byX.length; i++) {
+        if (byX[i].x - byX[i - 1].x < markerOf(byX[i]).r + markerOf(byX[i - 1]).r + 0.02) return null;
+    }
+
     const dateHs = groups.map((g) => headingH(g.when, labelW, pt));
     const heights = groups.map((g, i) => dateHs[i] + g.ms.reduce((acc, m) => acc + textH(labelLine(m, mixed), labelW, pt), 0));
     const slot = Math.max(...heights);

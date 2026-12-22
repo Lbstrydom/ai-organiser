@@ -569,22 +569,38 @@ export function checkTextRef(ref: TextRef | null | undefined, catalog: readonly 
     return { state: 'verified' };
 }
 
-/** Re-verify every reference of a table against the catalog; the state is recomputed, never trusted. */
-export function verifyTemporalRefs<R extends TemporalRef | TextRef>(refs: Readonly<Record<string, R>> | undefined, catalog: readonly EvidenceSpan[]): Record<string, R> | undefined {
+const MALFORMED_REF = { spanId: '', token: '', text: '', locator: { start: 0, end: 1 }, precision: 'year', iso: '', state: 'invalid', reason: 'reference is malformed' };
+
+/**
+ * Re-verify every entry of a reference table with the given checker; the state is recomputed, never
+ * trusted. The result has no prototype, so an id such as "__proto__" is an own entry like any other (audit r2 M6).
+ */
+function verifyRefTable<R extends { state: RefState; reason?: string }>(refs: Readonly<Record<string, R>> | undefined, check: (r: R) => RefCheck): Record<string, R> | undefined {
     if (!refs) return undefined;
-    const out: Record<string, R> = {};
-    for (const [id, ref] of Object.entries(refs)) {
+    const out: Record<string, R> = Object.create(null) as Record<string, R>;
+    for (const id of Object.keys(refs)) {
+        const ref = (refs as Record<string, unknown>)[id];
         if (!ref || typeof ref !== 'object' || Array.isArray(ref)) {
             // A malformed entry (null, a primitive) keeps its id as an invalid placeholder; it never throws.
-            out[id] = { spanId: '', token: '', text: '', locator: { start: 0, end: 1 }, precision: 'year', iso: '', state: 'invalid', reason: 'reference is malformed' } as unknown as R;
+            Object.defineProperty(out, id, { value: { ...MALFORMED_REF } as unknown as R, enumerable: true, writable: true, configurable: true });
             continue;
         }
-        const c = 'token' in ref ? checkTemporalRef(ref, catalog) : checkTextRef(ref, catalog);
+        const c = check(ref as R);
         const { reason: _drop, ...rest } = ref as R & { reason?: string };
         void _drop;
-        out[id] = { ...rest, state: c.state, ...(c.reason ? { reason: c.reason } : {}) } as R;
+        Object.defineProperty(out, id, { value: { ...rest, state: c.state, ...(c.reason ? { reason: c.reason } : {}) } as unknown as R, enumerable: true, writable: true, configurable: true });
     }
     return out;
+}
+
+/** Re-verify a table of temporal references against the catalog. */
+export function verifyTemporalRefs<R extends TemporalRef>(refs: Readonly<Record<string, R>> | undefined, catalog: readonly EvidenceSpan[]): Record<string, R> | undefined {
+    return verifyRefTable(refs, (r) => checkTemporalRef(r, catalog));
+}
+
+/** Re-verify a table of text references against the catalog (audit r2 M8: its own checker, never the temporal one). */
+export function verifyTextRefs<R extends TextRef>(refs: Readonly<Record<string, R>> | undefined, catalog: readonly EvidenceSpan[]): Record<string, R> | undefined {
+    return verifyRefTable(refs, (r) => checkTextRef(r, catalog));
 }
 
 /** Whitespace-collapsed, trimmed NFC form used to compare a phase with its text reference (case kept). */
