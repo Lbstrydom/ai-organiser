@@ -5,10 +5,10 @@
  */
 import { err, ok, type Result } from '../../core/result';
 import { finalizeBrief } from './execBriefFinish';
-import { ACTIONS_GUIDANCE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, NO_ACTIONS, fencedLines, hasStoredBrief, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
+import { ACTIONS_GUIDANCE, AWAY_LINE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, NO_ACTIONS, fencedLines, hasStoredBrief, isLevels, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
 import { replaceOwnedBlocks } from './meetingNoteWriter';
 import type { ExecBriefV1 } from './execBrief';
-import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions } from './meetingActions';
+import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions, unbolded, withoutLevelsMarks } from './meetingActions';
 import { entryOf, partsOf, withParts, type StoredPart } from './meetingParts';
 
 interface Span { start: number; end: number }
@@ -30,7 +30,7 @@ const sectionOf = (text: string, heading?: string): string | null => { const s =
  * pending`, the review has no decision, and every action line stands, word for word and under the same heading, as `written` records it,
  * with nothing added. `decided` or `written` null: that cannot be told here, so nothing counts as untouched.
  */
-export function untouchedActions(note: string, myNames: readonly string[], decided: ReadonlySet<string> | null, written: ReadonlyArray<{ person: string; line: string }> | null): string | null {
+export function untouchedActions(note: string, myNames: readonly string[], decided: ReadonlySet<string> | null, written: ReadonlyArray<{ person: string; line: string; under?: string[]; away?: true }> | null): string | null {
     if (decided === null || decided.size > 0 || written === null) return null;
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(note)?.[1] ?? '';
     if (!/^aio-actions:\s*pending\s*$/m.test(fm)) return null;
@@ -42,8 +42,11 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     // and "No actions." are the only other text an untouched section has; a reordered line, an extra heading or any other text is the person's.
     const expected: string[] = [];
     written.forEach((w, i) => {
-        if (w.person !== '' && (i === 0 || written[i - 1].person !== w.person)) expected.push(`H ${w.person}`);
-        expected.push(`A ${w.person}\u0000${w.line}`);
+        if (w.person !== '' && (i === 0 || written[i - 1].person !== w.person)) {
+            expected.push(`H ${w.person}`);
+            if (written.some((x) => x.person === w.person && x.away)) expected.push(`A ${w.person}\u0000${AWAY_LINE}`);
+        }
+        for (const line of [w.line, ...(w.under ?? [])]) expected.push(`A ${w.person}\u0000${line}`);
     });
     const found: string[] = [];
     let person = '';
@@ -101,21 +104,22 @@ function headingLines(lines: readonly string[], text: string): number[] {
 }
 
 /**
- * The plan of a remake. `settingOn`: the brief layout is wanted for this note ({@link execLayoutOn}). The wanted layout is the target only
- * when the conversion can be done safely: exactly one heading line of the note's own layout outside fenced code, and no line of the other
- * one. Otherwise the note keeps its layout, and the plan says why. A note whose layout is unclear is refused outright.
+ * The plan of a remake. `wanted`: the layout the settings want for this note ({@link wantedLayout}); an information meeting stays one
+ * when levels are wanted. The wanted layout is the target only when the conversion can be done safely: exactly one heading line of the
+ * note's own layout outside fenced code, and no line of the other one. Otherwise the note keeps its layout, and the plan says why. Two
+ * layouts with one heading need no rename. A note whose layout is unclear is refused outright.
  */
-export function planLayout(note: string, settingOn: boolean): LayoutPlan {
+export function planLayout(note: string, wanted: Layout): LayoutPlan {
     const current = layoutOf(note);
     if (!layoutGuard(note).ok) return { current, target: current, edit: null, refused: 'layout-unknown' };
-    const wanted: Layout = settingOn ? 'brief' : 'classic';
-    if (wanted === current) return { current, target: current, edit: null };
+    if (wanted === current || (current === 'info' && wanted === 'levels')) return { current, target: current, edit: null };
     const from = actionsHeadingFor(current);
     const to = actionsHeadingFor(wanted);
     const lines = note.split(/\r?\n/);
     const own = headingLines(lines, from);
     if (own.length === 0) return { current, target: current, edit: null, refused: 'heading-edited' };
-    if (own.length > 1 || headingLines(lines, to).length > 0) return { current, target: current, edit: null, refused: 'heading-twice' };
+    if (own.length > 1 || (from !== to && headingLines(lines, to).length > 0)) return { current, target: current, edit: null, refused: 'heading-twice' };
+    if (from === to) return { current, target: wanted, edit: null };
     const first = parseMeetingActions(note, [], false).lines[0];
     return { current, target: wanted, edit: { from, to, firstId: first?.blockId ?? null } };
 }
@@ -126,9 +130,9 @@ export const samePlan = (a: LayoutPlan, b: LayoutPlan): boolean => JSON.stringif
 /** A plan that changes nothing about the layout: today's remake, unchanged. */
 export const plainClassic = (p: LayoutPlan): boolean => p.current === 'classic' && p.target === 'classic' && p.edit === null;
 
-/** What decides an action set: each line's id, words, fields, tick, owner heading and whether it stands under another. */
+/** What decides an action set: each line's id, words (a whole line's bold aside), fields, tick, owner heading and whether it stands under another. */
 const actionSet = (note: string, myNames: readonly string[]): string =>
-    JSON.stringify(parseMeetingActions(note, myNames, false).lines.map((l) => [l.blockId ?? null, l.text, l.due ?? null, l.at ?? null, l.ticked, l.heading, l.under !== undefined]));
+    JSON.stringify(parseMeetingActions(note, myNames, false).lines.map((l) => [l.blockId ?? null, unbolded(l.text), l.due ?? null, l.at ?? null, l.ticked, l.heading, l.under !== undefined]));
 
 /**
  * The last steps of a remake, inside its one edit, after the owned blocks were replaced and the actions swapped or kept (`transformed`,
@@ -142,9 +146,9 @@ const actionSet = (note: string, myNames: readonly string[]): string =>
  *  - the action set read under the new heading must equal the one decided under the old.
  * Any failure writes nothing (`plaud-process-note-changed`), and the existing retry makes the note anew.
  */
-export function finishLayout(current: string, transformed: string, plan: LayoutPlan, settingOn: boolean, myNames: readonly string[], brief?: unknown): Result<string> {
+export function finishLayout(current: string, transformed: string, plan: LayoutPlan, wanted: Layout, myNames: readonly string[], brief?: unknown): Result<string> {
     const changed: Result<string> = err('plaud-process-note-changed');
-    if (!layoutGuard(current).ok || !samePlan(planLayout(current, settingOn), plan)) return changed;
+    if (!layoutGuard(current).ok || !samePlan(planLayout(current, wanted), plan)) return changed;
     let out = transformed;
     if (plan.edit) {
         const edit = plan.edit;
@@ -168,15 +172,17 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
         if (keyed === null) return changed;
         out = keyed;
     }
+    // A list kept from a note in levels loses the marks only that layout reads, so its words stay what they were
+    if (isLevels(plan.current) && !isLevels(plan.target)) out = withoutLevelsMarks(out);
     const now = layoutGuard(out);
     if (!now.ok || now.value !== plan.target || actionSet(out, myNames) !== actionSet(transformed, myNames)) return changed;
     // Last, and only inside the glance block: the Bottom line, which holds no action line
     return hasStoredBrief(plan.target) ? finalizeBrief(out, brief, myNames) : ok(out);
 }
 
-/** The layout a remake was made for, whether the brief layout is wanted (to plan again at the write), and the brief made, for a brief note. */
+/** The layout a remake was made for, the layout wanted (to plan again at the write), and the brief made, for a note drawn from one. */
 export interface RemakeLayout {
-    plan: LayoutPlan; settingOn: boolean; brief?: ExecBriefV1;
+    plan: LayoutPlan; wanted: Layout; brief?: ExecBriefV1;
     /** The note's kept parts (`from`, as the remake read them) and the same parts against the new reading (`to`), written back last */
     parts?: { from: readonly StoredPart[]; to: readonly StoredPart[] };
 }
@@ -187,8 +193,8 @@ export interface RemakeLayout {
  */
 export function finishRemake(current: string, next: string, layout: RemakeLayout, myNames: readonly string[]): Result<string> {
     const done: Result<string> = layout.plan.current === 'classic' && layout.plan.target === 'classic'
-        ? (samePlan(planLayout(current, layout.settingOn), layout.plan) ? ok(next) : err<string>('plaud-process-note-changed'))
-        : finishLayout(current, next, layout.plan, layout.settingOn, myNames, layout.brief);
+        ? (samePlan(planLayout(current, layout.wanted), layout.plan) ? ok(next) : err<string>('plaud-process-note-changed'))
+        : finishLayout(current, next, layout.plan, layout.wanted, myNames, layout.brief);
     return done.ok && layout.parts ? withKeptParts(current, done.value, layout.parts) : done;
 }
 

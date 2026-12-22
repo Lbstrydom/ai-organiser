@@ -109,7 +109,7 @@ export function namesShown(note: string, names: readonly string[]): boolean {
 }
 
 /** Keys of a brief whose values are no words of the meeting */
-const NOT_WORDS: ReadonlySet<string> = new Set(['id', 'ids', 'by', 'heard', 'v', 'emphasis', 'at']);
+const NOT_WORDS: ReadonlySet<string> = new Set(['id', 'ids', 'by', 'heard', 'v', 'emphasis', 'at', 'kind']);
 
 /** The brief a note was written with, with the names put right in every line of it; null when the result is no valid brief */
 export function renamedBrief(brief: ExecBriefV1, renames: readonly Rename[]): ExecBriefV1 | null {

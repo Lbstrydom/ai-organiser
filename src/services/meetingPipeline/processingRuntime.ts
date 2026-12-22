@@ -11,7 +11,7 @@ import { isAgendaForCheck, keepSettledBefore, listedBefore, meetingAgendaPoints,
 import { partLinesOf } from './meetingDocs/documentBlock';
 import { carryForward, priorMattersOf, withoutTakenOut, type PriorMatter } from './priorMatters';
 import { keepShownLines, otherLinesOf, shownLinesOf, withoutTakenOutShown } from './remakeKeep';
-import { execLayoutOn, meetingFunctionsOn } from './meetingFunctions';
+import { meetingFunctionsOn, wantedLayout } from './meetingFunctions';
 import { getModelOutputLimit } from '../tokenLimits';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettings } from '../../core/settings';
@@ -48,7 +48,7 @@ import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetCh
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { removePropertyText } from '../../utils/frontmatterBlock';
-import { dueFor, fencedLines, hasStoredBrief, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
+import { dueFor, fencedLines, hasStoredBrief, isLevels, isStoredLayout, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
@@ -914,8 +914,8 @@ export class ProcessingRuntime {
         if (!this.notePathAllowed(notePath) || !this.notePathAllowed(entry.transcriptPath)) return err('plaud-process-kept-out');
         // The layout is decided from the note as read, before any model call (plan D6): content, heading and property are written together.
         // A voice note has no brief layout, whatever the setting says: what is generated for it is always classic.
-        const settingOn = entry.kind === 'meeting' && execLayoutOn(this.plugin.settings);
-        const plan = planLayout(text.value, settingOn);
+        const wanted = entry.kind === 'meeting' ? wantedLayout(this.plugin.settings) : 'classic';
+        const plan = planLayout(text.value, wanted);
         if (plan.refused === 'layout-unknown') return err('meeting-note-layout-unclear');
         // A brief note is not remade without the reading a brief is made from (plan D6 1b), and nothing is sent: when the target stays
         // brief (a conversion back to classic refused, an edited heading keeping the note brief), and while the layout is still wanted,
@@ -923,7 +923,7 @@ export class ProcessingRuntime {
         // is classic and the remake turns the note back.
         const readingOff = !meetingFunctionsOn(this.plugin.settings);
         if (hasStoredBrief(plan.target) && readingOff) return err('meeting-brief-needs-reading');
-        if (hasStoredBrief(plan.current) && this.plugin.settings.meetingExecLayout === true && !settingOn) return err('meeting-brief-needs-reading');
+        if (hasStoredBrief(plan.current) && (this.plugin.settings.meetingExecLayout === true || this.plugin.settings.meetingLevelsLayout === true) && wanted === 'classic') return err('meeting-brief-needs-reading');
         if (plan.refused) logger.debug('MeetingPipeline', `The note keeps its layout (${plan.refused})`);
         // Starting fresh: the note as it is now is kept before anything is made, so it can be found again; without that copy nothing is made.
         if (how.fresh === true) {
@@ -971,7 +971,7 @@ export class ProcessingRuntime {
         const rendered = renderRemake(made.value, plan, opts);
         // The parts belong to the content they were made with: a retry of kept content writes back the same ones
         const parts = reuse && keep ? keep.parts : this.partsFor(entry.meetingId);
-        const layout: RemakeLayout = { plan, settingOn, ...(made.value.kind === 'meeting' && made.value.layout === 'brief' ? { brief: made.value.brief } : {}), ...(parts ? { parts } : {}) };
+        const layout: RemakeLayout = { plan, wanted, ...(made.value.kind === 'meeting' && made.value.layout !== undefined ? { brief: made.value.brief } : {}), ...(parts ? { parts } : {}) };
         // At the moment of writing: a line of Decided or Still open the person took out while the remake ran is not written back, nor, when
         // the remake kept them from the note, one of Worth knowing, Also discussed or Smaller follow-ups
         const baselineText = text.value;
@@ -980,14 +980,14 @@ export class ProcessingRuntime {
             const decidedKept = layout.brief ? withoutTakenOut(layout.brief, baselineText, current) : undefined;
             // The other sections only where the remake kept them from the note (the same talk): elsewhere the new reading's lines are its own
             const brief = decidedKept && layout.brief && this.keptShown.has(layout.brief) ? withoutTakenOutShown(decidedKept, baselineText, current) : decidedKept;
-            wrote = brief === undefined || brief === layout.brief || made.value.kind !== 'meeting' || made.value.layout !== 'brief'
+            wrote = brief === undefined || brief === layout.brief || made.value.kind !== 'meeting' || made.value.layout === undefined
                 ? { rendered, layout }
                 : { rendered: renderRemake({ ...made.value, brief }, plan, opts), layout: { ...layout, brief } };
             return wrote;
         };
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
-        // A brief note is always lean: its actions section never carries the guidance line
-        const lean = made.value.kind === 'meeting' && (made.value.layout === 'brief' || made.value.lean === true);
+        // A brief note, and one in levels, is always lean: its actions section never carries the guidance line
+        const lean = made.value.kind === 'meeting' && (made.value.layout !== undefined || made.value.lean === true);
         const swap = lean && untouched !== null;
         const newActions = swap ? 0 : made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
@@ -1279,7 +1279,7 @@ export class ProcessingRuntime {
                     const finishOne = (out: string): Result<{ content: string }> => {
                         // Actions moved without a remake: a brief note's "Your move" is made again from the stored brief; a Bottom line the
                         // person edited is left as it is, and the move still goes ahead
-                        if (!now.layout) { const moved = refreshFromStore(out, store, mine); bottomKept = moved.kept; return ok({ content: moved.text }); }
+                        if (!now.layout) { const moved = refreshFromStore(out, store, mine, current); bottomKept = moved.kept; return ok({ content: moved.text }); }
                         const done = finishRemake(current, out, now.layout, mine);
                         return done.ok ? ok({ content: done.value }) : err(done.error);
                     };
@@ -1814,7 +1814,7 @@ export class ProcessingRuntime {
                 const written = await this.writeNote(entry, content);
                 if (!written.ok || !written.value.writeId) return written;
                 await this.keepWritten(written.value, content);
-                if (content.kind === 'meeting' && content.layout === 'brief') await this.keepBrief(entry.meetingId, written.value.writeId, content.brief);
+                if (content.kind === 'meeting' && content.layout !== undefined) await this.keepBrief(entry.meetingId, written.value.writeId, content.brief);
                 // The agenda named with the meeting goes into the Agenda check of the note as written, before it is renamed
                 await this.writeAgendaCheck(written.value.notePath, content, signal);
                 // The note is written and valid; renaming it to its title is a separate, fail-open step.
@@ -2036,7 +2036,7 @@ export class ProcessingRuntime {
     private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null, prior: readonly PriorMatter[] = [], shown: readonly string[] = []): Promise<string> {
         // The settings a generation follows; the people the app remembers change as the meeting is named, so they are not part of it.
         const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>)
-            .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage') && !(k === 'meetingPartCoverage' && v !== true))
+            .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage') && !((k === 'meetingPartCoverage' || k === 'meetingLevelsLayout') && v !== true))
             .sort(([a], [b]) => (a < b ? -1 : 1));
         // Earlier matters count only when there are some, so a note without them keeps the digest it always had
         return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : []), ...(prior.length > 0 || shown.length > 0 ? [shown.length > 0 ? { prior, shown } : { prior }] : [])]));
@@ -2188,6 +2188,8 @@ export class ProcessingRuntime {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
                                 ...(coverage ? { parts: true as const } : {}),
+                                // A layout in levels keeps the action of an absent person, marked, and notes a time that is no day
+                                ...(isLevels(layout) ? { levels: true as const } : {}),
                                 // Of every agenda point, whether it was talked about and when: only where the Agenda check uses the answer
                                 ...(functions && agendaInCheck && agenda.length > 0 ? { agendaPoints: agenda.length } : {}),
                                 ...(words.length > 0 ? { words } : {}),
@@ -2215,7 +2217,7 @@ export class ProcessingRuntime {
                         const due = dueFor(a.due_date, date);
                         const at = a.source_timecodes?.[0];
                         const evidence = settled?.evidence[a.id];
-                        return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
+                        return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}), ...(evidence?.away ? { away: true as const } : {}), ...(evidence?.dueSaid ? { dueSaid: true as const } : {}) };
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // (with a document added, the rows left out of the note as said already count too)
@@ -2249,8 +2251,8 @@ export class ProcessingRuntime {
             log: (m: string) => logger.debug('MeetingPipeline', m),
             // Chooses the layout of THIS generation only; stored content always renders by its own version.
             summaryStyle: plugin.settings.meetingSummaryStyle === 'sections' ? 'sections' : 'classic',
-            ...(layout === 'brief' ? {
-                layout: 'brief' as const,
+            ...(hasStoredBrief(layout) ? {
+                layout,
                 // Only a first write falls back to the classic note; a remake made for a brief target never does (plan D6 step 2)
                 ...(target === undefined ? { briefFallback: true } : {}),
                 // The queue tries a failed call again with the reading on file; its last try ends in the brief code makes alone
@@ -2277,8 +2279,10 @@ export class ProcessingRuntime {
  * The layout of a note written for the first time (plan D6 1a): brief only when it is wanted (with the whole reading and the functions)
  * and the note as read has no line `## Next steps` of the person's own outside fenced code; else classic, never refused for the layout.
  */
-function firstWriteLayout(s: Parameters<typeof execLayoutOn>[0], note: string | null): Layout {
-    if (!execLayoutOn(s)) return 'classic';
+function firstWriteLayout(s: Parameters<typeof wantedLayout>[0], note: string | null): Layout {
+    const wanted = wantedLayout(s);
+    // A note with an actions heading of its own is refused by the writer in every layout; only the brief one can step back to classic
+    if (wanted !== 'brief') return wanted;
     const lines = (note ?? '').split(/\r?\n/);
     const fenced = fencedLines(lines);
     if (lines.some((l, i) => !fenced[i] && l.trim() === actionsHeadingFor('brief'))) {
@@ -2304,7 +2308,7 @@ const talkChangedOf = (prior: Prior, heard: string | undefined): boolean => prio
 /** What of an agenda counts for reusing a text: its points, and the file they came from when it is known (the points alone as before) */
 const agendaDigest = (read: { points: string[]; source?: AgendaSource }): unknown => (read.source ? [read.points, read.source.sha256] : read.points);
 
-const layoutOfContent = (c: NoteContent): Layout => (c.kind === 'meeting' && c.layout === 'brief' ? 'brief' : 'classic');
+const layoutOfContent = (c: NoteContent): Layout => (c.kind === 'meeting' && c.layout !== undefined ? c.layout : 'classic');
 
 /** Not a method of the runtime class, so it stays testable through the deps. */
 const withDue = ({ due: _, ...a }: MeetingAction, due: string | undefined): MeetingAction => (due === undefined ? a : { ...a, due });
@@ -2328,7 +2332,7 @@ export function isNoteContent(v: unknown): v is NoteContent {
     if (!optText(o.title) || !optText(o.added) || !(o.lean === undefined || o.lean === true) || !(o.outline === undefined || strings(o.outline))) return false;
     if (o.agendaCheck !== undefined && (o.kind !== 'meeting' || !isAgendaForCheck(o.agendaCheck))) return false;
     // A brief note's content is checked by its own stored validator; any other layout, or a brief with classic fields, is regenerated.
-    if (o.kind === 'meeting' && o.layout !== undefined) return o.layout === 'brief' && actionsOk && isStoredExecBrief(o.brief) && o.glance === undefined && o.minutes === undefined && o.lean === undefined && o.outline === undefined;
+    if (o.kind === 'meeting' && o.layout !== undefined) return isStoredLayout(o.layout) && actionsOk && isStoredExecBrief(o.brief) && (o.brief.levels?.kind ?? 'brief') === o.layout && o.glance === undefined && o.minutes === undefined && o.lean === undefined && o.outline === undefined;
     if (o.kind === 'meeting') {
         const g = o.glance;
         // A sections glance is checked by its own canonical validator; anything else must be the classic shape, checked as before.

@@ -13,7 +13,7 @@ const ROOT = resolve(__dirname, '..');
 const SRC = join(ROOT, 'src');
 
 /** A code reference to an actions heading: either constant, or the heading written out in a string. */
-const HEADING_REF = /\bACTIONS_HEADING\b|\bNEXT_STEPS_HEADING\b|['"`]## (?:Actions|Next steps)\b/;
+const HEADING_REF = /\bACTIONS_HEADING\b|\bNEXT_STEPS_HEADING\b|\bASKED_HEADING\b|['"`]## (?:Actions|Next steps|Asked of you)\b/;
 /**
  * The heading matched by a regex literal: `/^##\s+Actions$/m`, `/^#{2} Next\s+steps/`, `/^## (Decisions|Actions)/`. A slash, an optional
  * anchor, two hashes (or `#{2}`), a space or a whitespace class, then Actions or Next steps before the literal ends.
@@ -25,8 +25,9 @@ const COMMENT = /^\s*(?:\*|\/\/|\/\*)/;
 /** file (relative to the repo, forward slashes) -> number of lines that refer to an actions heading, and why they may */
 const MANIFEST: Record<string, { lines: number; reason: string }> = {
     'src/services/meetingPipeline/meetingNoteFormat.ts': { lines: 4, reason: 'passes both headings on to its importers; renderActions and lintMeetingNote default to the classic heading when the caller names none' },
-    'src/services/meetingPipeline/noteHeadings.ts': { lines: 2, reason: 'the definitions of both headings, in a module that imports nothing' },
-    'src/services/meetingPipeline/meetingActions.ts': { lines: 2, reason: 'the seam itself: actionsHeadingFor maps a layout to its heading' },
+    'src/services/meetingPipeline/noteHeadings.ts': { lines: 3, reason: 'the definitions of the headings, in a module that imports nothing' },
+    'src/services/meetingPipeline/meetingActions.ts': { lines: 3, reason: 'the seam itself: actionsHeadingFor maps a layout to its heading' },
+    'src/services/meetingPipeline/levelsRender.ts': { lines: 4, reason: 'the render of the layouts in levels and its heading order; a reader goes through the seam' },
     'src/utils/minutesUtils.ts': { lines: 4, reason: 'the Minutes window\'s own markdown, not a meeting note: never read back as a note\'s actions section' },
     'src/services/meetingPipeline/execBriefShape.ts': { lines: 2, reason: 'the brief layout\'s heading table names the constant of noteHeadings.ts that the seam maps the brief layout to' },
 };

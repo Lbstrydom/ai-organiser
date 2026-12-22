@@ -370,7 +370,7 @@ export class NoteChangesService {
                             const changed = applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames);
                             if (!changed.ok) return changed;
                             // The action change is always written; a Bottom line the person edited is left as it is, and the window says so
-                            const bottom = refreshFromStore(changed.value, store, plan.snapshot.myNames);
+                            const bottom = refreshFromStore(changed.value, store, plan.snapshot.myNames, current);
                             bottomKept = bottom.kept;
                             return ok(bottom.text);
                         });

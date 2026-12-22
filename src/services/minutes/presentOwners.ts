@@ -45,7 +45,8 @@ const resolve = (name: string, people: readonly string[]): Resolved => resolveNa
 
 const withDay = (text: string, due: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(due) && !text.includes(due) ? `${text.replace(/[.\s]+$/, '')}, by ${due}.` : text);
 
-export function presentOwners(settled: SettledMinutes, present: readonly string[], myNames: readonly string[]): SettledMinutes {
+/** `keepAbsent` (the layouts in levels): the action of an absent person stays an action, marked, so that somebody tells them. */
+export function presentOwners(settled: SettledMinutes, present: readonly string[], myNames: readonly string[], keepAbsent?: boolean): SettledMinutes {
     if (present.length === 0) return settled;
     const people = [...present, ...myNames].filter((p) => key(p) !== '');
     const json = settled.json;
@@ -54,6 +55,7 @@ export function presentOwners(settled: SettledMinutes, present: readonly string[
     const ownerOpen = new Set(settled.ownerOpen);
     const told: SetApart[] = [];
     const moved = new Set<string>();
+    const away = new Set<string>();
     let changed = false;
     const actions = json.actions.flatMap((a) => {
         const owner = (a.owner ?? '').trim();
@@ -69,12 +71,13 @@ export function presentOwners(settled: SettledMinutes, present: readonly string[
             return [a];
         }
         if (GROUP.test(owner) || resolve(owner, people) !== 'absent' || unproven.has(a.id) || unstated.has(a.id) || !evidence?.at) return [a];
+        if (keepAbsent) { away.add(a.id); changed = true; return [a]; }
         moved.add(a.id);
         told.push({ text: withDay(a.text, a.due_date ?? ''), owner, at: evidence.at, ...(typeof a.agenda_item_ref === 'number' && a.agenda_item_ref > 0 ? { agenda: a.agenda_item_ref } : {}) });
         return [];
     });
     if (moved.size === 0 && !changed) return settled;
-    const evidence = Object.fromEntries(Object.entries(settled.evidence).filter(([id]) => !moved.has(id)));
+    const evidence = Object.fromEntries(Object.entries(settled.evidence).filter(([id]) => !moved.has(id)).map(([id, e]) => [id, away.has(id) ? { ...e, away: true as const } : e]));
     return {
         ...settled,
         json: { ...json, actions },

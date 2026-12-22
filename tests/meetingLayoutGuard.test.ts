@@ -37,32 +37,33 @@ const set = (note: string): unknown => parseMeetingActions(note, ME, false).line
 
 /** A remake of a note whose actions the person keeps, through the very steps the runtime takes inside its one edit. */
 function remake(current: string, settingOn: boolean, content: NoteContent): ReturnType<typeof finishLayout> & { plan: ReturnType<typeof planLayout> } {
-    const plan = planLayout(current, settingOn);
+    const wanted = settingOn ? 'brief' : 'classic';
+    const plan = planLayout(current, wanted);
     const brief = content.kind === 'meeting' && content.layout === 'brief' ? { brief: content.brief } : {};
     const rendered = renderRemake(content, plan, { writeId: 'w2', myNames: ME });
-    return { ...remadeNote(current, rendered, { layout: { plan, settingOn, ...brief }, lean: true, untouched: null }, ME), plan };
+    return { ...remadeNote(current, rendered, { layout: { plan, wanted, ...brief }, lean: true, untouched: null }, ME), plan };
 }
 
 describe('the plan of a remake', () => {
     it('stays when the wanted layout is the note\'s own', () => {
-        expect(planLayout(classicNote(), false)).toEqual({ current: 'classic', target: 'classic', edit: null });
-        expect(planLayout(briefNote(), true)).toEqual({ current: 'brief', target: 'brief', edit: null });
+        expect(planLayout(classicNote(), 'classic')).toEqual({ current: 'classic', target: 'classic', edit: null });
+        expect(planLayout(briefNote(), 'brief')).toEqual({ current: 'brief', target: 'brief', edit: null });
     });
     it('converts by the one heading line and the first action under it', () => {
         const note = classicNote();
         const id = parseMeetingActions(note, ME, false).lines[0].blockId!;
-        expect(planLayout(note, true)).toEqual({ current: 'classic', target: 'brief', edit: { from: '## Actions', to: '## Next steps', firstId: id } });
+        expect(planLayout(note, 'brief')).toEqual({ current: 'classic', target: 'brief', edit: { from: '## Actions', to: '## Next steps', firstId: id } });
     });
     it('keeps the layout when the person renamed the heading or wrote the other one', () => {
-        expect(planLayout(classicNote().replace('## Actions', '## Our actions'), true)).toMatchObject({ target: 'classic', refused: 'heading-edited' });
-        expect(planLayout(`${classicNote()}\n## Next steps\n\n- mine\n`, true)).toMatchObject({ target: 'classic', refused: 'heading-twice' });
+        expect(planLayout(classicNote().replace('## Actions', '## Our actions'), 'brief')).toMatchObject({ target: 'classic', refused: 'heading-edited' });
+        expect(planLayout(`${classicNote()}\n## Next steps\n\n- mine\n`, 'brief')).toMatchObject({ target: 'classic', refused: 'heading-twice' });
         // A brief note with the heading twice does not say which one holds its actions: refused before any plan
-        expect(planLayout(`${briefNote()}\n## Next steps\n`, false)).toMatchObject({ target: 'brief', refused: 'layout-unknown' });
+        expect(planLayout(`${briefNote()}\n## Next steps\n`, 'classic')).toMatchObject({ target: 'brief', refused: 'layout-unknown' });
     });
     it('refuses a note whose layout is unclear', () => {
         const lost = briefNote().replace('aio-layout: brief\n', '');
-        expect(planLayout(lost, true)).toMatchObject({ refused: 'layout-unknown' });
-        expect(planLayout(lost, false)).toMatchObject({ refused: 'layout-unknown' });
+        expect(planLayout(lost, 'brief')).toMatchObject({ refused: 'layout-unknown' });
+        expect(planLayout(lost, 'classic')).toMatchObject({ refused: 'layout-unknown' });
     });
 });
 
@@ -149,12 +150,12 @@ describe('the conversion', () => {
     });
     it('an untouched list is replaced by the new one under the renamed heading, in the same edit', () => {
         const before = classicNote();
-        const plan = planLayout(before, true);
+        const plan = planLayout(before, 'brief');
         const content = briefOf();
         if (content.kind !== 'meeting' || content.layout !== 'brief') throw new Error('not a brief');
         const rendered = renderRemake({ ...content, actions: [{ text: 'Book the hall', owner: 'Anna' }] }, plan, { writeId: 'w2', myNames: ME });
         const span = before.slice(before.indexOf('## Actions'), before.indexOf(MINUTES_OPEN));
-        const done = remadeNote(before, rendered, { layout: { plan, settingOn: true, brief: content.brief }, lean: true, untouched: span }, ME);
+        const done = remadeNote(before, rendered, { layout: { plan, wanted: 'brief', brief: content.brief }, lean: true, untouched: span }, ME);
         if (!done.ok) throw new Error(done.error);
         expect(parseMeetingActions(done.value, ME, false).lines.map((l) => l.text)).toEqual(['Book the hall']);
         expect(done.value).not.toContain('Your move');
@@ -173,39 +174,39 @@ describe('the conversion', () => {
     });
     it('writes nothing when the note changed after the plan was made', () => {
         const before = classicNote();
-        const plan = planLayout(before, true);
+        const plan = planLayout(before, 'brief');
         const moved = before.replace('## Actions', '## Our actions');
         const rendered = renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' });
         const blocks = replaceOwnedBlocks(moved, rendered)!;
-        expect(finishLayout(moved, blocks, plan, true, ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+        expect(finishLayout(moved, blocks, plan, 'brief', ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
     });
     it('writes nothing when a heading of the other layout appeared after the plan was made', () => {
         const before = classicNote();
-        const plan = planLayout(before, true);
+        const plan = planLayout(before, 'brief');
         const now = `${before}\n## Next steps\n\n- [ ] My own list\n`;
         const blocks = replaceOwnedBlocks(now, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
-        expect(finishLayout(now, blocks, plan, true, ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+        expect(finishLayout(now, blocks, plan, 'brief', ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
     });
     it('writes nothing when the actions read under the new heading are not the ones decided', () => {
         // A plan for a note with no actions, applied to one that has some: the anchor (no first action) does not hold
         const before = classicNote();
-        const plan = planLayout(before, true);
+        const plan = planLayout(before, 'brief');
         const forged = plan.edit ? { ...plan, edit: { ...plan.edit, firstId: null } } : plan;
         const blocks = replaceOwnedBlocks(before, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
         const lost = blocks.replace(/^- \[ \] Send the price list.*\n/m, '');
-        expect(finishLayout(before, lost, forged, true, ME, briefData()).ok).toBe(false);
+        expect(finishLayout(before, lost, forged, 'brief', ME, briefData()).ok).toBe(false);
     });
     it('writes nothing when the new heading would read other actions than the old one', () => {
         const before = classicNote();
-        const plan = planLayout(before, true);
+        const plan = planLayout(before, 'brief');
         const blocks = replaceOwnedBlocks(before, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
         // A line of the new heading above the section, inside the owned block: the renamed note would read its actions there
         const odd = blocks.replace('## Bottom line', '## Next steps');
-        expect(finishLayout(before, odd, plan, true, ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+        expect(finishLayout(before, odd, plan, 'brief', ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
     });
     it('writes nothing when the first action under the heading is another one', () => {
         const before = classicNote();
-        const plan = planLayout(before, true);
+        const plan = planLayout(before, 'brief');
         const lines = before.split('\n');
         const a = lines.findIndex((l) => l.includes('Draft the training plan'));
         const b = lines.findIndex((l) => l.includes('Send the price list'));
@@ -213,7 +214,7 @@ describe('the conversion', () => {
         [swapped[a], swapped[b]] = [lines[b], lines[a]];
         const now = swapped.join('\n');
         const blocks = replaceOwnedBlocks(now, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
-        expect(finishLayout(now, blocks, plan, true, ME, briefData()).ok).toBe(false);
+        expect(finishLayout(now, blocks, plan, 'brief', ME, briefData()).ok).toBe(false);
     });
 });
 

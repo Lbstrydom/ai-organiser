@@ -1,13 +1,14 @@
 /**
- * "Your move", the Bottom line's line for the reader, made at every write of a brief note from the action lines as they will stand. Pure.
+ * The app's own line of the top section, made at every write from the action lines as they will stand. Pure. A brief note's Bottom line
+ * gets "Your move"; the In short of a note in levels gets what is still needed and the next meeting.
  */
 import { err, ok, type Result } from '../../core/result';
 import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
-import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from './execBriefShape';
+import { BRIEF_HEADING, LEVELS_HEADING, YOUR_MOVE_PREFIX, type StoredLayout } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, hasStoredBrief, plainLine, sectionEnd } from './meetingNoteFormat';
-import { oneAtATimeByKey } from '../../utils/smallHelpers';
+import { countOf, oneAtATimeByKey } from '../../utils/smallHelpers';
 import { isRecord } from '../../utils/typeGuards';
 import { logger } from '../../utils/logger';
 
@@ -26,9 +27,32 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
     return `${YOUR_MOVE_PREFIX}${mine.length} ${mine.length === 1 ? 'action' : 'actions'}${first}`;
 }
 
-/** Where the Bottom line of a brief glance block stands: 'none' when the note has no brief glance block, 'invalid' when it is not whole. */
+const NEEDED_PREFIX = '- Still needed: ';
+const NEXT_PREFIX = '- Next meeting: ';
+
+/** The In short line made by code: how many open actions have no owner or no date, and the next meeting; null when there is neither. */
+export function stillNeeded(note: string, next: string | undefined, myNames: readonly string[]): string | null {
+    const open = parseMeetingActions(note, myNames, false).lines.filter((l) => !l.ticked);
+    // An information meeting tracks no gaps
+    const gaps = layoutOf(note) === 'levels';
+    const owners = gaps ? open.filter((l) => l.ownerKind === 'unassigned').length : 0;
+    const dates = gaps ? open.filter((l) => l.dueNeeded).length : 0;
+    const needed = [owners > 0 ? `an owner for ${countOf(owners, 'action', 'actions')}` : '', dates > 0 ? `a date for ${owners > 0 ? dates : countOf(dates, 'action', 'actions')}` : ''].filter((x) => x !== '').join(', ');
+    const day = next !== undefined ? dayName(next) : '';
+    if (needed !== '') return `${NEEDED_PREFIX}${needed}.${day !== '' ? ` Next meeting: ${day}.` : ''}`;
+    return day !== '' ? `${NEXT_PREFIX}${day}.` : null;
+}
+
+/** The app's own line of the top section of a note in this layout, from the actions as they stand in `note` */
+const appLine = (note: string, layout: StoredLayout, brief: ExecBriefV1, myNames: readonly string[]): string | null =>
+    (layout === 'brief' ? yourMove(note, myNames) : stillNeeded(note, brief.levels?.next, myNames));
+const isAppLine = (line: string, layout: StoredLayout): boolean =>
+    (layout === 'brief' ? line.startsWith(YOUR_MOVE_PREFIX) : line.startsWith(NEEDED_PREFIX) || line.startsWith(NEXT_PREFIX));
+
+/** Where the top section of a brief glance block stands: 'none' when the note has no such glance block, 'invalid' when it is not whole. */
 type BottomSection = { lines: string[]; ends: string[]; eol: string; open: number; head: number; end: number; close: number };
-function bottomSection(note: string): BottomSection | 'none' | 'invalid' {
+function bottomSection(note: string, layout: StoredLayout): BottomSection | 'none' | 'invalid' {
+    const heading = layout === 'brief' ? BRIEF_HEADING.bottom : LEVELS_HEADING.inShort;
     // Each line keeps its own ending; only the rebuilt section takes the note's most common one
     const parts = note.split(/(\r?\n)/);
     const lines = parts.filter((_, i) => i % 2 === 0);
@@ -36,11 +60,11 @@ function bottomSection(note: string): BottomSection | 'none' | 'invalid' {
     const crlf = ends.filter((e) => e === '\r\n').length;
     const eol = crlf * 2 > ends.length ? '\r\n' : '\n';
     const fenced = fencedLines(lines);
-    const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l));
+    const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && l.includes(` layout=${layout} `));
     if (open < 0) return 'none';
     const close = lines.findIndex((l, i) => i > open && !fenced[i] && l.trim() === GLANCE_CLOSE);
     if (close < 0) return 'invalid';
-    const heads = lines.flatMap((l, i) => (i > open && i < close && !fenced[i] && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
+    const heads = lines.flatMap((l, i) => (i > open && i < close && !fenced[i] && l.trim() === heading ? [i] : []));
     if (heads.length !== 1) return 'invalid';
     const head = heads[0];
     return { lines, ends, eol, open, head, end: Math.min(close, sectionEnd(lines, fenced, head + 1)), close };
@@ -54,15 +78,13 @@ function withSection(at: BottomSection, body: readonly string[]): string {
 }
 
 /**
- * The one way a brief note's Bottom line is written after its body is: the section is rendered again from `bullets` (the brief's own
- * Bottom line, without "Your move") and the one "Your move" made from the action lines as they now stand (ticked lines are done and left
- * out). Nothing else of the old section is kept: every line from the Bottom line heading up to the next heading outside fenced code, or
+ * The one way the top section of a brief note is written after its body is: the section is rendered again from `bullets` (the brief's own,
+ * without the app's line) and the app's `line`, made from the action lines as they now stand (ticked lines are done and left out). Nothing else of the old section is kept: every line from the Bottom line heading up to the next heading outside fenced code, or
  * the glance block's end, is replaced, fenced code and comments included, so no line placed there by hand or by a bug can survive.
  */
-function rebuildBottom(note: string, at: BottomSection, bullets: readonly string[], myNames: readonly string[]): string {
-    const move = yourMove(note, myNames);
+function rebuildBottom(at: BottomSection, bullets: readonly string[], line: string | null): string {
     // As the note format renders a section: a blank line, the bullets, and a blank line before a next section (none before the block's end)
-    return withSection(at, ['', ...bullets.map((b) => `- ${b}`), ...(move ? [move] : []), ...(at.end < at.close ? [''] : [])]);
+    return withSection(at, ['', ...bullets.map((b) => `- ${b}`), ...(line ? [line] : []), ...(at.end < at.close ? [''] : [])]);
 }
 
 /**
@@ -72,11 +94,12 @@ function rebuildBottom(note: string, at: BottomSection, bullets: readonly string
  * written, when the brief is missing or not a valid stored brief, or the block is not whole or holds other than one Bottom line.
  */
 export function finalizeBrief(note: string, brief: unknown, myNames: readonly string[]): Result<string> {
-    if (!hasStoredBrief(layoutOf(note))) return ok(note);
-    const at = bottomSection(note);
+    const layout = layoutOf(note);
+    if (!hasStoredBrief(layout)) return ok(note);
+    const at = bottomSection(note, layout);
     if (at === 'none') return ok(note);
     if (!isStoredExecBrief(brief) || at === 'invalid') return err('plaud-process-render-invalid');
-    return ok(rebuildBottom(note, at, brief.bottom.map((b) => b.text), myNames));
+    return ok(rebuildBottom(at, brief.bottom.map((b) => b.text), appLine(note, layout, brief, myNames)));
 }
 
 // ---- the stored brief ---------------------------------------------------------------------------------------------------------
@@ -157,21 +180,24 @@ export type BottomKept = 'edited' | 'unchecked';
  * `kept: 'edited'`. No stored brief for that write, an invalid one, or a block that is not whole: left as it is, `kept: 'unchecked'`.
  * Never refuses: the action change itself is always written. Not a brief note, or no brief glance block: returned as it is.
  */
-export function refreshYourMove(note: string, store: ExecBriefStoreV1 | null, myNames: readonly string[]): { text: string; kept?: BottomKept } {
-    if (!hasStoredBrief(layoutOf(note))) return { text: note };
-    const at = bottomSection(note);
+export function refreshYourMove(note: string, store: ExecBriefStoreV1 | null, myNames: readonly string[], before: string = note): { text: string; kept?: BottomKept } {
+    const layout = layoutOf(note);
+    if (!hasStoredBrief(layout)) return { text: note };
+    const at = bottomSection(note, layout);
     if (at === 'none') return { text: note };
     if (at === 'invalid') return { text: note, kept: 'unchecked' };
     const writeId = writeIdAt(at);
     const stored = writeId !== undefined && store !== null ? store.briefs.find((b) => b.writeId === writeId) : undefined;
     if (!stored) return { text: note, kept: 'unchecked' };
     const bullets = stored.brief.bottom.map((b) => `- ${b.text}`);
-    // What that brief rendered, without "Your move" (which sits right after the bullets when there is one)
+    // What that brief rendered, without the app's line (which sits right after the bullets when there is one)
     const expected = ['', ...bullets, ...(at.end < at.close ? [''] : [])];
     const found = at.lines.slice(at.head + 1, at.end);
-    const mine = found.filter((l, i) => !(i === 1 + bullets.length && l.startsWith(YOUR_MOVE_PREFIX)));
+    const mine = found.filter((l, i) => !(i === 1 + bullets.length && isAppLine(l, layout)));
     if (mine.length !== expected.length || mine.some((l, i) => l !== expected[i])) return { text: note, kept: 'edited' };
-    return { text: rebuildBottom(note, at, stored.brief.bottom.map((b) => b.text), myNames) };
+    // In levels, a line the note should have had before this change and has not was taken out by the person: the section stays theirs
+    if (layout !== 'brief' && mine.length === found.length && appLine(before, layout, stored.brief, myNames) !== null) return { text: note, kept: 'edited' };
+    return { text: rebuildBottom(at, stored.brief.bottom.map((b) => b.text), appLine(note, layout, stored.brief, myNames)) };
 }
 
 /** The marker the fence-aware `bottomSection` found: an example marker in fenced code is never the note's own */
@@ -179,8 +205,9 @@ const writeIdAt = (at: BottomSection): string | undefined => /\bwrite=([^\s>]+)/
 
 /** The write id a brief note's glance block carries: which stored brief rendered it. Undefined for any other note or a block that is not whole. */
 export function glanceWriteId(note: string): string | undefined {
-    if (!hasStoredBrief(layoutOf(note))) return undefined;
-    const at = bottomSection(note);
+    const layout = layoutOf(note);
+    if (!hasStoredBrief(layout)) return undefined;
+    const at = bottomSection(note, layout);
     return at === 'none' || at === 'invalid' ? undefined : writeIdAt(at);
 }
 
@@ -188,7 +215,8 @@ export function glanceWriteId(note: string): string | undefined {
  * The same, from what the store reader returned: a store that could not be read or is not valid (`err`) leaves a brief note's Bottom
  * line as it is, `kept: 'unchecked'`, exactly as no brief for the note's write would; anything else goes to `refreshYourMove`.
  */
-export function refreshFromStore(note: string, store: Result<ExecBriefStoreV1 | null>, myNames: readonly string[]): { text: string; kept?: BottomKept } {
-    if (!store.ok) return hasStoredBrief(layoutOf(note)) && bottomSection(note) !== 'none' ? { text: note, kept: 'unchecked' } : { text: note };
-    return refreshYourMove(note, store.value, myNames);
+export function refreshFromStore(note: string, store: Result<ExecBriefStoreV1 | null>, myNames: readonly string[], before: string = note): { text: string; kept?: BottomKept } {
+    const layout = layoutOf(note);
+    if (!store.ok) return hasStoredBrief(layout) && bottomSection(note, layout) !== 'none' ? { text: note, kept: 'unchecked' } : { text: note };
+    return refreshYourMove(note, store.value, myNames, before);
 }

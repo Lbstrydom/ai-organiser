@@ -14,6 +14,8 @@ import { SECTIONS_OUT_CHARS } from './glanceSections';
 import { parseSections } from './glanceSectionsParse';
 import type { LeanMinutes } from './leanMinutes';
 import { VOICE_BOUNDS, buildVoiceNotePrompt } from '../prompts/voiceNotePrompts';
+import { codeLevelsBrief } from './levelsBuild';
+import { hasStoredBrief, isLevels, type Layout } from './meetingNoteFormat';
 import type { BriefMeetingContent, ClassicMeetingContent, Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
 import { codeOnlyBrief, buildBrief, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { briefRequest, parseBriefReply } from './execBriefParse';
@@ -39,11 +41,11 @@ export interface GenerateMeetingPorts {
     /** The meeting summary layout for this generation; absent is 'classic' (today's glance, unchanged) */
     summaryStyle?: 'sections' | 'classic';
     /**
-     * The note layout this generation is for (plan D6): absent or 'classic' is today's path, unchanged. 'brief' makes the brief from
+     * The note layout this generation is for (plan D6): absent or 'classic' is today's path, unchanged. Every other layout is made from
      * `minutes().brief`; without that input it is an error, or, with `briefFallback` (a note written for the first time), the classic note
-     * from the same reading.
+     * from the same reading. The layouts in levels are made by code alone, without a model call.
      */
-    layout?: 'classic' | 'brief';
+    layout?: Layout;
     briefFallback?: boolean;
     /** A brief call that fails leaves the brief that code makes alone, instead of failing the making: for the queue's last try, so a call that never works still ends in a note */
     briefLastTry?: boolean;
@@ -216,6 +218,11 @@ async function boundedCall<T>(
 
 // ---- the two generators ---------------------------------------------------------------------------------------------------------
 
+function levelsBrief(input: BriefInput, kind: 'levels' | 'info'): Result<{ brief: ExecBriefV1; title?: string }> {
+    const made = codeLevelsBrief(input, kind);
+    return made.ok ? ok({ brief: made.value }) : err('plaud-process-generate-failed');
+}
+
 /**
  * The brief from its input: one bounded call for the judgement (the Bottom line, the picks, figures and options), and code for the rest.
  * A call that cannot be made, or whose reply is cut off or not usable, leaves the brief that code makes alone. A call that fails is an
@@ -254,13 +261,14 @@ export function generateMeetingContent(lines: readonly TranscriptLine[], p: Gene
 export async function generateMeetingContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<MeetingContent>> {
     const minutes = await p.minutes(lines, signal);
     if (!minutes.ok) return err(minutes.error);
-    if (p.layout === 'brief') {
+    const { layout } = p;
+    if (layout !== undefined && hasStoredBrief(layout)) {
         if (signal.aborted) return err('plaud-cancelled');
         const input = minutes.value.brief;
         if (input) {
-            const brief = await generateBrief(input, lines, p, signal);
+            const brief = isLevels(layout) ? levelsBrief(input, layout) : await generateBrief(input, lines, p, signal);
             if (!brief.ok) return err(brief.error);
-            const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: brief.value.brief, actions: minutes.value.actions, ...(brief.value.title ? { title: brief.value.title } : {}) };
+            const content: BriefMeetingContent = { kind: 'meeting', layout, brief: brief.value.brief, actions: minutes.value.actions, ...(brief.value.title ? { title: brief.value.title } : {}) };
             return ok(content);
         }
         // A brief target without its input is never written as a classic note by accident (plan D6 step 2); only a first write may.

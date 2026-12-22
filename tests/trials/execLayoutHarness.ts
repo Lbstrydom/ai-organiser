@@ -475,7 +475,7 @@ export function remakeBrief(m: TrialMeeting, reply: string | null, budget: Budge
     if (!made.ok) return { note: null, error: made.error, brief: null, bullets: [], request };
     const brief = made.value.brief;
     const bullets = reply === null ? [] : auditBullets(reply, m.lines, m.input.rows, brief);
-    const plan = planLayout(m.note, true);
+    const plan = planLayout(m.note, 'brief');
     if ('refused' in plan) return { note: null, error: `layout-${plan.refused}`, brief, bullets, request };
     const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief, actions: m.actions };
     const rendered = renderNoteBody(content, { writeId: `trial-${writes++}`, myNames: m.input.reader, newId: nextId, ...(plan.edit ? { actionsHeading: actionsHeadingFor(plan.current) } : {}) });
@@ -483,7 +483,7 @@ export function remakeBrief(m: TrialMeeting, reply: string | null, budget: Budge
     const blocks = replaceOwnedBlocks(m.note, rendered);
     if (blocks === null) return { note: null, error: 'no-owned-blocks', brief, bullets, request };
     const replaced = withoutGuidance(blocks);
-    const done = finishLayout(m.note, replaced, plan, true, m.input.reader, brief);
+    const done = finishLayout(m.note, replaced, plan, 'brief', m.input.reader, brief);
     return done.ok ? { note: done.value, brief, bullets, request } : { note: null, error: done.error, brief, bullets, request };
 }
 

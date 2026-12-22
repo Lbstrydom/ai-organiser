@@ -4,6 +4,32 @@
  */
 import { NEXT_STEPS_HEADING } from './noteHeadings';
 
+/** The layouts drawn from a stored brief. `levels`: a working meeting in levels; `info`: an information meeting. */
+export type StoredLayout = 'brief' | 'levels' | 'info';
+
+/** The headings of the two layouts in levels, besides their actions heading (`actionsHeadingFor`). Decided and Still open are the brief's. */
+export const LEVELS_HEADING = {
+    inShort: '## In short', decided: '## Decided', open: '## Still open', changes: '## What is new or changing',
+    topics: '## Topics', questions: '## Questions and answers', added: '## Added since the meeting',
+} as const;
+
+/** What a stored brief holds more for the layouts in levels; its Decided, Still open and later notes stand where the brief's do. */
+export interface LevelsV1 {
+    kind: 'levels' | 'info';
+    topics: Topic[];
+    /** "Also said": every row nothing else shows */
+    also: Line[];
+    /** The day of the next meeting (YYYY-MM-DD), for the code's line in In short */
+    next?: string;
+    /** Information meetings only; `id`: C1…, or the decision the change tells */
+    changes?: Change[];
+    questions?: QA[];
+}
+export interface Topic { title: string; at?: string; bullets: Array<{ lead?: string; text: string; at?: string }> }
+export interface Change { id: string; text: string; from?: string; who?: string; at?: string }
+export interface QA { q: string; a?: string; at?: string }
+export const LEVELS_BOUNDS = { topics: 14, bullets: 6, changes: 8, questions: 12, title: 80, lead: 40, text: 280 } as const;
+
 export type SectionId = 'bottom' | 'decided' | 'open' | 'next' | 'agenda' | 'worth' | 'added' | 'detail';
 
 /** The only headings a brief note has, in code. `next` is the brief layout's actions heading, the one the seam names (`actionsHeadingFor('brief')`). */
@@ -43,6 +69,8 @@ export interface ExecBriefV1 {
     agenda?: { covered: number; total: number; none: string[] };
     detail: { header: string[]; byPoint: Line[]; alsoDiscussed: Line[]; dropped: Line[]; small: Line[]; checks: string; shape: string };
     emphasis: 'default';
+    /** Only for the layouts in levels; the worth, also discussed, smaller and dropped lists are then empty (`LevelsV1.also` holds them) */
+    levels?: LevelsV1;
     /**
      * What the talk the brief was made from was: a hash of every line's time and words, the added call transcript and the spelling
      * corrections included, speaker names not. A remake whose talk hashes the same need not check the earlier lines against it again

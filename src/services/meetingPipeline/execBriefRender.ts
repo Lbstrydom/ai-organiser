@@ -6,21 +6,21 @@
  * they will stand (`finalizeBrief` in `execBriefFinish.ts`), never stored. This module loads only types and the note format, which
  * imports it.
  */
-import { BOTTOM_OWN_MAX, BRIEF_HEADING, DEFAULT_EMPHASIS, YOUR_MOVE_PREFIX, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { BOTTOM_OWN_MAX, BRIEF_HEADING, DEFAULT_EMPHASIS, YOUR_MOVE_PREFIX, type ExecBriefV1, type Line, type SectionId, type StoredLayout } from './execBriefShape';
 import {
     GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions, sectionEnd, withoutCheckbox,
     type MeetingAction, type RenderOptions,
 } from './meetingNoteFormat';
 
 /** The content of a brief meeting note, as stored */
-export interface BriefContent { kind: 'meeting'; layout: 'brief'; brief: ExecBriefV1; actions: MeetingAction[] }
+export interface BriefContent { kind: 'meeting'; layout: StoredLayout; brief: ExecBriefV1; actions: MeetingAction[] }
 
 /** The sections of the glance block; the rest stand in the minutes block, after the actions. */
 const TOP: ReadonlySet<SectionId> = new Set(['bottom', 'decided', 'open']);
 
 /** One line of a brief section as the note shows it: its label, its words and, in the detail, its time. The one rendering of a line. */
 export const bullet = (l: Line, timed: boolean): string => `- ${l.label ? `${l.label}:${l.text === '' ? '' : ' '}` : ''}${l.text}${timed && l.at ? ` (${l.at})` : ''}`;
-const withUnder = (l: Line, timed: boolean): string[] => [bullet(l, timed), ...(l.under ?? []).map((u) => `  ${bullet(u, false)}`)];
+export const withUnder = (l: Line, timed: boolean): string[] => [bullet(l, timed), ...(l.under ?? []).map((u) => `  ${bullet(u, false)}`)];
 /** A figure of Worth knowing: its value in bold, or the new value of a change */
 export const figure = (l: Line): string => {
     const at = l.text.lastIndexOf(' → ');

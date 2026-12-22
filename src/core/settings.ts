@@ -574,6 +574,8 @@ export interface AIOrganiserSettings {
     meetingNoteFunctions: boolean;
     /** Meeting pipeline, with meetingNoteFunctions: a new meeting note is laid out for a quick read (Bottom line, Decided, Still open, Next steps). Default off; a note keeps its layout in its own `aio-layout` property. */
     meetingExecLayout: boolean;
+    /** A meeting note laid out in levels (In short, Decided, Still open, Actions, folded Topics). Off by default; not shown in the settings yet. */
+    meetingLevelsLayout: boolean;
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1315,6 +1317,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingReadWhole: false,
     meetingNoteFunctions: false,
     meetingExecLayout: false,
+    meetingLevelsLayout: false,
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1933,6 +1936,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (o.meetingReadWhole !== true) o.meetingReadWhole = false;
         if (o.meetingNoteFunctions !== true) o.meetingNoteFunctions = false;
         if (o.meetingExecLayout !== true) o.meetingExecLayout = false;
+        if (o.meetingLevelsLayout !== true) o.meetingLevelsLayout = false;
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
