@@ -16,6 +16,7 @@ import { classifyUrlSource, extractDomain } from '../../../utils/urlUtils';
 import { ACADEMIC_DOMAINS } from '../academicUtils';
 import { claudeSupportsDynamicWebSearch, resolveLatestModel } from '../../adapters/modelCapabilities';
 import { PROVIDER_MODELS } from '../../adapters/modelRegistry';
+import { getAzureClaudeModels } from '../../../core/modelCatalog';
 import { getCachedModels } from '../../adapters/dynamicModelService';
 import { logger } from '../../../utils/logger';
 import { abortableSleep } from '../../../utils/abortableSleep';
@@ -80,12 +81,15 @@ const WS_RATE_LIMIT_MARKER = WEB_SEARCH_RATE_LIMITED_MARKER;
 
 /** Resolve a `latest-*` Claude sentinel to a concrete model id Anthropic will
  *  actually accept. Mirrors the resolver in CloudLLMService (cloudService.ts:34-45)
- *  so the two paths can't drift. Passthrough for already-concrete ids. */
-function resolveLatestSonnetSentinel(requested: string): string {
+ *  so the two paths can't drift. Passthrough for already-concrete ids.
+ *  Azure resolves against the Azure catalog only: the direct list, live cache
+ *  included, names models a tenant has no deployment for. */
+function resolveLatestSonnetSentinel(requested: string, azure: boolean): string {
     if (!requested.startsWith('latest-')) return requested;
-    const live = getCachedModels('claude');
-    const staticIds = Object.keys(PROVIDER_MODELS.claude || {})
-        .filter(id => !id.startsWith('latest-'));
+    const live = azure ? null : getCachedModels('claude');
+    const staticIds = azure
+        ? getAzureClaudeModels().map(m => m.id)
+        : Object.keys(PROVIDER_MODELS.claude || {}).filter(id => !id.startsWith('latest-'));
     const availableIds = live && live.length > 0 ? live.map(m => m.id) : staticIds;
     return resolveLatestModel('claude', requested, availableIds) ?? requested;
 }
@@ -148,7 +152,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
 
     /** The concrete resolved Claude model this adapter sends (mirrors buildRequestParts). */
     private get resolvedModel(): string {
-        return resolveLatestSonnetSentinel(this.options.model || 'latest-sonnet');
+        return resolveLatestSonnetSentinel(this.options.model || 'latest-sonnet', this.isAzure);
     }
 
     /** The shared azure-claude pacer bucket key (azure-throttle-coverage) — built via
@@ -593,8 +597,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         // doesn't have its own resolver-blind path. Same pool-preference order:
         // live-fetched catalog (if user has refreshed it this session) →
         // hardcoded static registry as fallback.
-        const requested = this.options.model || 'latest-sonnet';
-        const model = resolveLatestSonnetSentinel(requested);
+        const model = this.resolvedModel;
         // Dynamic filtering (web_search_20260209 + the code-execution-web-tools
         // beta header) is asked for when the model and the user's toggle allow it.
         // Some deployments refuse it (Azure-hosted Claude offers only the basic

@@ -196,7 +196,7 @@ The Claude adapter emits `cache_control: {type: 'ephemeral'}` markers on stable 
 
 | Minimum | Models |
 |---|---|
-| 512 tokens | Opus 5 / 5.5, Sonnet 5.5, Haiku 5.5, Fable 5 / 5.1, Mythos 5 / 5.1 |
+| 512 tokens | Opus 5 / 5.5 / 5.6, Sonnet 5.5 / 5.6, Haiku 5.5, Fable 5 / 5.1, Mythos 5 / 5.1 |
 | 1024 | Opus 4 / 4.1 / 4.8, Sonnet 4 / 4.5 / 4.6 / 5 |
 | 2048 | Opus 4.7, Mythos Preview (`claude-mythos-preview`), Haiku 3.5 (`claude-3-5-haiku-*`, retired on the first-party API) |
 | 4096 | Opus 4.5 / 4.6, Haiku 4.5 |

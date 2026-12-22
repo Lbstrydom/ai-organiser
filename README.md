@@ -130,7 +130,7 @@ Works with **14 cloud providers** and **5+ local options** — pick what fits yo
 
 | Provider | Example Models |
 |----------|---------------|
-| **Anthropic** | Claude Opus 4.6, Sonnet 4.6, Haiku 4.5 |
+| **Anthropic** | Claude Opus 5.6, Sonnet 5.6, Haiku 5.5 |
 | **OpenAI** | GPT-5.4, GPT-4o, o3, o4-mini |
 | **Google Gemini** | Gemini 2.5 Pro, 2.5 Flash |
 | **DeepSeek** | R1, V3 |
