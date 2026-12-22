@@ -55,8 +55,9 @@ const options = (c: { options?: Array<[string, string]> }) => (c.options ?? []).
 describe('catalog', () => {
     it('offers the current Claude models, newest first, including the Azure default', () => {
         const ids = getAzureModelPresets('claude').map(p => p.id);
-        expect(ids[0]).toBe(AZURE_DEFAULT_CLAUDE_MODEL);
-        expect(ids).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-sonnet-5', 'claude-opus-5']);
+        // Newest first; the default is not the newest, because a tenant may have no 5.6 deployment.
+        expect(ids).toContain(AZURE_DEFAULT_CLAUDE_MODEL);
+        expect(ids).toEqual(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-sonnet-5', 'claude-opus-5']);
     });
 
     it('knows every Claude model for the "Claude model" field, older ones too', () => {

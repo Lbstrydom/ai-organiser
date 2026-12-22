@@ -1,4 +1,6 @@
 import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
+import { createConsentStaleWatch } from './services/meetingPipeline/meetingConsentNotice';
+import { showGuidance } from './ui/utils/guidanceNotice';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { LaterReturnJob } from './services/filing/laterReturn';
@@ -400,6 +402,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     private saveAgainTimer: number | undefined;
+    private consentWatch?: () => void;
 
     private async saveAgain(): Promise<void> {
         if (this.unloaded) return;
@@ -452,6 +455,7 @@ export default class AIOrganiserPlugin extends Plugin {
         await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave(), runner);
         await this.applyPart('Plaud import', () => this.plaudImport?.afterSave(), runner);
         await this.applyPart('AI provider', () => this.initializeLLMService(), runner);
+        await this.applyPart('meeting consent', () => this.consentWatch?.(), runner);
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         await this.applyPart('newsletter playback', () => this.catchUpPlayback?.onSettingsChanged(), runner);
 
@@ -1280,6 +1284,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
     public async onload(): Promise<void> {
         await this.loadSettings();
+        this.consentWatch = createConsentStaleWatch(() => this.settings, () => showGuidance(this, 'plaud-process-consent-stale'));
         // Protected folders apply from the first moment settings exist, before any service starts.
         setActiveProtection(() => this.settings);
         // Watch the link index from the first moment: destructive and protection-sensitive checks
