@@ -152,6 +152,27 @@ scripts remain blocked.
 3. Toggle **On-brand by default** to apply it to new decks automatically, or
    tick **On-brand** per deck when generating.
 
+## 6. Optional: use your own PowerPoint template
+
+If your organisation has a PowerPoint template (`.potx` or `.pptx`), decks can be exported
+straight into it: its own masters, layouts, footers, logo and end slide, fully editable.
+
+1. Put the template file anywhere in your vault.
+2. Settings → AI Organiser → Brand → **Use your own PowerPoint template** → turn it on.
+3. **Choose file** and pick the template. The plugin reads it on your device (desktop and
+   mobile); nothing is uploaded.
+4. **Review layouts** shows which of the template's layouts it will use for each kind of slide
+   (cover, content, section divider, two columns, agenda, end slide). Change any match that is
+   wrong, then confirm. The cover and content layouts are required.
+5. Export a deck to PowerPoint with **On-brand** ticked. Titles and text go into the template's
+   own placeholders; timelines, trees and other drawings are drawn inside the content area.
+
+With a template on, the template decides the colours and fonts. `brand-guidelines.md` becomes
+optional: when present, only its minimum font sizes, icons and house style still apply. If the
+template file changes, the plugin asks you to review the layouts again before the next export,
+and an export that cannot use the template stops with guidance rather than falling back to a
+deck without it.
+
 ## Minimal copy-paste `brand-guidelines.md`
 
 ```markdown

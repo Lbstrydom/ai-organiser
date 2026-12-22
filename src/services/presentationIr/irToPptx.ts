@@ -48,6 +48,7 @@ import { sanitizeExportTheme } from './themeSafe';
 // Type-only — erased at compile, so the pure renderer keeps NO runtime
 // dependency on the Obsidian-bound brand-asset module (plan M6).
 import type { ResolvedBrandAssets } from '../export/brand/brandRenderContext';
+import type { OutputSlide, TemplateRenderTarget } from '../slideTemplate/templateLayoutResolver';
 
 // ── Injected pptxgenjs surface (structural typing — avoids `any`) ────────────
 
@@ -95,6 +96,12 @@ export interface RenderPptxOptions {
     tracker?: TrackerMode;
     /** Status-mark colours (plan §7.2): recolour ONLY the status marks of a status-cards pattern. Absent: today's tones. */
     statusColors?: StatusColors;
+    /**
+     * PowerPoint template mode: one generated slide per planned output slide, in plan order. Titles and placeholder
+     * text are left to the package writer; only drawn blocks (inside `bodyRect`), the source band and notes are drawn
+     * here. Absent → today's output.
+     */
+    template?: TemplateRenderTarget;
     // NOTE(brand): a centred-logo draw on closing slides is deferred. The inert
     // `drawLogo?: boolean` option was removed (audit M14 — no shipped no-op flag);
     // logos still RESOLVE via `brandAssets.logoLightPng/logoDarkPng` for future
@@ -106,6 +113,8 @@ export interface PptxRenderOutput {
     slideCount: number;
     notices: FidelityNotice[];
     downgrades: string[];
+    /** Template mode only: the slides drawn, in order, continuations included — what the package writer fills. */
+    templatePlan?: OutputSlide[];
 }
 
 const hx = (hex: string): string => hex.replace('#', '');
@@ -139,6 +148,8 @@ interface RenderState {
     strips: Map<number, TrackerStrip>;
     /** Blocks that did not fit the current slide under reflow: rendered on a continuation slide. */
     continuation?: Block[];
+    /** Set when a block was left off a slide (clipped or failed): template mode refuses such a deck. */
+    contentLost?: boolean;
 }
 
 const RASTER_PX_PER_IN = 96;   // rasteriser pixel hint — NOT the 144 canvas density (debt D6)
@@ -230,6 +241,7 @@ export async function renderDeckToPptx(
     } catch (e) {
         return err(`fatal: pptxgenjs init failed: ${msg(e)}`);
     }
+    if (opts.template) return renderTemplateDeck(pres, deck, opts.template, state);
 
     // D1 — every slide is added; one that fails to render degrades to a VISIBLE
     // placeholder card (+ notice) instead of either sinking the deck or shipping
@@ -273,6 +285,114 @@ export async function renderDeckToPptx(
     } catch (e) {
         return err(`fatal: pptx write failed: ${msg(e)}`);
     }
+}
+
+/**
+ * Template mode: every planned slide is drawn, in order, because the package writer pairs generated slides with the
+ * plan one to one; a slide that cannot be added stops the export rather than shifting every later slide.
+ */
+async function renderTemplateDeck(pres: PptxLike, deck: SlideDeckIr, target: TemplateRenderTarget, st: RenderState): Promise<Result<PptxRenderOutput>> {
+    const drawn: OutputSlide[] = [];
+    const footerDone = new Set<number>();
+    const notesDone = new Set<number>();
+    for (const planned of target.plan) {
+        const slide = deck.slides[planned.sourceIndex];
+        if (!slide) return err('fatal: template plan names a slide the deck does not have');
+        for (const n of planned.notices) st.notices.push({ slideIndex: planned.sourceIndex, blockKind: 'paragraph', severity: 'info', description: n });
+        let piece: OutputSlide | undefined = planned;
+        let before = Number.POSITIVE_INFINITY;
+        for (let page = 2; piece; page++) {
+            let s: SlideLike;
+            try {
+                s = pres.addSlide();
+            } catch (e) {
+                return err(`fatal: pptxgenjs addSlide failed: ${msg(e)}`);
+            }
+            drawn.push(piece);
+            try {
+                await renderTemplateSlide(s, slide, piece, st, footerDone, notesDone);
+            } catch (e) {
+                logger.warn('PptxRender', `template slide ${piece.sourceIndex + 1} failed: ${msg(e)}`);
+                st.contentLost = true;
+            }
+            // A template deck never ships with content missing (plan D7): a dropped block refuses the export.
+            if (st.contentLost) return err('slide-template-content-too-large');
+            // Reflow: what did not fit continues on a slide of the same layout, never truncated.
+            const rest = st.continuation;
+            st.continuation = undefined;
+            const left = rest ? rest.reduce((n, b) => n + (b.kind === 'table' ? b.rows.length : 1), 0) : 0;
+            if (!rest || left === 0) break;
+            if (left >= before) return err('slide-template-content-too-large');
+            before = left;
+            const title = `${planned.slots.title ?? slide.title ?? ''} (continued, page ${page})`.trim();
+            piece = { ...planned, slots: { title }, blocks: rest, extraNotes: undefined, notices: [] };
+        }
+    }
+    try {
+        const out = await pres.write({ outputType: 'arraybuffer' });
+        const buffer = toArrayBuffer(out);
+        if (!buffer) return err('fatal: pptxgenjs returned unexpected output type');
+        return ok({ buffer, slideCount: drawn.length, notices: st.notices, downgrades: st.downgrades, templatePlan: drawn });
+    } catch (e) {
+        return err(`fatal: pptx write failed: ${msg(e)}`);
+    }
+}
+
+/** Band text when sources move to the notes; generated content, never a UI string. */
+const TEMPLATE_SOURCES_IN_NOTES = 'Sources in speaker notes.';
+
+/**
+ * The footer lines a band of height `h` shows. All of them when they fit; otherwise as many as fit together with the
+ * `moved` line, whose height is reserved first. When even that line alone does not fit, it is still the one line shown:
+ * the band then says where the sources are rather than showing part of them.
+ */
+export function fitBandLines(lines: readonly string[], h: number, movedLine: string, measure: (line: string) => number): { lines: string[]; moved: boolean } {
+    const total = lines.reduce((n, l) => n + measure(l), 0);
+    if (total <= h) return { lines: [...lines], moved: false };
+    const room = h - measure(movedLine);
+    const shown: string[] = [];
+    let used = 0;
+    for (const l of lines) {
+        const lh = measure(l);
+        if (used + lh > room) break;
+        shown.push(l);
+        used += lh;
+    }
+    return { lines: [...shown, movedLine], moved: true };
+}
+
+/** One template slide: drawn blocks inside the body area, the source line in its band, notes once per source slide. */
+async function renderTemplateSlide(s: SlideLike, slide: SlideIr, piece: OutputSlide, st: RenderState, footerDone: Set<number>, notesDone: Set<number>): Promise<void> {
+    const { theme } = st;
+    // Content layouts are assumed light, as the template's own text styles decide; icons use the dark variant.
+    st.slideBgDark = false;
+    const band = piece.sourceBand;
+    const notes: string[] = [];
+    if (band && !footerDone.has(piece.sourceIndex)) {
+        footerDone.add(piece.sourceIndex);
+        const lines = slideFooterLines(slide, st.sourceLabel);
+        if (lines.length > 0) {
+            const pt = Math.max(IR_RENDER_SPEC.font.footerLinePt(theme), reflowFloorPt('secondary', theme, 'footer'));
+            // Never shrunk below the floor, never clipped: lines that do not fit the band move, in full, to the notes.
+            const shown = fitBandLines(lines, band.h, TEMPLATE_SOURCES_IN_NOTES, (l) => estimateTextHeight(l, band.w, pt));
+            if (shown.moved) {
+                st.notices.push({ slideIndex: piece.sourceIndex, blockKind: 'paragraph', severity: 'substantive', description: 'core-text-overfull: footnotes and sources moved to the speaker notes.' });
+                // The full list, not the band's capped source line.
+                const label = st.sourceLabel.trim() || DEFAULT_SOURCE_LABEL;
+                notes.push([...(slide.footnotes ?? []), ...((slide.sources?.length ?? 0) > 0 ? [`${label}: ${(slide.sources ?? []).join('; ')}`] : [])].join('\n'));
+            }
+            s.addText(shown.lines.join('\n'), { x: band.x, y: band.y, w: band.w, h: band.h, fontFace: theme.fontFace, fontSize: pt, color: hx(theme.bodyColor), transparency: 35, valign: 'bottom' });
+        }
+    }
+    if (piece.blocks.length > 0 && piece.bodyRect) {
+        const r = piece.bodyRect;
+        st.footerY = r.y + r.h;
+        st.contentW = r.w;
+        await flowBlocks(s, piece.blocks, { x: r.x, y: r.y, w: r.w }, piece.sourceIndex, st);
+    }
+    if (slide.notes && !notesDone.has(piece.sourceIndex)) { notesDone.add(piece.sourceIndex); notes.unshift(slide.notes); }
+    if (piece.extraNotes) notes.push(piece.extraNotes);
+    if (notes.length > 0) s.addNotes(notes.join('\n\n'));
 }
 
 async function renderContinuations(pres: PptxLike, slide: SlideIr, index: number, st: RenderState): Promise<void> {
@@ -422,16 +542,29 @@ function buildPptxPlaceholder(s: SlideLike, st: RenderState): void {
 
 /** Place blocks top-to-bottom within a column box, advancing a y cursor. */
 async function flowBlocks(s: SlideLike, blocks: Block[], box: Box, slideIndex: number, st: RenderState): Promise<void> {
+    await stackBlocks(s, blocks, box, slideIndex, st, IR_RENDER_SPEC.geometry.blockGapIn, {
+        clipped: (k) => `block "${k}" clipped — content exceeds slide.`,
+        failed: (k, e) => `block "${k}" failed: ${e}`,
+    });
+}
+
+/** Stack blocks down a box; a block past the footer, or one that throws, is left off with a notice and marks the slide. */
+async function stackBlocks(
+    s: SlideLike, blocks: readonly Block[], box: Box, slideIndex: number, st: RenderState, gap: number,
+    say: { clipped: (kind: string) => string; failed: (kind: string, error: string) => string },
+): Promise<void> {
     let y = box.y;
     for (const block of blocks) {
         if (y >= st.footerY) {
-            st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: `block "${block.kind}" clipped — content exceeds slide.` });
+            st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: say.clipped(block.kind) });
+            st.contentLost = true;
             continue;
         }
         try {
-            y += await renderBlock(s, block, { x: box.x, y, w: box.w }, slideIndex, st) + IR_RENDER_SPEC.geometry.blockGapIn;
+            y += await renderBlock(s, block, { x: box.x, y, w: box.w }, slideIndex, st) + gap;
         } catch (e) {
-            st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: `block "${block.kind}" failed: ${msg(e)}` });
+            st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: say.failed(block.kind, msg(e)) });
+            st.contentLost = true;
         }
     }
 }
@@ -634,18 +767,10 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
 }
 
 async function renderColumn(s: SlideLike, blocks: LeafBlock[], box: Box, slideIndex: number, st: RenderState): Promise<void> {
-    let y = box.y;
-    for (const block of blocks) {
-        if (y >= st.footerY) {
-            st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: `column block "${block.kind}" clipped.` });
-            continue;
-        }
-        try {
-            y += await renderBlock(s, block, { x: box.x, y, w: box.w }, slideIndex, st) + IR_RENDER_SPEC.geometry.colSubGapIn;
-        } catch (e) {
-            st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: `column block "${block.kind}" failed: ${msg(e)}` });
-        }
-    }
+    await stackBlocks(s, blocks, box, slideIndex, st, IR_RENDER_SPEC.geometry.colSubGapIn, {
+        clipped: (k) => `column block "${k}" clipped.`,
+        failed: (k, e) => `column block "${k}" failed: ${e}`,
+    });
 }
 
 function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' }>, box: Box, slideIndex: number, st: RenderState): number {

@@ -2102,6 +2102,28 @@ export class PresentationModeHandler implements ChatModeHandler {
             // Resolve brand assets (icons/logo) ONCE up front — bounded to the
             // icon concepts the deck actually references (plan §5a). The pure IR
             // renderer consumes the pre-resolved PNGs; warnings surface to the log.
+            // A PowerPoint template, when switched on for an on-brand deck, replaces the rich path entirely (plan
+            // D1, D7): its own theme, its own layouts, and a refusal with guidance when it cannot be used.
+            if (this.brandEnabled && ctx.fullPlugin.settings.slideTemplateEnabled) {
+                const concepts = collectDeckIconConcepts(this.deck.deckIr);
+                const branded = await resolveBrandRenderContext(ctx.app, ctx.fullPlugin.settings, true, concepts, theme, { template: true });
+                if (!branded.ok) throw new Error(formatGuidance(describeError(ctx.plugin.t, branded.error)));
+                const template = branded.value.template;
+                if (template) {
+                    for (const w of branded.value.warnings) logger.warn('Presentation', `brand: ${w}`);
+                    const policy = this.renderPolicy(ctx);
+                    const { statusColors } = houseStyleOptions(policy, branded.value.theme);
+                    await this.exporter.exportTemplatePptx({
+                        html: this.deck.html, deckIr: this.deck.deckIr, theme: branded.value.theme, template, ctx,
+                        brandAssets: branded.value.assets,
+                        ...(policy.overflowPolicy === 'reflow' ? { overflowPolicy: policy.overflowPolicy } : {}),
+                        ...(statusColors ? { statusColors } : {}),
+                    });
+                    this.canvas.navigateToSlide(this.deck.activeSlideIndex);
+                    callbacks.notify(ctx.plugin.t.progress.presentation.templateExported);
+                    return;
+                }
+            }
             const brandAssets = await this.resolveBrandAssetsForExport(ctx);
             const policy = this.renderPolicy(ctx);
             const overflowPolicy = policy.overflowPolicy;

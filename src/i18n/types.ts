@@ -6456,6 +6456,8 @@ export interface ProgressStrings {
         refining: string;
         exporting: string;
         slideRenderFailed: string;
+        /** Notice after a deck was exported inside the PowerPoint template. */
+        templateExported: string;
     };
     kindle: {
         authenticating: string;

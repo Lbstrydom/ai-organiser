@@ -533,6 +533,7 @@ export const GUIDANCE_CODES = [
     'slide-template-not-confirmed',
     'slide-template-missing',
     'slide-template-write-failed',
+    'slide-template-content-too-large',
     'slide-template-macro',
     'slide-template-too-large',
     'slide-template-active-content',

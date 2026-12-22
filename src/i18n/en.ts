@@ -4210,7 +4210,8 @@ export const en: Translations = {
             auditing: "Checking slides…",
             refining: "Refining slides…",
             exporting: "Exporting slides…",
-            slideRenderFailed: "This slide could not be rendered."
+            slideRenderFailed: "This slide could not be rendered.",
+            templateExported: "Exported to PowerPoint in your template. Check your downloads folder."
         },
         kindle: {
             authenticating: "Authenticating with Amazon…",
@@ -4593,6 +4594,7 @@ export const en: Translations = {
         "slide-template-changed": { message: "Your template file changed since you checked its layouts.", nextStep: "Open the brand settings and review the template layouts again." },
         "slide-template-not-confirmed": { message: "The template layouts have not been checked yet, or the saved check no longer fits.", nextStep: "Open the brand settings and review the template layouts." },
         "slide-template-missing": { message: "The template file could not be found in your vault.", nextStep: "Choose the template again in the brand settings, or turn the template off." },
+        "slide-template-content-too-large": { message: "Some content on a slide does not fit your template's content area.", nextStep: "Shorten or split that slide, or turn on reflow so long content continues on a new slide, then export again." },
         "slide-template-write-failed": { message: "The deck could not be written into your template.", nextStep: "Try again, and if it keeps failing, turn the template off to export with your brand colours." },
         "slide-template-macro": { message: "The template contains macros, which are never used.", nextStep: "Save the template without macros as a .potx or .pptx file and choose it again." },
         "slide-template-too-large": { message: "The template or the deck is too large to put together safely.", nextStep: "Remove large pictures from the template or split the deck, then try again." },
