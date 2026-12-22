@@ -67,8 +67,8 @@ export async function runStoryboardStage(
     // surface as Result.err, not reject past the contract.
     try {
         const grounding = selfCheckStoryboard(generated.value, catalog);
-        const audit = await auditStoryboardWithJudge(generated.value, grounding, options.judge, { outputLanguage: options.outputLanguage, outlineItems: options.outlineItems === true });
-        const storylineMarkdown = storyboardToMarkdown(generated.value, { bySlide: audit.bySlide, intro: options.intro });
+        const audit = await auditStoryboardWithJudge(generated.value, grounding, options.judge, { outputLanguage: options.outputLanguage, outlineItems: options.outlineItems === true, kind: options.kind });
+        const storylineMarkdown = storyboardToMarkdown(generated.value, { bySlide: audit.bySlide, intro: options.intro, kind: options.kind });
         return ok({ storyboard: generated.value, grounding, audit, storylineMarkdown });
     } catch (e) {
         return err(`storyboard stage: ${e instanceof Error ? e.message : String(e)}`);
@@ -143,8 +143,8 @@ export async function reviseStoryboard(
     if (!revised.ok) return revised;
     try { // Audit H8: keep post-generate steps inside the Result boundary.
         const grounding = selfCheckStoryboard(revised.value, catalog);
-        const audit = await auditStoryboardWithJudge(revised.value, grounding, options.judge, { outputLanguage: options.outputLanguage, outlineItems: options.outlineItems === true });
-        const storylineMarkdown = storyboardToMarkdown(revised.value, { bySlide: audit.bySlide, intro: options.intro });
+        const audit = await auditStoryboardWithJudge(revised.value, grounding, options.judge, { outputLanguage: options.outputLanguage, outlineItems: options.outlineItems === true, kind: options.kind });
+        const storylineMarkdown = storyboardToMarkdown(revised.value, { bySlide: audit.bySlide, intro: options.intro, kind: options.kind });
         return ok({ storyboard: revised.value, grounding, audit, storylineMarkdown });
     } catch (e) {
         return err(`storyboard revise: ${e instanceof Error ? e.message : String(e)}`);

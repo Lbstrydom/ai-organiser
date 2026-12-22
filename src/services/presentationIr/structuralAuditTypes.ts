@@ -10,9 +10,13 @@ export const ARGUMENT_FAULT_KINDS = [
 ] as const;
 export type ArgumentFaultKind = typeof ARGUMENT_FAULT_KINDS[number];
 
+/** What a reviewer judges in an outline that summarises (`outlineKind.ts`), in place of the argument kinds. */
+export const SUMMARY_FAULT_KINDS = ['coverage', 'balance', 'duplicate', 'title-content'] as const;
+export type SummaryFaultKind = typeof SUMMARY_FAULT_KINDS[number];
+
 export type StructuralDimension =
     | 'grounding' | 'action-title' | 'one-message' | 'chart-appropriateness' | 'mece' | 'laddering'
-    | ArgumentFaultKind;
+    | ArgumentFaultKind | SummaryFaultKind;
 export type Severity = 'blocker' | 'major' | 'minor';
 
 export interface StructuralFinding {

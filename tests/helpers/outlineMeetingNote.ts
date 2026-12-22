@@ -52,7 +52,7 @@ export const NOTE_LEVELS = [
     '<!-- /aio:meeting-glance -->', '', '## Actions', '',
     ...grouped((a, i) => [`- [ ] **${a[1]}** [due:: ${a[2] || 'needed'}] [at:: 1:0${i}:15] ${id(i)}`, ...(i === 2 ? ['  - Why: the leak is above the paint store.'] : [])], 'No owner yet'), '',
     '<!-- aio:meeting-minutes -->', '## Topics', '',
-    ...TOPICS.flatMap(([t, ls]) => [`> [!note]- ${t}`, ...ls.map((l) => `> - ${l}`), '']), '<!-- /aio:meeting-minutes -->', '', 'Transcript: [[2026-12-18 Museum monthly transcript|Transcript]]', '',
+    ...TOPICS.flatMap(([t, ls]) => [`> [!note]- ${t}`, ...ls.map((l) => `> - ${l}`), '']), '<!-- /aio:meeting-minutes -->', '', 'Transcript: [[2026-12-18 Museum monthly transcript|Full transcript]]', '',
 ].join('\n');
 
 /** Every line of substance, in the order of the note. */

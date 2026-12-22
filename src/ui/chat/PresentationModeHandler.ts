@@ -43,8 +43,11 @@ import { validateStoryboard } from '../../services/presentationIr/consultantStor
 import { storyboardToMarkdown } from '../../services/presentationIr/dotDashSerializer';
 import { markdownToStoryboard } from '../../services/presentationIr/dotDashParser';
 import { outlineTitle } from '../../services/presentationIr/outlineTitle';
+import { otherKind, outlineKindFor, type OutlineKind } from '../../services/presentationIr/outlineKind';
+import { leftOutOf } from '../../services/presentationIr/outlineCoverage';
+import { cutLine, gatherOutlineSources, leftOutLine } from '../../services/chat/outlineSources';
 import { rememberOutlineCatalogue, outlineCatalogueFor } from '../../services/chat/outlineCatalogStore';
-import { buildEvidenceCatalog } from '../../services/presentationIr/evidenceCatalog';
+import { nextSpanId } from '../../services/presentationIr/evidenceCatalog';
 import { runStoryboardStage, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
 import { buildStorylineDeck, checkDirectDeck, repairStoryline, type StorylineBuildResult } from '../../services/chat/slideDesignerStage';
 import { roundsAllowed } from '../../services/presentationIr/autoRepair';
@@ -136,6 +139,20 @@ interface RoleRun {
     downgrade?: { reason: DowngradeReason; chosen: boolean; ranOn: 'main'; provider: string; model: string };
 }
 
+/** The parts of a saved outline that belong to its kind; anything unreadable is left out, and the outline opens as before there were two. */
+function restoredOutlineKind(p: { kind?: unknown; draft?: unknown; chat?: unknown; other?: unknown }): { kind?: OutlineKind; draft?: { brief: string; length: number }; chat?: string; other?: { storyboard: ConsultantStoryboard; chat: string } } {
+    if (p.kind !== 'summarise' && p.kind !== 'persuade') return {};
+    const d = p.draft as { brief?: unknown; length?: unknown } | null | undefined;
+    const o = p.other as { storyboard?: unknown; chat?: unknown } | null | undefined;
+    const other = o && typeof o === 'object' ? validateStoryboard(o.storyboard) : null;
+    return {
+        kind: p.kind,
+        ...(d && typeof d.brief === 'string' && typeof d.length === 'number' ? { draft: { brief: d.brief, length: d.length } } : {}),
+        ...(typeof p.chat === 'string' ? { chat: p.chat } : {}),
+        ...(other?.ok && typeof o?.chat === 'string' ? { other: { storyboard: other.value, chat: o.chat } } : {}),
+    };
+}
+
 /** The saved storyline note no longer holds what was written to it. */
 const STORYLINE_EDITED = 'storyline-edited';
 
@@ -148,6 +165,8 @@ export interface PresentationHandlerHooks {
     refreshInput?: () => void;
     /** Show the saved presentations, from inside the create panel. */
     openSaved?: () => void;
+    /** Send `text` as the person's message, with the chat's own progress and Cancel (the outline switch). */
+    send?: (text: string) => void;
 }
 
 export class PresentationModeHandler implements ChatModeHandler {
@@ -265,6 +284,14 @@ export class PresentationModeHandler implements ChatModeHandler {
         savedNotePath?: string;
         /** What was last written to `savedNotePath`: a note that differs was edited by hand and is never overwritten. */
         savedNoteMarkdown?: string;
+        /** Which outline this is; absent = the persuading one (every outline saved before there were two). */
+        kind?: OutlineKind;
+        /** What a draft of the other kind needs: the request as sent, and the slide count. Absent = no switch. */
+        draft?: { brief: string; length: number };
+        /** The outline as last shown in the chat, so switching back shows it again. */
+        chat?: string;
+        /** The draft of the other kind, kept for the way back. */
+        other?: { storyboard: ConsultantStoryboard; chat: string };
     } | null = null;
     private readonly editScope = new EditScopeController({
         getOperation: () => this.deriveOperation(),
@@ -624,10 +651,8 @@ export class PresentationModeHandler implements ChatModeHandler {
 
         if (this.pendingStoryline) {
             const provider = settings.serviceType === 'local' ? 'local' : settings.cloudServiceType;
-            const newSpans = buildEvidenceCatalog(
-                found.map((s) => ({ ref: s.ref, content: s.content })),
-                { maxTotalChars: computeSourceBudgetChars(provider, mainCapabilityModel(settings)) },
-            );
+            // New ids only: the outline's slides cite the ids that are there.
+            const newSpans = gatherOutlineSources(undefined, found, computeSourceBudgetChars(provider, mainCapabilityModel(settings)), nextSpanId(this.pendingStoryline.catalog)).catalog;
             this.pendingStoryline.catalog = [...this.pendingStoryline.catalog, ...newSpans];
             return { finalContent: `${header}${findingsBlock}\n${t.slideSearchHintStoryline}` };
         }
@@ -687,7 +712,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                         : undefined;
                     const resolved = await this.sourceController.resolveForSubmit({
                         signal: r.abort.signal,
-                        totalBudgetChars,
+                        // An outline shares the budget itself, after cleaning the sources, and says what did not fit.
+                        totalBudgetChars: this.creationConfig.planMode === 'storyline' ? Number.POSITIVE_INFINITY : totalBudgetChars,
                         groundWebSearchQuery,
                         deckDescription: r.originalQuery,
                     });
@@ -1073,13 +1099,14 @@ export class PresentationModeHandler implements ChatModeHandler {
      * resolver's independence invariant). Returns undefined if the critic can't be
      * resolved — the deterministic structural audit then stands alone.
      */
-    private async buildCritic(r: RunContext, catalog: EvidenceSpan[]): Promise<StoryboardJudge> {
+    private async buildCritic(r: RunContext, catalog: EvidenceSpan[], kind: OutlineKind): Promise<StoryboardJudge> {
         // The critic is a storyline step: its checklist and reviewer family come from the storyline policy.
         this.featurePolicy(r.ctx, 'storyline');
         const critic = await this.resolveRoleRun(r, 'structural_critic');
         return buildStoryboardJudge(critic.context, catalog, {
             signal: r.abort.signal,
             ...(this.deck.featurePolicy?.criticChecklist ? { criticChecklist: true } : {}),
+            kind,
             outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
             ...(critic.modelOverride ? { modelOverride: critic.modelOverride } : {}),
             getGeneratorFidelity: () => r.generatorFidelity,
@@ -1097,18 +1124,10 @@ export class PresentationModeHandler implements ChatModeHandler {
     private async runConsultantStage(r: RunContext, sources: PromptSource[]): Promise<{ early: string } | Result<SlideDeckIr>> {
         const settings = r.ctx.fullPlugin.settings;
         const t = r.ctx.plugin.t.modals.unifiedChat;
-        // Storyline drafting, not slide generation — surface the right phase label
-        // (the side panel + thinking indicator otherwise say "Generating slides…").
-        this.setPhase('storyboarding');
         // Model-aware char budget so the catalog (and thus the prompt) stays bounded
         // for the configured model / Azure TPM, instead of an unbounded injection (audit H12).
         const provider = settings.serviceType === 'local' ? 'local' : settings.cloudServiceType;
-        const catalog = buildEvidenceCatalog([
-            ...(r.noteContent ? [{ ref: 'active note', content: r.noteContent }] : []),
-            ...sources.map((s) => ({ ref: s.ref, content: s.content })),
-        ], { maxTotalChars: computeSourceBudgetChars(provider, mainCapabilityModel(settings)) });
-        const gen = await this.resolveRoleRun(r, 'storyboard_generator');
-        const judge = await this.buildCritic(r, catalog);
+        const { catalog, cut } = gatherOutlineSources(r.ctx.options.noteContent, sources, computeSourceBudgetChars(provider, mainCapabilityModel(settings)));
         // Cap the request at what this provider can emit in ONE storyboard JSON response,
         // so an over-large config can never silently overflow the model's output budget
         // and truncate ("no JSON object found"). The UI advises the same cap up front.
@@ -1117,33 +1136,75 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (cappedLength < this.creationConfig.length) {
             logger.warn('Presentation', `storyboard slide count capped ${this.creationConfig.length} → ${cappedLength} (provider ${provider} output budget)`);
         }
-        const stage = await runStoryboardStage(gen.context, r.effectiveQuery, catalog, {
-            outputLanguage: settings.summaryLanguage,
-            ...this.outlineContract(r.ctx),
-            targetLength: cappedLength,
-            signal: r.abort.signal,
-            intro: t.outlineNoteIntro,
-            modelOverride: this.resolveStoryboardModel(r, gen),
-            onFidelity: (f) => { r.generatorFidelity = f; },
-            judge,
-            onRetryStatus: (seconds) => this.run.setThinking(
-                r.ctx.plugin.t.llmGateway.statusRateLimited.replace('{seconds}', String(seconds)),
-            ),
-        });
+        // The person's own words decide the kind, never the project text in front of them.
+        const kind = outlineKindFor(r.originalQuery);
+        const draft = { brief: r.effectiveQuery, length: cappedLength };
+        const stage = await this.draftOutline(r, catalog, kind, draft);
         if (!stage.ok) return err(stage.error);
-        const stageValue = await this.repairOutline(r, gen, catalog, stage.value);
 
         // The outline lives IN MEMORY (conversation state) until the person Saves it or
         // creates the slides; it is posted in the chat for review. Straight to slides is
         // the way to skip the review, so an outline is always reviewed.
+        const chat = this.outlineForChat(t, stage.value.storyboard, stage.value.audit, catalog, kind, cutLine(cut, t));
         this.pendingStoryline = {
             catalog,
-            storyboard: stageValue.storyboard,
-            storylineMarkdown: stageValue.storylineMarkdown,
+            storyboard: stage.value.storyboard,
+            storylineMarkdown: stage.value.storylineMarkdown,
             deckName: outlineTitle(r.originalQuery),
+            kind, draft, chat,
         };
         this.setPhase('storyline-review');
-        return { early: this.outlineForChat(t, stageValue.storyboard, stageValue.audit) };
+        return { early: chat };
+    }
+
+    /** One draft of the outline of a kind, reviewed and (when the policy has it) repaired. */
+    private async draftOutline(r: RunContext, catalog: EvidenceSpan[], kind: OutlineKind, draft: { brief: string; length: number }): Promise<Result<StoryboardStageResult>> {
+        // Storyline drafting, not slide generation — surface the right phase label
+        // (the side panel + thinking indicator otherwise say "Generating slides…").
+        this.setPhase('storyboarding');
+        const t = r.ctx.plugin.t;
+        const gen = await this.resolveRoleRun(r, 'storyboard_generator');
+        const judge = await this.buildCritic(r, catalog, kind);
+        const stage = await runStoryboardStage(gen.context, draft.brief, catalog, {
+            outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
+            ...this.outlineContract(r.ctx),
+            kind,
+            targetLength: draft.length,
+            signal: r.abort.signal,
+            intro: t.modals.unifiedChat.outlineNoteIntro,
+            modelOverride: this.resolveStoryboardModel(r, gen),
+            onFidelity: (f) => { r.generatorFidelity = f; },
+            judge,
+            onRetryStatus: (seconds) => this.run.setThinking(t.llmGateway.statusRateLimited.replace('{seconds}', String(seconds))),
+        });
+        return stage.ok ? ok(await this.repairOutline(r, gen, catalog, stage.value, kind)) : stage;
+    }
+
+    /**
+     * The outline switch: the other kind from the same sources and request. The outline that was there is kept, so the way back is
+     * instant. A failed or cancelled draft changes nothing.
+     */
+    private async switchOutline(r: RunContext, pending: NonNullable<PresentationModeHandler['pendingStoryline']>, usedNote: string): Promise<{ early: string }> {
+        const t = r.ctx.plugin.t.modals.unifiedChat;
+        const kind = otherKind(pending.kind ?? 'persuade');
+        if (!pending.draft) return { early: t.outlineSwitchUnavailable };
+        // Shown again as it stands now, with the edits that were made in its note
+        const left = { storyboard: pending.storyboard, chat: usedNote || !pending.chat ? this.outlineForChat(t, pending.storyboard, null, pending.catalog, pending.kind ?? 'persuade') : pending.chat };
+        let next = pending.other;
+        if (!next) {
+            const stage = await this.draftOutline(r, pending.catalog, kind, pending.draft);
+            if (r.abort.signal.aborted) { this.setPhase('storyline-review'); return { early: t.generationCancelled }; }
+            if (!stage.ok) { this.setPhase('storyline-review'); return { early: t.storylineReviseFailed.replace('{error}', stage.error) }; }
+            next = { storyboard: stage.value.storyboard, chat: this.outlineForChat(t, stage.value.storyboard, stage.value.audit, pending.catalog, kind) };
+        }
+        pending.other = left;
+        pending.kind = kind;
+        pending.storyboard = next.storyboard;
+        pending.storylineMarkdown = storyboardToMarkdown(next.storyboard, { kind, intro: t.outlineNoteIntro });
+        pending.chat = next.chat;
+        const syncNote = await this.syncOutlineNote(r.ctx, pending);
+        this.setPhase('storyline-review');
+        return { early: [usedNote, syncNote, next.chat].filter(Boolean).join('\n\n') };
     }
 
     /**
@@ -1151,7 +1212,7 @@ export class PresentationModeHandler implements ChatModeHandler {
      * call fixes the verifiable findings, kept only if code finds it better. The revised outline's
      * checks are re-run without the reviewer (it is not re-called to verify a repair).
      */
-    private async repairOutline(r: RunContext, gen: RoleRun, catalog: EvidenceSpan[], value: StoryboardStageResult): Promise<StoryboardStageResult> {
+    private async repairOutline(r: RunContext, gen: RoleRun, catalog: EvidenceSpan[], value: StoryboardStageResult, kind: OutlineKind): Promise<StoryboardStageResult> {
         const policy = this.featurePolicy(r.ctx, 'storyline');
         if (roundsAllowed(policy, 'storyline') === 0) return value;
         let revisedStage: StoryboardStageResult | undefined;
@@ -1159,6 +1220,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             const rv = await reviseStoryboard(gen.context, sb, request, comments, catalog, {
                 outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
                 ...this.outlineContract(r.ctx),
+                kind,
                 signal: r.abort.signal,
                 intro: r.ctx.plugin.t.modals.unifiedChat.outlineNoteIntro,
                 modelOverride: this.resolveStoryboardModel(r, gen),
@@ -1171,8 +1233,14 @@ export class PresentationModeHandler implements ChatModeHandler {
     }
 
     /** The outline as the chat shows it: the chat's own instructions, the same slides and checks as the note. */
-    private outlineForChat(t: Translations['modals']['unifiedChat'], storyboard: ConsultantStoryboard, audit: StructuralAuditResult, extra = ''): string {
-        return storyboardToMarkdown(storyboard, { bySlide: audit.bySlide, intro: [t.outlineChatIntro, extra].filter(Boolean).join('\n\n') });
+    private outlineForChat(t: Translations['modals']['unifiedChat'], storyboard: ConsultantStoryboard, audit: StructuralAuditResult | null, catalog: readonly EvidenceSpan[], kind: OutlineKind, extra = ''): string {
+        let missing = '';
+        try {
+            if (kind === 'summarise') missing = leftOutLine(leftOutOf(catalog, storyboard), t);
+        } catch (e) {
+            logger.warn('Presentation', `outline coverage failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        return storyboardToMarkdown(storyboard, { bySlide: audit?.bySlide, kind, intro: [t.outlineChatIntro, extra, missing].filter(Boolean).join('\n\n') });
     }
 
     /**
@@ -1238,14 +1306,18 @@ export class PresentationModeHandler implements ChatModeHandler {
             return ok(built.value.deck);
         }
 
+        const kind = pending.kind ?? 'persuade';
+        if (request.trim() === t[this.switchLabel(kind)]) return this.switchOutline(r, pending, usedNote);
+
         // REVISE the working outline, re-post, and stay in review. The change comes from
         // the chat message; edits in a saved note were taken in above.
         this.setPhase('storyboarding');
         const gen = await this.resolveRoleRun(r, 'storyboard_generator');
-        const judge = await this.buildCritic(r, pending.catalog);
+        const judge = await this.buildCritic(r, pending.catalog, kind);
         const revised = await reviseStoryboard(gen.context, pending.storyboard, request, [], pending.catalog, {
             outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
             ...this.outlineContract(r.ctx),
+            kind,
             intro: t.outlineNoteIntro,
             signal: r.abort.signal,
             modelOverride: this.resolveStoryboardModel(r, gen),
@@ -1259,26 +1331,34 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (!revised.ok) return { early: t.storylineReviseFailed.replace('{error}', revised.error) };
         pending.storyboard = revised.value.storyboard;
         pending.storylineMarkdown = revised.value.storylineMarkdown;
-        // If the user already Saved a .md, keep it in sync with the revision. This
-        // is AUXILIARY (audit M11): a vault.modify throw must NOT bubble into
-        // generateIr's catch and mis-report a successful revise as a generation
-        // failure — log + drop the stale link, the in-memory revision still stands.
-        // A failed sync is said in the reply: the chat shows the revision, the note does not
-        // have it yet. The next save (Save outline, a revision, Create slides) writes it.
-        let syncNote = '';
-        if (pending.savedNotePath) {
-            try {
-                const f = r.ctx.app.vault.getAbstractFileByPath(pending.savedNotePath);
-                if (f instanceof TFile) await this.saveStorylineNote(r.ctx, pending);
-                else pending.savedNotePath = undefined; // moved/deleted — drop the stale link
-            } catch (e) {
-                const msg = e instanceof Error ? e.message : String(e);
-                logger.warn('Presentation', `[storyline] saved-note sync failed (revision still applied): ${msg}`);
-                syncNote = t.outlineNoteSyncFailed.replace('{error}', msg);
-            }
-        }
+        const syncNote = await this.syncOutlineNote(r.ctx, pending);
         this.setPhase('storyline-review'); // clear the transient "Drafting outline…" label
-        return { early: this.outlineForChat(t, revised.value.storyboard, revised.value.audit, [usedNote, syncNote].filter(Boolean).join('\n\n')) };
+        pending.chat = this.outlineForChat(t, revised.value.storyboard, revised.value.audit, pending.catalog, kind);
+        return { early: [usedNote, syncNote, pending.chat].filter(Boolean).join('\n\n') };
+    }
+
+    /**
+     * If the user already saved a .md, keep it in step with the outline shown. AUXILIARY (audit M11): a failed write must NOT
+     * mis-report a successful revision as a failure. It is said in the reply (the returned line): the chat shows the outline, the note
+     * does not have it yet, and the next save writes it.
+     */
+    private async syncOutlineNote(ctx: ModalContext, pending: NonNullable<PresentationModeHandler['pendingStoryline']>): Promise<string> {
+        if (!pending.savedNotePath) return '';
+        try {
+            const f = ctx.app.vault.getAbstractFileByPath(pending.savedNotePath);
+            if (f instanceof TFile) await this.saveStorylineNote(ctx, pending);
+            else pending.savedNotePath = undefined; // moved/deleted — drop the stale link
+            return '';
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            logger.warn('Presentation', `[storyline] saved-note sync failed (outline still shown): ${msg}`);
+            return ctx.plugin.t.modals.unifiedChat.outlineNoteSyncFailed.replace('{error}', msg);
+        }
+    }
+
+    /** The label of the switch button on an outline of `kind`; sent as the message, it is the switch. */
+    private switchLabel(kind: OutlineKind): 'actionOutlineSummarise' | 'actionOutlinePersuade' {
+        return kind === 'summarise' ? 'actionOutlinePersuade' : 'actionOutlineSummarise';
     }
 
     /** Materialize / update the outline `.md` for `pending` (the Save action, a
@@ -1713,7 +1793,10 @@ export class PresentationModeHandler implements ChatModeHandler {
         // person can edit; then Open note), and Create slides as the primary action.
         if (this.pendingStoryline && !hasDeck) {
             const saved = !!this.pendingStoryline.savedNotePath;
+            const label = this.switchLabel(this.pendingStoryline.kind ?? 'persuade');
             return [
+                ...(this.pendingStoryline.draft && this.hooks.send
+                    ? [{ id: 'switch-outline-kind', labelKey: label, tooltipKey: `${label}Tooltip`, isEnabled: !locked, requiresEditor: false }] : []),
                 saved
                     ? { id: 'open-outline-note', labelKey: 'actionOpenOutline', tooltipKey: 'actionOpenOutlineTooltip', isEnabled: !locked, requiresEditor: false }
                     : { id: 'save-storyline-note', labelKey: 'actionSaveOutline', tooltipKey: 'actionSaveOutlineTooltip', isEnabled: !locked, requiresEditor: false },
@@ -1748,6 +1831,10 @@ export class PresentationModeHandler implements ChatModeHandler {
     async handleAction(actionId: string, ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
         switch (actionId) {
             case 'save-storyline-note': return this.handleSaveStorylineNote(ctx, callbacks);
+            case 'switch-outline-kind': {
+                if (this.pendingStoryline) this.hooks.send?.(ctx.plugin.t.modals.unifiedChat[this.switchLabel(this.pendingStoryline.kind ?? 'persuade')]);
+                return;
+            }
             case 'open-outline-note': return this.openOutlineNote(ctx, callbacks);
             case 'create-deck-from-storyline': return this.handleCreateDeckFromStoryline(ctx, callbacks);
             case 'export-pptx': return this.exportPptx(ctx, callbacks);
@@ -2042,6 +2129,10 @@ export class PresentationModeHandler implements ChatModeHandler {
                         storyboard: p.storyboard,
                         catalog: p.catalog,
                         deckName: p.deckName,
+                        ...(p.kind ? { kind: p.kind } : {}),
+                        ...(p.draft ? { draft: p.draft } : {}),
+                        ...(p.chat ? { chat: p.chat } : {}),
+                        ...(p.other ? { other: p.other } : {}),
                         ...(p.savedNotePath ? { savedNotePath: p.savedNotePath } : {}),
                         ...(p.savedNoteMarkdown !== undefined ? { savedNoteMarkdown: p.savedNoteMarkdown } : {}),
                     },
@@ -2093,15 +2184,16 @@ export class PresentationModeHandler implements ChatModeHandler {
         // The storyline message itself is restored via the normal chat history.
         const d = data as { html?: unknown; pendingStoryline?: unknown } | null;
         if (d && !d.html && d.pendingStoryline && typeof d.pendingStoryline === 'object') {
-            const p = d.pendingStoryline as { storyboard?: unknown; catalog?: unknown; deckName?: unknown; savedNotePath?: unknown; savedNoteMarkdown?: unknown };
+            const p = d.pendingStoryline as { storyboard?: unknown; catalog?: unknown; deckName?: unknown; savedNotePath?: unknown; savedNoteMarkdown?: unknown; kind?: unknown; draft?: unknown; chat?: unknown; other?: unknown };
             const sb = validateStoryboard(p.storyboard);
             if (!sb.ok) return false;
             const deckName = typeof p.deckName === 'string' ? p.deckName : 'Storyline';
             this.pendingStoryline = {
                 catalog: Array.isArray(p.catalog) ? p.catalog as EvidenceSpan[] : [],
                 storyboard: sb.value,
-                storylineMarkdown: storyboardToMarkdown(sb.value),
+                storylineMarkdown: storyboardToMarkdown(sb.value, { kind: p.kind === 'summarise' ? 'summarise' : 'persuade' }),
                 deckName,
+                ...restoredOutlineKind(p),
                 ...(typeof p.savedNotePath === 'string' ? { savedNotePath: p.savedNotePath } : {}),
                 ...(typeof p.savedNoteMarkdown === 'string' ? { savedNoteMarkdown: p.savedNoteMarkdown } : {}),
             };

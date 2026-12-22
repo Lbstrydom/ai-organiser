@@ -18,7 +18,10 @@ import { selfCheckStoryboard, buildGroundingAuditPayload } from '../presentation
 import type { StoryboardJudge, JudgeVerdict, StructuralFinding } from './consultantAuditService';
 import { isValidFinding } from './consultantAuditService';
 import type { Fidelity } from '../types';
-import { ARGUMENT_FAULT_KINDS } from '../presentationIr/structuralAuditTypes';
+import type { OutlineKind } from '../presentationIr/outlineKind';
+import { leftOutOf } from '../presentationIr/outlineCoverage';
+import { SUMMARY_RULES } from '../presentationIr/storyboardPrompts';
+import { ARGUMENT_FAULT_KINDS, SUMMARY_FAULT_KINDS } from '../presentationIr/structuralAuditTypes';
 import type { ArgumentFaultKind } from '../presentationIr/structuralAuditTypes';
 import type { Independence } from '../presentationIr/presentationModelResolver';
 import { independenceFor } from '../presentationIr/presentationModelResolver';
@@ -36,6 +39,8 @@ export interface CriticOptions {
     getGeneratorFidelity?: () => Fidelity | undefined;
     /** The sharper checklist (policy `criticChecklist`, plan §4.6): adds the closed argument-fault kinds. Absent or false → today's prompt, byte-identical. */
     criticChecklist?: boolean;
+    /** `summarise`: judged on coverage, balance, duplicates and titles against content, never as an argument. Absent = today's review. */
+    kind?: OutlineKind;
     /** Called once when the critic call failed (not when the person stopped it): nothing was reviewed. */
     onFailure?: () => void;
     /** Called once after a successful critic call with the recomputed independence. */
@@ -99,6 +104,60 @@ Return [] when the storyline is sound.
 </output_format>`;
 }
 
+/** The most source text the reviewer of a summary reads; above it, it gets the names of the sections instead. */
+const REVIEW_SOURCE_CHARS = 120_000;
+/** The most points a summary's reviewer may give. */
+const MAX_SUMMARY_FINDINGS = 5;
+
+/** The reviewer's prompt for an outline that summarises. */
+function buildSummaryCriticPrompt(storyboard: ConsultantStoryboard, inferential: readonly ClaimCheck[], catalog: readonly EvidenceSpan[], outputLanguage?: string): string {
+    const langLine = outputLanguage && outputLanguage !== 'en' ? `\nWrite all messages in ${neutralise(outputLanguage)}.` : '';
+    const slides = storyboard.slides.map((s, i) => `${i + 1}. id=${s.id} — ${neutralise(s.action_title)}${checklistDetail(s)}`).join('\n');
+    const claims = inferential.map((c, i) => `N${i + 1} (slide ${c.slideId}): claim="${neutralise(c.claim)}" | cited spans: ${c.citedSpanIds.map(neutralise).join(', ')}`).join('\n');
+    const whole = catalog.reduce((n, s) => n + s.text.length, 0) <= REVIEW_SOURCE_CHARS;
+    const source = whole
+        ? catalog.map((s) => `[${neutralise(s.id)}] ${neutralise(s.text)}`).join('\n')
+        : `(too long to give in full; its sections)\n${[...new Set(catalog.map((s) => s.section ?? ''))].filter(Boolean).map((s) => `- ${neutralise(s)}`).join('\n')}`;
+    const missing = leftOutOf(catalog, storyboard).map((l) => (l.points ? `${l.name} (${l.points.missing} of ${l.points.of} points)` : l.name));
+
+    return `You are an INDEPENDENT reviewer. A colleague wrote a slide outline that SUMMARISES the source below for readers who were not there. Compare the outline with the source.${langLine}
+
+<rules_the_outline_was_given>
+${SUMMARY_RULES}
+</rules_the_outline_was_given>
+
+<source>
+${source}
+</source>
+
+<slides>
+${slides}
+</slides>
+
+<possibly_left_out>
+${missing.map((m) => `- ${neutralise(m)}`).join('\n') || '(none found)'}
+</possibly_left_out>
+
+<numeric_claims_to_verify>
+${claims || '(none)'}
+</numeric_claims_to_verify>
+
+<task>
+Report only what a reader would be misled by or would miss. At most ${MAX_SUMMARY_FINDINGS} points, the most important first; fewer is better. Do not judge the outline as an argument: there is no thesis to support, and a topic is never "off topic" because it does not fit the others.
+1. grounding (severity "blocker"): a numeric claim above that the source does not support. slideId = its slide.
+2. coverage (severity "major"): a main matter, decision or action of the source that no slide tells. Name it. "possibly_left_out" was found by comparing words and can be wrong: check it, and leave out minor items. slideId null.
+3. balance (severity "minor"): a minor matter with a slide of its own while a main one has a line, or unrelated matters on one slide. slideId = the slide.
+4. duplicate (severity "minor"): one matter told in full on two slides. "In short" naming it again is no duplicate. slideId = the second slide.
+5. title-content (severity "major"): a title that its own slide's lines or figures, or the source, contradict. Quote the words. slideId = the slide.
+</task>
+
+<output_format>
+Return ONLY a JSON array (no prose, no markdown fences):
+[{"slideId":"<slide id or null>","dimension":"grounding|${SUMMARY_FAULT_KINDS.join('|')}","severity":"blocker|major|minor","message":"<one or two short sentences: what is wrong and what to change>"}]
+Return [] when the outline is sound.
+</output_format>`;
+}
+
 /** The anchor each argument-fault kind must carry; an answer without it is dropped. */
 function hasAnchor(kind: ArgumentFaultKind, slideId: string | undefined, otherSlideId: unknown): boolean {
     if (kind === 'missing-what-has-to-be-true') return true; // a deck-level condition has no slide; the message names it
@@ -108,7 +167,7 @@ function hasAnchor(kind: ArgumentFaultKind, slideId: string | undefined, otherSl
 }
 
 /** Parse + runtime-validate the critic's JSON findings (normalises null/'' slideId → undefined). */
-function parseCriticFindings(content: string, checklist: boolean): StructuralFinding[] {
+function parseCriticFindings(content: string, checklist: boolean, summary: boolean): StructuralFinding[] {
     const parsed = tryExtractJson(content);
     const arr = Array.isArray(parsed) ? parsed : [];
     const out: StructuralFinding[] = [];
@@ -119,6 +178,8 @@ function parseCriticFindings(content: string, checklist: boolean): StructuralFin
         // Bound the untrusted diagnostic message (audit M16) so a runaway LLM
         // response can't inject a huge string into the audit/UI.
         const message = typeof r.message === 'string' ? r.message.slice(0, 500) : r.message;
+        // Each kind of outline has its own closed list; a point of the other list is not shown.
+        if (summary ? r.dimension !== 'grounding' && !(SUMMARY_FAULT_KINDS as readonly unknown[]).includes(r.dimension) : (SUMMARY_FAULT_KINDS as readonly unknown[]).includes(r.dimension)) continue;
         const isFault = (ARGUMENT_FAULT_KINDS as readonly unknown[]).includes(r.dimension);
         // Closed kinds: the argument-fault kinds exist only with the checklist on, and each needs its anchor.
         if (isFault && (!checklist || !hasAnchor(r.dimension as ArgumentFaultKind, slideId, r.otherSlideId))) continue;
@@ -126,7 +187,7 @@ function parseCriticFindings(content: string, checklist: boolean): StructuralFin
         const candidate = { slideId, dimension: r.dimension, severity: r.severity, message, ...(isFault && other ? { relatedSlideIds: [other] } : {}) };
         if (isValidFinding(candidate)) out.push(candidate);
     }
-    return out;
+    return summary ? [...out.filter((f) => f.severity === 'blocker'), ...out.filter((f) => f.severity !== 'blocker').slice(0, MAX_SUMMARY_FINDINGS)] : out;
 }
 
 /**
@@ -143,8 +204,9 @@ export function buildStoryboardJudge(
         const grounding = selfCheckStoryboard(storyboard, catalog);
         // Nothing for the critic to add when there are no unverified numbers AND the
         // deck is too small to have MECE/laddering structure.
-        if (grounding.inferential.length === 0 && storyboard.slides.length < 2) return { findings: [] };
-        const prompt = buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage, options.criticChecklist === true);
+        const summary = options.kind === 'summarise';
+        if (!summary && grounding.inferential.length === 0 && storyboard.slides.length < 2) return { findings: [] };
+        const prompt = summary ? buildSummaryCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage) : buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage, options.criticChecklist === true);
         try {
             const r = await summarizeText(context, prompt, {
                 signal: options.signal,
@@ -159,8 +221,9 @@ export function buildStoryboardJudge(
                 options.onFailure?.();
                 return { findings: [] };
             }
-            const findings = parseCriticFindings(r.content, options.criticChecklist === true);
-            if (!options.getGeneratorFidelity && !options.onIndependence) return { findings };
+            const reviewed = Array.isArray(tryExtractJson(r.content));
+            const findings = parseCriticFindings(r.content, options.criticChecklist === true, summary);
+            if (!options.getGeneratorFidelity && !options.onIndependence) return { findings, reviewed };
             // The identity getter and the notice hook are auxiliary: a throw in either must not
             // discard findings the critic already produced.
             let independence: Independence = 'unknown';
@@ -174,7 +237,7 @@ export function buildStoryboardJudge(
             } catch (e) {
                 logger.warn('Presentation', `critic independence notice failed: ${e instanceof Error ? e.message : String(e)}`);
             }
-            return { findings: findings.map((f) => ({ ...f, criticIndependence: independence })) };
+            return { findings: findings.map((f) => ({ ...f, criticIndependence: independence })), reviewed };
         } catch (e) {
             logger.warn('Presentation', `independent critic failed, using deterministic audit only: ${e instanceof Error ? e.message : String(e)}`);
             return { findings: [] };

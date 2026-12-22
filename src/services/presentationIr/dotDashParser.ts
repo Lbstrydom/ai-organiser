@@ -23,7 +23,7 @@ export interface ParsedStoryline {
     readonly comments: readonly SlideComment[];
 }
 
-const THESIS_RE = /^>\s*\*\*Thesis:\*\*\s*(.+)$/m;
+const THESIS_RE = /^>\s*\*\*(?:Thesis|In one line):\*\*\s*(.+)$/m;
 const COMMENT_RE = /<!--\s*comment:\s*([\s\S]*?)-->/gi;
 
 /** Split markdown into `## `-delimited sections (the text BEFORE the first `## ` is the header). */

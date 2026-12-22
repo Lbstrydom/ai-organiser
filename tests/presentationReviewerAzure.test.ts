@@ -82,7 +82,7 @@ describe('nothing chosen, key only in SecretStorage', () => {
     it('Azure Claude writes, the Azure GPT deployment reviews, and no notice is shown', async () => {
         const { handler, run, llmCtx } = setup({}, only());
         const judge = await handler.buildCritic(run, []);
-        expect(await judge(BOARD)).toEqual({ findings: [] });
+        expect(await judge(BOARD)).toMatchObject({ findings: [] });
         expect(llmCtx.llmService.summarizeText).not.toHaveBeenCalled();
         expect(sent).toHaveLength(1);
         expect(sent[0].url).toBe('https://res.openai.azure.com/openai/v1/chat/completions');

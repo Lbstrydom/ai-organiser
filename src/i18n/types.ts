@@ -2999,6 +2999,16 @@ export interface Translations {
             slideGenerateFailed: string;            // "Failed to generate: {error}"
             storylineSaved: string;                 // consultant mode: storyline materialized to a .md ({name})
             outlineChatIntro: string;
+            outlineSourceCut: string;
+            outlineOpenNote: string;
+            outlineLeftOut: string;
+            outlineLeftOutPoints: string;
+            outlineAndMore: string;
+            outlineSwitchUnavailable: string;
+            actionOutlineSummarise: string;
+            actionOutlineSummariseTooltip: string;
+            actionOutlinePersuade: string;
+            actionOutlinePersuadeTooltip: string;
             outlineNoteIntro: string;
             outlineNoteEditsUsed: string;
             outlineNoteUnreadable: string;

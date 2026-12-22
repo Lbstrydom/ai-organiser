@@ -13,6 +13,8 @@ const CALLOUT = /^>\s*\[![^\]]+\][-+]?\s*(.*)$/;
 const RECORDING = /!\[\[[^\]]+\.(?:m4a|mp3|wav|webm|ogg|flac|mp4|mov|aac|3gp|mkv)(?:[#|][^\]]*)?\]\]/gi;
 /** The moment in the recording behind a line of a meeting note */
 const MOMENT = /\s*\((?:\d+:)?\d{1,2}:\d{2}\)\s*$/;
+/** The line that links a meeting note to its transcript: nothing to tell */
+const TRANSCRIPT_LINK = /^Transcript: \[\[[^\]]*\]\]\s*$/;
 const BLOCK_ID = /\s+\^[A-Za-z0-9-]+\s*$/;
 const isMeetingNote = (text: string): boolean => /<!--\s*aio:meeting-|^aio-(?:type|layout|meeting-id):/m.test(text);
 
@@ -23,6 +25,7 @@ function field(key: string, value: string): string {
 }
 
 function cleanLine(line: string, meeting: boolean): string {
+    if (meeting && TRANSCRIPT_LINK.test(line)) return '';
     let l = line
         .replace(RECORDING, '')
         .replace(/!\[\[[^\]|]*(?:\|([^\]]*))?\]\]/g, (_m, alt?: string) => (alt && !/^\d+(?:x\d+)?$/.test(alt.trim()) ? alt : ''))
@@ -59,7 +62,7 @@ function cleanLines(lines: readonly string[], meeting: boolean, outer: { level: 
             continue;
         }
         // Text behind a callout belongs to the section around it again
-        if (afterCallout && line.trim() !== '') {
+        if (afterCallout && cleanLine(line, meeting).trim() !== '') {
             if (under.line) out.push(under.line);
             afterCallout = false;
         }

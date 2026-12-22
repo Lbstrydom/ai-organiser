@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { otherKind, outlineKindFor } from '../src/services/presentationIr/outlineKind';
+
+describe('outlineKindFor', () => {
+    it.each([
+        'Summarise this', 'Summarize this note for the board', 'Create an executive-style summary of this meeting', 'Give me a recap of the meeting',
+        'Slides with the key points of this note', 'An overview of the attached report', 'Make slides of what was discussed', 'The main takeaways, please',
+        'Executive summary presentation of the notes', 'Maak een samenvatting van deze notitie', 'Fasse zusammen: Zusammenfassung der Sitzung', 'Tee yhteenveto kokouksesta',
+        'Résumé de la réunion', 'Summarise this proposal', 'A recap of the committee recommendations', 'Summary of what was recommended', 'Overview of the business case', 'Summarise the meeting, with a summary slide first',
+    ])('summarise: %s', (q) => expect(outlineKindFor(q)).toBe('summarise'));
+
+    it.each([
+        '', 'Make a presentation about this', 'Turn this into slides', 'Convince the board to repair the roof', 'Summarise the case for a new roof and recommend an option',
+        'A pitch deck with an executive summary', 'Build a deck with a summary slide', 'Slides on ticket sales that end with a summary', "Don't summarise, make the argument",
+        'A deck, not a summary', 'Summarise the proposal and convince the board', 'Business case for the northern berth', 'Create a proposal from this note', 'Why we should close the coffee corner', 'Overview slides',
+    ])('persuade: %s', (q) => expect(outlineKindFor(q)).toBe('persuade'));
+
+    it('has one other kind', () => {
+        expect(otherKind('persuade')).toBe('summarise');
+        expect(otherKind('summarise')).toBe('persuade');
+    });
+});

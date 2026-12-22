@@ -222,6 +222,7 @@ export class UnifiedChatModal extends Modal {
             { mode: 'free', handler: this.freeChatHandler, feature: CHATMODE_FEATURE['free'] },
             { mode: 'presentation', handler: new PresentationModeHandler({
                 refreshInput: () => this.updateInputState(),
+                send: (text) => void this.handleSend(text),
                 ...(this.persistenceService ? { openSaved: () => void this.openSavedPresentations() } : {}),
             }), feature: CHATMODE_FEATURE['presentation'] },
         ];
@@ -911,14 +912,17 @@ export class UnifiedChatModal extends Modal {
         this.renderAll();
     }
 
-    private async handleSend(): Promise<void> {
+    /** `text`: sent in place of the input (a button that speaks for the person); what is being typed stays. */
+    private async handleSend(text?: string): Promise<void> {
         if (this.isProcessing || !this.activeMode || !this.inputArea) return;
-        const query = this.inputArea.getValue().trim();
+        const query = text ?? this.inputArea.getValue().trim();
         if (!query) return;
 
-        this.inputArea.setValue('');
-        // Reset textarea height after clearing
-        this.inputArea.inputEl.addClass('ai-organiser-h-auto');
+        if (text === undefined) {
+            this.inputArea.setValue('');
+            // Reset textarea height after clearing
+            this.inputArea.inputEl.addClass('ai-organiser-h-auto');
+        }
 
         this.isProcessing = true;
         this.updateInputState();

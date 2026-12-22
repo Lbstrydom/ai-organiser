@@ -40,7 +40,7 @@ function pack(text: string, max: number, rules: readonly RegExp[]): string[] {
     if (!rule) return Array.from({ length: Math.ceil(text.length / max) }, (_, i) => text.slice(i * max, (i + 1) * max));
     const out: string[] = [];
     let chunk = '';
-    for (const piece of text.split(rule)) {
+    for (const piece of text.match(rule) ?? [text]) {
         if (chunk && chunk.length + piece.length > max) { out.push(chunk); chunk = ''; }
         if (piece.length > max) {
             const parts = pack(piece, max, finer);
@@ -51,8 +51,8 @@ function pack(text: string, max: number, rules: readonly RegExp[]): string[] {
     if (chunk) out.push(chunk);
     return out;
 }
-/** Line ends, sentence ends, word ends; each keeps the break with the text before it. */
-const BREAKS = [/(?<=\n)/, /(?<=[.!?;]\s)/, /(?<=\s)/];
+/** Up to a line end, a sentence end, a word end; each piece keeps the break behind it. */
+const BREAKS = [/[^\n]*\n|[^\n]+$/g, /[^]*?[.!?;]\s|[^]+$/g, /\S*\s|\S+$/g];
 
 /** The blocks of a source (split at blank lines), each under the headings it stands under; headings open the next block. */
 function blocksOf(content: string): Block[] {
@@ -76,7 +76,9 @@ function blocksOf(content: string): Block[] {
             // A heading with nothing under it, followed by one that is not below it, is still said
             if (heads.length > 0 && path.length > 0 && path[path.length - 1].level >= h[1].length) { blocks.push({ section: section(), text: heads.join('\n') }); heads = []; }
             path = [...path.filter((p) => p.level < h[1].length), { level: h[1].length, name: h[2] }];
-            heads.push(h[2]);
+            // The title of the source is said once, on its own, under no section
+            if (oneTitle && h[1].length === 1) blocks.push({ section: '', text: h[2] });
+            else heads.push(h[2]);
         } else if (line.trim() === '' && !fenced[i]) flush();
         else body.push(line.trimEnd());
     });
