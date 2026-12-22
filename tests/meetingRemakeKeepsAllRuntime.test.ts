@@ -28,6 +28,9 @@ import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRun
 import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { createHash } from 'node:crypto';
+import { documentKeys, wordsOf } from '../src/services/meetingPipeline/meetingDocs/documentContext';
+import { pictureDocument } from '../src/services/meetingPipeline/meetingDocs/pictureFile';
 import { rest, modelReply as reply, isWhole, firstNote as note, annasComputer as make, agendaPorts as ports } from './helpers/wholeMeetingWorld';
 
 const LINES: TranscriptLine[] = [
@@ -91,9 +94,57 @@ describe('a remake of a brief note', () => {
         expect(bottomOf(again)).toEqual(['- The hall stays free on the day']);
     });
 
+    it('after a document was added keeps every line and the actions, and only adds what is new', async () => {
+        const c = make({ ...ON, meetingDocuments: true, meetingReadWhole: true });
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        const r = new ProcessingRuntime(c.plugin, { ...ports(), documentRead: async () => ok(pictureDocument('hedge plants 40 pieces from the nursery')) });
+        await r.start(); await rest(r);
+        const actionsOf = (t: string): string[] => t.split(/\r?\n/).filter((l) => l.startsWith('- [ ]'));
+        const decidedOf = (t: string): string => /## Decided\r?\n([\s\S]*?)\r?\n(?:## |<!--)/.exec(t)?.[1] ?? '';
+        const first = note(c);
+        expect(actionsOf(first)).toHaveLength(1);
+        c.files.set(path, first.replace('---\n', '---\naio-documents: ["[[Transcripts/Board (fedcba).md]]"]\n'));
+        c.files.set('Transcripts/Board (fedcba).md', 'x');
+        const second = structuredClone(SECOND) as any;
+        second.decisions[0].text = 'The garden party is held in the garden';
+        second.actions[0].text = 'Get hedge plants delivered by the nursery';
+        answers = { found: second, brief: brief(['N1', 'N2'], 'The garden is the place for the party') };
+        expect((await r.regenerate(path, undefined, { keepActions: true })).ok).toBe(true);
+        const again = note(c);
+        expect(actionsOf(again)).toEqual(actionsOf(first));
+        expect(decidedOf(again)).toContain(decidedOf(first).trim());
+        expect(worthOf(again)).toEqual([`- ${NURSERY}`, '- The compost heap is moving behind the shed']);
+        // The person asking for the note to be made again themselves still gets the new list of actions nobody touched
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        expect(actionsOf(note(c))[0]).toContain('Get hedge plants delivered');
+    });
+
+    it('of a note whose brief was made while documents still counted as the talk keeps its lines too', async () => {
+        const c = make({ ...ON, meetingDocuments: true, meetingReadWhole: true });
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        const doc = pictureDocument('hedge plants 40 pieces from the nursery');
+        const r = new ProcessingRuntime(c.plugin, { ...ports(), documentRead: async () => ok(doc) });
+        await r.start(); await rest(r);
+        c.files.set(path, note(c).replace('---\n', '---\naio-documents: ["[[Transcripts/Board (fedcba).md]]"]\n'));
+        c.files.set('Transcripts/Board (fedcba).md', 'x');
+        const files = c.plugin.app.vault.adapter;
+        const store = `${c.plugin.manifest.dir ?? ''}/plaud-processing/${c.journal().rec1.meetingId}.briefs.json`;
+        const talk = LINES.map((l) => [l.at, l.text]);
+        const docs = [{ path: 'Transcripts/Board (fedcba).md', doc, own: true as const }];
+        const old = createHash('sha256').update(JSON.stringify({ talk, documents: [wordsOf(docs), documentKeys(docs)], notes: [] })).digest('hex');
+        await files.write(store, (await files.read(store)).replace(/"heard":"[0-9a-f]+"/, `"heard":"${old}"`));
+        answers = { found: SECOND, brief: brief(['N1', 'N2'], 'The garden is the place for the party') };
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        expect(worthOf(note(c))[0]).toBe(`- ${NURSERY}`);
+    });
+
     it('after the talk changed lets the new reading win, as before', async () => {
         const { c, r, path } = await written();
-        // The brief the note was written with heard other talk (an added call transcript, a correction, documents or notes since)
+        // The brief the note was written with heard other talk (an added call transcript, a correction or notes since)
         const files = c.plugin.app.vault.adapter;
         const store = `${c.plugin.manifest.dir ?? ''}/plaud-processing/${c.journal().rec1.meetingId}.briefs.json`;
         const kept = await files.read(store);

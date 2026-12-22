@@ -480,7 +480,7 @@ export class MeetingDocumentsModal extends Modal {
         this.remake = 'running';
         this.render();
         // Without the pipeline the note cannot be made again, which is treated as any other failure.
-        const made = runtime ? await runtime.processing.regenerate(this.notePath) : err('meeting-docs-run-ended');
+        const made = runtime ? await runtime.processing.regenerate(this.notePath, undefined, { keepActions: true }) : err('meeting-docs-run-ended');
         if (made.ok && runtime) {
             // The note was made, but its agenda gave no line: say why, not that the line was added.
             const problem = runtime.processing.agendaProblemOf(this.notePath);
