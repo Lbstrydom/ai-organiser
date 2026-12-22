@@ -79,11 +79,12 @@ function formatCatalog(catalog: readonly EvidenceSpan[]): string {
 
 /** What a summary outline must do. One home: the draft, the revision and (as its yardstick) the reviewer use it. */
 export const SUMMARY_RULES = `- TELL WHAT THE SOURCES SAY. Do not argue for a thesis, and do not build the slides around the figures: a topic without numbers counts as much as one with numbers.
-- ORDER. When a source is the notes or minutes of a meeting: 1) in short, 2) the decisions, 3) the main topics, the most important first, 4) the open questions, 5) the actions with owner and date. For any other source: 1) in short, 2) the main topics, the most important first. Leave out a part the sources have nothing for; never invent one.
+- ORDER. When a source is the notes or minutes of a meeting: 1) in short, 2) the decisions, 3) the main topics, the most important first, 4) the open questions, 5) the actions with owner and date. For any other source: 1) in short, 2) the main topics, the most important first. Leave out a part the sources have nothing for; never invent one. How a meeting note was made is not a matter: say nothing about its agenda check, except a point that was not reached.
 - EACH MATTER ONCE. A matter has one slide. A topic slide adds what was said (views, reasons, figures). Its title and lines do not repeat a decision, question or action that has its own slide; "in short" may name them in a few words.
-- KEEP UNRELATED MATTERS APART. Two matters share a slide only when they belong together. Minor items go together on one slide of their own, or are left out; never add one to a topic it has nothing to do with.
+- A MAIN TOPIC HAS ITS OWN SLIDE. A matter with a figure that counts, a disagreement, a risk or several lines in the sources is a main topic, never one of the "other items". As long as the slide limit has room, use another slide rather than put two main topics on one. A title that has to join unrelated things ("X flags this; Y moves there", "People topics") is the sign to split the slide.
+- KEEP UNRELATED MATTERS APART. Two matters share a slide only when they belong together. Only what is really minor (a line or so in the sources, nothing depends on it) goes together on one slide of its own, or is left out; never add it to a topic it has nothing to do with.
 - COMPLETE LISTS. Keep every decision, open question and action of the sources, the last ones of a list too; use a second slide when one is too full (more than about 8 lines). An action without an owner or a date says so ("no owner yet", "date needed").
-- TITLES still state the point of the slide in one line (up to about 16 words), never only a label. A title must agree with every line and figure on its own slide, and with the sources: when the sources give an answer, an estimate or a next step for a gap, do not call the gap open. Quantify only with a cited figure. Compare a figure only with what the sources compare it with, and call that by the sources' word (a target is not a forecast). Name or count people, actions or dates in a title only when it holds for the whole slide.
+- TITLES still state the point of the slide in one line (up to about 16 words), never only a label. A title must agree with every line and figure on its own slide, and with the sources: when the sources give an answer, an estimate or a next step for a gap, do not call the gap open. Quantify only with a cited figure. Compare a figure only with what the sources compare it with, and call that by the sources' word (a target is not a forecast). Count actions or dates in a title only when it holds for the whole slide. The title of a slide with actions names nobody, unless every action on it is that person's: say what the actions are about.
 - Slide roles: "context" for in short, "insight" for decisions, topics and open questions, "recommendation" for actions.
 - "thesis" is one plain sentence that says what the sources come to. It is not a claim to prove.`;
 
@@ -131,14 +132,15 @@ suggested_visual MUST equal visual_data.type. No unknown JSON keys (they are rej
 </output_format>`;
 }
 
-/** How far a summary may go over the asked number of slides, for complete lists. */
+/** How far a summary may go over the asked number of slides, for complete lists and a slide per main topic. */
 export function summaryRoom(target: number, maxLength = MAX_SLIDES): number {
-    return Math.max(target, Math.min(MAX_SLIDES, maxLength, target + 3));
+    return Math.min(MAX_SLIDES, maxLength, target + 3);
 }
 
-function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, targetLen: number, options: StoryboardPromptOptions): string {
+function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, asked: number, options: StoryboardPromptOptions): string {
+    const targetLen = Math.min(asked, options.maxLength ?? asked);
     const room = summaryRoom(targetLen, options.maxLength);
-    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer when the sources hold less. ${targetLen < room ? ` Go over it, to ${room} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
+    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer only when the sources hold fewer main topics.${targetLen < room ? ` Go over it, to ${room} at most, rather than put unrelated main topics on one slide or shorten the decisions, open questions or actions.` : ''}` : ''}
 
 <task>
 Read ALL of the sources below, to the end, before you write. List for yourself every matter they hold, decide which are the main ones, then write the outline. Output ONE JSON object — a ConsultantStoryboard — and nothing else.

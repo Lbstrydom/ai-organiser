@@ -139,61 +139,133 @@ export interface CopyResult {
 type BigStats = import('fs').BigIntStats;
 const sameIdentity = (a: BigStats, b: BigStats): boolean => a.dev === b.dev && a.ino === b.ino;
 
+/** What this module put into a file it created: the bytes that reached it. */
+interface Written { size: number; sha256: string }
+
 /**
- * Remove a copy this module made, only if the path certainly still names that file: a copy left behind is better than someone else's
- * file removed. A file system without file ids (0) is told apart by the creation time. Node has no delete that checks the
- * identity in the same step, so a replacement in the instant between the two calls below is not caught.
+ * Run `work` to its end, but give up after 2 seconds without a sign of life (a stalled drive). `work` says it is alive with
+ * `alive`, asks `gaveUp` before doing anything that must not happen once nobody waits for it, and hands `stop` to
+ * what can be stopped.
  */
-async function removeOwn(deps: NodeDeps, dest: string, made: BigStats | null): Promise<void> {
-    const there = await deps.fs.promises.lstat(dest, { bigint: true }).catch(() => null);
-    if (!there || !made || !sameIdentity(there, made) || (there.ino === 0n && there.birthtimeNs !== made.birthtimeNs)) return;
-    await deps.fs.promises.unlink(dest).catch(() => undefined);
+function unlessStalled(work: (alive: () => void, gaveUp: () => boolean, stop: AbortSignal) => Promise<unknown>): Promise<void> {
+    return new Promise((resolve) => {
+        const stop = new AbortController();
+        let timer = 0;
+        const done = (): void => { window.clearTimeout(timer); resolve(); };
+        const alive = (): void => {
+            window.clearTimeout(timer);
+            if (!stop.signal.aborted) timer = window.setTimeout(() => { stop.abort(); resolve(); }, 2000);
+        };
+        alive();
+        work(alive, () => stop.signal.aborted, stop.signal).then(done, done);
+    });
 }
 
-/** Copy `src` to a NEW file `dest`. Fails if `dest` exists. Hash is computed while copying. */
+/**
+ * Remove a copy this module made, only if the path certainly still names that file and it still holds what was written into it
+ * (nothing, for a copy that stopped before its first byte): a copy left behind is better than someone else's file or change
+ * removed, so a drive that stops answering keeps the file. A file system without file ids (0) is told apart by the creation
+ * time. Node has no delete that checks in the same step, so a change in the instant between the last look and the delete is not
+ * caught.
+ */
+async function removeOwn(deps: NodeDeps, dest: string, made: BigStats | null, written: Written): Promise<void> {
+    if (!made) return;
+    await unlessStalled(async (alive, gaveUp, stop) => {
+        /** The file at the path, if it is the one made here and has the written size. */
+        const look = async (): Promise<BigStats | null> => {
+            const there = await deps.fs.promises.lstat(dest, { bigint: true });
+            alive();
+            const same = sameIdentity(there, made) && (there.ino !== 0n || there.birthtimeNs === made.birthtimeNs);
+            return same && there.size === BigInt(written.size) ? there : null;
+        };
+        const there = await look();
+        if (!there || gaveUp()) return;
+        const now = await hashStream(deps, dest, { signal: stop, onProgress: alive });
+        if (!now.ok || now.value.sha256 !== written.sha256) return;
+        // Reading it back took time: the path must still name the same, untouched file.
+        const still = await look();
+        if (!still || still.mtimeNs !== there.mtimeNs || gaveUp()) return;
+        await deps.fs.promises.unlink(dest);
+    });
+}
+
+/**
+ * Copy `src` to a NEW file `dest`. Fails if `dest` exists. Hash is computed while copying. The file is opened and identified before
+ * the source is touched, so whatever fails afterwards, the cleanup knows which file it made and what it put there.
+ */
 async function copyExclusive(deps: NodeDeps, src: string, dest: string, options: StreamOptions): Promise<Result<{ sha256: string; size: number; made: BigStats | null }>> {
     if (options.signal?.aborted) return err('cancelled');
-    const hash = deps.crypto.createHash('sha256');
-    let size = 0;
-    let created = false;
-    /** Identity of the file this call created, so cleanup never removes something else at the same path */
-    let own: Promise<BigStats | null> = Promise.resolve(null);
-    let out: ReturnType<typeof deps.fs.createWriteStream> | null = null;
+    let input: ReturnType<typeof deps.fs.createReadStream> | null = null;
+    let onAbort = (): void => undefined;
+    const aborted = new Promise<never>((_, reject) => {
+        onAbort = (): void => { input?.destroy(new Error('cancelled')); reject(new Error('cancelled')); };
+    });
+    aborted.catch(() => undefined);
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+    const finished = (): void => options.signal?.removeEventListener('abort', onAbort);
+    const identify = (file: import('fs').promises.FileHandle): Promise<BigStats | null> => file.stat({ bigint: true }).catch(() => null);
+    const nothing = (): Written => ({ size: 0, sha256: deps.crypto.createHash('sha256').digest('hex') });
+    /** A file whose open was cancelled: empty, and removed if it turns out to have been made. */
+    const discard = async (file: import('fs').promises.FileHandle): Promise<void> => {
+        const id = await identify(file);
+        await file.close().catch(() => undefined);
+        await removeOwn(deps, dest, id, nothing());
+    };
+    const opening = deps.fs.promises.open(dest, 'wx');
+    let handle: import('fs').promises.FileHandle;
     try {
-        out = deps.fs.createWriteStream(dest, { flags: 'wx' });
-        const target = out;
-        const input = deps.fs.createReadStream(src, { highWaterMark: 1 << 20 });
-        await new Promise<void>((resolve, reject) => {
-            const onAbort = (): void => { input.destroy(new Error('cancelled')); };
-            options.signal?.addEventListener('abort', onAbort, { once: true });
-            target.on('open', (fd: number) => {
-                created = true;
-                own = new Promise((done) => { deps.fs.fstat(fd, { bigint: true }, (e, st) => done(e ? null : st)); });
-            });
-            input.on('data', (chunk: string | Buffer) => {
-                hash.update(chunk);
-                size += chunk.length;
-                try {
-                    options.onProgress?.(size);
-                } catch {
-                    // A progress callback must never break the copy.
-                }
-            });
-            input.on('error', (e) => { target.destroy(); options.signal?.removeEventListener('abort', onAbort); reject(e); });
-            target.on('error', (e) => { input.destroy(); options.signal?.removeEventListener('abort', onAbort); reject(e); });
-            target.on('finish', () => { options.signal?.removeEventListener('abort', onAbort); resolve(); });
-            input.pipe(target);
-        });
-        return ok({ sha256: hash.digest('hex'), size, made: await own });
+        handle = await Promise.race([opening, aborted]);
     } catch (e) {
-        // Wait for the destination to settle, then remove only a file this call created, never one that was already there.
-        if (out && !out.closed) {
-            const stream = out;
-            await new Promise<void>((resolve) => { const t = window.setTimeout(resolve, 2000); stream.once('close', () => { window.clearTimeout(t); resolve(); }); stream.destroy(); });
+        finished();
+        if (!options.signal?.aborted) return err((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'dest-exists' : 'copy-failed');
+        await unlessStalled(() => opening.then(discard));
+        return err('cancelled');
+    }
+    /** Identity of the file this call created, so cleanup never removes something else at the same path */
+    let made: BigStats | null = null;
+    const read = deps.crypto.createHash('sha256');
+    const wrote = deps.crypto.createHash('sha256');
+    let size = 0;
+    let written = 0;
+    let writing: Promise<unknown> = Promise.resolve();
+    const stopIfCancelled = (): void => { if (options.signal?.aborted) throw new Error('cancelled'); };
+    try {
+        await Promise.race([identify(handle).then((id) => { made = id; }), aborted]);
+        // Without an identity the file could never be cleaned up: nothing is copied into it.
+        if (!made) throw new Error('unidentified');
+        stopIfCancelled();
+        input = deps.fs.createReadStream(src, { highWaterMark: 1 << 20 });
+        for await (const chunk of input as AsyncIterable<Buffer>) {
+            stopIfCancelled();
+            read.update(chunk);
+            size += chunk.length;
+            for (let at = 0; at < chunk.length;) {
+                const step = handle.write(chunk, at, chunk.length - at).then(({ bytesWritten }) => {
+                    wrote.update(chunk.subarray(at, at + bytesWritten));
+                    written += bytesWritten;
+                    at += bytesWritten;
+                });
+                writing = step;
+                await Promise.race([step, aborted]);
+            }
+            try {
+                options.onProgress?.(size);
+            } catch {
+                // A progress callback must never break the copy.
+            }
+            stopIfCancelled();
         }
-        if (created) await removeOwn(deps, dest, await own);
-        if (options.signal?.aborted) return err('cancelled');
-        return err((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'dest-exists' : 'copy-failed');
+        await Promise.race([handle.close(), aborted]);
+        return ok({ sha256: read.digest('hex'), size, made });
+    } catch {
+        // Wait for a write still under way and for the close, then remove only a file this call created, holding only what it wrote.
+        input?.destroy();
+        await unlessStalled(() => writing);
+        await unlessStalled(() => handle.close());
+        await removeOwn(deps, dest, made, { size: written, sha256: wrote.digest('hex') });
+        return err(options.signal?.aborted ? 'cancelled' : 'copy-failed');
+    } finally {
+        finished();
     }
 }
 
@@ -253,12 +325,12 @@ export async function placeFile(
         }
         // The source must not have changed while it was being read, and the copy must match it.
         if (copied.value.sha256 !== expected.sha256 || copied.value.size !== expected.size) {
-            await removeOwn(deps, dest.value, copied.value.made);
+            await removeOwn(deps, dest.value, copied.value.made, copied.value);
             return err('file-changed');
         }
         const verify = await hashStream(deps, dest.value, options);
         if (!verify.ok || verify.value.sha256 !== expected.sha256) {
-            await removeOwn(deps, dest.value, copied.value.made);
+            await removeOwn(deps, dest.value, copied.value.made, copied.value);
             return err('copy-failed');
         }
         return ok({ destPath: dest.value, destName: name, sha256: expected.sha256, size: expected.size, reused: false });

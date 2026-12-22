@@ -5,6 +5,7 @@
  * applies site scope and exclusion filters.
  */
 
+import { chosenAzureClaudeIds } from '../../core/modelCatalog';
 import type AIOrganiserPlugin from '../../main';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { getClaudeWebSearchKey } from '../apiKeyHelpers';
@@ -69,6 +70,7 @@ export class ResearchSearchService {
                             ? plugin.settings.azureOpenAIEndpoint
                             : plugin.settings.azureAIEndpoint)?.trim().replace(/\/+$/, '') || undefined)
                         : undefined,
+                    azureChosenModels: chosenAzureClaudeIds(plugin.settings),
                     azureAuthHeader: plugin.settings.azureClaudeViaOpenAIGateway ? 'api-key' : 'bearer',
                 },
             )],
