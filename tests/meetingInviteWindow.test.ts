@@ -42,7 +42,7 @@ import { MeetingNamesModal } from '../src/ui/modals/MeetingNamesModal';
 import { MeetingPresentModal } from '../src/ui/modals/MeetingPresentModal';
 import type { Choice } from '../src/ui/components/PeopleChips';
 import { installObsidianDomShims } from './helpers/obsidianDom';
-import { CONSENT, WHO, computer, importer, launcher, rest, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { CONSENT, WHO, computer, importer, launcher, rest, resetModel, seedMeeting, type Computer, know } from './helpers/meetingNamesWorld';
 import { idOf } from './helpers/testUtils';
 
 installObsidianDomShims();
@@ -73,12 +73,6 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13,
 const screenshot = (): File => new File([PNG], 'invite.png', { type: 'image/png' });
 const group = (el: ParentNode, name: string): Element[] => Array.from(el.querySelectorAll('[role="group"][aria-labelledby]')).filter((g) => el.querySelector(`#${g.getAttribute('aria-labelledby')}`)?.textContent === name);
 const chips = (el: ParentNode, name: string): string[] => group(el, name).flatMap((g) => Array.from(g.querySelectorAll('.ai-organiser-names-person'))).map((b) => b.textContent ?? '');
-const know = async (r: PlaudRuntime, n: number, names: string[]): Promise<void> => {
-    const v = await r.names.open(idOf(n));
-    if (!v.ok) throw new Error(v.error);
-    expect((await r.names.answer(idOf(n), 'named', { labels: [], present: names.map((name) => ({ name })) }, v.value.basis)).ok).toBe(true);
-    await rest(r);
-};
 /** One meeting with names already kept, and one waiting. */
 async function world(kept: string[]): Promise<{ c: Computer; r: PlaudRuntime }> {
     const c = importer();

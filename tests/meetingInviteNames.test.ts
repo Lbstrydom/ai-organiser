@@ -1,6 +1,6 @@
 /** Names from an invite, written the many ways invites write them, against the kept people. All names are invented. */
 import { describe, it, expect } from 'vitest';
-import { parseInvite } from '../src/services/meetingPipeline/people/inviteList';
+import { parseInvite, readInvite } from '../src/services/meetingPipeline/people/inviteList';
 import { displayName, nearName, sameFullName } from '../src/services/meetingPipeline/people/personName';
 import { addPatch, applyPatch, combinePeople, keptPerson, matchInvitee, matchSuggestion, renamePatch, sameNameKey, answerPatch, presentNow } from '../src/services/meetingPipeline/people/meetingPeople';
 import { emptyPeopleFile, type PeopleFile } from '../src/services/meetingPipeline/people/peopleFile';
@@ -101,5 +101,19 @@ describe('text copied from an invite', () => {
     });
     it('gives one person once', () => {
         expect(parseInvite('Anna Berg\nBerg, Anna\nanna berg')).toEqual(['Anna Berg']);
+    });
+});
+
+describe('lists written other ways', () => {
+    it('gives an answer on its own line to the person above it', () => {
+        expect(readInvite('Anna Berg\nRequired\nDeclined\nBo Lund\nRequired\nAccepted').rows).toEqual([{ name: 'Anna Berg', response: 'declined' }, { name: 'Bo Lund', response: 'accepted' }]);
+    });
+    it('keeps two full names with a comma between them as two people, whatever else is in the list', () => {
+        expect(parseInvite('Required: Anna Berg, Bo Lund; Optional: Dora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
+        expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional: Dora Falk, Eva Holm')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk', 'Eva Holm']);
+    });
+    it('ignores a title before the surname, and a hyphen in another order', () => {
+        expect(sameFullName('Dr. Berg, Anna', 'Anna Berg')).toBe(true);
+        expect(sameFullName('Anne-Marie Dubois-Holm', 'Dubois Holm Anne Marie')).toBe(true);
     });
 });

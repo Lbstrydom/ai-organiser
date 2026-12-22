@@ -11,7 +11,8 @@ import { sameNameKey } from './meetingPeople';
 import { MAX_INVITED, type InviteResponse, type InviteRow } from './inviteList';
 
 export const INVITE_KEY = 'ai-organiser-meeting-invites';
-const MAX_MEETINGS = 30;
+/** Far more meetings than wait for names at once: an invite is removed when its meeting's names are settled */
+const MAX_MEETINGS = 200;
 const MAX_AGE_MS = 60 * 86_400_000;
 
 /** A kept person by id, or a name that is nobody's yet; `response`: what the invite says they answered, as information */

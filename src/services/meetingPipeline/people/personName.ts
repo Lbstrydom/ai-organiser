@@ -11,7 +11,9 @@ export function displayName(raw: string): string {
     // Twice: a bracket inside a bracket.
     const bare = raw.replace(BRACKETED, ' ').replace(BRACKETED, ' ').split('|')[0].replace(/["“”]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, '');
     const parts = bare.split(',').map((p) => p.trim()).filter((p, i) => p !== '' && (i === 0 || !SUFFIX.test(p)));
-    const words = (parts.length === 2 ? `${parts[1]} ${parts[0]}` : parts.join(', ')).split(' ').filter((w) => w !== '');
+    // A title may stand before the surname in `Dr. Surname, First`, so it goes before the parts are turned round.
+    const untitled = parts.map((part) => { const w = part.split(' '); while (w.length > 1 && TITLE.test(w[0])) w.shift(); return w.join(' '); });
+    const words = (untitled.length === 2 ? `${untitled[1]} ${untitled[0]}` : untitled.join(', ')).split(' ').filter((w) => w !== '');
     while (words.length > 1 && TITLE.test(words[0])) words.shift();
     while (words.length > 2 && SUFFIX.test(words[words.length - 1])) words.pop();
     return words.join(' ');
@@ -29,7 +31,8 @@ export function sameFullName(a: string, b: string): boolean {
     const y = nameWords(b);
     if (x.length === 0 || y.length === 0) return false;
     if (x.join(' ').replace(/-/g, ' ') === y.join(' ').replace(/-/g, ' ')) return true;
-    return x.length > 1 && [...x].sort().join(' ') === [...y].sort().join(' ');
+    const parts = (w: string[]): string => w.flatMap((p) => p.split('-')).sort().join(' ');
+    return x.length > 1 && y.length > 1 && parts(x) === parts(y);
 }
 
 /** One letter added, left out or changed. */

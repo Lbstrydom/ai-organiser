@@ -88,20 +88,31 @@ function splitCommas(piece: string, surnameFirst: boolean): string[] {
 /** The people named in the text, each once, in the order given, with what each answered and how many the headers count. */
 export function readInvite(text: string): InviteText {
     const lines = text.slice(0, MAX_TEXT).split(/\r?\n/);
-    // A list with `;`, with role lines under the names or with several lines of `Surname, First` writes names surname first: a comma there
-    // does not part two people.
-    const reversedLines = lines.filter((l) => l.replace(ADDRESS, '').split(',').length === 2).length;
-    const surnameFirst = text.includes(';') || reversedLines > 1 || lines.some((l) => ROLE_LINE.test(l) || HEADER.test(l.trim()));
+    // A list with role lines under the names, or with several entries of `Surname, First`, writes names surname first: a comma there does
+    // not part two people. A labelled line (`Required: A B, C D`) says nothing either way.
+    const reversed = lines.flatMap((l) => l.split(/[\t;•]/)).filter((e) => !LABEL.test(e) && e.replace(ADDRESS, '').split(',').length === 2).length;
+    const surnameFirst = reversed > 1 || lines.some((l) => ROLE_LINE.test(l) || HEADER.test(l.trim()));
     const rows: InviteRow[] = [];
     let section: InviteResponse | undefined;
     let stated: number | null = null;
+    /** The person just read, while only their role lines have followed: an answer on its own line is theirs. */
+    let latest: InviteRow | undefined;
     for (const line of lines) {
         const header = HEADER.exec(line.trim());
         if (header) {
             section = answerOf(header[1]);
             stated = (stated ?? 0) + Number(header[2] ?? header[3]);
+            latest = undefined;
             continue;
         }
+        if (ROLE_LINE.test(line) || line.trim() === '') continue;
+        const answered = answerOf(line);
+        if (answered !== undefined) {
+            if (latest) latest.response ??= answered;
+            latest = undefined;
+            continue;
+        }
+        latest = undefined;
         const columns = line.split(/[\t;•]/);
         // A table row carries its own answer in a column.
         const own = columns.length > 1 ? columns.map(answerOf).find((a) => a !== undefined) : undefined;
@@ -113,8 +124,10 @@ export function readInvite(text: string): InviteText {
                 if (name === null) continue;
                 const response = own ?? section;
                 const had = rows.find((r) => sameFullName(r.name, name));
-                if (had) had.response ??= response;
-                else if (rows.length < MAX_INVITED) rows.push({ name, ...(response ? { response } : {}) });
+                const row: InviteRow = had ?? { name };
+                if (response) row.response ??= response;
+                if (!had && rows.length < MAX_INVITED) rows.push(row);
+                latest = row;
             }
         }
     }

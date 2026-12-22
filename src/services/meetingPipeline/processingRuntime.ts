@@ -1608,6 +1608,7 @@ export class ProcessingRuntime {
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
+                    if (isAudioTooLong(String(again.error))) return err('plaud-process-audio-too-long');
                 }
                 const plainRoute: Route | null = bytes.byteLength <= PLAIN_DIRECT_MAX_BYTES ? 'plain' : (Platform.isMobile ? null : 'plain-chunked');
                 if (plainRoute === null) return err('plaud-process-transcribe-failed');

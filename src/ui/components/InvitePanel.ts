@@ -18,7 +18,7 @@ import { MAX_INVITED, parseInvite, readInvite, type InviteResponse, type InviteT
 import { INVITE_PICTURE_TYPES, readInvitePicture, type InvitePicturePort } from '../../services/meetingPipeline/people/invitePicture';
 import type { Invite, Invitee } from '../../services/meetingPipeline/people/inviteStore';
 import { sameFullName } from '../../services/meetingPipeline/people/personName';
-import { listen } from '../utils/domUtils';
+import { listen, nameContainer } from '../utils/domUtils';
 import { chosen, typed, type Choice } from './PeopleChips';
 
 const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
@@ -198,16 +198,19 @@ export class InvitePanel {
         this.saving = false;
         this.answers.clear();
         const invite = this.host.invite();
+        // Names pasted while a surname was being saved are still to check.
+        const checked = new Set(rows.map((r) => r.name));
         const key = (i: Invitee): string => i.id ?? sameNameKey(i.name);
         const invited = [...new Map([...invite.invited, ...found].map((i) => [key(i), i])).values()].slice(0, MAX_INVITED);
         this.host.say(plural(this.t.inviteCount, invited.length));
-        this.host.changed({ invited, pending: [] });
+        this.host.changed({ invited, pending: invite.pending.filter((p) => !checked.has(p.name)) });
     }
 
     draw(el: HTMLElement, parts: Array<() => void>): void {
         const t = this.t;
         const invite = this.host.invite();
-        const box = el.createDiv({ cls: 'ai-organiser-names-invite', attr: { role: 'group', 'aria-label': t.inviteHeading } });
+        const box = el.createDiv({ cls: 'ai-organiser-names-invite', attr: { role: 'group' } });
+        nameContainer(box, t.inviteHeading);
         box.createEl('h4', { text: t.inviteHeading });
         const button = (row: HTMLElement, text: string, control: string, onClick: () => void, cls = ''): HTMLButtonElement => {
             const b = row.createEl('button', { text, cls, attr: { type: 'button', 'data-control': control } });

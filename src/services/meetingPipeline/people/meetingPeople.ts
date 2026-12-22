@@ -240,7 +240,7 @@ export function matchInvitee(c: CombinedPeople, name: string, invited: readonly 
     if (words.length > 1) {
         // Only a person kept without a surname: another surname is another person.
         const bare = sameFirst.filter((p) => nameWords(p.name).length === 1);
-        if (bare.length === 1 && !shared) return { kind: 'surname', person: bare[0], full: name };
+        if (bare.length === 1 && sameFirst.length === 1 && !shared) return { kind: 'surname', person: bare[0], full: name };
         if (bare.length > 0) return { kind: 'question', options: bare };
     } else if (sameFirst.length > 0) {
         return sameFirst.length === 1 && !shared ? { kind: 'kept', person: sameFirst[0] } : { kind: 'question', options: sameFirst };
