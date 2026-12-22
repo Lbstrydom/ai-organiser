@@ -27,9 +27,9 @@ export interface StructuralFinding {
     /** Other slides the finding names (a `figure-conflict` names both slides). */
     readonly relatedSlideIds?: readonly string[];
     /** Set on an independent-critic finding: whether the critic ran on a model different from the generator's (llm-option-fidelity D3). */
+    readonly criticIndependence?: 'same' | 'different' | 'unknown';
     /** Counted by code, not a guess: shown beside the reviewer's points too, unless one of them on the same slide says one of these words. */
     readonly certain?: readonly string[];
-    readonly criticIndependence?: 'same' | 'different' | 'unknown';
 }
 
 export interface StructuralAuditResult {

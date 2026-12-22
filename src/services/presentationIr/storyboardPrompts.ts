@@ -140,7 +140,7 @@ export function summaryRoom(target: number, maxLength = MAX_SLIDES): number {
 function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, asked: number, options: StoryboardPromptOptions): string {
     const targetLen = Math.min(asked, options.maxLength ?? asked);
     const room = summaryRoom(targetLen, options.maxLength);
-    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer only when the sources hold fewer main topics. ${targetLen < room ? ` Go over it, to ${room} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
+    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer only when the sources hold fewer main topics.${targetLen < room ? ` Go over it, to ${room} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
 
 <task>
 Read ALL of the sources below, to the end, before you write. List for yourself every matter they hold, decide which are the main ones, then write the outline. Output ONE JSON object — a ConsultantStoryboard — and nothing else.

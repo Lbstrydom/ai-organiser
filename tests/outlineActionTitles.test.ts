@@ -18,6 +18,7 @@ describe('names in the title of an actions slide', () => {
     it('no one, everyone, or the only one is fine; so is a word that owners share', async () => {
         expect(await titles('Rota, roof and open day must be prepared before February')).toEqual([]);
         expect(await titles('Mira, Tomas and Ines must prepare the rota, roof and open day')).toEqual([]);
+        expect(await titles('The rota will be ready by March', ['Owner: Will Reed \u2014 Draft it', 'Owner: Mira Holt \u2014 Check it'])).toEqual([]);
         expect(await titles('Mira must draft the rota', LINES.slice(0, 1))).toEqual([]);
         expect(await titles('The team must draft the rota', ['Owner: Team North \u2014 Draft it', 'Owner: Team South \u2014 Check it'])).toEqual([]);
     });

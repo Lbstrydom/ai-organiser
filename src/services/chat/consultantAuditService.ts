@@ -41,14 +41,14 @@ function isEnglishOutput(lang: string | undefined): boolean {
     return !lang || lang === 'en' || lang.toLowerCase().startsWith('en');
 }
 
-const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /** The owners a title leaves out while it names others: a reader would take the slide to be about the named ones only. [] = the title is fair. */
 function ownersLeftOutOfTitle(slide: StoryboardSlide): string[] {
     const owners = [...new Set(outlineItems(slide.id, slide.points).flatMap((i) => (i.owner ? [i.owner.trim()] : [])))];
     if (owners.length < 2) return [];
     const words = new Set(wordsOf(slide.action_title));
-    // A first name is enough; a word that two owners share ("Team North", "Team South") says neither
+    // As written: "will" is not Will. A first name is enough; a word that two owners share ("Team North", "Team South") says neither
     const parts = owners.map((o) => wordsOf(o).filter((w) => w.length > 1));
     const named = parts.map((p, i) => p.some((w) => words.has(w) && parts.every((q, j) => j === i || !q.includes(w))));
     return named.includes(true) ? owners.filter((_, i) => !named[i]) : [];
