@@ -92,8 +92,8 @@ export function irOccurrences(deck: SlideDeckIr): Occurrence[] {
             }));
             if (found.length === 0 && Object.keys(idProps).length > 0) push({ path: `${path}#0`, displayed: '', value: null, group, context, ...idProps });
         };
-        const fromValue = (value: number, path: string, id: string | undefined, context: string, unit?: string): void => {
-            push({ path, displayed: String(value), value, group: path, context, ...(unit ? { unit } : {}), ...(id ? { bindingId: id } : {}) });
+        const fromValue = (value: number, path: string, id: string | undefined, context: string, unit?: string, displayed = String(value)): void => {
+            push({ path, displayed, value, group: path, context, ...(unit ? { unit } : {}), ...(id ? { bindingId: id } : {}) });
         };
 
         const walk = (block: unknown, bp: string): void => {
@@ -120,7 +120,7 @@ export function irOccurrences(deck: SlideDeckIr): Occurrence[] {
                     const unit = normaliseUnit(b.unit);
                     const printed = real && /^[$€£]?[kmbt]?%?$/.test(unit) ? unit : undefined;
                     (b.bars ?? []).forEach((c, i) =>
-                        fromValue(real ? real.values[i] : c.pct, `${bp}.bars.${i}.${real ? 'value' : 'pct'}`, c.bindingId, [c.label, b.unit, b.axisLabel, b.caption].filter(Boolean).join(' '), printed));
+                        fromValue(real ? real.values[i] : c.pct, `${bp}.bars.${i}.${real ? 'value' : 'pct'}`, c.bindingId, [c.label, b.unit, b.axisLabel, b.caption].filter(Boolean).join(' '), printed, real?.texts[i]));
                     return;
                 }
                 case 'waterfall': {

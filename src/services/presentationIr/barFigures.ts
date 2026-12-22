@@ -103,8 +103,8 @@ export function figuresFitInside(f: BarFigures, trackIn: number, pt: number): bo
 // ── Degrading a malformed chart before strict validation ─────────────────────
 
 const PLAIN_NUMBER = /^([$€£]?)\s*([+-]?)\s*([$€£]?)\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([^\d\s.,/(+–—-].*)?$/;
-/** A second number after the first ("10 to 12") is a range, not a unit. */
-const SECOND_NUMBER = /(?:^|\s)\d/;
+/** A second number after the first ("10 to 12", "10to12", "10k-12k") is a range, not a unit; a digit inside a unit ("tCO2") is fine. */
+const SECOND_NUMBER = /(?:^|[\s$€£~–—-])\d|\b(?:to|or|and|until|through|thru|vs)\s*\d/i;
 
 /** A value as the model wrote it: a number, or a string such as "1,200" or "310 thousand". Null when it is not one number. */
 function readValue(raw: unknown): { value: number; unit: string } | null {
@@ -113,6 +113,7 @@ function readValue(raw: unknown): { value: number; unit: string } | null {
     const m = PLAIN_NUMBER.exec(raw.trim());
     if (!m || SECOND_NUMBER.test(m[5] ?? '')) return null;
     const n = Number(m[4].replace(/,/g, ''));
+    if (!Number.isFinite(n)) return null;
     return { value: m[2] === '-' ? -n : n, unit: `${m[1] || m[3]}${(m[5] ?? '').trim()}` };
 }
 
@@ -122,7 +123,7 @@ const wordOf = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
 /**
  * A bar chart as the schema wants it. Bars with real figures get their `pct` computed here, whatever the model wrote.
  * When the figures cannot share one scale (one is missing, is not one number, or has another unit) the chart becomes
- * a table of the figures as written: a wrong bar is worse than no bar. A chart with only `pct` is returned as is.
+ * a table of the figures as written: a wrong bar is worse than no bar. A saved chart with only `pct` is returned as is.
  */
 export function normaliseBarChart(block: Record<string, unknown>): unknown[] {
     const bars = block.bars;
@@ -130,16 +131,14 @@ export function normaliseBarChart(block: Record<string, unknown>): unknown[] {
     const { unit: rawUnit, ...rest } = block;
     const unit = wordOf(rawUnit);
     const stated = (b: Record<string, unknown>): boolean => b.value !== undefined && b.value !== null && b.value !== '';
-    if (!bars.some(stated)) {
-        if (!('unit' in block) && !bars.some((b) => 'value' in b)) return [block];
-        const bare = bars.map(({ value: _none, ...b }) => b);
-        return [{ ...rest, bars: bare, ...(unit ? { unit } : {}) }];
+    if (bars.every((b) => b.value === undefined && b.pct !== undefined && b.pct !== null)) {
+        return ['unit' in block ? { ...rest, ...(unit ? { unit } : {}) } : block];
     }
     const read = bars.map((b) => readValue(b.value));
-    const units = new Set(read.map((r) => r?.unit ?? '').filter(Boolean));
-    const same = (a: string, b: string): boolean => a.toLowerCase().replace(/\s+/g, '') === b.toLowerCase().replace(/\s+/g, '');
-    const own = [...units][0] ?? '';
-    const oneUnit = units.size === 0 || (units.size === 1 && (unit ? same(own, unit) : read.every((r) => r?.unit)));
+    const key = (u: string): string => u.toLowerCase().replace(/\s+/g, '');
+    const units = read.map((r) => r?.unit ?? '').filter(Boolean);
+    const own = units[0] ?? '';
+    const oneUnit = units.every((u) => key(u) === key(unit || own)) && (unit !== '' || units.length === 0 || units.length === read.length);
     if (oneUnit && read.every((r) => r !== null)) {
         const values = read.map((r) => r?.value ?? 0);
         const pcts = relativePcts(values);

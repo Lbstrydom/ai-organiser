@@ -19,7 +19,7 @@ const CUPS = { kind: 'bar-chart', unit: 'thousand', axisLabel: 'Cups served per 
 const chartOf = (deck: SlideDeckIr) => deck.slides[0].blocks[0] as Extract<Block, { kind: 'bar-chart' }>;
 
 interface Chart { data: Array<{ labels: string[]; values: number[] }>; opts: Record<string, unknown> }
-async function pptx(deck: SlideDeckIr, barChartStyle: 'native' | 'bars' = 'native') {
+async function pptx(deck: SlideDeckIr, barChartStyle: 'native' | 'bars' = 'native', look: ExportTheme = theme) {
     const charts: Chart[] = []; const texts: string[] = []; const shapes: Array<Record<string, number>> = [];
     class Pptx {
         layout = '';
@@ -31,7 +31,7 @@ async function pptx(deck: SlideDeckIr, barChartStyle: 'native' | 'bars' = 'nativ
         }
         async write() { return new ArrayBuffer(8); }
     }
-    const r = await renderDeckToPptx(deck, theme, { pptxModule: Pptx as never, barChartStyle });
+    const r = await renderDeckToPptx(deck, look, { pptxModule: Pptx as never, barChartStyle });
     if (!r.ok) throw new Error(r.error);
     return { charts, texts, shapes };
 }
@@ -89,6 +89,15 @@ describe('a bar chart shows its real figures', () => {
     });
 });
 
+describe('bars drawn as shapes in a narrow column', () => {
+    it('keep room for the bars beside long figures', async () => {
+        const chart = { kind: 'bar-chart', unit: 'thousand cups/wk', bars: [{ label: 'A', value: 1 }, { label: 'B', value: 1234567890123.125 }] };
+        const { shapes } = await pptx(read({ kind: 'two-column', left: [chart], right: [chart] }), 'bars', { ...theme, minFont: { body: 16, caption: 14, table: 14, footer: 14 } });
+        for (const s of shapes.slice(1)) expect(s.w).toBeGreaterThan(0);
+        expect(shapes[1].w).toBeCloseTo(0.4, 5);
+    });
+});
+
 describe('barFigures', () => {
     const fig = (unit: string | undefined, ...values: number[]) => barFigures({ unit, bars: values.map((value) => ({ label: 'x', pct: 0, value })) })!;
     it('prints the unit the way it is read, with one precision', () => {
@@ -130,15 +139,30 @@ describe('a malformed chart degrades', () => {
         ]);
         expect(read({ kind: 'two-column', left: [chart([{ label: 'A', value: '1,5' }])], right: [{ kind: 'caption', text: 'x' }] }).slides[0].blocks[0]).toMatchObject({ left: [{ kind: 'table', rows: [['A', '1,5']] }] });
     });
-    it.each(['1,5', '10-12', '10 to 12', 'about 5', '1.2.3'])('does not guess the number in "%s"', (value) => {
+    it.each(['1,5', '10-12', '10 to 12', '10 to12', '10to12', '10k-12k', '10k to €12k', '€10 – €12', 'about 5', '1.2.3', '9'.repeat(400)])('does not guess the number in "%s"', (value) => {
         expect(normaliseBarChart(chart([{ label: 'A', value }]))[0]).toMatchObject({ kind: 'table', rows: [['A', value]] });
     });
+    it('keeps a unit that has a digit in it', () => {
+        expect(normaliseBarChart(chart([{ label: 'A', value: '40 m2' }, { label: 'B', value: '60 tCO2' }]))[0]).toMatchObject({ kind: 'table' });
+        expect(normaliseBarChart(chart([{ label: 'A', value: '40 tCO2' }]))[0]).toMatchObject({ unit: 'tCO2', bars: [{ value: 40 }] });
+    });
+    it('takes one unit in different spellings as one unit', () => {
+        expect(normaliseBarChart(chart([{ label: 'A', value: '10 EUR' }, { label: 'B', value: '20 eur' }], { unit: 'EUR' }))[0]).toMatchObject({ kind: 'bar-chart', unit: 'EUR', bars: [{ value: 10 }, { value: 20 }] });
+    });
     it('drops an empty unit rather than the deck', () => {
-        expect(chartOf(read(chart([{ label: 'A', pct: 30, value: null }], { unit: '' })))).toEqual(chart([{ label: 'A', pct: 30 }]));
+        expect(chartOf(read(chart([{ label: 'A', pct: 30 }], { unit: '' })))).toEqual(chart([{ label: 'A', pct: 30 }]));
+    });
+    it.each([{ value: null, pct: 30 }, { value: '' }, {}])('says a figure is missing instead of inventing a bar: %j', (bar) => {
+        expect(read(chart([{ label: 'A', ...bar }])).slides[0].blocks[0]).toMatchObject({ kind: 'table', rows: [['A', '—']] });
     });
 });
 
 describe('the figure checks read the real figure', () => {
+    it('as it is printed, so a hidden rounding is found', () => {
+        const deck = read({ kind: 'bar-chart', unit: '%', bars: [{ label: 'A', value: 45, bindingId: 'b' }, { label: 'B', value: 22.5 }] });
+        expect(irOccurrences(deck).filter((o) => o.path.endsWith('.value')).map((o) => o.displayed)).toEqual(['45.0%', '22.5%']);
+        expect(validateOccurrences(irOccurrences(deck), { b: { value: 45.3, unit: '%', metric: 'share' } as never }).map((f) => f.ruleId)).toEqual(['OCC-VALUE-CHANGED']);
+    });
     const bound = (value: number, unit: string) => {
         const deck = read({ kind: 'bar-chart', unit: 'thousand', bars: [{ label: 'Q1', value: 310, bindingId: 'b' }, { label: 'Q2', value: 390 }] });
         return validateOccurrences(irOccurrences(deck), { b: { value, unit, metric: 'cups' } as never }).map((f) => f.ruleId);

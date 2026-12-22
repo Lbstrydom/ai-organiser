@@ -318,7 +318,7 @@ Makes presentation (PPTX) + DOCX exports on-brand and **template-ready**: a vaul
 
 `barFigures.ts` is the one place that says what a bar reads and how long it is; both renderers, the occurrence check and the slide checks use it. A bar has `value` (the real figure) and the chart has `unit`; `pct` is only the length relative to the largest bar and is always computed by code (`normaliseBarChart`, run before strict validation), whatever the model wrote. All bars show one precision, and a unit longer than 16 characters moves to the axis label. Figures that do not fit inside the shortest bar stand beside the bars, for the whole chart. A native PowerPoint chart holds the real values and its axis starts at zero, because PowerPoint otherwise cuts the axis when values are close.
 
-- Figures that cannot share one scale (one missing, a range, another unit) become a table of the figures as written: never a guessed bar.
+- Figures that cannot share one scale (one missing or empty, a range, another unit) become a table of the figures as written: never a guessed bar.
 - A deck saved with only `pct` opens and renders as before, with `%` on screen: its real figures are not recoverable, so rebuild the slide to get them.
 - Tests: `barFigures`, `irToPptxTemplate`, `occurrences`.
 

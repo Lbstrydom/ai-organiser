@@ -208,7 +208,7 @@ describe('renderDeckToPptx in template mode', () => {
             addSlide() {
                 const on: (typeof sizes)[number] = []; sizes.push(on);
                 const rec = (op: string, o: Record<string, number>, text?: unknown) => { on.push({ op, pt: o.fontSize, o, text }); };
-                return { addText: (x: unknown, o: Record<string, number>) => rec('text', o, x), addShape: (_: string, o: Record<string, number>) => rec('shape', o), addTable: (r: unknown, o: Record<string, number>) => rec('table', o, r), addChart: (_: unknown, _d: unknown, o: Record<string, number>) => rec('chart', o), addImage: (o: Record<string, number>) => rec('image', o), addNotes() {} };
+                return { addText: (x: unknown, o: Record<string, number>) => rec('text', o, x), addShape: (_: string, o: Record<string, number>) => rec('shape', o), addTable: (r: unknown, o: Record<string, number>) => rec('table', o, r), addChart: (_: unknown, data: unknown, o: Record<string, number>) => rec('chart', o, data), addImage: (o: Record<string, number>) => rec('image', o), addNotes() {} };
             }
             async write() { return new ArrayBuffer(8); }
         }
@@ -260,11 +260,13 @@ describe('renderDeckToPptx in template mode', () => {
         expect((word.length * step.pt! * 0.58) / 72).toBeLessThanOrEqual(step.o.w);
     });
 
-    it.each([['a line chart', LINE], ['a bar chart', BARS], ['a diagram', TIMELINE]])('continues %s that gets too little room on the next slide', async (_, block) => {
+    it.each([['a line chart', LINE, ['Cups', 'Q1', 'Q2']], ['a bar chart', BARS, ['310', '340', '360', '390', 'Q1', 'Q4']], ['a diagram', TIMELINE, ['Survey', 'Pilot opens', 'Contract renewed', 'Full rollout']]])('continues %s that gets too little room, whole, on the next slide', async (_, block, parts) => {
         const { slides } = await draw(para(110), para(45), block);
         expect(slides).toHaveLength(2);
         expect(slides[0].every((x) => x.op === 'text')).toBe(true);
-        expect(slides[1].length).toBeGreaterThan(0);
+        const there = JSON.stringify(slides[1].map((x) => x.text));
+        const here = JSON.stringify(slides[0].map((x) => x.text));
+        for (const p of parts) { expect(there).toContain(p); expect(here).not.toContain(p); }
     });
 
     it('refuses rather than ship a column with content left off, and says on which slide', async () => {

@@ -911,6 +911,9 @@ async function renderColumn(s: SlideLike, blocks: LeafBlock[], box: Box, slideIn
     });
 }
 
+/** Least width (inches) kept for the bars themselves. */
+const MIN_TRACK_IN = 0.4;
+
 function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' }>, box: Box, slideIndex: number, st: RenderState): number {
     const { theme } = st;
     const n = block.bars.length;
@@ -966,7 +969,8 @@ function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' 
         const labelW = 1.9;
         const barPt = IR_RENDER_SPEC.font.barPctPt(theme);
         const inside = !figures || figuresFitInside(figures, box.w - labelW - 0.1, barPt);
-        const figureW = figures && !inside ? figureWidthIn(figures.texts, barPt) : 0;
+        // In a narrow column a long figure wraps rather than take the room of the bars.
+        const figureW = figures && !inside ? Math.min(figureWidthIn(figures.texts, barPt), box.w - labelW - 0.1 - MIN_TRACK_IN) : 0;
         block.bars.forEach((bar, i) => {
             const y = box.y + i * (rowH + 0.06);
             s.addText(bar.label, { x: box.x, y, w: labelW, h: rowH, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.barLabelPt(theme), bold: true, color: hx(theme.primaryColor), align: 'right', valign: 'middle' });
@@ -1202,7 +1206,7 @@ function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box
         ? Math.min(available, [block.headers, ...shown].reduce((acc, r) => acc + reflowRowHeight(r, colW, pt, st.scale), 0))
         : Math.min(available, (body.length + 1) * TABLE_ROW_H);
     if (st.scale > 1) for (const row of [block.headers, ...shown]) row.forEach((c, i) => needWords(st, c, colW[i] - 0.2, pt));
-    const stretch = st.grow > 0 ? Math.min(2, (h + st.grow) / h) : 1;
+    const stretch = st.reflow && st.grow > 0 ? Math.min(2, (h + st.grow) / h) : 1;
     s.addTable([header, ...body], {
         x: box.x, y: box.y, w: box.w, colW,
         ...(stretch > 1 ? { rowH: [block.headers, ...shown].map((r) => reflowRowHeight(r, colW, pt, st.scale) * stretch) } : {}),
