@@ -7,6 +7,7 @@ import { isBrandAvailable, isOnBrandAvailable, loadBrandTheme } from '../src/ser
 import { resolveBrandRenderContext } from '../src/services/export/brand/brandRenderContext';
 import { PresentationThemeResolver } from '../src/ui/chat/presentation/presentationThemeResolver';
 import type { ModalContext } from '../src/ui/chat/ChatModeHandler';
+import { PresentationModeHandler } from '../src/ui/chat/PresentationModeHandler';
 import type { ExportTheme } from '../src/services/export/exportTheme';
 
 /** Every reader of the brand (switch, slides, preview, export) uses the file in the brand folder of the settings. */
@@ -68,6 +69,28 @@ describe('the brand folder setting is the one home of the brand', () => {
         s.brandFolderPath = 'Other';
         expect((await resolver.resolve(ctx, true)).primaryColor.toUpperCase()).toBe('445566');
         expect(await exported()).toBe('445566');
+    });
+});
+
+describe('an open slides window', () => {
+    it('reads the brand again when the folder or the file changes, and only then', async () => {
+        const files: Record<string, string> = { [FOLDER_FILE]: guide('#112233'), 'Other/brand-guidelines.md': guide('#445566') };
+        const map = new Map(Object.keys(files).map((p) => [p, createTFile(p)]));
+        let reads = 0;
+        const app = { vault: { getAbstractFileByPath: (p: string) => map.get(p) ?? null, cachedRead: async (f: { path: string }) => { reads++; return files[f.path]; } } } as unknown as App;
+        const s = settings();
+        const ctx = { app, plugin: { settings: s }, fullPlugin: { settings: s } } as unknown as ModalContext;
+        const h = new PresentationModeHandler() as unknown as { brandEnabled: boolean; getTheme(c: ModalContext): Promise<{ colors: { primary: string } }> };
+        h.brandEnabled = true;
+        const primary = async (): Promise<string> => (await h.getTheme(ctx)).colors.primary.toUpperCase();
+        expect(await primary()).toBe('#112233');
+        await primary();
+        expect(reads).toBe(1);
+        files[FOLDER_FILE] = guide('#778899');
+        map.get(FOLDER_FILE)!.stat.mtime += 1000;
+        expect(await primary()).toBe('#778899');
+        s.brandFolderPath = 'Other';
+        expect(await primary()).toBe('#445566');
     });
 });
 

@@ -101,6 +101,13 @@ export function findBrandFile(app: App, settings: AIOrganiserSettings): TFile | 
     return null;
 }
 
+/** Changes when another brand file is used or the used one is edited; empty without one (or without a vault, as in stub contexts). */
+export function brandFileStamp(app: App | undefined, settings: Parameters<typeof findBrandFile>[1]): string {
+    if (typeof app?.vault?.getAbstractFileByPath !== 'function') return '';
+    const file = findBrandFile(app, settings);
+    return file ? `${file.path}:${file.stat?.mtime ?? 0}` : '';
+}
+
 /** Where the brand guidelines file belongs: in the brand folder of the settings. */
 export const brandGuidelinesPath = (settings: AIOrganiserSettings): string => normalizePath(`${getBrandFolder(settings)}/${BRAND_GUIDELINES_FILE}`);
 

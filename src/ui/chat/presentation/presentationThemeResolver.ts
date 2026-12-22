@@ -15,7 +15,7 @@ import { TFile } from 'obsidian';
 import type { ModalContext } from '../ChatModeHandler';
 import type { ExportTheme } from '../../../services/export/exportTheme';
 // Single shared brand-folder resolver + guidelines filename (audit M4/M9/M10).
-import { getBrandFolder, findBrandFile, brandFontsSignature, getBrandFonts } from '../../../services/export/brand/brandAssets';
+import { getBrandFolder, brandFileStamp, brandFontsSignature, getBrandFonts } from '../../../services/export/brand/brandAssets';
 
 export class PresentationThemeResolver {
     private cache: { sig: string; theme: ExportTheme } | null = null;
@@ -36,10 +36,7 @@ export class PresentationThemeResolver {
         // Cache key gains brandEnabled + brand-folder mtime so a brand-file edit
         // (or a toggle of the per-deck On-brand state) busts the cached theme.
         const folderPath = getBrandFolder(s);
-        // Defensive: some call paths (and tests) provide a stub `app` without a
-        // vault — only the brand path needs it, and only when brandEnabled.
-        const brandFile = typeof ctx.app?.vault?.getAbstractFileByPath === 'function' ? findBrandFile(ctx.app, s) : null;
-        const brandStamp = brandFile ? `${brandFile.path}:${brandFile.stat?.mtime ?? 0}` : '';
+        const brandStamp = brandFileStamp(ctx.app, s);
         // Embedded-font fingerprint busts the memo when a brand font is added/edited.
         const fontsSig = (brandEnabled && ctx.app?.vault) ? brandFontsSignature(ctx.app, s) : '';
         const sig = [
