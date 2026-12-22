@@ -4,7 +4,7 @@
  */
 
 import type { TaskType } from './taskTypes';
-import { parseClaudeModel, type ClaudeModelParts } from '../services/adapters/modelCapabilities';
+import { parseClaudeModel } from '../services/adapters/modelCapabilities';
 
 export interface ModelCapabilities {
 	vision: boolean;
