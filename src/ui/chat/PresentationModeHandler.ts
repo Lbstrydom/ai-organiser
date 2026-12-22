@@ -67,7 +67,9 @@ import type { StoryboardJudge, StructuralAuditResult } from '../../services/chat
 import { resolveProviderProfile } from '../../services/providerProfile';
 import { CloudLLMService } from '../../services/cloudService';
 import { resolveStoryboardModelOverride } from './presentation/speedPillModel';
-import { PROVIDER_ENDPOINT } from '../../services/adapters/providerRegistry';
+import { ALL_ADAPTERS } from '../../services/adapters/providerRegistry';
+import { resolveProviderConnection } from '../../services/apiKeyHelpers';
+import { isAzureMode } from '../../services/azure/endpointResolver';
 import type { AdapterType } from '../../services/adapters';
 import { ResearchSearchService } from '../../services/research/researchSearchService';
 import { PolishSelectorModal, type PolishSubmit } from '../modals/PolishSelectorModal';
@@ -107,7 +109,7 @@ import { EditScopeController } from './presentation/editScopeController';
 import { PresentationDeckStore } from './presentation/presentationDeckStore';
 import { PresentationCanvasView } from './presentation/presentationCanvasView';
 import { PresentationRunController, type RunToken } from './presentation/presentationRunController';
-import { azureCapabilityModel, mainCapabilityModel } from '../../services/azure/azureModelSync';
+import { azureCapabilityModel, effectiveAzureClaudeDeployment, effectiveAzureGptModel, mainCapabilityModel } from '../../services/azure/azureModelSync';
 
 /** Bundled params for the runGenerate/runRefine helpers — keeps method
  *  signatures under the max-param lint threshold. */
@@ -127,11 +129,11 @@ interface RunContext {
     criticNoticeShown?: boolean;
 }
 
-/** Where a role runs. `downgrade` is set when a chosen critic model could not be reached and the role ran on main. */
+/** Where a role runs. `downgrade` is set when the reviewer could not run on another model and ran on main; `chosen` = the user picked it. */
 interface RoleRun {
     context: LLMFacadeContext;
     modelOverride: string;
-    downgrade?: { reason: DowngradeReason; ranOn: 'main'; provider: string; model: string };
+    downgrade?: { reason: DowngradeReason; chosen: boolean; ranOn: 'main'; provider: string; model: string };
 }
 
 /** The saved storyline note no longer holds what was written to it. */
@@ -816,36 +818,61 @@ export class PresentationModeHandler implements ChatModeHandler {
         const r = { ctx, llmCtx };
         const plugin = r.ctx.fullPlugin;
         const s = plugin.settings;
-        const hasKey = (p: AdapterType) => !!(s.providerSettings?.[p]?.apiKey || (s.cloudServiceType === p && s.cloudApiKey));
         const profile = await resolveProviderProfile(plugin);
+        const reviewerFamily = this.deck?.featurePolicy?.reviewerFamily ?? 'main';
+        const ready = await this.connectedProviders(plugin, reviewerFamily);
         // O9: with the framework's reviewerFamily 'other', an unset critic prefers the other model family;
         // every other case (and every other role) is exactly resolvePresentationRole.
         const resolved = resolveReviewerFamily(role, {
-            profile, roles: s.presentationModelRoles, hasKey,
-            reviewerFamily: this.deck?.featurePolicy?.reviewerFamily ?? 'main',
-            azureDeployment: (p) => s.providerSettings?.[p]?.model || undefined,
+            profile, roles: s.presentationModelRoles, reviewerFamily,
+            hasKey: (p) => ready.has(p),
+            azureDeployment: (p) => (p === 'azure-openai' ? effectiveAzureGptModel(s) : effectiveAzureClaudeDeployment(s)),
         });
         if (!resolved.ok) return { context: r.llmCtx, modelOverride: '' };
         const resolvedRole = resolved.value;
-        // A critic whose chosen provider could not be used ran on main: say so, never a silent swap (D3).
+        const chosen = !!s.presentationModelRoles?.independentCritic;
+        // A critic whose provider could not be used ran on main: say so, never a silent swap (D3).
         if (settingForRole(role) === 'independentCritic' && resolvedRole.fellBackToMain) {
-            return { context: r.llmCtx, modelOverride: '', downgrade: { reason: 'provider-unavailable', ranOn: 'main', provider: profile.provider, model: profile.model } };
+            return { context: r.llmCtx, modelOverride: '', downgrade: { reason: 'provider-unavailable', chosen, ranOn: 'main', provider: profile.provider, model: profile.model } };
         }
         if (resolvedRole.warning) logger.warn('Presentation', `${role} role: ${resolvedRole.warning}`);
         // A critic with a chosen model is routed by the capability table (llm-option-fidelity D3);
         // the generator and an unchosen ("Main") critic keep the legacy path below.
         if (settingForRole(role) === 'independentCritic' && (resolvedRole.modelOverride || resolvedRole.crossProvider)) {
-            return this.routeCritic(r.ctx, r.llmCtx, resolvedRole, profile);
+            return this.routeCritic(r.ctx, r.llmCtx, resolvedRole, profile, chosen);
         }
         if (!resolvedRole.crossProvider) return { context: r.llmCtx, modelOverride: resolvedRole.modelOverride };
         if (resolvedRole.provider === 'local') return { context: r.llmCtx, modelOverride: '' };
-        const apiKey = s.providerSettings?.[resolvedRole.provider]?.apiKey || (s.cloudServiceType === resolvedRole.provider ? s.cloudApiKey : '') || '';
-        if (!apiKey) return { context: r.llmCtx, modelOverride: '' };
-        const endpoint = PROVIDER_ENDPOINT[resolvedRole.provider] || '';
-        const service = new CloudLLMService({ type: resolvedRole.provider, apiKey, modelName: resolvedRole.resolvedModel, endpoint,
-            capabilityModel: azureCapabilityModel(s, resolvedRole.provider, resolvedRole.resolvedModel) }, r.ctx.app);
+        const context = await this.specialistContext(r.ctx, resolvedRole.provider, resolvedRole.resolvedModel);
+        return { context: context ?? r.llmCtx, modelOverride: '' };
+    }
+
+    /**
+     * The providers a role may need that are set up (key found, and for Azure an endpoint). Only the
+     * chosen ones and, for an unchosen reviewer, the possible other-family ones are looked up; in Azure
+     * mode a personal Claude or OpenAI key is not even read.
+     */
+    private async connectedProviders(plugin: ModalContext['fullPlugin'], reviewerFamily: 'main' | 'other'): Promise<Set<AdapterType>> {
+        const s = plugin.settings;
+        const wanted = new Set<string>(Object.values(s.presentationModelRoles ?? {}).filter((p): p is string => !!p));
+        if (reviewerFamily === 'other' && !s.presentationModelRoles?.independentCritic) {
+            wanted.add('azure-claude').add('azure-openai');
+            if (!isAzureMode(s)) wanted.add('claude').add('openai');
+        }
+        const known = ALL_ADAPTERS.filter((p) => wanted.has(p));
+        const found = await Promise.all(known.map((p) => resolveProviderConnection(plugin, p)));
+        return new Set(known.filter((_p, i) => found[i] !== null));
+    }
+
+    /** A service of its own for a role on another provider; null when that provider is not set up. */
+    private async specialistContext(ctx: ModalContext, provider: AdapterType, modelName: string): Promise<LLMFacadeContext | null> {
+        const s = ctx.fullPlugin.settings;
+        const connection = await resolveProviderConnection(ctx.fullPlugin, provider);
+        if (!connection) return null;
+        const service = new CloudLLMService({ type: provider, modelName, ...connection,
+            capabilityModel: azureCapabilityModel(s, provider, modelName) }, ctx.app);
         if (s.debugMode) service.setDebugMode(true);
-        return { context: { llmService: service, settings: s }, modelOverride: '' };
+        return { llmService: service, settings: s };
     }
 
     /**
@@ -853,46 +880,43 @@ export class PresentationModeHandler implements ChatModeHandler {
      * carries the model in its own config, or an explicit downgrade onto main. Never a
      * silent swap (llm-option-fidelity D3). The decision is read from the capability table.
      */
-    private routeCritic(ctx: ModalContext, llmCtx: LLMFacadeContext, resolvedRole: ResolvedRole, profile: { provider: string; model: string }): RoleRun {
-        const r = { ctx, llmCtx };
-        const s = r.ctx.fullPlugin.settings;
+    private async routeCritic(ctx: ModalContext, llmCtx: LLMFacadeContext, resolvedRole: ResolvedRole, profile: { provider: string; model: string }, chosen: boolean): Promise<RoleRun> {
         const downgrade = (reason: DowngradeReason): RoleRun => ({
-            context: r.llmCtx, modelOverride: '', downgrade: { reason, ranOn: 'main', provider: profile.provider, model: profile.model },
+            context: llmCtx, modelOverride: '', downgrade: { reason, chosen, ranOn: 'main', provider: profile.provider, model: profile.model },
         });
         const decision = routeRole(resolvedRole.provider, !resolvedRole.crossProvider);
         if (decision.route === 'downgrade') return downgrade(decision.reason);
-        if (decision.route === 'per-call') return { context: r.llmCtx, modelOverride: resolvedRole.modelOverride };
-        const provider = resolvedRole.provider as AdapterType;
-        const apiKey = s.providerSettings?.[provider]?.apiKey || (s.cloudServiceType === provider ? s.cloudApiKey : '') || '';
-        if (!apiKey) return downgrade('override-unsupported');
-        const endpoint = (!resolvedRole.crossProvider && s.cloudEndpoint) || PROVIDER_ENDPOINT[provider] || '';
-        const service = new CloudLLMService({ type: provider, apiKey, modelName: resolvedRole.resolvedModel, endpoint,
-            capabilityModel: azureCapabilityModel(s, provider, resolvedRole.resolvedModel) }, r.ctx.app);
-        if (s.debugMode) service.setDebugMode(true);
-        return { context: { llmService: service, settings: s }, modelOverride: '' };
+        if (decision.route === 'per-call') return { context: llmCtx, modelOverride: resolvedRole.modelOverride };
+        const context = await this.specialistContext(ctx, resolvedRole.provider as AdapterType, resolvedRole.resolvedModel);
+        return context ? { context, modelOverride: '' } : downgrade('provider-unavailable');
     }
 
     /**
-     * The single critic notice for a run: the downgrade text when the critic's model could not
-     * be reached, followed by the independence outcome when that is `same` or `unknown`. A
-     * `different` outcome adds nothing. Shown at most once per run.
+     * The single reviewer notice for a run, one message for the case. A reviewer the user chose that
+     * ran on main is always said. With nothing chosen, a review that turned out to be independent needs
+     * no notice. Without a downgrade only a `same` or `unknown` outcome is said. At most once per run.
      */
     private announceCritic(r: RunContext, downgrade: RoleRun['downgrade'], independence: Independence): void {
         if (r.criticNoticeShown) return;
         const t = r.ctx.plugin.t;
-        const parts: string[] = [];
-        if (downgrade) {
-            const why = downgrade.reason === 'deployment-routed' ? t.modals.unifiedChat.criticReasonDeployment
-                : downgrade.reason === 'provider-unavailable' ? t.modals.unifiedChat.criticReasonUnavailable
-                : t.modals.unifiedChat.criticReasonNoSwitch;
-            const ranOn = t.modals.unifiedChat.criticRanOn.replace('{model}', downgrade.model).replace('{provider}', downgrade.provider);
-            parts.push(formatGuidance(describeError(t, 'critic-model-unavailable')), why, ranOn);
+        let text = '';
+        if (downgrade?.chosen) {
+            text = formatGuidance(describeError(t, downgrade.reason === 'provider-unavailable' ? 'reviewer-not-set-up' : 'reviewer-cannot-switch'));
+        } else if (independence !== 'different') {
+            if (downgrade) text = formatGuidance(describeError(t, 'reviewer-no-other-model'));
+            else text = independence === 'same' ? t.modals.unifiedChat.criticSameModel : t.modals.unifiedChat.criticUnknownModel;
         }
-        if (independence === 'same') parts.push(t.modals.unifiedChat.criticSameModel);
-        else if (independence === 'unknown') parts.push(t.modals.unifiedChat.criticUnknownModel);
-        if (parts.length === 0) return;
+        if (!text) return;
+        if (downgrade) logger.debug('Presentation', `reviewer ran on main: ${downgrade.reason} -> ${downgrade.provider} ${downgrade.model}`);
         r.criticNoticeShown = true;
-        new Notice(parts.join(' '), 10000);
+        new Notice(text, 10000);
+    }
+
+    /** The reviewer's own call failed, so nothing was reviewed. A review on the plain main model stays silent, as before. */
+    private announceReviewerFailure(r: RunContext, critic: RoleRun): void {
+        if (r.criticNoticeShown || (critic.context === r.llmCtx && !critic.modelOverride && !critic.downgrade)) return;
+        r.criticNoticeShown = true;
+        new Notice(formatGuidance(describeError(r.ctx.plugin.t, 'reviewer-failed')), 10000);
     }
 
     /**
@@ -1060,6 +1084,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             ...(critic.modelOverride ? { modelOverride: critic.modelOverride } : {}),
             getGeneratorFidelity: () => r.generatorFidelity,
             onIndependence: (independence) => this.announceCritic(r, critic.downgrade, independence),
+            onFailure: () => this.announceReviewerFailure(r, critic),
         });
     }
 

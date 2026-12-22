@@ -42,6 +42,8 @@ export interface RoleResolveContext {
     roles: PresentationModelRoles;
     /** Key-presence probe (a chosen non-main provider needs a key, else we fall back to Main). */
     hasKey: (provider: AdapterType) => boolean;
+    /** The user's configured Azure deployment for a surface. Default: the pinned default in `azureDefaults.ts`. */
+    azureDeployment?: (provider: 'azure-claude' | 'azure-openai') => string | undefined;
 }
 
 export interface ResolvedRole {
@@ -117,8 +119,16 @@ function concreteIdentity(f: Fidelity | undefined): { provider: Fidelity['provid
  * (D1/D3). `same` and `different` need two concrete identities; everything else,
  * including a missing `fidelity`, is `unknown` — never independent. Equal routing
  * evidence never proves `same`, and unequal routing evidence never proves `different`.
+ * One exception: two calls that ran on providers which each serve a single, different
+ * family (Azure Claude and Azure OpenAI) are `different` whatever name the reply carries,
+ * because a deployment may report an alias.
  */
 export function independenceFor(generator: Fidelity | undefined, critic: Fidelity | undefined): Independence {
+    if (generator && critic) {
+        const gp = providerFamily(generator.provider);
+        const cp = providerFamily(critic.provider);
+        if (gp !== 'other' && cp !== 'other' && gp !== cp) return 'different';
+    }
     const g = concreteIdentity(generator);
     const c = concreteIdentity(critic);
     if (!g || !c) return 'unknown';
@@ -150,6 +160,15 @@ function mainResolution(profile: ProviderProfile, warning?: string, fellBackToMa
     };
 }
 
+const AZURE_SURFACES: readonly AdapterType[] = ['azure-claude', 'azure-openai'];
+
+/** The model of a service built for `provider`: on Azure the user's own deployment, else the quality tier. */
+function specialistModelFor(provider: AdapterType, ctx: RoleResolveContext): string {
+    return AZURE_SURFACES.includes(provider)
+        ? ctx.azureDeployment?.(provider as 'azure-claude' | 'azure-openai') || PROVIDER_DEFAULT_MODEL[provider]
+        : qualityModelFor(provider);
+}
+
 /** The quality-tier model of a provider: its `latest-*` sentinel resolved against the live catalog. */
 function qualityModelFor(provider: AdapterType): string {
     return resolveForProvider(provider, '') || PROVIDER_DEFAULT_MODEL[provider] || '';
@@ -179,7 +198,7 @@ export function resolvePresentationRole(role: PresentationRole, ctx: RoleResolve
         return ok(mainResolution(ctx.profile, `No API key for ${provider} — using the main provider instead.`, true));
     }
 
-    const resolvedModel = qualityModelFor(provider);
+    const resolvedModel = isMain ? qualityModelFor(provider) : specialistModelFor(provider, ctx);
     const result: ResolvedRole = {
         provider,
         resolvedModel,
@@ -210,11 +229,7 @@ export interface ReviewerFamilyContext extends RoleResolveContext {
     reviewerFamily: 'main' | 'other';
     /** Is this Azure surface set up (endpoint and key)? Default: `hasKey`. */
     azureConfigured?: (provider: 'azure-claude' | 'azure-openai') => boolean;
-    /** The user's configured Azure deployment for a surface. Default: the pinned default in `azureDefaults.ts`. */
-    azureDeployment?: (provider: 'azure-claude' | 'azure-openai') => string | undefined;
 }
-
-const AZURE_SURFACES: readonly AdapterType[] = ['azure-claude', 'azure-openai'];
 
 /**
  * Resolve a presentation role with the reviewer-family rule (O9, plan §2.2 "Independence and
@@ -224,7 +239,7 @@ const AZURE_SURFACES: readonly AdapterType[] = ['azure-claude', 'azure-openai'];
  * order: the same Azure resource's other surface, then the direct provider with a stored key.
  * Everything else is exactly `resolvePresentationRole` (an explicit choice wins; any other family
  * has no fixed opposite). When no other-family provider is configured the result is the main
- * provider with `fellBackToMain: true`, which the handler shows as `critic-model-unavailable`. Never throws.
+ * provider with `fellBackToMain: true`, which the handler shows as `reviewer-no-other-model`. Never throws.
  */
 export function resolveReviewerFamily(role: PresentationRole, ctx: ReviewerFamilyContext): Result<ResolvedRole> {
     // Never throws (audit B-r5 H3): the plain resolution is guarded too, and a failure there is an error result.
@@ -255,9 +270,7 @@ export function resolveReviewerFamily(role: PresentationRole, ctx: ReviewerFamil
             return ok(mainResolution(ctx.profile, `No ${wantClaude ? 'Claude' : 'OpenAI'} provider is configured for an independent review — it runs on the main provider.`, true));
         }
         const isMain = provider === ctx.profile.provider;
-        const resolvedModel = AZURE_SURFACES.includes(provider)
-            ? ctx.azureDeployment?.(provider as 'azure-claude' | 'azure-openai') || PROVIDER_DEFAULT_MODEL[provider]
-            : qualityModelFor(provider);
+        const resolvedModel = specialistModelFor(provider, ctx);
         const result: ResolvedRole = {
             provider,
             resolvedModel,

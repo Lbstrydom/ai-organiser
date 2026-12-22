@@ -36,6 +36,8 @@ export interface CriticOptions {
     getGeneratorFidelity?: () => Fidelity | undefined;
     /** The sharper checklist (policy `criticChecklist`, plan §4.6): adds the closed argument-fault kinds. Absent or false → today's prompt, byte-identical. */
     criticChecklist?: boolean;
+    /** Called once when the critic call failed (not when the person stopped it): nothing was reviewed. */
+    onFailure?: () => void;
     /** Called once after a successful critic call with the recomputed independence. */
     onIndependence?: (independence: Independence) => void;
 }
@@ -152,7 +154,11 @@ export function buildStoryboardJudge(
                 ...(options.modelOverride ? { modelOverride: options.modelOverride } : {}),
             });
             if (options.signal?.aborted) return { findings: [] };
-            if (!r.success || !r.content) return { findings: [] };
+            if (!r.success || !r.content) {
+                logger.warn('Presentation', `independent critic call failed: ${r.error ?? 'empty reply'}`);
+                options.onFailure?.();
+                return { findings: [] };
+            }
             const findings = parseCriticFindings(r.content, options.criticChecklist === true);
             if (!options.getGeneratorFidelity && !options.onIndependence) return { findings };
             // The identity getter and the notice hook are auxiliary: a throw in either must not
