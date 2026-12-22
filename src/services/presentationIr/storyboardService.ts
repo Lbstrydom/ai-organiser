@@ -23,7 +23,7 @@ import { getModelOutputLimit } from '../tokenLimits';
 import type { Fidelity } from '../types';
 import type { JudgementVisualsMode } from './featurePolicy';
 import { outlineItems } from './outlineItems';
-import { outlineBlocks } from './outlineBlocks';
+import { outlineBlocks, visualRestatesLines } from './outlineBlocks';
 
 export interface GenerateStoryboardOptions {
     outputLanguage?: string;
@@ -440,14 +440,19 @@ function visualBlockFor(v: VisualData, catalog: readonly EvidenceSpan[], options
 
 function slideToIr(slide: StoryboardSlide, catalog: readonly EvidenceSpan[], options: TranslateOptions = {}): SlideIr {
     const blocks: Block[] = [];
+    let restated = false;
     if (slide.points?.length) {
         // Content contract: the slide's items in their plain layout (steps a process, figures cards, a list).
-        blocks.push(...outlineBlocks(outlineItems(slide.id, slide.points)));
+        const items = outlineItems(slide.id, slide.points);
+        blocks.push(...outlineBlocks(items));
+        // A text visual that only restates the lines is not drawn beside them: nothing shows twice.
+        restated = visualRestatesLines(slide.visual_data, items);
+        if (restated) logger.debug('Presentation', `slide ${slide.id}: its ${slide.visual_data.type} restates its lines, so only the lines are shown`);
     } else if (slide.core_message && slide.core_message !== slide.action_title) {
         // Supporting line first (Gestalt: title carries the message, body supports).
         blocks.push({ kind: 'paragraph', text: slide.core_message });
     }
-    const visual = visualBlockFor(slide.visual_data, catalog, options);
+    const visual = restated ? null : visualBlockFor(slide.visual_data, catalog, options);
     if (visual) blocks.push(visual);
     // Provenance (Cluster C): renderers can surface the action title; audits/repair
     // trace a rendered slide back to its storyboard origin.

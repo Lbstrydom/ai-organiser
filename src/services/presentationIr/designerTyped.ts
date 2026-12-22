@@ -49,10 +49,29 @@ export function bodyOf(items: readonly SlideItem[]): { lead?: SlideItem; rest: S
 }
 
 /** The rest of the body when it is all one kind of flat line, within [min, max]; else null. */
-function run(items: readonly SlideItem[], role: SlideItem['role'], min: number, max: number): SlideItem[] | null {
-    const { rest } = bodyOf(items);
-    if (rest.length < min || rest.length > max || !flat(rest) || rest.some((i) => i.role !== role)) return null;
-    return rest;
+/**
+ * The slide's run of consecutive top-level lines of one kind (none with children), when it holds
+ * `min`..`max` lines. The pattern takes only that run; every other line keeps its place around it
+ * (designerPass recomposes the slide), so a supporting point or a risk never blocks a process.
+ */
+function run(items: readonly SlideItem[], role: SlideItem['role'] | readonly SlideItem['role'][], min: number, max: number): SlideItem[] | null {
+    const roles: readonly SlideItem['role'][] = Array.isArray(role) ? role : [role as SlideItem['role']];
+    const lines = lineItems(items);
+    const runs: SlideItem[][] = [];
+    let cur: SlideItem[] = [];
+    lines.forEach((l, k) => {
+        const hasChildren = lines[k + 1]?.parentId === l.itemId;
+        const fits = roles.includes(l.role) && (l.depth ?? 0) === 0 && !hasChildren;
+        if (fits) { cur.push(l); return; }
+        if (cur.length) runs.push(cur);
+        cur = [];
+    });
+    if (cur.length) runs.push(cur);
+    // One run of the kind: two separate runs would need reordering the slide's lines, which code never does.
+    const real = runs.filter((r) => r.length > 0);
+    if (real.length !== 1) return null;
+    const only = real[0];
+    return only.length >= min && only.length <= max ? only : null;
 }
 
 const slot = (name: string, n: number, maxChars: number, from: 'sentence' | 'row'): MenuSlot => ({ name, min: n, max: n, maxChars, from });
@@ -139,7 +158,16 @@ function shapeFor(id: string, slide: StoryboardSlide, items: readonly SlideItem[
             if (!opts || opts.some((o) => !o.detail || o.text.length > cap('options-recommendation', 'name') || o.detail.length > cap('options-recommendation', 'point'))) return null;
             return { itemKind: 'sentence', pool: opts, slots: [slot('recommended', 1, cap('options-recommendation', 'name'), 'sentence')] };
         }
-        case 'pros-cons':
+        case 'pros-cons': {
+            // Lines marked Pro: / Con: are sorted by code: the designer only chooses the pattern.
+            const sides = run(items, ['pro', 'con'], 2, 10);
+            if (sides && sides.some((i) => i.role === 'pro') && sides.some((i) => i.role === 'con')) {
+                const point = cap(id, 'point');
+                if (sides.filter((i) => i.role === 'pro').length > 5 || sides.filter((i) => i.role === 'con').length > 5 || sides.some((i) => i.text.length > point)) return null;
+                return { itemKind: 'sentence', pool: sides, slots: [] };
+            }
+        }
+        // falls through: unmarked points are sorted by the designer
         case 'before-after': {
             if (lines.length < 2 || lines.length > 10 || !flat(lines) || lines.some((i) => i.role !== 'point')) return null;
             const point = cap(id, 'point');
@@ -223,6 +251,10 @@ export function buildTypedPattern(id: string, slots: Record<string, unknown>, sl
             const r = refsInOrder('steps');
             if (!r.ok) return r;
             return ok({ kind: 'pattern', pattern: 'next-steps', steps: pool.map((a) => ({ action: txt(a), ...(a.owner ? { owner: txt(a, a.owner) } : {}) })) } as unknown as Block);
+        }
+        case 'pros-cons': {
+            if (!pool.every((i) => i.role === 'pro' || i.role === 'con')) return null;
+            return ok({ kind: 'pattern', pattern: 'pros-cons', pros: pool.filter((i) => i.role === 'pro').map((i) => txt(i)), cons: pool.filter((i) => i.role === 'con').map((i) => txt(i)) } as unknown as Block);
         }
         case 'options-recommendation': {
             const rec = slots.recommended;

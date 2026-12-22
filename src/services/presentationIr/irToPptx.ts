@@ -621,12 +621,9 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
         case 'svg':
             return renderSvg(s, block, box, slideIndex, st);
         case 'two-column': {
-            // TODO(brand): splitColumns() uses absolute MARGIN-based x, so a
-            // two-column slide does not shift with the safe-area side margin /
-            // logo reserve. Single-column + grid paths (which derive x from
-            // box.x) already honour the safe area; column math is left for a
-            // follow-up to avoid reworking the shared layout helper here.
-            const { left, right } = splitColumns();
+            // The columns split THIS box (the slide's brand safe-area content rectangle), the same
+            // split `exhibitWidth` decides column fit with, so nothing lands in a margin or the logo reserve.
+            const { left, right } = splitColumns(box);
             await renderColumn(s, block.left, { x: left.x, y: box.y, w: left.w }, slideIndex, st);
             await renderColumn(s, block.right, { x: right.x, y: box.y, w: right.w }, slideIndex, st);
             return st.footerY - box.y;     // columns consume the remaining zone

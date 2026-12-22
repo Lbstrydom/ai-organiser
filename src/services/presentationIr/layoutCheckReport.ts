@@ -7,7 +7,7 @@
  */
 
 import type { Result } from '../../core/result';
-import type { QualityFinding, QualityFindingCategory } from '../chat/presentationTypes';
+import type { QualityFinding, QualityFindingCategory, QualityResult } from '../chat/presentationTypes';
 import type { RenderCheckResult, RenderFinding, RenderRule } from './renderChecks';
 
 /** User-facing words: the `layoutCheck*` keys of `t.modals.unifiedChat` (passed as is). */
@@ -49,7 +49,41 @@ export function toQualityFindings(findings: readonly RenderFinding[], titleRules
 
 const fill = (s: string, v: Record<string, number>): string => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? String(v[k]) : m));
 
+/** Every finding a layout report produced, by identity: the mark `applyLayoutReport` replaces by. */
+const LAYOUT_FINDINGS = new WeakSet<QualityFinding>();
+const marked = (r: LayoutCheckReport): LayoutCheckReport => { for (const f of r.findings) LAYOUT_FINDINGS.add(f); return r; };
+
+/** True for a finding a layout report produced (so a newer report replaces it, never sits beside it). */
+export function isLayoutFinding(f: QualityFinding): boolean {
+    return LAYOUT_FINDINGS.has(f);
+}
+
+/**
+ * The quality result with `report` IN PLACE OF any earlier layout report (audit M20): the earlier
+ * report's findings are removed before this one's are added, so applying the same report twice,
+ * or two reports of one revision, leaves one copy of each finding. Every other finding (structure,
+ * slide checks, the fast scan) keeps its place.
+ *
+ * `scored`: the report counts toward the score (`renderChecksScored`): the score is recomputed from
+ * the structure findings plus this report, and the findings read structure, layout, then the rest.
+ */
+export function applyLayoutReport(
+    current: QualityResult,
+    report: LayoutCheckReport,
+    scored?: { structure: readonly QualityFinding[]; score: (findings: QualityFinding[]) => QualityResult },
+): QualityResult {
+    const kept = current.findings.filter((f) => !isLayoutFinding(f));
+    if (!scored) return { ...current, findings: [...kept, ...report.findings], layoutStatus: report.status };
+    const structure = [...scored.structure];
+    const others = kept.slice(structure.length);
+    return { ...scored.score([...structure, ...report.findings]), findings: [...structure, ...report.findings, ...others], layoutStatus: report.status };
+}
+
 export function layoutCheckReport(result: Result<RenderCheckResult>, text: LayoutCheckText, titleRules: boolean): LayoutCheckReport {
+    return marked(buildLayoutCheckReport(result, text, titleRules));
+}
+
+function buildLayoutCheckReport(result: Result<RenderCheckResult>, text: LayoutCheckText, titleRules: boolean): LayoutCheckReport {
     const notMeasured: QualityFinding = { category: 'structure', severity: 'LOW', issue: text.layoutNotMeasuredIssue, suggestion: text.layoutNotMeasuredSuggestion };
     if (!result.ok) {
         return { findings: [notMeasured], status: result.error === 'layout-timeout' ? text.layoutChecksTimeout : text.layoutChecksFailed };

@@ -67,6 +67,7 @@ export function markdownToStoryboard(md: string, options: ParseOptions = {}): Re
         let suggested_visual = 'none';
         let visual_data: unknown = { type: 'none' };
         let evidence_span_ids: string[] = [];
+        let visual_dropped: string | undefined;
         const decoded = findAndDecodeAnchor(body);
         if (decoded && !decoded.ok) {
             return err(`storyline: slide "${title}" has a corrupt hidden anchor — fix or remove the <!-- aio-slide … --> line`);
@@ -78,6 +79,7 @@ export function markdownToStoryboard(md: string, options: ParseOptions = {}): Re
             suggested_visual = typeof state.suggested_visual === 'string' ? state.suggested_visual : suggested_visual;
             visual_data = state.visual_data ?? visual_data;
             evidence_span_ids = Array.isArray(state.evidence_span_ids) ? state.evidence_span_ids : [];
+            if (typeof state.visual_dropped === 'string') visual_dropped = state.visual_dropped;
         }
 
         // Supporting prose = ALL `- ` dot-dash bullets INCLUDING their wrapped
@@ -107,7 +109,7 @@ export function markdownToStoryboard(md: string, options: ParseOptions = {}): Re
 
         // Under the contract the lines ARE the slide's content; the schema derives the message from them.
         const points = options.items ? outlineFromMarkdown(body) : [];
-        slides.push({ id, role, action_title: title, core_message, evidence_span_ids, suggested_visual, visual_data, ...(points.length ? { points } : {}) });
+        slides.push({ id, role, action_title: title, core_message, evidence_span_ids, suggested_visual, visual_data, ...(points.length ? { points, ...(visual_dropped ? { visual_dropped } : {}) } : {}) });
     }
 
     // Restore the LLM's section groupings (renderer-gate MEDIUM); omit when absent so

@@ -28,6 +28,8 @@ export const OUTLINE_ITEMS_RULES = `- SUPPORT AS ITEMS, not a paragraph. Give ea
   "Owner: <who> — <action>"   (or "Action: <action>" when no owner is stated)
   "Risk: <risk> — <optional mitigation>"
   "Option: <name> — <what it means>"
+  "Pro: <argument for>" / "Con: <argument against>"
+  An owner is its own line ("Owner: Procurement — Shortlist carriers"), never "…, owner X" inside another line. The lines ARE the slide's content: visual_data adds data the lines do not hold (a series, a matrix, a ranked chart) and never restates them; with only lines, use "visual_data":{"type":"bullets"}.
   Use a prefix ONLY when the line truly is that kind, and keep each slide to one kind where you can (a slide of steps, a slide of figures, a slide of actions); one plain point may introduce them. A caveat or condition is a point, never an Action. Nest a line under another ({"text":...,"children":[...]}) only for a real breakdown (a question into drivers into causes, a team into who reports to whom): at most 3 levels and 12 lines. 2 to 6 lines per slide; each line under ~90 characters.
 - Do not write core_message: it is derived from the points.`;
 

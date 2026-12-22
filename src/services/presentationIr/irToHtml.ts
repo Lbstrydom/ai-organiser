@@ -23,7 +23,7 @@ import { normaliseTimelineBlock, timelineTableBlocks } from './timelineBlocks';
 import { layoutTimeline } from './timelineLayout';
 import { normaliseTreeBlock, treeListBlocks } from './treeBlocks';
 import { layoutTree, TREE_NOTES } from './treeSvg';
-import { exhibitEnv, exhibitSlot, HTML_CONTENT_W_IN, HTML_COLUMN_W_IN, HTML_SIDE_PAD_PX } from './exhibitEnv';
+import { exhibitEnv, exhibitSlot, HTML_CONTENT_W_IN, HTML_SIDE_PAD_PX } from './exhibitEnv';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { ExportTheme } from '../export/exportTheme';
@@ -31,7 +31,7 @@ import { sanitizeSvgMarkup, stripDangerousHtml } from '../../utils/svgSanitize';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
 import { IR_RENDER_SPEC, PX_PER_IN, ptToPx, inToPx } from './irRenderSpec';
-import { SLIDE_W, SLIDE_H, COL_GAP, CONTENT_WIDTH, TRACKER_Y, TRACKER_H } from './irLayout';
+import { SLIDE_W, SLIDE_H, COL_GAP, CONTENT_WIDTH, TRACKER_Y, TRACKER_H, splitColumns } from './irLayout';
 import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
 import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyleRender';
 import { resolvePresentationIcon } from './iconRegistry';
@@ -582,7 +582,8 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
             return `<div style="display:flex;justify-content:center;max-height:${inToPx(CONTENT_WIDTH * IR_RENDER_SPEC.geometry.media.svgAspect)}px;">${clean}</div>`;
         }
         case 'two-column': {
-            const colW = HTML_COLUMN_W_IN;
+            // The one column split (`splitColumns`) of this block's content width, as PowerPoint splits its box.
+            const colW = splitColumns({ x: 0, w: widthIn }).left.w;
             const col = (blocks: LeafBlock[]): string =>
                 `<div class="ir-col" style="flex:1;display:flex;flex-direction:column;gap:${inToPx(IR_RENDER_SPEC.geometry.colSubGapIn)}px;min-width:0;">${blocks.map(b => renderBlockSafe(b, slideIndex, theme, notices, colW, markers)).join('')}</div>`;
             return `<div class="ir-cols" style="display:flex;gap:${inToPx(COL_GAP)}px;flex:1;min-height:0;">${col(block.left)}${col(block.right)}</div>`;

@@ -271,7 +271,7 @@ function continuationId(parent: string, used: Set<string>): string {
 }
 
 /** The two storyboard halves of an accepted split (titles and texts come only from the parent). */
-function splitSlide(slide: StoryboardSlide, items: readonly SlideItem[], afterItemId: string, used: Set<string>): [StoryboardSlide, StoryboardSlide] {
+export function splitSlide(slide: StoryboardSlide, items: readonly SlideItem[], afterItemId: string, used: Set<string>): [StoryboardSlide, StoryboardSlide] {
     const pivot = items.find((i) => i.itemId === afterItemId)!;
     const sentences = items.filter((i) => i.kind === 'sentence');
     const second = { ...slide, id: continuationId(slide.id, used), action_title: `${slide.action_title} (continued)` };
@@ -500,6 +500,13 @@ export async function runDesignerPass(
         if (!deck.ok) return err(`designer: ${deck.error}`);
         const splits = [...decisions].filter(([, d]) => d.kind === 'split').map(([id]) => id);
         logger.debug('Presentation', `designer pass: batches=${batchPlan.batches.length} accepted=${accepted.length} refused=${refused.length} skipped=${skipped.length} calls=${opts.budget.spent}`);
+        // Which slide got what, and why a refusal or skip happened (codes only, never slide text).
+        const detail = [
+            ...accepted.map((a) => `${a.slideId}=${a.choice}`),
+            ...refused.map((r) => `${r.slideId}!${r.reason}`),
+            ...skipped.map((s) => `${s.slideId}-${s.reason}`),
+        ];
+        if (detail.length) logger.debug('Presentation', `designer pass detail: ${detail.join(' ')}`);
         return ok({ deck: deck.value, outcome: { accepted, refused, skipped, splits, findings } });
     } catch (e) {
         logger.warn('Presentation', `designer pass failed: ${e instanceof Error ? e.message : String(e)}`);

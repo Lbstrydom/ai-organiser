@@ -27,6 +27,8 @@ function slideAnchor(slide: StoryboardSlide): string {
         suggested_visual: slide.suggested_visual,
         evidence_span_ids: slide.evidence_span_ids,
         visual_data: slide.visual_data,
+        // Content contract only: the visual that was asked for and could not be drawn, so the finding survives a reload.
+        ...(slide.visual_dropped ? { visual_dropped: slide.visual_dropped } : {}),
     });
 }
 

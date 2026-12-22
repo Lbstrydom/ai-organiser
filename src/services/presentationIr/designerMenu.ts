@@ -118,15 +118,21 @@ function untypedVisualEntry(cap: VisualCapability, slide: StoryboardSlide, items
 }
 
 /** The menu of one slide, ranked: entries sharing the outline visual's relationships first. Deterministic. */
-/** IR kinds PowerPoint receives as a picture, not native shapes, text or charts. */
-const PPTX_PICTURE_KINDS: ReadonlySet<string> = new Set(['image', 'svg', 'custom']);
+/**
+ * IR kinds irToPptx draws as native shapes, text, tables or charts. An allowlist, so a new kind is
+ * never offered until its native painter exists (a test pins this list against the PPTX renderer).
+ */
+export const PPTX_NATIVE_KINDS: ReadonlySet<string> = new Set([
+    'heading', 'paragraph', 'subhead', 'caption', 'bullets', 'callout', 'stat-grid', 'bar-chart', 'process-flow',
+    'table', 'waterfall', 'line-chart', 'pyramid', 'pattern', 'timeline', 'tree', 'two-column',
+]);
 
 /**
  * Export capability is part of selection: the designer is offered only what PowerPoint draws
  * natively (editable shapes, text, tables, charts), so no designed exhibit becomes a picture.
  */
 export function drawnNativelyInPptx(cap: VisualCapability): boolean {
-    return !PPTX_PICTURE_KINDS.has(cap.irKind);
+    return PPTX_NATIVE_KINDS.has(cap.irKind);
 }
 
 export function buildSlideMenu(slide: StoryboardSlide, items: readonly SlideItem[], policy: PresentationFeaturePolicy): MenuEntry[] {

@@ -203,3 +203,41 @@ describe('what a timeline says (status in its own item, reviewer notes as notice
         expect(() => run(b)).toThrow(DisplayTextLeak);
     });
 });
+
+// Audit M17: axis-mode eligibility counted the legend's height but not its width, so a narrow
+// timeline using several statuses drew its legend past the rectangle's right edge.
+describe('the status legend stays inside the rectangle', () => {
+    const statused = (): TimelineBlock => {
+        const n = normaliseTimelineBlock({
+            kind: 'timeline', scale: 'dates', milestones: [
+                { label: 'Dock survey', date: '2025-01', status: 'done', provenance: P },
+                { label: 'Crane trial', date: '2025-09', status: 'current', provenance: P },
+                { label: 'Full service', date: '2026-06', status: 'planned', provenance: P },
+            ],
+        });
+        if (!n.block) throw new Error('fixture degraded');
+        return n.block;
+    };
+
+    it('at every width an axis drawing is sound: the legend wraps or the timeline falls back', () => {
+        for (const w of [1.4, 1.8, 2.2, 2.6, 3, 3.5, 4, 5, 6, 8, 11.8]) {
+            const d = run(statused(), w);
+            if (d.kind === 'drawn') expectSound(d.layout, w);
+        }
+    });
+
+    it('a narrow axis drawing keeps all three legend words, each inside the rectangle', () => {
+        const w = 2.2;
+        const d = run(statused(), w);
+        if (d.kind !== 'drawn' || d.layout.mode !== 'axis') return;
+        const words = texts(d.layout).filter((t) => ['done', 'current', 'planned'].some((s) => t.lines.join(' ').toLowerCase() === s));
+        expect(words).toHaveLength(3);
+        for (const t of words) expect(t.x + t.w).toBeLessThanOrEqual(w + 1e-6);
+    });
+
+    it('a wide timeline keeps its one-row legend (unchanged geometry)', () => {
+        const l = drawn(run(statused(), 11.8));
+        const words = texts(l).filter((t) => ['done', 'current', 'planned'].includes(t.lines.join(' ').toLowerCase()));
+        expect(new Set(words.map((t) => t.y)).size).toBe(1);
+    });
+});

@@ -12,6 +12,7 @@
  *   - `Owner: Ines Marlowe — Sign the lease`  an action with its owner (`Action: …` without one)
  *   - `Risk: Lease delay — start talks now`   a risk, with an optional mitigation
  *   - `Option: Lease — lowest upfront cost`   an option, with an optional description
+ *   - `Pro: …` / `Con: …`                     one side of a trade-off
  *   - an indented line is a child of the line above it (trees come from nesting)
  *
  * The STORED form is the line text exactly as written (`OutlineLine`), so a hand edit survives
@@ -29,7 +30,7 @@ export interface OutlineLine {
     readonly children?: readonly OutlineLine[];
 }
 
-export const OUTLINE_ITEM_KINDS = ['point', 'figure', 'step', 'milestone', 'action', 'risk', 'option'] as const;
+export const OUTLINE_ITEM_KINDS = ['point', 'figure', 'step', 'milestone', 'action', 'risk', 'option', 'pro', 'con'] as const;
 export type OutlineItemKind = typeof OUTLINE_ITEM_KINDS[number];
 
 /** The statuses a line may state, in brackets at its end. The timeline's own vocabulary. */
@@ -69,7 +70,7 @@ export interface OutlineItem {
     readonly line: string;
 }
 
-const PREFIX_RE = /^(?:\*\*|__)?\s*(figure|step|milestone|owner|action|risk|option)\s*:\s*(?:\*\*|__)?\s*/i;
+const PREFIX_RE = /^(?:\*\*|__)?\s*(figure|step|milestone|owner|action|risk|option|pro|con)\s*:\s*(?:\*\*|__)?\s*/i;
 /** The first separator: an em or en dash, or a spaced hyphen or double hyphen. */
 const SEPARATOR_RE = /\s+(?:\u2014|\u2013|--?)\s+|\s*\u2014\s*/;
 const STATUS_RE = /\s*\[(done|current|planned)\]\s*$/i;
@@ -119,6 +120,10 @@ export function readOutlineLine(line: string): Typed {
             return { kind: 'risk', text: head, ...(rest ? { detail: rest } : {}) };
         case 'option':
             return { kind: 'option', text: head, ...(rest ? { detail: rest } : {}) };
+        case 'pro':
+        case 'con':
+            // The whole line is the argument; the prefix only says which side it is on.
+            return { kind: word, text: body };
         default:
             return point;
     }
@@ -186,13 +191,14 @@ export function normaliseOutline(value: unknown): NormalisedOutline {
         if (!Array.isArray(list)) return [];
         const out: OutlineLine[] = [];
         for (const raw of list) {
-            const text = typeof raw === 'string' ? raw : raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string' ? (raw as { text: string }).text : null;
-            if (text === null) continue;
-            const t = cleanLine(text);
-            if (!t) continue;
+            // Past the cap nothing more is read or cleaned: the work is bounded, not just the output.
             if (count >= MAX_OUTLINE_LINES) { dropped++; continue; }
-            count++;
+            const text = typeof raw === 'string' ? raw : raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string' ? (raw as { text: string }).text : null;
             const kids = raw && typeof raw === 'object' ? (raw as { children?: unknown }).children : undefined;
+            const t = text === null ? '' : cleanLine(text);
+            // A line with no words of its own never takes its children with it: they move up into its place.
+            if (!t) { out.push(...read(kids, depth)); continue; }
+            count++;
             if (depth + 1 >= MAX_OUTLINE_DEPTH) {
                 // Too deep: the line stays, and its children follow it as siblings.
                 out.push({ text: t });
@@ -259,6 +265,10 @@ export function outlineFromMarkdown(body: string): OutlineLine[] {
         if (!t || t.startsWith('>') || t.startsWith('<!--')) { current = null; continue; }
         if (current) current.text = `${current.text} ${t}`.trim();
     }
-    const freeze = (list: Node[]): OutlineLine[] => list.filter((n) => n.text).map((n) => (n.children.length ? { text: n.text, children: freeze(n.children) } : { text: n.text }));
+    // A bullet emptied by hand keeps its children: they move up into its place.
+    const freeze = (list: Node[]): OutlineLine[] => list.flatMap((n): OutlineLine[] => {
+        if (!n.text) return freeze(n.children);
+        return [n.children.length ? { text: n.text, children: freeze(n.children) } : { text: n.text }];
+    });
     return freeze(root);
 }

@@ -12,6 +12,9 @@
 import type { Block } from './slideIr';
 import type { OutlineItem, OutlineStatus } from './outlineItems';
 import { itemDisplayText } from './outlineItems';
+import type { VisualData } from './consultantStoryboard';
+import { contentWords } from './slideDefects';
+import { numberTokens } from './designerItems';
 
 /** The IR caps a list and a slide at twelve; a longer list is split, never cut. */
 const MAX_LIST = 12;
@@ -58,8 +61,44 @@ export function outlineBlocks(items: readonly OutlineItem[]): Block[] {
     if (flat(rest) && allOf(rest, 'figure') && rest.length >= 2 && rest.length <= MAX_CARDS) {
         return [...head, { kind: 'stat-grid', cards: rest.map((f) => ({ value: f.value ?? '', label: f.text })) }];
     }
+    if (flat(rest) && rest.length >= 2 && rest.every((i) => i.kind === 'pro' || i.kind === 'con') && rest.some((i) => i.kind === 'pro') && rest.some((i) => i.kind === 'con')) {
+        // A trade-off: the two sides side by side, each line in its own words (the prefix is the column).
+        const pros = rest.filter((i) => i.kind === 'pro').map((i) => i.text);
+        const cons = rest.filter((i) => i.kind === 'con').map((i) => i.text);
+        const n = Math.max(pros.length, cons.length);
+        return [...head, { kind: 'table', headers: ['Pros', 'Cons'], rows: Array.from({ length: n }, (_, k) => [pros[k] ?? '—', cons[k] ?? '—']) }];
+    }
     if (rest.length === 1 && rest[0].kind === 'point' && rest[0].depth === 0) {
         return [...head, { kind: 'paragraph', text: rest[0].text }];
     }
     return [...head, ...listBlocks(rest)];
 }
+
+/** Words of a text visual's rows (tables, pyramids, 2x2 labels); null for a data chart, which always adds data. */
+function visualTexts(v: VisualData): string[] | null {
+    switch (v.type) {
+        case 'table': return v.rows.map((r) => r.cells.map((c) => `${c.text} ${c.value ?? ''}`).join(' '));
+        case 'pyramid': return v.levels.map((l) => `${l.label} ${l.detail ?? ''}`);
+        case '2x2': return v.items.map((i) => i.label);
+        default: return null;
+    }
+}
+
+/**
+ * True when a text visual only restates the slide's own lines: at least half of its words are
+ * the lines' words, and it holds no number the lines do not. Under the content contract such a
+ * visual is not drawn beside the lines (or beside the exhibit built from them), so nothing shows twice.
+ */
+export function visualRestatesLines(v: VisualData, items: readonly OutlineItem[]): boolean {
+    const rows = visualTexts(v);
+    if (!rows || rows.length === 0 || items.length === 0) return false;
+    const lineText = items.map((i) => `${itemDisplayText(i)}`).join(' ');
+    const lineWords = contentWords(lineText);
+    const lineNumbers = new Set(numberTokens(lineText));
+    const rowText = rows.join(' ');
+    if (numberTokens(rowText).some((n) => !lineNumbers.has(n))) return false;
+    const words = [...contentWords(rowText)];
+    if (words.length === 0) return false;
+    return words.filter((w) => lineWords.has(w)).length / words.length >= 0.5;
+}
+

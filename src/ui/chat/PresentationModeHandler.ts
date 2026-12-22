@@ -14,7 +14,7 @@
 
 import { checkDeckLayout } from '../../services/presentationIr/renderCheckHost';
 import type { RenderCheckResult } from '../../services/presentationIr/renderChecks';
-import { layoutCheckReport } from '../../services/presentationIr/layoutCheckReport';
+import { layoutCheckReport, applyLayoutReport, type LayoutCheckText } from '../../services/presentationIr/layoutCheckReport';
 import { PREVIEW_HIDDEN_CLASS } from '../components/SlideIframePreview';
 import { getPresentationOutputFullPath } from '../../core/settings';
 import { Notice, Platform, TFile } from 'obsidian';
@@ -427,6 +427,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                 slideThumbnails: ctx.plugin.t.presentationLayout.slideThumbnails,
                 slideThumbnailItem: ctx.plugin.t.presentationLayout.slideThumbnailItem,
             });
+            // Checks owed to this preview (or in flight on the one it replaced) run on it now.
+            this.onPreviewMounted();
         }
 
         // Version navigation — rendered into a stable host so restoreVersion
@@ -1992,6 +1994,10 @@ export class PresentationModeHandler implements ChatModeHandler {
             // Persist the deck IR so a faithful native PPTX export + further
             // IR editing survive a reload.
             deckIr: this.deck.deckIr ?? undefined,
+            // The exhibit members the deck was built under, so a reload validates it the same way.
+            ...(this.deck.featurePolicy && (this.deck.featurePolicy.timeline || this.deck.featurePolicy.tree)
+                ? { exhibits: { timeline: this.deck.featurePolicy.timeline, tree: this.deck.featurePolicy.tree } }
+                : {}),
             createdAt: this.deck.versions[0]?.timestamp
                 ? new Date(this.deck.versions[0].timestamp).toISOString()
                 : new Date().toISOString(),
@@ -2030,7 +2036,11 @@ export class PresentationModeHandler implements ChatModeHandler {
         // (deckIr null → IR refine/polish guard out gracefully, and PPTX export
         // falls through to the dom-to-pptx path on the restored HTML).
         const rawIr = (data as { deckIr?: unknown } | null)?.deckIr;
-        const validated = rawIr != null ? validateDeckIr(rawIr, { policy: this.deck.featurePolicy }) : null;
+        // A saved deck keeps the exhibits it was built with: the members that admitted its timeline
+        // and tree are read back from the snapshot (a handler being restored has resolved no policy).
+        const saved = (data as { exhibits?: { timeline?: unknown; tree?: unknown } } | null)?.exhibits;
+        const exhibits = { timeline: saved?.timeline === true, tree: saved?.tree === true };
+        const validated = rawIr != null ? validateDeckIr(rawIr, { policy: exhibits }) : null;
         this.deck.deckIr = validated?.ok ? validated.value : null;
         this.deck.versions = session.versions.slice(0, MAX_VERSIONS);
         this.deck.versionIndex = this.deck.versions.length - 1;
@@ -2712,7 +2722,9 @@ export class PresentationModeHandler implements ChatModeHandler {
                     ? await this.buildOutlineDeck(ctx, this.getLLMContext(ctx), built.value.storyboard, catalog, this.run.signal ?? undefined)
                     : null;
                 if (!this.run.owns(held)) return;
-                const deckIr = designed?.ok ? designed.value.deck : built.value.deck;
+                // One failure contract with the in-chat builds: a failed build says so and commits nothing.
+                if (designed && !designed.ok) { new Notice(t.storylineBuildFailed.replace('{error}', designed.error)); return; }
+                const deckIr = designed ? designed.value.deck : built.value.deck;
                 if (await this.commitBuiltDeck(ctx, deckIr, file.basename, held)) {
                     this.pendingStoryline = null;   // Gemini-G2: resync the live chat gate
                     new Notice(t.storylineRebuiltFromSavedNote);
@@ -2848,11 +2860,41 @@ export class PresentationModeHandler implements ChatModeHandler {
             });
     }
 
+    /**
+     * A quality check a commit asked for while no preview was mounted (initial generation and outline
+     * builds commit before the first mount). The mount runs it (`onPreviewMounted`), so the checks are
+     * owed, never dropped (audit M14). Null when nothing is owed.
+     */
+    private owedQualityCheck: { auditViolationCount: number } | null = null;
+    /** Coalescing token of the render checks: only the latest scheduled run may commit (audit M20). */
+    private renderCheckToken = 0;
+    /** The render check now in flight (the one that may commit), so a remount can measure the new preview. */
+    private renderCheckRun: { token: number; policy: PresentationFeaturePolicy; structure: QualityFinding[]; auditViolationCount: number } | null = null;
+
+    /**
+     * The ONE place a preview mount schedules checks: an owed quality check runs now, and a render
+     * check in flight against the preview this mount replaced is rescheduled on the new one (the old
+     * run is superseded by the newer token). A mount with nothing owed or in flight measures nothing.
+     */
+    private onPreviewMounted(): void {
+        const owed = this.owedQualityCheck;
+        if (owed) { this.runQualityCheck(owed.auditViolationCount); return; }
+        const run = this.renderCheckRun;
+        if (run) void this.runRenderChecksWhenReady(run.policy, run.structure, run.auditViolationCount);
+    }
+
     private runQualityCheck(auditViolationCount = 0): void {
-        if (!this.deck.html || !this.canvas.isReady()) {
+        if (!this.deck.html) {
             this.deck.qualityResult = null;
+            this.owedQualityCheck = null;
             return;
         }
+        if (!this.canvas.isReady()) {
+            this.deck.qualityResult = null;
+            this.owedQualityCheck = { auditViolationCount };
+            return;
+        }
+        this.owedQualityCheck = null;
         const doc = this.canvas.getIframeDocument();
         if (!doc) return;
         const slides = extractSlideInfo(doc);
@@ -2874,16 +2916,28 @@ export class PresentationModeHandler implements ChatModeHandler {
      * Code-measured render checks (plan §5) on EVERY slide, once fonts and images of THIS revision
      * are ready. The preview hides all but one slide, so the slides are measured in an off-screen
      * copy (`checkDeckLayout`), whichever slide is on screen. Advisory unless `renderChecksScored`;
-     * a newer render discards the run. Always leaves a status line: never a silent pass.
+     * a newer render, or a newer scheduled run, discards the run. Its result REPLACES any earlier
+     * layout report (`applyLayoutReport`), so a revision checked twice keeps one copy of each finding
+     * (audit M20). Always leaves a status line: never a silent pass.
      */
     private async runRenderChecksWhenReady(policy: PresentationFeaturePolicy, structure: QualityFinding[], auditViolationCount: number): Promise<void> {
         const text = this.lastCtx?.plugin.t.modals.unifiedChat;
         if (!text) { logger.debug('Presentation', 'render checks skipped: no modal context'); return; }
-        // Freshness is the preview revision and the deck HTML, not the result object: the fast
-        // scan may legitimately replace that object while we wait (audit C r1 M3).
+        const token = ++this.renderCheckToken;
+        this.renderCheckRun = { token, policy, structure, auditViolationCount };
+        try {
+            await this.measureLayoutAndApply(token, policy, structure, auditViolationCount, text);
+        } finally {
+            if (this.renderCheckRun?.token === token) this.renderCheckRun = null;
+        }
+    }
+
+    private async measureLayoutAndApply(token: number, policy: PresentationFeaturePolicy, structure: QualityFinding[], auditViolationCount: number, text: LayoutCheckText): Promise<void> {
+        // Freshness is the run token, the preview revision and the deck HTML, not the result object:
+        // the fast scan may legitimately replace that object while we wait (audit C r1 M3).
         const html = this.deck.html;
         const startRevision = this.canvas.renderRevision;
-        const superseded = (): boolean => this.deck.html !== html || this.canvas.renderRevision !== startRevision || !this.deck.qualityResult;
+        const superseded = (): boolean => token !== this.renderCheckToken || this.deck.html !== html || this.canvas.renderRevision !== startRevision || !this.deck.qualityResult;
         let report: ReturnType<typeof layoutCheckReport>;
         try {
             const { ready } = await this.canvas.whenReady();
@@ -2901,11 +2955,9 @@ export class PresentationModeHandler implements ChatModeHandler {
         }
         const current = this.deck.qualityResult;
         if (superseded() || !current) return;
-        const render = report.findings;
-        const others = current.findings.slice(structure.length);
-        this.deck.qualityResult = policy.renderChecksScored
-            ? { ...computeQualityScore([...structure, ...render], auditViolationCount), findings: [...structure, ...render, ...others], layoutStatus: report.status }
-            : { ...current, findings: [...current.findings, ...render], layoutStatus: report.status };
+        this.deck.qualityResult = applyLayoutReport(current, report, policy.renderChecksScored
+            ? { structure, score: (findings) => computeQualityScore(findings, auditViolationCount) }
+            : undefined);
         this.canvas.setQuality(this.deck.qualityResult);
     }
 

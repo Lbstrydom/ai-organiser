@@ -22,6 +22,7 @@ import type { RenderCheckResult, RenderFinding } from '../src/services/presentat
 import { ok, err } from '../src/core/result';
 import { en } from '../src/i18n/en';
 import { coffeeDeckIr } from './fixtures/coffeeDeckIr';
+import { installObsidianDomShims } from './helpers/obsidianDom';
 
 const u = en.modals.unifiedChat;
 const titleOnSlide3: RenderFinding = { slideId: 's3', slideIndex: 2, rule: 'title-too-long', severity: 'MEDIUM', issue: 'The title runs to 6 lines.', suggestion: 'Shorten the title to at most two lines.' };
@@ -154,5 +155,82 @@ describe('PresentationModeHandler render checks', () => {
         await flush();
         expect(checkDeckLayout).not.toHaveBeenCalled();
         expect(p.deck.qualityResult?.layoutStatus).toBe(u.layoutChecksOff);
+    });
+});
+
+// Audit M20: two render checks of the same revision both committed, and the later one appended
+// its findings onto the earlier ones'. A render-check result now REPLACES the previous one.
+describe('render checks of one revision are idempotent (M20)', () => {
+    beforeEach(() => { vi.mocked(checkDeckLayout).mockReset(); });
+    const count = (q: QualityResult | null): number => (q?.findings ?? []).filter((f) => f.issue === titleOnSlide3.issue).length;
+    type Direct = { runRenderChecksWhenReady: (pol: PresentationFeaturePolicy, s: unknown[], n: number) => Promise<void> };
+
+    for (const scored of [false, true]) {
+        it(`two concurrent checks of the same revision leave one copy of each finding${scored ? ' (scored)' : ''}`, async () => {
+            vi.mocked(checkDeckLayout).mockResolvedValue(ok({ outcome: 'complete', findings: [titleOnSlide3], slideCount: 3 }));
+            const { p } = harness({ ...POLICY_ALL_OFF, renderChecks: true, renderChecksScored: scored });
+            p.runQualityCheck(0);
+            p.runQualityCheck(0);
+            await flush();
+            expect(count(p.deck.qualityResult)).toBe(1);
+        });
+
+        it(`a second check of the same revision replaces the first one's findings${scored ? ' (scored)' : ''}`, async () => {
+            vi.mocked(checkDeckLayout).mockResolvedValue(ok({ outcome: 'complete', findings: [titleOnSlide3], slideCount: 3 }));
+            const policy = { ...POLICY_ALL_OFF, renderChecks: true, renderChecksScored: scored };
+            const { p, iframeDoc } = harness(policy);
+            p.runQualityCheck(0);
+            await flush();
+            const first = p.deck.qualityResult;
+            expect(count(first)).toBe(1);
+            const { extractSlideInfo, runStructureChecks } = await import('../src/services/chat/presentationTypes');
+            await (p as unknown as Direct).runRenderChecksWhenReady(policy, runStructureChecks(extractSlideInfo(iframeDoc)), 0);
+            await flush();
+            expect(count(p.deck.qualityResult)).toBe(1);
+            expect(p.deck.qualityResult?.findings.length).toBe(first?.findings.length);
+            expect(p.deck.qualityResult?.totalScore).toBe(first?.totalScore);
+        });
+    }
+});
+
+// Audit M14: a deck committed before its preview mounts asked for checks that were dropped,
+// and the mount never asked again, so on the normal creation path layout was never measured.
+describe('checks owed to an unmounted preview run when it mounts (M14)', () => {
+    beforeEach(() => { vi.mocked(checkDeckLayout).mockReset(); });
+
+    it('the first mount of the preview runs the structure and layout checks once', async () => {
+        installObsidianDomShims();
+        vi.mocked(checkDeckLayout).mockResolvedValue(ok({ outcome: 'complete', findings: [titleOnSlide3], slideCount: 3 }));
+        const { p } = harness({ ...POLICY_ALL_OFF, renderChecks: true });
+        let mounted = false;
+        Object.assign(p.canvas, {
+            isReady: () => mounted,
+            mount: () => { mounted = true; },
+            dispose: () => { mounted = false; },
+            refreshPreview: () => {},
+            setReliability: () => {},
+        });
+        (p.deck as unknown as { phase: string }).phase = 'preview-ready';
+        // The commit happens while no preview exists (initial generation / outline build).
+        p.runQualityCheck(0);
+        await flush();
+        expect(checkDeckLayout).not.toHaveBeenCalled();
+        expect(p.deck.qualityResult).toBeNull();
+
+        const ctx = {
+            app: { vault: { getAbstractFileByPath: () => null } },
+            plugin: { t: en, settings: { pluginFolder: 'AI', configFolderPath: 'Config' } },
+            fullPlugin: { settings: {} },
+        };
+        const container = document.createElement('div');
+        (p as unknown as { renderContextPanel: (c: HTMLElement, x: unknown) => void }).renderContextPanel(container, ctx);
+        await flush();
+        expect(checkDeckLayout).toHaveBeenCalledTimes(1);
+        expect(p.deck.qualityResult?.layoutStatus).toBe('Layout checked on all 3 slides. Problems found: 1.');
+
+        // A later re-render of the panel with nothing owed does not measure again.
+        (p as unknown as { renderContextPanel: (c: HTMLElement, x: unknown) => void }).renderContextPanel(container, ctx);
+        await flush();
+        expect(checkDeckLayout).toHaveBeenCalledTimes(1);
     });
 });

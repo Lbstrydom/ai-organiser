@@ -196,8 +196,11 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
     const dateHs = groups.map((g) => headingH(g.when, labelW, pt));
     const heights = groups.map((g, i) => dateHs[i] + g.ms.reduce((acc, m) => acc + textH(m.label, labelW, pt), 0));
     const slot = Math.max(...heights);
-    const statuses = statusesOf(b);
-    const legendH = statuses.length > 0 ? lineH(pt) + 0.15 : 0;
+    // The legend is measured in BOTH dimensions before the fit decision (audit M17): it wraps
+    // to further rows inside env.w, and a legend entry wider than the rectangle falls to the label column.
+    const legend = layoutLegend(statusesOf(b), env.w, pt);
+    if (!legend) return null;
+    const legendH = legend.height;
     const half = (env.maxH - legendH) / 2 - R * 1.4 - EDGE;
     const lanes = Math.min(MAX_LANES, Math.floor((half + LANE_GAP) / (slot + LANE_GAP)));
     if (lanes < 1) return null;
@@ -260,7 +263,7 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
         items.push({ k: 'shape', shape: mk.shape, x: g.x - mk.r, y: axisY - mk.r, w: mk.r * 2, h: mk.r * 2, color: mk.color });
         if (g.ms.some((m) => m.invalid)) items.push(unverifiedMark(g.x, axisY, mk.r));
     }
-    if (legendH > 0) drawLegend(items, statuses, bodyH + 0.1, pt);
+    if (legendH > 0) drawLegend(items, legend, bodyH + 0.1, pt);
     return { mode: 'axis', w: env.w, height, items };
 }
 
@@ -269,17 +272,46 @@ function drawLabel(items: LayoutItem[], p: Placed, y: number, labelW: number, pt
     items.push(textItem(p.x0, y + dateH, labelW, Math.max(0.05, gh - dateH), p.g.ms.map((m) => m.label), pt));
 }
 
-/** The legend under the axis: each status's marker followed by its fixed word, left to right. */
-function drawLegend(items: LayoutItem[], statuses: readonly TimelineStatus[], y: number, pt: number): void {
-    const h = lineH(pt);
-    let x = 0.04;
+const LEGEND_X0 = 0.04;
+const LEGEND_MARK_W = R * 2.8 + 0.06;   // the marker and the air before its word
+const LEGEND_ENTRY_GAP = 0.25;
+const LEGEND_ROW_GAP = 0.06;
+
+interface LegendEntry { status: TimelineStatus; word: string; x: number; row: number; wordW: number }
+interface LegendLayout { entries: LegendEntry[]; rows: number; height: number }
+
+/**
+ * The legend's geometry inside width `w`: entries left to right, wrapping to a new row when the
+ * next one would pass `w`. `height` includes the gap above it (0 with no statuses). Null when one
+ * entry alone is wider than the rectangle, so the caller never draws outside it (audit M17).
+ * A legend that fits on one row has exactly the old geometry.
+ */
+function layoutLegend(statuses: readonly TimelineStatus[], w: number, pt: number): LegendLayout | null {
+    if (statuses.length === 0) return { entries: [], rows: 0, height: 0 };
+    const entries: LegendEntry[] = [];
+    let x = LEGEND_X0;
+    let row = 0;
     for (const s of statuses) {
-        const mk = statusMarker(s);
-        items.push({ k: 'shape', shape: mk.shape, x: x + R * 1.4 - mk.r, y: y + h / 2 - mk.r, w: mk.r * 2, h: mk.r * 2, color: mk.color });
         const word = timelineStatusWord(s);
-        const w = word.length * (pt * 0.62) / 72 + 0.1;
-        items.push(textItem(x + R * 2.8 + 0.06, y, w, h, [word], pt, { align: 'left', valign: 'middle' }));
-        x += R * 2.8 + 0.06 + w + 0.25;
+        const wordW = word.length * (pt * 0.62) / 72 + 0.1;
+        const extent = LEGEND_MARK_W + wordW;
+        if (LEGEND_X0 + extent > w + 1e-6) return null;
+        if (x > LEGEND_X0 && x + extent > w + 1e-6) { row++; x = LEGEND_X0; }
+        entries.push({ status: s, word, x, row, wordW });
+        x += extent + LEGEND_ENTRY_GAP;
+    }
+    const rows = row + 1;
+    return { entries, rows, height: rows * lineH(pt) + (rows - 1) * LEGEND_ROW_GAP + 0.15 };
+}
+
+/** The legend under the axis: each status's marker followed by its fixed word, in the rows `layoutLegend` measured. */
+function drawLegend(items: LayoutItem[], legend: LegendLayout, y0: number, pt: number): void {
+    const h = lineH(pt);
+    for (const e of legend.entries) {
+        const y = y0 + e.row * (h + LEGEND_ROW_GAP);
+        const mk = statusMarker(e.status);
+        items.push({ k: 'shape', shape: mk.shape, x: e.x + R * 1.4 - mk.r, y: y + h / 2 - mk.r, w: mk.r * 2, h: mk.r * 2, color: mk.color });
+        items.push(textItem(e.x + LEGEND_MARK_W, y, e.wordW, h, [e.word], pt, { align: 'left', valign: 'middle' }));
     }
 }
 

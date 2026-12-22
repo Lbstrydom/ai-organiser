@@ -13,6 +13,7 @@
  */
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
+import { logger } from '../../utils/logger';
 import type { StoryboardSlide } from './consultantStoryboard';
 import type { Block } from './slideIr';
 import type { SlideItem } from './designerItems';
@@ -481,7 +482,9 @@ export function acceptPatternAnswer(
         const known = new Set((entry.slots ?? []).map((s) => s.name));
         if (Object.keys(slots).some((k) => !known.has(k))) return err('unknown-slot');
         return build(entry.patternId, slots, slide, items, numbers);
-    } catch {
+    } catch (e) {
+        // An unexpected throw is a defect, not a refusal: it is logged with its context, then refused.
+        logger.error('Presentation', `designer pattern ${entry.patternId ?? entry.id} on slide ${slide?.id ?? '?'} threw: ${e instanceof Error ? e.message : String(e)}`);
         return err('pattern-error');
     }
 }

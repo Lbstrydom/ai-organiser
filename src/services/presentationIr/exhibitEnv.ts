@@ -15,15 +15,15 @@
 
 import type { ExportTheme } from '../export/exportTheme';
 import { PX_PER_IN } from './irRenderSpec';
-import { SLIDE_W, COL_GAP, splitColumns, safeContentWidth } from './irLayout';
+import { SLIDE_W, splitColumns, safeContentWidth } from './irLayout';
 import { PATTERN_MAX_H, patternFonts, type PatternEnv } from './patternLayout';
 
 /** Side padding of a content slide in the preview (px on the 1920 canvas); `irToHtml` uses the same value. */
 export const HTML_SIDE_PAD_PX = 110;
 /** Content width (inches) of a content slide in the preview: the canvas minus its side padding. */
 export const HTML_CONTENT_W_IN = (SLIDE_W - 2 * HTML_SIDE_PAD_PX) / PX_PER_IN;
-/** Column width (inches) of a two-column slide in the preview. */
-export const HTML_COLUMN_W_IN = (HTML_CONTENT_W_IN - COL_GAP) / 2;
+/** Column width (inches) of a two-column slide in the preview: the same split as PowerPoint's. */
+export const HTML_COLUMN_W_IN = splitColumns({ x: 0, w: HTML_CONTENT_W_IN }).left.w;
 
 export type ExhibitSlot = 'full' | 'column';
 
@@ -32,11 +32,15 @@ export function exhibitSlot(boxW: number, fullW: number): ExhibitSlot {
     return boxW < fullW - 1e-6 ? 'column' : 'full';
 }
 
-/** The width both renderers can honour for a slot (inches). */
+/**
+ * The width both renderers can honour for a slot (inches). PowerPoint's full width is a content
+ * slide's brand safe-area box, and a column is `splitColumns` of THAT box, the same split the PPTX
+ * renderer positions the columns with, so full and column decisions share one safe rectangle.
+ */
 export function exhibitWidth(theme: Pick<ExportTheme, 'safeArea'>, slot: ExhibitSlot): number {
     const html = slot === 'full' ? HTML_CONTENT_W_IN : HTML_COLUMN_W_IN;
-    // PowerPoint: a content slide's box (brand safe area aware); columns use the fixed split.
-    const pptx = slot === 'full' ? safeContentWidth(theme.safeArea, true) : splitColumns().left.w;
+    const pptxFull = safeContentWidth(theme.safeArea, true);
+    const pptx = slot === 'full' ? pptxFull : splitColumns({ x: 0, w: pptxFull }).left.w;
     return Math.min(html, pptx);
 }
 

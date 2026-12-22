@@ -8,9 +8,10 @@ import { markdownToStoryboard } from '../src/services/presentationIr/dotDashPars
 import { buildStoryboardPrompt, buildStoryboardRevisionPrompt } from '../src/services/presentationIr/storyboardPrompts';
 import { translateStoryboardToIr } from '../src/services/presentationIr/storyboardService';
 import { resolvePolicy } from '../src/services/presentationIr/featurePolicy';
-import { CallBudget, planSlides, runDesignerPass } from '../src/services/presentationIr/designerPass';
+import { CallBudget, planSlides, runDesignerPass, splitSlide } from '../src/services/presentationIr/designerPass';
 import type { DesignerLlm } from '../src/services/presentationIr/designerPass';
 import { ok, err } from '../src/core/result';
+import { slideItems } from '../src/services/presentationIr/designerItems';
 import { auditStoryboard } from '../src/services/chat/consultantAuditService';
 
 const on = resolvePolicy({ framework: true, overrides: { timeline: true, tree: true } }, { planMode: 'storyline' }).policy;
@@ -202,5 +203,84 @@ describe('an outline visual is never silently lost (outline check)', () => {
         const s = sb([{ id: 's1', role: 'insight', action_title: 'North leads sales', core_message: 'North sells most.', evidence_span_ids: [], suggested_visual: 'bar', visual_data: { type: 'bar', items: [] } }]);
         expect('visual_dropped' in s.slides[0]).toBe(false);
         expect(auditStoryboard(s, grounding).findings).toEqual([]);
+    });
+});
+
+describe('audit round 1: nothing is lost by an edit or a split', () => {
+    it('an emptied parent keeps its children (note and model input alike)', () => {
+        expect(outlineFromMarkdown('- \n\t- Owner: Ines Marlowe — Sign the lease\n- Next')).toEqual([{ text: 'Owner: Ines Marlowe — Sign the lease' }, { text: 'Next' }]);
+        expect(normaliseOutline([{ text: '', children: [{ text: 'Kept child' }] }]).lines).toEqual([{ text: 'Kept child' }]);
+    });
+    it('past the line cap the rest is not read', () => {
+        const big = Array.from({ length: 5000 }, (_, i) => `line ${i}`);
+        const r = normaliseOutline(big);
+        expect(r.lines).toHaveLength(20);
+        expect(r.warnings).toContain('outline: 4980 line(s) past 20 dropped');
+    });
+    it('a split after a parent keeps its whole subtree on the first slide', () => {
+        const lines = [{ text: 'Phase 1 of the plan', children: [{ text: 'Phase 1 detail one' }, { text: 'Phase 1 detail two' }] }, { text: 'Phase 2 of the plan' }, { text: 'Phase 3 of the plan' }];
+        const s = sb([slide('s1', 'Three phases take us live', lines)]).slides[0];
+        const items = slideItems(s);
+        for (const pivot of ['s1.p1', 's1.p2', 's1.p3']) {
+            const [a, b] = splitSlide(s, items, pivot, new Set(['s1']));
+            expect(a.points).toEqual([lines[0]]);
+            expect(b.points).toEqual(lines.slice(1));
+        }
+        const [a2, b2] = splitSlide(s, items, 's1.p4', new Set(['s1']));
+        expect(a2.points).toEqual(lines.slice(0, 2));
+        expect(b2.points).toEqual([lines[2]]);
+    });
+});
+
+describe('audit round 1: a dropped visual is still reported after the note is read back', () => {
+    it('visual_dropped rides the slide anchor under the contract', () => {
+        const s = sb([slide('s1', 'North leads sales', [{ text: 'North sells most.' }], { suggested_visual: 'bar', visual_data: { type: 'bar', items: [] } })]);
+        const back = markdownToStoryboard(storyboardToMarkdown(s), { items: true });
+        expect(back.ok && back.value.storyboard.slides[0].visual_dropped).toBe('bar');
+    });
+});
+
+describe('audit round 1: a pattern takes its own lines and leaves the rest in place', () => {
+    it('steps with a trailing risk: chevron offered, the risk stays after it', async () => {
+        const s = sb([slide('s1', 'Three steps take us live', [{ text: 'Step: Map' }, { text: 'Step: Rank' }, { text: 'Step: Pilot' }, { text: 'Risk: Lease delay — start talks now' }])]);
+        expect(menuOf(s)).toContain('chevron-process');
+        const r = await runDesignerPass(s, [], on, { llm: llm({ answers: [{ slideId: 's1', outcome: 'pattern', entryId: 'chevron-process', slots: { steps: [{ itemRef: 's1.p1' }, { itemRef: 's1.p2' }, { itemRef: 's1.p3' }] } }] }), budget: new CallBudget(1) });
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        const blocks = r.value.deck.slides.find((x) => x.id === 's1')!.blocks as unknown as Array<Record<string, unknown>>;
+        expect(blocks.map((b) => b.kind)).toEqual(['pattern', 'bullets']);
+        expect(blocks[1]).toEqual({ kind: 'bullets', items: ['Lease delay — start talks now'] });
+    });
+    it('two separate runs of steps are not merged (that would reorder the slide)', () => {
+        const s = sb([slide('s1', 'T', [{ text: 'Step: Map' }, { text: 'Step: Rank' }, { text: 'Costs fell.' }, { text: 'Step: Pilot' }, { text: 'Step: Roll out' }])]);
+        expect(menuOf(s)).not.toContain('chevron-process');
+    });
+});
+
+describe('persona run: nothing shows twice, trade-offs read by code', () => {
+    it('Pro: / Con: lines are their own kinds; pros and cons are sorted by code, without the prefix on the slide', async () => {
+        expect(readOutlineLine('Pro: reduces dependence on one carrier')).toEqual({ kind: 'pro', text: 'reduces dependence on one carrier' });
+        const s = sb([slide('s1', 'The split trades overhead for resilience', [{ text: 'Pro: reduces dependence on one carrier' }, { text: 'Pro: keeps pressure on the incumbent' }, { text: 'Con: two carriers add management overhead' }])]);
+        expect(menuOf(s)).toContain('pros-cons');
+        const r = await runDesignerPass(s, [], on, { llm: llm({ answers: [{ slideId: 's1', outcome: 'pattern', entryId: 'pros-cons', slots: {} }] }), budget: new CallBudget(1) });
+        expect(r.ok ? 'ok' : r.error).toBe('ok');
+        if (!r.ok) return;
+        const b = r.value.deck.slides.find((x) => x.id === 's1')!.blocks[0] as unknown as { pattern: string; pros: { text: string }[]; cons: { text: string }[] };
+        expect(b.pattern).toBe('pros-cons');
+        expect(b.pros.map((p) => p.text)).toEqual(['reduces dependence on one carrier', 'keeps pressure on the incumbent']);
+        expect(b.cons.map((p) => p.text)).toEqual(['two carriers add management overhead']);
+    });
+    it('a table that only restates the lines is not drawn beside them; a table with its own numbers is', () => {
+        const restating = { type: 'table', columns: ['Pros', 'Cons'], rows: [
+            { cells: [{ text: 'Less single-carrier dependence' }, { text: 'More management overhead' }] },
+            { cells: [{ text: 'Keeps pressure on the incumbent' }, { text: 'Onboarding before renewal' }] },
+        ] };
+        const lines = [{ text: 'Pro: reduces dependence on a single carrier' }, { text: 'Pro: keeps pressure on the incumbent' }, { text: 'Con: two carriers add management overhead' }, { text: 'Con: the second carrier must be onboarded before renewal' }];
+        const ir = translateStoryboardToIr(sb([slide('s1', 'Trade-off', lines, { suggested_visual: 'table', visual_data: restating })]));
+        expect(ir.ok && ir.value.slides[1].blocks.map((b) => b.kind)).toEqual(['table']);
+        expect(ir.ok && (ir.value.slides[1].blocks[0] as { headers: string[] }).headers).toEqual(['Pros', 'Cons']);
+        const withData = { type: 'table', columns: ['Option', 'Cost'], rows: [{ cells: [{ text: 'Reduces dependence on a single carrier' }, { text: '€1.4m' }] }] };
+        const ir2 = translateStoryboardToIr(sb([slide('s1', 'Trade-off', lines, { suggested_visual: 'table', visual_data: withData })]));
+        expect(ir2.ok && ir2.value.slides[1].blocks.length).toBe(2);
     });
 });
