@@ -129,5 +129,5 @@ it('a summary never asks for more slides than the model can write', () => {
     expect(summaryRoom(20, 10)).toBe(10);
     expect(buildStoryboardPrompt('x', [], { kind: 'summarise', targetLength: 20, maxLength: 10 })).toContain('At most 10 slides');
     expect(buildStoryboardPrompt('x', [], { kind: 'summarise', targetLength: 10, maxLength: 10 })).not.toContain('Go over it');
-    expect(buildStoryboardPrompt('x', [], { kind: 'summarise', targetLength: 10 })).toContain('to 13 at most');
+    expect(buildStoryboardPrompt('x', [], { kind: 'summarise', targetLength: 10 })).toContain('to 13 at most, rather than put unrelated main topics on one slide');
 });
