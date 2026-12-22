@@ -11,6 +11,7 @@ import { followNoteMove } from './followMove';
 import { refreshActionButtons } from '../../ui/meetingActionsButton';
 import { noteRenamed } from './renameLog';
 import { NAMES_LINK_ACTION } from '../meetingPipeline/namesWaitingBlock';
+import { logger } from '../../utils/logger';
 import { NOTE_LINK_ACTION, parseNoteLink, resolveNoteLink } from './noteLink';
 
 export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
@@ -44,7 +45,7 @@ export function registerNamesLinkHandler(plugin: AIOrganiserPlugin): void {
         const path = typeof params.meeting === 'string' ? names?.notePathOf(params.meeting) : null;
         const file = path ? plugin.app.vault.getAbstractFileByPath(path) : null;
         if (!(file instanceof TFile) || names?.meetingOf(file.path) !== params.meeting) { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); return; }
-        void import('../../commands/plaudImportCommands').then((m) => { m.nameMeetingSpeakers(plugin, file); }).catch(() => { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); });
+        void import('../../commands/plaudImportCommands').then((m) => { m.nameMeetingSpeakers(plugin, file); }).catch((e: unknown) => { logger.warn('MeetingPipeline', 'The naming window could not be opened', e); new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); });
     });
 }
 

@@ -519,7 +519,7 @@ export class ProcessingRuntime {
                 const done = await applyNoteEdit(this.plugin, {
                     kind: 'composite', filePath: entry.notePath, baseline: text.value,
                     recompute: (current) => {
-                        if (!this.stillWaits(entry.plaudId) || isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
+                        if (!this.plugin.settings.meetingNamesFirst || !this.stillWaits(entry.plaudId) || isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
                         const put = putNamesWaiting(current, block);
                         return put.ok ? ok({ content: put.value }) : err(put.error);
                     },
