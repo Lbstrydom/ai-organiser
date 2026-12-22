@@ -166,6 +166,8 @@ straight into it: its own masters, layouts, footers, logo and end slide, fully e
    wrong, then confirm. The cover and content layouts are required.
 5. Export a deck to PowerPoint with **On-brand** ticked. Titles and text go into the template's
    own placeholders; timelines, trees and other drawings are drawn inside the content area.
+   A slide with little content gets larger text and taller tables and charts; a full slide keeps
+   its normal sizes, and what does not fit continues on the next slide.
 
 With a template on, the template decides the colours and fonts. `brand-guidelines.md` becomes
 optional: when present, only its minimum font sizes, icons and house style still apply. If the

@@ -35,6 +35,8 @@ import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyle
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
 import { reflowFloorPt } from './typeScale';
+import { MIN_TRACK_IN, barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
+import { MIN_SPARE_IN, bodyGrowth, grownPt, grownTheme, wordsFit } from './bodyGrowth';
 import { IR_RENDER_SPEC } from './irRenderSpec';
 import { fontFloor } from './fontFloor';
 import { resolvePresentationIcon } from './iconRegistry';
@@ -152,6 +154,20 @@ interface RenderState {
     contentLost?: boolean;
     /** A template deck: a caption keeps its room under a picture, and blocks past the body area continue on the next slide. */
     template?: boolean;
+    /** Text enlargement of the CURRENT template slide (1 = as designed); `theme` is enlarged with it. */
+    scale: number;
+    /** Extra height (inches) offered to the block being drawn; 0 except for a table, chart or card row with room under it. */
+    grow: number;
+    /** A continuation slide: drawn as designed, like its first page (a slide that continues is never enlarged). */
+    continued?: boolean;
+    /** A trial draw into a sink, to measure; never sets anything on a slide. */
+    trial?: boolean;
+    /** A block got less than its natural height. */
+    squeezed?: boolean;
+    /** A block got less height than it can be read in. */
+    cramped?: boolean;
+    /** The lowest edge drawn so far (inches). */
+    bottom?: number;
 }
 
 const RASTER_PX_PER_IN = 96;   // rasteriser pixel hint — NOT the 144 canvas density (debt D6)
@@ -233,7 +249,7 @@ export async function renderDeckToPptx(
     // D2 — validate the theme ONCE at the boundary (config-sourced, not Zod).
     const safeTheme = withStatusColors(sanitizeExportTheme(theme, f =>
         notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` })), opts.statusColors);
-    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? safeTheme.houseStyle?.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, contentW: CONTENT_WIDTH, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow', strips: trackerStrips(deck, opts.tracker ?? 'off') };
+    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? safeTheme.houseStyle?.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, contentW: CONTENT_WIDTH, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow', strips: trackerStrips(deck, opts.tracker ?? 'off'), scale: 1, grow: 0 };
 
     let pres: PptxLike;
     try {
@@ -304,6 +320,7 @@ async function renderTemplateDeck(pres: PptxLike, deck: SlideDeckIr, target: Tem
         for (const n of planned.notices) st.notices.push({ slideIndex: planned.sourceIndex, blockKind: 'paragraph', severity: 'info', description: n });
         let piece: OutputSlide | undefined = planned;
         let before = Number.POSITIVE_INFINITY;
+        st.continued = false;
         for (let page = 2; piece; page++) {
             let s: SlideLike;
             try {
@@ -329,6 +346,7 @@ async function renderTemplateDeck(pres: PptxLike, deck: SlideDeckIr, target: Tem
             before = left;
             const title = `${planned.slots.title ?? slide.title ?? ''} (continued, page ${page})`.trim();
             piece = { ...planned, slots: { title }, blocks: rest, extraNotes: undefined, notices: [] };
+            st.continued = true;
         }
     }
     try {
@@ -395,7 +413,15 @@ async function renderTemplateSlide(s: SlideLike, slide: SlideIr, piece: OutputSl
         const r = piece.bodyRect;
         st.footerY = r.y + r.h;
         st.contentW = r.w;
-        await flowBlocks(s, piece.blocks, { x: r.x, y: r.y, w: r.w }, piece.sourceIndex, st);
+        const box = { x: r.x, y: r.y, w: r.w };
+        const scale = st.continued ? 1 : await bodyGrowth(theme.fontSize, async (k) => tryBlocks(piece.blocks, box, piece.sourceIndex, enlarged(st, k), blockGap(k), true), st.footerY);
+        const { scale: was } = st;
+        Object.assign(st, { theme: grownTheme(theme, scale), scale });
+        try {
+            await flowBlocks(s, piece.blocks, box, piece.sourceIndex, st);
+        } finally {
+            Object.assign(st, { theme, scale: was });
+        }
     }
     if (slide.notes && !notesDone.has(piece.sourceIndex)) { notesDone.add(piece.sourceIndex); notes.unshift(slide.notes); }
     if (piece.extraNotes) notes.push(piece.extraNotes);
@@ -547,18 +573,69 @@ function buildPptxPlaceholder(s: SlideLike, st: RenderState): void {
     s.addText(st.placeholderLabel, { x: 1.5, y: 2.75, w: CANVAS.w - 3, h: 2, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.placeholderTitlePt, italic: true, color: hx(theme.bodyColor), align: 'center', valign: 'middle' });
 }
 
+const blockGap = (scale: number): number => IR_RENDER_SPEC.geometry.blockGapIn * scale;
+const enlarged = (st: RenderState, scale: number): RenderState => ({ ...st, theme: grownTheme(st.theme, scale), scale });
+
+/** Draws nowhere: a trial draw runs the real renderer, so what is measured is what would be drawn. */
+const SINK: SlideLike = { addText: () => {}, addShape: () => {}, addTable: () => {}, addChart: () => {}, addImage: () => {}, addNotes: () => {} };
+
+interface Trial { clean: boolean; cramped: boolean; bottom: number; notes: string[] }
+
+/** What drawing these blocks here would do: whether each had its natural room, and where the last one ends. */
+async function tryBlocks(blocks: readonly Block[], box: Box, slideIndex: number, st: RenderState, gap: number, continues: boolean): Promise<Trial> {
+    const t: RenderState = { ...st, trial: true, notices: [], downgrades: [], rasterize: undefined, continuation: undefined, contentLost: undefined, squeezed: undefined, cramped: undefined, bottom: undefined, grow: 0 };
+    await stackBlocks(SINK, blocks, box, slideIndex, t, gap, { clipped: (k) => `clipped ${k}`, failed: (k) => `failed ${k}` }, continues);
+    return {
+        clean: !(t.squeezed || t.cramped || t.contentLost || t.continuation),
+        cramped: Boolean(t.cramped || t.contentLost), bottom: t.bottom ?? box.y, notes: t.notices.map((n) => n.description),
+    };
+}
+
+/** Blocks that look better taller. On a continuation slide only charts: a table or card row matches its first page. */
+const CHART_KINDS: ReadonlySet<Block['kind']> = new Set(['bar-chart', 'line-chart', 'waterfall']);
+const ELASTIC_KINDS: ReadonlySet<Block['kind']> = new Set([...CHART_KINDS, 'table', 'pyramid', 'stat-grid', 'process-flow']);
+
+/** The free height under a template slide's (or column's) content, shared between the blocks that can use it. */
+async function spareHeight(blocks: readonly Block[], box: Box, slideIndex: number, st: RenderState, gap: number, continues: boolean): Promise<{ each: number; kinds: ReadonlySet<Block['kind']> }> {
+    const kinds = st.continued ? CHART_KINDS : ELASTIC_KINDS;
+    const n = blocks.filter((b) => kinds.has(b.kind)).length;
+    if (!st.template || st.trial || n === 0) return { each: 0, kinds };
+    const t = await tryBlocks(blocks, box, slideIndex, st, gap, continues);
+    const spare = st.footerY - t.bottom;
+    return { each: t.clean && spare >= MIN_SPARE_IN ? spare / n : 0, kinds };
+}
+
+/** A block's height: its natural height plus what it is offered (up to `most`), never past the content zone; notes what it did not get. */
+function heightIn(natural: number, least: number, most: number, box: Box, st: RenderState): number {
+    const room = st.footerY - box.y;
+    if (room < natural - ROUNDING_IN) st.squeezed = true;
+    if (room < Math.min(least, natural) - ROUNDING_IN) st.cramped = true;
+    return Math.min(room, Math.max(natural, Math.min(natural + st.grow, most)));
+}
+
+/** Enlarged text must keep whole words on a line; when it does not, the trial fails and a smaller size is tried. */
+function needWords(st: RenderState, text: string, w: number, pt: number): void {
+    if (st.scale > 1 && !wordsFit(text, w, pt)) st.squeezed = true;
+}
+
 /** Place blocks top-to-bottom within a column box, advancing a y cursor. */
 async function flowBlocks(s: SlideLike, blocks: Block[], box: Box, slideIndex: number, st: RenderState): Promise<void> {
-    await stackBlocks(s, blocks, box, slideIndex, st, IR_RENDER_SPEC.geometry.blockGapIn, {
+    await stackBlocks(s, blocks, box, slideIndex, st, blockGap(st.scale), {
         clipped: (k) => `block "${k}" clipped — content exceeds slide.`,
         failed: (k, e) => `block "${k}" failed: ${e}`,
     }, st.template === true);
 }
 
+/** A heading grows with the text, but not past the size of a slide title. */
+const headingSize = (level: 1 | 2 | 3, scale: number): number => {
+    const pt = IR_RENDER_SPEC.font.headingPt(level);
+    return Math.max(pt, Math.min(IR_RENDER_SPEC.font.slideTitlePt, grownPt(pt, scale)));
+};
+
 /** The height a text block needs at width `w` (inches); null for a block that is not plain text. */
-function textBlockHeight(block: Block, w: number, theme: ExportTheme): number | null {
+function textBlockHeight(block: Block, w: number, theme: ExportTheme, scale: number): number | null {
     switch (block.kind) {
-        case 'heading': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.headingPt(block.level));
+        case 'heading': return estimateTextHeight(block.text, w, headingSize(block.level, scale));
         case 'paragraph': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.paragraphPt(theme));
         case 'subhead': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.subheadPt(theme));
         case 'caption': return estimateTextHeight(block.text, w, IR_RENDER_SPEC.font.captionPt(theme));
@@ -583,7 +660,7 @@ const ROUNDING_IN = 0.001;
 function captionRoom(blocks: readonly Block[], i: number, box: Box, y: number, st: RenderState, gap: number): number {
     if (!st.template || !PICTURE_KINDS.has(blocks[i].kind)) return 0;
     let room = 0;
-    for (let j = i + 1; j < blocks.length && blocks[j].kind === 'caption'; j++) room += gap + (textBlockHeight(blocks[j], box.w, st.theme) ?? 0);
+    for (let j = i + 1; j < blocks.length && blocks[j].kind === 'caption'; j++) room += gap + (textBlockHeight(blocks[j], box.w, st.theme, st.scale) ?? 0);
     return st.footerY - y - room >= MIN_PICTURE_IN ? room : 0;
 }
 
@@ -598,11 +675,15 @@ async function stackBlocks(
 ): Promise<void> {
     let y = box.y;
     const footerY = st.footerY;
+    const spare = await spareHeight(blocks, box, slideIndex, st, gap, continues);
     for (const [i, block] of blocks.entries()) {
         if (continues && i > 0) {
-            const need = textBlockHeight(block, box.w, st.theme);
+            const need = textBlockHeight(block, box.w, st.theme, st.scale);
             // A table that already continues comes first there, so what follows it stays after it.
-            if (st.continuation || y >= footerY || (need !== null && y + need > footerY + ROUNDING_IN)) {
+            const full = st.continuation || y >= footerY || (need !== null && y + need > footerY + ROUNDING_IN);
+            // A chart, diagram or card row that cannot be read in the room left goes to the next slide, when it can be read there.
+            if (full || (need === null && (await tryBlocks([block], { ...box, y }, slideIndex, st, gap, false)).cramped
+                && !(await tryBlocks([block], box, slideIndex, st, gap, false)).cramped)) {
                 st.continuation = [...(st.continuation ?? []), ...blocks.slice(i)];
                 st.notices.push({ slideIndex, blockKind: block.kind, severity: 'info', description: 'the rest of this slide continues on a new slide.' });
                 return;
@@ -615,12 +696,17 @@ async function stackBlocks(
         }
         try {
             st.footerY = footerY - captionRoom(blocks, i, box, y, st, gap);
-            y += await renderBlock(s, block, { x: box.x, y, w: box.w }, slideIndex, st) + gap;
+            st.grow = spare.kinds.has(block.kind) ? spare.each : 0;
+            const h = await renderBlock(s, block, { x: box.x, y, w: box.w }, slideIndex, st);
+            // The columns of a two-column block report their own ends: the block itself takes all the room left.
+            if (block.kind !== 'two-column') st.bottom = Math.max(st.bottom ?? 0, y + h);
+            y += h + gap;
         } catch (e) {
             st.notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: say.failed(block.kind, msg(e)) });
             st.contentLost = true;
         } finally {
             st.footerY = footerY;
+            st.grow = 0;
         }
     }
 }
@@ -630,6 +716,7 @@ async function stackBlocks(
 function clampH(natural: number, box: Box, kind: Block['kind'], slideIndex: number, st: RenderState): number {
     const remaining = st.footerY - box.y;
     if (natural > remaining) {
+        st.squeezed = st.cramped = true;
         st.notices.push({ slideIndex, blockKind: kind, severity: 'substantive', description: `block "${kind}" clipped to fit slide.` });
         return Math.max(0.2, remaining);
     }
@@ -661,38 +748,38 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
             return Math.max(0, used - IR_RENDER_SPEC.geometry.blockGapIn);
         }
         case 'heading': {
-            const size = IR_RENDER_SPEC.font.headingPt(block.level);
-            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
+            const size = headingSize(block.level, st.scale);
+            const h = clampH(textBlockHeight(block, box.w, theme, st.scale) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: size, bold: true, color: hx(theme.primaryColor), valign: 'top' });
             return h;
         }
         case 'paragraph': {
             const para = IR_RENDER_SPEC.font.paragraphPt(theme);
-            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme, st.scale) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: para, bold: Boolean(block.emphasis), color: hx(theme.bodyColor), valign: 'top' });
             return h;
         }
         case 'subhead': {
             const size = IR_RENDER_SPEC.font.subheadPt(theme);
-            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme, st.scale) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: size, bold: true, color: hx(theme.primaryColor), valign: 'top' });
             return h;
         }
         case 'caption': {
             // Shrink-to-fit derivation (body − 2), lower-bounded at the caption floor.
             const captionSize = IR_RENDER_SPEC.font.captionPt(theme);
-            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme, st.scale) ?? 0, box, block.kind, slideIndex, st);
             s.addText(block.text, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: captionSize, italic: true, color: hx(theme.bodyColor), valign: 'top' });
             return h;
         }
         case 'bullets': {
             const lines = block.items.map(it => ({ text: stripBulletPrefix(it), options: { bullet: block.ordered ? { type: 'number' as const } : true } }));
-            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme, st.scale) ?? 0, box, block.kind, slideIndex, st);
             s.addText(lines, { x: box.x, y: box.y, w: box.w, h, fontFace: theme.fontFace, fontSize: theme.fontSize, color: hx(theme.bodyColor), valign: 'top' });
             return h;
         }
         case 'callout': {
-            const h = clampH(textBlockHeight(block, box.w, theme) ?? 0, box, block.kind, slideIndex, st);
+            const h = clampH(textBlockHeight(block, box.w, theme, st.scale) ?? 0, box, block.kind, slideIndex, st);
             const stripe = IR_RENDER_SPEC.calloutStripe.widthIn;   // #6 — left accent stripe (matches HTML border-left)
             s.addShape('rect', { x: box.x, y: box.y, w: box.w, h, fill: { color: lighten(theme.accentColor) }, line: { color: hx(theme.accentColor), width: 0.5 } });
             s.addShape('rect', { x: box.x, y: box.y, w: stripe, h, fill: { color: hx(theme.accentColor) }, line: { width: 0 } });
@@ -706,17 +793,19 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
             // Region above the label (icon + value). Card height GROWS to fit the
             // tallest wrapped label instead of a fixed 1.3" that clipped long
             // labels and made the next block overlap the overflow.
-            const LABEL_TOP = 0.92;
+            const LABEL_TOP = 0.92 * st.scale;
             const cardW = (cols[0]?.w ?? CONTENT_WIDTH / Math.max(1, block.cards.length)) * scale;
             const labelH = Math.max(
                 0.38,
                 ...block.cards.map(c => estimateTextHeight(c.label, Math.max(0.5, cardW - 0.16), labelFont)),
             );
             // Tight card: top region + label + small pad; never run past the footer band.
-            const h = Math.min(
-                Math.max(1.3, LABEL_TOP + labelH + 0.12),
-                Math.max(1.3, st.footerY - box.y),
-            );
+            const natural = Math.max(1.3 * st.scale, LABEL_TOP + labelH + 0.12);
+            const h = Math.max(heightIn(natural, natural, natural * 1.9, box, st), Math.min(natural, 1.3));
+            // Content keeps its own layout, centred in a taller card.
+            const top = box.y + Math.max(0, h - natural) / 2;
+            const statValueSize = Math.max(fontFloor(theme, 'body'), grownPt(IR_RENDER_SPEC.statValueFontPt(block.cards.length), st.scale));
+            for (const c of block.cards) { needWords(st, c.label, cardW - 0.2, labelFont); needWords(st, c.value.replace(/\s/g, '_'), cardW - 0.2, statValueSize); }
             block.cards.forEach((card, i) => {
                 const col = cols[i];
                 const x = box.x + (col.x - MARGIN) * scale;
@@ -725,18 +814,17 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
                 // #5 — vector icon above the value (resolved symmetrically with HTML);
                 // value carries NO emoji. #6 — value font shrinks as the row crowds.
                 const ic = resolvePresentationIcon(card.icon);
-                let valueY = box.y + 0.18;
+                let valueY = top + 0.18 * st.scale;
                 if (ic.kind === 'svg') {
                     const isz = IR_RENDER_SPEC.icon.statCardSizeIn;
-                    drawIcon(s, ic.name, { x: x + (w - isz) / 2, y: box.y + 0.1, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'stat-grid', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
-                    valueY = box.y + 0.1 + isz + 0.02;
+                    drawIcon(s, ic.name, { x: x + (w - isz) / 2, y: top + 0.1, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'stat-grid', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
+                    valueY = top + 0.1 + isz + 0.02;
                 }
                 // Stat value shrinks as the row crowds — lower-bound at body floor.
-                const statValueSize = Math.max(fontFloor(theme, 'body'), IR_RENDER_SPEC.statValueFontPt(block.cards.length));
-                s.addText(card.value, { x, y: valueY, w, h: 0.5, fontFace: theme.fontFace, fontSize: statValueSize, bold: true, color: hx(theme.primaryColor), align: 'center', valign: 'middle' });
+                s.addText(card.value, { x, y: valueY, w, h: 0.5 * st.scale, fontFace: theme.fontFace, fontSize: statValueSize, bold: true, color: hx(theme.primaryColor), align: 'center', valign: 'middle' });
                 // Label box fills the rest of the (now content-sized) card so multi-line
                 // labels wrap inside it instead of being clipped at a fixed 0.38".
-                s.addText(card.label, { x, y: box.y + LABEL_TOP, w, h: Math.max(0.3, h - LABEL_TOP - 0.08), fontFace: theme.fontFace, fontSize: labelFont, color: hx(theme.bodyColor), align: 'center', valign: 'top' });
+                s.addText(card.label, { x, y: top + LABEL_TOP, w, h: Math.max(0.3, Math.min(h, natural) - LABEL_TOP - 0.08), fontFace: theme.fontFace, fontSize: labelFont, color: hx(theme.bodyColor), align: 'center', valign: 'top' });
             });
             return h;
         }
@@ -757,10 +845,10 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
                 ...block.steps.map(s2 => estimateTextHeight(
                     s2.title + (s2.sub ? `\n${s2.sub}` : ''), Math.max(0.5, stepW - 0.12), stepFont)),
             );
-            const h = Math.min(
-                Math.max(1.0, iconH + maxStepTextH + 0.2),
-                Math.max(1.0, st.footerY - box.y),
-            );
+            const natural = Math.max(1.0, iconH + maxStepTextH + 0.2);
+            const h = Math.max(heightIn(natural, natural, natural * 2, box, st), 1.0);
+            const top = box.y + Math.max(0, h - natural) / 2;
+            for (const step of block.steps) needWords(st, `${step.title} ${step.sub ?? ''}`, stepW - 0.2, stepFont);
             const chevW = 0.28;
             block.steps.forEach((step, i) => {
                 const x = box.x + i * (stepW + gap);
@@ -770,8 +858,8 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
                 let textY = box.y; let textH = h; let textValign: 'top' | 'middle' = 'middle';
                 if (ic.kind === 'svg') {
                     const isz = IR_RENDER_SPEC.icon.processStepSizeIn;
-                    drawIcon(s, ic.name, { x: x + (stepW - isz) / 2, y: box.y + 0.08, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'process-flow', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
-                    textY = box.y + 0.08 + isz; textH = h - (0.08 + isz); textValign = 'top';
+                    drawIcon(s, ic.name, { x: x + (stepW - isz) / 2, y: top + 0.08, w: isz, h: isz }, st, () => { st.notices.push({ slideIndex, blockKind: 'process-flow', severity: 'info', description: `icon "${ic.name}" image failed; omitted.` }); });
+                    textY = top + 0.08 + isz; textH = Math.min(h, natural) - (0.08 + isz); textValign = 'top';
                 }
                 s.addText(step.title + (step.sub ? `\n${step.sub}` : ''), { x, y: textY, w: stepW, h: textH, fontFace: theme.fontFace, fontSize: stepFont, bold: true, color: hx(theme.primaryColor), align: 'center', valign: textValign });
                 // Flow chevron in the gap, matching the HTML's yellow `▶` indicator.
@@ -797,7 +885,7 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
         case 'pyramid':
             return renderPyramidPptx(s, block, box, st);
         case 'image': {
-            const h = Math.min(st.footerY - box.y, box.w * IR_RENDER_SPEC.geometry.media.imageAspect);
+            const h = heightIn(box.w * IR_RENDER_SPEC.geometry.media.imageAspect, MIN_PICTURE_IN, 0, box, st);
             s.addImage({ data: block.dataUri, x: box.x, y: box.y, w: box.w, h });
             return h;
         }
@@ -825,7 +913,16 @@ async function renderColumn(s: SlideLike, blocks: LeafBlock[], box: Box, slideIn
 
 function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' }>, box: Box, slideIndex: number, st: RenderState): number {
     const { theme } = st;
-    const h = Math.min(st.footerY - box.y, Math.max(1.5, block.bars.length * 0.45));
+    const n = block.bars.length;
+    const axisLabel = barAxisLabel(block);
+    const captionPt = IR_RENDER_SPEC.font.captionPt(theme);
+    const axisH = axisLabel ? (st.scale > 1 ? Math.max(0.3, estimateTextHeight(axisLabel, box.w, captionPt)) : 0.3) : 0;
+    // In a template the lines under the chart are part of what must fit above the source band.
+    const under = st.template ? axisH + (block.source ? 0.25 : 0) : 0;
+    const natural = Math.max(1.5, n * 0.45) + under;
+    const h = Math.max(st.template ? 0.2 : -Infinity, heightIn(natural, Math.max(1.2, n * 0.3) + under, Math.max(2.8, n * 0.9) + under, box, st) - under);
+    const figures = barFigures(block);
+    const labelPt = grownPt(11, st.scale);
     let drawn = false;
     if (st.barStyle === 'native') {
         try {
@@ -836,12 +933,18 @@ function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' 
             // instead we reverse the data arrays ourselves before passing them
             // to addChart. Provider-agnostic, version-stable.
             const orderedBars = [...block.bars].reverse();
-            s.addChart('bar', [{ name: 'Share', labels: orderedBars.map(b => b.label), values: orderedBars.map(b => b.pct) }], {
+            // About a third of a native chart's width goes to its category labels.
+            const inside = !figures || figuresFitInside(figures, box.w * 0.65, labelPt);
+            s.addChart('bar', [{ name: figures ? (axisLabel ?? 'Value') : 'Share', labels: orderedBars.map(b => b.label), values: figures ? [...figures.values].reverse() : orderedBars.map(b => b.pct) }], {
                 x: box.x, y: box.y, w: box.w, h, barDir: 'bar', showLegend: false, showValue: true,
                 // Labels INSIDE the end of the bar, matching the HTML preview's
                 // `padding-left: 20px` placement. PPT default is `outEnd`.
-                dataLabelPosition: 'inEnd',
-                dataLabelFontSize: 11, dataLabelColor: 'FFFFFF', dataLabelFontBold: true,
+                dataLabelPosition: inside ? 'inEnd' : 'outEnd',
+                dataLabelFontSize: labelPt, dataLabelColor: inside ? 'FFFFFF' : hx(theme.bodyColor), dataLabelFontBold: true,
+                ...(figures ? { dataLabelFormatCode: figures.formatCode } : {}),
+                // Bars start at zero, or their lengths would not follow the figures (PowerPoint cuts the axis when they are close).
+                ...(!figures || figures.values.every((v) => v >= 0) ? { valAxisMinVal: 0 } : figures.values.every((v) => v <= 0) ? { valAxisMaxVal: 0 } : {}),
+                ...(st.scale > 1 ? { catAxisLabelFontSize: grownPt(12, st.scale), valAxisLabelFontSize: grownPt(12, st.scale), barGapWidthPct: 70 } : {}),
                 // Per-data-point colours from the IR. With a single series + N
                 // bars, pptxgenjs maps `chartColors[i]` to the i-th bar, which
                 // reproduces the HTML's light→dark green progression. Reversed
@@ -856,26 +959,30 @@ function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' 
     }
     if (!drawn) {
         // Deterministic manual bars (also the native-fallback target).
-        const rowH = Math.min(0.36, (h - 0.1) / block.bars.length);
+        const rowH = Math.min(st.grow > 0 ? 0.8 : 0.36, (h - 0.1) / n - (st.template ? 0.06 : 0));
         // Wider label column so long category labels ("Short-Term Memory",
         // "Transformer (Big)") don't wrap + crowd the bars. Parity with the HTML
         // renderer's 280px (≈1.9"). Radar-caught on the Chen/Maya persona decks.
-        const labelW = 1.9;
+        const labelW = figures ? Math.min(1.9, box.w * 0.45) : 1.9;
+        const barPt = IR_RENDER_SPEC.font.barPctPt(theme);
+        const inside = !figures || figuresFitInside(figures, box.w - labelW - 0.1, barPt);
+        // In a narrow column a long figure wraps rather than take the room of the bars.
+        const figureW = figures && !inside ? Math.min(figureWidthIn(figures.texts, barPt), box.w - labelW - 0.1 - MIN_TRACK_IN) : 0;
         block.bars.forEach((bar, i) => {
             const y = box.y + i * (rowH + 0.06);
             s.addText(bar.label, { x: box.x, y, w: labelW, h: rowH, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.barLabelPt(theme), bold: true, color: hx(theme.primaryColor), align: 'right', valign: 'middle' });
             const trackX = box.x + labelW + 0.1;
-            const trackW = box.w - labelW - 0.1;
+            const trackW = box.w - labelW - 0.1 - figureW;
             s.addShape('rect', { x: trackX, y, w: trackW, h: rowH, fill: { color: 'EEEEEE' }, line: { width: 0 } });
-            s.addShape('rect', { x: trackX, y, w: Math.max(0.02, trackW * (bar.pct / 100)), h: rowH, fill: { color: bar.color ? hx(bar.color) : hx(theme.accentColor) }, line: { width: 0 } });
-            s.addText(`${bar.pct}%`, { x: trackX + 0.05, y, w: trackW, h: rowH, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.barPctPt(theme), bold: true, color: 'FFFFFF', valign: 'middle' });
+            s.addShape('rect', { x: trackX, y, w: Math.max(0.02, trackW * (figures ? figures.lengths[i] : bar.pct / 100)), h: rowH, fill: { color: bar.color ? hx(bar.color) : hx(theme.accentColor) }, line: { width: 0 } });
+            s.addText(figures ? figures.texts[i] : `${bar.pct}%`, { x: inside ? trackX + 0.05 : trackX + trackW, y, w: inside ? trackW : figureW, h: rowH, fontFace: theme.fontFace, fontSize: barPt, bold: true, color: inside ? 'FFFFFF' : hx(theme.bodyColor), valign: 'middle' });
         });
     }
     // #3 chart credibility: axis-label/units + source footnote below the chart.
     let extra = 0;
-    if (block.axisLabel) {
-        s.addText(block.axisLabel, { x: box.x, y: box.y + h + extra, w: box.w, h: 0.3, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.captionPt(theme), color: hx(theme.bodyColor), valign: 'top' });
-        extra += 0.3;
+    if (axisLabel) {
+        s.addText(axisLabel, { x: box.x, y: box.y + h + extra, w: box.w, h: axisH, fontFace: theme.fontFace, fontSize: captionPt, color: hx(theme.bodyColor), valign: 'top' });
+        extra += axisH;
     }
     if (block.source) {
         s.addText(block.source, { x: box.x, y: box.y + h + extra, w: box.w, h: 0.25, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.footerPt(theme), italic: true, color: hx(theme.bodyColor), valign: 'top' });
@@ -946,7 +1053,10 @@ function pushExhibitNotes(st: RenderState, slideIndex: number, kind: Block['kind
  */
 function drawExhibit(s: SlideLike, kind: Block['kind'], lay: { items: LayoutItem[]; height: number }, box: Box, slideIndex: number, st: RenderState): number {
     const over = exhibitOverrunNotice(kind, lay.height, st.footerY - box.y);
-    if (over) st.notices.push({ slideIndex, blockKind: kind, severity: 'substantive', description: over });
+    if (over) {
+        st.squeezed = st.cramped = true;
+        st.notices.push({ slideIndex, blockKind: kind, severity: 'substantive', description: over });
+    }
     return drawPattern(s, lay, box, st);
 }
 
@@ -1037,21 +1147,23 @@ async function renderTreePptx(s: SlideLike, block: Extract<Block, { kind: 'tree'
 const TABLE_ROW_H = 0.35;
 
 /** Height of one table row whose cells wrap at their column width (reflow, plan §5.2). */
-function reflowRowHeight(cells: readonly string[], colW: readonly number[], pt: number): number {
+function reflowRowHeight(cells: readonly string[], colW: readonly number[], pt: number, scale = 1): number {
+    // Enlarged text no longer hides in the minimum row height, so the cell's own top and bottom margins count.
+    const pad = scale > 1 ? 0.05 : 0;
     // 0.1 in of cell padding each side; estimateTextHeight already adds its own leading.
-    return Math.max(TABLE_ROW_H, ...cells.map((c, i) => estimateTextHeight(c ?? '', Math.max(0.3, (colW[i] ?? 1) - 0.2), pt)));
+    return Math.max(TABLE_ROW_H, ...cells.map((c, i) => estimateTextHeight(c ?? '', Math.max(0.3, (colW[i] ?? 1) - 0.2), pt) + pad));
 }
 
 /**
  * How many body rows fit under the header by their measured heights. At least one, so a page
  * always advances; `overfull` says that one row does not fit even alone (reported, audit C r3 H1).
  */
-function reflowRowsThatFit(block: Extract<Block, { kind: 'table' }>, width: number, pt: number, available: number): { n: number; overfull: boolean } {
+function reflowRowsThatFit(block: Extract<Block, { kind: 'table' }>, width: number, pt: number, available: number, scale: number): { n: number; overfull: boolean } {
     const colW = tableColumnWidths(block.headers, block.rows, width);
-    let used = reflowRowHeight(block.headers, colW, pt);
+    let used = reflowRowHeight(block.headers, colW, pt, scale);
     let n = 0;
     for (const row of block.rows) {
-        used += reflowRowHeight(row, colW, pt);
+        used += reflowRowHeight(row, colW, pt, scale);
         if (used > available) break;
         n++;
     }
@@ -1067,8 +1179,9 @@ function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box
     // Slice rows to those that actually fit (G3) — drawing N rows into a
     // too-small height squashes them illegibly. +1 for the header row.
     const pt = st.reflow ? Math.max(IR_RENDER_SPEC.font.tablePt(theme), reflowFloorPt('secondary', theme, 'table')) : IR_RENDER_SPEC.font.tablePt(theme);
-    const fit = st.reflow ? reflowRowsThatFit(block, box.w, pt, available) : null;
+    const fit = st.reflow ? reflowRowsThatFit(block, box.w, pt, available, st.scale) : null;
     if (fit?.overfull) {
+        st.squeezed = st.cramped = true;
         st.notices.push({ slideIndex, blockKind: 'table', severity: 'substantive', description: 'core-text-overfull: a table row does not fit the space left on the slide at the minimum font.' });
     }
     const shown = fit
@@ -1087,16 +1200,19 @@ function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box
     const body = shown.map(r => r.map(c => ({ text: c, options: { color: hx(theme.bodyColor) } })));
     // Reflow reports the measured height, so the blocks below start under the real table (audit C r2 H1).
     const h = st.reflow
-        ? Math.min(available, [block.headers, ...shown].reduce((acc, r) => acc + reflowRowHeight(r, colW, pt), 0))
+        ? Math.min(available, [block.headers, ...shown].reduce((acc, r) => acc + reflowRowHeight(r, colW, pt, st.scale), 0))
         : Math.min(available, (body.length + 1) * TABLE_ROW_H);
+    if (st.scale > 1) for (const row of [block.headers, ...shown]) row.forEach((c, i) => needWords(st, c, colW[i] - 0.2, pt));
+    const stretch = st.reflow && st.grow > 0 ? Math.min(2, (h + st.grow) / h) : 1;
     s.addTable([header, ...body], {
         x: box.x, y: box.y, w: box.w, colW,
+        ...(stretch > 1 ? { rowH: [block.headers, ...shown].map((r) => reflowRowHeight(r, colW, pt, st.scale) * stretch) } : {}),
         // Shrink-to-fit (body − 3, hard floor 9), lower-bounded at the table floor; under reflow
         // never below the secondary floor (12 pt or the brand's table minimum).
         fontFace: theme.fontFace, fontSize: pt,
         border: { type: 'solid', pt: 0.5, color: 'DDDDDD' }, autoPage: false, valign: 'middle',
     });
-    return h;
+    return h * stretch;
 }
 
 // ── Cluster C native consultant blocks (PPTX parity with irToHtml) ───────────
@@ -1106,7 +1222,8 @@ const PPTX_NEG = 'C62828';
 /** 2×2 matrix from a 3×3 styled table: 4 quadrant rects + axis labels. */
 function render2x2Pptx(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box: Box, st: RenderState): number {
     const theme = st.theme;
-    const h = Math.min(st.footerY - box.y, 4.2);
+    const h = heightIn(4.2, 2, 5, box, st);
+    const cellPt = grownPt(11, st.scale);
     const [, xLow = '', xHigh = ''] = block.headers;
     const [yHigh = '', tl = '', tr = ''] = block.rows[0] ?? [];
     const [yLow = '', bl = '', br = ''] = block.rows[1] ?? [];
@@ -1114,27 +1231,30 @@ function render2x2Pptx(s: SlideLike, block: Extract<Block, { kind: 'table' }>, b
     const gridX = box.x + axisW, gridY = box.y + axisH;
     const cellW = (box.w - axisW) / 2, cellH = (h - axisH) / 2;
     const ax = (t: string, x: number, y: number, w: number, hh: number) =>
-        s.addText(t, { x, y, w, h: hh, fontFace: theme.fontFace, fontSize: 11, bold: true, color: hx(theme.primaryColor), align: 'center', valign: 'middle' });
+        s.addText(t, { x, y, w, h: hh, fontFace: theme.fontFace, fontSize: cellPt, bold: true, color: hx(theme.primaryColor), align: 'center', valign: 'middle' });
     ax(xLow, gridX, box.y, cellW, axisH); ax(xHigh, gridX + cellW, box.y, cellW, axisH);
     ax(yHigh, box.x, gridY, axisW, cellH); ax(yLow, box.x, gridY + cellH, axisW, cellH);
     const quad = (t: string, x: number, y: number) => {
         s.addShape('rect', { x, y, w: cellW - 0.06, h: cellH - 0.06, fill: { color: lighten(theme.accentColor) }, line: { color: hx(theme.accentColor), width: 1 } });
-        s.addText(t, { x, y, w: cellW - 0.06, h: cellH - 0.06, fontFace: theme.fontFace, fontSize: 11, color: hx(theme.bodyColor), align: 'center', valign: 'middle' });
+        s.addText(t, { x, y, w: cellW - 0.06, h: cellH - 0.06, fontFace: theme.fontFace, fontSize: cellPt, color: hx(theme.bodyColor), align: 'center', valign: 'middle' });
+        if (st.scale > 1 && estimateTextHeight(t, cellW - 0.3, cellPt) > cellH - 0.2) st.squeezed = true;
     };
+    needWords(st, `${yHigh} ${yLow}`, axisW - 0.2, cellPt);
     quad(tl, gridX, gridY); quad(tr, gridX + cellW, gridY); quad(bl, gridX, gridY + cellH); quad(br, gridX + cellW, gridY + cellH);
     return h;
 }
 
 function renderWaterfallPptx(s: SlideLike, block: Extract<Block, { kind: 'waterfall' }>, box: Box, st: RenderState): number {
     const theme = st.theme;
-    const h = Math.min(st.footerY - box.y, 3.6);
+    const h = heightIn(3.6, 1.8, 5, box, st);
+    const smallPt = grownPt(10, st.scale);
     interface Step { label: string; value: number; lo: number; hi: number; isPillar: boolean; }
     const steps: Step[] = [{ label: block.base.label, value: block.base.value, lo: Math.min(0, block.base.value), hi: Math.max(0, block.base.value), isPillar: true }];
     let run = block.base.value;
     for (const d of block.deltas) { const prev = run; run += d.value; steps.push({ label: d.label, value: d.value, lo: Math.min(prev, run), hi: Math.max(prev, run), isPillar: false }); }
     if (block.total) steps.push({ label: block.total.label, value: run, lo: Math.min(0, run), hi: Math.max(0, run), isPillar: true });
     const maxV = Math.max(1, ...steps.map(x => x.hi), ...steps.map(x => Math.abs(x.lo)));
-    const valueH = 0.25, labelH = 0.3, chartTop = box.y + valueH, chartH = h - valueH - labelH;
+    const valueH = 0.25 * st.scale, labelH = 0.3 * st.scale, chartTop = box.y + valueH, chartH = h - valueH - labelH;
     const n = steps.length, gap = 0.12, colW = (box.w - gap * (n - 1)) / n;
     steps.forEach((x, i) => {
         const cx = box.x + i * (colW + gap);
@@ -1142,21 +1262,24 @@ function renderWaterfallPptx(s: SlideLike, block: Extract<Block, { kind: 'waterf
         const barY = chartTop + chartH - (x.hi / maxV) * chartH;
         const fill = x.isPillar ? hx(theme.primaryColor) : (x.value >= 0 ? PPTX_POS : PPTX_NEG);
         const sign = !x.isPillar && x.value >= 0 ? '+' : '';
-        s.addText(`${sign}${x.value}`, { x: cx, y: box.y, w: colW, h: valueH, fontFace: theme.fontFace, fontSize: 10, color: hx(theme.bodyColor), align: 'center', valign: 'bottom' });
+        s.addText(`${sign}${x.value}`, { x: cx, y: box.y, w: colW, h: valueH, fontFace: theme.fontFace, fontSize: smallPt, color: hx(theme.bodyColor), align: 'center', valign: 'bottom' });
+        if (st.scale > 1 && estimateTextHeight(x.label, colW - 0.2, smallPt) > labelH + 0.05) st.squeezed = true;
+        needWords(st, x.label, colW - 0.2, smallPt);
         s.addShape('rect', { x: cx + colW * 0.15, y: barY, w: colW * 0.7, h: barH, fill: { color: fill }, line: { width: 0 } });
-        s.addText(x.label, { x: cx, y: chartTop + chartH + 0.02, w: colW, h: labelH, fontFace: theme.fontFace, fontSize: 10, bold: true, color: hx(theme.primaryColor), align: 'center', valign: 'top' });
+        s.addText(x.label, { x: cx, y: chartTop + chartH + 0.02, w: colW, h: labelH, fontFace: theme.fontFace, fontSize: smallPt, bold: true, color: hx(theme.primaryColor), align: 'center', valign: 'top' });
     });
     return h;
 }
 
 function renderLineChartPptx(s: SlideLike, block: Extract<Block, { kind: 'line-chart' }>, box: Box, slideIndex: number, st: RenderState): number {
     const theme = st.theme;
-    const h = Math.min(st.footerY - box.y, 3.6);
+    const h = heightIn(3.6, 1.8, 5, box, st);
     try {
         const labels = block.series[0].points.map(p => p.x);
         const data = block.series.map(ser => ({ name: ser.label, labels, values: ser.points.map(p => p.y) }));
         s.addChart('line', data, {
             x: box.x, y: box.y, w: box.w, h, showLegend: block.series.length > 1, legendPos: 't',
+            ...(st.scale > 1 ? { catAxisLabelFontSize: grownPt(12, st.scale), valAxisLabelFontSize: grownPt(12, st.scale) } : {}),
             lineDataSymbol: 'circle', chartColors: [hx(theme.accentColor), hx(theme.primaryColor), PPTX_POS, PPTX_NEG],
         });
     } catch (e) {
@@ -1171,20 +1294,23 @@ function renderLineChartPptx(s: SlideLike, block: Extract<Block, { kind: 'line-c
 function renderPyramidPptx(s: SlideLike, block: Extract<Block, { kind: 'pyramid' }>, box: Box, st: RenderState): number {
     const theme = st.theme;
     const n = block.levels.length;
-    const rowH = Math.min(0.7, Math.max(0.3, (st.footerY - box.y) / n - 0.08));
+    const tall = heightIn(n * 0.78, n * 0.38, n * 1.08, box, st);
+    const rowH = Math.min(st.grow > 0 ? 1 : 0.7, Math.max(0.3, tall / n - 0.08));
     const h = Math.min(st.footerY - box.y, n * (rowH + 0.08));
+    const levelPt = grownPt(11, st.scale);
     block.levels.forEach((l, i) => {
         const lw = box.w * ((45 + (i / Math.max(1, n - 1)) * 55) / 100);
         const lx = box.x + (box.w - lw) / 2;
         const ly = box.y + i * (rowH + 0.08);
         s.addShape('rect', { x: lx, y: ly, w: lw, h: rowH, fill: { color: hx(theme.accentColor) }, line: { width: 0 } });
-        s.addText(l.label + (l.detail ? `\n${l.detail}` : ''), { x: lx, y: ly, w: lw, h: rowH, fontFace: theme.fontFace, fontSize: 11, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle' });
+        s.addText(l.label + (l.detail ? `\n${l.detail}` : ''), { x: lx, y: ly, w: lw, h: rowH, fontFace: theme.fontFace, fontSize: levelPt, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle' });
+        if (st.scale > 1 && estimateTextHeight(l.label + (l.detail ? `\n${l.detail}` : ''), lw - 0.2, levelPt) > rowH) st.squeezed = true;
     });
     return h;
 }
 
 async function renderSvg(s: SlideLike, block: Extract<Block, { kind: 'svg' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
-    const h = Math.min(st.footerY - box.y, box.w * IR_RENDER_SPEC.geometry.media.svgAspect);
+    const h = heightIn(box.w * IR_RENDER_SPEC.geometry.media.svgAspect, MIN_PICTURE_IN, 0, box, st);
     const clean = sanitizeSvgMarkup(block.svg);
     // Proactively validate root attrs (G2) — pptxgenjs won't throw on a bad
     // base64 SVG, so we decide up-front whether to embed or fall back.
@@ -1204,7 +1330,7 @@ async function renderSvg(s: SlideLike, block: Extract<Block, { kind: 'svg' }>, b
 }
 
 async function renderCustom(s: SlideLike, block: Extract<Block, { kind: 'custom' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
-    const h = Math.min(st.footerY - box.y, box.w * IR_RENDER_SPEC.geometry.media.svgAspect);
+    const h = heightIn(box.w * IR_RENDER_SPEC.geometry.media.svgAspect, MIN_PICTURE_IN, 0, box, st);
     // Precedence IDENTICAL to HTML (plan G3): image wins.
     if (block.image) {
         s.addImage({ data: block.image, x: box.x, y: box.y, w: box.w, h });
