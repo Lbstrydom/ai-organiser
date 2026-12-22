@@ -122,7 +122,7 @@ const wordOf = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
 
 /**
  * A bar chart as the schema wants it. Bars with real figures get their `pct` computed here, whatever the model wrote.
- * When the figures cannot share one scale (one is missing, is not one number, or has another unit) the chart becomes
+ * When the figures cannot share one scale (one is missing, is not one number, has another unit, or some are below zero) the chart becomes
  * a table of the figures as written: a wrong bar is worse than no bar. A saved chart with only `pct` is returned as is.
  */
 export function normaliseBarChart(block: Record<string, unknown>): unknown[] {
@@ -139,7 +139,9 @@ export function normaliseBarChart(block: Record<string, unknown>): unknown[] {
     const units = read.map((r) => r?.unit ?? '').filter(Boolean);
     const own = units[0] ?? '';
     const oneUnit = units.every((u) => key(u) === key(unit || own)) && (unit !== '' || units.length === 0 || units.length === read.length);
-    if (oneUnit && read.every((r) => r !== null)) {
+    // Bars are drawn by magnitude, so a loss beside a gain would look like a gain.
+    const mixed = read.some((r) => r !== null && r.value < 0) && read.some((r) => r !== null && r.value > 0);
+    if (oneUnit && !mixed && read.every((r) => r !== null)) {
         const values = read.map((r) => r?.value ?? 0);
         const pcts = relativePcts(values);
         const shown = unit || own;
