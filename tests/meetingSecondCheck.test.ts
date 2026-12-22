@@ -149,3 +149,23 @@ describe('in the minutes service', () => {
         expect(r.labels).toEqual(['minutes-whole']);
     });
 });
+
+describe('what a real meeting showed', () => {
+    it('keeps the old words where a new wording speaks of the check itself, and still takes the day', () => {
+        const after = run({ fix: [fix({ text: 'Order the hedge plants. The first reading names Ben, which matches.' })] });
+        expect(after.json.actions[0].text).toBe('Order the hedge plants');
+    });
+    it('empties the "not agreed" row of a task somebody took on after all', () => {
+        const before = first();
+        before.apart.proposed = [{ text: 'Book the village hall for the open day' }, { text: 'Build a pond' }] as SettledMinutes['apart']['proposed'];
+        const after = applyCheck(before, { fix: [], missed: [missed({})] }, LINES, OPTS);
+        // Emptied, not removed: the rows after it are named by their place
+        expect(after.apart.proposed.map((p) => p.text)).toEqual(['', 'Build a pond']);
+    });
+});
+
+describe('a missed question', () => {
+    it('is left out where nobody said the words quoted for it', () => {
+        expect(run({ missed: [missed({ kind: 'question', text: 'Who pays for the water supply', quote: 'the council will fund a swimming pool', at: '6:40' })] }).apart.open).toEqual([]);
+    });
+});

@@ -233,7 +233,8 @@ export class MeetingActionsReviewModal extends Modal {
         const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
         // One meeting is open at a time: the first (or the one asked for), and opening another folds the rest. Ticks are kept in this window, not in the folds.
         details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || this.cleared.has(this.focusPath) || !this.model?.meetings.some((x) => x.notePath === this.focusPath) ? index === 0 : m.notePath === this.focusPath);
-        if (details.open && canAct) this.autoTick(m, true);
+        // A meeting drawn folded takes back the ticks the window made: a redraw folds it with no toggle to do so
+        if (canAct) this.autoTick(m, details.open);
         details.addEventListener('toggle', () => {
             this.unfolded.set(m.notePath, details.open);
             if (canAct && this.autoTick(m, details.open)) this.renderFooterOnly();

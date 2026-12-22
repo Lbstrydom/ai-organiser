@@ -71,7 +71,7 @@ import type { Corrected, MeetingNamesService, Rewritten } from './people/meeting
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { actionsForWrite, actionsHeadingFor, layoutGuard, layoutOf, moveActions, parseMeetingActions } from './meetingActions';
-import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, planSwitch, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
+import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, planSwitch, remadeNote, renderRemake, swapForRemake, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
@@ -1303,7 +1303,7 @@ export class ProcessingRuntime {
                     if (w.swap && now.rendered !== undefined) {
                         // Everything that made the list untouched is checked again at the moment of writing, as on a remake without names.
                         if (!decided.ok || untouchedActions(current, mine, decided.value(), w.swap.written) !== w.swap.untouched) return err('plaud-process-note-changed');
-                        const swapped = swapActions(next, w.swap.untouched, now.rendered);
+                        const swapped = swapForRemake(next, w.swap.untouched, now.rendered, now.layout);
                         if (swapped === null) return err('plaud-process-note-changed');
                         const written = finish(swapped);
                         if (!written.ok) return written;

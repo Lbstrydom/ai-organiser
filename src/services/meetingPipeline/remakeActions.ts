@@ -32,11 +32,14 @@ const sectionOf = (text: string, heading?: string): string | null => { const s =
  * with nothing added. `decided` or `written` null: that cannot be told here, so nothing counts as untouched.
  */
 export function untouchedActions(note: string, myNames: readonly string[], decided: ReadonlySet<string> | null, written: ReadonlyArray<{ person: string; line: string; under?: string[]; away?: true }> | null): string | null {
-    if (decided === null || decided.size > 0 || written === null) return null;
+    if (decided === null || decided.size > 0) return null;
+    // An information note with no section has no list to keep, whether or not an empty one was ever recorded
+    const bare = layoutOf(note) === 'info' && sectionOf(note) === null && parseMeetingActions(note, myNames, false).lines.length === 0;
+    if (written === null && !bare) return null;
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(note)?.[1] ?? '';
     if (!/^aio-actions:\s*pending\s*$/m.test(fm)) return null;
     const section = sectionOf(note);
-    if (section === null) return layoutOf(note) === 'info' && written.length === 0 ? '' : null;
+    if (section === null || written === null) return bare && (written?.length ?? 0) === 0 ? '' : null;
     const parsed = parseMeetingActions(note, myNames, false);
     if (parsed.duplicateIds.size > 0 || parsed.lines.some((l) => l.ticked || l.blockId === undefined || l.under !== undefined)) return null;
     // The whole section, in order: each heading the record's lines stand under, then those lines. Blank lines, the old guidance line
@@ -62,20 +65,25 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
 
 /**
  * `current` with its Actions section, still `expected`, replaced by the one in `rendered`; null when either is missing or it changed.
- * Both are found under `current`'s own actions heading: the rendered body has no frontmatter to say it.
+ * Both are found under `current`'s own actions heading: the rendered body has no frontmatter to say it. A note with no section yet
+ * takes the new one under `fresher`, the heading of the layout it is becoming.
  */
-export function swapActions(current: string, expected: string, rendered: string, heading: string = actionsHeadingOf(current)): string | null {
+export function swapActions(current: string, expected: string, rendered: string, heading: string = actionsHeadingOf(current), fresher: string = heading): string | null {
     const old = actionsSpan(current, heading);
     const fresh = sectionOf(rendered, heading);
     // An information meeting that asked nothing has no section: it reads as an empty list
     const info = layoutOf(current) === 'info' || layoutOf(rendered) === 'info';
-    if (!old) return expected === '' && info ? withSection(current, fresh) : null;
+    if (!old) return expected === '' && info ? withSection(current, sectionOf(rendered, fresher)) : null;
     if (current.slice(old.start, old.end) !== expected) return null;
     if (fresh === null) return layoutOf(rendered) === 'info' ? current.slice(0, old.start) + current.slice(old.end) : null;
     // The fresh section ends where the rendered body's next block starts; the note's own spacing before its next block stays.
     const tail = /\n*$/.exec(current.slice(old.start, old.end))?.[0] ?? '';
     return current.slice(0, old.start) + fresh.replace(/\n*$/, '') + tail + current.slice(old.end);
 }
+
+/** {@link swapActions} for a remake: a note with no section yet takes the new list under the heading of the layout it is becoming. */
+export const swapForRemake = (blocks: string, expected: string, rendered: string, layout: RemakeLayout | undefined): string | null =>
+    swapActions(blocks, expected, rendered, actionsHeadingOf(blocks), layout ? actionsHeadingFor(layout.plan.target) : undefined);
 
 /** The note with a new section before its minutes block; unchanged when there is none to put in; null without the block */
 function withSection(current: string, section: string | null): string | null {
@@ -199,7 +207,9 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
     // A list kept from a note in levels loses the marks only that layout reads, so its words stay what they were
     if (isLevels(plan.current) && !isLevels(plan.target)) out = withoutLevelsMarks(out);
     const now = layoutGuard(out);
-    if (!now.ok || now.value !== plan.target || actionSet(out, myNames) !== actionSet(transformed, myNames)) return changed;
+    // A list put into a note that had none stands under the new layout's heading, so it is read as that layout on both sides
+    const added = plan.current === 'info' && plan.target !== 'info' && !plan.edit ? withLayoutKey(transformed, plan.target) : transformed;
+    if (!now.ok || now.value !== plan.target || added === null || actionSet(out, myNames) !== actionSet(added, myNames)) return changed;
     // Last, and only inside the glance block: the Bottom line, which holds no action line
     return hasStoredBrief(plan.target) ? finalizeBrief(out, brief, myNames) : ok(out);
 }
@@ -247,7 +257,7 @@ export const renderRemake = (content: NoteContent, plan: LayoutPlan, opts: Rende
  */
 export function remadeNote(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {
     const blocks = replaceOwnedBlocks(current, how.layout.keep ? keepLevelsSections(current, rendered, how.layout.keep) : rendered);
-    const next = blocks === null ? null : how.untouched !== null ? swapActions(blocks, how.untouched, rendered) : how.lean ? withoutGuidance(blocks) : blocks;
+    const next = blocks === null ? null : how.untouched !== null ? swapForRemake(blocks, how.untouched, rendered, how.layout) : how.lean ? withoutGuidance(blocks) : blocks;
     return next === null ? err('plaud-process-note-changed') : finishRemake(current, next, how.layout, myNames);
 }
 

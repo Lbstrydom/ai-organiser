@@ -38,7 +38,7 @@ export interface LevelsInput {
 
 export interface LevelsMade { brief: ExecBriefV1; actions: MeetingAction[]; title?: string; dropped: number }
 
-const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: 160, fixedBySeconds: 60 } as const;
+const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: LEVELS_BOUNDS.text, fixedBySeconds: 60 } as const;
 
 const infoCounts = (news: number, open: number): string =>
     [news > 0 ? `${news} new or changing` : '', open > 0 ? countOf(open, 'question not answered', 'questions not answered') : ''].filter((x) => x !== '').join(' · ') || 'Nothing new or open';
@@ -123,6 +123,8 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
             if (!good) { g.dropped++; continue; }
             if (shown.some((s) => tellsMatter(b.text, s))) continue;
             const lead = b.lead !== '' && plainWordsOf(b.lead).some((w) => names.has(w)) ? b.lead : '';
+            // Without its lead, a bullet that opens on "it" or "they" no longer says what it is about
+            if (b.lead !== '' && lead === '' && /^(?:it|this|that|these|those|they|he|she)\b/i.test(b.text)) continue;
             bullets.push({ ...(lead ? { lead } : {}), text: b.text, at: b.at! });
         }
         if (bullets.length > 0) out.push({ title: t.title, ...(t.at ? { at: t.at } : {}), bullets });

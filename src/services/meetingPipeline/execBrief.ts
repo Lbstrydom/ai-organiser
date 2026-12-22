@@ -631,9 +631,11 @@ export const isExecBrief = (v: unknown): v is ExecBriefV1 => isStoredExecBrief(v
 export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     if (!isRecord(v) || v.v !== 1 || v.emphasis !== 'default') return false;
     if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > BRIEF_BOUNDS.bullets) return false;
+    // A short page's bullet carries its reason, so it may run as long as a topic's line
+    const chars = v.levels === undefined ? BRIEF_BOUNDS.bulletChars : LEVELS_BOUNDS.text;
     for (const b of v.bottom) {
         if (!isRecord(b) || (b.by !== 'model' && b.by !== 'code') || !Array.isArray(b.ids) || !b.ids.every((id) => typeof id === 'string' && ID.test(id))) return false;
-        if (b.by === 'model' ? !text(b.text, BRIEF_BOUNDS.bulletChars) || (b.ids.length === 0 && v.levels === undefined) || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length > 0) return false;
+        if (b.by === 'model' ? !text(b.text, chars) || (b.ids.length === 0 && v.levels === undefined) || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, chars) || b.ids.length > 0) return false;
     }
     if (v.bottom.some((b) => (b as { by: string }).by === 'code') && v.bottom.length !== 1) return false;
     const s = v.sections;

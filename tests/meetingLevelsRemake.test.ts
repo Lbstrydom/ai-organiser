@@ -151,6 +151,23 @@ describe('a meeting note in levels', () => {
         expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'info' });
     });
 
+    it('an information note that asked nothing gets the working meeting own actions heading at the switch', async () => {
+        topics = { ...TOPICS, kind: 'information' };
+        const found = ai.answer;
+        ai.answer = (p: string, o: any) => (isWhole(o) && o?.stablePrefix !== CHECK_HEAD && o?.stablePrefix !== LEVELS_HEAD ? reply({ ...FOUND, decisions: [], actions: [] }) : found(p, o));
+        const { c, r, path } = await written();
+        expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'info' });
+        topics = TOPICS;
+        ai.answer = found;
+        const again = await r.regenerate(path, undefined, { kind: 'levels' });
+        r.stop();
+        expect(again).toMatchObject({ ok: true });
+        expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'levels' });
+        expect(note(c)).toMatch(/^## Actions$/m);
+        expect(note(c)).not.toContain('## Asked of you');
+        expect(note(c)).toContain('Order the hedge plants');
+    });
+
     it('turns back into a classic note when the setting is off, with every action kept', async () => {
         const { c, r, path } = await written();
         const before = note(c).replace('Call the neighbour', 'Call the neighbour on Monday');

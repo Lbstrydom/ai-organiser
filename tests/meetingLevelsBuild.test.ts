@@ -146,3 +146,15 @@ describe('when the topics call fails (invariant 10)', () => {
         expect(user).toContain('We meet again');
     });
 });
+
+describe('what a real meeting showed', () => {
+    it('keeps a two-clause In short bullet whole', () => {
+        const text = `The hedge is planted in spring because the old wall keeps flooding the path, ${'and the nursery price is fair, '.repeat(4)}which Carla agrees with.`;
+        expect(text.length).toBeGreaterThan(160);
+        expect(made({ in_short: [{ text, ids: [] }] }).brief.bottom[0].text).toBe(text);
+    });
+    it('drops a bullet that only says "it" once its lead is not taken', () => {
+        const got = made({ topics: [topic([bullet('It keeps flooding the path.', '1:00', 'Zelda'), bullet('The old wall keeps flooding the path.', '1:00', 'Zelda')])] });
+        expect(got.brief.levels!.topics[0].bullets.map((b) => b.text)).toEqual(['The old wall keeps flooding the path.']);
+    });
+});

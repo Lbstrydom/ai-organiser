@@ -87,23 +87,25 @@ function applyFixes(out: SettledMinutes, fixes: readonly CheckFix[], talk: Talk,
         const question = /^Q\d+$/.test(fix.id) ? out.apart.open[Number(fix.id.slice(1)) - 1] : undefined;
         const old = action?.text ?? decision?.text ?? question?.text;
         if (old === undefined) continue;
-        const text = fix.text || old;
+        // A wording that speaks of the check itself is not the matter's: the old words stay
+        const words = /\bfirst reading\b/i.test(fix.text) ? '' : fix.text;
+        const text = words || old;
         // The words first: without them nothing of the entry is taken
         const proven = proveAction(fix, text, lines, opts);
         const at = proven?.evidence.at;
-        if (!proven || !at || (fix.text !== '' && !sameMatter(old, fix.text, talk, at))) continue;
+        if (!proven || !at || (words !== '' && !sameMatter(old, words, talk, at))) continue;
         done.add(fix.id);
         const timed = hasTimeWord(proven.evidence.quote ?? '');
         const due = fix.due !== '' && timed && /^\d{4}-\d{2}-\d{2}$/.test(proven.due) ? proven.due : '';
         if (action) {
             action.text = text;
             // New words are borne out by the fix's quote, not by the old one
-            if (fix.text !== '' && out.evidence[fix.id]) { const { quote, at: heard } = proven.evidence; out.evidence[fix.id] = { ...out.evidence[fix.id], quote, at: heard }; }
+            if (words !== '' && out.evidence[fix.id]) { const { quote, at: heard } = proven.evidence; out.evidence[fix.id] = { ...out.evidence[fix.id], quote, at: heard }; }
             if (due) { action.due_date = due; delete out.evidence[fix.id].dueSaid; }
             if (fix.owner !== '') takeOwner(out, fix.id, proven);
         } else if (decision) {
             decision.text = text;
-            if (fix.text !== '') out.decisionTimes[fix.id] = at;
+            if (words !== '') out.decisionTimes[fix.id] = at;
             if (due) decision.due_date = due;
         } else if (question) {
             question.text = text;
@@ -151,6 +153,8 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
         out.json.actions.push({ ...a, id, agenda_item_ref: null, ...partAt(e.at) });
         out.evidence[id] = e;
         if (a.id && found.ownerOpen.includes(a.id)) out.ownerOpen.push(id);
+        // A task somebody took on is not also "not agreed". The row is emptied, not removed: the others are named by their place.
+        out.apart.proposed = out.apart.proposed.map((p) => (p.text !== '' && (told(a.text, [p.text]) || tellsMatter(a.text, p.text) || tellsMatter(p.text, a.text)) ? { ...p, text: '' } : p));
     }
     for (const d of found.json.decisions) {
         const at = found.decisionTimes[d.id];
