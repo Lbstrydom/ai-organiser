@@ -158,7 +158,7 @@ describe('a malformed chart degrades', () => {
         ]);
         expect(read({ kind: 'two-column', left: [chart([{ label: 'A', value: '1,5' }])], right: [{ kind: 'caption', text: 'x' }] }).slides[0].blocks[0]).toMatchObject({ left: [{ kind: 'table', rows: [['A', '1,5']] }] });
     });
-    it.each(['1,5', '10-12', '10 to 12', '10 to12', '10to12', '10k-12k', '10k to €12k', '€10 – €12', 'about 5', '1.2.3', '9'.repeat(400)])('does not guess the number in "%s"', (value) => {
+    it.each(['1,5', '10-12', '10 to 12', '10 to12', '10to12', '10k-12k', '10k to €12k', '€10 – €12', '10k/12k', '1e3', '5 x10^6', 'about 5', '1.2.3', '9007199254740993', '0.1234567890123456789', '9'.repeat(400)])('does not guess the number in "%s"', (value) => {
         expect(normaliseBarChart(chart([{ label: 'A', value }]))[0]).toMatchObject({ kind: 'table', rows: [['A', value]] });
     });
     it('shows gains and losses as a table, because a bar here has no direction', () => {
@@ -177,6 +177,7 @@ describe('a malformed chart degrades', () => {
     it('keeps a unit that has a digit in it', () => {
         expect(normaliseBarChart(chart([{ label: 'A', value: '40 m2' }, { label: 'B', value: '60 tCO2' }]))[0]).toMatchObject({ kind: 'table' });
         expect(normaliseBarChart(chart([{ label: 'A', value: '40 tCO2' }]))[0]).toMatchObject({ unit: 'tCO2', bars: [{ value: 40 }] });
+        expect(normaliseBarChart(chart([{ label: 'A', value: '7 kWh/m2' }]))[0]).toMatchObject({ unit: 'kWh/m2', bars: [{ value: 7 }] });
     });
     it('takes one unit in different spellings as one unit', () => {
         expect(normaliseBarChart(chart([{ label: 'A', value: '10 EUR' }, { label: 'B', value: '20 eur' }], { unit: 'EUR' }))[0]).toMatchObject({ kind: 'bar-chart', unit: 'EUR', bars: [{ value: 10 }, { value: 20 }] });

@@ -105,17 +105,20 @@ export function figuresFitInside(f: BarFigures, trackIn: number, pt: number): bo
 // ── Degrading a malformed chart before strict validation ─────────────────────
 
 const PLAIN_NUMBER = /^([$€£]?)\s*([+-]?)\s*([$€£]?)\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([^\d\s.,/(+–—-].*)?$/;
-/** A second number after the first ("10 to 12", "10to12", "10k-12k") is a range, not a unit; a digit inside a unit ("tCO2") is fine. */
-const SECOND_NUMBER = /(?:^|[\s$€£~–—-])\d|\b(?:to|or|and|until|through|thru|vs)\s*\d/i;
+/** The digits a unit may hold ("tCO2", "kWh/m2"). Any other digit after the number means it is not one plain number ("10 to 12", "1e3"). */
+const UNIT_DIGITS = /CO2|m[23](?![\da-z])/gi;
+/** Digits a number keeps exactly; a longer one would be printed changed. */
+const EXACT_DIGITS = 15;
 
 /** A value as the model wrote it: a number, or a string such as "1,200" or "310 thousand". Null when it is not one number. */
 function readValue(raw: unknown): { value: number; unit: string } | null {
     if (typeof raw === 'number') return Number.isFinite(raw) ? { value: raw, unit: '' } : null;
     if (typeof raw !== 'string') return null;
     const m = PLAIN_NUMBER.exec(raw.trim());
-    if (!m || SECOND_NUMBER.test(m[5] ?? '')) return null;
-    const n = Number(m[4].replace(/,/g, ''));
-    if (!Number.isFinite(n)) return null;
+    if (!m || /\d/.test((m[5] ?? '').replace(UNIT_DIGITS, ''))) return null;
+    const digits = m[4].replace(/,/g, '');
+    if (digits.replace('.', '').replace(/^0+/, '').length > EXACT_DIGITS) return null;
+    const n = Number(digits);
     return { value: m[2] === '-' ? -n : n, unit: `${m[1] || m[3]}${(m[5] ?? '').trim()}` };
 }
 

@@ -158,7 +158,7 @@ interface RenderState {
     scale: number;
     /** Extra height (inches) offered to the block being drawn; 0 except for a table, chart or card row with room under it. */
     grow: number;
-    /** A continuation slide: its text keeps the size it had on the first page. */
+    /** A continuation slide: drawn as designed, like its first page (a slide that continues is never enlarged). */
     continued?: boolean;
     /** A trial draw into a sink, to measure; never sets anything on a slide. */
     trial?: boolean;
