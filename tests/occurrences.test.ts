@@ -10,7 +10,7 @@ const bindings = {
 };
 
 function deck(blocks: unknown[], extra: Record<string, unknown> = {}) {
-    const r = validateDeckIr({ schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Results FY24', blocks, ...extra }] });
+    const r = validateDeckIr({ schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Results FY24', blocks, ...extra }] }, { policy: null });
     if (!r.ok) throw new Error(r.error);
     return r.value;
 }
@@ -85,7 +85,7 @@ describe('validateOccurrences', () => {
     it('period dropped when the binding has one and the slide does not show it', () => {
         const shown = deck([{ kind: 'stat-grid', cards: [{ value: '$120m', label: 'Revenue', bindingId: 'rev' }] }]); // title has FY24
         expect(rules(shown)).toEqual([]);
-        const hidden = validateDeckIr({ schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Results', blocks: [{ kind: 'stat-grid', cards: [{ value: '$120m', label: 'Revenue', bindingId: 'rev' }] }] }] });
+        const hidden = validateDeckIr({ schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Results', blocks: [{ kind: 'stat-grid', cards: [{ value: '$120m', label: 'Revenue', bindingId: 'rev' }] }] }] }, { policy: null });
         if (!hidden.ok) throw new Error(hidden.error);
         expect(rules(hidden.value)).toEqual(['OCC-PERIOD-DROPPED']);
     });

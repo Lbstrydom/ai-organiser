@@ -54,7 +54,7 @@ export interface SelectiveRefineInput {
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
     /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
-    policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
+    policy: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
 
 /** Encode a typed code as the colon-prefix of the canonical Result error. */

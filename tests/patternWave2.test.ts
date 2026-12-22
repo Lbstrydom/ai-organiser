@@ -81,7 +81,7 @@ describe('before-after', () => {
         expect(parsePatternBlock(six)).toBeNull();
         const n = normalisePatternBlock(six);
         expect(JSON.stringify(n.fallback)).toContain('x5');
-        expect(validateDeckIr(deckOf(six)).ok).toBe(true);
+        expect(validateDeckIr(deckOf(six), { policy: null }).ok).toBe(true);
     });
 });
 
@@ -142,7 +142,7 @@ describe('quote: exact substring of the source', () => {
     it('caps a quote at 240 characters (an over-long one degrades, not rejects)', () => {
         const long = { kind: 'pattern', pattern: 'quote', quotes: [{ text: T('x'.repeat(241)) }] };
         expect(parsePatternBlock(long)).toBeNull();
-        expect(validateDeckIr(deckOf(long)).ok).toBe(true);
+        expect(validateDeckIr(deckOf(long), { policy: null }).ok).toBe(true);
     });
     it('falls back to a callout per quote with the attribution as its cite', () => {
         const [c] = patternFallback(strict({ kind: 'pattern', pattern: 'quote', quotes: [{ text: T('Hello there'), attribution: T('A. Person') }] }));

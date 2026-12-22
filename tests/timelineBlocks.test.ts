@@ -239,8 +239,8 @@ describe('through validateDeckIr (policy gate and annotation)', () => {
         const tl = blocksOf((r as { value: SlideDeckIr }).value)[0] as unknown as TimelineBlock;
         expect(tl.milestones.every((m) => m.invalid !== 'forged')).toBe(true);
     });
-    it('member off (or no policy): the same deck degrades to a table of every milestone, nothing rejected', () => {
-        for (const opts of [undefined, { policy: null }, { policy: { timeline: false, tree: false } }]) {
+    it('member off (or a null policy): the same deck degrades to a table of every milestone, nothing rejected', () => {
+        for (const opts of [{ policy: null }, { policy: { timeline: false, tree: false } }]) {
             const r = validateDeckIr(deckOf(block, { temporalRefs: refs }), opts);
             expect(r.ok).toBe(true);
             if (!r.ok) continue;

@@ -74,7 +74,7 @@ describe('Cluster C foundation — table style + provenance (schema)', () => {
             schemaVersion: IR_SCHEMA_VERSION,
             slides: [{ id: 's1', type: 'content', action_title: 'T', storyboard_slide_id: 'sb1', blocks: [{ kind: 'table', style: 'matrix-2x2', headers: ['I/E', 'Low', 'High'], rows: [['High', 'a', 'b'], ['Low', 'c', 'd']] }] }],
         };
-        expect(validateDeckIr(deck).ok).toBe(true);
+        expect(validateDeckIr(deck, { policy: null }).ok).toBe(true);
     });
 });
 

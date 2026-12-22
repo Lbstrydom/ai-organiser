@@ -48,23 +48,23 @@ describe('subhead block — schema', () => {
         const r = validateDeckIr(deck([content({ blocks: [
             { kind: 'subhead', text: 'Services revenue rose 12%' },
             { kind: 'two-column', left: [{ kind: 'subhead', text: 'Left' }], right: [{ kind: 'paragraph', text: 'Right' }] },
-        ] })]));
+        ] })]), { policy: null });
         expect(r.ok).toBe(true);
     });
     it('rejects an empty subhead, but STRIPS a stray key (an old emphasis habit must not fail the deck)', () => {
-        expect(validateDeckIr(deck([content({ blocks: [{ kind: 'subhead', text: '' }] })])).ok).toBe(false);
-        const r = validateDeckIr(deck([content({ blocks: [{ kind: 'subhead', text: 'x', emphasis: true } as never] })]));
+        expect(validateDeckIr(deck([content({ blocks: [{ kind: 'subhead', text: '' }] })]), { policy: null }).ok).toBe(false);
+        const r = validateDeckIr(deck([content({ blocks: [{ kind: 'subhead', text: 'x', emphasis: true } as never] })]), { policy: null });
         expect(r.ok).toBe(true);
         if (r.ok) expect(r.value.slides[0].blocks[0]).toEqual({ kind: 'subhead', text: 'x' });
     });
     it('old decks keep working: a paragraph with emphasis is still valid', () => {
-        expect(validateDeckIr(deck([content({ blocks: [{ kind: 'paragraph', text: 'Key', emphasis: true }] })])).ok).toBe(true);
+        expect(validateDeckIr(deck([content({ blocks: [{ kind: 'paragraph', text: 'Key', emphasis: true }] })]), { policy: null }).ok).toBe(true);
     });
 });
 
 describe('sources / footnotes — schema degrades instead of failing', () => {
     const parse = (extra: Record<string, unknown>) => {
-        const r = validateDeckIr({ schemaVersion: IR_SCHEMA_VERSION, slides: [{ id: 's1', type: 'content', blocks: [], ...extra }] });
+        const r = validateDeckIr({ schemaVersion: IR_SCHEMA_VERSION, slides: [{ id: 's1', type: 'content', blocks: [], ...extra }] }, { policy: null });
         expect(r.ok).toBe(true);
         return r.ok ? r.value.slides[0] : (undefined as never);
     };
@@ -316,7 +316,7 @@ describe('IR prompt — grounded few-shot, selection guidance, icons, subhead, s
     it('the example IR validates and adds no number that is not in its input', () => {
         const input = example.slice(example.indexOf('Input'), example.indexOf('IR (a bar'));
         const irText = example.slice(example.indexOf('{\n  "schemaVersion"'), example.indexOf('</example>'));
-        const parsed = parseIrFromResponse(irText);
+        const parsed = parseIrFromResponse(irText, null);
         expect(parsed.ok).toBe(true);
         const numbers = (s: string) => new Set(s.match(/\d+(?:\.\d+)?/g) ?? []);
         const known = numbers(input);
@@ -364,7 +364,7 @@ describe('IR prompt — grounded few-shot, selection guidance, icons, subhead, s
             { kind: 'line-chart', series: [{ label: 'A', points: [{ x: '2023', y: 1 }, { x: '2024', y: 2 }] }] },
             { kind: 'pyramid', levels: [{ label: 'Top' }, { label: 'Base', detail: 'wide' }] },
         ] })]);
-        expect(validateDeckIr(sample).ok).toBe(true);
+        expect(validateDeckIr(sample, { policy: null }).ok).toBe(true);
     });
 });
 

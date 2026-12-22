@@ -125,7 +125,7 @@ describe('deck bindings in the IR', () => {
         }],
     };
     it('a deck without binding fields round-trips byte-identically', () => {
-        const r = validateDeckIr(deck);
+        const r = validateDeckIr(deck, { policy: null });
         expect(r.ok).toBe(true);
         if (r.ok) expect(JSON.stringify(r.value)).toBe(JSON.stringify(deck));
     });
@@ -136,7 +136,7 @@ describe('deck bindings in the IR', () => {
         withIds.slides[0].blocks[2].cellBindings = { '0,1': 'n3' };
         withIds.slides[0].blocks[3].bindingIds = ['n1'];
         withIds.bindings = { n1: { id: 'n1', value: 12, unit: '%', metric: 'growth', op: 'identity', operands: ['e1#0'], state: 'verified' } };
-        const r = validateDeckIr(withIds);
+        const r = validateDeckIr(withIds, { policy: null });
         expect(r.ok).toBe(true);
         if (r.ok) {
             expect(r.value.bindings?.n1.state).toBe('verified');
@@ -149,7 +149,7 @@ describe('deck bindings in the IR', () => {
         bad.slides[0].blocks[3].bindingIds = 'nope';
         bad.slides[0].blocks[2].cellBindings = { x: 1 };
         bad.bindings = { n1: { value: 'x' }, n2: null };
-        const r = validateDeckIr(bad);
+        const r = validateDeckIr(bad, { policy: null });
         expect(r.ok).toBe(true);
         if (r.ok) expect(JSON.stringify(r.value)).toBe(JSON.stringify(deck));
     });

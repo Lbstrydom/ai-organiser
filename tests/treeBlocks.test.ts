@@ -98,8 +98,8 @@ describe('tree through validateDeckIr (policy gate)', () => {
         const bad = validateDeckIr(deckOf(tree([n('a'), n('b'), n('c')], [e('a', 'b'), e('b', 'c'), e('c', 'a')])), { policy: { timeline: false, tree: true } });
         expect(bad.ok && (bad.value.slides[0].blocks[0] as { kind: string }).kind).toBe('bullets');
     });
-    it('member off, or no policy: the same tree is an indented list of every node', () => {
-        for (const opts of [undefined, { policy: { timeline: true, tree: false } }]) {
+    it('member off, or a null policy: the same tree is an indented list of every node', () => {
+        for (const opts of [{ policy: null }, { policy: { timeline: true, tree: false } }]) {
             const r = validateDeckIr(deckOf(GOOD), opts) as { ok: true; value: SlideDeckIr };
             const b = r.value.slides[0].blocks[0] as unknown as { kind: string; items: string[] };
             expect(b.kind).toBe('bullets');

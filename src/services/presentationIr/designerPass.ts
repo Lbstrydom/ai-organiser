@@ -320,6 +320,7 @@ export function designedStoryboardToIr(
     plans: readonly SlidePlan[],
     decisions: ReadonlyMap<string, SlideDecision>,
     catalog: readonly EvidenceSpan[],
+    policy: PresentationFeaturePolicy,
     translate: TranslateOptions = {},
 ): Result<SlideDeckIr> {
     const used = new Set(storyboard.slides.map((s) => s.id));
@@ -360,7 +361,8 @@ export function designedStoryboardToIr(
         return parent ? { ...s, storyboard_slide_id: parent } : s;
     });
     const deck: SlideDeckIr = { ...base.value, slides: withParents, ...(hasPattern ? { schemaVersion: IR_SCHEMA_VERSION_PATTERNS } : {}) };
-    return validateDeckIr(deck);
+    // Validated with the policy that offered the exhibits, or every timeline and tree degrades.
+    return validateDeckIr(deck, { policy, evidence: catalog });
 }
 
 // ── The pass ────────────────────────────────────────────────────────────────
@@ -461,7 +463,7 @@ export async function runDesignerPass(
                 }
             }
         }
-        const deck = designedStoryboardToIr(storyboard, plans, decisions, catalog, opts.translate);
+        const deck = designedStoryboardToIr(storyboard, plans, decisions, catalog, policy, opts.translate);
         if (!deck.ok) return err(`designer: ${deck.error}`);
         const splits = [...decisions].filter(([, d]) => d.kind === 'split').map(([id]) => id);
         logger.debug('Presentation', `designer pass: batches=${batchPlan.batches.length} accepted=${accepted.length} refused=${refused.length} skipped=${skipped.length} calls=${opts.budget.spent}`);

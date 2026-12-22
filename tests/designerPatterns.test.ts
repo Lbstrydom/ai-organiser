@@ -214,7 +214,7 @@ describe('pattern answer through the designer pass', () => {
         const s1 = r.value.deck.slides.find((s) => s.id === 's1')!;
         expect(s1.blocks.map((b) => b.kind)).toEqual(['pattern']);
         expect(r.value.deck.schemaVersion).toBe(IR_SCHEMA_VERSION_PATTERNS);
-        expect(validateDeckIr(r.value.deck).ok).toBe(true);
+        expect(validateDeckIr(r.value.deck, { policy: null }).ok).toBe(true);
     });
 });
 

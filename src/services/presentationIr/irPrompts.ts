@@ -190,7 +190,7 @@ Return ONLY a corrected JSON deck object that fixes the error above and conforms
  * `SlideDeckIr`. No LLM call. Returns `Result` so the service can decide to
  * repair-retry or fall back.
  */
-export function parseIrFromResponse(raw: string, policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null): Result<SlideDeckIr> {
+export function parseIrFromResponse(raw: string, policy: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null): Result<SlideDeckIr> {
     if (!raw?.trim()) return err('empty response');
     const json = tryExtractJson(raw);
     if (json === null || typeof json !== 'object') return err('no JSON object found in response');

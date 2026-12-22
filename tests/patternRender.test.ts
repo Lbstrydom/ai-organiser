@@ -154,7 +154,7 @@ describe('pattern blocks render natively (HTML)', () => {
     });
 
     it('a pattern deck validates, and a deck with no pattern block renders byte-identical to before', () => {
-        for (const p of ALL_PATTERNS) expect(validateDeckIr(deckOf(fixture(p, 'typical'))).ok, p).toBe(true);
+        for (const p of ALL_PATTERNS) expect(validateDeckIr(deckOf(fixture(p, 'typical')), { policy: null }).ok, p).toBe(true);
         const html = htmlOf(coffeeDeckIr);
         expect(createHash('sha256').update(html).digest('hex')).toBe('252d6195773763bfd644b94527da5f02925109cfd0d625e23a3af1a00815ad7b');
         expect(html.length).toBe(15774);   // pinned under jsdom (node env renders icons differently); equal to HEAD before the pattern renderers

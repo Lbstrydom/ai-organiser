@@ -552,7 +552,16 @@ export interface FidelityNotice {
  * `custom.html` (it rasterizes/placeholders). A validated deck is therefore
  * NOT "safe to inject" on its own — render it through the IR renderers.
  */
-export function validateDeckIr(value: unknown, options: { policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null; evidence?: readonly EvidenceSpan[] } = {}): Result<SlideDeckIr> {
+/**
+ * What a deck is validated against. `policy` is REQUIRED (null = every exhibit off): a caller that
+ * forgot it silently degraded every timeline and tree to its fallback (consolidated review, designer pass).
+ */
+export interface DeckValidation {
+    readonly policy: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
+    readonly evidence?: readonly EvidenceSpan[];
+}
+
+export function validateDeckIr(value: unknown, options: DeckValidation): Result<SlideDeckIr> {
     let bytes: number;
     try {
         bytes = utf8Bytes(value);

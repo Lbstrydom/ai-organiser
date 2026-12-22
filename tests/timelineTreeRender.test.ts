@@ -34,7 +34,7 @@ const TREE = {
     edges: [{ from: 'r', to: 'a', kind: 'decomposes' }, { from: 'r', to: 'b', kind: 'decomposes' }, { from: 'a', to: 'a1', kind: 'decomposes' }, { from: 'a', to: 'a2', kind: 'decomposes' }],
 };
 const deckOf = (...blocks: unknown[]): unknown => ({ schemaVersion: 2, title: 'Harbor', slides: [{ id: 's1', type: 'content', title: 'Harbor plan', blocks }] });
-const validated = (raw: unknown, policy: { timeline: boolean; tree: boolean } | undefined): SlideDeckIr => {
+const validated = (raw: unknown, policy: { timeline: boolean; tree: boolean } | null): SlideDeckIr => {
     const r = validateDeckIr(raw, { policy });
     if (!r.ok) throw new Error(r.error);
     return r.value;
@@ -78,7 +78,7 @@ describe('off path: byte-identical when the members are off', () => {
 
     it('an existing fixture deck renders the same bytes as before, validated with the all-off policy', () => {
         const again = validated(JSON.parse(JSON.stringify(coffeeDeckIr)), POLICY_ALL_OFF);
-        expect(again).toEqual(validateDeckIr(coffeeDeckIr).ok ? (validateDeckIr(coffeeDeckIr) as { value: SlideDeckIr }).value : null);
+        expect(again).toEqual(validateDeckIr(coffeeDeckIr, { policy: null }).ok ? (validateDeckIr(coffeeDeckIr, { policy: null }) as { value: SlideDeckIr }).value : null);
         const html = htmlOf(again);
         // The same pin as the pattern renderers' off-path test (equal to HEAD before either landed).
         expect(sha(html)).toBe('252d6195773763bfd644b94527da5f02925109cfd0d625e23a3af1a00815ad7b');
@@ -122,7 +122,7 @@ describe('off path: byte-identical when the members are off', () => {
     it('parseIrFromResponse carries the policy: on keeps the block, off degrades it', () => {
         const raw = JSON.stringify(deckOf(TIMELINE));
         const on = parseIrFromResponse(raw, ON);
-        const off = parseIrFromResponse(raw);
+        const off = parseIrFromResponse(raw, null);
         expect(on.ok && on.value.slides[0].blocks[0].kind).toBe('timeline');
         expect(off.ok && off.value.slides[0].blocks[0].kind).toBe('table');
     });

@@ -460,7 +460,8 @@ export function translateStoryboardToIr(storyboard: ConsultantStoryboard, catalo
     const titleSlide: SlideIr = { id: titleId, type: 'title', title: storyboard.thesis, blocks: [] };
     const content = storyboard.slides.map((sl) => slideToIr(sl, catalog, options));
     const deck: SlideDeckIr = { schemaVersion: IR_SCHEMA_VERSION, slides: [titleSlide, ...content] };
-    return validateDeckIr(deck);
+    // The translator never builds a timeline or tree: exhibits are the designer's.
+    return validateDeckIr(deck, { policy: null });
 }
 
 export { ok, err };

@@ -39,7 +39,7 @@ beforeEach(() => mockSummarize.mockReset());
 describe('generateDeckIr', () => {
     it('returns the parsed deck when the LLM emits valid IR', async () => {
         mockSummarize.mockResolvedValueOnce({ success: true, content: validDeck });
-        const r = await generateDeckIr(ctx, { userQuery: 'coffee deck' });
+        const r = await generateDeckIr(ctx, { policy: null, userQuery: 'coffee deck' });
         expect(r.ok).toBe(true);
         if (r.ok) expect(r.value.slides).toHaveLength(2);
         expect(mockSummarize).toHaveBeenCalledTimes(1);
@@ -49,7 +49,7 @@ describe('generateDeckIr', () => {
         mockSummarize
             .mockResolvedValueOnce({ success: true, content: '{ "schemaVersion": 1, "slides": [] }' }) // invalid (min 1)
             .mockResolvedValueOnce({ success: true, content: validDeck });
-        const r = await generateDeckIr(ctx, { userQuery: 'coffee deck' });
+        const r = await generateDeckIr(ctx, { policy: null, userQuery: 'coffee deck' });
         expect(r.ok).toBe(true);
         expect(mockSummarize).toHaveBeenCalledTimes(2);
     });
@@ -58,20 +58,20 @@ describe('generateDeckIr', () => {
         mockSummarize
             .mockResolvedValueOnce({ success: true, content: 'garbage' })
             .mockResolvedValueOnce({ success: true, content: 'still garbage' });
-        const r = await generateDeckIr(ctx, { userQuery: 'x' });
+        const r = await generateDeckIr(ctx, { policy: null, userQuery: 'x' });
         expect(r.ok).toBe(false);
     });
 
     it('errors when the LLM call fails', async () => {
         mockSummarize.mockResolvedValueOnce({ success: false, error: 'rate limited' });
-        const r = await generateDeckIr(ctx, { userQuery: 'x' });
+        const r = await generateDeckIr(ctx, { policy: null, userQuery: 'x' });
         expect(r.ok).toBe(false);
     });
 
     it('short-circuits on an already-aborted signal', async () => {
         const ac = new AbortController();
         ac.abort();
-        const r = await generateDeckIr(ctx, { userQuery: 'x', signal: ac.signal });
+        const r = await generateDeckIr(ctx, { policy: null, userQuery: 'x', signal: ac.signal });
         expect(r.ok).toBe(false);
         expect(mockSummarize).not.toHaveBeenCalled();
     });
