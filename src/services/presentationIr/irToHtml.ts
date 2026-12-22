@@ -29,13 +29,13 @@ import { ok, err } from '../../core/result';
 import type { ExportTheme } from '../export/exportTheme';
 import { sanitizeSvgMarkup, stripDangerousHtml } from '../../utils/svgSanitize';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
-import { contrastTextColor, stripBulletPrefix } from './slideIr';
+import { contrastTextColor, isDarkSlide, stripBulletPrefix } from './slideIr';
 import { MIN_TRACK_IN, barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
 import { IR_RENDER_SPEC, PX_PER_IN, ptToPx, inToPx } from './irRenderSpec';
 import { SLIDE_W, SLIDE_H, COL_GAP, CONTENT_WIDTH, TRACKER_Y, TRACKER_H, splitColumns } from './irLayout';
 import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
 import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyleRender';
-import { resolvePresentationIcon } from './iconRegistry';
+import { resolveDeckIcon, type BrandIconSet } from './iconRegistry';
 import { renderIconSvgMarkup } from './svgAsset';
 import { slideFailureNotice, DEFAULT_PLACEHOLDER_LABEL } from './renderIsolation';
 import { slideFooterLines, DEFAULT_SOURCE_LABEL } from './slideFooter';
@@ -55,18 +55,29 @@ export interface RenderHtmlOptions {
     tracker?: TrackerMode;
     /** Status-mark colours (plan §7.2): recolour ONLY the status marks of a status-cards pattern. Absent: today's tones. */
     statusColors?: StatusColors;
+    /** Brand-folder icons by name, the same PNGs the PowerPoint export draws. Absent: built-in icons only. */
+    brandIcons?: BrandIconSet;
 }
+
+/** The theme one slide renders with, carrying the brand icons and whether that slide is dark. */
+type SlideTheme = ExportTheme & { icons?: { set: BrandIconSet; dark: boolean } };
+
+/** Marks a brand icon `<img>`, so its image data can be left out of what a model reads. */
+export const BRAND_ICON_CLASS = 'ai-organiser-brand-icon';
 
 /** Attribute text for a role marker; empty when markers are off (byte-identical output). */
 const roleAttr = (markers: boolean, role: string): string => (markers ? ` data-aio-role="${role}"` : '');
 
 /** Inline vector icon (resolved symmetrically with PPTX). Empty string when the
  *  icon resolves to `none`, so an unknown/dropped icon is absent in BOTH. */
-function iconHtml(raw: string | undefined, theme: ExportTheme, sizePx: number): string {
-    const r = resolvePresentationIcon(raw);
-    if (r.kind !== 'svg') return '';
+function iconHtml(raw: string | undefined, theme: SlideTheme, sizePx: number): string {
+    const r = resolveDeckIcon(raw, theme.icons?.set, theme.icons?.dark === true);
+    if (!r) return '';
     const color = IR_RENDER_SPEC.icon.colorRole === 'primary' ? theme.primaryColor : theme.accentColor;
-    return `<div style="display:flex;justify-content:center;margin-bottom:12px;">${renderIconSvgMarkup(r.name, color, sizePx)}</div>`;
+    const mark = r.png
+        ? `<img class="${BRAND_ICON_CLASS}" src="${esc(r.png)}" alt="" width="${sizePx}" height="${sizePx}" style="width:${sizePx}px;height:${sizePx}px;">`
+        : renderIconSvgMarkup(r.name, color, sizePx);
+    return `<div style="display:flex;justify-content:center;margin-bottom:12px;">${mark}</div>`;
 }
 
 export interface HtmlRenderOutput {
@@ -84,6 +95,11 @@ const hx = (hex: string): string => `#${hex.replace('#', '')}`;
 const cssFont = (theme: ExportTheme): string => theme.fontStack ?? serializeCssFontFamily(theme.fontFace);
 /** 8-digit hex tint (alpha) for light card/callout fills over a white slide. */
 const tint = (hex: string, alpha = '22'): string => `${hx(hex)}${alpha}`;
+
+/** The deck HTML without brand icon image data, for text a model reads. Other images are left alone. */
+export function stripBrandIconData(html: string): string {
+    return html.replace(/<img\b[^>]*>/g, (tag) => (tag.includes(`class="${BRAND_ICON_CLASS}"`) ? `<img class="${BRAND_ICON_CLASS}" alt="">` : tag));
+}
 
 export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts: RenderHtmlOptions = {}): Result<HtmlRenderOutput> {
     // Same validity contract as renderDeckToPptx (audit M6/M19 — the two
@@ -108,7 +124,8 @@ export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts:
         const sections = deck.slides
             .map((slide, i) => {
                 try {
-                    const html = renderSlide(slide, i, theme, notices, sourceLabel, markers, strips.get(i));
+                    const slideTheme: SlideTheme = opts.brandIcons ? { ...theme, icons: { set: opts.brandIcons, dark: isDarkSlide(slide) } } : theme;
+                    const html = renderSlide(slide, i, slideTheme, notices, sourceLabel, markers, strips.get(i));
                     builtCount++;
                     return html;
                 } catch (e) {

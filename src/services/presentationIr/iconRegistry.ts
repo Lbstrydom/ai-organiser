@@ -128,6 +128,30 @@ export const LEGACY_EMOJI_MAP: Record<string, string> = {
  *  no `emoji` variant: emoji map to a vector name or to `none`, never raw. */
 export type ResolvedIcon = { kind: 'svg'; name: string } | { kind: 'none' };
 
+/** Casing, spaces/underscores and an `icon-` prefix vary between models; one spelling per name. */
+export function normalizeIconName(input: string): string {
+    return input.trim().toLowerCase().replace(/^icon[-_ ]/, '').replace(/[\s_]+/g, '-');
+}
+
+/** Pre-rasterised icons from the user's brand folder, by name. `lightPng` is for dark slides. */
+export type BrandIconSet = ReadonlyMap<string, { lightPng?: string; darkPng?: string }>;
+
+/** What a renderer draws: the brand PNG when there is one, else the built-in vector. */
+export interface DeckIcon { name: string; builtIn: boolean; png?: string }
+
+/**
+ * Both renderers' answer for one `icon` field on one slide, so preview and PowerPoint agree. A name outside the
+ * registry exists only as a brand icon: with no usable PNG it is no icon at all.
+ */
+export function resolveDeckIcon(input: string | undefined | null, brand: BrandIconSet | undefined, darkBg: boolean): DeckIcon | null {
+    const known = resolvePresentationIcon(input);
+    const name = known.kind === 'svg' ? known.name : normalizeIconName(input ?? '');
+    const entry = brand?.get(name);
+    const png = darkBg ? entry?.lightPng : entry?.darkPng;
+    if (known.kind === 'svg') return { name, builtIn: true, ...(png ? { png } : {}) };
+    return png ? { name, builtIn: false, png } : null;
+}
+
 /**
  * The ONE place an IR `icon` field is interpreted. Order: exact registry name
  * → curated legacy emoji → none. Pure; no side effects.
@@ -138,7 +162,7 @@ export function resolvePresentationIcon(input: string | undefined | null): Resol
     // Normalise common LLM variance: casing, spaces/underscores → hyphens, and a
     // leading `icon-`/`icon_`/`icon ` prefix (audit M18). Emoji are matched on
     // the RAW trimmed value (normalisation would mangle them).
-    const norm = trimmed.toLowerCase().replace(/^icon[-_ ]/, '').replace(/[\s_]+/g, '-');
+    const norm = normalizeIconName(trimmed);
     if (isKnownIcon(norm)) return { kind: 'svg', name: norm };
     const mapped = LEGACY_EMOJI_MAP[trimmed];
     if (mapped && isKnownIcon(mapped)) return { kind: 'svg', name: mapped };

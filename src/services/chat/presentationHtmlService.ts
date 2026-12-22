@@ -29,7 +29,7 @@ import { tryExtractJson } from '../../utils/responseParser';
 import { logger } from '../../utils/logger';
 import type { ExportTheme } from '../export/exportTheme';
 import type { SlideDeckIr } from '../presentationIr/slideIr';
-import { renderDeckToHtml, type RenderHtmlOptions } from '../presentationIr/irToHtml';
+import { renderDeckToHtml, stripBrandIconData, type RenderHtmlOptions } from '../presentationIr/irToHtml';
 import { buildIrSystemPrompt, buildIrRepairPrompt, buildIrRefinePrompt, parseIrFromResponse } from '../presentationIr/irPrompts';
 import { irExhibitVocabulary } from '../presentationIr/timelineBlocks';
 import type { PresentationFeaturePolicy } from '../presentationIr/featurePolicy';
@@ -54,6 +54,8 @@ export interface GenerateIrOptions {
     onRetryStatus?: (seconds: number) => void;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** The brand folder's own icon names (on-brand only); absent or empty = today's prompt. */
+    brandIcons?: readonly string[];
     /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
     policy: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
@@ -70,7 +72,7 @@ export async function generateDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}), ...(options.brandIcons?.length ? { brandIcons: options.brandIcons } : {}) });
     // When the user attached sources (notes / web-search / folders), thread
     // their resolved content + audience + length through the richer creation
     // prompt; otherwise fall back to the basic note-content prompt.
@@ -130,7 +132,7 @@ export async function generateDeckIr(
 }
 
 /** The render options a caller may add to the deck HTML build (all absent → today's output). */
-export type DeckHtmlOptions = Pick<RenderHtmlOptions, 'markers' | 'tracker' | 'statusColors'>;
+export type DeckHtmlOptions = Pick<RenderHtmlOptions, 'markers' | 'tracker' | 'statusColors' | 'brandIcons'>;
 
 /**
  * Deterministically render a deck IR to the self-contained preview HTML, then
@@ -151,6 +153,7 @@ export function buildHtmlFromDeckIr(
         ...(options?.markers ? { markers: true } : {}),
         ...(options?.tracker && options.tracker !== 'off' ? { tracker: options.tracker } : {}),
         ...(options?.statusColors ? { statusColors: options.statusColors } : {}),
+        ...(options?.brandIcons?.size ? { brandIcons: options.brandIcons } : {}),
     };
     const rendered = renderDeckToHtml(deck, exportTheme, { placeholderLabel, ...extra });
     if (!rendered.ok) return rendered;
@@ -183,6 +186,8 @@ export interface RefineIrOptions {
     extraSources?: ReadonlyArray<{ ref: string; content: string }>;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** The brand folder's own icon names (on-brand only); absent or empty = today's prompt. */
+    brandIcons?: readonly string[];
     /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
     policy: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
@@ -198,7 +203,7 @@ export async function refineDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}), ...(options.brandIcons?.length ? { brandIcons: options.brandIcons } : {}) });
     const userPrompt = buildIrRefinePrompt(options.currentDeck, options.userRequest, options.extraSources);
 
     // Whole-deck refine regenerates EVERY slide as one JSON response, so the output
@@ -258,7 +263,7 @@ export async function runBrandAudit(
         return ok({ status: 'passed', passed: ['all'], violations: [] });
     }
 
-    const prompt = buildBrandAuditPrompt(html, theme.auditChecklist);
+    const prompt = buildBrandAuditPrompt(stripBrandIconData(html), theme.auditChecklist);
 
     let result;
     try {

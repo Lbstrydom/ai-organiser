@@ -53,6 +53,8 @@ export interface SelectiveRefineInput {
     signal?: AbortSignal;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** The brand folder's own icon names (on-brand only); absent or empty = today's prompt. */
+    brandIcons?: readonly string[];
     /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
     policy: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
@@ -100,7 +102,7 @@ export async function refineDeckIrSelective(
         // Assemble the exact prompt first so the budget guard measures the FULL
         // payload that goes on the wire — system prompt + scaffolding + minified
         // deck + selections — not just the deck (audit M1, gemini-gate r3 F2/F3).
-        const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
+        const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}), ...(options.brandIcons?.length ? { brandIcons: options.brandIcons } : {}) });
         const userPrompt = buildSelectivePrompt(options.currentDeck, options.selections, options.deckWideFindings ?? []);
         const fullPrompt = `${systemPrompt}\n\n${userPrompt}`;
 
