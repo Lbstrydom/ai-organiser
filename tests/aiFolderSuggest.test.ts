@@ -248,7 +248,7 @@ describe('the level the person is at, and a new folder there', () => {
         expect(findTwin('Photogrphy', level, offer, all)).toBeNull();
         expect(findTwin('Power', level, ['1 Projects/Tower'], ['1 Projects/Tower'])).toBeNull();
         // English plurals, elsewhere too
-        for (const [name, there] of [['Companies', '2 Areas/Company'], ['Boxes', '2 Areas/Box'], ['Strategy', '2 Areas/Strategies'], ['Glass', '2 Areas/Glass']]) expect(findTwin(name, [], [there], [there]), name).toEqual({ folder: there, offer: true });
+        for (const [name, there] of [['Companies', '2 Areas/Company'], ['Boxes', '2 Areas/Box'], ['Strategy', '2 Areas/Strategies'], ['Glass', '2 Areas/Glass'], ['Cases', '2 Areas/Case'], ['Houses', '2 Areas/House'], ['Buses', '2 Areas/Bus'], ['Bus', '2 Areas/Buses'], ['Site', '2 Areas/Sites']]) expect(findTwin(name, [], [there], [there]), name).toEqual({ folder: there, offer: true });
         expect(findTwin('Glas', [], ['2 Areas/Glass'], ['2 Areas/Glass'])).toBeNull();
     });
 

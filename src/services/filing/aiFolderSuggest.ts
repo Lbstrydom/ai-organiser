@@ -92,24 +92,39 @@ export function childFolders(targets: readonly string[], parent: string): string
     return targets.filter((t) => folderOf(t) === parent).sort((a, b) => a.localeCompare(b));
 }
 
-/** A folder name for comparing: lower case, letters and digits only, an English plural made singular (companies, boxes, sites) */
-function nameKey(name: string): string {
-    const k = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-    if (k.length > 4 && k.endsWith('ies')) return `${k.slice(0, -3)}y`;
-    if (/(?:s|x|z|ch|sh)es$/.test(k)) return k.slice(0, -2);
-    return k.endsWith('s') && !k.endsWith('ss') ? k.slice(0, -1) : k;
+/** A folder name for comparing: lower case, letters and digits only */
+const bareName = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** The forms a bare name may stand for: itself and each singular an English plural ending could hide (sites, cases, boxes, companies) */
+function nameForms(bare: string): string[] {
+    const forms = [bare];
+    if (bare.endsWith('s') && !bare.endsWith('ss')) forms.push(bare.slice(0, -1));
+    if (/(?:s|x|z|ch|sh)es$/.test(bare)) forms.push(bare.slice(0, -2));
+    if (bare.length > 4 && bare.endsWith('ies')) forms.push(`${bare.slice(0, -3)}y`);
+    return forms;
 }
+
+/** Whether two bare names are the same name, one perhaps the plural of the other */
+const sameName = (a: string, b: string): boolean => {
+    const other = nameForms(b);
+    return nameForms(a).some((x) => other.includes(x));
+};
+
+/** The key compared by edit distance: the bare name without a final "s" */
+const fuzzyKey = (bare: string): string => (bare.endsWith('s') && !bare.endsWith('ss') ? bare.slice(0, -1) : bare);
 
 /** An existing sub-folder whose name is the same as `name` or nearly (one edit from 5 letters, two from 8; case, spaces, punctuation and a plural ignored); null when none */
 export function nearSibling(name: string, siblings: readonly string[], fuzzy = true): string | null {
-    const key = nameKey(name);
-    if (key === '') return null;
-    const keyed = siblings.map((s) => ({ s, other: nameKey(s.split('/').pop() ?? '') }));
+    const bare = bareName(name);
+    if (bare === '') return null;
+    const named = siblings.map((s) => ({ s, bare: bareName(s.split('/').pop() ?? '') })).filter((n) => n.bare !== '');
     // The same name wins; otherwise the closest within the allowance, the first of equals in name order.
-    const same = keyed.find((k) => k.other === key);
+    const same = named.find((n) => sameName(bare, n.bare));
     if (same || !fuzzy) return same?.s ?? null;
+    const key = fuzzyKey(bare);
     let best: { s: string; d: number } | null = null;
-    for (const { s, other } of keyed) {
+    for (const { s, bare: theirs } of named) {
+        const other = fuzzyKey(theirs);
         const short = Math.min(key.length, other.length);
         const allowed = short >= 8 ? 2 : short >= 5 ? 1 : 0;
         if (allowed === 0 || Math.abs(key.length - other.length) > allowed) continue;
