@@ -254,7 +254,8 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
         let layoutNote: HTMLElement | null = null;
         const needName: Record<ExecLayoutNeed, string> = { 'read-whole': mp.readWholeName, functions: mp.functionsName, 'standard-style': mp.execLayoutNeedsStyle };
         const showLayoutNeeds = (): void => {
-            const needs = s.meetingExecLayout ? execLayoutNeeds(s) : [];
+            // Both layouts need the same settings
+            const needs = s.meetingExecLayout || s.meetingLevelsLayout ? execLayoutNeeds(s) : [];
             layoutNote?.setText(needs.length === 0 ? '' : mp.execLayoutInactive.replace('{needs}', needs.map((n) => needName[n]).join(', ')));
         };
         new Setting(el)
@@ -286,6 +287,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 .setValue(s.meetingExecLayout)
                 .onChange(async (value) => {
                     s.meetingExecLayout = value;
+                    showLayoutNeeds();
+                    await this.plugin.saveSettings();
+                }));
+        new Setting(el)
+            .setName(mp.levelsName)
+            .setDesc(mp.levelsDesc)
+            .addToggle((toggle) => toggle
+                .setValue(s.meetingLevelsLayout)
+                .onChange(async (value) => {
+                    s.meetingLevelsLayout = value;
                     showLayoutNeeds();
                     await this.plugin.saveSettings();
                 }));
