@@ -1330,7 +1330,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             outputLanguage: ctx.plugin.settings.summaryLanguage,
             signal: abort.signal,
             patterns: irPatternVocabulary(this.deck.featurePolicy),
-            policy: this.deck.featurePolicy,
+            policy: this.exhibitPolicy(),
         });
         if (abort.signal.aborted || superseded()) return ok(undefined);
         if (!refined.ok) {
@@ -1375,7 +1375,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
                 signal: r.abort.signal,
                 patterns: irPatternVocabulary(this.deck.featurePolicy),
-            policy: this.deck.featurePolicy,
+            policy: this.exhibitPolicy(),
                 // Mid-conversation `/search` research, if any, grounds this edit.
                 extraSources: this.midConversationSources.length > 0 ? this.midConversationSources : undefined,
             });
@@ -1479,7 +1479,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
                 signal: r.abort.signal,
                 patterns: irPatternVocabulary(this.deck.featurePolicy),
-            policy: this.deck.featurePolicy,
+            policy: this.exhibitPolicy(),
             });
             if (r.abort.signal.aborted) return { finalContent: t.generationCancelled };
             if (!refined.ok) {
@@ -2006,10 +2006,18 @@ export class PresentationModeHandler implements ChatModeHandler {
     /** Exhibit members a restored deck was saved with, until the deck is rebuilt under a resolved policy. */
     private savedExhibits: { timeline: boolean; tree: boolean } | null = null;
 
+    /**
+     * The exhibit members a deck IR is validated with on refine and repair: the deck's resolved
+     * policy, else (a restored deck not yet rebuilt) the members its snapshot carried.
+     */
+    private exhibitPolicy(): { timeline: boolean; tree: boolean } | null {
+        const p = this.deck.featurePolicy;
+        return p ? { timeline: p.timeline, tree: p.tree } : this.savedExhibits;
+    }
+
     /** The exhibit members to persist: the deck's resolved policy, else what the restored snapshot carried. */
     private exhibitsForSave(): { exhibits?: { timeline: boolean; tree: boolean } } {
-        const p = this.deck.featurePolicy;
-        const ex = p ? { timeline: p.timeline, tree: p.tree } : this.savedExhibits;
+        const ex = this.exhibitPolicy();
         return ex && (ex.timeline || ex.tree) ? { exhibits: ex } : {};
     }
 
@@ -2451,7 +2459,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                     outputLanguage: ctx.plugin.settings.summaryLanguage,
                     signal,
                     patterns: irPatternVocabulary(this.deck.featurePolicy),
-            policy: this.deck.featurePolicy,
+            policy: this.exhibitPolicy(),
                 });
                 if (!refined.ok) {
                     const code = parseRefineErrorCode(refined.error) ?? 'unexpected-exception';

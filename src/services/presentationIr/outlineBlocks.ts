@@ -55,14 +55,15 @@ export function outlineBlocks(items: readonly OutlineItem[]): Block[] {
     const lead = leadOf(items);
     const rest = lead ? items.slice(1) : items;
     const head: Block[] = lead ? [{ kind: 'paragraph', text: itemDisplayText(lead) }] : [];
-    // A process has no place for a status: steps that carry one stay a list, which shows it.
-    if (flat(rest) && allOf(rest, 'step') && rest.length >= 2 && rest.length <= MAX_PROCESS && rest.every((s) => !s.status)) {
+    // Process, cards and the trade-off table have no place for a status: lines that carry one stay a list, which shows it.
+    const plain = flat(rest) && rest.every((i) => !i.status);
+    if (plain && allOf(rest, 'step') && rest.length >= 2 && rest.length <= MAX_PROCESS) {
         return [...head, { kind: 'process-flow', steps: rest.map((s) => ({ title: s.text, ...(s.detail ? { sub: s.detail } : {}) })) }];
     }
-    if (flat(rest) && allOf(rest, 'figure') && rest.length >= 2 && rest.length <= MAX_CARDS) {
+    if (plain && allOf(rest, 'figure') && rest.length >= 2 && rest.length <= MAX_CARDS) {
         return [...head, { kind: 'stat-grid', cards: rest.map((f) => ({ value: f.value ?? '', label: f.text })) }];
     }
-    if (flat(rest) && rest.length >= 2 && rest.every((i) => i.kind === 'pro' || i.kind === 'con') && rest.some((i) => i.kind === 'pro') && rest.some((i) => i.kind === 'con')) {
+    if (plain && rest.length >= 2 && rest.every((i) => i.kind === 'pro' || i.kind === 'con') && rest.some((i) => i.kind === 'pro') && rest.some((i) => i.kind === 'con')) {
         // A trade-off: the two sides side by side, each line in its own words (the prefix is the column).
         const pros = rest.filter((i) => i.kind === 'pro').map((i) => i.text);
         const cons = rest.filter((i) => i.kind === 'con').map((i) => i.text);
@@ -70,7 +71,7 @@ export function outlineBlocks(items: readonly OutlineItem[]): Block[] {
         return [...head, { kind: 'table', headers: ['Pros', 'Cons'], rows: Array.from({ length: n }, (_, k) => [pros[k] ?? '—', cons[k] ?? '—']) }];
     }
     if (rest.length === 1 && rest[0].kind === 'point' && rest[0].depth === 0) {
-        return [...head, { kind: 'paragraph', text: rest[0].text }];
+        return [...head, { kind: 'paragraph', text: itemDisplayText(rest[0]) }];
     }
     return [...head, ...listBlocks(rest)];
 }
@@ -86,9 +87,10 @@ function visualTexts(v: VisualData): string[] | null {
 }
 
 /**
- * True when a text visual only restates the slide's own lines: every row is at least half the
- * lines' words, and it holds no number the lines do not. Under the content contract such a
- * visual is not drawn beside the lines (or beside the exhibit built from them), so nothing shows twice.
+ * True when a text visual looks like a restatement of the slide's own lines: every row is at least
+ * half the lines' words, and it holds no number the lines do not. Word overlap cannot tell "launch"
+ * from "cancel", so this NEVER removes anything: it raises an outline-check finding and the person
+ * decides which to keep (consultantAuditService).
  */
 export function visualRestatesLines(v: VisualData, items: readonly OutlineItem[]): boolean {
     const rows = visualTexts(v);

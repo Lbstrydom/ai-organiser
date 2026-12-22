@@ -513,8 +513,8 @@ function acceptTyped(answer: DesignerPatternAnswer, entry: MenuEntry, items: rea
         if (!typed.ok) return typed;
         return tag(finish(typed.value as unknown as PatternBlock, true));
     }
-    // A KPI change is read from the slide's points as well as its figures; the tiles use only the figures.
-    const buildItems = entry.patternId === 'kpi-row' ? items.filter((i) => i.role === 'figure' || i.role === 'point') : pool;
+    // A KPI change may be read from the slide's plain points; the tiles are only the entry's own run of figures.
+    const buildItems = entry.patternId === 'kpi-row' ? items.filter((i) => pool.includes(i) || i.role === 'point') : pool;
     return tag(build(entry.patternId, slots, slide, buildItems, numbers));
 }
 

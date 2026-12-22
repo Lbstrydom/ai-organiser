@@ -62,7 +62,7 @@ describe('timeline normalisation (degrade, never reject)', () => {
         expect(table.rows).toHaveLength(14);
         expect(table.caption).toBeUndefined();
         expect(n.warnings.join(' ')).toContain('too many milestones');
-        expect(table.headers).toEqual(['Milestone', 'Date', 'Status', 'Provenance']);
+        expect(table.headers).toEqual(['Milestone', 'Date', 'Status']);
         expect(MAX_TIMELINE_MILESTONES).toBe(12);
     });
 
@@ -93,15 +93,15 @@ describe('timeline normalisation (degrade, never reject)', () => {
         expect(normaliseTimelineBlock(n.block).block).toEqual(n.block);
     });
 
-    it('the table keeps every text and reads status and provenance in words', () => {
+    it('the table keeps every text and reads status in words; provenance stays off the slide', () => {
         const n = normaliseTimelineBlock({ kind: 'timeline', scale: 'phases', milestones: [
             { label: 'Discover', phase: 'Phase One', status: 'done', provenance: { kind: 'sourced', textRefId: 't1' } },
             { label: 'Deliver', phase: 'Phase Two', provenance: PLANNED },
         ] });
         const t = timelineTableBlocks(n.block as TimelineBlock)[0] as unknown as { rows: string[][]; headers: string[] };
         expect(t.headers[1]).toBe('Phase');
-        expect(t.rows[0]).toEqual(['Discover', 'Phase One', 'Done', 'Sourced']);
-        expect(t.rows[1]).toEqual(['Deliver', 'Phase Two', '—', 'Planned']);
+        expect(t.rows[0]).toEqual(['Discover', 'Phase One', 'Done']);
+        expect(t.rows[1]).toEqual(['Deliver', 'Phase Two', '—']);
         expect(timelineTexts(n.block as TimelineBlock)).toContain('Phase Two');
     });
 });

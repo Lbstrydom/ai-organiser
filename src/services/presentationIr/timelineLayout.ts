@@ -332,6 +332,8 @@ function layoutColumn(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null
     const anyStatus = b.milestones.some((m) => m.status);
     const statusW = anyStatus ? Math.max(...STATUS_ORDER.map((st) => timelineStatusWord(st).length)) * (pt * 0.62) / 72 + 0.1 : 0;
     const labelW = colW - (anyStatus ? statusW + 0.1 : 0);
+    // The labels need a real column of their own beside the status words; otherwise this mode does not fit.
+    if (labelW < 1.0) return null;
     const rows: Array<{ n: number; text: string; status?: TimelineStatus }> = [];
     for (const g of groups) for (const m of g.ms) rows.push({ n: g.n, text: `${g.n}. ${g.when} — ${m.label}`, ...(m.status ? { status: m.status } : {}) });
     const rowHs = rows.map((r) => textH(r.text, labelW, pt) + 0.06);

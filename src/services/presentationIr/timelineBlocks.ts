@@ -125,12 +125,6 @@ export function timelineTexts(b: TimelineBlock): string[] {
     return [...b.milestones.flatMap((m) => [m.label, ...(m.date ? [m.date] : []), ...(m.phase ? [m.phase] : [])]), ...(b.note ? [b.note] : [])];
 }
 
-/** The provenance column value: a typed state, never the reviewer's reason (that is a notice). */
-function provenanceWord(m: TimelineMilestone): string {
-    const base = m.provenance.kind === 'sourced' ? 'Sourced' : 'Planned';
-    return m.invalid ? `${base}, ${UNVERIFIED_WORD}` : base;
-}
-
 /** The reviewer's finding for a milestone whose evidence does not agree with it (a notice, never slide text). */
 export function unverifiedNote(m: Pick<TimelineMilestone, 'label' | 'invalid'>): string {
     return `Milestone "${m.label}" is ${UNVERIFIED_WORD}: ${m.invalid ?? ''}`;
@@ -140,13 +134,14 @@ const STATUS_WORD: Record<TimelineStatus, string> = { done: 'Done', current: 'Cu
 export const timelineStatusWord = (s: TimelineStatus | undefined): string => (s ? STATUS_WORD[s] : '—');
 
 /**
- * A timeline as a full table of every milestone (label, date or phase, status, provenance),
- * in pages of at most 200 rows. Lossless: status and provenance are their own typed columns.
+ * A timeline as a full table of every milestone (label, date or phase, status), in pages of at
+ * most 200 rows. Status is its own typed column; provenance is reviewer metadata, never slide text.
  * Why it is a table (and any unverified reason) is a notice for the caller, never a caption.
  */
 export function timelineTableBlocks(b: TimelineBlock): LeafBlock[] {
-    const headers = ['Milestone', b.scale === 'dates' ? 'Date' : 'Phase', 'Status', 'Provenance'];
-    const rows = b.milestones.map((m) => [m.label, (b.scale === 'dates' ? m.date : m.phase) ?? m.date ?? m.phase ?? '—', timelineStatusWord(m.status), provenanceWord(m)]);
+    // Status is display content; provenance and verification are reviewer notes (timelineNotes), never a column.
+    const headers = ['Milestone', b.scale === 'dates' ? 'Date' : 'Phase', 'Status'];
+    const rows = b.milestones.map((m) => [m.label, (b.scale === 'dates' ? m.date : m.phase) ?? m.date ?? m.phase ?? '—', timelineStatusWord(m.status)]);
     const out: LeafBlock[] = [];
     for (let i = 0; i < rows.length; i += MAX_ROWS_PER_TABLE) {
         out.push({ kind: 'table', headers, rows: rows.slice(i, i + MAX_ROWS_PER_TABLE) });

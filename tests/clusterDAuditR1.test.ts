@@ -35,10 +35,13 @@ describe('H1: a single milestone keeps its evidence check, status and provenance
     // becomes a one-row table whose Status and Provenance are typed columns; the reviewer's reason is a
     // warning (a notice), never words appended to the label.
     const row = (n: { fallback: unknown[] }) => (n.fallback[0] as { kind: string; rows: string[][] });
-    it('missing evidence is marked unverified in the Provenance column, with the status; the reason is a warning', () => {
+    // Changed in remediation audit round 3: provenance and verification are reviewer notes (warnings), never a
+    // column on the slide; status is the one typed annotation column.
+    it('missing evidence: the status is a column, the unverified reason is a warning and never on the slide', () => {
         const n = normaliseTimelineBlock(one(), { temporalRefs: {}, textRefs: {} });
         expect(row(n).kind).toBe('table');
-        expect(row(n).rows[0]).toEqual(['Pilot opens', '2025-03-12', 'Done', 'Sourced, unverified']);
+        expect(row(n).rows[0]).toEqual(['Pilot opens', '2025-03-12', 'Done']);
+        expect(JSON.stringify(n.fallback)).not.toContain('unverified');
         expect(n.warnings).toContain('Milestone "Pilot opens" is unverified: temporal reference missing not found');
     });
     it('mismatching evidence is reported, a matching one is not', () => {
@@ -46,7 +49,8 @@ describe('H1: a single milestone keeps its evidence check, status and provenance
         const good = normaliseTimelineBlock(one({ provenance: { kind: 'sourced', temporalRefId: 'd1' } }), { temporalRefs: { d1: ref } });
         expect(JSON.stringify(good.fallback)).not.toContain('unverified');
         const bad = normaliseTimelineBlock(one({ date: '2025-03-13', provenance: { kind: 'sourced', temporalRefId: 'd1' } }), { temporalRefs: { d1: ref } });
-        expect(row(bad).rows[0][3]).toBe('Sourced, unverified');
+        expect(bad.warnings.join(' ')).toContain('unverified');
+        expect(good.warnings.join(' ')).not.toContain('unverified');
     });
     it('through validateDeckIr the feature on and off give the same lossless one-row table', () => {
         for (const policy of [{ timeline: true, tree: false }, { timeline: false, tree: false }]) {
@@ -55,7 +59,7 @@ describe('H1: a single milestone keeps its evidence check, status and provenance
             if (!r.ok) continue;
             const b = r.value.slides[0].blocks[0] as unknown as { kind: string; rows: string[][] };
             expect(b.kind).toBe('table');
-            expect(b.rows[0].slice(2)).toEqual(['Done', 'Sourced, unverified']);
+            expect(b.rows[0].slice(2)).toEqual(['Done']);
         }
     });
     it('a plain planned milestone stays byte-identical', () => {

@@ -11,6 +11,7 @@
  * unit-testable, and the independent cross-family critic plugs in at Cluster D).
  */
 import { outlineItems } from '../presentationIr/outlineItems';
+import { visualRestatesLines } from '../presentationIr/outlineBlocks';
 import type { ConsultantStoryboard, StoryboardSlide } from '../presentationIr/consultantStoryboard';
 import type { GroundingReport } from '../presentationIr/evidenceGrounding';
 import type { StructuralDimension, Severity, StructuralFinding, StructuralAuditResult } from '../presentationIr/structuralAuditTypes';
@@ -105,6 +106,9 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
             findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_dropped} chart had no usable data, so it was left out. Add its figures or choose another visual.` });
         }
         if (slide.points?.length) {
+            if (visualRestatesLines(slide.visual_data, outlineItems(slide.id, slide.points))) {
+                findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_data.type} seems to repeat this slide's lines, so the slide would say it twice. Keep one: remove the lines or the ${slide.visual_data.type}.` });
+            }
             const kinds = new Set(outlineItems(slide.id, slide.points).map((i) => i.kind));
             if (slide.visual_data.type === 'stat-grid' && !kinds.has('figure')) {
                 findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'Stat cards were asked for, but no line starts with "Figure:". Add them, or the points show as a list.' });

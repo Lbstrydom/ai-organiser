@@ -270,14 +270,16 @@ describe('persona run: nothing shows twice, trade-offs read by code', () => {
         expect(b.pros.map((p) => p.text)).toEqual(['reduces dependence on one carrier', 'keeps pressure on the incumbent']);
         expect(b.cons.map((p) => p.text)).toEqual(['two carriers add management overhead']);
     });
-    it('a table that only restates the lines is not drawn beside them; a table with its own numbers is', () => {
+    // Changed in audit round 3: word overlap cannot tell "launch" from "cancel", so a restating table is
+    // kept and flagged by the outline check (see the round-3 describe), never removed by code.
+    it('a table that restates the lines is still drawn (flagged, not removed); a table with its own numbers is drawn', () => {
         const restating = { type: 'table', columns: ['Pros', 'Cons'], rows: [
             { cells: [{ text: 'Less single-carrier dependence' }, { text: 'More management overhead' }] },
             { cells: [{ text: 'Keeps pressure on the incumbent' }, { text: 'Onboarding before renewal' }] },
         ] };
         const lines = [{ text: 'Pro: reduces dependence on a single carrier' }, { text: 'Pro: keeps pressure on the incumbent' }, { text: 'Con: two carriers add management overhead' }, { text: 'Con: the second carrier must be onboarded before renewal' }];
         const ir = translateStoryboardToIr(sb([slide('s1', 'Trade-off', lines, { suggested_visual: 'table', visual_data: restating })]));
-        expect(ir.ok && ir.value.slides[1].blocks.map((b) => b.kind)).toEqual(['table']);
+        expect(ir.ok && ir.value.slides[1].blocks.map((b) => b.kind)).toEqual(['table', 'table']);
         expect(ir.ok && (ir.value.slides[1].blocks[0] as { headers: string[] }).headers).toEqual(['Pros', 'Cons']);
         const withData = { type: 'table', columns: ['Option', 'Cost'], rows: [{ cells: [{ text: 'Reduces dependence on a single carrier' }, { text: '€1.4m' }] }] };
         const ir2 = translateStoryboardToIr(sb([slide('s1', 'Trade-off', lines, { suggested_visual: 'table', visual_data: withData })]));
@@ -318,5 +320,28 @@ describe('audit round 2', () => {
         ] };
         const ir = translateStoryboardToIr(sb([slide('s1', 'Trade-off', lines, { suggested_visual: 'table', visual_data: table })]));
         expect(ir.ok && ir.value.slides[1].blocks.length).toBe(2);
+    });
+});
+
+describe('audit round 3: nothing typed is lost or silently removed', () => {
+    it('a status survives the plain layout: a lone action with a status keeps it', () => {
+        // Only steps, milestones and actions carry a status (the grammar); a figure's "[done]" stays its words.
+        expect(JSON.stringify(outlineBlocks(outlineItems('s', [{ text: 'Action: pilot the north region [current]' }])))).toContain('Under way');
+        expect(outlineItems('s', [{ text: 'Figure: 70% — adoption [done]' }])[0].text).toBe('adoption [done]');
+    });
+    it('typed patterns are not offered lines whose status they cannot show', () => {
+        const s = sb([slide('s1', 'T', [{ text: 'Step: Discover [done]' }, { text: 'Step: Pilot [current]' }, { text: 'Step: Launch' }])]);
+        expect(menuOf(s)).not.toContain('chevron-process');
+        const plainSteps = sb([slide('s1', 'T', [{ text: 'Step: Discover' }, { text: 'Step: Pilot' }, { text: 'Step: Launch' }])]);
+        expect(menuOf(plainSteps)).toContain('chevron-process');
+    });
+    it('a visual that looks like a restatement is kept and flagged, never removed by code', () => {
+        const lines = [{ text: 'Launch the pilot in Europe' }, { text: 'Hire the regional team' }];
+        const table = { type: 'table', columns: ['Plan'], rows: [{ cells: [{ text: 'Cancel the pilot in Europe' }] }, { cells: [{ text: 'Hire the regional team' }] }] };
+        const s = sb([slide('s1', 'Plan', lines, { suggested_visual: 'table', visual_data: table })]);
+        const ir = translateStoryboardToIr(s);
+        expect(ir.ok && JSON.stringify(ir.value.slides[1].blocks)).toContain('Cancel the pilot');
+        const grounding = { blockers: [], danglingSpanIds: [], inferential: [] } as unknown as Parameters<typeof auditStoryboard>[1];
+        expect(auditStoryboard(s, grounding).findings.some((f) => f.message.includes('seems to repeat'))).toBe(true);
     });
 });

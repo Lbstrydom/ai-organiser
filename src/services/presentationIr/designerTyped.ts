@@ -53,7 +53,7 @@ export function bodyOf(items: readonly SlideItem[]): { lead?: SlideItem; rest: S
  * `min`..`max` lines. The pattern takes only that run; every other line keeps its place around it
  * (designerPass recomposes the slide), so a supporting point or a risk never blocks a process.
  */
-function run(items: readonly SlideItem[], role: SlideItem['role'] | readonly SlideItem['role'][], min: number, max: number): SlideItem[] | null {
+function run(items: readonly SlideItem[], role: SlideItem['role'] | readonly SlideItem['role'][], min: number, max: number, keepsStatus = false): SlideItem[] | null {
     const roles: readonly SlideItem['role'][] = Array.isArray(role) ? role : [role as SlideItem['role']];
     const lines = lineItems(items);
     const runs: SlideItem[][] = [];
@@ -70,6 +70,8 @@ function run(items: readonly SlideItem[], role: SlideItem['role'] | readonly Sli
     const real = runs.filter((r) => r.length > 0);
     if (real.length !== 1) return null;
     const only = real[0];
+    // A pattern with no place for a status is never given lines that carry one: the status would vanish.
+    if (!keepsStatus && only.some((i) => i.status)) return null;
     return only.length >= min && only.length <= max ? only : null;
 }
 
@@ -106,7 +108,7 @@ function treeBlock(lines: readonly SlideItem[], type: 'issue' | 'org', labelCap:
 }
 
 function roadmapFromLines(items: readonly SlideItem[]): { block: Block; pool: SlideItem[] } | null {
-    const ms = run(items, 'milestone', 2, 12);
+    const ms = run(items, 'milestone', 2, 12, true);
     if (!ms || ms.some((m) => !m.when || m.when.length > cap('roadmap', 'when') || m.text.length > cap('roadmap', 'label'))) return null;
     const block = plannedTimeline(ms.map((m) => ({ label: m.text, when: m.when!, ...(m.status ? { status: m.status } : {}) })));
     return block ? { block, pool: ms } : null;
