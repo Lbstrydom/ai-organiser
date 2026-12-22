@@ -8144,6 +8144,24 @@
     color: var(--color-red);
 }
 
+/* Layout checks: one status line under the quality badge */
+.ai-organiser-pres-layout-status {
+    text-align: center;
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    margin: 2px auto;
+}
+
+/* Off-screen host for the layout checks: real layout at the design size, outside the viewport.
+   Never display:none or visibility:hidden, which would leave nothing to measure. */
+.ai-organiser-render-check-host {
+    position: fixed;
+    left: -20000px;
+    top: 0;
+    border: 0;
+    pointer-events: none;
+}
+
 /* ── Reliability Badge ── */
 .ai-organiser-pres-reliability-badge {
     font-size: 12px;
