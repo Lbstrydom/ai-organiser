@@ -50,9 +50,25 @@ describe('the topics of a working meeting', () => {
         ] });
         expect(got.brief.levels!.topics).toEqual([{ title: 'The wall', at: '01:00', bullets: [{ text: 'The old wall keeps flooding the path.', at: '01:00' }] }]);
     });
-    it('in another language than the talk, the word test is off for the whole answer', () => {
-        const got = made({ topics: [topic([bullet('Die Baumschule verlangt 450 Euro, das findet Carla angemessen.')])] });
-        expect(got.brief.levels!.topics[0].bullets).toHaveLength(1);
+    it('drops one invented bullet that stands alone', () => {
+        const got = made({ topics: [topic([bullet('Members argued about a swimming pool behind the clubhouse.')])] });
+        expect(got.brief.levels!.topics).toEqual([]);
+        expect(got.dropped).toBe(1);
+    });
+    it('drops every unsupported bullet of a reply that is mostly unsupported: failed support is never read as a translation', () => {
+        const got = made({ topics: [topic([
+            bullet('Members argued about a swimming pool behind the clubhouse.'),
+            bullet('The treasurer resigned after a quarrel over parking permits.'),
+            bullet('Carla thinks the nursery price is fair.'),
+        ])] });
+        expect(got.brief.levels!.topics[0].bullets.map((b) => b.text)).toEqual(['Carla thinks the nursery price is fair.']);
+    });
+    it('keeps a translated reply when the note is set to another language than the talk, still checking its numbers', () => {
+        const got = made({ topics: [topic([
+            bullet('Die Baumschule verlangt 450 Euro, das findet Carla angemessen.'),
+            bullet('Die Baumschule verlangt 900 Euro.'),
+        ])] }, { noteLanguage: 'de' });
+        expect(got.brief.levels!.topics[0].bullets.map((b) => b.text)).toEqual(['Die Baumschule verlangt 450 Euro, das findet Carla angemessen.']);
     });
     it('a row a topic tells has no second line under "Also said"; an untold one keeps it', () => {
         const told = made({ topics: [topic([bullet('The nursery quoted 450 euros for forty plants and Carla thinks that is fair.')])] });

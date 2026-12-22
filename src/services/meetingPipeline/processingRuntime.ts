@@ -2282,6 +2282,7 @@ export class ProcessingRuntime {
             spokenTasks: (text: string) => spokenTasks(text).map((t) => t.text),
             ...(isLevels(layout) ? {
                 meetingDay: this.recordedOf(entry),
+                noteLanguage: plugin.settings.summaryLanguage,
                 ...(noteKind ? { levelsKind: noteKind } : {}),
                 topics: async (system: string, user: string, transcriptChars: number, sig: AbortSignal): Promise<Result<Record<string, unknown>>> => {
                     const { serviceType, cloudServiceType, cloudModel } = plugin.settings;

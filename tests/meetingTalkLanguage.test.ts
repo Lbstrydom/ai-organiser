@@ -1,0 +1,25 @@
+/** The language of a talk, worked out in code, so that a translated note is told from an invented one. Invented. */
+import { describe, expect, it } from 'vitest';
+import { isTranslated, languageOfTalk } from '../src/services/meetingPipeline/talkLanguage';
+
+const talk = (...texts: string[]) => texts.map((text, i) => ({ at: i * 30, speaker: 'Speaker 1', text }));
+const ENGLISH = talk('We will plant the hedge in spring because the wall keeps flooding the path.', 'That is fine with me, but who is paying for it?');
+const GERMAN = talk('Wir pflanzen die Hecke im Frühling, weil die Mauer den Weg immer wieder überflutet.', 'Das ist für mich in Ordnung, aber wer bezahlt das?');
+const SWEDISH = talk('Vi planterar häcken i vår för att muren alltid översvämmar gången.', 'Det är bra för mig, men vem ska betala för det?');
+
+describe('the language of a talk', () => {
+    it('is told from its small words, or from its script', () => {
+        expect([languageOfTalk(ENGLISH), languageOfTalk(GERMAN), languageOfTalk(SWEDISH)]).toEqual(['en', 'de', 'sv']);
+        expect(languageOfTalk(talk('春天种树篱，谁来付水费？'))).toBe('zh');
+    });
+    it('is unknown where the words do not say', () => {
+        expect(languageOfTalk(talk('Okay. Hmm. 450.'))).toBeNull();
+    });
+    it('a note is a translation only where both are known and differ; no setting is English', () => {
+        expect(isTranslated(ENGLISH, 'de')).toBe(true);
+        expect(isTranslated(GERMAN, '')).toBe(true);
+        expect(isTranslated(ENGLISH, 'auto')).toBe(false);
+        expect(isTranslated(GERMAN, 'de')).toBe(false);
+        expect(isTranslated(talk('Hmm.'), 'de')).toBe(false);
+    });
+});

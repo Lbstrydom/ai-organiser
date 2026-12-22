@@ -5855,13 +5855,13 @@ export interface Translations {
         readWholeDesc: string;
         functionsName: string;
         functionsDesc: string;
-        /** {needs}: the names of the settings that are missing */
         layoutChoiceName: string;
         layoutChoiceDesc: string;
         layoutClassic: string;
         layoutBrief: string;
         layoutShort: string;
         layoutChosenElsewhere: string;
+        /** {needs}: the names of the settings that are missing */
         execLayoutInactive: string;
         execLayoutNeedsStyle: string;
         actionsListName: string;

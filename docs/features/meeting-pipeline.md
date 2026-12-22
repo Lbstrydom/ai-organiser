@@ -675,6 +675,10 @@ meeting: In short, What is new, What it means for us, Topics, Questions and answ
   note code can make alone.
 - **Nothing generated stands without the talk** (`talkSupport.ts`): numbers, words and time words near the line it rests on. A fix or a
   missed action needs a quote the transcript holds; a promised owner is never replaced.
+- **A translated note is checked less** (`talkLanguage.ts`): it is one where the talk's language, read from its own words, differs from
+  the output-language setting. Then only times, numbers, names and quotes are held against the talk, so an invented sentence with none of
+  them can stand. A language the code cannot tell counts as not translated, and every unsupported sentence is dropped. How much of a reply
+  fails is never read as a sign of translation.
 - **Every row of the reading stands exactly once**: above Topics, told by a topic bullet, or under "Also said".
 - **Kind**: the model says it; code takes "information" only with fewer than two decisions and fewer than three agreed named actions. A
   remake keeps the note's kind. "Kind of meeting" in Update this meeting note switches it through the same remake; block ids, the ledger and
