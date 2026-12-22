@@ -38,6 +38,10 @@ const AGENDA_BATCH = 20;
 export class MeetingActionsReviewModal extends Modal {
     private model: ReviewModel | null = null;
     private readonly ticked = new Set<string>();
+    /** Layouts in levels: the ticks the window made itself for the unfolded meeting, the lines the person unticked, and each line's box */
+    private readonly autoTicked = new Set<string>();
+    private readonly declined = new Set<string>();
+    private readonly boxes = new Map<string, HTMLInputElement>();
     private readonly waiting = new Set<string>();
     private error: string | null = null;
     private busy = false;
@@ -147,6 +151,33 @@ export class MeetingActionsReviewModal extends Modal {
         return map[state] ?? '';
     }
 
+    private ownTicksOnly(): boolean { return this.plugin.settings.meetingLevelsLayout === true; }
+
+    /** The person's own tick or untick, which the window never undoes */
+    private tick(key: string, on: boolean): void {
+        this.autoTicked.delete(key);
+        if (on) { this.ticked.add(key); this.declined.delete(key); } else { this.ticked.delete(key); this.declined.add(key); }
+    }
+
+    /**
+     * Layouts in levels: an unfolded meeting has the person's own open actions ticked, unless they unticked one; folding takes back the
+     * ticks the window made, because Send takes every tick. True when a tick changed.
+     */
+    private autoTick(m: ReviewMeeting, open: boolean): boolean {
+        if (!this.ownTicksOnly()) return false;
+        let changed = false;
+        for (const r of m.rows) {
+            const add = open && r.ownerKind === 'mine' && r.state === 'open' && r.selectable && r.key !== '' && !this.ticked.has(r.key) && !this.declined.has(r.key);
+            const remove = !open && this.autoTicked.has(r.key);
+            if (!add && !remove) continue;
+            if (add) { this.ticked.add(r.key); this.autoTicked.add(r.key); } else { this.ticked.delete(r.key); this.autoTicked.delete(r.key); }
+            const box = this.boxes.get(r.key);
+            if (box) box.checked = add;
+            changed = true;
+        }
+        return changed;
+    }
+
     private selections(): Selection[] {
         const out: Selection[] = [];
         for (const meeting of this.model?.meetings ?? []) {
@@ -164,6 +195,7 @@ export class MeetingActionsReviewModal extends Modal {
         this.contentEl.empty();
         this.raise.reset();
         this.drawn = [];
+        this.boxes.clear();
         this.footer = null;
         // Everything but the buttons scrolls; the buttons stay at the bottom of the window.
         const el = this.contentEl.createDiv({ cls: 'ai-organiser-meeting-scroll' });
@@ -200,8 +232,10 @@ export class MeetingActionsReviewModal extends Modal {
         const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
         // One meeting is open at a time: the first (or the one asked for), and opening another folds the rest. Ticks are kept in this window, not in the folds.
         details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || this.cleared.has(this.focusPath) || !this.model?.meetings.some((x) => x.notePath === this.focusPath) ? index === 0 : m.notePath === this.focusPath);
+        if (details.open && canAct) this.autoTick(m, true);
         details.addEventListener('toggle', () => {
             this.unfolded.set(m.notePath, details.open);
+            if (canAct && this.autoTick(m, details.open)) this.renderFooterOnly();
             if (!details.open) return;
             for (const other of this.drawn) if (other.details !== details && other.details.open) { other.details.open = false; this.unfolded.set(other.m.notePath, false); }
         });
@@ -216,11 +250,15 @@ export class MeetingActionsReviewModal extends Modal {
         const open = m.rows.filter((r) => r.state === 'open' && r.ownerKind !== 'other');
         const bar = details.createDiv({ cls: 'ai-organiser-meeting-all' });
         if (canAct && open.length > 0) {
-            const all = bar.createEl('label');
-            const box = all.createEl('input', { type: 'checkbox' });
-            box.checked = open.every((r) => this.ticked.has(r.key));
-            box.addEventListener('change', () => { for (const r of open) { if (box.checked) this.ticked.add(r.key); else this.ticked.delete(r.key); } this.render(); });
-            all.createSpan({ text: ` ${t.selectAll}` });
+            // In levels only the person's own are theirs to send: a line with no owner is ticked by hand
+            const whole = this.ownTicksOnly() ? open.filter((r) => r.ownerKind === 'mine') : open;
+            if (whole.length > 0) {
+                const all = bar.createEl('label');
+                const box = all.createEl('input', { type: 'checkbox' });
+                box.checked = whole.every((r) => this.ticked.has(r.key));
+                box.addEventListener('change', () => { for (const r of whole) this.tick(r.key, box.checked); this.render(); });
+                all.createSpan({ text: ` ${t.selectAll}` });
+            }
             const none = bar.createEl('button', { cls: 'clickable-icon', text: t.nothingToTrack, attr: { title: t.nothingToTrackHint } });
             none.addEventListener('click', () => { void this.clearMeeting(m, open); });
         }
@@ -328,7 +366,8 @@ export class MeetingActionsReviewModal extends Modal {
         if (canAct && row.selectable) {
             const box = li.createEl('input', { type: 'checkbox' });
             box.checked = this.ticked.has(row.key);
-            box.addEventListener('change', () => { if (box.checked) this.ticked.add(row.key); else this.ticked.delete(row.key); this.renderFooterOnly(); });
+            this.boxes.set(row.key, box);
+            box.addEventListener('change', () => { this.tick(row.key, box.checked); this.renderFooterOnly(); });
         }
         // The tick box stands apart; the text, date, state and buttons are one body beside it, so what follows the text lines up under it.
         const body = li.createDiv({ cls: 'ai-organiser-meeting-body' });
@@ -427,6 +466,7 @@ export class MeetingActionsReviewModal extends Modal {
                 if (!res.ok) { if (refused(res.error)) return; } else new Notice(plural(t.settledNotice, sel.length), 4000);
             }
             this.ticked.clear();
+            this.autoTicked.clear();
             this.waiting.clear();
         } finally {
             this.busy = false;
