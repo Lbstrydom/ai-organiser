@@ -49,10 +49,10 @@ interface Win {
 
 function open() {
     const files = new Map<string, { file: TFile; text: string }>();
-    const gates: { create?: Promise<unknown> } = {};
+    const gates: { create?: Promise<unknown>; read?: Promise<unknown> } = {};
     const vault = {
         getAbstractFileByPath: (p: string) => (p.endsWith('.md') ? files.get(p)?.file ?? null : { path: p }),
-        read: async (f: TFile) => files.get(f.path)!.text,
+        read: async (f: TFile) => { const { text } = files.get(f.path)!; await gates.read; return text; },
         create: async (p: string, text: string) => { await gates.create; const file = createTFile(p); files.set(p, { file, text }); return file; },
         createFolder: async () => undefined,
         process: async (f: TFile, fn: (s: string) => string) => { const x = files.get(f.path)!; x.text = fn(x.text); return x.text; },
@@ -197,6 +197,42 @@ describe('the outline buttons while the outline is being changed', () => {
         await sending;
         expect(w.inner.pendingStoryline!.storyboard.thesis).toBe('NEW thesis');
         expect(w.notes()[0]).toContain('NEW thesis');
+    });
+
+    it('a stop while the saved note is read changes nothing, not even with the other outline at hand', async () => {
+        const w = open();
+        w.button(t.actionSaveOutline)!.click();
+        await until(() => w.notes().length === 1);
+        const other = validateStoryboard(board('NEW'));
+        if (!other.ok) throw new Error(other.error);
+        Object.assign(w.inner.pendingStoryline!, { other: { storyboard: other.value, chat: 'NEW' } });
+        const gate = deferred<void>();
+        w.gates.read = gate.promise;
+        const sending = w.win.handleSend(t.actionOutlineSummarise);
+        await settle();
+        w.win.onClose();
+        gate.resolve();
+        await sending;
+        expect(w.inner.pendingStoryline!.storyboard.thesis).toBe('OLD thesis');
+        expect(w.notes()[0]).toContain('OLD thesis');
+    });
+
+    it('Create slides keeps everything else out from the moment it reads the note', async () => {
+        const w = open();
+        w.button(t.actionSaveOutline)!.click();
+        await until(() => w.notes().length === 1);
+        const gate = deferred<void>();
+        w.gates.read = gate.promise;
+        const building = w.win.handleAction('create-deck-from-storyline');
+        await settle();
+        const reply = await w.handler.buildPrompt('Make it newer', '', w.win.ctx as never);
+        expect(reply.directResponse).toBe(t.presentationBusy);
+        w.handler.onClear();                                                        // cleared, and a new outline made, meanwhile
+        const next = { ...w.inner.pendingStoryline } as never;
+        w.inner.pendingStoryline = next;
+        gate.resolve();
+        await building;
+        expect(w.inner.pendingStoryline).toBe(next);
     });
 
     it('edits made by hand in the saved note during a revision stay; the revision goes into a note of its own', async () => {

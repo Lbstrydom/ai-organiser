@@ -1276,6 +1276,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         // A saved note is the source of truth: take its edits first, or stop on an unreadable note.
         const adopted = await this.adoptSavedOutlineEdits(r.ctx, pending);
         if (!adopted.ok) return { early: adopted.error };
+        if (r.abort.signal.aborted) return { early: t.generationCancelled };   // stopped or closed during the note read
         const usedNote = adopted.value.used ? t.outlineNoteEditsUsed.replace('{name}', adopted.value.used) : '';
 
         if (looksLikeBuildCommand(request)) {
@@ -1898,13 +1899,13 @@ export class PresentationModeHandler implements ChatModeHandler {
         const pending = this.pendingStoryline;
         if (!pending) { callbacks.notify(t.storylineNoteRequired); return; }
         if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
-        const adopted = await this.adoptSavedOutlineEdits(ctx, pending);
-        if (!adopted.ok) { callbacks.notify(adopted.error); return; }
-        // The note read is async: Clear or another run may have started meanwhile.
-        if (this.pendingStoryline !== pending) return;
-        if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
+        // Held from before the note is read: the edits taken in must not land in a revision that started meanwhile.
         const held = this.run.begin(() => { /* the designer pass, when on, is the only model call */ }, t);
         try {
+            const adopted = await this.adoptSavedOutlineEdits(ctx, pending);
+            if (!adopted.ok) { callbacks.notify(adopted.error); return; }
+            // The note read is async: Clear may have come meanwhile.
+            if (this.pendingStoryline !== pending || !this.run.owns(held)) return;
             const deck = await this.buildOutlineDeck(ctx, this.getLLMContext(ctx), pending.storyboard, pending.catalog, this.run.signal ?? undefined);
             if (!this.run.owns(held)) return;
             if (!deck.ok) { callbacks.notify(t.storylineBuildFailed.replace('{error}', deck.error)); return; }
@@ -1912,7 +1913,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             // Provenance .md copy (best-effort — the deck is already committed).
             await this.saveStorylineNote(ctx, pending).catch((e) =>
                 logger.warn('Presentation', `[storyline] provenance copy failed: ${e instanceof Error ? e.message : String(e)}`));
-            this.pendingStoryline = null;
+            if (this.pendingStoryline === pending) this.pendingStoryline = null;   // a cleared chat may hold a new outline by now
         } catch (e) {
             callbacks.notify(t.buildFromStorylineFailed.replace('{error}', e instanceof Error ? e.message : String(e)));
         } finally {

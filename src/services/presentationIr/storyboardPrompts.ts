@@ -134,10 +134,11 @@ suggested_visual MUST equal visual_data.type. No unknown JSON keys (they are rej
 
 /** How far a summary may go over the asked number of slides, for complete lists. */
 export function summaryRoom(target: number, maxLength = MAX_SLIDES): number {
-    return Math.max(target, Math.min(MAX_SLIDES, maxLength, target + 3));
+    return Math.min(MAX_SLIDES, maxLength, target + 3);
 }
 
-function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, targetLen: number, options: StoryboardPromptOptions): string {
+function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, asked: number, options: StoryboardPromptOptions): string {
+    const targetLen = Math.min(asked, options.maxLength ?? asked);
     const room = summaryRoom(targetLen, options.maxLength);
     return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer only when the sources hold fewer main topics. ${targetLen < room ? ` Go over it, to ${room} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
 

@@ -23,6 +23,8 @@ describe('names in the title of an actions slide', () => {
     });
     it('is said once when the reviewer said it, and never for an outline that makes a case', async () => {
         expect(await titles('Mira must prepare the rota', LINES, 'summarise', [{ slideId: 's1', dimension: 'action-title', severity: 'minor', message: 'Names only Mira.' }])).toEqual(['Names only Mira.']);
+        // Another fault of the same title does not hide it
+        expect(await titles('Mira must prepare the rota', LINES, 'summarise', [{ slideId: 's1', dimension: 'action-title', severity: 'minor', message: 'The date is missing.' }])).toHaveLength(2);
         expect((await titles('Mira must prepare the rota', LINES, 'persuade')).join()).not.toContain('names some of the people');
     });
     it('the model is told, and told that a main topic has its own slide', () => {
