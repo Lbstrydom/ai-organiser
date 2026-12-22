@@ -12,6 +12,7 @@ import { dueFor, isMyName, isNobody, validDue } from '../meetingPipeline/meeting
 import { formatClock, parseClock, type TranscriptLine } from '../meetingPipeline/transcriptFile';
 import { isRecord } from '../../utils/typeGuards';
 import { readParts, type MeetingPart } from '../meetingPipeline/meetingParts';
+import { escapeRegExp } from '../../utils/smallHelpers';
 
 export type ActionState = 'agreed' | 'waiting';
 /** What the words say about the owner: their own promise, a question put to them (which proves no yes), or neither. */
@@ -396,7 +397,6 @@ function same(a: string, b: string, people: readonly string[]): boolean {
     return first(a) === first(b) && new Set(people.map(key).filter((p) => p.split(' ')[0] === first(a) && p.includes(' '))).size <= 1;
 }
 
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A refusal, a doubt or a withdrawal anywhere in the sentences makes them no ground at all. */
 const DOUBT = /\b(?:not|never|no|nor|cannot|unless|instead|maybe|perhaps|might|if)\b|n['’]t\b/i;
 /** Someone else's words being told */
@@ -408,7 +408,7 @@ const PROMISE = /\bI(?:['’]ll| will| shall|['’]m going to| am going to)\s+(?
 const OTHERS_WILL = /\b(?:you|he|she|they|we|somebody|someone)(?:['’]ll| will| shall|['’]re going to| are going to|['’]s going to| is going to)\b/i;
 const othersWill = (words: string, who: string, people: readonly string[]): boolean => OTHERS_WILL.test(words)
     || [...words.matchAll(/(?<![\p{L}\p{N}])(\p{Lu}[\p{L}-]+)(?:['’]ll| will| shall)(?![\p{L}\p{N}])/gu)].some((m) => first(m[1]) !== first(who))
-    || people.some((p) => !same(p, who, people) && first(p) !== '' && new RegExp(`(?<![\\p{L}\\p{N}])(?:${escape(p)}|${escape(p.trim().split(/\s+/)[0])})(?:['’]ll| will| shall| can| should| must|['’]s going to| is going to)(?![\\p{L}\\p{N}])`, 'iu').test(words));
+    || people.some((p) => !same(p, who, people) && first(p) !== '' && new RegExp(`(?<![\\p{L}\\p{N}])(?:${escapeRegExp(p)}|${escapeRegExp(p.trim().split(/\s+/)[0])})(?:['’]ll| will| shall| can| should| must|['’]s going to| is going to)(?![\\p{L}\\p{N}])`, 'iu').test(words));
 
 /** Who the proven words speak for. Worked out here, not by the model; only the positive rules count, everything else is `unclear`. */
 export function ownerGround(context: string, owner: string, speaker: string | undefined, confirmed: boolean, people: readonly string[], quote = ''): OwnerGround {
@@ -420,7 +420,7 @@ export function ownerGround(context: string, owner: string, speaker: string | un
     if (confirmed && by !== '' && same(by, who, people) && PROMISE.test(words) && !othersWill(words, who, people)) return 'promised';
 
     if (by !== '' && same(by, who, people)) return 'unclear';
-    const name = `(?:${[...new Set([who, who.split(/\s+/)[0]])].map(escape).join('|')})`;
+    const name = `(?:${[...new Set([who, who.split(/\s+/)[0]])].map(escapeRegExp).join('|')})`;
     const toOwner = [
         new RegExp(`^(?:(?:so|ok|okay|hey|and|then|well),?\\s+)*${name}\\s*,?\\s+(?:please|(?:can|could|would|will) you)(?=\\s)`, 'iu'),
         new RegExp(`^(?:(?:so|ok|okay|hey|and|then|well),?\\s+)*(?:can|could|would|will) you\\s.*,\\s*(?:please,?\\s*)?${name}\\s*[?.!]?$`, 'iu'),

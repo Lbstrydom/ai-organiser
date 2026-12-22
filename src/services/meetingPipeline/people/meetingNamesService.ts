@@ -36,7 +36,7 @@ import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, ty
 import { applyAnswer, labelsWith, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
 import { linkAttendees } from '../../rhythm/attendeeLinks';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
-import { isoDay } from '../../../utils/smallHelpers';
+import { isoDay, folderOf } from '../../../utils/smallHelpers';
 
 export type NamesState =
     | 'waiting' | 'two-answers' | 'answer-missing' | 'other-computer' | 'processing-off' | 'no-transcript'
@@ -151,7 +151,6 @@ const sha = (text: string): Promise<string> => sha256Hex(new TextEncoder().encod
 /** What was only planned is no answer: a meeting does not wait for it to be readable. */
 const answersOf = (c: CombinedPeople, id: MeetingId): string[] => (c.live.get(id) ?? []).filter((a) => a.kind !== 'planned').map((a) => a.id);
 const isOpen = (w: WaitingRecord | undefined): w is OpenWaiting => w !== undefined && !('closed' in w);
-const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const withLearned = (speakersOf: Record<string, string[]>, learned: RelabelRequest['learned']): Record<string, string[]> => Object.fromEntries([...new Map([...Object.entries(speakersOf), ...learned.map(({ id, label }) => [id, [label]] as [string, string[]])])].slice(0, LIMITS.actions));
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 const AUDIO_EMBED = /!\[\[([^\]|#]+\.(?:mp3|m4a|wav|ogg|opus|webm|aac|flac|mp4))(?:[|#][^\]]*)?\]\]/i;

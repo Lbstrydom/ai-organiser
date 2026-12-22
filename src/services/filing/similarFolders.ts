@@ -5,6 +5,7 @@
  */
 import type { IVectorStore, SearchResult, VectorDocument } from '../vector/types';
 import { logger } from '../../utils/logger';
+import { folderOf } from '../../utils/smallHelpers';
 
 /** How many distinct nearest notes take part in the vote */
 export const NEIGHBOURS = 10;
@@ -21,7 +22,7 @@ export const SECOND_FETCH = 240;
 export interface Neighbour { path: string; score: number }
 export interface FolderVote { folder: string; count: number }
 
-export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+export { folderOf } from '../../utils/smallHelpers';
 
 /** Folders the nearest notes agree on, best first, at most three. Neighbours outside `allowed` do not count. */
 export function voteFolders(neighbours: readonly Neighbour[], allowed: ReadonlySet<string>): FolderVote[] {

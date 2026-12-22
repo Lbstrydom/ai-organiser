@@ -27,6 +27,7 @@ import { moveNoteToFolder } from './moveCore';
 import { filingDeps, REASON, type FilingDeps } from './fileNote';
 import { readLive } from './liveText';
 import { getNotesInScope } from '../../utils/folderContextUtils';
+import { folderOf } from '../../utils/smallHelpers';
 
 export type LaterFolderCode = 'later-folder-invalid' | 'later-folder-no-inbox';
 export type LaterFolderState = { off: true } | { ok: true; folder: string; home: string } | { ok: false; code: LaterFolderCode };
@@ -96,7 +97,6 @@ export async function claimLaterDevice(plugin: AIOrganiserPlugin): Promise<Resul
 /** What a Later did, kept in memory for the Undo button only. `to` is null when the note stayed where it was. */
 export interface LaterReceipt { file: TFile; from: string; to: string | null; dayBefore: string | null; daySet: string; /** Why the note stayed in the inbox, when parking was refused */ parkRefused?: string }
 
-const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 /**
  * Set the note aside until `day` and, when it is in an inbox folder and the Later folder is in use, move it there. The date comes first and is
