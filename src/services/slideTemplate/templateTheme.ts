@@ -49,3 +49,24 @@ export function templateTheme(theme: InspectedTheme | null, base: ExportTheme): 
     if (font) { out.fontFace = font; delete out.fontStack; delete out.fontFaceCss; }
     return out;
 }
+
+export interface TemplateBrandTheme { theme: ExportTheme; warnings: string[] }
+
+/**
+ * The theme a deck uses while a template is active (D6): the template's colours and fonts over the brand file's
+ * floors, icons and house style when there is a brand file, else over `fallback` (the export settings, with their
+ * floors). The brand file's safe areas and font files are dropped, because the template's layouts and fonts rule;
+ * a warning names each one that was dropped.
+ */
+export function templateBrandTheme(theme: InspectedTheme | null, fallback: ExportTheme, brand: ExportTheme | null, opts: { brandFontFiles?: boolean } = {}): TemplateBrandTheme {
+    const warnings: string[] = [];
+    const base: ExportTheme = { ...(brand ?? fallback) };
+    if (base.safeArea) {
+        delete base.safeArea;
+        if (brand) warnings.push('The brand file\'s safe areas are not used with a PowerPoint template; the template\'s layouts set the slide areas.');
+    }
+    if (brand?.fontFaceCss || (brand && opts.brandFontFiles)) warnings.push('The brand file\'s font files are not used with a PowerPoint template; the template\'s fonts apply.');
+    // The brand file's fonts never apply in template mode: the template's font, else the export settings' font.
+    if (brand) { base.fontFace = fallback.fontFace; delete base.fontStack; delete base.fontFaceCss; }
+    return { theme: templateTheme(theme, base), warnings };
+}

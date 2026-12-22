@@ -13,13 +13,15 @@
 
 import type { App } from 'obsidian';
 import type { AIOrganiserSettings } from '../../../core/settings';
-import { type Result, ok } from '../../../core/result';
+import { type Result, err, ok } from '../../../core/result';
 import type { ExportTheme } from '../exportTheme';
 import { loadBrandTheme } from '../../chat/brandThemeService';
 import { toExportTheme } from './brandExportTheme';
 import { exampleBrandTheme } from './exampleBrandTheme';
-import { getBrandIcon, getBrandFonts, normalizeBrandConcept } from './brandAssets';
+import { getBrandIcon, getBrandFonts, inspectBrandFontCandidates, normalizeBrandConcept } from './brandAssets';
 import { mapWithConcurrency } from '../../../utils/mapWithConcurrency';
+import { templateServiceFor, type ActiveTemplate } from '../../slideTemplate/templateProfileService';
+import { profileTheme, templateBrandTheme } from '../../slideTemplate/templateTheme';
 
 /** Bound on concurrent brand-icon resolution (each concept = 2 file reads +
  *  rasters). Caps simultaneous vault I/O + offscreen raster work (audit M10/M14). */
@@ -40,8 +42,15 @@ export interface BrandRenderContext {
     theme: ExportTheme;
     /** PRE-RESOLVED assets: read + sanitized + rasterized. */
     assets: ResolvedBrandAssets;
-    source: 'brand' | 'example' | 'export-settings';
+    source: 'brand' | 'example' | 'export-settings' | 'template';
     warnings: string[];
+    /** The confirmed template read for this export (source `template` only), so the writer uses the same bytes. */
+    template?: ActiveTemplate;
+}
+
+export interface BrandRenderOptions {
+    /** Slide decks only: use the PowerPoint template when it is switched on. Absent → today's behaviour. */
+    template?: boolean;
 }
 
 function emptyAssets(): ResolvedBrandAssets {
@@ -66,6 +75,40 @@ export async function resolveBrandRenderContext(
     brandEnabled: boolean,
     usedConcepts: string[],
     fallbackExportTheme: ExportTheme,
+    options?: BrandRenderOptions,
+): Promise<Result<BrandRenderContext>> {
+    if (brandEnabled && options?.template && settings.slideTemplateEnabled) {
+        // Fail closed (D7): a template that is switched on but cannot be used stops the export with its guidance.
+        const active = await templateServiceFor(app).loadActive(settings, true);
+        if (!active.ok) return err(active.error);
+        if (active.value) {
+            // The template's fonts rule, so the brand fonts are not embedded only to be dropped.
+            const base = await resolveBrandContext(app, settings, true, usedConcepts, fallbackExportTheme, false);
+            if (!base.ok) return base;
+            const brand = base.value.source === 'brand' ? base.value.theme : null;
+            const brandFontFiles = brand !== null && inspectBrandFontCandidates(app, settings).count > 0;
+            const t = templateBrandTheme(profileTheme(active.value.profile, active.value.inspection), fallbackExportTheme, brand, { brandFontFiles });
+            return ok({
+                enabled: true,
+                theme: t.theme,
+                assets: base.value.assets,
+                source: 'template',
+                warnings: [...(brand ? base.value.warnings : []), ...t.warnings],
+                template: active.value,
+            });
+        }
+    }
+    return resolveBrandContext(app, settings, brandEnabled, usedConcepts, fallbackExportTheme, true);
+}
+
+/** Today's brand context; `embedFonts` false skips the brand font files (template mode drops them). */
+async function resolveBrandContext(
+    app: App,
+    settings: AIOrganiserSettings,
+    brandEnabled: boolean,
+    usedConcepts: string[],
+    fallbackExportTheme: ExportTheme,
+    embedFonts: boolean,
 ): Promise<Result<BrandRenderContext>> {
     if (!brandEnabled) {
         return ok({
@@ -102,10 +145,12 @@ export async function resolveBrandRenderContext(
     try {
         // Embed brand fonts (woff2 → @font-face) so the preview/PDF render the true
         // brand face. Bind to the bare primary family (`theme.fontFace`).
-        const fonts = await getBrandFonts(app, settings, theme.fontFace);
-        if (fonts.faceCss) theme.fontFaceCss = fonts.faceCss;
-        if (fonts.count === 0 && fonts.skipped.length > 0) {
-            warnings.push(`brand fonts present but none embedded (${fonts.skipped.length} skipped); using named font + fallback`);
+        if (embedFonts) {
+            const fonts = await getBrandFonts(app, settings, theme.fontFace);
+            if (fonts.faceCss) theme.fontFaceCss = fonts.faceCss;
+            if (fonts.count === 0 && fonts.skipped.length > 0) {
+                warnings.push(`brand fonts present but none embedded (${fonts.skipped.length} skipped); using named font + fallback`);
+            }
         }
 
         // Logo DRAWING is deferred (no renderer consumer yet), so we do NOT resolve

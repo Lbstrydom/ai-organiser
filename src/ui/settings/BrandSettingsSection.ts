@@ -5,6 +5,11 @@ import { BaseSettingSection } from './BaseSettingSection';
 import { loadBrandTheme } from '../../services/chat/brandThemeService';
 import { addFolderPicker } from './components/FolderSuggest';
 import { logger } from '../../utils/logger';
+import type { Result } from '../../core/result';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { SlideTemplateFileChooserModal, SlideTemplateReviewModal } from '../modals/SlideTemplateReviewModal';
+import { templateServiceFor, type ConfirmTarget } from '../../services/slideTemplate/templateProfileService';
+import { parseTemplateProfile } from '../../services/slideTemplate/templateTypes';
 // Single shared brand-folder resolver + asset filename constants (audit M4/M9/M10)
 // so the settings detection matches `brandAssets` resolution exactly.
 import {
@@ -37,6 +42,11 @@ export class BrandSettingsSection extends BaseSettingSection {
      *  every `revalidate()` start; each run captures its value and bails if it is
      *  no longer current after the awaited work. */
     private validationSeq = 0;
+    private templateStatusEl: HTMLElement | null = null;
+    /** Same stale-result guard as `validationSeq`, for the template status line. */
+    private templateSeq = 0;
+    /** Bumped whenever the chosen template file changes, so a review opened for an older choice cannot save. */
+    private templateGeneration = 0;
 
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
         super(plugin, containerEl, settingTab);
@@ -83,6 +93,8 @@ export class BrandSettingsSection extends BaseSettingSection {
                     plugin.saveSettings().catch(e => logger.error('Brand', 'saveSettings failed', e));
                 }));
 
+        this.displayTemplate();
+
         // Editable universal min-font floor (item C). These are the minimum content
         // font sizes enforced on EVERY export; a brand-guidelines.md file can
         // override per role. The footer (slide-number strip) is the one auto-placed
@@ -107,6 +119,118 @@ export class BrandSettingsSection extends BaseSettingSection {
         this.statusEl.setText(t.statusChecking);
 
         this.revalidate().catch(e => logger.error('Brand', 'revalidate failed', e));
+    }
+
+    /** The PowerPoint template block: switch, file, review and a status line. */
+    private displayTemplate(): void {
+        const { containerEl, plugin } = this;
+        const t = plugin.t.settings.brand.template;
+        containerEl.createEl('h4', { text: t.heading });
+        new Setting(containerEl).setDesc(t.desc);
+        new Setting(containerEl)
+            .setName(t.enableTitle)
+            .setDesc(t.enableDesc)
+            .addToggle(toggle => toggle
+                .setValue(plugin.settings.slideTemplateEnabled)
+                .onChange(value => {
+                    plugin.settings.slideTemplateEnabled = value;
+                    plugin.saveSettings().catch(e => logger.error('Brand', 'saveSettings failed', e));
+                    this.refreshTemplateStatus();
+                }));
+        const file = new Setting(containerEl).setName(t.fileTitle).setDesc(t.fileDesc);
+        const current = file.descEl.createDiv({ cls: 'ai-organiser-template-file', text: plugin.settings.slideTemplatePath });
+        file.addButton(b => b
+            .setIcon('file-up')
+            .setButtonText(t.chooseButton)
+            .onClick(() => {
+                new SlideTemplateFileChooserModal(plugin.app, plugin, (chosen) => {
+                    if (chosen.path === plugin.settings.slideTemplatePath) return;
+                    plugin.settings.slideTemplatePath = chosen.path;
+                    this.templateGeneration++;
+                    current.setText(chosen.path);
+                    plugin.saveSettings().catch(e => logger.error('Brand', 'saveSettings failed', e));
+                    this.refreshTemplateStatus();
+                }).open();
+            }));
+        file.addButton(b => b
+            .setIcon('layout-template')
+            .setButtonText(t.reviewButton)
+            .onClick(() => { void this.openTemplateReview(); }));
+        this.templateStatusEl = containerEl.createDiv({ cls: 'ai-organiser-template-status setting-item-description' });
+        this.refreshTemplateStatus();
+    }
+
+    private refreshTemplateStatus(): void {
+        this.renderTemplateStatus().catch(e => logger.error('Brand', 'template status failed', e));
+    }
+
+    private async renderTemplateStatus(): Promise<void> {
+        const { plugin } = this;
+        const t = plugin.t.settings.brand.template;
+        const seq = ++this.templateSeq;
+        const el = this.templateStatusEl;
+        if (!el) return;
+        const show = (text: string, cls?: string): void => {
+            el.empty();
+            const line = el.createDiv({ text });
+            if (cls) line.addClass(cls);
+        };
+        const settings = plugin.settings;
+        if (!settings.slideTemplateEnabled) { show(t.statusOff, 'ai-organiser-text-muted'); return; }
+        if (!settings.slideTemplatePath.trim()) { show(t.statusNoFile, 'ai-organiser-text-muted'); return; }
+        show(t.statusReading, 'ai-organiser-text-muted');
+        const service = templateServiceFor(plugin.app);
+        // No confirmed profile yet: read the file so an unreadable one says why, else ask for the review.
+        if (!settings.slideTemplateProfile) {
+            const scanned = await service.scan(settings.slideTemplatePath);
+            if (seq !== this.templateSeq) return;
+            if (!scanned.ok) show(formatGuidance(describeError(plugin.t, scanned.error)), 'ai-organiser-text-warning');
+            else show(t.statusNeedsReview, 'ai-organiser-text-warning');
+            return;
+        }
+        const active = await service.loadActive(settings, true);
+        if (seq !== this.templateSeq) return;
+        if (active.ok && active.value) {
+            const date = new Date(active.value.profile.confirmedAt).toLocaleDateString();
+            show(t.statusConfirmed.replace('{date}', date).replace('{file}', active.value.profile.path));
+        } else if (!active.ok && active.error === 'slide-template-changed') {
+            show(t.statusChanged, 'ai-organiser-text-warning');
+        } else if (!active.ok && active.error === 'slide-template-not-confirmed') {
+            show(t.statusNeedsReview, 'ai-organiser-text-warning');
+        } else if (!active.ok) {
+            show(formatGuidance(describeError(plugin.t, active.error)), 'ai-organiser-text-warning');
+        }
+    }
+
+    /** Opens the review for the chosen file; confirming re-reads it and saves only if it is still the same file. */
+    private async openTemplateReview(): Promise<void> {
+        const { plugin } = this;
+        const path = plugin.settings.slideTemplatePath.trim();
+        const t = plugin.t.settings.brand.template;
+        if (!path) { show(this.templateStatusEl, t.statusNoFile); return; }
+        const service = templateServiceFor(plugin.app);
+        const scanned = await service.scan(path);
+        if (!scanned.ok) { show(this.templateStatusEl, formatGuidance(describeError(plugin.t, scanned.error))); return; }
+        const stored = parseTemplateProfile(plugin.settings.slideTemplateProfile);
+        const initial = stored.ok && stored.value.path === path && stored.value.sha256 === scanned.value.sha256
+            ? stored.value.bindings
+            : scanned.value.derivation.bindings;
+        const snapshot: ConfirmTarget = { path, sha: scanned.value.sha256, generation: this.templateGeneration };
+        new SlideTemplateReviewModal(plugin.app, plugin, {
+            scanned: scanned.value,
+            initial,
+            onConfirm: async (bindings): Promise<Result<void>> => {
+                const result = await service.confirm(snapshot, bindings, {
+                    current: () => ({ path: plugin.settings.slideTemplatePath.trim(), generation: this.templateGeneration }),
+                    getProfile: () => plugin.settings.slideTemplateProfile,
+                    setProfile: (p) => { plugin.settings.slideTemplateProfile = p; },
+                    save: () => plugin.saveSettings(),
+                    now: () => new Date(),
+                });
+                if (result.ok) this.refreshTemplateStatus();
+                return result;
+            },
+        }).open();
     }
 
     private scheduleRevalidate(): void {
@@ -278,4 +402,10 @@ export class BrandSettingsSection extends BaseSettingSection {
         line.createSpan({ cls: 'ai-organiser-brand-status-marker', text: `${marker} ` });
         line.createSpan({ text });
     }
+}
+
+function show(el: HTMLElement | null, text: string): void {
+    if (!el) return;
+    el.empty();
+    el.createDiv({ cls: 'ai-organiser-text-warning', text });
 }

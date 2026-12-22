@@ -78,6 +78,7 @@ const READERS: Record<string, Reader> = {
     'src/ui/modals/MermaidChatModal.ts': { count: 1, why: AUDIO },
     'src/ui/modals/MinutesCreationModal.ts': { count: 3, guarded: true, other: 'lists audio, documents or other non-note files only' },
     'src/ui/modals/PlaudLinkChooserModal.ts': { count: 2, guarded: true, other: 'takes only notes the guarded reader gave' },
+    'src/ui/modals/SlideTemplateReviewModal.ts': { count: 1, why: AUDIO },
     'src/ui/modals/SourcePickerModal.ts': { count: 1, guarded: true },
     'src/ui/modals/pickerRequirements.ts': { count: 1, why: 'a comment' },
     'src/ui/settings/AgentIndexSettingsSection.ts': { count: 1, why: MD_FOLDERS },
