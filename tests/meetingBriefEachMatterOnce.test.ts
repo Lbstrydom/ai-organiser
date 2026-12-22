@@ -256,13 +256,13 @@ describe('coordinator review: Also discussed, years and amounts the reader canno
         expect(b.sections.worth).toHaveLength(5);
         expect([...b.sections.worth, ...b.detail.alsoDiscussed].map((l) => l.label)).not.toContain('Newest price versus the April price');
     });
-    it('a figure that fits in Worth knowing stays although Also discussed says it', () => {
+    it('a figure that fits in Worth knowing is left out too when Also discussed says it: the same fact is never shown twice', () => {
         const rows: Row[] = [
             { id: 'N1', kind: 'inform-point', text: 'Point number one about the plant upgrade' },
             { id: 'N6', kind: 'inform-point', text: 'The team was told the current price is about 15% higher' },
         ];
         const b = brief(input(rows), reply({ worth: ['N1'], figures: [fig('Newest price versus the April price', 'like 15% more')] }));
-        expect(b.sections.worth.map((l) => l.label ?? l.id)).toEqual(['N1', 'Newest price versus the April price']);
+        expect(b.sections.worth.map((l) => l.label ?? l.id)).toEqual(['N1']);
         expect(b.detail.alsoDiscussed.map((l) => l.id)).toEqual(['N6']);
     });
     it('a row a bullet moved to Also discussed also says a figure that overflows', () => {

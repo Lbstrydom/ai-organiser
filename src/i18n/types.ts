@@ -5201,6 +5201,8 @@ export interface Translations {
         readAgain: string;
         remakeFromRecording: string;
         remakeSummary: string;
+        startFresh: string;
+        startFreshWarning: string;
         repairLayout: string;
         repaired: string;
         remakeOffer: string;

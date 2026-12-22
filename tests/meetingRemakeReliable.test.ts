@@ -82,8 +82,11 @@ describe('failure (d): two readings that each pass over a different matter make 
         const out = carryForward(second, prior, LINES);
         const kinds = minutesRows(out.settled).map((r) => [r.kind, r.text]);
         expect(kinds).toEqual(expect.arrayContaining([['decision', 'One members group covers every harbour.'], ['risk', 'The shed repair may slip into January while the treasurer is away.']]));
-        // The second reading's risk is not told twice by carrying the earlier wording of the same matter
-        expect(carryForward(second, [TREASURER], LINES).carried).toEqual([]);
+        // The same matter is never told twice: of other talk, the second reading's wording; of the same talk, the earlier line as it was
+        expect(carryForward(second, [TREASURER], LINES, { talkChanged: true }).carried).toEqual([]);
+        const same = carryForward(second, [TREASURER], LINES);
+        expect(same).toMatchObject({ carried: [TREASURER], replaced: 1 });
+        expect(minutesRows(same.settled).filter((r) => r.kind === 'risk' && r.text !== '').map((r) => r.text)).toEqual([TREASURER.text]);
     });
 
     it('only Decided and Still open are carried, each from its own section of the note', () => {

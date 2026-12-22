@@ -422,9 +422,13 @@ describe('two computers', () => {
         expect(ra.names.list().map((x) => x.state)).toEqual(['rewrite']);
         expect(ra.names.counts()).toEqual({ waiting: 0, toCheck: 1 });
         expect(note(a, 1)).toBe(was);
+        const calls = model.calls.prompts.length;
         expect((await ra.names.rewrite(idOf(1))).ok).toBe(true);
         await rest(ra);
-        expect(model.calls.prompts.slice(-1)[0]).toContain('Anna Holm (Speaker 1)');
+        // Only the names changed: they are put into the note as it is, and the meeting is not read again
+        expect(model.calls.prompts).toHaveLength(calls);
+        expect(note(a, 1)).toContain('Anna Holm');
+        expect(note(a, 1)).not.toContain('Anna Berg');
         expect(ra.names.list()).toEqual([]);
         expect(await rb.names.rewrite(idOf(1))).toEqual({ ok: false, error: 'plaud-other-device' });
         // The actions were left alone, so who said them is still known.

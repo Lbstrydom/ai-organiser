@@ -72,6 +72,34 @@ export function agendaCheckLines(all: readonly AgendaPoint[], said: readonly str
     return points.length === 0 ? [] : [settledCount(settled, points.length), ...missing];
 }
 
+/** What a point's line in the check says after its label (`NOT_SAID`), with the time a point talked about carries */
+const LISTED_WORDS = Object.values(NOT_SAID).filter((w): w is string => w !== undefined).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const LISTED_LINE = new RegExp(String.raw`^- (.+): (?:${LISTED_WORDS})(?: \((?:\d+:)?\d{1,2}:\d{2}\))?$`);
+
+/** The points an earlier check of the same agenda listed as not covered or not settled, as `plain` reads them, from the lines of its part */
+export function listedBefore(part: readonly string[]): string[] {
+    return part.flatMap((raw) => {
+        const m = LISTED_LINE.exec(raw.trim());
+        return m ? [plain(m[1].replace(/\\(.)/g, '$1').replace(/\u200b/g, ''))] : [];
+    });
+}
+
+/**
+ * A remake's points, with every point the earlier check of the same agenda counted as settled kept so, when the new reading only says it
+ * was talked about and ties nothing to it ("discussed"): a reading of the same meeting that passes over what settled a point is no news,
+ * and the remade note keeps every line that settled it. `listed`: the points that check listed (`listedBefore`); null, no earlier check of
+ * this agenda: the points as they are. A point the note's Still open says (`stillOpen`) was never settled, and is not made so.
+ */
+export function keepSettledBefore(points: readonly AgendaPoint[], listed: readonly string[] | null, stillOpen: readonly string[]): AgendaPoint[] {
+    if (listed === null) return [...points];
+    return points.map((p) => {
+        if (p.state !== 'discussed') return p;
+        const label = clausePoint(p.words, CHECK_POINT_CHARS);
+        const before = listed.includes(plain(label)) || listed.includes(plain(p.words)) || reflected(label, stillOpen) || reflected(p.words, stillOpen);
+        return before ? p : { ...p, state: 'settled' };
+    });
+}
+
 /** "9 of 14 agenda points settled": settled is decided, told, dropped or taken on by someone */
 export const settledCount = (settled: number, total: number): string => `${settled} of ${total} agenda ${total === 1 ? 'point' : 'points'} settled`;
 
@@ -144,7 +172,7 @@ export function meetingAgendaPoints(points: readonly string[], items: readonly {
 /** Words that name nothing of a point */
 const POINT_FILLER: ReadonlySet<string> = new Set(['and', 'the', 'for', 'with', 'from', 'into', 'its', 'our', 'any', 'all', 'per', 'via']);
 /** The words a point names: lower case, letters and digits, three letters or more */
-const pointWords = (text: string): string[] => [...new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !POINT_FILLER.has(w)))];
+export const pointWords = (text: string): string[] => [...new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !POINT_FILLER.has(w)))];
 
 /** The file's name without its extension and without a trailing " (1)" or " - Copy" style suffix a download or a copy adds. */
 export function cleanTitle(fileName: string): string {

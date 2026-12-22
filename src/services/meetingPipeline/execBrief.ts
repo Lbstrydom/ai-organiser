@@ -259,14 +259,18 @@ const holdsValues = (line: string, values: readonly string[]): boolean => {
  * A line that says the figure in other words: every number of its value, as the line says it ("two" is 2, "twenty-one" is 21, "10-15" is
  * 10 and 15, "1.5" is one number), each with the same unit where both name one (a percentage is never a plain number), and two thirds of
  * its subject in the same line. Only for a value of one number or more and no direction: "10 people, maybe 15 max" is said by "stay at
- * 10-15 people", "2 requests per second" by "two 401 requests per second"; "15% more" is left to the amounts.
+ * 10-15 people", "2 requests per second" by "two 401 requests per second"; "15% more" is left to the amounts. A value of two numbers or
+ * more (a range) is said by a line that holds all of them and half of its subject.
  */
 function numbersSaid(f: FigureSaid, line: string): boolean {
     const subject = subjectWordsOf(f.label);
     const own = f.values.flatMap(numbersWithUnits);
     if (own.length === 0 || subject.length === 0 || f.values.some((v) => labelDirection(v) !== '' || /→/.test(v))) return false;
     const there = numbersWithUnits(line);
-    return own.every((o) => there.some((t) => t.n === o.n && unitsAgree(o.unit, t.unit))) && subjectCovered(subject, lineWordsOf(line));
+    if (!own.every((o) => there.some((t) => t.n === o.n && unitsAgree(o.unit, t.unit)))) return false;
+    // A range ("60 or 70%") is rare enough that a line holding both its ends needs only half of the subject ("call the plumber once the pond nears 60-70 cm")
+    const words = lineWordsOf(line);
+    return own.length >= 2 ? subject.filter((w) => words.some((x) => sameWord(w, x))).length * 2 >= subject.length : subjectCovered(subject, words);
 }
 
 /** A figure as it is compared: its label and its values (the value, or both ends of a change) */
@@ -540,15 +544,15 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     ];
     const figures: Line[] = [];
     const keptFigures: FigureSaid[] = [];
-    // A figure that fits in Worth knowing is compared with the top only, so a fact is not buried because the detail mentions it. One that
-    // would go to Also discussed is also compared with the rows standing there, those a bullet moved there included.
+    // Every figure is also compared with the rows standing in Also discussed, those a bullet moved there included: a figure one of them
+    // says already would show the same fact twice, in Worth knowing and below it.
     const room = Math.max(0, max - worth.length);
     const detailLines = alsoDiscussed.flatMap((l) => [l.text, ...(l.under ?? []).map((u) => u.text)]);
     for (const f of reply?.figures ?? []) {
         if (![f.label, ...(f.value !== undefined ? [f.value] : [f.from, f.to])].every((x) => plain(x, BRIEF_BOUNDS.line))) { unusable++; continue; }
         if (figures.length >= BRIEF_BOUNDS.figures) { droppedBullets++; continue; }
         const said: FigureSaid = { label: f.label, values: f.value !== undefined ? [f.value] : [f.from, f.to] };
-        if (figureSaid(said, saidLines, keptFigures) || (figures.length >= room && figureSaid(said, detailLines))) { droppedBullets++; continue; }
+        if (figureSaid(said, saidLines, keptFigures) || figureSaid(said, detailLines)) { droppedBullets++; continue; }
         keptFigures.push(said);
         figures.push({ label: f.label, text: f.value !== undefined ? f.value : `${f.from} → ${f.to}` });
     }

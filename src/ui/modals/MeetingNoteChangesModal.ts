@@ -7,7 +7,7 @@
  * reading are locked, and only Try again (for the pending steps, exactly as accepted) or Close is offered. This recovery state lives only
  * while the window is open; it is not kept across closing or a restart (each step that finished is complete and safe on its own).
  */
-import { App, Modal } from 'obsidian';
+import { App, Modal, setIcon } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
@@ -33,7 +33,11 @@ export type NoteChangesWindowService = Pick<NoteChangesService, 'read' | 'prepar
  * The remake of the note's summary from its recording, offered in the same window ("Update this meeting note"). `run` is today's remake,
  * started after the window closes; `hasNotes` says whether the person's notes file has entries. Never run on its own.
  */
-export interface RemakeOffer { run(): void; hasNotes(): Promise<boolean> }
+export interface RemakeOffer {
+    run(): void; hasNotes(): Promise<boolean>;
+    /** A remake that carries nothing of the note's summary over (a brief note only: its earlier lines are otherwise kept as written) */
+    fresh?(): void;
+}
 
 const CLS = 'ai-organiser-meeting-changes';
 
@@ -76,6 +80,9 @@ export class MeetingNoteChangesModal extends Modal {
     private message = '';
 
     private remakeButton: HTMLButtonElement | null = null;
+    /** Start fresh and the line that says what it replaces, only when offered */
+    private freshButton: HTMLButtonElement | null = null;
+    private freshWarning: HTMLElement | null = null;
     /** Full or brief by part, only when offered */
     private partsSection: MeetingPartsSection | null = null;
     /** The notes file has entries, or this window saved some */
@@ -108,8 +115,14 @@ export class MeetingNoteChangesModal extends Modal {
             // A lookup that fails may hide notes: the button is offered (the remake itself says when the notes cannot be read).
             void this.remake.hasNotes().catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not tell whether the meeting has notes', e); return true; }).then((there) => { if (there && !this.stop.signal.aborted) { this.notesThere = true; this.refreshWrite(); } });
         }
+        const offer = this.remake;
+        if (offer?.fresh) {
+            this.freshButton = this.button(row, t.startFresh, () => { if (!(this.phase === 'write' || this.phase === 'done')) return; this.close(); offer.fresh?.(); });
+            setIcon(this.freshButton.createSpan({ cls: `${CLS}-fresh-icon`, prepend: true }), 'rotate-ccw');
+        }
         this.cancelButton = this.button(row, t.cancel, () => this.reading?.abort());
         this.cancelButton.addClass('ai-organiser-hidden');
+        if (this.freshButton) this.freshWarning = el.createEl('p', { cls: 'setting-item-description', text: t.startFreshWarning });
         this.status = el.createDiv({ cls: `${CLS}-status`, attr: { 'aria-live': 'polite', role: 'status' } });
         this.problem = el.createEl('p', { cls: 'ai-organiser-plaud-error ai-organiser-hidden', attr: { role: 'alert' } });
         this.repairButton = this.button(el.createDiv({ cls: `${CLS}-buttons` }), t.repairLayout, () => void this.repair());
@@ -190,6 +203,10 @@ export class MeetingNoteChangesModal extends Modal {
         // A second way to the remake while the main button reads: when there are notes to work in and no card waits.
         const offer = this.remakeButton !== null && !remakeFirst && this.notesThere && (this.phase === 'write' || this.phase === 'done');
         this.remakeButton?.toggleClass('ai-organiser-hidden', !offer);
+        // Start fresh only while nothing is read or saved and no card waits, as the remake
+        const free = this.phase === 'write' || this.phase === 'done';
+        this.freshButton?.toggleClass('ai-organiser-hidden', !free);
+        this.freshWarning?.toggleClass('ai-organiser-hidden', !free);
     }
 
     /** The box is empty before anything was read: the main button is the remake */

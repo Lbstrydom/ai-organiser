@@ -96,6 +96,7 @@ export class PlaudRuntime {
             release: (id) => this.processing.release(id),
             dropHeld: (id) => this.processing.dropHeld(id),
             regenerate: (path, request) => this.processing.regenerate(path, request),
+            renameNote: (path, request) => this.processing.renameNote(path, request),
             moveActions: (path, request) => this.processing.moveActions(path, request),
             decided: (id) => this.actions.decided(id),
             plan: async (id) => { const r = await this.processing.planNote(id); return r.ok ? ok(r.value.plan) : err(r.error); },

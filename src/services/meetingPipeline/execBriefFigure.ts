@@ -161,15 +161,18 @@ export function readValue(value: string): { key: string; dir: Direction } | null
 /** The direction a label carries ("Cost increase") */
 export const labelDirection = (label: string): Direction => directionOf(tokensOf(label).map((t) => t.t));
 
+/** Words that join a label's parts and name nothing of its subject ("Usage level at which to discuss capacity") */
+const FUNCTION_WORDS: ReadonlySet<string> = new Set(['which', 'that', 'where', 'when', 'what', 'whom', 'whose', 'who', 'the', 'and', 'for', 'from', 'with', 'this', 'these', 'those', 'its', 'their', 'into', 'onto', 'upon']);
+
 /**
  * The words of a figure's subject: its label up to a comparison's baseline, with hedges, directions, qualifiers, numbers and short words
- * left out. What is left is what the figure is about.
+ * left out, and the words that only join its parts (`FUNCTION_WORDS`). What is left is what the figure is about.
  */
 export function subjectWordsOf(label: string): string[] {
     const out: string[] = [];
     for (const t of tokensOf(label).map((x) => x.t)) {
         if (BASELINE.has(t)) break;
-        if (isNum(t) || !/^\p{L}{3,}$/u.test(t) || HEDGES.has(t) || UP.has(t) || DOWN.has(t) || QUALIFIERS.has(t)) continue;
+        if (isNum(t) || !/^\p{L}{3,}$/u.test(t) || HEDGES.has(t) || UP.has(t) || DOWN.has(t) || QUALIFIERS.has(t) || FUNCTION_WORDS.has(t)) continue;
         out.push(t);
     }
     return out;

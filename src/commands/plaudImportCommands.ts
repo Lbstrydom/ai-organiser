@@ -37,6 +37,7 @@ import { plural } from '../utils/plural';
 import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
 import { isoDay } from '../utils/smallHelpers';
 import { pickAndRun, type PickOption } from '../ui/modals/PickActionModal';
+import { LAYOUT_KEY } from '../services/meetingPipeline/meetingNoteFormat';
 
 /** Open the picker. Shared by the command and the settings button. */
 export function importPlaudMeetings(plugin: AIOrganiserPlugin): Promise<void> {
@@ -80,7 +81,7 @@ export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): vo
 }
 
 /** Rewrite the summary and minutes blocks of the open meeting note from its transcript (reviewed; the person's Actions are kept). */
-export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile, how: { reuse?: true } = {}): Promise<void> {
+export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile, how: { reuse?: true; fresh?: true } = {}): Promise<void> {
     const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
@@ -90,8 +91,8 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         const upgraded = await meetingDocuments(plugin).upgradeNote(file.path);
         if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, isGuidanceCode(upgraded.error) ? upgraded.error : 'meeting-docs-agenda-check-not-updated')), 9000); return; }
     }
-    // Today's remake is called exactly as before; only the parts window asks to reuse the reading
-    const res = how.reuse ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
+    // Today's remake is called exactly as before; only the parts window asks to reuse the reading, and Start fresh to carry nothing over
+    const res = how.reuse || how.fresh ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
     if (!res.ok) {
         new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000);
         // Two answers, or an answer for other speakers: the window is where that is settled.
@@ -172,14 +173,14 @@ function chooseForNewNote(plugin: AIOrganiserPlugin): void {
 /** The meeting whose note can take the transcript of the call itself: recorded, and not made from such a transcript. */
 function recordedMeeting(plugin: AIOrganiserPlugin, file: TFile | null): string | null {
     if (file?.extension !== 'md' || !addCallTranscriptOn(plugin.settings)) return null;
-    const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
     return fm?.['aio-note-type'] !== 'meeting' || madeFromTranscript(fm) ? null : plugin.plaudImport?.names.meetingOf(file.path) ?? null;
 }
 
 /** A meeting or voice note: the same identity test as the note's own button and the review window. */
 function isMeetingFile(plugin: AIOrganiserPlugin, file: TFile): boolean {
     if (file.extension !== 'md') return false;
-    const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
     return !!fm && meetingIdentityOf(fm) !== null;
 }
 
@@ -216,7 +217,7 @@ export function shareMeeting(plugin: AIOrganiserPlugin, file: TFile): void {
 /** The meeting note "Update this meeting note" works on, or null: only while it is on, for a meeting note with a transcript. */
 function changesNote(plugin: AIOrganiserPlugin, file: TFile | null): string | null {
     if (file?.extension !== 'md' || !noteChangesOn(plugin.settings)) return null;
-    const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
     if (!fm || fm['aio-note-type'] !== 'meeting' || meetingIdentityOf(fm) === null) return null;
     return plugin.plaudImport?.names.meetingOf(file.path) ? file.path : null;
 }
@@ -257,9 +258,13 @@ export function partsOfferFor(plugin: AIOrganiserPlugin, notePath: string): Part
 
 /** The remake the window offers: today's "Regenerate meeting summary" for this note, the same code with its review and names windows. */
 export function remakeOfferFor(plugin: AIOrganiserPlugin, notePath: string, service: Pick<NoteChangesService, 'hasNotes'>): RemakeOffer {
+    const file = plugin.app.vault.getFileByPath(notePath);
+    // Only a brief note keeps its earlier lines at a remake, so only there is starting fresh another way to remake
+    const brief = file !== null && plugin.app.metadataCache?.getFileCache(file)?.frontmatter?.[LAYOUT_KEY] === 'brief';
     return {
-        run: () => { const file = plugin.app.vault.getFileByPath(notePath); if (file) void regenerateMeetingSummary(plugin, file); },
+        run: () => { const f = plugin.app.vault.getFileByPath(notePath); if (f) void regenerateMeetingSummary(plugin, f); },
         hasNotes: () => service.hasNotes(notePath),
+        ...(brief ? { fresh: () => { const f = plugin.app.vault.getFileByPath(notePath); if (f) void regenerateMeetingSummary(plugin, f, { fresh: true }); } } : {}),
     };
 }
 
@@ -295,7 +300,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
         if (file?.extension !== 'md') return [];
-        const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
         // The same identity test as the note's own button and the review window.
         if (!fm || meetingIdentityOf(fm) === null) return [];
         return [
@@ -313,7 +318,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!meetingDocumentsOn(plugin.settings) || !file) return false;
-            const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+            const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
             if (!fm || meetingIdentityOf(fm) === null) return false;
             if (!checking) openMeetingDocuments(plugin, file.path);
             return true;
@@ -393,7 +398,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
         if (file?.extension !== 'md' || !namesOn(plugin)) return [];
-        const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
         if (fm?.['aio-note-type'] !== 'meeting' || plugin.plaudImport?.names.meetingOf(file.path) == null) return [];
         return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: 'users', priority: 'cursor' as const, run: () => nameMeetingSpeakers(plugin, file) }];
     });
