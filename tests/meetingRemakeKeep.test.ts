@@ -4,10 +4,11 @@
  * them too; an action, a point told or a row of the detailed minutes about the same subject holds no matter; "prod" is "production"; and an
  * agenda heading is settled by a settled point under it. Every case failed before the fix. Invented meetings only.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { logger } from '../src/utils/logger';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { minutesRows } from '../src/services/meetingPipeline/leanMinutes';
-import { carryForward, heldBy, priorMattersOf, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
+import { carryForward, heldBy, priorMattersOf, withoutTakenOut, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
 import { tellsMatter, isStoredExecBrief } from '../src/services/meetingPipeline/execBrief';
 import { sameWord } from '../src/services/meetingPipeline/execBriefFigure';
 import { keepBriefIn, parseBriefStore, isExecBriefStore } from '../src/services/meetingPipeline/execBriefFinish';
@@ -182,5 +183,43 @@ describe('an agenda heading is settled by a settled point under it', () => {
     it('a point with an item of its own keeps its own state, and a longer point is never settled by a shorter one', () => {
         const points = meetingAgendaPoints(['Ordering screen', 'Ordering', 'Switch the ordering screen off'], [{ kind: 'question', agenda: 1 }, { kind: 'decision', agenda: 2 }]);
         expect(points.map((p) => p.state)).toEqual(['open', 'settled', 'unsure']);
+    });
+});
+
+describe('round 2: a line taken out while the remake ran, the heading rule, the store log', () => {
+    const rows = [
+        { id: 'D1', kind: 'decision' as const, text: STARTER.text },
+        { id: 'R1', kind: 'risk' as const, text: FLOUR.text },
+        { id: 'Q1', kind: 'question' as const, text: OVEN.text },
+    ];
+    const brief = builtBrief(briefInput(rows), { title: '', bullets: [{ text: 'The mill may close over the holidays.', ids: ['R1'] }], worth: [] } as never);
+    const before = ['## Decided', '', `- ${STARTER.text}`, '', '## Still open', '', `- Risk: ${FLOUR.text}`, `- ${OVEN.text}`].join('\n');
+    it('a line the note no longer shows at the write is not written back, and a Bottom line bullet resting on it goes too', () => {
+        expect(brief.bottom).toEqual([{ text: 'The mill may close over the holidays.', ids: ['R1'], by: 'model' }]);
+        expect(withoutTakenOut(brief, before, before)).toBe(brief);
+        // Changed elsewhere, nothing taken out: the same brief
+        expect(withoutTakenOut(brief, before, `${before}\n\nMy own line.`)).toBe(brief);
+        const now = before.replace(`- Risk: ${FLOUR.text}\n`, '');
+        const out = withoutTakenOut(brief, before, now);
+        expect(out.sections.open.map((l) => l.text)).toEqual([OVEN.text]);
+        expect(out.sections.decided.map((l) => l.text)).toEqual([STARTER.text]);
+        expect(out.bottom).toHaveLength(1);
+        expect(out.bottom[0].by).toBe('code');
+        expect(isStoredExecBrief(out)).toBe(true);
+    });
+    it('the heading rule never settles a point the reading said was not talked about, and matches whole words only', () => {
+        const AGENDA = ['Ordering', 'Order', 'Switch the ordering screen off in the live shop'];
+        const points = meetingAgendaPoints(AGENDA, [{ kind: 'decision', agenda: 3 }], [{ point: 1, discussed: false, at: '' }, { point: 2, discussed: true, at: '00:10' }]);
+        expect(points.map((p) => p.state)).toEqual(['not-discussed', 'discussed', 'settled']);
+    });
+    it('a store entry left out is logged; reading it writes nothing', () => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const text = JSON.stringify({ v: 1, meetingId: 'm1', briefs: [{ writeId: 'w2', brief: { v: 9 } }, { writeId: 'w1', brief }] });
+        expect(parseBriefStore(text, 'm1')?.briefs.map((b) => b.writeId)).toEqual(['w1']);
+        expect(warn).toHaveBeenCalledWith('MeetingPipeline', expect.stringContaining('1 stored brief'));
+        warn.mockClear();
+        expect(parseBriefStore(JSON.stringify({ v: 1, meetingId: 'm1', briefs: [{ writeId: 'w1', brief }] }), 'm1')).not.toBeNull();
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
     });
 });

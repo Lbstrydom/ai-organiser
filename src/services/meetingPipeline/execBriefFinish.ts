@@ -9,6 +9,7 @@ import { layoutOf, parseMeetingActions } from './meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine, sectionEnd } from './meetingNoteFormat';
 import { oneAtATimeByKey } from '../../utils/smallHelpers';
 import { isRecord } from '../../utils/typeGuards';
+import { logger } from '../../utils/logger';
 
 // ---- Your move -----------------------------------------------------------------------------------------------------------------
 
@@ -102,6 +103,8 @@ export function parseBriefStore(text: string, meetingId: string): ExecBriefStore
         const parsed: unknown = JSON.parse(text);
         if (!isRecord(parsed) || parsed.v !== 1 || parsed.meetingId !== meetingId || !Array.isArray(parsed.briefs)) return null;
         const briefs = parsed.briefs.filter((b): b is ExecBriefStoreV1['briefs'][number] => isRecord(b) && typeof b.writeId === 'string' && b.writeId !== '' && isStoredExecBrief(b.brief));
+        // Reading never rewrites the store: the entry is left out only from what is read, and from the next brief kept, which says so too
+        if (briefs.length < parsed.briefs.length) logger.warn('MeetingPipeline', `${parsed.briefs.length - briefs.length} stored brief(s) of a meeting are not valid and were left out`);
         return { v: 1, meetingId, briefs };
     } catch {
         return null;

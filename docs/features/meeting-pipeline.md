@@ -160,8 +160,9 @@ Invariants:
   "discussed, nothing recorded (mm:ss)" (state `discussed`, heading "Discussed, nothing recorded" in the agenda file); not talked about is
   "not discussed"; only a point the reading said nothing usable of is "not clear". It is made from the checked reading in every minutes style.
   **A heading is settled by a settled point under it** (2026-12-22): the reading ties an item to the most specific point, so a heading point
-  ("Ordering") with no item of its own whose words all stand in a longer point that its own items settled ("Switch the ordering
-  screen off in the live shop …") is settled too. Only a settled point covers another, and a point with an item keeps its own state.
+  ("Ordering") with no item of its own whose words all stand, as whole words, in a longer point that its own items settled ("Switch the
+  ordering screen off in the live shop …") is settled too. Only a settled point covers another, a point with an item keeps its own state, and a
+  point the reading said was not talked about stays "not discussed".
   **A point's label is its own words, never cut mid-line**: `clausePoint` (`meetingFunctions.ts`, 80 characters in the check, 60 elsewhere) keeps
   the whole point when it fits, else ends at its first clause break or at the last whole word, never on a word that leaves it hanging ("and",
   "of the") and never with "…"; the agenda file has the point whole.
@@ -510,7 +511,10 @@ style; guided is read as standard). A long meeting is told part by part, and the
 - **A remake keeps what the note it replaces showed** (`priorMatters.ts`, 2026-12-21; reworked 2026-12-22). Every remake reads anew, so a
   second reading can pass over a decision, open question, risk, proposal or put-off item the first one gave. The rule: **every Decided and
   Still open line the note still shows is kept, unless the new reading shows the same matter in Decided or Still open (its wording then wins),
-  or the person took the line out.**
+  or the person took the line out.** A line taken out while the remake runs counts too: at the moment of writing, both write paths (with and
+  without a names answer) leave out of the brief every line the snapshot showed and the note no longer shows (`withoutTakenOut`), with any
+  Bottom line bullet resting on it (none left: the code's counts line), and keep that brief. The inputs check (`inputsDigest`) counts the
+  earlier matters under the same condition as the making: a remake, to a brief note, with the functions on.
   - **The lines come from the note itself** (`priorMattersOf`), never only from the brief store, which is a plugin-folder file that does not
     sync and was once lost whole: the top bullets under the note's own `## Decided` (a decision) and `## Still open` (by label: `Risk:`,
     `Put off:`, `Not agreed:`; any other line an open question), outside fenced code, and each option under `Options weighed:` (a matter not
@@ -532,7 +536,8 @@ style; guided is read as standard). A long meeting is told part by part, and the
     env, config, admin, repo, info, spec, a plural too), so "Ordering mode will be disabled in production" and "The ordering function will be
     disabled in prod" are one matter, never shown twice.
   - **The brief store loses only a bad entry.** `parseBriefStore` leaves out a brief that is not valid and keeps the others (it used to discard
-    the whole store, and the next write kept only the newest brief); a store of another version or meeting is still unreadable.
+    the whole store, and the next write kept only the newest brief), and logs it; reading never rewrites the store, so a left-out entry leaves
+    the file only when a new brief is kept anyway. A store of another version or meeting is still unreadable.
   - Measured on a real remake pair: 15 of 15 lines of the original stayed at the top (12 before), and 13 of 13 of the next (12 before), with
     no matter twice. The price: a wrong line of an earlier reading stays until the person deletes it, and a rewording the same-matter test
     misses stands twice until they delete one.

@@ -13,7 +13,7 @@
  */
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import type { Decision, Risk } from '../prompts/minutesPrompts';
-import { KIND_SECTION, repeatsLine, tellsMatter } from './execBrief';
+import { KIND_SECTION, codeBottomLine, repeatsLine, storable, tellsMatter } from './execBrief';
 import { sameWord } from './execBriefFigure';
 import { BRIEF_HEADING, OPTIONS_LABEL, type ExecBriefV1, type Line } from './execBriefShape';
 import { minutesRows } from './leanMinutes';
@@ -123,6 +123,31 @@ export function priorMattersOf(brief: ExecBriefV1 | null | undefined, note: stri
         else add('question', line.text);
     }
     return out;
+}
+
+/**
+ * The brief a remake writes, without the lines the person took out of the note while the remake ran: a line of Decided or Still open the
+ * note showed when the remake read it (`before`) and no longer shows (`now`) is never written back, whether the new reading carried it or
+ * said it in the same words. A Bottom line bullet that rests on such a line goes with it; with none left, the Bottom line is the code's
+ * counts line. The same brief, unchanged, when nothing was taken out.
+ */
+export function withoutTakenOut(brief: ExecBriefV1, before: string, now: string): ExecBriefV1 {
+    if (before === now) return brief;
+    const still = new Set(priorMattersOf(null, now).map((m) => m.text));
+    const gone = new Set(priorMattersOf(null, before).filter((m) => !still.has(m.text)).map((m) => storable(m.text)));
+    if (gone.size === 0) return brief;
+    const removed = new Set<string>();
+    const keep = (lines: readonly Line[]): Line[] => lines.filter((l) => {
+        const out = l.text !== '' && gone.has(l.text);
+        if (out && l.id !== undefined) removed.add(l.id);
+        return !out;
+    });
+    const decided = keep(brief.sections.decided);
+    const open = keep(brief.sections.open);
+    if (decided.length === brief.sections.decided.length && open.length === brief.sections.open.length) return brief;
+    const model = brief.bottom.filter((b) => b.by === 'model' && !b.ids.some((id) => removed.has(id)));
+    const bottom = model.length > 0 ? model : [{ text: codeBottomLine(decided.length, open.filter((l) => l.id !== undefined).length), ids: [], by: 'code' as const }];
+    return { ...brief, bottom, sections: { ...brief.sections, decided, open } };
 }
 
 export interface Carried { settled: SettledMinutes; carried: PriorMatter[]; dropped: PriorMatter[] }

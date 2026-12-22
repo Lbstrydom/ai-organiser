@@ -9,7 +9,6 @@ import type { AgendaSaid } from '../../minutes/minutesEvidence';
 import { formatClock } from '../transcriptFile';
 import { checksum, harmless } from './ownedBlock';
 import { countOf } from '../../../utils/smallHelpers';
-import { sameWord } from '../execBriefFigure';
 
 export const ALL_COVERED = 'All agenda points were covered.';
 
@@ -114,8 +113,9 @@ const STRENGTH: ReadonlyArray<(kind: EntryKind) => boolean> = [
  * nothing usable of is "not clear".
  *
  * An agenda often has headings ("Ordering") with the points under them ("Switch the ordering screen off in the live shop"), and
- * the reading ties an item to the most specific one. So a point no item names whose words all stand in another point that was settled is
- * settled too: the point under it covers it. Only a settled point covers another, and only a longer one.
+ * the reading ties an item to the most specific one. So a point no item names whose words all stand, as whole words, in another point that
+ * was settled is settled too: the point under it covers it. Only a settled point covers another, only a longer one, and never a point the
+ * reading said was not talked about.
  */
 export function meetingAgendaPoints(points: readonly string[], items: readonly { kind: EntryKind; agenda?: number; at?: string }[], said: readonly AgendaSaid[] = []): AgendaPoint[] {
     const kept = points.slice(0, MAX_AGENDA_POINTS);
@@ -134,8 +134,9 @@ export function meetingAgendaPoints(points: readonly string[], items: readonly {
     const wordsOf = kept.map(pointWords);
     return own.map(({ tied, ...p }, i): AgendaPoint => {
         const mine = wordsOf[i];
-        const covered = !tied && mine.length > 0 && own.some((o, j) => j !== i && o.tied && o.state === 'settled'
-            && wordsOf[j].length > mine.length && mine.every((w) => wordsOf[j].some((x) => sameWord(x, w))));
+        // A point the reading said was not talked about stays so: the heading rule never overrides what the reading said
+        const covered = !tied && p.state !== 'not-discussed' && mine.length > 0 && own.some((o, j) => j !== i && o.tied && o.state === 'settled'
+            && wordsOf[j].length > mine.length && mine.every((w) => wordsOf[j].includes(w)));
         return covered ? { words: p.words, state: 'settled', ...(p.said ? { said: p.said } : {}) } : p;
     });
 }

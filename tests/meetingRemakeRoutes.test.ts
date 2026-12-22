@@ -358,3 +358,46 @@ describe('a new recording claimed while the names planner fails', () => {
         expect(c.journal()[claim.plaudId]).toMatchObject({ stage: 'importing' });
     });
 });
+
+describe('a line the person takes out of Still open while the remake runs', () => {
+    /** The agenda read during the making: the moment the person's edit lands, after the remake took its snapshot */
+    const during: { edit: (() => void) | null } = { edit: null };
+    const ports = (): ProcessingDeps => ({
+        ...agendaPorts(),
+        actions: () => ({
+            decided: async () => ok(new Set<string>()), rekeyCandidates: () => [], rekeyVerified: async () => [],
+            relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result,
+        }) as never,
+        agendaPoints: async () => { during.edit?.(); during.edit = null; return ok(['Hedge', 'Party place', 'Parking']); },
+    });
+    for (const [how, named] of [['without a names answer', false], ['with a names answer', true]] as const) {
+        it(`is never written back (${how})`, async () => {
+            const p = ports();
+            const { c, r, path } = await written(p);
+            if (named) p.names = () => names();
+            found = SECOND;
+            during.edit = () => c.files.set(path, note(c).replace(`- Risk: ${CATERER}\n`, ''));
+            expect((await r.regenerate(path, named ? { moves: [], learned: [] } : undefined)).ok).toBe(true);
+            r.stop();
+            const text = note(c);
+            expect(during.edit).toBeNull();
+            expect(text).not.toContain(CATERER);
+            expect(text.split(`Risk: ${MARQUEE}`)).toHaveLength(2);
+        });
+    }
+});
+
+describe('the inputs check counts the earlier matters only where the making reads them', () => {
+    it('for a remake to a classic note the Decided and Still open lines are not part of it; to a brief note they are', async () => {
+        const { c, r, path } = await written();
+        const entry = c.journal().rec1;
+        const signal = new AbortController().signal;
+        const digest = (snapshot: string, target: 'brief' | 'classic'): Promise<string> => (r as unknown as { inputsDigest(e: unknown, s: AbortSignal, t: string, l: string): Promise<string> }).inputsDigest(entry, signal, snapshot, target);
+        const before = note(c);
+        const without = before.replace(`- Risk: ${CATERER}\n`, '');
+        expect(await digest(before, 'classic')).toBe(await digest(without, 'classic'));
+        expect(await digest(before, 'brief')).not.toBe(await digest(without, 'brief'));
+        r.stop();
+        expect(path).toBeTruthy();
+    });
+});
