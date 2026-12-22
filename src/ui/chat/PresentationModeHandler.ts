@@ -227,6 +227,10 @@ export class PresentationModeHandler implements ChatModeHandler {
      *  the Plan pill defaults from the remembered `presentationPlanMode` ONCE per
      *  creation cycle, while a user pill click within the cycle is preserved. */
     private planModeSeededEpoch = -1;
+    /** The creation epoch whose On-brand toggle has been set from `onBrandByDefault`. */
+    private brandSeededEpoch = -1;
+    /** The On-brand choice a restored in-review storyline was saved with: it stands over the default. */
+    private restoredBrandChoice: boolean | null = null;
     private createPanelDispose: (() => void) | null = null;
 
     // ── Collaborators (TD-SSR-02 decomposition) ─────────────────────────────
@@ -376,6 +380,8 @@ export class PresentationModeHandler implements ChatModeHandler {
         // Check brand availability
         this.brandFileAvailable = isBrandAvailable(ctx.app, ctx.plugin.settings);
         this.brandAvailable = isOnBrandAvailable(ctx.app, ctx.plugin.settings);
+
+        this.seedBrandDefault(ctx);
 
         // Brand toggle — always shown, disabled with instructions if no file
         this.renderBrandToggle(container, ctx);
@@ -1791,6 +1797,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         // Clear any in-review storyline (latent leak: a pending storyline used to
         // survive Clear/Discard, leaving the review CTAs + gate stuck).
         this.pendingStoryline = null;
+        this.restoredBrandChoice = null;
         this.midConversationSources = []; // drop mid-conversation `/search` research
         // Scoped-editing state — clear selection and reset mode/flags so a
         // fresh deck doesn't inherit stale scope from the previous one.
@@ -2042,6 +2049,9 @@ export class PresentationModeHandler implements ChatModeHandler {
                 ...(typeof p.savedNotePath === 'string' ? { savedNotePath: p.savedNotePath } : {}),
                 ...(typeof p.savedNoteMarkdown === 'string' ? { savedNoteMarkdown: p.savedNoteMarkdown } : {}),
             };
+            const brand = (data as { brandEnabled?: unknown }).brandEnabled;
+            this.restoredBrandChoice = typeof brand === 'boolean' ? brand : null;
+            this.brandSeededEpoch = -1;
             this.deck.phase = 'storyline-review';
             return true;
         }
@@ -2579,6 +2589,21 @@ export class PresentationModeHandler implements ChatModeHandler {
 
     // ── Brand Toggle ────────────────────────────────────────────────────────
 
+    /**
+     * With "On-brand by default" on, a new set of slides starts On-brand, once per creation cycle:
+     * a click within the cycle stands. A deck that exists keeps the brand it was built with. While
+     * no brand or template is available nothing is set, so one added later still counts. With the
+     * setting off this does nothing.
+     */
+    private seedBrandDefault(ctx: ModalContext): void {
+        if (!ctx.plugin.settings.onBrandByDefault || this.deck.html) return;
+        if (this.brandSeededEpoch === this.creationFlowEpoch || !isOnBrandAvailable(ctx.app, ctx.plugin.settings)) return;
+        this.brandSeededEpoch = this.creationFlowEpoch;
+        this.brandEnabled = this.restoredBrandChoice ?? true;
+        this.restoredBrandChoice = null;
+        this.brandTheme = null;
+    }
+
     private renderBrandToggle(container: HTMLElement, ctx: ModalContext): void {
         const toggle = container.createEl('div', { cls: 'ai-organiser-pres-brand-toggle' });
 
@@ -2749,6 +2774,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             const cls = classifyStorylineNote(md);
             if (cls.kind === 'empty') { new Notice(t.storylineNoteEmpty); return; }
             if (cls.kind !== 'ok') { new Notice(t.storylineNoteRequired); return; }
+            this.seedBrandDefault(ctx);   // the command can run before the panel was ever drawn
 
             const held = this.run.begin(() => { /* deterministic build — no thinking sink needed */ }, t);
             try {
