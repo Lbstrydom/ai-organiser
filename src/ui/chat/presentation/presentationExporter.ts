@@ -80,7 +80,7 @@ export class PresentationExporter {
         const { planTemplateSlides } = await import('../../../services/slideTemplate/templateLayoutResolver');
         const { writeTemplatePackage } = await import('../../../services/slideTemplate/templatePackageWriter');
         const { browserXmlPorts } = await import('../../../services/slideTemplate/templateProfileService');
-        const { renderDeckToPptx } = await import('../../../services/presentationIr');
+        const { renderDeckToPptx, CONTENT_TOO_LARGE } = await import('../../../services/presentationIr');
         const { profile, inspection, bytes } = opts.template;
         const plan = planTemplateSlides(opts.deckIr, profile, inspection, opts.theme.minFont?.body ?? 0);
         if (!plan.ok) throw fail(plan.error);
@@ -93,7 +93,9 @@ export class PresentationExporter {
         });
         if (!rendered.ok || !rendered.value.templatePlan) {
             logger.warn('Presentation', `template PPTX render failed: ${rendered.ok ? 'no plan' : rendered.error}`);
-            throw fail(!rendered.ok && rendered.error === 'slide-template-content-too-large' ? rendered.error : 'slide-template-write-failed');
+            const [code, at] = rendered.ok ? [] : rendered.error.split(':');
+            if (code === CONTENT_TOO_LARGE) throw new Error([...(at ? [t.progress.presentation.templateSlideNumber.replace('{n}', at)] : []), fail(code).message].join(' '));
+            throw fail('slide-template-write-failed');
         }
         const slides = [];
         for (const o of rendered.value.templatePlan) {

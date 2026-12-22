@@ -222,8 +222,20 @@ export function placeholderSpecs(layout: InspectedLayout, slots: OutputSlots, bi
     return specs;
 }
 
+/** pptxgenjs numbers a table apart from the other shapes, so a slide with text and a table has one id twice. Later ones get a new id. */
+function uniqueShapeIds(xml: string): string {
+    const id = /(<p:cNvPr\b[^>]*\bid=")(\d+)(")/g;
+    let next = Math.max(1, ...[...xml.matchAll(id)].map((m) => Number(m[2]))) + 1;
+    const seen = new Set<string>();
+    return xml.replace(id, (all, a: string, n: string, z: string) => {
+        if (!seen.has(n)) { seen.add(n); return all; }
+        return a + String(next++) + z;
+    });
+}
+
 /** Inserts placeholder shapes first in the slide's shape tree, with ids above every id the slide already uses. */
-export function insertPlaceholders(slideXml: string, shapes: Array<{ spec: ShapeSpec; attrs: string }>): Result<string> {
+export function insertPlaceholders(sourceXml: string, shapes: Array<{ spec: ShapeSpec; attrs: string }>): Result<string> {
+    const slideXml = uniqueShapeIds(sourceXml);
     if (shapes.length === 0) return ok(slideXml);
     const at = slideXml.indexOf('</p:grpSpPr>');
     if (at < 0) return err('slide-template-write-failed');

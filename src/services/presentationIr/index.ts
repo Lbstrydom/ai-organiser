@@ -17,7 +17,7 @@ export type {
 export { renderDeckToHtml } from './irToHtml';
 export type { HtmlRenderOutput } from './irToHtml';
 
-export { renderDeckToPptx } from './irToPptx';
+export { renderDeckToPptx, CONTENT_TOO_LARGE } from './irToPptx';
 export type { RenderPptxOptions, PptxRenderOutput, RasterizeFn } from './irToPptx';
 
 export {

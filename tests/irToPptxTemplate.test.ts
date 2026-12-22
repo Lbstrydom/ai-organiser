@@ -153,16 +153,57 @@ describe('renderDeckToPptx in template mode', () => {
         expect(body).toEqual(Array.from({ length: 40 }, (_, i) => `Row ${i}`));
     });
 
-    it('refuses rather than ship a slide with content left off', async () => {
-        // Without reflow, blocks past the body area are clipped: in a template deck that refuses the export.
-        const paras = Array.from({ length: 30 }, (_, i) => ({ kind: 'paragraph', text: `Point ${i} ${'with words '.repeat(20)}` }) as Block);
+    /** Every text drawn on the slides, in order. */
+    const textsOf = (slides: Array<{ drawn: Array<{ op: string; text?: unknown }> }>): string => slides.flatMap((sl) => sl.drawn.filter((d) => d.op === 'text').map((d) => JSON.stringify(d.text))).join('\n');
+
+    it('continues what does not fit on more slides of the same layout, in order and once', async () => {
+        const paras = Array.from({ length: 30 }, (_, i) => ({ kind: 'paragraph', text: `Point ${i}. ${'with words '.repeat(20)}` }) as Block);
         const long = deckOf(slide({ type: 'title', title: 'Cover' }), slide({ title: 'Register', blocks: [TIMELINE, ...paras] }));
         const t = await target(long);
-        expect(t.plan[1].blocks.length).toBeGreaterThan(0);
-        const { Pptx } = stub();
+        const { slides, Pptx } = stub();
         const r = await renderDeckToPptx(long, theme, { pptxModule: Pptx as never, template: t });
+        if (!r.ok) throw new Error(r.error);
+        expect(r.value.templatePlan!.length).toBe(slides.length);
+        expect(slides.length).toBeGreaterThan(t.plan.length);
+        expect([...textsOf(slides).matchAll(/Point (\d+)\./g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: 30 }, (_, i) => i));
+    });
+
+    it('keeps the blocks after a long table behind its last row', async () => {
+        const table = { kind: 'table', headers: ['Item'], rows: Array.from({ length: 40 }, (_, i) => [`Row ${i}`]) } as unknown as Block;
+        const long = deckOf(slide({ type: 'title', title: 'Cover' }), slide({ title: 'Register', blocks: [table, { kind: 'paragraph', text: 'After the table' } as Block] }));
+        const { slides, Pptx } = stub();
+        const r = await renderDeckToPptx(long, theme, { pptxModule: Pptx as never, template: await target(long) });
+        if (!r.ok) throw new Error(r.error);
+        expect(slides.reduce((n, sl) => n + sl.drawn.filter((d) => d.op === 'table').reduce((k, d) => k + (d.rows ?? []).length - 1, 0), 0)).toBe(40);
+        expect(textsOf(slides.slice(0, -1))).not.toContain('After the table');
+        expect(textsOf(slides.slice(-1))).toContain('After the table');
+    });
+
+    it('keeps the caption right under its picture, inside the body area, whatever the area is', async () => {
+        const picture = { kind: 'image', dataUri: 'data:image/png;base64,AAAA', alt: 'Curve' } as unknown as Block;
+        for (let k = 0; k < 40; k++) {
+            const d = deckOf(slide({ type: 'title', title: 'Cover' }), slide({ title: 'Prices', blocks: [{ kind: 'caption', text: 'Above' } as Block, picture, { kind: 'caption', text: 'Below' } as Block] }));
+            const t = await target(d);
+            const body = { x: 0.31, y: 4 / 3 + k / 77, w: 11.4, h: 47 / 9 + k / 61 };
+            const at = { ...t, plan: t.plan.map((o, i) => (i === 1 ? { ...o, bodyRect: body } : o)) };
+            const { slides, Pptx } = stub();
+            const r = await renderDeckToPptx(d, { ...theme, fontSize: 14, minFont: { body: 12, caption: 10, table: 11, footer: 9 } }, { pptxModule: Pptx as never, template: at });
+            if (!r.ok) throw new Error(r.error);
+            expect(slides).toHaveLength(t.plan.length);
+            const drawn = slides[1].drawn as unknown as Array<{ op: string; text?: unknown; x: number; y: number; h: number }>;
+            const img = drawn.find((q) => q.op === 'image')!; const cap = drawn.find((q) => q.text === 'Below')!;
+            expect(cap.y).toBeGreaterThanOrEqual(img.y + img.h);
+            expect(cap.y + cap.h).toBeLessThanOrEqual(body.y + body.h + 0.002);
+        }
+    });
+
+    it('refuses rather than ship a column with content left off, and says on which slide', async () => {
+        const paras = Array.from({ length: 30 }, (_, i) => ({ kind: 'paragraph', text: `Point ${i} ${'with words '.repeat(20)}` }) as Block);
+        const long = deckOf(slide({ type: 'title', title: 'Cover' }), slide({ title: 'Register', blocks: [{ kind: 'two-column', left: paras, right: [] } as unknown as Block] }));
+        const { Pptx } = stub();
+        const r = await renderDeckToPptx(long, theme, { pptxModule: Pptx as never, template: await target(long) });
         expect(r.ok).toBe(false);
-        if (!r.ok) expect(r.error).toBe('slide-template-content-too-large');
+        if (!r.ok) expect(r.error).toBe('slide-template-content-too-large:2');
     });
 
     it('is today\'s output when no template is given', async () => {
