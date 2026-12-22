@@ -84,9 +84,11 @@ export function providerFamily(provider: AdapterType | 'local'): ProviderFamily 
 export function familyOf(provider: AdapterType | 'local', model: string): ProviderFamily {
     const byProvider = providerFamily(provider);
     if (byProvider !== 'other') return byProvider;
-    if (parseClaudeModel(model)) return 'claude';
-    if (parseGeminiModel(model)) return 'gemini';
-    if (parseOpenAIModel(model)) return 'openai';
+    // A gateway puts the vendor in front: "anthropic/claude-…", "global.anthropic.claude-…"
+    const bare = (model.split('/').pop() ?? model).replace(/^(?:[a-z-]+\.)+(?=[a-z])/, '');
+    if (parseClaudeModel(bare)) return 'claude';
+    if (parseGeminiModel(bare)) return 'gemini';
+    if (parseOpenAIModel(bare)) return 'openai';
     return 'other';
 }
 
@@ -235,10 +237,10 @@ export interface ReviewerFamilyContext extends RoleResolveContext {
  * Resolve a presentation role with the reviewer-family rule (O9, plan §2.2 "Independence and
  * models"). Only the critic roles are affected, and only when the user left `independentCritic`
  * unset and the policy's `reviewerFamily` is `'other'`: the reviewer then runs on the first
- * configured provider of the OPPOSITE family to the resolved generator (claude ↔ openai), in this
- * order: the same Azure resource's other surface, then the direct provider with a stored key.
- * Everything else is exactly `resolvePresentationRole` (an explicit choice wins; any other family
- * has no fixed opposite). When no other-family provider is configured the result is the main
+ * configured Claude or OpenAI that is not the resolved writer's family (Claude first, for a writer of
+ * another or an unknown family). In Azure mode only the Azure surfaces count; otherwise the direct
+ * provider with a stored key comes first, then an Azure surface that is set up. An explicit choice wins,
+ * and with a local main model nothing changes. When no such provider is configured the result is the main
  * provider with `fellBackToMain: true`, which the handler shows as `reviewer-no-other-model`. Never throws.
  */
 export function resolveReviewerFamily(role: PresentationRole, ctx: ReviewerFamilyContext): Result<ResolvedRole> {
@@ -251,23 +253,19 @@ export function resolveReviewerFamily(role: PresentationRole, ctx: ReviewerFamil
         const generator = resolvePresentationRole('storyboard_generator', ctx);
         if (!generator.ok) return plain();
         const gen = generator.value;
-        if (gen.family !== 'claude' && gen.family !== 'openai') return plain();
-        const wantClaude = gen.family === 'openai';
+        // A local main model means the text stays on this computer: no cloud reviewer is picked unasked.
+        if (ctx.profile.provider === 'local') return plain();
+        const wanted = (['claude', 'openai'] as const).filter((f) => f !== gen.family);
         const azureConfigured = ctx.azureConfigured ?? ((p) => ctx.hasKey(p));
-        const candidates: AdapterType[] = [];
-        if (AZURE_SURFACES.includes(gen.provider as AdapterType)) {
-            const sibling = wantClaude ? 'azure-claude' : 'azure-openai';
-            if (gen.provider !== sibling && azureConfigured(sibling)) candidates.push(sibling);
-        }
-        const direct: AdapterType = wantClaude ? 'claude' : 'openai';
         // In Azure mode there is no fallback to a personal key: an Azure generator gets an Azure reviewer
         // or the main provider, never a direct one (final review B HIGH). Otherwise the main provider
         // needs no key probe; any other provider needs a stored key (never a silent borrow).
-        const azureMode = AZURE_SURFACES.includes(gen.provider as AdapterType) || AZURE_SURFACES.includes(ctx.profile.provider as AdapterType);
-        if (!azureMode && (direct === ctx.profile.provider || ctx.hasKey(direct))) candidates.push(direct);
-        const provider = candidates[0];
+        const azureMode = AZURE_SURFACES.includes(gen.provider as AdapterType) || AZURE_SURFACES.includes(ctx.profile.provider);
+        const onAzure = wanted.map((f) => (f === 'claude' ? 'azure-claude' as const : 'azure-openai' as const)).filter((p) => p === ctx.profile.provider || azureConfigured(p));
+        const direct = azureMode ? [] : wanted.filter((p) => p === ctx.profile.provider || ctx.hasKey(p));
+        const provider: AdapterType | undefined = azureMode ? onAzure[0] : direct[0] ?? onAzure[0];
         if (!provider) {
-            return ok(mainResolution(ctx.profile, `No ${wantClaude ? 'Claude' : 'OpenAI'} provider is configured for an independent review — it runs on the main provider.`, true));
+            return ok(mainResolution(ctx.profile, `No ${wanted.map((f) => (f === 'claude' ? 'Claude' : 'OpenAI')).join(' or ')} provider is configured for an independent review — it runs on the main provider.`, true));
         }
         const isMain = provider === ctx.profile.provider;
         const resolvedModel = specialistModelFor(provider, ctx);

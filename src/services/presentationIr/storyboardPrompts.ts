@@ -7,17 +7,22 @@
  * aren't in a cited span.
  */
 import type { EvidenceSpan } from './consultantStoryboard';
-import { STORYBOARD_SCHEMA_VERSION } from './consultantStoryboard';
+import { MAX_SLIDES, STORYBOARD_SCHEMA_VERSION } from './consultantStoryboard';
 import { buildVisualSelectionGuide } from './visualSelection';
+import type { OutlineKind } from './outlineKind';
 
 export interface StoryboardPromptOptions {
     outputLanguage?: string;
     targetLength?: number;
+    /** The most slides the model can write in one answer; a summary never asks for more. */
+    maxLength?: number;
     /**
      * The outline content contract (`outlineItems.ts`): each slide's support is a list of typed
      * lines in `points`, not a paragraph. Off (absent), the prompt is exactly as before.
      */
     outlineItems?: boolean;
+    /** Absent or `persuade`: the storyline that argues a thesis. `summarise`: tells what the sources hold. */
+    kind?: OutlineKind;
 }
 
 /** The content contract, as the model is told it. One home: the draft and the revision prompts both use it. */
@@ -61,11 +66,26 @@ const VISUAL_GUIDE = `Choose suggested_visual by the DATA SHAPE, and emit the ma
 ${buildVisualSelectionGuide('storyboard')}
 EVERY numeric value MUST carry an evidence_span_id citing a span that contains that number.`;
 
-/** Format the evidence catalog for a prompt (all untrusted fields neutralised). */
+/** The evidence catalogue for a prompt, in the order of the sources; a source is named once, where it starts (all untrusted fields neutralised). */
 function formatCatalog(catalog: readonly EvidenceSpan[]): string {
-    return catalog.map((s) => `[${neutralise(s.id)}] (${neutralise(s.source_ref)}) ${neutralise(s.text)}`).join('\n')
-        || '(no sources provided — write a qualitative storyline with NO fabricated numbers)';
+    let ref: string | undefined;
+    const lines = catalog.flatMap((s) => {
+        const head = s.source_ref === ref ? [] : [`Source: ${neutralise(s.source_ref)}`];
+        ref = s.source_ref;
+        return [...head, `[${neutralise(s.id)}] ${neutralise(s.text)}`];
+    });
+    return lines.join('\n') || '(no sources provided — write a qualitative storyline with NO fabricated numbers)';
 }
+
+/** What a summary outline must do. One home: the draft, the revision and (as its yardstick) the reviewer use it. */
+export const SUMMARY_RULES = `- TELL WHAT THE SOURCES SAY. Do not argue for a thesis, and do not build the slides around the figures: a topic without numbers counts as much as one with numbers.
+- ORDER. When a source is the notes or minutes of a meeting: 1) in short, 2) the decisions, 3) the main topics, the most important first, 4) the open questions, 5) the actions with owner and date. For any other source: 1) in short, 2) the main topics, the most important first. Leave out a part the sources have nothing for; never invent one.
+- EACH MATTER ONCE. A matter has one slide. A topic slide adds what was said (views, reasons, figures). Its title and lines do not repeat a decision, question or action that has its own slide; "in short" may name them in a few words.
+- KEEP UNRELATED MATTERS APART. Two matters share a slide only when they belong together. Minor items go together on one slide of their own, or are left out; never add one to a topic it has nothing to do with.
+- COMPLETE LISTS. Keep every decision, open question and action of the sources, the last ones of a list too; use a second slide when one is too full (more than about 8 lines). An action without an owner or a date says so ("no owner yet", "date needed").
+- TITLES still state the point of the slide in one line (up to about 16 words), never only a label. A title must agree with every line and figure on its own slide, and with the sources: when the sources give an answer, an estimate or a next step for a gap, do not call the gap open. Quantify only with a cited figure. Compare a figure only with what the sources compare it with, and call that by the sources' word (a target is not a forecast). Name or count people, actions or dates in a title only when it holds for the whole slide.
+- Slide roles: "context" for in short, "insight" for decisions, topics and open questions, "recommendation" for actions.
+- "thesis" is one plain sentence that says what the sources come to. It is not a claim to prove.`;
 
 export function buildStoryboardPrompt(
     userBrief: string,
@@ -79,6 +99,7 @@ export function buildStoryboardPrompt(
     const targetLen = options.targetLength ? Math.max(1, Math.min(40, Math.round(options.targetLength))) : 0;
     const countLine = targetLen ? `\nProduce about ${targetLen} content slides.` : '';
     const catalogBlock = formatCatalog(catalog);
+    if (options.kind === 'summarise') return buildSummaryPrompt(userBrief, catalogBlock, langLine, targetLen, options);
 
     return `You are a top-tier management consultant (McKinsey/BCG/Bain) writing the STORYLINE of a deck BEFORE any slides are designed.${langLine}${countLine}
 
@@ -106,6 +127,43 @@ ${catalogBlock}
 <output_format>
 Return ONLY this JSON (no prose, no markdown fences):
 {"schemaVersion":${STORYBOARD_SCHEMA_VERSION},"thesis":"...","slides":[{"id":"s1","role":"insight","action_title":"...",${options.outlineItems ? POINTS_EXAMPLE : '"core_message":"..."'},"evidence_span_ids":["e1"],"suggested_visual":"bar","visual_data":{"type":"bar","items":[{"label":"...","value":0,"evidence_span_id":"e1"}]}}]}
+suggested_visual MUST equal visual_data.type. No unknown JSON keys (they are rejected).
+</output_format>`;
+}
+
+/** How far a summary may go over the asked number of slides, for complete lists. */
+export function summaryRoom(target: number, maxLength = MAX_SLIDES): number {
+    return Math.max(target, Math.min(MAX_SLIDES, maxLength, target + 3));
+}
+
+function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, targetLen: number, options: StoryboardPromptOptions): string {
+    const room = summaryRoom(targetLen, options.maxLength);
+    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer when the sources hold less. ${targetLen < room ? ` Go over it, to ${room} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
+
+<task>
+Read ALL of the sources below, to the end, before you write. List for yourself every matter they hold, decide which are the main ones, then write the outline. Output ONE JSON object — a ConsultantStoryboard — and nothing else.
+</task>
+
+<user_brief>
+${neutralise(userBrief)}
+</user_brief>
+
+<requirements>
+- The <user_brief> decides the subject, the reader and the emphasis. Where it says nothing, cover all of the sources.
+${SUMMARY_RULES}
+${options.outlineItems ? OUTLINE_ITEMS_RULES : '- core_message holds the points of the slide in 2–4 short sentences (under ~800 characters).'}
+- GROUNDING: cite in "evidence_span_ids" every span a slide draws on. Every number in a title or visual_data MUST be in a cited span. Never invent, add up or estimate a figure.
+- ${VISUAL_GUIDE}
+- Use a chart only where the sources give a real series or comparison; most slides of a summary are lines.
+</requirements>
+
+<evidence_catalog>
+${catalogBlock}
+</evidence_catalog>
+
+<output_format>
+Return ONLY this JSON (no prose, no markdown fences):
+{"schemaVersion":${STORYBOARD_SCHEMA_VERSION},"thesis":"...","slides":[{"id":"s1","role":"context","action_title":"...",${options.outlineItems ? POINTS_EXAMPLE : '"core_message":"..."'},"evidence_span_ids":["e1","e4"],"suggested_visual":"bullets","visual_data":{"type":"bullets"}}]}
 suggested_visual MUST equal visual_data.type. No unknown JSON keys (they are rejected).
 </output_format>`;
 }
@@ -153,7 +211,7 @@ ${neutralise(request) || '(see reviewer comments)'}${commentLines}
 </requested_changes>
 
 <requirements>
-- Action titles state the SO-WHAT (not labels); one message per slide; slides ladder to the thesis.${options.outlineItems ? `\n${OUTLINE_ITEMS_RULES}\n- Keep "points" on every slide (edit its lines); never fold them back into a paragraph.` : ''}
+${options.kind === 'summarise' ? `- This outline SUMMARISES its sources; it does not argue for a thesis. Keep it so:\n${SUMMARY_RULES}` : '- Action titles state the SO-WHAT (not labels); one message per slide; slides ladder to the thesis.'}${options.outlineItems ? `\n${OUTLINE_ITEMS_RULES}\n- Keep "points" on every slide (edit its lines); never fold them back into a paragraph.` : ''}
 - GROUNDING: every number in a title or visual_data MUST cite an evidence_span_id from the catalog. Do NOT invent numbers — use a qualitative so-what if the data isn't cited.
 - ${VISUAL_GUIDE}
 </requirements>

@@ -13,7 +13,7 @@ import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDoc
 const THROUGH = [
     'src/main.ts', 'src/services/aiWorkspaces/contextPack.ts', 'src/services/audioNarration/audioNarrationService.ts', 'src/services/canvas/clusterBoard.ts',
     'src/services/chat/presentationSourceService.ts', 'src/services/chat/projectService.ts', 'src/services/contentExtractionService.ts',
-    'src/services/multiSource/multiSourceOrchestrator.ts', 'src/ui/chat/FreeChatModeHandler.ts', 'src/ui/modals/RelatedNotesModal.ts', 'src/ui/views/RelatedNotesView.ts',
+    'src/services/multiSource/multiSourceOrchestrator.ts', 'src/services/presentationIr/outlineSourceText.ts', 'src/ui/chat/FreeChatModeHandler.ts', 'src/ui/modals/RelatedNotesModal.ts', 'src/ui/views/RelatedNotesView.ts',
     'src/utils/excalidrawContent.ts',
 ];
 /** Text that is written back to the note: the property stays, because the note is its own. */

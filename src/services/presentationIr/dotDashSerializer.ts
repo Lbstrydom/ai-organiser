@@ -15,6 +15,7 @@ import type { ConsultantStoryboard, StoryboardSlide } from './consultantStoryboa
 import type { StructuralFinding } from './structuralAuditTypes';
 import { DECK_LEVEL_KEY } from './structuralAuditTypes';
 import { encodeAnchor, encodeMetaComment, SLIDE_ANCHOR } from './dotDashAnchor';
+import type { OutlineKind } from './outlineKind';
 import { outlineToMarkdownLines, singleLine } from './outlineItems';
 
 function slideAnchor(slide: StoryboardSlide): string {
@@ -64,6 +65,8 @@ export interface SerializeOptions {
     bySlide?: ReadonlyMap<string, readonly StructuralFinding[]>;
     /** The italic line under the thesis: how to work with the outline where it is shown (chat or note). */
     intro?: string;
+    /** A summary has no thesis: its line says what the sources come to. The parser reads both labels. */
+    kind?: OutlineKind;
 }
 
 /**
@@ -72,7 +75,7 @@ export interface SerializeOptions {
  */
 export function storyboardToMarkdown(storyboard: ConsultantStoryboard, options: SerializeOptions = {}): string {
     const out: string[] = [];
-    out.push(`> **Thesis:** ${oneLine(storyboard.thesis)}`);
+    out.push(`> **${options.kind === 'summarise' ? 'In one line' : 'Thesis'}:** ${oneLine(storyboard.thesis)}`);
     // Preserve the LLM's section groupings across the round-trip (renderer-gate MEDIUM —
     // they have no visible prose form, so they ride a hidden deck-level meta comment).
     if (storyboard.sections?.length) out.push(encodeMetaComment('aio-sections', storyboard.sections));

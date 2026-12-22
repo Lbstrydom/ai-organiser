@@ -18,17 +18,20 @@ import type { SlideDeckIr, SlideIr, Block } from './slideIr';
 import { validateDeckIr } from './slideIr';
 import type { ConsultantStoryboard, EvidenceSpan, StoryboardSlide, VisualData } from './consultantStoryboard';
 import { parseStoryboardFromResponse, MAX_SLIDES } from './consultantStoryboard';
-import { buildStoryboardPrompt, buildStoryboardRepairPrompt, buildStoryboardRevisionPrompt } from './storyboardPrompts';
+import { buildStoryboardPrompt, buildStoryboardRepairPrompt, buildStoryboardRevisionPrompt, summaryRoom } from './storyboardPrompts';
 import type { StorylineComment } from './storyboardPrompts';
 import { getModelOutputLimit } from '../tokenLimits';
 import type { Fidelity } from '../types';
 import type { JudgementVisualsMode } from './featurePolicy';
 import { outlineItems } from './outlineItems';
+import type { OutlineKind } from './outlineKind';
 import { outlineBlocks } from './outlineBlocks';
 
 export interface GenerateStoryboardOptions {
     outputLanguage?: string;
     targetLength?: number;
+    /** The most slides the model can write in one answer (`maxStoryboardSlides`). */
+    maxLength?: number;
     timeoutMs?: number;
     signal?: AbortSignal;
     onRetryStatus?: (seconds: number) => void;
@@ -39,6 +42,8 @@ export interface GenerateStoryboardOptions {
     onFidelity?: (fidelity: Fidelity) => void;
     /** The outline content contract: slides carry typed `points` lines (on when the designer is on). */
     outlineItems?: boolean;
+    /** Which outline is asked for; absent = the persuading one. */
+    kind?: OutlineKind;
 }
 
 const DEFAULT_TIMEOUT_MS = 180_000;
@@ -175,7 +180,8 @@ function toCallOpts(label: string, options: GenerateStoryboardOptions): Storyboa
         label,
         onRetryStatus: options.onRetryStatus,
         disableThinking: true,
-        maxTokens: storyboardMaxTokens(options.targetLength),
+        // A summary may go three slides over, for complete lists
+        maxTokens: storyboardMaxTokens(options.kind === 'summarise' ? summaryRoom(options.targetLength ?? 8, options.maxLength) : options.targetLength),
         ...(options.modelOverride ? { modelOverride: options.modelOverride } : {}),
         ...(options.onFidelity ? { onFidelity: options.onFidelity } : {}),
     };
@@ -194,7 +200,9 @@ export async function generateStoryboard(
     const systemPrompt = buildStoryboardPrompt(userBrief, catalog, {
         outputLanguage: options.outputLanguage,
         targetLength: options.targetLength,
+        ...(options.maxLength ? { maxLength: options.maxLength } : {}),
         ...(options.outlineItems ? { outlineItems: true } : {}),
+        ...(options.kind ? { kind: options.kind } : {}),
     });
     return runStoryboardLLM(context, systemPrompt, toCallOpts('presentation-storyboard', options));
 }
@@ -214,8 +222,13 @@ export async function generateRevisedStoryboard(
     const systemPrompt = buildStoryboardRevisionPrompt(JSON.stringify(current), request, comments, catalog, {
         outputLanguage: options.outputLanguage,
         ...(options.outlineItems ? { outlineItems: true } : {}),
+        ...(options.kind ? { kind: options.kind } : {}),
     });
-    return runStoryboardLLM(context, systemPrompt, toCallOpts('presentation-storyboard-revise', options));
+    return runStoryboardLLM(context, systemPrompt, toCallOpts('presentation-storyboard-revise', {
+        ...options,
+        // The whole outline comes back, and a change may add slides: room for what is there, never less than before
+        targetLength: options.targetLength ?? Math.max(8, current.slides.length + 2),
+    }));
 }
 
 // ── Deterministic translation: visual_data -> IR Block ───────────────────────

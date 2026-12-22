@@ -15,7 +15,8 @@ import { visualRestatesLines } from '../presentationIr/outlineBlocks';
 import type { ConsultantStoryboard, StoryboardSlide } from '../presentationIr/consultantStoryboard';
 import type { GroundingReport } from '../presentationIr/evidenceGrounding';
 import type { StructuralDimension, Severity, StructuralFinding, StructuralAuditResult } from '../presentationIr/structuralAuditTypes';
-import { ARGUMENT_FAULT_KINDS } from '../presentationIr/structuralAuditTypes';
+import type { OutlineKind } from '../presentationIr/outlineKind';
+import { ARGUMENT_FAULT_KINDS, SUMMARY_FAULT_KINDS } from '../presentationIr/structuralAuditTypes';
 import { DECK_LEVEL_KEY } from '../presentationIr/structuralAuditTypes';
 import { logger } from '../../utils/logger';
 
@@ -27,6 +28,8 @@ export interface AuditStoryboardOptions {
     /** The outline content contract is on: stat cards and a process take their content from typed
      *  lines, so a slide asking for one without them is a finding. Off = today's audit, unchanged. */
     outlineItems?: boolean;
+    /** `summarise`: the outline tells what its sources hold, so it is not checked as an argument, and the list is kept short. */
+    kind?: OutlineKind;
 }
 
 // Common action verbs / verb-ish tokens — a light heuristic (M6: a FLAG, not a gate).
@@ -100,7 +103,7 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
                 findings.push({ slideId: slide.id, dimension: 'action-title', severity: 'minor', message: `Title may be a label, not a so-what: "${slide.action_title}". State the implication.` });
             }
             // One-message discipline (heuristic): two clauses joined by "; " or " and … and ".
-            if (/;|(\band\b.*\band\b)/i.test(slide.action_title)) {
+            if (options.kind !== 'summarise' && /;|(\band\b.*\band\b)/i.test(slide.action_title)) {
                 findings.push({ slideId: slide.id, dimension: 'one-message', severity: 'minor', message: `Title may carry more than one message: "${slide.action_title}".` });
             }
         }
@@ -131,10 +134,14 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
 }
 
 /** The semantic residue an LLM judge answers (deck-level): MECE + laddering. */
-export interface JudgeVerdict { readonly findings: readonly StructuralFinding[]; }
+export interface JudgeVerdict {
+    readonly findings: readonly StructuralFinding[];
+    /** The reviewer answered: it has verified the numbers and read the titles itself. */
+    readonly reviewed?: boolean;
+}
 export type StoryboardJudge = (storyboard: ConsultantStoryboard) => Promise<JudgeVerdict>;
 
-const DIMENSIONS: readonly StructuralDimension[] = ['grounding', 'action-title', 'one-message', 'chart-appropriateness', 'mece', 'laddering', ...ARGUMENT_FAULT_KINDS];
+const DIMENSIONS: readonly StructuralDimension[] = ['grounding', 'action-title', 'one-message', 'chart-appropriateness', 'mece', 'laddering', ...ARGUMENT_FAULT_KINDS, ...SUMMARY_FAULT_KINDS];
 const SEVERITIES: readonly Severity[] = ['blocker', 'major', 'minor'];
 
 /** Runtime-validate an LLM judge finding (audit M12 — the seam is LLM-fed). */
@@ -145,6 +152,18 @@ export function isValidFinding(f: unknown): f is StructuralFinding {
         && SEVERITIES.includes(x.severity as Severity)
         && typeof x.message === 'string' && x.message.length > 0
         && (x.slideId === undefined || typeof x.slideId === 'string');
+}
+
+/** Points shown for a summary beside the blockers, which always show. */
+const MAX_SUMMARY_POINTS = 6;
+
+/** The short list of a summary: blockers, then the reviewer's points, then code's. What the reviewer has judged itself is not guessed at again. */
+function summaryFindings(base: readonly StructuralFinding[], extra: readonly StructuralFinding[], reviewed: boolean): StructuralFinding[] {
+    const own = reviewed ? base.filter((f) => f.severity === 'blocker' || (f.dimension !== 'grounding' && f.dimension !== 'action-title')) : base;
+    const all = [...extra, ...own];
+    const points = all.filter((f) => f.severity !== 'blocker');
+    if (points.length > MAX_SUMMARY_POINTS) logger.debug('Presentation', `outline check: ${points.length - MAX_SUMMARY_POINTS} lesser point(s) of a summary not shown`);
+    return [...all.filter((f) => f.severity === 'blocker'), ...points.slice(0, MAX_SUMMARY_POINTS)];
 }
 
 /**
@@ -161,19 +180,21 @@ export async function auditStoryboardWithJudge(
     options: AuditStoryboardOptions = {},
 ): Promise<StructuralAuditResult> {
     const base = auditStoryboard(storyboard, grounding, options);
-    if (!judge) return base;
-    let extra: readonly StructuralFinding[] = [];
+    const summary = options.kind === 'summarise';
+    const shown = (extra: readonly StructuralFinding[], reviewed: boolean): StructuralAuditResult => {
+        const findings = summary ? summaryFindings(base.findings, extra, reviewed) : [...base.findings, ...extra];
+        return { findings, bySlide: groupBySlide(findings) };
+    };
+    if (!judge) return summary ? shown([], false) : base;
     try {
         const verdict = await judge(storyboard);
         const valid = (verdict.findings ?? []).filter(isValidFinding);
         if (valid.length !== (verdict.findings ?? []).length) {
             logger.warn('Presentation', `storyboard judge: dropped ${(verdict.findings?.length ?? 0) - valid.length} malformed finding(s)`);
         }
-        extra = valid;
+        return shown(valid, verdict.reviewed === true);
     } catch (e) {
         logger.warn('Presentation', `storyboard judge failed, using deterministic audit only: ${e instanceof Error ? e.message : String(e)}`);
-        return base;
+        return summary ? shown([], false) : base;
     }
-    const findings = [...base.findings, ...extra];
-    return { findings, bySlide: groupBySlide(findings) };
 }

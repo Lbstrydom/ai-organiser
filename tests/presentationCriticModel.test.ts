@@ -375,6 +375,16 @@ describe('buildStoryboardJudge — independence from fidelity', () => {
         expect(seen).toEqual([]);
     });
 
+    it('a summary: an empty list is a review, a list of which nothing can be used is none', async () => {
+        const run = async (content: string) => {
+            const onFailure = vi.fn();
+            const v = await buildStoryboardJudge(judgeCtx({ success: true, content }).ctx, [], { kind: 'summarise', onFailure })(STORYBOARD);
+            return { reviewed: v.reviewed, failed: onFailure.mock.calls.length, findings: v.findings.length };
+        };
+        expect(await run('[]')).toEqual({ reviewed: true, failed: 0, findings: 0 });
+        expect(await run('[{"nonsense":true}]')).toEqual({ reviewed: false, failed: 1, findings: 0 });
+    });
+
     it('with no options the findings are untouched (byte-identical off path)', async () => {
         const { ctx } = judgeCtx({ success: true, content: FINDING });
         const v = await buildStoryboardJudge(ctx, [])(STORYBOARD);
