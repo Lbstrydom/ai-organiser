@@ -18,10 +18,11 @@ const TRANSCRIPT_LINK = /^Transcript: \[\[[^\]]*\]\]\s*$/;
 const BLOCK_ID = /\s+\^[A-Za-z0-9-]+\s*$/;
 const isMeetingNote = (text: string): boolean => /<!--\s*aio:meeting-|^aio-(?:type|layout|meeting-id):/m.test(text);
 
-function field(key: string, value: string): string {
+/** `due` is said in words and a meeting note's `at` (a moment in the recording) goes; every other field is the person's own and stays. */
+function field(key: string, value: string, meeting: boolean): string {
     const v = value.trim();
     if (key.toLowerCase() === 'due') return v === 'needed' ? '(date needed)' : v === '' ? '' : `(due ${v})`;
-    return key.toLowerCase() === 'at' ? '' : `${key}: ${v}`;
+    return meeting && key.toLowerCase() === 'at' ? '' : `${key}: ${v}`;
 }
 
 function cleanLine(line: string, meeting: boolean): string {
@@ -30,7 +31,7 @@ function cleanLine(line: string, meeting: boolean): string {
         .replace(RECORDING, '')
         .replace(/!\[\[[^\]|]*(?:\|([^\]]*))?\]\]/g, (_m, alt?: string) => (alt && !/^\d+(?:x\d+)?$/.test(alt.trim()) ? alt : ''))
         .replace(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g, (_m, target: string, shown?: string) => shown ?? target.split('#')[0].split('/').pop() ?? target)
-        .replace(/ ?\[([\w-]+)::([^\]]*)\]/g, (_m, key: string, value: string) => { const f = field(key, value); return f ? ` ${f}` : ''; })
+        .replace(/ ?\[([\w-]+)::([^\]]*)\]/g, (_m, key: string, value: string) => { const f = field(key, value, meeting); return f ? ` ${f}` : ''; })
         .replace(BLOCK_ID, '')
         .replace(/^(\s*[-*+]) \[ \] /, '$1 ').replace(/^(\s*[-*+]) \[[xX]\] /, '$1 (done) ');
     if (meeting) l = l.replace(MOMENT, '');

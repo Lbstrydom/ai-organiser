@@ -35,6 +35,9 @@ describe('outlineSourceText', () => {
         const plain = '# Plan\n\nLunch moves to noon (12:30).\n\n> A quote that stays.\n\n- one\n- two\n';
         expect(outlineSourceText(plain)).toBe(plain);
     });
+    it('keeps the fields that are not its own', () => {
+        expect(outlineSourceText('- Open day [at:: the old harbour] [cost:: 1,200]')).toBe('- Open day at: the old harbour cost: 1,200');
+    });
     it('leaves fenced code alone', () => {
         const code = '```\n<!-- keep --> [due:: x] ^aio-abc123\n```\n';
         expect(outlineSourceText(code)).toBe(code);
