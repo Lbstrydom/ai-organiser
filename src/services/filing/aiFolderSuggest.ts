@@ -272,16 +272,10 @@ export function parseFolderAnswer(answer: string, candidates: readonly string[],
     if (picks.length === 0 && d.newFolder && typeof d.newFolder === 'object') {
         const n = d.newFolder as { parent?: unknown; name?: unknown; why?: unknown };
         const parent = typeof n.parent === 'string' ? byLower.get(normalisePath(n.parent).toLowerCase()) : undefined;
-        const name = typeof n.name === 'string' ? n.name.trim() : '';
-        if (parent && name !== '' && !/[\\/]/.test(name) && name.length <= 80) {
-            // A folder already there with this name (inside the parent or anywhere) is where the note goes, never a twin of it.
-            const twin = twinOf(name, parent);
-            if (twin?.offer) picks.push({ folder: twin.folder, why: oneLine(n.why) });
-            if (twin === null) {
-                const typed = `${parent}/${name}`;
-                const path = planNew(typed);
-                if (path !== null) newFolder = { path, typed, why: oneLine(n.why) };
-            }
+        if (parent && typeof n.name === 'string') {
+            const named = resolveNewName(n.name, parent, oneLine(n.why), twinOf, planNew);
+            picks.push(...named.picks);
+            newFolder = named.newFolder;
         }
     }
     return ok({ picks, newFolder });
@@ -301,14 +295,22 @@ export function parseNewFolderAnswer(answer: string, parent: string, twinOf: (na
     if (!data || typeof data !== 'object') return err('filing-ai-no-answer');
     const d = data as { name?: unknown; why?: unknown };
     if (typeof d.name !== 'string') return err('filing-ai-no-answer');
-    const name = d.name.trim();
-    const why = oneLine(d.why);
-    if (name === '' || /[\\/]/.test(name) || name.length > 80) return ok({ picks: [], newFolder: null });
+    return ok(resolveNewName(d.name, parent, oneLine(d.why), twinOf, planNew));
+}
+
+/**
+ * A proposed new folder `name` inside `parent`, for both kinds of answer: a name that is not one plain level gives nothing; a folder already
+ * there with this name (inside the parent or anywhere) is where the note goes (a pick when it may be offered, else nothing), never a twin of
+ * it; otherwise the new folder, when `planNew` accepts it.
+ */
+function resolveNewName(raw: string, parent: string, why: string, twinOf: (name: string, parent: string) => Twin, planNew: (typed: string) => string | null): AiFolders {
+    const name = raw.trim();
+    if (name === '' || /[\\/]/.test(name) || name.length > 80) return { picks: [], newFolder: null };
     const twin = twinOf(name, parent);
-    if (twin !== null) return ok({ picks: twin.offer ? [{ folder: twin.folder, why }] : [], newFolder: null });
+    if (twin !== null) return { picks: twin.offer ? [{ folder: twin.folder, why }] : [], newFolder: null };
     const typed = `${parent}/${name}`;
     const path = planNew(typed);
-    return ok({ picks: [], newFolder: path === null ? null : { path, typed, why } });
+    return { picks: [], newFolder: path === null ? null : { path, typed, why } };
 }
 
 export interface AiRequest {
