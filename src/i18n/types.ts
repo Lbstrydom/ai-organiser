@@ -5305,6 +5305,12 @@ export interface Translations {
         refreshed: string;
         settingName: string;
         settingDesc: string;
+        kindName: string;
+        kindWorking: string;
+        kindInfo: string;
+        kindSwitch: string;
+        kindHint: string;
+        kindKept: string;
         partsTitle: string;
         partsHint: string;
         partsLoading: string;
@@ -5784,6 +5790,15 @@ export interface Translations {
         wordAgenda: string;
         wordWorthKnowing: string;
         wordAddedSince: string;
+        wordInShort: string;
+        wordChanges: string;
+        wordTopics: string;
+        wordQuestions: string;
+        wordAsked: string;
+        wordMeaning: string;
+        wordTerms: string;
+        wordWhy: string;
+        wordDateNeeded: string;
         wordAction: string;
         wordOwner: string;
         wordDue: string;
@@ -5845,6 +5860,8 @@ export interface Translations {
         /** {needs}: the names of the settings that are missing */
         execLayoutInactive: string;
         execLayoutNeedsStyle: string;
+        levelsName: string;
+        levelsDesc: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;

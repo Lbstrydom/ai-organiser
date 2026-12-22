@@ -231,7 +231,7 @@ describe('room for the parts in the answer', () => {
 describe('the remake writes the parts back only for the choices it was made for', () => {
     const KEPT: StoredPart[] = [{ id: 'T1', choice: 'brief', title: 'Budget', spans: [[0, 60]] }];
     const note = (parts: StoredPart[]): string => withParts('---\naio-meeting-id: x\n---\n# Hello\n', parts);
-    const finish = (current: string, to: StoredPart[]) => finishRemake(current, current.replace('# Hello', '# Remade'), { plan: planLayout(current, false), settingOn: false, parts: { from: KEPT, to } }, []);
+    const finish = (current: string, to: StoredPart[]) => finishRemake(current, current.replace('# Hello', '# Remade'), { plan: planLayout(current, 'classic'), wanted: 'classic', parts: { from: KEPT, to } }, []);
     it('writes the new spans, or nothing new when they are the same', () => {
         const to = [{ ...KEPT[0], spans: [[0, 65]] as Array<[number, number]> }];
         const done = finish(note(KEPT), to);

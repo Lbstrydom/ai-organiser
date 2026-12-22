@@ -27,6 +27,9 @@ export interface ActionEvidence {
     speaker?: string;
     /** The person confirmed this label, or the platform's transcript gave it. A name only a model suggested is false. */
     speakerConfirmed?: boolean;
+    /** Only for a layout in levels: its owner was not at the meeting; a time was said that is no day */
+    away?: true;
+    dueSaid?: true;
     /** The subject it serves and what exists when it is done (only when the prompt asked for meaning) */
     subject?: string;
     result?: string;
@@ -115,6 +118,8 @@ export interface SettledMinutes {
     counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
     /** The parts of the meeting, when they were asked and the reading gave usable ones; items then carry `part`, the id of theirs */
     parts?: MeetingPart[];
+    /** A second check of the transcript was taken into this reading (`secondCheck.ts`) */
+    checked?: true;
     /** What the reading said of each agenda point (`agenda_points`, asked with the functions), when it said something usable (`agendaSaidOf`) */
     agendaSaid?: AgendaSaid[];
 }
@@ -165,6 +170,8 @@ export interface EvidenceOptions {
     /** How many agenda points the meeting has, when whether each was talked about was asked: keep what can be checked (`agendaSaidOf`), of
      * those points only. Absent or 0: settled as before. */
     agendaPoints?: number;
+    /** For a layout in levels: note an action whose time is no day. Absent: settled as before. */
+    levels?: true;
 }
 
 const MAX_QUOTE = 300;
@@ -589,7 +596,7 @@ const stateOf = (v: unknown): ItemState | null => {
     return Object.prototype.hasOwnProperty.call(STRENGTH, s) ? s as ItemState : null;
 };
 
-interface Candidate { item: Record<string, unknown>; text: string; owner: string; /** a day, or '' */ due: string; state: ItemState; stated: boolean; small: boolean; proof: Proof | null; ownerOpen: boolean }
+interface Candidate { item: Record<string, unknown>; text: string; owner: string; /** a day, or '' */ due: string; state: ItemState; stated: boolean; small: boolean; proof: Proof | null; ownerOpen: boolean; /** a time was said that is no day */ dueSaid: boolean }
 
 const DAY = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g;
 /**
@@ -630,7 +637,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
         const owner = who.owner;
         const next: Candidate = {
             item, text, owner, due: due.day, state: state ?? 'agreed', stated: state !== null, small: isSmall(item, owner, due.day || due.words, o.myNames),
-            proof, ownerOpen: who.open,
+            proof, ownerOpen: who.open, dueSaid: due.words !== '',
         };
         const twin = next.proof ? `${key(text)}|${key(next.owner || 'TBC')}|${next.proof.line}` : null;
         const alike = twin === null ? [] : byTwin.get(twin) ?? [];
@@ -685,7 +692,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
     /** The ids these minutes give what an added line may be about, by the id the model gave it: decisions, open questions, risks, ideas */
     const idOf = new Map<string, string>();
     const nameAs = (given: unknown, id: string): void => { const k = str(given); if (k !== '' && !idOf.has(k)) idOf.set(k, id); };
-    for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people, day: opts.day })) {
+    for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen, dueSaid } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people, day: opts.day })) {
         // Notes never make an action: words found only in them make a line of what the person added.
         const source = sourceOf(proof, a.quote);
         if (source.from === 'notes') { later.push({ text, note: source.note, about: '', quote: a.quote }); continue; }
@@ -712,6 +719,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
             ownerGround: state === 'waiting' ? 'unclear' : ground,
             ...(proof ? { quote: proof.quote, at: proof.at, ...(proof.speaker ? { speaker: proof.speaker, speakerConfirmed: confirmed } : {}) } : {}),
             ...(subject ? { subject } : {}), ...(result ? { result } : {}),
+            ...(opts.levels && dueSaid ? { dueSaid: true as const } : {}),
         };
         if (!proof) out.unproven.push(id);
         if (!stated || promisedIdea) out.unstated.push(id);

@@ -20,6 +20,7 @@ import type { PartsOffer } from '../ui/modals/meetingPartsSection';
 import { PartChoices } from '../services/meetingPipeline/noteChanges/partChoices';
 import { applyNoteEdit } from '../services/noteEdit/applyNoteEdit';
 import { err, ok } from '../core/result';
+import { levelsLayoutOn } from '../services/meetingPipeline/meetingFunctions';
 import { openMeetingNoteChanges, type RemakeOffer } from '../ui/modals/MeetingNoteChangesModal';
 import type { NoteChangesService } from '../services/meetingPipeline/noteChanges/noteChangesService';
 import { meetingDocuments } from '../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
@@ -37,7 +38,7 @@ import { plural } from '../utils/plural';
 import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
 import { isoDay } from '../utils/smallHelpers';
 import { pickAndRun, type PickOption } from '../ui/modals/PickActionModal';
-import { LAYOUT_KEY } from '../services/meetingPipeline/meetingNoteFormat';
+import { LAYOUT_KEY, isStoredLayout } from '../services/meetingPipeline/meetingNoteFormat';
 
 /** Open the picker. Shared by the command and the settings button. */
 export function importPlaudMeetings(plugin: AIOrganiserPlugin): Promise<void> {
@@ -81,7 +82,7 @@ export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): vo
 }
 
 /** Rewrite the summary and minutes blocks of the open meeting note from its transcript (reviewed; the person's Actions are kept). */
-export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile, how: { reuse?: true; fresh?: true } = {}): Promise<void> {
+export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile, how: { reuse?: true; fresh?: true; kind?: 'levels' | 'info' } = {}): Promise<void> {
     const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
@@ -92,7 +93,7 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, isGuidanceCode(upgraded.error) ? upgraded.error : 'meeting-docs-agenda-check-not-updated')), 9000); return; }
     }
     // Today's remake is called exactly as before; only the parts window asks to reuse the reading, and Start fresh to carry nothing over
-    const res = how.reuse || how.fresh ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
+    const res = how.reuse || how.fresh || how.kind ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
     if (!res.ok) {
         new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000);
         // Two answers, or an answer for other speakers: the window is where that is settled.
@@ -259,9 +260,15 @@ export function partsOfferFor(plugin: AIOrganiserPlugin, notePath: string): Part
 /** The remake the window offers: today's "Regenerate meeting summary" for this note, the same code with its review and names windows. */
 export function remakeOfferFor(plugin: AIOrganiserPlugin, notePath: string, service: Pick<NoteChangesService, 'hasNotes'>): RemakeOffer {
     const file = plugin.app.vault.getFileByPath(notePath);
-    // Only a brief note keeps its earlier lines at a remake, so only there is starting fresh another way to remake
-    const brief = file !== null && plugin.app.metadataCache?.getFileCache(file)?.frontmatter?.[LAYOUT_KEY] === 'brief';
+    // Only a note drawn from a stored brief keeps its earlier lines at a remake, so only there is starting fresh another way to remake
+    const brief = file !== null && isStoredLayout(plugin.app.metadataCache?.getFileCache(file)?.frontmatter?.[LAYOUT_KEY]);
+    const layout = file === null ? undefined : plugin.app.metadataCache?.getFileCache(file)?.frontmatter?.[LAYOUT_KEY];
     return {
+        // The kind of meeting is offered only while the layouts in levels are wanted: a remake with them off leaves them
+        ...((layout === 'levels' || layout === 'info') && levelsLayoutOn(plugin.settings) ? { kind: {
+            current: layout,
+            change: (kind: 'levels' | 'info') => { const f = plugin.app.vault.getFileByPath(notePath); if (f) void regenerateMeetingSummary(plugin, f, { reuse: true, kind }); },
+        } } : {}),
         run: () => { const f = plugin.app.vault.getFileByPath(notePath); if (f) void regenerateMeetingSummary(plugin, f); },
         hasNotes: () => service.hasNotes(notePath),
         ...(brief ? { fresh: () => { const f = plugin.app.vault.getFileByPath(notePath); if (f) void regenerateMeetingSummary(plugin, f, { fresh: true }); } } : {}),

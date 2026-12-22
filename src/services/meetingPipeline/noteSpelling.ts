@@ -4,8 +4,8 @@
  * are, and a part of a date, a time or an amount is never changed. A note whose structure would change is refused. Pure.
  */
 import { Result, err, ok } from '../../core/result';
-import { layoutGuard, parseMeetingActions, type ActionLine, type ParsedActions } from './meetingActions';
-import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN } from './meetingNoteFormat';
+import { WHY_LINE, layoutGuard, parseMeetingActions, whyLineOf, type ActionLine, type ParsedActions } from './meetingActions';
+import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, fencedLines } from './meetingNoteFormat';
 import { blockSpan } from './meetingNoteWriter';
 import { corrector, type Corrector, type CorrectionRule } from './transcriptCorrections';
 
@@ -58,16 +58,23 @@ const open = (l: ActionLine, parsed: ParsedActions, decided: ReadonlySet<string>
 function correctActionLines(note: string, fix: Corrector, decided: ReadonlySet<string>): NoteCorrection {
     const parsed = parseMeetingActions(note, [], false);
     const lines = note.split('\n');
+    const fenced = fencedLines(lines);
     const total = { words: 0, actions: 0, decidedLeft: 0 };
     for (const l of parsed.lines) {
         const m = ACTION.exec(lines[l.line - 1]);
         // A line without an id is the person's own.
         if (!m || l.blockId === undefined) continue;
         const done = correctPart(m[2], fix);
-        if (done.count === 0) continue;
+        // The app's own Why line under it is spelled with it
+        const k = l.why === undefined ? -1 : whyLineOf(lines, fenced, l.line - 1);
+        const why = k < 0 ? null : WHY_LINE.exec(lines[k])!;
+        const said = why ? correctPart(why[2], fix) : null;
+        const count = done.count + (said?.count ?? 0);
+        if (count === 0) continue;
         if (!open(l, parsed, decided)) { total.decidedLeft++; continue; }
         lines[l.line - 1] = m[1] + done.text;
-        total.words += done.count;
+        if (why && said) lines[k] = why[1] + said.text + why[3];
+        total.words += count;
         total.actions++;
     }
     return { text: lines.join('\n'), ...total };

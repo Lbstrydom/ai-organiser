@@ -4,6 +4,41 @@
  */
 import { NEXT_STEPS_HEADING } from './noteHeadings';
 
+/** The layouts drawn from a stored brief. `levels`: a working meeting in levels; `info`: an information meeting. */
+export type StoredLayout = 'brief' | 'levels' | 'info';
+
+/** The headings of the two layouts in levels, besides their actions heading (`actionsHeadingFor`). Decided and Still open are the brief's. */
+export const LEVELS_HEADING = {
+    inShort: '## In short', decided: '## Decided', open: '## Still open', changes: '## What is new or changing',
+    meaning: '## What it means for us', terms: '## Terms explained',
+    topics: '## Topics', questions: '## Questions and answers', added: '## Added since the meeting',
+} as const;
+
+/** What a stored brief holds more for the layouts in levels; its Decided, Still open and later notes stand where the brief's do. */
+export interface LevelsV1 {
+    kind: 'levels' | 'info';
+    topics: Topic[];
+    /** "Also said": every row nothing else shows */
+    also: Line[];
+    /** The day of the next meeting (YYYY-MM-DD), for the code's line in In short */
+    next?: string;
+    /** Information meetings only; `id`: C1…, or the decision the change tells */
+    changes?: Change[];
+    /** What it means for the listeners' own work, only as someone there said it */
+    meaning?: Array<{ text: string; at?: string }>;
+    questions?: QA[];
+    /** Words the meeting itself explained */
+    terms?: Term[];
+}
+export interface Term { term: string; text: string; at?: string }
+export interface Topic { title: string; at?: string; bullets: Array<{ lead?: string; text: string; at?: string }> }
+export interface Change { id: string; text: string; from?: string; who?: string; at?: string }
+/** `id`: the open question of the reading it answers, which then has no line of its own */
+export interface QA { id?: string; q: string; a?: string; at?: string }
+/** `bullets`: the most under one topic of an information meeting that teaches; a working meeting takes {@link WORKING_BULLETS} */
+export const LEVELS_BOUNDS = { topics: 14, bullets: 8, changes: 8, meaning: 5, questions: 12, terms: 10, title: 80, lead: 40, text: 280 } as const;
+export const WORKING_BULLETS = 6;
+
 export type SectionId = 'bottom' | 'decided' | 'open' | 'next' | 'agenda' | 'worth' | 'added' | 'detail';
 
 /** The only headings a brief note has, in code. `next` is the brief layout's actions heading, the one the seam names (`actionsHeadingFor('brief')`). */
@@ -43,6 +78,8 @@ export interface ExecBriefV1 {
     agenda?: { covered: number; total: number; none: string[] };
     detail: { header: string[]; byPoint: Line[]; alsoDiscussed: Line[]; dropped: Line[]; small: Line[]; checks: string; shape: string };
     emphasis: 'default';
+    /** Only for the layouts in levels; the worth, also discussed, smaller and dropped lists are then empty (`LevelsV1.also` holds them) */
+    levels?: LevelsV1;
     /**
      * What the talk the brief was made from was: a hash of every line's time and words, the added call transcript and the spelling
      * corrections included, speaker names not. A remake whose talk hashes the same need not check the earlier lines against it again

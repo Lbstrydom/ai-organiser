@@ -72,8 +72,9 @@ export async function exportMeetingToWord(plugin: AIOrganiserPlugin, file?: TFil
             sections: {
                 glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas,
                 bottom: t.wordBottomLine, decided: t.wordDecided, open: t.wordStillOpen, next: t.wordNextSteps, agenda: t.wordAgenda, worth: t.wordWorthKnowing, added: t.wordAddedSince,
+                inShort: t.wordInShort, changes: t.wordChanges, topics: t.wordTopics, questions: t.wordQuestions, asked: t.wordAsked, meaning: t.wordMeaning, terms: t.wordTerms,
             },
-            action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned, formatDate,
+            action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned, why: t.wordWhy, dateNeeded: t.wordDateNeeded, formatDate,
         };
         const bytes = await generateMeetingDocx(doc.value, {
             labels, fontFace: theme.fontFace, headingColor: theme.primaryColor, ...documentSizes(plugin.settings, theme),

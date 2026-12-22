@@ -327,6 +327,7 @@ export const GUIDANCE_CODES = [
     'meeting-notes-write-failed',
     'meeting-changes-too-long-for-model',
     'meeting-changes-save-failed',
+    'meeting-check-not-done',
     'meeting-parts-invalid',
     'meeting-parts-unreadable',
     'meeting-parts-save-failed',

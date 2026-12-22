@@ -22,8 +22,8 @@ import { sameWord } from './execBriefFigure';
 import { BRIEF_HEADING, OPTIONS_LABEL, type ExecBriefV1, type Line } from './execBriefShape';
 import { minutesRows, type FunctionRow } from './leanMinutes';
 import { pointWords, reflected } from './meetingDocs/agendaCheck';
-import { bullet } from './execBriefRender';
-import { fencedLines } from './meetingNoteFormat';
+import { MOMENT, bullet } from './execBriefRender';
+import { fencedLines, isLevels, layoutEvidence } from './meetingNoteFormat';
 import { heldAt, matterWordsOf, numbersWithUnits, plainWordsOf, sameFigures, unitsAgree } from './heldTalk';
 import { formatClock, type TranscriptLine } from './transcriptFile';
 
@@ -94,8 +94,13 @@ export function sectionBullets<K extends string>(note: string, sectionAt: (headi
 }
 
 /** The top lines of the note's own Decided and Still open sections (`sectionBullets`) */
-const noteLines = (note: string): NoteLine[] =>
-    sectionBullets<NoteLine['section']>(note, (l) => (l === BRIEF_HEADING.decided ? 'decided' : l === BRIEF_HEADING.open ? 'open' : null));
+const noteLines = (note: string): NoteLine[] => {
+    const found = sectionBullets<NoteLine['section']>(note, (l) => (l === BRIEF_HEADING.decided ? 'decided' : l === BRIEF_HEADING.open ? 'open' : null));
+    // A note in levels shows the time behind each of these lines; it is no part of what the line says
+    if (!isLevels(layoutEvidence(note))) return found;
+    const untimed = (t: string): string => t.replace(MOMENT, '');
+    return found.map((l) => ({ ...l, text: untimed(l.text), under: l.under.map(untimed) }));
+};
 
 /** "Label: words" split at the first colon of a short label; no label: null */
 const labelled = (text: string): { label: string; rest: string } | null => {

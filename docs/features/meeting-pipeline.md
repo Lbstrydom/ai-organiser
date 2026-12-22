@@ -663,6 +663,26 @@ style; guided is read as standard). A long meeting is told part by part, and the
   A note without a checked reading is read from its stored minutes through `legacyMinutes.ts` and marked *approximate*.
 - **Stage B** (model calls through the running Obsidian's own provider over CDP) runs only after the owner approves it in chat. Use the vault command plus `EXEC_TRIAL_STAGE_B=1 EXEC_TRIAL_APPROVED=<n ≤ 5> EXEC_TRIAL_CDP_PORT=9222`. Stage B makes no call at all unless the control was loaded, every planted fault was caught and every meeting loaded; the run is then INCOMPLETE. Before the first call it checks every source again and reads the journal whole: a changed source, or a journal line that is no whole entry (`isJournalLine`; a run killed while it wrote one, a missing field, an unknown state), stops it with no call and a FAIL report that names the file or the line. At most 5 attempts are dispatched per epoch, retries included, and the count comes from the journal's `dispatching` entries. Each attempt is journalled before the call. Its reply is kept under a name made of the full dispatch key (epoch, note, the note's own sources with their hashes, prompt) and the attempt. A finished reply is reused only by the name and hash its `done` line recorded, so a changed source is never answered by an old reply. A kept reply that is missing, changed or no longer parses gives `reply-missing-or-changed` for that note (FAIL), never a throw. The run stops at an attempt that never finished unless `EXEC_TRIAL_REDISPATCH=<meeting id>` approves dispatching that note again. The run never makes an automatic retry and never reads the 21 Dec meeting.
 
+## Meeting notes in levels (default off)
+
+`meetingLevelsLayout` (needs what the brief layout needs; with both on, this one wins). `aio-layout: levels` or `info`, glance marker
+`layout=`. A working meeting: In short, Decided, Still open, Actions (no owner yet, the reader, others), then folded Topics. An information
+meeting: In short, What is new, What it means for us, Topics, Questions and answers, Terms explained, Asked of you (only on a clear request).
+
+- **Off is byte-identical** (`tests/meetingLevelsOffPath.test.ts`); the setting is left out of the reading's digest unless on.
+- **Two more calls.** A second check of the first reading for missed actions and wrong owners (`secondCheck.ts`), then the topics call
+  (`levelsBuild.ts`). A check that fails keeps the first reading with one notice and is not read again; a topics call that fails keeps the
+  note code can make alone.
+- **Nothing generated stands without the talk** (`talkSupport.ts`): numbers, words and time words near the line it rests on. A fix or a
+  missed action needs a quote the transcript holds; a promised owner is never replaced.
+- **Every row of the reading stands exactly once**: above Topics, told by a topic bullet, or under "Also said".
+- **Kind**: the model says it; code takes "information" only with fewer than two decisions and fewer than three agreed named actions. A
+  remake keeps the note's kind. "Kind of meeting" in Update this meeting note switches it through the same remake; block ids, the ledger and
+  Google tasks are untouched, and a list the person ticked, changed or sent stays whole.
+- **A remake of the same talk** keeps In short (while Decided and Still open say the same), topics, what is new, questions and terms as the
+  note shows them (`levelsKeep.ts`); only a part switched between Full and Brief takes new topics.
+- **Review window**: only the unfolded meeting's own open actions are pre-ticked; folding takes those ticks back, the person's own stay.
+
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.

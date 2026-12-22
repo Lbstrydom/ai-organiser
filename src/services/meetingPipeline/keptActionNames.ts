@@ -7,8 +7,8 @@
  * both. An action without a block id is the person's own and is left alone. Ticks, dates, fields and block ids are never touched. Exact
  * label match: `Speaker 1` is not `Speaker 10`. `relabelText` is the one definition of the words step, shared with the record's self-heal.
  */
-import { actionsSection, moveActions, parseMeetingActions, type ActionLine } from './meetingActions';
-import { ownerHeading } from './meetingNoteFormat';
+import { WHY_LINE, actionsSection, moveActions, parseMeetingActions, whyLineOf, type ActionLine } from './meetingActions';
+import { fencedLines, ownerHeading } from './meetingNoteFormat';
 import { isGenericSpeaker } from './speakerLabels';
 import { escapeRegExp } from '../../utils/smallHelpers';
 
@@ -101,12 +101,19 @@ export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: str
     // Words: whole-word, exact label, outside fields and links.
     const lines = text.split('\n');
     let changed = 0;
+    const fenced = fencedLines(lines);
     for (const l of parseMeetingActions(text, myNames, false).lines) {
         if (!eligible(l)) continue;
         const m = ACTION.exec(lines[l.line - 1]);
         if (!m) continue;
         const out = relabelText(m[2], named);
-        if (out !== m[2]) { lines[l.line - 1] = m[1] + out; changed++; }
+        const k = l.why === undefined ? -1 : whyLineOf(lines, fenced, l.line - 1);
+        const why = k < 0 ? null : WHY_LINE.exec(lines[k])!;
+        const said = why ? relabelText(why[2], named) : '';
+        const renamedWhy = why !== null && said !== why[2];
+        if (out !== m[2]) lines[l.line - 1] = m[1] + out;
+        if (why && renamedWhy) lines[k] = why[1] + said + why[3];
+        if (out !== m[2] || renamedWhy) changed++;
     }
     if (headings === 0 && changed === 0) return none;
     const out = lines.join('\n');

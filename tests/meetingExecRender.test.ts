@@ -170,8 +170,8 @@ describe('round 4: the write renders the whole Bottom line from the brief', () =
         expect(done).toBe(note);
         expect(done).not.toContain('three by hand');
         // The remake too, from the brief it writes
-        const plan = planLayout(hand, true);
-        expect(finishLayout(hand, hand, plan, true, ['Louis'], two.brief)).toEqual({ ok: true, value: note });
+        const plan = planLayout(hand, 'brief');
+        expect(finishLayout(hand, hand, plan, 'brief', ['Louis'], two.brief)).toEqual({ ok: true, value: note });
     });
     it('keeps every line ending outside the rebuilt section, in a note of mixed endings (gate C1)', () => {
         const note = written();
@@ -185,8 +185,8 @@ describe('round 4: the write renders the whole Bottom line from the brief', () =
         const note = written();
         expect(finalizeBrief(note, undefined, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
         expect(finalizeBrief(note, { ...brief(), bottom: [] }, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
-        const plan = planLayout(note, true);
-        expect(finishLayout(note, note, plan, true, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
+        const plan = planLayout(note, 'brief');
+        expect(finishLayout(note, note, plan, 'brief', ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
     });
 });
 

@@ -44,6 +44,14 @@ export function execLayoutNeeds(s: { meetingReadWhole?: boolean; meetingNoteFunc
 export const execLayoutOn = (s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean; minutesStyle?: string; meetingExecLayout?: boolean }): boolean =>
     meetingFunctionsOn(s) && s.meetingExecLayout === true;
 
+/** The same for the layout in levels, which needs what the brief layout needs */
+export const levelsLayoutOn = (s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean; minutesStyle?: string; meetingLevelsLayout?: boolean }): boolean =>
+    meetingFunctionsOn(s) && s.meetingLevelsLayout === true;
+
+/** The layout wanted for a meeting note; with both settings on, the one in levels */
+export const wantedLayout = (s: Parameters<typeof execLayoutOn>[0] & Parameters<typeof levelsLayoutOn>[0]): 'classic' | 'brief' | 'levels' =>
+    (levelsLayoutOn(s) ? 'levels' : execLayoutOn(s) ? 'brief' : 'classic');
+
 /**
  * The functions by how much the meeting did of each, largest first, ties in {@link FUNCTION_ORDER}. Main actions are not counted: the
  * Actions list is their home, and a meeting with many actions would otherwise always open its minutes with follow-up.

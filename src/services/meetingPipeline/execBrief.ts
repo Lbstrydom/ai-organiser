@@ -19,7 +19,7 @@ import {
     amountCountOf, clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
 } from './execBriefFigure';
 import { matterWordsOf, numbersWithUnits, unitsAgree } from './heldTalk';
-import { BRIEF_HEADING, DEFAULT_EMPHASIS, OPTIONS_LABEL, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { BRIEF_HEADING, DEFAULT_EMPHASIS, LEVELS_BOUNDS, OPTIONS_LABEL, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 import { isRecord } from '../../utils/typeGuards';
 
 export { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
@@ -603,6 +603,22 @@ function isLine(x: unknown, depth = 0): x is Line {
 }
 const lines = (x: unknown): x is Line[] => Array.isArray(x) && x.every((l) => isLine(l));
 
+/** The part of a brief in levels, checked against every bound: one safe line per text, times, no change id twice */
+function isLevelsPart(x: unknown): x is NonNullable<ExecBriefV1['levels']> {
+    if (!isRecord(x) || (x.kind !== 'levels' && x.kind !== 'info') || !lines(x.also)) return false;
+    const b = LEVELS_BOUNDS;
+    const at = (v: unknown): boolean => v === undefined || (typeof v === 'string' && CLOCK.test(v));
+    const opt = (v: unknown, max: number): boolean => v === undefined || plain(v, max);
+    const list = (v: unknown, max: number, each: (r: Record<string, unknown>) => boolean): boolean => Array.isArray(v) && v.length <= max && v.every((r) => isRecord(r) && each(r));
+    if (x.next !== undefined && !(typeof x.next === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.next))) return false;
+    if (!list(x.topics, b.topics, (t) => plain(t.title, b.title) && at(t.at) && list(t.bullets, b.bullets, (p) => opt(p.lead, b.lead) && plain(p.text, b.text) && at(p.at)))) return false;
+    if (x.changes !== undefined && !(list(x.changes, b.changes, (c) => typeof c.id === 'string' && ID.test(c.id) && plain(c.text, b.text) && opt(c.from, b.text) && opt(c.who, b.text) && at(c.at))
+        && new Set((x.changes as Array<{ id: string }>).map((c) => c.id)).size === (x.changes as unknown[]).length)) return false;
+    if (x.meaning !== undefined && !list(x.meaning, b.meaning, (m) => plain(m.text, b.text) && at(m.at))) return false;
+    if (x.terms !== undefined && !list(x.terms, b.terms, (t) => plain(t.term, b.lead) && plain(t.text, b.text) && at(t.at))) return false;
+    return x.questions === undefined || list(x.questions, b.questions, (q) => (q.id === undefined || (typeof q.id === 'string' && ID.test(q.id))) && plain(q.q, b.text) && opt(q.a, b.text) && at(q.at));
+}
+
 /** What a brief made now must be: {@link isStoredExecBrief}, and at most {@link WORTH_KNOWING_MAX} lines in Worth knowing, figures included. */
 export const isExecBrief = (v: unknown): v is ExecBriefV1 => isStoredExecBrief(v) && v.sections.worth.length <= WORTH_KNOWING_MAX;
 
@@ -615,9 +631,11 @@ export const isExecBrief = (v: unknown): v is ExecBriefV1 => isStoredExecBrief(v
 export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     if (!isRecord(v) || v.v !== 1 || v.emphasis !== 'default') return false;
     if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > BRIEF_BOUNDS.bullets) return false;
+    // A short page's bullet carries its reason, so it may run as long as a topic's line
+    const chars = v.levels === undefined ? BRIEF_BOUNDS.bulletChars : LEVELS_BOUNDS.text;
     for (const b of v.bottom) {
         if (!isRecord(b) || (b.by !== 'model' && b.by !== 'code') || !Array.isArray(b.ids) || !b.ids.every((id) => typeof id === 'string' && ID.test(id))) return false;
-        if (b.by === 'model' ? !text(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length === 0 || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length > 0) return false;
+        if (b.by === 'model' ? !text(b.text, chars) || (b.ids.length === 0 && v.levels === undefined) || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, chars) || b.ids.length > 0) return false;
     }
     if (v.bottom.some((b) => (b as { by: string }).by === 'code') && v.bottom.length !== 1) return false;
     const s = v.sections;
@@ -635,8 +653,15 @@ export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     if (!isRecord(d) || !Array.isArray(d.header) || !d.header.every((h) => typeof h === 'string' && !/[\r\n]/.test(h)) || !lines(d.byPoint) || !lines(d.alsoDiscussed) || !lines(d.dropped) || !lines(d.small) || typeof d.checks !== 'string' || typeof d.shape !== 'string' || /[\r\n]/.test(d.shape)) return false;
     // Owned-block markers in the free text would end a block early
     if (/<!--|-->/.test(d.checks) || /<!--|-->/.test(d.shape) || d.header.some((h) => /<!--|-->/.test(h as string))) return false;
-    const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
+    const levels = v.levels;
+    if (levels !== undefined && !(isLevelsPart(levels) && [s.worth, d.alsoDiscussed, d.dropped, d.small].every((l) => l.length === 0))) return false;
+    const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small, levels?.also ?? [], levels?.questions ?? []].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
     if (new Set(placed).size !== placed.length) return false;
+    // In levels a model bullet may rest on any row the note shows, a change of an information meeting included
+    if (levels !== undefined) {
+        const shown = new Set([...placed, ...(levels.changes ?? []).map((c) => c.id)]);
+        return (v.bottom as Array<{ ids: string[] }>).every((b) => b.ids.every((id) => shown.has(id)));
+    }
     // A model bullet rests only on items shown at the top, as the builder requires (bulletPlaced)
     // (or on one row of Also discussed: a bullet that tells a Worth knowing row moves that row there)
     return (v.bottom as Array<{ text: string; ids: string[] }>).every((b) => bulletRests(b, { sections: { decided: s.decided as Line[], open: s.open as Line[], worth: s.worth as Line[] }, detail: { alsoDiscussed: d.alsoDiscussed as Line[] } }));

@@ -120,8 +120,8 @@ describe('two Next steps headings (251 C5)', () => {
 describe('the heading of a remake (251 C8)', () => {
     it('is found as the actions are: spaces around it do not count', () => {
         const classic = '# M\n\n## Actions  \n\n### Louis\n- [ ] Draft the plan ^aio-aaaaaa\n';
-        expect(planLayout(classic, true)).toMatchObject({ target: 'brief', edit: { firstId: 'aio-aaaaaa' } });
-        expect(planLayout(`${classic}\n## Next steps \n`, true)).toMatchObject({ target: 'classic', refused: 'heading-twice' });
+        expect(planLayout(classic, 'brief')).toMatchObject({ target: 'brief', edit: { firstId: 'aio-aaaaaa' } });
+        expect(planLayout(`${classic}\n## Next steps \n`, 'brief')).toMatchObject({ target: 'classic', refused: 'heading-twice' });
     });
 });
 

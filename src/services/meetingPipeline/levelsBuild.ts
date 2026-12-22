@@ -1,0 +1,334 @@
+/**
+ * The stored brief of the layouts in levels. `codeLevelsBrief` makes it by code alone from the checked reading: counts in In short, no
+ * why, no topics, and every row that has no line of its own in "Also said". `buildLevels` adds what the topics call wrote, taken only
+ * where the talk bears it out. Pure.
+ */
+import { err, ok, type Result } from '../../core/result';
+import { isRecord } from '../../utils/typeGuards';
+import { countOf } from '../../utils/smallHelpers';
+import { codeOnlyBrief, isStoredExecBrief, storable, shortText, tellsMatter, repeatsLine, type BriefInput, type ExecBriefV1 } from './execBrief';
+import { bulletGrounded } from './execBriefParse';
+import { LEVELS_BOUNDS, WORKING_BULLETS, type Change, type LevelsV1, type Line, type QA, type Term, type Topic } from './execBriefShape';
+import { plainWordsOf } from './heldTalk';
+import { secondsOf } from './meetingFunctions';
+import { cleanTitle, dueFor, isMyName, isNobody, ownerHeading, plainLine, type MeetingAction } from './meetingNoteFormat';
+import { holdersOf } from './priorMatters';
+import { hasTimeWord, talkOf, type Talk } from './talkSupport';
+import type { TranscriptLine } from './transcriptFile';
+
+/** What the levels layout needs of the reading besides the rows, in the order of the actions of the note */
+export interface LevelsSource {
+    actionIds: string[];
+    /** Actions whose owner is not clear or that were not stated as agreed */
+    unsure: string[];
+    /** The parts the person tells in brief: each is one folded callout of its short version, and has no topics */
+    briefParts: Array<{ title: string; brief: string; spans: ReadonlyArray<readonly [number, number]> }>;
+}
+
+export interface LevelsInput {
+    input: BriefInput;
+    source: LevelsSource;
+    actions: readonly MeetingAction[];
+    lines: readonly TranscriptLine[];
+    /** The note's own kind, which a remake keeps */
+    kind?: LevelsV1['kind'];
+    /** The day of the meeting, YYYY-MM-DD */
+    day?: string;
+}
+
+export interface LevelsMade { brief: ExecBriefV1; actions: MeetingAction[]; title?: string; dropped: number }
+
+const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: LEVELS_BOUNDS.text, fixedBySeconds: 60 } as const;
+
+const infoCounts = (news: number, open: number): string =>
+    [news > 0 ? `${news} new or changing` : '', open > 0 ? countOf(open, 'question not answered', 'questions not answered') : ''].filter((x) => x !== '').join(' · ') || 'Nothing new or open';
+
+/** `asked`: the ids of the actions an information meeting asked of the reader; every other action is a line of "Also said" there. */
+export function codeLevelsBrief(input: BriefInput, kind: LevelsV1['kind'], asked: ReadonlySet<string> = new Set()): Result<ExecBriefV1> {
+    const made = codeOnlyBrief(input);
+    if (!made.ok) return made;
+    const { sections, detail } = made.value;
+    const kindOf = new Map(input.rows.map((r) => [r.id, r.kind]));
+    const also: Line[] = [...sections.worth, ...detail.alsoDiscussed, ...detail.small, ...detail.dropped.map((l) => ({ ...l, label: 'Dropped' }))];
+    let { open } = sections;
+    let { bottom } = made.value;
+    if (kind === 'info') {
+        // Only what was asked and not answered stands under Questions and answers; a risk or a thing put off is said, no question
+        const question = (l: Line): boolean => l.id !== undefined && kindOf.get(l.id) === 'question';
+        also.push(...open.filter((l) => !question(l)));
+        open = open.filter(question);
+        for (const r of input.rows) {
+            const text = plainLine(r.text);
+            if (r.kind !== 'action' || r.twice || text === '' || asked.has(r.id)) continue;
+            const who = r.owner ? ownerHeading(r.owner, input.reader) : 'Unassigned';
+            also.push({ id: r.id, ...(who === 'Unassigned' ? {} : { label: who }), text });
+        }
+        bottom = [{ text: infoCounts(sections.decided.length, open.length), ids: [], by: 'code' }];
+    }
+    const brief: ExecBriefV1 = {
+        ...made.value, bottom,
+        sections: { ...sections, open, worth: [] },
+        detail: { ...detail, alsoDiscussed: [], small: [], dropped: [] },
+        levels: { kind, topics: [], also },
+    };
+    return isStoredExecBrief(brief) ? ok(brief) : err('brief-invalid');
+}
+
+// ---- the reply ------------------------------------------------------------------------------------------------------------------
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+const list = (v: unknown, max: number): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord).slice(0, max) : []);
+/** One safe line of at most `max` characters, as the stored brief keeps words */
+const clean = (v: unknown, max: number): string => shortText(storable(str(v)), max);
+
+const agreedByReader = (a: MeetingAction, id: string, unsure: ReadonlySet<string>, reader: readonly string[]): boolean =>
+    (isMyName(a.owner, reader) || /^(?:everyone|everybody|all|all of us)$/i.test(a.owner.trim()))
+    && !!a.evidence?.quote && a.evidence.state === 'agreed' && !unsure.has(id);
+
+/** `working` unless the reply says `information` and the reading holds neither two decisions made there nor three tasks somebody took on */
+function kindOfMeeting(said: unknown, x: LevelsInput): LevelsV1['kind'] {
+    if (x.kind) return x.kind;
+    if (said !== 'information') return 'levels';
+    const decided = x.input.rows.filter((r) => r.kind === 'decision' && !r.twice).length;
+    const taken = x.actions.filter((a) => a.evidence?.state === 'agreed' && !isNobody(a.owner) && !/^(?:everyone|everybody|all)\b/i.test(a.owner)).length;
+    return decided >= 2 || taken >= 3 ? 'levels' : 'info';
+}
+
+interface Grounding { talk: Talk; dropped: number }
+
+/** The topics, each bullet at a line of the talk with numbers and words that were said there, and none that says a line shown above */
+function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding): Topic[] {
+    const names = new Set([
+        ...x.lines.flatMap((l) => plainWordsOf(`${l.speaker ?? ''} ${l.text}`)),
+        ...[...x.input.header.attendees, ...x.input.reader].flatMap(plainWordsOf),
+    ]);
+    const most = kind === 'info' ? LEVELS_BOUNDS.bullets : WORKING_BULLETS;
+    const read = list(raw, LEVELS_BOUNDS.topics).map((t) => ({
+        title: clean(t.title, LEVELS_BOUNDS.title), at: g.talk.place(t.at),
+        bullets: list(t.bullets, most).map((b) => ({ lead: clean(b.lead, LEVELS_BOUNDS.lead).replace(/:$/, ''), text: clean(b.text, LEVELS_BOUNDS.text), at: g.talk.place(b.at) })),
+    })).filter((t) => t.title !== '');
+    const all = read.flatMap((t) => t.bullets).filter((b) => b.text !== '' && b.at !== null);
+    // A note in another language than the talk fails the word test as a whole, which says nothing about its bullets
+    const words = all.filter((b) => !g.talk.wordsSaid(b.text, b.at!)).length * 2 <= all.length;
+    const out: Topic[] = [];
+    for (const t of read) {
+        const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const s = secondsOf(a ?? undefined); return s === null ? [] : [s]; });
+        const span = times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : undefined;
+        const start = secondsOf((t.at ?? t.bullets.find((b) => b.at)?.at) ?? undefined);
+        // A part told in brief has its own callout and no topics
+        if (start !== null && x.source.briefParts.some((p) => p.spans.some(([from, to]) => start >= from && start <= to))) continue;
+        const bullets: Topic['bullets'] = [];
+        for (const b of t.bullets) {
+            const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && (!words || g.talk.wordsSaid(b.text, b.at));
+            if (!good) { g.dropped++; continue; }
+            if (shown.some((s) => tellsMatter(b.text, s))) continue;
+            const lead = b.lead !== '' && plainWordsOf(b.lead).some((w) => names.has(w)) ? b.lead : '';
+            // Without its lead, a bullet that opens on "it" or "they" no longer says what it is about
+            if (b.lead !== '' && lead === '' && /^(?:it|this|that|these|those|they|he|she)\b/i.test(b.text)) continue;
+            bullets.push({ ...(lead ? { lead } : {}), text: b.text, at: b.at! });
+        }
+        if (bullets.length > 0) out.push({ title: t.title, ...(t.at ? { at: t.at } : {}), bullets });
+    }
+    return out;
+}
+
+/** Why each action and decision matters, only as the meeting said it near the item */
+function whys(raw: unknown, x: LevelsInput, g: Grounding): Map<string, string> {
+    const rows = new Map(x.input.rows.map((r) => [r.id, r]));
+    const out = new Map<string, string>();
+    for (const [id, said] of Object.entries(isRecord(raw) ? raw : {})) {
+        const row = rows.get(id);
+        const why = clean(said, BOUNDS.why);
+        if (!row || why === '' || !row.at || repeatsLine(why, row.text)) continue;
+        if (g.talk.numbersSaid(why, row.at) && g.talk.wordsSaid(why, row.at, row.text)) out.set(id, why);
+        else g.dropped++;
+    }
+    return out;
+}
+
+/** What an information meeting adds: the changes (a change that tells a decision keeps that decision's id) */
+function changesOf(raw: unknown, brief: ExecBriefV1, g: Grounding): Change[] {
+    const decided = brief.sections.decided;
+    const out: Change[] = [];
+    let next = 0;
+    for (const c of list(raw, LEVELS_BOUNDS.changes)) {
+        const text = clean(c.what, LEVELS_BOUNDS.text);
+        const at = g.talk.place(c.at);
+        if (text === '' || at === null || !g.talk.numbersSaid(text, at) || !g.talk.wordsSaid(text, at)) { g.dropped++; continue; }
+        let from = clean(c.from, LEVELS_BOUNDS.title);
+        if (from !== '' && !(g.talk.numbersSaid(from, at, undefined, BOUNDS.fixedBySeconds) && g.talk.saidAt(plainWordsOf(from).filter((w) => w.length > 2), at))) from = '';
+        let who = clean(c.who, LEVELS_BOUNDS.title);
+        if (who !== '' && !/^every(?:one|body)$/i.test(who) && !g.talk.wordsSaid(who, at)) who = '';
+        const free = (id: string): boolean => decided.some((l) => l.id === id) && !out.some((o) => o.id === id);
+        const said = str(c.id);
+        const id = free(said) ? said : decided[holdersOf(text, decided.map((l) => l.text)).find((i) => free(decided[i].id ?? '')) ?? -1]?.id ?? `C${++next}`;
+        const own = { ...(from ? { from } : {}), ...(who ? { who } : {}), at };
+        // The decision's own words stay: a change that tells one only says from when and for whom
+        out.push({ id, text: decided.find((l) => l.id === id)?.text ?? text, ...own });
+    }
+    return out;
+}
+
+/** Questions and answers. A question of the reading that was answered loses its open line and stands here in the reading's words. */
+function questionsOf(raw: unknown, brief: ExecBriefV1, g: Grounding): { questions: Array<QA & { open: boolean }>; answered: Set<string> } {
+    const open = brief.sections.open;
+    const answered = new Set<string>();
+    const stays = new Set<string>();
+    const questions: Array<QA & { open: boolean }> = [];
+    for (const q of list(raw, LEVELS_BOUNDS.questions)) {
+        const asked = clean(q.question, LEVELS_BOUNDS.text);
+        const at = g.talk.place(q.at);
+        if (asked === '' || at === null) { g.dropped++; continue; }
+        let a = clean(q.answer, LEVELS_BOUNDS.text);
+        if (a !== '' && !(g.talk.numbersSaid(a, at) && g.talk.wordsSaid(a, at))) { a = ''; g.dropped++; }
+        const known = open.find((l) => l.id === str(q.id)) ?? open[holdersOf(asked, open.map((l) => l.text))[0] ?? -1]
+            ?? open.find((l) => repeatsLine(asked, l.text) || repeatsLine(l.text, asked));
+        if (known?.id !== undefined) {
+            if (a === '' || answered.has(known.id) || stays.has(known.id)) { stays.add(known.id); continue; }
+            answered.add(known.id);
+            questions.push({ id: known.id, q: known.text, a, at, open: q.open === true });
+        } else if (g.talk.numbersSaid(asked, at) && g.talk.wordsSaid(asked, at)) {
+            questions.push({ q: asked, ...(a ? { a } : {}), at, open: a === '' || q.open === true });
+        } else g.dropped++;
+    }
+    return { questions, answered };
+}
+
+/** Requests to the listeners with words that stand: the reader's own as actions, one for another named person as a line said */
+function asksOf(raw: unknown, x: LevelsInput, g: Grounding): { actions: MeetingAction[]; said: Line[]; texts: string[] } {
+    const reader = x.input.reader;
+    const speakers = [...x.lines.map((l) => l.speaker ?? ''), ...x.input.header.attendees].filter((s) => s !== '' && !/^speaker \d+$/i.test(s));
+    const actions: MeetingAction[] = [];
+    const said: Line[] = [];
+    const texts: string[] = [];
+    for (const a of list(raw, BOUNDS.asks)) {
+        let text = clean(a.text, LEVELS_BOUNDS.text);
+        const at = g.talk.place(a.at);
+        const quote = str(a.quote);
+        if (text === '' || at === null || !g.talk.quoted(quote, at) || !g.talk.numbersSaid(text, at) || !g.talk.wordsSaid(text, at, quote)) { g.dropped++; continue; }
+        const by = clean(a.by, LEVELS_BOUNDS.lead);
+        // The day as the quote itself says it: another time word there vouches for nothing
+        const spoken = ` ${plainWordsOf(quote).join(' ')} `;
+        const due = hasTimeWord(quote) && spoken.includes(` ${plainWordsOf(by).join(' ')} `) ? dueFor(by, x.day) : undefined;
+        if (by !== '' && !due && g.talk.wordsSaid(by, at)) text = `${text} (by ${by})`;
+        texts.push(text);
+        const who = str(a.who);
+        if (!isMyName(who, reader) && isMyName(who, speakers)) said.push({ label: ownerHeading(who, reader), text });
+        else actions.push({ text, owner: reader[0] ?? '', at, ...(due ? { due } : {}) });
+    }
+    return { actions, said, texts };
+}
+
+const nextDay = (raw: unknown, x: LevelsInput, talk: Talk): string | undefined => {
+    if (!isRecord(raw)) return undefined;
+    const at = talk.place(raw.at);
+    const quote = str(raw.quote);
+    const day = dueFor(str(raw.day), x.day);
+    return at !== null && day && hasTimeWord(quote) && talk.quoted(quote, at) ? day : undefined;
+};
+
+/** In short as the model wrote it, each bullet grounded in the entries it rests on, or in the talk as a whole when it names none */
+function shortOf(raw: unknown, x: LevelsInput, known: ReadonlySet<string>, g: Grounding): ExecBriefV1['bottom'] {
+    const byId = new Map(x.input.rows.map((r) => [r.id, r]));
+    const whole = x.lines.length > 0 ? { from: 0, to: Math.max(...x.lines.map((l) => l.at)) } : undefined;
+    const out: ExecBriefV1['bottom'] = [];
+    for (const b of list(raw, BOUNDS.short)) {
+        const text = clean(b.text, BOUNDS.shortChars);
+        const ids = (Array.isArray(b.ids) ? [...new Set(b.ids.map(str))] : []).filter((i) => known.has(i)).slice(0, 4);
+        const rows = ids.filter((i) => byId.has(i));
+        const good = text !== '' && (rows.length > 0 ? bulletGrounded(text, rows, byId, x.lines) : g.talk.numbersSaid(text, '0:00', whole));
+        if (good) out.push({ text, ids, by: 'model' }); else g.dropped++;
+    }
+    return out;
+}
+
+/** Each brief part as one callout of its short version */
+const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p) => ({
+    title: clean(p.title, LEVELS_BOUNDS.title), bullets: [{ text: clean(p.brief, LEVELS_BOUNDS.text) }],
+})).filter((t) => t.title !== '' && t.bullets[0].text !== '');
+
+/**
+ * The note in levels from the checked reading and the topics call's reply; `reply` null: what code makes alone. The action list is the
+ * reading's, each with its why; an information meeting keeps only what was asked of the reader.
+ */
+export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | null): Result<LevelsMade> {
+    const kind = kindOfMeeting(reply?.kind, x);
+    const g: Grounding = { talk: talkOf(x.lines, x.day ? Number(x.day.slice(0, 4)) : undefined), dropped: 0 };
+    const asks = kind === 'info' ? asksOf(reply?.asks, x, g) : { actions: [], said: [], texts: [] };
+    const unsure = new Set(x.source.unsure);
+    const kept = x.actions.map((a, i) => ({ a, id: x.source.actionIds[i] ?? '' }))
+        .filter(({ a, id }) => kind === 'levels' || agreedByReader(a, id, unsure, x.input.reader));
+    const made = codeLevelsBrief(x.input, kind, new Set(kept.map((k) => k.id)));
+    if (!made.ok) return made;
+    const brief = made.value;
+    const levels = brief.levels!;
+    const why = whys(reply?.why, x, g);
+    const actions = kept.map(({ a, id }) => (why.has(id) ? { ...a, why: why.get(id)! } : a));
+    // An ask the reading has already as a task of the reader is that task
+    const own = actions.map((a) => a.text);
+    const all = [...actions, ...asks.actions.filter((a) => holdersOf(a.text, own).length === 0)];
+    brief.sections.decided = brief.sections.decided.map((l) => {
+        const said = l.id === undefined ? undefined : why.get(l.id);
+        return said ? { ...l, under: [{ label: 'Why', text: said }, ...(l.under ?? [])] } : l;
+    });
+    const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text)).filter((t) => t !== '');
+    let topics = topicsOf(reply?.topics, x, kind, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g);
+
+    if (kind === 'info') {
+        const changes = changesOf(reply?.changes, brief, g).filter((c) => !asks.texts.some((t) => tellsMatter(t, c.text)));
+        const meaning = list(reply?.meaning, LEVELS_BOUNDS.meaning).flatMap((m) => {
+            const text = clean(m.text, LEVELS_BOUNDS.text);
+            const at = g.talk.place(m.at);
+            if (text !== '' && at !== null && g.talk.numbersSaid(text, at) && g.talk.wordsSaid(text, at)) return [{ text, at }];
+            g.dropped++;
+            return [];
+        });
+        const terms: Term[] = list(reply?.terms, LEVELS_BOUNDS.terms).flatMap((t) => {
+            const term = clean(t.term, LEVELS_BOUNDS.lead);
+            const text = clean(t.text, LEVELS_BOUNDS.text);
+            const at = g.talk.place(t.at);
+            const explained = term !== '' && text !== '' && at !== null && g.talk.saidAt(plainWordsOf(term), at) && g.talk.wordsSaid(text, at, undefined, BOUNDS.fixedBySeconds);
+            if (explained) return [{ term, text, at }];
+            g.dropped++;
+            return [];
+        });
+        const { questions, answered } = questionsOf(reply?.questions, brief, g);
+        brief.sections.open = brief.sections.open.filter((l) => l.id === undefined || !answered.has(l.id));
+        // Each matter once: an answered question a topic tells stands there; one still open stays a question and the bullet goes
+        const tells = (q: QA): boolean => topics.some((t) => t.bullets.some((b) => tellsMatter(b.text, q.a ? `${q.q} ${q.a}` : q.q)));
+        const open = [...questions.filter((q) => q.open).map((q) => q.q), ...brief.sections.open.map((l) => l.text)];
+        topics = topics.map((t) => ({ ...t, bullets: t.bullets.filter((b) => !open.some((q) => tellsMatter(b.text, q))) })).filter((t) => t.bullets.length > 0);
+        const qa = questions.filter((q) => q.open || q.id !== undefined || !tells(q)).map(({ open: _open, ...q }) => q);
+        Object.assign(levels, {
+            ...(changes.length > 0 ? { changes } : {}), ...(meaning.length > 0 ? { meaning } : {}),
+            ...(qa.length > 0 ? { questions: qa } : {}), ...(terms.length > 0 ? { terms } : {}),
+        });
+    }
+
+    // Told by a topic, a row needs no second line under "Also said"; an action is never taken for told
+    const briefed = briefTopics(x.source.briefParts);
+    const actionIds = new Set(x.source.actionIds);
+    // A part told in brief always has its callout; the topics give way to it at the bound
+    levels.topics = [...topics.slice(0, Math.max(0, LEVELS_BOUNDS.topics - briefed.length)), ...briefed].slice(0, LEVELS_BOUNDS.topics);
+    const toldBy = levels.topics.filter((t) => !briefed.includes(t)).flatMap((t) => t.bullets.map((b) => b.text));
+    const calledOut = levels.topics.filter((t) => briefed.includes(t));
+    levels.also = [
+        ...levels.also.filter((l) => (l.id !== undefined && actionIds.has(l.id))
+            || (holdersOf(l.text, toldBy).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
+        ...asks.said,
+    ];
+    const next = nextDay(reply?.next_meeting, x, g.talk);
+    if (next) levels.next = next;
+
+    const known = new Set([
+        ...[...brief.sections.decided, ...brief.sections.open, ...levels.also].flatMap((l) => (l.id === undefined ? [] : [l.id])),
+        ...(levels.changes ?? []).map((c) => c.id), ...(levels.questions ?? []).flatMap((q) => (q.id ? [q.id] : [])),
+    ]);
+    const short = shortOf(reply?.in_short, x, known, g);
+    if (short.length > 0) brief.bottom = short;
+    else if (kind === 'info') brief.bottom = [{ text: infoCounts((levels.changes ?? []).length || brief.sections.decided.length, brief.sections.open.length), ids: [], by: 'code' }];
+
+    if (!isStoredExecBrief(brief)) return err('brief-invalid');
+    const title = cleanTitle(reply?.title, 80);
+    return ok({ brief, actions: all, dropped: g.dropped, ...(title ? { title } : {}) });
+}

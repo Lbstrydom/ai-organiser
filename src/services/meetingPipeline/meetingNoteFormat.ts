@@ -11,9 +11,10 @@ import * as yaml from 'js-yaml';
 import type { ActionEvidence } from '../minutes/minutesEvidence';
 import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
-import type { ExecBriefV1 } from './execBriefShape';
+import type { ExecBriefV1, StoredLayout } from './execBriefShape';
 import { renderBriefBody } from './execBriefRender';
-import { ACTIONS_HEADING, NEXT_STEPS_HEADING } from './noteHeadings';
+import { renderLevelsBody } from './levelsRender';
+import { ACTIONS_HEADING, ASKED_HEADING, NEXT_STEPS_HEADING } from './noteHeadings';
 import { randomId } from '../../utils/smallHelpers';
 
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
@@ -22,24 +23,30 @@ export const VOICE_OPEN = '<!-- aio:voice-summary';
 export const VOICE_CLOSE = '<!-- /aio:voice-summary -->';
 export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
 export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
-export { ACTIONS_HEADING, NEXT_STEPS_HEADING };
-/** The frontmatter property that binds a note to its layout: `brief`, or absent for the classic layout. */
+export { ACTIONS_HEADING, ASKED_HEADING, NEXT_STEPS_HEADING };
+/** The frontmatter property that binds a note to its layout: a {@link StoredLayout}, or absent for the classic layout. */
 export const LAYOUT_KEY = 'aio-layout';
 /** The layout a meeting note is written in. Every note written before the brief layout existed is classic. */
-export type Layout = 'classic' | 'brief';
+export type Layout = 'classic' | StoredLayout;
+export const STORED_LAYOUTS: readonly StoredLayout[] = ['brief', 'levels', 'info'];
+export const isStoredLayout = (v: unknown): v is StoredLayout => (STORED_LAYOUTS as readonly unknown[]).includes(v);
+/** A layout drawn from a stored brief: every one but the classic. Its glance marker and property name it. */
+export const hasStoredBrief = (layout: Layout): layout is StoredLayout => layout !== 'classic';
+/** The two layouts in levels: folded topics, bold actions with their Why */
+export const isLevels = (layout: Layout): layout is 'levels' | 'info' => layout === 'levels' || layout === 'info';
 
 /**
  * The opening line of the glance block of one write. A brief render names its layout BEFORE `write=`, so the line still starts with
  * {@link GLANCE_OPEN} and still ends with ` write=<id> -->`, the two shapes every reader of the marker matches.
  */
 export const glanceOpenLine = (writeId: string, layout: Layout = 'classic'): string =>
-    `${GLANCE_OPEN}${layout === 'brief' ? ' layout=brief' : ''} write=${writeId} -->`;
+    `${GLANCE_OPEN}${hasStoredBrief(layout) ? ` layout=${layout}` : ''} write=${writeId} -->`;
 
 /** The note carries the glance block of the write `writeId`, in either marker shape. */
 export const glanceMarkerHasWrite = (text: string, writeId: string): boolean =>
-    text.includes(glanceOpenLine(writeId)) || text.includes(glanceOpenLine(writeId, 'brief'));
+    (['classic', ...STORED_LAYOUTS] as const).some((l) => text.includes(glanceOpenLine(writeId, l)));
 
-const BRIEF_MARKER = /^<!-- aio:meeting-glance layout=brief write=\S+ -->\s*$/;
+const LAYOUT_MARKER = /^<!-- aio:meeting-glance layout=(brief|levels|info) write=\S+ -->\s*$/;
 
 /**
  * Per line: inside fenced code. Fenced code is example text, not structure: it neither opens nor closes a section nor yields actions or
@@ -86,7 +93,8 @@ export function sectionEnd(lines: readonly string[], fenced: readonly boolean[],
 export function layoutEvidence(text: string): Layout {
     const lines = text.split(/\r?\n/);
     const fenced = fencedLines(lines);
-    return lines.some((l, i) => !fenced[i] && BRIEF_MARKER.test(l)) ? 'brief' : 'classic';
+    const named = lines.flatMap((l, i) => (fenced[i] ? [] : [LAYOUT_MARKER.exec(l)?.[1]])).find(isStoredLayout);
+    return named ?? 'classic';
 }
 export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
 /** Under the heading of a lean note without actions */
@@ -102,6 +110,12 @@ export interface MeetingAction {
     at?: string;
     /** The words behind it, for a meeting that was read in one call. Never in the note. */
     evidence?: ActionEvidence;
+    /** The layouts in levels: why it matters, one sentence, shown under the line */
+    why?: string;
+    /** A time was said that is no day (it stands in the text): no "date needed" */
+    dueSaid?: true;
+    /** Its owner was not at the meeting */
+    away?: true;
 }
 
 export interface KeyFact { text: string; at: string }
@@ -117,7 +131,7 @@ export interface Glance {
 /** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
 export interface ClassicMeetingContent { kind: 'meeting'; layout?: undefined; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string; /** Lines under the subtitle: the agenda line and how the meeting went. Absent: none */ outline?: string[]; /** The agenda named with the meeting, for its part of the Agenda check; written after the note. Absent: none */ agendaCheck?: AgendaForCheck }
 /** A meeting note in the brief layout: rendered from the stored brief alone (`execBriefRender.ts`). */
-export interface BriefMeetingContent { kind: 'meeting'; layout: 'brief'; brief: ExecBriefV1; actions: MeetingAction[]; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** As on the classic content */ added?: string; /** As on the classic content */ agendaCheck?: AgendaForCheck }
+export interface BriefMeetingContent { kind: 'meeting'; layout: StoredLayout; brief: ExecBriefV1; actions: MeetingAction[]; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** As on the classic content */ added?: string; /** As on the classic content */ agendaCheck?: AgendaForCheck }
 export type MeetingContent = ClassicMeetingContent | BriefMeetingContent;
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
@@ -200,18 +214,22 @@ export function dueFor(due: string | undefined, meeting: string | undefined): st
 }
 
 /** A diarization label is not a person: "Speaker 2" is as good as no owner, and the reviewer can claim the line. */
-const UNASSIGNED = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant|guest|voice)\s*\d+)$/i;
+const UNASSIGNED = /^(?:|tbc|tbd|n\/a|none|unassigned|no owner yet|unknown|(?:speaker|participant|guest|voice)\s*\d+)$/i;
+/** The heading of nobody's actions in a `levels` note; every other layout says "Unassigned" */
+export const NO_OWNER = 'No owner yet';
+/** Under the heading of a person who was not at the meeting */
+export const AWAY_LINE = '*Was not at the meeting: tell them.*';
 
-/** A name the speaker step gave a diarization label keeps the label in brackets: "Kenneth (Speaker 6)". */
+/** A name the speaker step gave a diarization label keeps the label in brackets: "Rowan (Speaker 6)". */
 const NAMED_LABEL = /\s*\((?:speaker|participant|guest|voice)\s*\d+\)$/i;
 
 /**
  * The heading an owner is filed under: the person's own names collapse to the first one, TBC and empty to Unassigned, and a named
- * speaker label ("Kenneth (Speaker 6)") files under the name.
+ * speaker label ("Rowan (Speaker 6)") files under the name. `nobody`: what the layout calls nobody ({@link NO_OWNER}).
  */
-export function ownerHeading(owner: string, myNames: readonly string[]): string {
+export function ownerHeading(owner: string, myNames: readonly string[], nobody = 'Unassigned'): string {
     const clean = ownerName(owner);
-    if (UNASSIGNED.test(clean)) return 'Unassigned';
+    if (UNASSIGNED.test(clean)) return nobody;
     return isMyName(owner, myNames) ? myNames[0].trim() : clean;
 }
 
@@ -229,11 +247,17 @@ export function isMyName(owner: string, myNames: readonly string[]): boolean {
     });
 }
 
-export function actionLine(a: MeetingAction, id: string): string {
-    const due = validDue(a.due);
+export function actionLine(a: MeetingAction, id: string, layout: Layout = 'classic'): string {
+    const day = validDue(a.due);
+    // Only a working meeting asks for a date: an information meeting tracks no gaps
+    const due = day ?? (layout === 'levels' && !a.dueSaid ? 'needed' : undefined);
     const at = a.at && /^(?:\d+:)?\d{1,2}:\d{2}$/.test(a.at) ? a.at : undefined;
-    return `- [ ] ${plainLine(a.text)}${due ? ` [due:: ${due}]` : ''}${at ? ` [at:: ${at}]` : ''} ^aio-${id}`;
+    const text = plainLine(a.text);
+    return `- [ ] ${isLevels(layout) ? `**${text}**` : text}${due ? ` [due:: ${due}]` : ''}${at ? ` [at:: ${at}]` : ''} ^aio-${id}`;
 }
+
+/** The lines the app writes under an action line: its Why, in the layouts in levels */
+export const underLines = (a: MeetingAction, layout: Layout): string[] => (isLevels(layout) && a.why && plainLine(a.why) !== '' ? [`  - Why: ${plainLine(a.why)}`] : []);
 
 function idsFor(count: number, taken: Set<string>, newId: () => string): string[] {
     const out: string[] = [];
@@ -252,7 +276,9 @@ export const writtenActions = (actions: readonly MeetingAction[]): MeetingAction
 export const drawActionIds = (count: number): string[] => idsFor(count, new Set(), randomId);
 
 /** `heading`: the layout's actions heading; the classic one when absent. */
-export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean; heading?: string }, taken: Set<string> = new Set()): string {
+export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean; heading?: string; layout?: Layout }, taken: Set<string> = new Set()): string {
+    const layout = opts.layout ?? 'classic';
+    const nobody = layout !== undefined && isLevels(layout) ? NO_OWNER : 'Unassigned';
     const heading = opts.heading ?? ACTIONS_HEADING;
     const newId = opts.newId ?? randomId;
     const clean = writtenActions(actions);
@@ -260,20 +286,22 @@ export function renderActions(actions: readonly MeetingAction[], opts: RenderOpt
     if (clean.length === 0) return opts.lean ? `${heading}\n\n${NO_ACTIONS}\n` : `${heading}\n\n${ACTIONS_GUIDANCE}\n`;
     const out: string[] = opts.lean ? [heading, ''] : [heading, '', ACTIONS_GUIDANCE, ''];
     if (!opts.grouped) {
-        clean.forEach((a, i) => out.push(actionLine(a, ids[i])));
+        clean.forEach((a, i) => out.push(actionLine(a, ids[i], layout), ...underLines(a, layout)));
         return `${out.join('\n')}\n`;
     }
     const order: string[] = [];
     const byOwner = new Map<string, string[]>();
     const mine = opts.myNames[0]?.trim() ?? '';
     clean.forEach((a, i) => {
-        const h = ownerHeading(a.owner, opts.myNames);
+        const h = ownerHeading(a.owner, opts.myNames, nobody);
         if (!byOwner.has(h)) { byOwner.set(h, []); order.push(h); }
-        byOwner.get(h)!.push(actionLine(a, ids[i]));
+        byOwner.get(h)!.push(actionLine(a, ids[i], layout), ...underLines(a, layout));
     });
-    const rank = (h: string): number => (h === mine && mine !== '' ? 0 : h === 'Unassigned' ? 2 : 1);
+    // Nobody's last; in a `levels` note first, because somebody has to take them
+    const rank = (h: string): number => (h === mine && mine !== '' ? 0 : h !== nobody ? 1 : layout === 'levels' ? -1 : 2);
     const sorted = [...order].sort((a, b) => rank(a) - rank(b));
-    for (const h of sorted) out.push(`### ${h}`, ...byOwner.get(h)!, '');
+    const away = new Set(isLevels(layout) ? clean.filter((a) => a.away).map((a) => ownerHeading(a.owner, opts.myNames, nobody)) : []);
+    for (const h of sorted) out.push(`### ${h}`, ...(away.has(h) ? [AWAY_LINE] : []), ...byOwner.get(h)!, '');
     return `${out.join('\n').replace(/\n+$/, '')}\n`;
 }
 
@@ -381,6 +409,7 @@ export function defuseMinutes(markdown: string): string {
 /** A meeting note body, by the stored content's own layout. */
 export function renderMeetingBody(c: MeetingContent, opts: RenderOptions): string {
     if (c.layout === 'brief') return renderBriefBody(c, opts);
+    if (c.layout !== undefined) return renderLevelsBody(c, opts);
     const actions = renderActions(c.actions, { ...opts, grouped: true, lean: c.lean === true, ...(opts.actionsHeading !== undefined ? { heading: opts.actionsHeading } : {}) });
     const minutes = `${MINUTES_OPEN}\n## Detailed minutes\n\n${defuseMinutes(c.minutes)}\n${MINUTES_CLOSE}\n`;
     return `${renderGlance(c.glance, opts.writeId, c.lean === true, c.outline ?? [])}\n${actions}\n${minutes}`;
@@ -392,11 +421,15 @@ export function renderVoiceBody(c: VoiceContent, opts: RenderOptions): string {
     return `${head}\n${renderActions(c.actions, { ...opts, grouped: false })}`;
 }
 
-/** The rendered sections, after one transcript link line when the transcript is known (outside the owned blocks, so Regenerate keeps it). */
+/**
+ * The rendered sections and one transcript link line when the transcript is known (outside the owned blocks, so Regenerate keeps it):
+ * above them, or below them in the layouts in levels, which end with it.
+ */
 export const renderNoteBody = (c: NoteContent, opts: RenderOptions): string => {
     const link = transcriptLinkLine(opts.transcriptPath);
     const body = c.kind === 'meeting' ? renderMeetingBody(c, opts) : renderVoiceBody(c, opts);
-    return link === '' ? body : `${link}\n\n${body}`;
+    if (link === '') return body;
+    return c.kind === 'meeting' && c.layout !== undefined && isLevels(c.layout) ? `${body}\n${link}\n` : `${link}\n\n${body}`;
 };
 
 export interface LintProblem { code: 'checkbox-in-minutes' | 'action-id' | 'action-in-callout' | 'actions-position' | 'marker'; line: number }
@@ -445,7 +478,7 @@ export function withMeetingFrontmatter(text: string, adds: Record<string, string
 }
 
 /**
- * The note with its opening frontmatter naming `layout`: `aio-layout: brief` set (added as the last property), or the property removed
+ * The note with its opening frontmatter naming `layout`: `aio-layout: <layout>` set (added as the last property), or the property removed
  * for the classic layout. The whole property goes, its value's continuation lines included (a folded, literal or nested value), and every
  * other property and the body stay byte for byte. The result is checked by reading both frontmatters as YAML: null, and nothing is
  * written, when the frontmatter does not read, when the property is not a top-level key, or when any other property would read differently.
@@ -471,7 +504,7 @@ export function withLayoutKey(text: string, layout: Layout): string | null {
         }
         i = end;
     }
-    const next = layout === 'brief' ? [...kept, `${LAYOUT_KEY}: brief`] : kept;
+    const next = hasStoredBrief(layout) ? [...kept, `${LAYOUT_KEY}: ${layout}`] : kept;
     const out = `---${eol}${next.length > 0 ? `${next.join(eol)}${eol}` : ''}---${text.slice(m[0].length - (m[0].endsWith('\n') ? (m[0].endsWith('\r\n') ? 2 : 1) : 0))}`;
     const after = readMapping(next.join('\n'));
     if (after === null) return null;
@@ -481,7 +514,7 @@ export function withLayoutKey(text: string, layout: Layout): string | null {
     // A frontmatter whose aliases make a value refer to itself cannot be compared: it is refused, never thrown on
     const same = ((): boolean | null => { try { return JSON.stringify(others) === JSON.stringify(rest); } catch { return null; } })();
     if (same !== true) return null;
-    if (layout === 'brief' ? now !== 'brief' : now !== undefined) return null;
+    if (now !== (hasStoredBrief(layout) ? layout : undefined)) return null;
     return out;
 }
 

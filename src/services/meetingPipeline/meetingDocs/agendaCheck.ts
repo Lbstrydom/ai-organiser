@@ -4,6 +4,8 @@
  */
 import type { AgendaPoint, AgendaState } from './agenda';
 import type { DocumentKind } from './documentTypes';
+import { MOMENT } from '../execBriefRender';
+import { isLevels, layoutEvidence } from '../meetingNoteFormat';
 import { clausePoint, MAX_AGENDA_POINTS, secondsOf, type EntryKind } from '../meetingFunctions';
 import type { AgendaSaid } from '../../minutes/minutesEvidence';
 import { formatClock } from '../transcriptFile';
@@ -42,12 +44,14 @@ export function reflectedLines(note: string, sections: readonly string[] = SAID_
     const out: string[] = [];
     let inside = false;
     let callout = false;
+    // A note in levels shows the time behind a line; it is no part of what the line says
+    const timed = isLevels(layoutEvidence(note));
     for (const raw of note.split(/\r?\n/)) {
         const l = raw.trim();
         callout = l.startsWith('>') && (callout || /^>\s*\[!aio-(?:decision|risk)\]/.test(l));
         if (/^##\s/.test(l)) inside = sections.includes(l);
         else if (l.startsWith('<!--')) inside = false;
-        else if ((inside && l !== '') || (callouts && callout)) out.push(l);
+        else if ((inside && l !== '') || (callouts && callout)) out.push(timed ? l.replace(MOMENT, '') : l);
     }
     return out;
 }

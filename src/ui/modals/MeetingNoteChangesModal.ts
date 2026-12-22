@@ -22,6 +22,7 @@ import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/r
 import { REPAIR_FAILED, repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
 import { nameContainer } from '../utils/domUtils';
 import { MeetingPartsSection, type PartsOffer } from './meetingPartsSection';
+import { renderKindSection, type KindOffer } from './meetingKindSection';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
@@ -34,6 +35,8 @@ export type NoteChangesWindowService = Pick<NoteChangesService, 'read' | 'prepar
  * started after the window closes; `hasNotes` says whether the person's notes file has entries. Never run on its own.
  */
 export interface RemakeOffer {
+    /** For a note in levels: its kind, and the remake in the other one */
+    kind?: KindOffer;
     run(): void; hasNotes(): Promise<boolean>;
     /** A remake that carries nothing of the note's summary over (a brief note only: its earlier lines are otherwise kept as written) */
     fresh?(): void;
@@ -127,6 +130,7 @@ export class MeetingNoteChangesModal extends Modal {
         this.problem = el.createEl('p', { cls: 'ai-organiser-plaud-error ai-organiser-hidden', attr: { role: 'alert' } });
         this.repairButton = this.button(el.createDiv({ cls: `${CLS}-buttons` }), t.repairLayout, () => void this.repair());
         this.repairButton.addClass('ai-organiser-hidden');
+        if (this.remake?.kind) renderKindSection(el, this.plugin, this.remake.kind, () => this.phase === 'write' || this.phase === 'done', () => this.close());
         if (this.parts) {
             const parts = this.parts;
             const free = (): boolean => this.phase === 'write' || this.phase === 'done';

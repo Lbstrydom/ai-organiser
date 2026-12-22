@@ -4,8 +4,8 @@
  * call; nothing reads it yet.
  */
 import type { ActionEvidence } from '../minutes/minutesEvidence';
-import { actionsBounds, actionsHeadingOf } from './meetingActions';
-import { actionLine, ownerHeading, writtenActions, type MeetingAction } from './meetingNoteFormat';
+import { actionsBounds, actionsHeadingOf, layoutOf } from './meetingActions';
+import { NO_OWNER, actionLine, isLevels, ownerHeading, underLines, writtenActions, type MeetingAction } from './meetingNoteFormat';
 import { kindOf, parseObject, writeWhole, type RecordPorts } from './meetingRecord';
 
 export interface WrittenLine {
@@ -19,6 +19,10 @@ export interface WrittenLine {
     due?: string;
     at?: string;
     evidence: ActionEvidence;
+    /** The lines written under it (a note in levels), only when there are any */
+    under?: string[];
+    /** Its group carries the line saying its owner was not there */
+    away?: true;
 }
 
 /** The evidence of a stored action, or null when it has none or it is not usable. */
@@ -33,7 +37,9 @@ export function evidenceOf(a: MeetingAction): ActionEvidence | null {
 
 /** The lines of the actions section that read exactly as these actions were written. A line the person changed already is not among them. */
 export function linesAsWritten(note: string, actions: readonly MeetingAction[], myNames: readonly string[]): WrittenLine[] {
-    const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames), line: actionLine(a, '') }));
+    const layout = layoutOf(note);
+    const nobody = layout !== undefined && isLevels(layout) ? NO_OWNER : 'Unassigned';
+    const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames, nobody), line: actionLine(a, '', layout) }));
     const out: WrittenLine[] = [];
     let person = '';
     const lines = note.split(/\r?\n/);
@@ -50,7 +56,8 @@ export function linesAsWritten(note: string, actions: readonly MeetingAction[], 
         const evidence = i < 0 ? null : evidenceOf(left[i].a);
         if (!evidence) continue;
         const [{ a }] = left.splice(i, 1);
-        out.push({ id: `aio-${id}`, person, line, text: a.text, ...(a.due ? { due: a.due } : {}), ...(a.at ? { at: a.at } : {}), evidence });
+        const under = underLines(a, layout);
+        out.push({ id: `aio-${id}`, person, line, text: a.text, ...(a.due ? { due: a.due } : {}), ...(a.at ? { at: a.at } : {}), evidence, ...(under.length > 0 ? { under } : {}), ...(isLevels(layout) && a.away ? { away: true as const } : {}) });
     }
     return out;
 }
@@ -69,11 +76,14 @@ export async function keepWrittenLines(p: Omit<RecordPorts, 'sha'>, meetingId: s
 }
 
 /** The kept lines (heading and exact line) of a meeting's last write; null when there is no usable record on this computer. */
-export async function readWrittenLines(files: RecordPorts['files'], meetingId: string): Promise<Array<{ person: string; line: string }> | null> {
+export async function readWrittenLines(files: RecordPorts['files'], meetingId: string): Promise<Array<{ person: string; line: string; under?: string[]; away?: true }> | null> {
     try {
         const r = parseObject(await files.read(writtenName(meetingId)));
         if (!r || r.v !== 1 || !Array.isArray(r.lines)) return null;
         const lines = r.lines.map((l: unknown) => (typeof l === 'object' && l !== null ? l as Record<string, unknown> : {}));
-        return lines.every((l) => typeof l.person === 'string' && typeof l.line === 'string') ? lines.map((l) => ({ person: l.person as string, line: l.line as string })) : null;
+        const under = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+        return lines.every((l) => typeof l.person === 'string' && typeof l.line === 'string')
+            ? lines.map((l) => ({ person: l.person as string, line: l.line as string, ...(under(l.under) ? { under: l.under } : {}), ...(l.away === true ? { away: true as const } : {}) }))
+            : null;
     } catch { return null; }
 }

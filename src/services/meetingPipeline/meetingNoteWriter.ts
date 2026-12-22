@@ -9,11 +9,12 @@ import { Result, err, ok } from '../../core/result';
 import { advance, type JournalEntry } from './processingJournal';
 import {
     GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, lintMeetingNote, renderNoteBody, withLayoutKey, withMeetingFrontmatter,
-    type NoteContent, type RenderOptions,
+    type NoteContent, type RenderOptions, isLevels,
 } from './meetingNoteFormat';
 import { actionsHeadingFor, layoutGuard } from './meetingActions';
 import { finalizeBrief } from './execBriefFinish';
 import { lintBrief } from './execBriefRender';
+import { lintLevels } from './levelsRender';
 import { putDocuments, takeDocuments } from './meetingDocs/documentBlock';
 import { putTaskLists, takeTaskLists } from './meetingDocs/taskBlock';
 import { stripNamesWaiting } from './namesWaitingBlock';
@@ -72,12 +73,14 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     if (body.split(/\r?\n/).some((l) => l.trim() === actionsHeadingFor('classic'))) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
     // The actions heading of the layout written. A brief note is made only for a note without a Next steps heading of the person's own
     // (plan D6 1a): one that appeared since is a changed note, made again.
-    const brief = content.kind === 'meeting' && content.layout === 'brief' ? content.brief : null;
-    const heading = actionsHeadingFor(brief ? 'brief' : 'classic');
+    const stored = content.kind === 'meeting' && content.layout !== undefined ? content : null;
+    const brief = stored?.brief ?? null;
+    const layout = stored?.layout ?? 'classic';
+    const heading = actionsHeadingFor(layout);
     if (brief && linesOutsideCode(body).some((l) => l.trim() === heading)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
 
     const rendered = renderNoteBody(content, opts);
-    if (lintMeetingNote(rendered, heading).length > 0 || (brief && lintBrief(rendered, brief).length > 0)) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
+    if (lintMeetingNote(rendered, heading).length > 0 || (brief && (isLevels(layout) ? lintLevels(rendered, layout).length > 0 : lintBrief(rendered, brief).length > 0))) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
 
     const adds: Record<string, string> = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
     // The brief layout is bound to the note by its property, written together with its content (plan D5, D6), through the one YAML-aware
@@ -90,7 +93,7 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
             const bare = withLayoutKey(text, 'classic');
             return bare === null ? { kind: 'refuse', code: 'plaud-process-note-changed' } : { kind: 'write', text: bare };
         }
-        const keyed = withLayoutKey(text, 'brief');
+        const keyed = withLayoutKey(text, layout);
         if (keyed === null) return { kind: 'refuse', code: 'plaud-process-note-changed' };
         const made = finalizeBrief(keyed, brief, opts.myNames);
         return made.ok ? { kind: 'write', text: made.value } : { kind: 'refuse', code: made.error };

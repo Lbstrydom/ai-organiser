@@ -1,0 +1,4130 @@
+{
+ "_base": "c415e18e",
+ "classic: first write": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000001-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-faxkqv\n- [ ] Share the photos [at:: 01:30] ^aio-w1dcnx\n\n### Ben\n- [ ] Call the neighbour ^aio-29kif6\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
+    "options": {
+     "maxTokens": 32384,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "dca4d54ff5c74e82275c7256f64ce0a308123311ed00c24e3e21aac6a7a0dfea",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
+  },
+  "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-faxkqv",
+       "line": {
+        "blockId": "aio-faxkqv",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 33
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-w1dcnx",
+       "line": {
+        "blockId": "aio-w1dcnx",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 34
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-29kif6",
+       "line": {
+        "blockId": "aio-29kif6",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 37
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Consulted"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Proposed, not agreed: Build a pond (01:10)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "f195b3b44d05e805d79a51f1d56866673319c6c23bf327ae0d56772815a05921"
+ },
+ "classic: remake untouched": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000002-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
+    "options": {
+     "maxTokens": 32384,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "dca4d54ff5c74e82275c7256f64ce0a308123311ed00c24e3e21aac6a7a0dfea",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 33
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 34
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 37
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Consulted"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Proposed, not agreed: Build a pond (01:10)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "f195b3b44d05e805d79a51f1d56866673319c6c23bf327ae0d56772815a05921"
+ },
+ "classic: remake edited": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000003-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
+    "options": {
+     "maxTokens": 32384,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "dca4d54ff5c74e82275c7256f64ce0a308123311ed00c24e3e21aac6a7a0dfea",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 33
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 34
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour on Monday",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 37
+       },
+       "fingerprint": "269e92b3003295827b45e363123d62830b6e990638676376d98b0ce424953eb7",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour on Monday</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour on Monday",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour on Monday"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Consulted"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Proposed, not agreed: Build a pond (01:10)"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "f7d66685b55bfd498fc0da71bcef404a12f054bc4495d9c7c63502babb4aa718"
+ },
+ "brief: first write": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000001-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-faxkqv\n- [ ] Share the photos [at:: 01:30] ^aio-w1dcnx\n\n### Ben\n- [ ] Call the neighbour ^aio-29kif6\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
+    "options": {
+     "maxTokens": 32384,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "f2310f30000f978c243939497a6ed7f63e4f81fee504ceef0579d6129eb0bd68",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 2033,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "824d2ed9f082f9f86782127f325566a6c7da1ebb35444ed58ffb5b64ed3f2883",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
+  },
+  "digest": "ac865085c381fec5f8de56310a5501cb5a86aa596b5ceefe603d0e44c3e8c426",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-faxkqv",
+       "line": {
+        "blockId": "aio-faxkqv",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 39
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-w1dcnx",
+       "line": {
+        "blockId": "aio-w1dcnx",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 40
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-29kif6",
+       "line": {
+        "blockId": "aio-29kif6",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 43
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "layout": "brief",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "bottom",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The hall stays free on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Your move: 2 actions, the first due 18 Dec"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "decided",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "open",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Not agreed: Build a pond"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "agenda",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda: 2 of 3 covered · Still to cover: Parking"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "worth",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Agenda by point"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Hedge: action (00:20)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Party place: decided (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Parking: not reached"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 5,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "9f3fea8bb9d930a2976670351753852a3dbb0039e53b3bf168c41595d6ce676f"
+ },
+ "brief: remake untouched": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000002-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
+    "options": {
+     "maxTokens": 32384,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "2411ea7b69ef8d8308e7b70391f95ce66e2d15be06061d3ea4d59d144bb5fd3e",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 2033,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "4c67dce6a85fb1f5d36632f6b405ac26c9ba985d3b6120360315c304cc9c04b4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "ac865085c381fec5f8de56310a5501cb5a86aa596b5ceefe603d0e44c3e8c426",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 39
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 40
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 43
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "layout": "brief",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "bottom",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The hall stays free on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Your move: 2 actions, the first due 18 Dec"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "decided",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "open",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Not agreed: Build a pond"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "agenda",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda: 2 of 3 covered · Still to cover: Parking"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "worth",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Agenda by point"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Hedge: action (00:20)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Party place: decided (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Parking: not reached"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 5,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "9f3fea8bb9d930a2976670351753852a3dbb0039e53b3bf168c41595d6ce676f"
+ },
+ "brief: remake edited": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000003-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
+    "options": {
+     "maxTokens": 32384,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "2411ea7b69ef8d8308e7b70391f95ce66e2d15be06061d3ea4d59d144bb5fd3e",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 2033,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "7aee6712c35d1bdcf8b917fbff46612d1db52dcc9531952cc30b5a6c5ba90982",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "ac865085c381fec5f8de56310a5501cb5a86aa596b5ceefe603d0e44c3e8c426",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 39
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 40
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour on Monday",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 43
+       },
+       "fingerprint": "269e92b3003295827b45e363123d62830b6e990638676376d98b0ce424953eb7",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour on Monday</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour on Monday",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "layout": "brief",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "bottom",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The hall stays free on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Your move: 2 actions, the first due 18 Dec"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "decided",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "open",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Not agreed: Build a pond"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour on Monday"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "agenda",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda: 2 of 3 covered · Still to cover: Parking"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "worth",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Agenda by point"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Hedge: action (00:20)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Party place: decided (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Parking: not reached"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "5a33c389d121a2fa1625736e273c59967c74d217717e0dd0aa4021309e2bd586"
+ },
+ "brief: back to classic": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000004-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
+    "options": {
+     "maxTokens": 32384,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "dca4d54ff5c74e82275c7256f64ce0a308123311ed00c24e3e21aac6a7a0dfea",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "7aee6712c35d1bdcf8b917fbff46612d1db52dcc9531952cc30b5a6c5ba90982",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 33
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 34
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour on Monday",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 37
+       },
+       "fingerprint": "269e92b3003295827b45e363123d62830b6e990638676376d98b0ce424953eb7",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour on Monday</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour on Monday",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour on Monday"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Consulted"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Proposed, not agreed: Build a pond (01:10)"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "f7d66685b55bfd498fc0da71bcef404a12f054bc4495d9c7c63502babb4aa718"
+ },
+ "classic with parts: first write": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000001-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-faxkqv\n- [ ] Share the photos [at:: 01:30] ^aio-w1dcnx\n\n### Ben\n- [ ] Call the neighbour ^aio-29kif6\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
+    "options": {
+     "maxTokens": 40842,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "dca4d54ff5c74e82275c7256f64ce0a308123311ed00c24e3e21aac6a7a0dfea",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
+  },
+  "digest": "e2ac5692fcac32350023a2c0b358ec9719cbcc9b3e4bd866784c57c02d9c540a",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-faxkqv",
+       "line": {
+        "blockId": "aio-faxkqv",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 33
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-w1dcnx",
+       "line": {
+        "blockId": "aio-w1dcnx",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 34
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-29kif6",
+       "line": {
+        "blockId": "aio-29kif6",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 37
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Consulted"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Proposed, not agreed: Build a pond (01:10)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "f195b3b44d05e805d79a51f1d56866673319c6c23bf327ae0d56772815a05921"
+ },
+ "classic with parts: remake untouched": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000002-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- **The party** — The party is in the garden.\n\n### Decided\n- The party is in the garden (00:40)\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
+    "options": {
+     "maxTokens": 40842,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "1c644f8aa0e522020f7c84cb38b7468f4e873d0b45bbeaf539379009f892fe31",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "9ea4968d2dd9c1c8dd64604fb5d01e82dfae9b6c1649b5f1832d617800e99ad5",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 36
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 37
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 40
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party",
+          "bold": true
+         },
+         {
+          "text": " — The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "f1415e7d20ec8c9f4ba13135ce3516e97c12a489927dae0ffd17e4f362e97bb9"
+ },
+ "classic with parts: remake edited": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000003-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- **The party** — The party is in the garden.\n\n### Decided\n- The party is in the garden (00:40)\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
+    "options": {
+     "maxTokens": 40842,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "1c644f8aa0e522020f7c84cb38b7468f4e873d0b45bbeaf539379009f892fe31",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "9ea4968d2dd9c1c8dd64604fb5d01e82dfae9b6c1649b5f1832d617800e99ad5",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 36
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 37
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour on Monday",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 40
+       },
+       "fingerprint": "269e92b3003295827b45e363123d62830b6e990638676376d98b0ce424953eb7",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour on Monday</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour on Monday",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour on Monday"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party",
+          "bold": true
+         },
+         {
+          "text": " — The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "ca24b0d5e39630a032b2f3619a6a9ca84252d6f3e5c8b92618356168e256838a"
+ },
+ "brief with parts: first write": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000001-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-faxkqv\n- [ ] Share the photos [at:: 01:30] ^aio-w1dcnx\n\n### Ben\n- [ ] Call the neighbour ^aio-29kif6\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
+    "options": {
+     "maxTokens": 40842,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "f2310f30000f978c243939497a6ed7f63e4f81fee504ceef0579d6129eb0bd68",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 2033,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "824d2ed9f082f9f86782127f325566a6c7da1ebb35444ed58ffb5b64ed3f2883",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
+  },
+  "digest": "1dc45b5439b7fbb4a274e0c4134a6341da4d29a5c7049f9fc28804252224ce6d",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-faxkqv",
+       "line": {
+        "blockId": "aio-faxkqv",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 39
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-w1dcnx",
+       "line": {
+        "blockId": "aio-w1dcnx",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 40
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-29kif6",
+       "line": {
+        "blockId": "aio-29kif6",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 43
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "layout": "brief",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "bottom",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The hall stays free on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Your move: 2 actions, the first due 18 Dec"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "decided",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "open",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Risk: Rain on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Not agreed: Build a pond"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "agenda",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda: 2 of 3 covered · Still to cover: Parking"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "worth",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Agenda by point"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Hedge: action (00:20)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Party place: decided (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Parking: not reached"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 5,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "9f3fea8bb9d930a2976670351753852a3dbb0039e53b3bf168c41595d6ce676f"
+ },
+ "brief with parts: remake untouched": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000002-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Also discussed\n- **The party** — The party is in the garden.\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
+    "options": {
+     "maxTokens": 40842,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "c8bd438e6a20bb31ef14bc678f1d9252c9afcc262aa40e46f551d74dc5c7465e",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 2033,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "adcd439a32e27ebaf4756fe4125f34237182329a76a316cb5dc0e6bd6645c453",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "c7e39b61712c4c509c2824adf32795fc6573a74b575325aa5f68f89c2775712a",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 37
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 38
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 41
+       },
+       "fingerprint": "e60ad299744b1d2360ce4450a73a8ec9fc0ba63510ff6d49920557c01b889da8",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "layout": "brief",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "bottom",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The hall stays free on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Your move: 2 actions, the first due 18 Dec"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "decided",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "agenda",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda: 2 of 3 covered · Still to cover: Parking"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "worth",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Agenda by point"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Hedge: action (00:20)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Party place: decided (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Parking: not reached"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Also discussed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party",
+          "bold": true
+         },
+         {
+          "text": " — The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Check these"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The words behind these actions were not found in the transcript:"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 5,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Ben: Call the neighbour"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "3a14c524201c1c802ca00aa2f26c7a01172b596cef380833bd2ce5279bae23fe"
+ },
+ "brief with parts: remake edited": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000003-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Also discussed\n- **The party** — The party is in the garden.\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
+    "options": {
+     "maxTokens": 40842,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "c8bd438e6a20bb31ef14bc678f1d9252c9afcc262aa40e46f551d74dc5c7465e",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 2033,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "3afb30c9d7d90359553a9734e6f2c5961499629fe539571558e367262b60cae7",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "c7e39b61712c4c509c2824adf32795fc6573a74b575325aa5f68f89c2775712a",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 37
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 38
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour on Monday",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 41
+       },
+       "fingerprint": "269e92b3003295827b45e363123d62830b6e990638676376d98b0ce424953eb7",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour on Monday</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour on Monday",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "layout": "brief",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "bottom",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The hall stays free on the day"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Your move: 2 actions, the first due 18 Dec"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "decided",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour on Monday"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "agenda",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda: 2 of 3 covered · Still to cover: Parking"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "worth",
+      "blocks": [
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 2,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Agenda by point"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Hedge: action (00:20)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Party place: decided (00:40)"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 3,
+        "start": 1,
+        "runs": [
+         {
+          "text": "Parking: not reached"
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Also discussed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 4,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party",
+          "bold": true
+         },
+         {
+          "text": " — The party is in the garden."
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "f77c35fb5d0e7d7eff615f14efbfb150ee9fc598b8a25103f77b3b23326a6eb2"
+ },
+ "brief with parts: back to classic": {
+  "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000004-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- **The party** — The party is in the garden.\n\n### Decided\n- The party is in the garden (00:40)\n<!-- /aio:meeting-minutes -->\n",
+  "calls": [
+   {
+    "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
+    "options": {
+     "maxTokens": 40842,
+     "timeoutMs": 300000,
+     "label": "minutes-whole",
+     "enableThinking": true
+    }
+   },
+   {
+    "prompt": "1c644f8aa0e522020f7c84cb38b7468f4e873d0b45bbeaf539379009f892fe31",
+    "prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "options": {
+     "maxTokens": 5734,
+     "disableThinking": true,
+     "timeoutMs": 120000
+    }
+   }
+  ],
+  "kept": {
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "3afb30c9d7d90359553a9734e6f2c5961499629fe539571558e367262b60cae7",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
+  },
+  "digest": "9ea4968d2dd9c1c8dd64604fb5d01e82dfae9b6c1649b5f1832d617800e99ad5",
+  "review": {
+   "meetings": [
+    {
+     "notePath": "n.md",
+     "title": "Garden",
+     "recorded": "2026-12-15",
+     "meetingId": "m1",
+     "rows": [
+      {
+       "key": "m1#aio-i5eadf",
+       "line": {
+        "blockId": "aio-i5eadf",
+        "text": "Order the hedge plants",
+        "due": "2026-12-18",
+        "at": "00:20",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 36
+       },
+       "fingerprint": "be9688b4f9182ff4976d2347fb7110bc106900b74d8d13a2649dd11a34b3aebc",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-vmmiio",
+       "line": {
+        "blockId": "aio-vmmiio",
+        "text": "Share the photos",
+        "at": "01:30",
+        "ticked": false,
+        "heading": "Anna",
+        "ownerKind": "mine",
+        "line": 37
+       },
+       "fingerprint": "bffb0a5a41c084e54d28e9615ce32a33e2f246a5d0a5c2c3d4bb4a0900691098",
+       "ownerKind": "mine",
+       "state": "open",
+       "selectable": true
+      },
+      {
+       "key": "m1#aio-bjm8wg",
+       "line": {
+        "blockId": "aio-bjm8wg",
+        "text": "Call the neighbour on Monday",
+        "ticked": false,
+        "heading": "Ben",
+        "ownerKind": "other",
+        "line": 40
+       },
+       "fingerprint": "269e92b3003295827b45e363123d62830b6e990638676376d98b0ce424953eb7",
+       "ownerKind": "other",
+       "state": "other-person",
+       "selectable": false
+      }
+     ],
+     "pending": 2,
+     "needsId": false
+    }
+   ],
+   "pending": 2
+  },
+  "copy": {
+   "html": "<p><strong>Anna</strong></p><ul><li>Order the hedge plants (due 18 Dec)</li><li>Share the photos</li></ul><p><strong>Ben</strong></p><ul><li>Call the neighbour on Monday</li></ul>",
+   "plain": "Anna\n- Order the hedge plants (due 18 Dec)\n- Share the photos\n\nBen\n- Call the neighbour on Monday",
+   "count": 3
+  },
+  "doc": {
+   "ok": true,
+   "value": {
+    "kind": "meeting",
+    "title": "Meeting 1",
+    "date": "2026-12-02",
+    "sections": [
+     {
+      "id": "glance",
+      "blocks": [
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Agenda:",
+          "bold": true
+         },
+         {
+          "text": " Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "runs": [
+         {
+          "text": "Documents:",
+          "bold": true
+         },
+         {
+          "text": " garden"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "actions",
+      "actions": [
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Order the hedge plants"
+         }
+        ],
+        "due": "2026-12-18",
+        "done": false
+       },
+       {
+        "owner": "Anna",
+        "runs": [
+         {
+          "text": "Share the photos"
+         }
+        ],
+        "done": false
+       },
+       {
+        "owner": "Ben",
+        "runs": [
+         {
+          "text": "Call the neighbour on Monday"
+         }
+        ],
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "minutes",
+      "blocks": [
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Informed"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The nursery is open on Saturday"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 0,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party",
+          "bold": true
+         },
+         {
+          "text": " — The party is in the garden."
+         }
+        ]
+       },
+       {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+         {
+          "text": "Decided"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "ordered": false,
+        "level": 0,
+        "list": 1,
+        "start": 1,
+        "runs": [
+         {
+          "text": "The party is in the garden (00:40)"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "leftOut": []
+   }
+  },
+  "word": "ca24b0d5e39630a032b2f3619a6a9ca84252d6f3e5c8b92618356168e256838a"
+ }
+}

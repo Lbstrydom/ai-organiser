@@ -4,11 +4,11 @@
  * document and listed in `leftOut`, never dropped silently.
  */
 import { err, ok, type Result } from '../../core/result';
-import { ACTIONS_GUIDANCE, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, fenceCloses, fenceOpener, type Layout } from './meetingNoteFormat';
-import { actionsHeadingFor, layoutOf, parseMeetingActions } from './meetingActions';
-import { BRIEF_HEADING, type SectionId } from './execBriefShape';
+import { ACTIONS_GUIDANCE, AWAY_LINE, LAYOUT_KEY, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, fenceCloses, fenceOpener, isLevels, type Layout } from './meetingNoteFormat';
+import { WHY_LINE, actionsHeadingFor, layoutOf, parseMeetingActions } from './meetingActions';
+import { BRIEF_HEADING, LEVELS_HEADING, type SectionId } from './execBriefShape';
 
-export interface Run { text: string; bold?: boolean; italic?: boolean; strike?: boolean }
+export interface Run { text: string; bold?: boolean; italic?: boolean; strike?: boolean; /** starts on a line of its own */ newLine?: true }
 
 export type Block =
     | { type: 'heading'; level: number; runs: Run[] }
@@ -19,16 +19,16 @@ export type Block =
     | { type: 'table'; rows: Run[][][] }
     | { type: 'code'; lines: string[] };
 
-export interface DocumentAction { owner: string; runs: Run[]; due?: string; done: boolean }
+export interface DocumentAction { owner: string; runs: Run[]; due?: string; done: boolean; why?: string; dueNeeded?: true }
 /** `bottom` … `added`: the sections of a brief note besides its actions and Detailed minutes (`minutes`) */
-export type TextSectionId = 'glance' | 'minutes' | 'summary' | 'ideas' | 'bottom' | 'decided' | 'open' | 'agenda' | 'worth' | 'added';
+export type TextSectionId = 'glance' | 'minutes' | 'summary' | 'ideas' | 'bottom' | 'decided' | 'open' | 'agenda' | 'worth' | 'added' | 'inShort' | 'changes' | 'topics' | 'questions' | 'meaning' | 'terms';
 export type Section = { id: TextSectionId; blocks: Block[] } | { id: 'actions'; actions: DocumentAction[] };
 
 /** `above`: before the first section. `section`: a section of the person's own. `under`: own text inside a known section. `hidden`: after a comment that never closes. */
 export interface LeftOut { where: 'above' | 'section' | 'under' | 'hidden'; heading: string }
 
-/** `layout`: 'brief' for a note in the brief layout (its actions section is "Next steps"); absent for every other note */
-export interface MeetingDocument { kind: 'meeting' | 'voice'; layout?: 'brief'; title: string; date?: string; sections: Section[]; leftOut: LeftOut[] }
+/** `layout`: set for a note drawn from a stored brief (its actions section has that layout's name); absent for every other note */
+export interface MeetingDocument { kind: 'meeting' | 'voice'; layout?: Exclude<Layout, 'classic'>; title: string; date?: string; sections: Section[]; leftOut: LeftOut[] }
 
 /** Far above any real note (a four hour meeting is under 100,000). */
 export const MAX_NOTE_CHARS = 1_000_000;
@@ -279,7 +279,19 @@ const briefName = (id: Exclude<SectionId, 'next'>): string => BRIEF_HEADING[id].
  * The sections of each kind of note, by heading. A brief note is told by its `aio-layout` property, as every reader of its actions tells
  * it (`layoutOf`): its top sections lie in the glance block, Next steps holds the actions, and the rest lie in the minutes block.
  */
-const SECTIONS: Record<'meeting' | 'brief' | 'voice', ReadonlyMap<string, KnownSection>> = {
+const headingName = (heading: string): string => heading.replace(/^#+\s+/, '');
+const SECTIONS: Record<'meeting' | 'brief' | 'levels' | 'info' | 'voice', ReadonlyMap<string, KnownSection>> = {
+    levels: new Map<string, KnownSection>([
+        [headingName(LEVELS_HEADING.inShort), { id: 'inShort', owned: 'glance' }], [headingName(LEVELS_HEADING.decided), { id: 'decided', owned: 'glance' }], [headingName(LEVELS_HEADING.open), { id: 'open', owned: 'glance' }],
+        [actionsName('levels'), 'actions'],
+        [headingName(LEVELS_HEADING.topics), { id: 'topics', owned: 'minutes' }], [headingName(LEVELS_HEADING.added), { id: 'added', owned: 'minutes' }],
+    ]),
+    info: new Map<string, KnownSection>([
+        [headingName(LEVELS_HEADING.inShort), { id: 'inShort', owned: 'glance' }], [headingName(LEVELS_HEADING.changes), { id: 'changes', owned: 'glance' }], [headingName(LEVELS_HEADING.meaning), { id: 'meaning', owned: 'glance' }],
+        [headingName(LEVELS_HEADING.topics), { id: 'topics', owned: 'glance' }], [headingName(LEVELS_HEADING.questions), { id: 'questions', owned: 'glance' }], [headingName(LEVELS_HEADING.terms), { id: 'terms', owned: 'glance' }],
+        [actionsName('info'), 'actions'],
+        [headingName(LEVELS_HEADING.added), { id: 'added', owned: 'minutes' }],
+    ]),
     meeting: new Map<string, KnownSection>([['At a glance', { id: 'glance', owned: 'glance' }], [actionsName('classic'), 'actions'], ['Detailed minutes', { id: 'minutes', owned: 'minutes' }]]),
     brief: new Map<string, KnownSection>([
         [briefName('bottom'), { id: 'bottom', owned: 'glance' }], [briefName('decided'), { id: 'decided', owned: 'glance' }], [briefName('open'), { id: 'open', owned: 'glance' }],
@@ -368,8 +380,10 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
         else parts[parts.length - 1].lines.push(l);
     }
 
-    const brief = p.kind === 'meeting' && layoutOf(text) === 'brief';
-    const known = SECTIONS[brief ? 'brief' : p.kind];
+    const written = p.kind === 'meeting' ? layoutOf(text) : 'classic';
+    const layout = written === 'classic' ? undefined : written;
+    const levels = isLevels(written);
+    const known = SECTIONS[layout ?? p.kind];
     const sections: Section[] = [];
     const leftOut: LeftOut[] = [];
     const named = new Set<string>();
@@ -392,12 +406,15 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
         seen.add(part.heading);
         if (spec === 'actions') {
             // Only this section's own lines are read, so a task anywhere else in the note cannot appear as an action.
-            // The lines stand alone under the classic heading: they carry no property, so they read as a classic note's section
-            const source = [actionsHeadingFor('classic'), ...part.lines.map((l) => l.text)].join('\n');
+            // The lines stand alone under the classic heading: they carry no property, so they read as a classic note's section. A note in
+            // levels keeps its property and heading, so that its bold, Why and "needed" are read as what they are
+            const head = levels ? ['---', `${LAYOUT_KEY}: ${written}`, '---', actionsHeadingFor(written)] : [actionsHeadingFor('classic')];
+            const source = [...head, ...part.lines.map((l) => l.text)].join('\n');
             const actions = parseMeetingActions(source, p.myNames, p.kind === 'voice').lines
-                .map((a): DocumentAction => ({ owner: plainText(inlineRuns(a.heading)), runs: inlineRuns(a.text), ...(a.due ? { due: a.due } : {}), done: a.ticked }));
+                .map((a): DocumentAction => ({ owner: plainText(inlineRuns(a.heading)), runs: inlineRuns(a.text), ...(a.due ? { due: a.due } : {}), done: a.ticked, ...(a.why ? { why: plainText(inlineRuns(a.why)) } : {}), ...(a.dueNeeded ? { dueNeeded: true as const } : {}) }));
             if (actions.length > 0) sections.push({ id: 'actions', actions });
-            if (hasText(part.lines.filter((l) => !isActionsText(l)))) leave('under', part.heading);
+            const appLine = (l: Line): boolean => levels && !l.fenced && (l.text.trim() === AWAY_LINE || WHY_LINE.test(l.text));
+            if (hasText(part.lines.filter((l) => !isActionsText(l) && !appLine(l)))) leave('under', part.heading);
             continue;
         }
         // Inside its markers the section is the pipeline's; what lies outside them is the person's. No markers: it runs to the next heading.
@@ -411,5 +428,5 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
     }
     if (hidden) leave('hidden', '');
     if (sections.length === 0) return err('meeting-word-empty');
-    return ok({ kind: p.kind, ...(brief ? { layout: 'brief' as const } : {}), title: title || p.basename.replace(/^\d{4}-\d{2}-\d{2}\s+/, ''), ...(date ? { date } : {}), sections, leftOut });
+    return ok({ kind: p.kind, ...(layout ? { layout } : {}), title: title || p.basename.replace(/^\d{4}-\d{2}-\d{2}\s+/, ''), ...(date ? { date } : {}), sections, leftOut });
 }

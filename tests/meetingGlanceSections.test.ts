@@ -387,7 +387,7 @@ describe('generation', () => {
         expect(seen.prompt).toContain('"sections"');
         expect(seen.prompt!.startsWith(buildMeetingSectionsPrompt('', 'English').slice(0, 200))).toBe(true);
         expect(seen.max).toBe(Math.ceil((SECTIONS_OUT_CHARS / 3.5) * 1.25) + 64);
-        expect(made.ok && made.value.layout !== 'brief' && 'schemaVersion' in made.value.glance && made.value.glance.schemaVersion).toBe(2);
+        expect(made.ok && made.value.layout === undefined && 'schemaVersion' in made.value.glance && made.value.glance.schemaVersion).toBe(2);
         expect(made.ok && made.value.title).toBe('Bolivia power delivery review');
     });
     it('an unusable sections reply is the existing generation error', async () => {

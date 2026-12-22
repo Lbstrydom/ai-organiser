@@ -27,7 +27,7 @@ export function meetingFieldsPostProcessor(el: HTMLElement, ctx: MarkdownPostPro
             if (m.index > last) frag.appendChild(el.ownerDocument.createTextNode(text.slice(last, m.index).replace(/\s+$/, ' ')));
             const span = el.ownerDocument.createElement('span');
             span.className = 'ai-organiser-meeting-field';
-            span.textContent = m[1] === 'due' ? `due ${m[2]}` : m[2];
+            span.textContent = m[1] !== 'due' ? m[2] : m[2].trim() === 'needed' ? 'date needed' : `due ${m[2]}`;
             frag.appendChild(span);
             last = m.index + m[0].length;
         }
