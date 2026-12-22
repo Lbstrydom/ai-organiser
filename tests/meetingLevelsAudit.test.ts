@@ -20,6 +20,9 @@ describe('a request of an information meeting', () => {
     });
     it('gets no day the quote does not speak of', () => {
         expect(ask('Send your gardening hours to the secretary', 'Friday')[0].due).toBeUndefined();
+        const next = buildLevels({ ...x, lines: [{ at: 60, speaker: 'Ben', text: 'Please send your gardening hours next month.' }] },
+            { asks: [{ text: 'Send your gardening hours', who: 'everyone', by: 'Friday', at: '01:00', quote: 'send your gardening hours next month' }] });
+        expect(next.ok && next.value.actions[0].due).toBeUndefined();
     });
 });
 

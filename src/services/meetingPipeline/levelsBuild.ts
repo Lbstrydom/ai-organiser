@@ -205,7 +205,9 @@ function asksOf(raw: unknown, x: LevelsInput, g: Grounding): { actions: MeetingA
         const quote = str(a.quote);
         if (text === '' || at === null || !g.talk.quoted(quote, at) || !g.talk.numbersSaid(text, at) || !g.talk.wordsSaid(text, at, quote)) { g.dropped++; continue; }
         const by = clean(a.by, LEVELS_BOUNDS.lead);
-        const due = hasTimeWord(quote) ? dueFor(by, x.day) : undefined;
+        // The day as the quote itself says it: another time word there vouches for nothing
+        const spoken = ` ${plainWordsOf(quote).join(' ')} `;
+        const due = hasTimeWord(quote) && spoken.includes(` ${plainWordsOf(by).join(' ')} `) ? dueFor(by, x.day) : undefined;
         if (by !== '' && !due && g.talk.wordsSaid(by, at)) text = `${text} (by ${by})`;
         texts.push(text);
         const who = str(a.who);
