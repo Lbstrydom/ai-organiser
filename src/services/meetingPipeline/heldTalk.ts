@@ -94,10 +94,13 @@ export function numbersWithUnits(text: string): Array<{ n: string; unit: string 
 export const unitsAgree = (a: string, b: string): boolean => a === b || ((a === '' || b === '') && a !== '%' && b !== '%');
 
 const SCALE: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
-/** The amounts of a text, "414M" and "414 million" alike; a percentage is told apart from a plain number */
-const amountsOf = (text: string): string[] => [...text.toLowerCase().matchAll(/(\d+(?:[.,]\d+)*)\s*(%|(?:percent|thousand|million|billion|bn|mn|k|m)\b)?/g)].map((m) => {
-    const n = Number(m[1].replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.'));
-    return m[2] === '%' || m[2] === 'percent' ? `${n}%` : String(n * (SCALE[m[2] ?? ''] ?? 1));
+/**
+ * The amounts of a text, "414M" and "414 million" alike; a percentage is told apart from a plain number, and an amount below zero ("-10M",
+ * "minus 10 million") from one above it. The dash of a range ("4-5 days") is no minus.
+ */
+const amountsOf = (text: string): string[] => [...text.toLowerCase().matchAll(/((?<![^\s(])(?:[-−–][$€£]?|minus\s+))?(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(%|(?:percent|thousand|million|billion|bn|mn|k|m)\b)?/g)].map((m) => {
+    const n = (m[1] === undefined ? 1 : -1) * Number(m[2].replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.'));
+    return m[3] === '%' || m[3] === 'percent' ? `${n}%` : String(n * (SCALE[m[3] ?? ''] ?? 1));
 });
 /** Whether `text` gives every figure `row` gives, two or more, about the same thing (a word of substance in common), however they are written */
 export function sameFigures(row: string, text: string): boolean {

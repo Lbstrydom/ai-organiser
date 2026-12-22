@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { sameFigures } from '../src/services/meetingPipeline/heldTalk';
 
+it('a loss is not a profit, and a range has no minus', () => {
+    const loss = 'Plant profit is -10M against a 20M forecast';
+    expect(sameFigures(loss, 'Plant profit is 10M against a 20M forecast')).toBe(false);
+    expect(sameFigures('Plant profit is minus 10 million against 20 million', loss)).toBe(true);
+    expect(sameFigures('Plant profit is −€10M against €20M', loss)).toBe(true);
+    expect(sameFigures('Sorting plants takes 4-5 days', 'Sorting plants takes 4 or 5 days')).toBe(true);
+    expect(sameFigures('Plants sell for 4 – 5 euro', 'Plants sell for 4 to 5 euro')).toBe(true);
+    expect(sameFigures('Plant profit: 20M forecast, 5M -10M actual', 'Plant profit: 20M forecast, 5M and 10M actual')).toBe(false);
+});
+
 describe('the same figures, however they are written', () => {
     const line = 'Plant sales stand at 1,414M against a 450M forecast; about 20% arrives in January';
     it.each([
