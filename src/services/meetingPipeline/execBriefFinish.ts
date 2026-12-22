@@ -131,6 +131,12 @@ export function keepBriefIn(files: BriefStoreFiles, dir: string, path: string, m
     });
 }
 
+/** Keeps a copy of a note's text at `path` in the plugin folder (one per meeting: a later copy takes its place), before a fresh start replaces its summary */
+export async function keepNoteCopyIn(files: BriefStoreFiles, dir: string, path: string, text: string): Promise<void> {
+    if (!(await files.exists(dir))) await files.mkdir(dir);
+    await files.write(path, text);
+}
+
 /** The store with this write's brief first, any older entry of the same write replaced, and at most BRIEF_STORE_KEEP kept */
 export function withStoredBrief(store: ExecBriefStoreV1 | null, meetingId: string, writeId: string, brief: ExecBriefV1): ExecBriefStoreV1 {
     const old = store !== null && store.meetingId === meetingId ? store.briefs.filter((b) => b.writeId !== writeId) : [];

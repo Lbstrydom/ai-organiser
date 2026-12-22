@@ -188,6 +188,14 @@ export const removePart = (note: string, id: string): Result<string> => (stuckEa
 export const takeDocuments = (body: string): { rest: string; block: string } => takeOwned(DOCS_BLOCK, body);
 export const putDocuments = (note: string, block: string): string => putOwned(DOCS_BLOCK, note, block);
 
+/** The lines of today's part of one document (by its id) in the note's Agenda check; null when the note has none, or only an earlier version's */
+export function partLinesOf(note: string, id: string): string[] | null {
+    const lines = linesOf(note);
+    const block = findBlock(lines);
+    const part = block.state === 'ok' ? block.parts.find((p) => p.id === id && !p.legacy) : undefined;
+    return part === undefined ? null : lines.slice(part.start + 1, part.end);
+}
+
 /** For readers of earlier notes: what stands in the documents block was not said in the meeting. */
 export function withoutDocuments(text: string): string {
     return takeDocuments(text).rest;

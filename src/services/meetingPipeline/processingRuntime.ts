@@ -7,7 +7,8 @@ import { Platform, TFile } from 'obsidian';
 import { agendaPathOf, documentListOf } from './agendaLink';
 import { documentKeys, wordsOf, type ContextDocument } from './meetingDocs/documentContext';
 import type { ReadDocument } from './meetingDocs/documentTypes';
-import { isAgendaForCheck, meetingAgendaPoints, type AgendaForCheck, type AgendaRead, type AgendaSource } from './meetingDocs/agendaCheck';
+import { isAgendaForCheck, keepSettledBefore, listedBefore, meetingAgendaPoints, reflectedLines, type AgendaForCheck, type AgendaRead, type AgendaSource } from './meetingDocs/agendaCheck';
+import { partLinesOf } from './meetingDocs/documentBlock';
 import { carryForward, priorMattersOf, withoutTakenOut, type PriorMatter } from './priorMatters';
 import { execLayoutOn, meetingFunctionsOn } from './meetingFunctions';
 import { getModelOutputLimit } from '../tokenLimits';
@@ -39,7 +40,8 @@ import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcriptionRecipient } from './meetingEgress';
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
-import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, parseBriefStore, refreshFromStore, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
+import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, keepNoteCopyIn, parseBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
+import { namesShown, renamedBrief, renamedNote, renamesOf, writtenNames } from './people/renameInNote';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -57,7 +59,7 @@ import { saveDocumentFile as saveDocumentFileVia } from './meetingDocs/documentF
 import { MyNotesStore } from './noteChanges/myNotesStore';
 import { NOTES_PROPERTY, notesForReading, type MyNoteEntry } from './noteChanges/myNotes';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
-import { confirmedSpeakers, knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
+import { confirmedSpeakers, isGenericSpeaker, knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
 import { ANSWER_CHANGED, MADE_FOR_OTHER_SETTINGS, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
 import type { Corrected, MeetingNamesService, Rewritten } from './people/meetingNamesService';
@@ -795,8 +797,12 @@ export class ProcessingRuntime {
         }
     }
 
-    /** `opts.reuse`: the remake only changes which parts are told in full, so the meeting's last reading serves again when nothing else changed. */
-    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true } = {}): Promise<Result<Rewritten>> {
+    /**
+     * `how.reuse`: the remake only changes which parts are told in full, so the meeting's last reading serves again when nothing else changed.
+     * `how.fresh`: the person starts fresh: the note's earlier lines are not carried (`priorMatters.ts`), and nothing the earlier version's
+     * Agenda check counted as settled is kept so; the note as it was is kept first, in the plugin folder (`keepCopyBeforeFresh`).
+     */
+    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true } = {}): Promise<Result<Rewritten>> {
         // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
         const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
@@ -849,7 +855,13 @@ export class ProcessingRuntime {
         const keep = this.unwritten;
         const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
         this.partsMade.delete(entry.meetingId);
-        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value);
+        // Starting fresh: the note as it is now is kept before anything is made, so it can be found again; without that copy nothing is made.
+        if (how.fresh === true) {
+            const copied = await this.keepCopyBeforeFresh(entry.meetingId, text.value);
+            if (!copied.ok) return err(copied.error);
+        }
+        const fresh = how.fresh === true;
+        const made = reuse && keep && !fresh ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -921,6 +933,67 @@ export class ProcessingRuntime {
         if (edited.ok && wrote.layout.brief && plan.target === 'brief') await this.keepBrief(entry.meetingId, opts.writeId, wrote.layout.brief);
         if (edited.ok) await this.writeAgendaCheck(notePath, made.value, signal);
         return edited.ok ? ok({ newActions }) : err(edited.error);
+    }
+
+    /**
+     * New names for the speakers of a finished note, put right in the note as it stands: no model is asked. The summary names people only by
+     * the names its speakers had when it was written (`writtenNames`: the newest each label was filed under, or the label), so each old name
+     * becomes the new one in the owned blocks and in the brief the note was written with (`renameInNote.ts`); the actions move as on any
+     * answer, inside the same lock and receipt as a remake with names. The person's own text, a Bottom line they edited, and Decided and
+     * Still open lines are kept as they are, apart from the names.
+     *
+     * Null, and the summary is made again as before, when it cannot be done so: no names service or no answer that counts, an added call
+     * transcript that changed in more than the names, two speakers who had one name, no glance block, or a brief note whose brief is not on file.
+     */
+    async renameNote(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten> | null> {
+        const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
+        const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
+        const entry = identity ? this.entries().find((e) => e.meetingId === identity.meetingId) : undefined;
+        const names = this.deps.names?.();
+        if (!text.ok || text.value === null || !entry?.transcriptPath || !names) return null;
+        if (!this.notePathAllowed(notePath)) return err('plaud-process-kept-out');
+        const file = await this.vault.readText(entry.transcriptPath);
+        const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
+        if (!parsed) return null;
+        const decided = await names.decideAgain(entry, parsed.lines);
+        if (!decided.ok || decided.value.do !== 'go') return null;
+        const answer = decided.value.named;
+        // An added call transcript must say the same as when the note was made, apart from the names
+        const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
+        const addedFile = await this.added.read(meeting);
+        if (!addedFile.ok) return null;
+        let used: string | undefined;
+        if (addedFile.value !== null) {
+            const planned = await this.planNote(entry.meetingId);
+            if (!planned.ok || planned.value.plan.do === 'correct' || (planned.value.plan.do === 'rewrite' && planned.value.plan.reason !== 'names')) return null;
+            used = planned.value.used;
+        }
+        const renames = renamesOf(writtenNames(answer.labels, names.knownActions(entry.meetingId).filed), answer.labels);
+        if (renames === null) return null;
+        const writeId = crypto.randomUUID();
+        const rendered = renamedNote(text.value, renames, writeId);
+        // Everyone named now must already stand in the summary under their old name: a person it never mentions needs a new reading
+        const shown = [...answer.labels.filter((l) => !isGenericSpeaker(l.name)).map((l) => l.name), ...answer.present];
+        if (rendered === null || !namesShown(rendered, shown)) return null;
+        // A brief note's Bottom line is made again from its brief, so the brief it was written with must be on file, and gets the names too
+        let brief: ExecBriefV1 | undefined;
+        let store: Result<ExecBriefStoreV1 | null> | undefined;
+        if (layoutOf(text.value) === 'brief') {
+            const read = await this.briefStore(entry.meetingId);
+            const was = glanceWriteId(text.value);
+            const stored = read.ok && read.value !== null && was !== undefined ? read.value.briefs.find((b) => b.writeId === was) : undefined;
+            brief = stored ? renamedBrief(stored.brief, renames) ?? undefined : undefined;
+            if (!brief || !read.ok || read.value === null) return null;
+            store = ok(withStoredBrief(read.value, entry.meetingId, writeId, brief));
+        }
+        const done = await this.regenerateNamed(names, answer, entry.meetingId, {
+            notePath, baseline: text.value, writeId, rendered, newActions: 0, heard: parsed.lines, request, addedCounts: () => null, fixes: [],
+            renderFor: (current) => ({ rendered: renamedNote(current, renames, writeId) ?? rendered }), ...(store ? { store } : {}),
+        });
+        if (done.ok && brief) await this.keepBrief(entry.meetingId, writeId, brief);
+        if (done.ok && used !== undefined) await this.noteMade(entry, used, answer);
+        if (done.ok) logger.debug('MeetingPipeline', `New names were put into the note without a new reading (${renames.length} name(s))`);
+        return done;
     }
 
     /**
@@ -1035,7 +1108,7 @@ export class ProcessingRuntime {
 
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
     private async regenerateNamed(
-        names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; heard: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[]; swap?: NamedSwap; layout: RemakeLayout; renderFor?: (current: string) => { rendered: string; layout: RemakeLayout } },
+        names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; heard: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout; renderFor?: (current: string) => { rendered: string; layout?: RemakeLayout }; store?: Result<ExecBriefStoreV1 | null> },
     ): Promise<Result<Rewritten>> {
         await names.refresh();
         const changed = names.answerCounts(meetingId, answer);
@@ -1053,12 +1126,12 @@ export class ProcessingRuntime {
      * actions, checked against the note and the decisions at the moment of writing. `left`: why no action moved.
      */
     private async writeNamed(
-        names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout; renderFor?: (current: string) => { rendered: string; layout: RemakeLayout } },
+        names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout; renderFor?: (current: string) => { rendered: string; layout?: RemakeLayout }; store?: Result<ExecBriefStoreV1 | null> },
     ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped' }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
         // Actions moved without a remake: the brief the note was written with, read before the lock, makes "Your move" again
-        const store = w.layout ? ok(null) : await this.briefStore(meetingId);
+        const store = w.store ?? (w.layout ? ok(null) : await this.briefStore(meetingId));
         return this.deps.actions().relabel(meetingId, async (decided) => {
             if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok<{ left?: string; stayed?: number; bottomKept?: BottomKept }>({ left: decided.error }) };
             let found = false;
@@ -1466,6 +1539,21 @@ export class ProcessingRuntime {
     }
 
     /**
+     * The note as it is before a fresh start replaces its summary, kept in the plugin folder (`<meeting id>.before-fresh.md`, the latest
+     * one only) so nothing the person wrote is gone for good. Not being able to keep it stops the remake.
+     */
+    private async keepCopyBeforeFresh(meetingId: string, text: string): Promise<Result<void>> {
+        const dir = `${this.plugin.manifest.dir ?? ''}/plaud-processing`;
+        try {
+            await keepNoteCopyIn(this.plugin.app.vault.adapter, dir, `${dir}/${meetingId}.before-fresh.md`, text);
+            return ok(undefined);
+        } catch (e) {
+            logger.warn('MeetingPipeline', 'Could not keep the note before starting fresh', e);
+            return err('meeting-fresh-copy-failed');
+        }
+    }
+
+    /**
      * Keeps the brief a brief write rendered, right after the note was written with it (the note is the source of truth: the brief is
      * used only for the write id its glance block carries). Not being able to costs only "Your move" on a later action change.
      */
@@ -1681,14 +1769,16 @@ export class ProcessingRuntime {
     }
 
     /**
-     * The reading with the earlier matters it passed over. Only when the talk changed since the note was made (`heard` on file and not the
-     * talk's now) are those the talk does not hold whole dropped; unchanged or unknown, every one is kept.
+     * The reading with the note's earlier lines. Of the same talk (unchanged or unknown), every line is kept as the note says it and a row of
+     * the reading that tells the same matter again goes; only when the talk changed since the note was made (`heard` on file and not the
+     * talk's now: an added call transcript, documents, notes or corrections) does the new reading win, and earlier lines the talk does not
+     * hold whole are dropped (`carryForward`).
      */
-    private withPrior(settled: SettledMinutes | undefined, prior: { matters: readonly PriorMatter[]; heard?: string }, lines: readonly TranscriptLine[], heard: string | undefined): SettledMinutes | undefined {
+    private withPrior(settled: SettledMinutes | undefined, prior: { matters: readonly PriorMatter[]; heard?: string }, lines: readonly TranscriptLine[], heard: string | undefined, agenda: readonly string[]): SettledMinutes | undefined {
         if (!settled || prior.matters.length === 0) return settled;
         const talkChanged = prior.heard !== undefined && heard !== undefined && prior.heard !== heard;
-        const out = carryForward(settled, prior.matters, lines, { talkChanged });
-        if (out.carried.length > 0 || out.dropped.length > 0) logger.debug('MeetingPipeline', `The remake kept ${out.carried.length} earlier matter(s) the new reading passed over; ${out.dropped.length} the changed transcript does not hold were dropped`);
+        const out = carryForward(settled, prior.matters, lines, { talkChanged, agenda });
+        if (out.carried.length > 0 || out.dropped.length > 0) logger.debug('MeetingPipeline', `The remake kept ${out.carried.length} earlier line(s) as written (${out.replaced} reading row(s) told the same matter again); ${out.dropped.length} the changed talk does not hold were dropped`);
         return out.settled;
     }
 
@@ -1826,7 +1916,7 @@ export class ProcessingRuntime {
      * `target`: the layout a remake decided for the note (plan D6). Absent for a note written for the first time: then the brief layout
      * when it is wanted and the note as read has no Next steps heading of the person's own, else the classic one from the same reading.
      */
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string, fresh = false): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
         const present = answered ?? [];
@@ -1849,7 +1939,7 @@ export class ProcessingRuntime {
         const shownAgenda = agendaInCheck ? [] : agenda;
         let forCheck: AgendaForCheck | undefined;
         // A remake of a brief note accounts for the matters the note it replaces showed (`priorMatters.ts`).
-        const prior = again && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
+        const prior = again && !fresh && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
         const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
         const words = documents.length > 0 ? wordsOf(documents) : [];
         const added = entry.kind === 'meeting' && transcriptPath
@@ -1867,8 +1957,10 @@ export class ProcessingRuntime {
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
         this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior.matters) };
-        // What the talk is, kept with a brief so its remake knows whether the talk changed since (`ExecBriefV1.heard`); names are not part of it
-        const heard = layout === 'brief' && functions ? await hashText(JSON.stringify(lines.map((l) => [l.at, l.text]))) : undefined;
+        // What the reading was given, kept with a brief so its remake knows whether that changed since (`ExecBriefV1.heard`): the talk, and
+        // the documents and the person's notes when there are any (a note without them keeps the hash it always had); names are not part of it
+        const talk = lines.map((l) => [l.at, l.text]);
+        const heard = layout === 'brief' && functions ? await hashText(JSON.stringify(documents.length > 0 || notes.length > 0 ? { talk, documents: documents.length > 0 ? [words, documentKeys(documents)] : [], notes } : talk)) : undefined;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1913,7 +2005,7 @@ export class ProcessingRuntime {
                             },
                         } : {}),
                     });
-                    const reading = this.withPrior(content.settled, prior, ls, heard);
+                    const reading = this.withPrior(content.settled, prior, ls, heard, agenda);
                     // The note uses the reading without its parts; with kept choices, each part told as chosen. Off: the reading as it is.
                     // Only the standard layout is drawn from the reading by code; another style keeps its own text, so it is told in full.
                     const standard = content.json.metadata?.style === 'standard';
@@ -1930,7 +2022,10 @@ export class ProcessingRuntime {
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // What became of each agenda point, from the checked reading, in every minutes style: the Agenda check is the agenda's place in all of them
-                    forCheck = agendaSource && settled ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled), settled.agendaSaid) } : undefined;
+                    const points = agendaSource && settled ? meetingAgendaPoints(agenda, minutesRows(settled), settled.agendaSaid) : [];
+                    // A remake keeps settled what the note's earlier check of this very agenda (its id is the file's checksum) counted as settled
+                    const before = again && agendaSource && noteText !== null && !fresh ? partLinesOf(noteText, agendaSource.sha256.slice(0, 12)) : null;
+                    forCheck = agendaSource && settled ? { source: agendaSource, points: before === null ? points : keepSettledBefore(points, listedBefore(before), reflectedLines(noteText ?? '', ['## Still open'], false)) } : undefined;
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
                         const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);

@@ -1,0 +1,110 @@
+/**
+ * New names for the speakers of a finished note, without reading the meeting again (pure). The summary names people only by the names its
+ * speakers had when it was made ("Speaker 2", or a name given then), so a note whose only change is the speakers' names is the same note
+ * with those names put right: each old name becomes the new one, as a whole word, in the plugin's own blocks (the glance and the minutes)
+ * and in the brief it was written with. The actions are left to the move that already exists for them. No model call.
+ */
+import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN } from '../meetingNoteFormat';
+import { blockSpan } from '../meetingNoteWriter';
+import { isStoredExecBrief } from '../execBrief';
+import type { ExecBriefV1 } from '../execBriefShape';
+import { isGenericSpeaker } from '../speakerLabels';
+import type { FiledNames } from './relabelActions';
+
+export interface Rename { from: string; to: string }
+
+/** The names a speaker label had when the note was written: the newest it was filed under, else the label itself (a speaker left unnamed) */
+export function writtenNames(labels: readonly { label: string }[], filed: FiledNames): Array<{ label: string; name: string }> {
+    return labels.map(({ label }) => {
+        const names = isGenericSpeaker(label) ? filed.find((f) => f.label === label)?.names ?? [] : [];
+        return { label, name: names.length > 0 ? names[names.length - 1] : label };
+    });
+}
+
+const firstWord = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
+
+/**
+ * What changes, from the names the note was written with to the names now, by speaker label. A full name that changes its first word changes
+ * that first word alone too ("Anna" for "Anna Berg"), when no other speaker had that first word. Null when it cannot be said which new name
+ * an old one is: two speakers had one name and now have two.
+ */
+export function renamesOf(before: readonly { label: string; name: string }[], after: readonly { label: string; name: string }[]): Rename[] | null {
+    const out: Rename[] = [];
+    for (const { label, name } of after) {
+        const from = (before.find((b) => b.label === label)?.name ?? label).trim();
+        const to = name.trim();
+        if (from === '' || to === '' || from === to) continue;
+        const same = out.find((r) => r.from === from);
+        if (same && same.to !== to) return null;
+        // One old name for two speakers, of whom only one is renamed: which of them a line is about cannot be told
+        if (before.filter((b) => b.name.trim() === from).length > 1) return null;
+        if (!same) out.push({ from, to });
+    }
+    const firsts: Rename[] = [];
+    for (const r of out) {
+        const [f, t] = [firstWord(r.from), firstWord(r.to)];
+        if (isGenericSpeaker(r.from) || f === r.from || f === t || f.length < 2 || out.some((o) => o.from === f)) continue;
+        if (before.filter((b) => firstWord(b.name) === f).length > 1 || after.some((a) => firstWord(a.name) === f && a.name.trim() !== r.from)) continue;
+        firsts.push({ from: f, to: t });
+    }
+    return [...out, ...firsts];
+}
+
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Every old name as a whole word replaced by its new one, all at once (two speakers who swap names swap) */
+export function renameText(text: string, renames: readonly Rename[]): string {
+    if (renames.length === 0) return text;
+    const byFrom = new Map(renames.map((r) => [r.from, r.to]));
+    const pattern = [...byFrom.keys()].sort((a, b) => b.length - a.length).map(escape).join('|');
+    return text.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${pattern})(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), (m) => byFrom.get(m) ?? m);
+}
+
+const OWNED: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE]];
+
+/**
+ * The note with the names put right in its owned blocks only, and the glance block marked with `writeId`, the write that changes it. The
+ * marker lines keep their words; the person's own text and the actions, outside the blocks, are not touched. Null: the note has no glance block.
+ */
+export function renamedNote(note: string, renames: readonly Rename[], writeId: string): string | null {
+    if (blockSpan(note, GLANCE_OPEN, GLANCE_CLOSE) === null) return null;
+    let out = note;
+    for (const [open, close] of OWNED) {
+        const span = blockSpan(out, open, close);
+        if (!span) continue;
+        const block = out.slice(span.start, span.end).split('\n').map((line) => {
+            if (line.startsWith(GLANCE_OPEN)) return line.replace(/ write=[\w-]+/, ` write=${writeId}`);
+            return line.startsWith('<!--') ? line : renameText(line, renames);
+        }).join('\n');
+        out = out.slice(0, span.start) + block + out.slice(span.end);
+    }
+    return out;
+}
+
+/**
+ * Whether every one of `names` stands in the note's owned blocks, as a whole word. A person named now whom the summary does not mention at
+ * all (someone who was there and never named, or named for the first time) cannot be put in by a change of names: only a new reading can.
+ */
+export function namesShown(note: string, names: readonly string[]): boolean {
+    const blocks = OWNED.map(([open, close]) => { const span = blockSpan(note, open, close); return span ? note.slice(span.start, span.end) : ''; }).join('\n');
+    return names.every((n) => {
+        const name = n.trim();
+        return name === '' || new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escape(name)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(blocks);
+    });
+}
+
+/** Keys of a brief whose values are no words of the meeting */
+const NOT_WORDS: ReadonlySet<string> = new Set(['id', 'ids', 'by', 'heard', 'v', 'emphasis', 'at']);
+
+/** The brief a note was written with, with the names put right in every line of it; null when the result is no valid brief */
+export function renamedBrief(brief: ExecBriefV1, renames: readonly Rename[]): ExecBriefV1 | null {
+    const walk = (v: unknown, key = ''): unknown => {
+        if (NOT_WORDS.has(key)) return v;
+        if (typeof v === 'string') return renameText(v, renames);
+        if (Array.isArray(v)) return v.map((x) => walk(x));
+        if (typeof v === 'object' && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+        return v;
+    };
+    const out = walk(brief);
+    return isStoredExecBrief(out) ? out : null;
+}

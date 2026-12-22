@@ -123,9 +123,23 @@ describe('only a Decided or Still open line of the new reading holds an earlier 
         expect(carryForward(fresh, [STARTER], LINES).carried).toEqual([STARTER]);
     });
 
-    it('the same matter in Decided or Still open of the new reading: its wording wins, and the earlier line is not added', () => {
+    it('the same matter in Decided or Still open of a new reading of other talk: its wording wins, and the earlier line is not added', () => {
         const fresh = reading({ risks: [{ text: 'The mill closes for two weeks, so flour deliveries might stop over the holidays.' }] });
-        expect(carryForward(fresh, [FLOUR], LINES)).toEqual({ settled: fresh, carried: [], dropped: [] });
+        expect(carryForward(fresh, [FLOUR], LINES, { talkChanged: true })).toEqual({ settled: fresh, carried: [], dropped: [], replaced: 0 });
+    });
+
+    it('the same matter in a new reading of the same talk: the earlier line stays as it was, and the new row goes', () => {
+        const fresh = reading({ risks: [{ text: 'The mill closes, so flour deliveries might stop over the holidays.' }] });
+        const out = carryForward(fresh, [FLOUR], LINES);
+        expect(out).toMatchObject({ carried: [FLOUR], replaced: 1 });
+        expect(minutesRows(out.settled).filter((r) => r.kind === 'risk' && r.text !== '').map((r) => r.text)).toEqual([FLOUR.text]);
+    });
+
+    it('a new row of the same matter that says more (here how long) stays beside the earlier line', () => {
+        const longer = 'The mill closes for two weeks, so flour deliveries might stop over the holidays.';
+        const out = carryForward(reading({ risks: [{ text: longer }] }), [FLOUR], LINES);
+        expect(out).toMatchObject({ carried: [FLOUR], replaced: 0 });
+        expect(minutesRows(out.settled).filter((r) => r.kind === 'risk' && r.text !== '').map((r) => r.text)).toEqual([longer, FLOUR.text]);
     });
 
     it('"prod" is "production": the same decision in both words is one matter, never shown twice', () => {
@@ -135,7 +149,11 @@ describe('only a Decided or Still open line of the new reading holds an earlier 
         const earlier: PriorMatter = { kind: 'decision', text: 'Ordering mode will be disabled in production.' };
         const fresh = reading({ decisions: [{ text: 'The ordering function will be disabled in prod.', quote: 'switched off in the live shop', source_timecodes: ['05:00'], state: 'agreed', made: 'here' }] });
         expect(tellsMatter(earlier.text, 'The ordering function will be disabled in prod.')).toBe(true);
-        expect(carryForward(fresh, [earlier], LINES).carried).toEqual([]);
+        expect(carryForward(fresh, [earlier], LINES, { talkChanged: true }).carried).toEqual([]);
+        // The same talk: the earlier line is kept, and the decision in other words is not shown beside it
+        const same = carryForward(fresh, [earlier], LINES);
+        expect(same).toMatchObject({ carried: [earlier], replaced: 1 });
+        expect(minutesRows(same.settled).filter((r) => r.kind === 'decision').map((r) => r.text)).toEqual([earlier.text]);
     });
 });
 

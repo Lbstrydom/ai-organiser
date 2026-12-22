@@ -42,13 +42,16 @@ const under = (text: string, heading: string): string[] => parseMeetingActions(t
 const idIn = (text: string, words: string): string => parseMeetingActions(text, ['Louis'], false).lines.find((l) => l.text === words)!.blockId!;
 const lineOf = (text: string, words: string): string => text.split('\n').find((l) => l.includes(words))!;
 
-/** As the window does: the answer, then the rewrite with the actions that were shown. `ticked`: also those that are in doubt. */
-async function correct(r: PlaudRuntime, one: string | undefined, two: string | undefined, choices: ActionChoices = noChoices, ticked = false): Promise<{ plan: ActionPlan | null; next: string; done: Awaited<ReturnType<PlaudRuntime['names']['rewrite']>> }> {
+/**
+ * As the window does: the answer, then the rewrite with the actions that were shown. `ticked`: also those that are in doubt. `again`: the
+ * summary is asked to be written again (a new reading), as Write again does; without it, new names alone are put into the note as it is.
+ */
+async function correct(r: PlaudRuntime, one: string | undefined, two: string | undefined, choices: ActionChoices = noChoices, ticked = false, again = false): Promise<{ plan: ActionPlan | null; next: string; done: Awaited<ReturnType<PlaudRuntime['names']['rewrite']>> }> {
     const v = await open(r);
     const plan = r.names.planActions(v, speakers(one ?? 'Speaker 1', two ?? 'Speaker 2'), choices);
     const a = await r.names.answer(idOf(1), 'named', named(one, two), v.basis);
     if (!a.ok) throw new Error(a.error);
-    const done = await r.names.rewrite(idOf(1), plan ? { moves: plan.moves.filter((m) => ticked || !m.doubt), learned: plan.learned } : undefined);
+    const done = await r.names.rewrite(idOf(1), plan ? { moves: plan.moves.filter((m) => ticked || !m.doubt), learned: plan.learned } : undefined, again);
     await rest(r);
     return { plan, next: a.value.next, done };
 }
@@ -395,6 +398,34 @@ describe('speaker names on the actions a remake keeps', () => {
     });
 });
 
+describe('new names alone are never a new reading', () => {
+    it('a speaker named again: the summary has the new name, nothing is read again, and the person\'s own text keeps its words', async () => {
+        const { c, r } = await finished('names');
+        const mine = '\nMy own line: Anna Berg brings the cake.\n';
+        c.files.set(pathOf(c), note(c) + mine);
+        const calls = model.calls.prompts.length;
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(true);
+        expect(model.calls.prompts).toHaveLength(calls);
+        expect(note(c)).toContain('Present: Bo Lund, Anna Holm');
+        expect(note(c)).toContain(mine);
+        expect(note(c).replace(mine, '')).not.toContain('Anna Berg');
+        expect(under(note(c), 'Anna Holm')).toEqual(['Send the figures', 'Order the lunch', 'Call the hotel']);
+    });
+
+    it('someone there whom the summary never names: the meeting is read again', async () => {
+        const { c, r } = await finished('names');
+        const calls = model.calls.prompts.length;
+        const v = await open(r);
+        const plan = r.names.planActions(v, speakers('Bo Lund', 'Anna Holm'), noChoices);
+        expect((await r.names.answer(idOf(1), 'named', { ...named('Bo Lund', 'Anna Holm'), present: [{ name: 'Cy Dahl' }] }, v.basis)).ok).toBe(true);
+        expect((await r.names.rewrite(idOf(1), plan ? { moves: plan.moves.filter((m) => !m.doubt), learned: plan.learned } : undefined)).ok).toBe(true);
+        await rest(r);
+        expect(model.calls.prompts.length).toBeGreaterThan(calls);
+        expect(note(c)).toContain('Cy Dahl');
+    });
+});
+
 describe('sending and correcting at the same time', () => {
     it('sent before the write: nothing is written, the list is new, and the second try asks no model', async () => {
         const { c, r } = await finished('names');
@@ -402,14 +433,14 @@ describe('sending and correcting at the same time', () => {
         const one = await pick(r, 'Send the figures');
         const was = note(c);
         model.duringSummary = async () => { model.duringSummary = async () => undefined; expect(await r.actions.send([one])).toEqual({ ok: true, value: { sent: 1 } }); };
-        const first = await correct(r, 'Bo Lund', 'Anna Holm');
+        const first = await correct(r, 'Bo Lund', 'Anna Holm', noChoices, false, true);
         expect(first.done).toEqual({ ok: false, error: ACTIONS_CHANGED });
         expect(note(c)).toBe(was);
         const calls = model.calls.prompts.length;
         const v = await open(r);
         const plan = r.names.planActions(v, speakers('Bo Lund', 'Anna Holm'), noChoices)!;
         expect(plan).toMatchObject({ kept: 1 });
-        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(true);
+        expect((await r.names.rewrite(idOf(1), plan, true)).ok).toBe(true);
         expect(model.calls.prompts).toHaveLength(calls);
         expect(under(note(c), 'Anna Berg')).toEqual(['Send the figures']);
         expect(under(note(c), 'Anna Holm')).toEqual(['Order the lunch', 'Call the hotel']);
@@ -421,14 +452,14 @@ describe('sending and correcting at the same time', () => {
         await r.actions.claimReviewer();
         const one = await pick(r, 'Send the figures');
         model.duringSummary = async () => { model.duringSummary = async () => undefined; expect(await r.actions.send([one])).toEqual({ ok: true, value: { sent: 1 } }); };
-        const first = await correct(r, 'Bo Lund', 'Anna Holm');
+        const first = await correct(r, 'Bo Lund', 'Anna Holm', noChoices, false, true);
         expect(first.done).toEqual({ ok: false, error: ACTIONS_CHANGED });
         const calls = model.calls.prompts.length;
         // A setting the generation follows changes before the second try.
         c.settings.summaryLanguage = 'fr' as never;
         const v = await open(r);
         const plan = r.names.planActions(v, speakers('Bo Lund', 'Anna Holm'), noChoices)!;
-        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(true);
+        expect((await r.names.rewrite(idOf(1), plan, true)).ok).toBe(true);
         expect(model.calls.prompts.length).toBeGreaterThan(calls);
     });
 

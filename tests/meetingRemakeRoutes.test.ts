@@ -345,6 +345,30 @@ describe('a remake whose reading passes over an earlier risk', () => {
     });
 });
 
+describe('a remake of the same talk, and Start fresh', () => {
+    it('keeps an earlier risk as the note wrote it when the new reading tells it in other words, once', async () => {
+        const { c, r, path } = await written();
+        found = { ...FIRST, risks: [{ text: 'Storm damage to the rented marquee is possible on arrival' }, { text: CATERER }] };
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const text = note(c);
+        expect(text.split(`Risk: ${MARQUEE}`)).toHaveLength(2);
+        expect(text).not.toContain('Storm damage');
+    });
+    it('Start fresh reads anew and carries nothing over, after keeping the note as it was in the plugin folder', async () => {
+        const { c, r, path } = await written();
+        const before = note(c);
+        found = SECOND;
+        expect((await r.regenerate(path, undefined, { fresh: true })).ok).toBe(true);
+        r.stop();
+        const text = note(c);
+        expect(text).not.toContain(MARQUEE);
+        expect(text).not.toContain(CATERER);
+        const kept = [...c.hidden.entries()].find(([k]) => k.endsWith('.before-fresh.md'));
+        expect(kept?.[1]).toBe(before);
+    });
+});
+
 describe('a new recording claimed while the names planner fails', () => {
     it('a planner that rejects is logged, and the claim still returns its meeting id', async () => {
         const c = make(ON);

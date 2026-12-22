@@ -5,22 +5,26 @@
  * matter the new reading must account for. Worth knowing is not: a point told is the reading's to pick, and one said again in other words
  * would stand twice.
  *
- * A matter the new reading shows in Decided or Still open (`heldBy` against those rows only; an action, a point told or a row of the
- * detailed minutes about the same subject holds nothing) stays as the new reading says it: its wording wins. Any other comes back as the
- * note said it. Only when the talk itself changed since the note was made (an added call transcript, spelling corrections) is each line
- * checked against it again: every clause of it held by one stretch of the talk (`heldAt`), or the whole matter is dropped. A line is never
- * trimmed to what was found. No model call.
+ * Of the same talk (`talkChanged` false or unknown: no added call transcript, document or correction since), the note's lines are the record
+ * the person has read and may have edited: each is KEPT exactly as the note says it, in its kind and words. It is matched only against the
+ * new reading's own rows of Decided and Still open (`holdersOf`; an action, a point told or a row of the detailed minutes holds nothing).
+ * A row that tells the same matter as a kept line is removed, and its agenda point and time pass to the kept line; one that says something
+ * the kept lines do not (a new number, date, name or clause: `addsDetail`) stays beside it as its own line. A carried decision no row held
+ * is tied to the one agenda point whose words it says in full (`agendaTie`).
+ *
+ * Of changed talk, the new reading wins: a matter it shows stays as it says it, and any other line of the note is checked against the talk
+ * (every clause held by one stretch of it, `heldAt`) or dropped. A line is never trimmed to what was found. No model call.
  */
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import type { Decision, Risk } from '../prompts/minutesPrompts';
 import { KIND_SECTION, codeBottomLine, repeatsLine, storable, tellsMatter } from './execBrief';
 import { sameWord } from './execBriefFigure';
 import { BRIEF_HEADING, OPTIONS_LABEL, type ExecBriefV1, type Line } from './execBriefShape';
-import { minutesRows } from './leanMinutes';
-import { reflected } from './meetingDocs/agendaCheck';
+import { minutesRows, type FunctionRow } from './leanMinutes';
+import { pointWords, reflected } from './meetingDocs/agendaCheck';
 import { bullet } from './execBriefRender';
 import { fencedLines } from './meetingNoteFormat';
-import { heldAt, matterWordsOf } from './heldTalk';
+import { heldAt, matterWordsOf, numbersWithUnits, plainWordsOf, unitsAgree } from './heldTalk';
 import { formatClock, type TranscriptLine } from './transcriptFile';
 
 /** The kind a brief line was, by the letter of its id: D decided, Q question, R risk, O not agreed, P put off. */
@@ -150,84 +154,222 @@ export function withoutTakenOut(brief: ExecBriefV1, before: string, now: string)
     return { ...brief, bottom, sections: { ...brief.sections, decided, open } };
 }
 
-export interface Carried { settled: SettledMinutes; carried: PriorMatter[]; dropped: PriorMatter[] }
+export interface Carried {
+    settled: SettledMinutes; carried: PriorMatter[]; dropped: PriorMatter[];
+    /** Rows of the reading that told a kept line's matter again and were left out for it (the same talk only) */
+    replaced: number;
+}
 
 /** A word that stands in at most this many lines of the reading says which matter a line is about; one in more says little */
 const DISTINCT_ROWS = 2;
 
 /**
- * Whether one of `rows` tells the matter of `text`, whatever its kind and words: either tells the other (`tellsMatter`, both ways), or they
- * share at least three words of substance (by stem, numbers included), half of those of the shorter line, and two of the shared words are
- * ones that stand in no more than `DISTINCT_ROWS` of the rows. A negation does not make a line another matter here: when the new reading
- * holds the matter at all, it is the new reading's to say how it stands.
+ * Which of `rows` tell the matter of `text`, by place, whatever their kind and words: either tells the other (`tellsMatter`, both ways), or
+ * they share at least three words of substance (by stem, numbers included), half of those of the shorter line, and two of the shared words
+ * are ones that stand in no more than `DISTINCT_ROWS` of the rows. A negation does not make a line another matter here.
  */
-export function heldBy(text: string, rows: readonly string[]): boolean {
-    if (rows.some((h) => tellsMatter(text, h) || tellsMatter(h, text))) return true;
+export function holdersOf(text: string, rows: readonly string[]): number[] {
     const words = rows.map(matterWordsOf);
     const spread = (w: string): number => words.filter((ws) => ws.some((x) => sameWord(x, w))).length;
     const mine = matterWordsOf(text);
-    return words.some((theirs) => {
+    return rows.flatMap((h, i) => {
+        if (tellsMatter(text, h) || tellsMatter(h, text)) return [i];
+        const theirs = words[i];
         const [few, many] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine];
         const shared = few.filter((w) => many.some((x) => sameWord(x, w)));
-        return shared.length >= 3 && shared.length * 2 >= few.length && shared.filter((w) => spread(w) <= DISTINCT_ROWS).length >= 2;
+        return shared.length >= 3 && shared.length * 2 >= few.length && shared.filter((w) => spread(w) <= DISTINCT_ROWS).length >= 2 ? [i] : [];
     });
 }
 
+/** Whether one of `rows` tells the matter of `text` (`holdersOf`) */
+export const heldBy = (text: string, rows: readonly string[]): boolean => holdersOf(text, rows).length > 0;
+
+/** A row of the reading that can hold a matter: one of Decided or Still open */
+type TopRow = FunctionRow & { id: string };
 /** The rows of a reading that can hold a matter: those of Decided and Still open. An action, a point told or a row of the detailed minutes holds none. */
-const topRows = (settled: SettledMinutes): string[] => minutesRows(settled).filter((r) => KIND_SECTION[r.kind] === 'decided' || KIND_SECTION[r.kind] === 'open').map((r) => r.text);
+const topRowsOf = (settled: SettledMinutes): TopRow[] => minutesRows(settled).filter((r) => KIND_SECTION[r.kind] === 'decided' || KIND_SECTION[r.kind] === 'open');
 
 /**
- * `talkChanged`: the talk the note was made from is not the talk now (an added call transcript or spelling corrections since). Only then is
- * each earlier line checked against the talk again; unchanged, the earlier reading had the same evidence as this one, and a check by
- * words would only lose lines it grounded already. Unknown (a note made before this was kept): unchanged.
+ * `talkChanged`: what the note was made from is not what the reading had now (an added call transcript, spelling corrections, documents or
+ * the person's notes since). Then the new reading wins, and each earlier line it does not show is checked against the talk again.
+ * Unchanged, the earlier reading had the same evidence as this one: every line the note shows stays as it is written. Unknown (a note made
+ * before this was kept): unchanged. `agenda`: the agenda points the reading tied its rows to, so a carried decision can be tied too.
  */
-export interface CarryOptions { talkChanged?: boolean }
+export interface CarryOptions { talkChanged?: boolean; agenda?: readonly string[] }
+
+/** Words of a month or a day of the week: a row that names one the line does not has a date the line lacks */
+const DATE_WORD = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|q[1-4]|h[12])$/;
+/** Capitalised words that are no name: a pronoun, and a sentence's first word after a colon */
+const NO_NAME: ReadonlySet<string> = new Set(['i']);
+
+/** Names in a text: an acronym or a word with a capital that does not open a sentence ("EU-level" names "eu"), lower case */
+function namesIn(text: string): string[] {
+    const out: string[] = [];
+    for (const sentence of text.split(/[.!?:;]\s+|\(|\)/)) {
+        const tokens = sentence.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [];
+        tokens.forEach((t, i) => {
+            for (const part of t.split(/[-'’]/)) {
+                const acronym = /^\p{Lu}[\p{Lu}\p{N}]+$/u.test(part);
+                if (part.length >= 2 && (acronym || (i > 0 && /^\p{Lu}/u.test(part))) && !NO_NAME.has(part.toLowerCase())) out.push(part.toLowerCase());
+            }
+        });
+    }
+    return out;
+}
+
+/** The clauses of a row: split at a semicolon and at a comma before "and", "but", "while" or "whereas" */
+const clausesOf = (text: string): string[] => text.split(/;|,\s+(?:and|but|while|whereas)\s+|\s+but\s+/i).map((c) => c.trim()).filter((c) => c !== '');
 
 /**
- * The new reading with the matters of the previous version it lacks, each as the note said it. A matter the new reading shows in Decided or
- * Still open (`heldBy` against those rows) is left to it: its wording wins. A matter too short to judge that way is left to it only when one
- * of those rows says it whole (`repeatsLine`). While the talk changed (`talkChanged`), a matter the talk no longer holds whole (`heldAt`) is
- * dropped. A carried matter keeps the time the talk holds it at, when it does. It is never added twice. Ids follow on after the reading's own.
+ * Whether `row`, a row of the new reading that tells the matter of the kept lines `lines`, says something they do not: a number (with a
+ * unit that agrees) none of them has, a month or a day they do not name, a name none of them has, or a clause of at least three words of
+ * substance none of which stands in any line the note showed (`shown`). Such a row is shown as its own line beside the kept one: a matter
+ * twice is the cheaper mistake, a detail lost without a word is not. Anything else is the same matter in other words, and only the kept line stays.
+ */
+export function addsDetail(row: string, lines: readonly string[], shown: readonly string[]): boolean {
+    const own = lines.join(' ; ');
+    const theirs = numbersWithUnits(own);
+    // "one" with no unit is an article more often than a figure ("each member gives one prize")
+    if (numbersWithUnits(row).some((n) => !(n.n === '1' && n.unit === '') && !theirs.some((t) => t.n === n.n && unitsAgree(n.unit, t.unit)))) return true;
+    const words = plainWordsOf(own);
+    const has = (w: string): boolean => words.some((x) => x === w || sameWord(x, w));
+    if (plainWordsOf(row).some((w) => DATE_WORD.test(w) && !has(w))) return true;
+    if (namesIn(row).some((n) => !has(n))) return true;
+    const known = shown.flatMap(matterWordsOf);
+    return clausesOf(row).some((c) => {
+        const mine = matterWordsOf(c).filter((w) => !/^\d/.test(w));
+        return mine.length >= 3 && !mine.some((w) => known.some((x) => sameWord(x, w)));
+    });
+}
+
+/** The one agenda point whose words (two or more) a line says in full, 1 being the first; none, or more than one: undefined */
+export function agendaTie(text: string, agenda: readonly string[]): number | undefined {
+    const mine = plainWordsOf(text);
+    const fits = agenda.flatMap((p, i) => {
+        const w = pointWords(p);
+        return w.length >= 2 && w.every((x) => mine.some((y) => y === x || sameWord(y, x))) ? [i + 1] : [];
+    });
+    return fits.length === 1 ? fits[0] : undefined;
+}
+
+/**
+ * The new reading with the matters of the previous version, each as the note says it.
+ *
+ * The same talk (`talkChanged` not true): every earlier line is kept, its kind and its words, whether or not the new reading tells it. A
+ * line is matched only against the new reading's own rows of Decided and Still open (`holdersOf`; a line too short to judge that way, only
+ * by a row that says it whole, `repeatsLine`), never against another earlier line: two lines of one note are two matters. A row that tells
+ * the matter of a kept line is left out, and the line takes its agenda point, its time and its part; only a row that says something the
+ * line does not (`addsDetail`) stays as its own line. A row no earlier line tells is a new matter and stays.
+ *
+ * The talk changed: a matter the new reading shows is left to it (its wording wins); any other comes back as the note said it, unless the
+ * talk no longer holds it whole (`heldAt`): then it is dropped. A carried line keeps the time the talk holds it at, when it does, and a
+ * carried decision with no point of its own is tied to the one agenda point it says in full (`agendaTie`). Ids follow on after the reading's own.
  */
 export function carryForward(settled: SettledMinutes, prior: readonly PriorMatter[], lines: readonly TranscriptLine[], opts: CarryOptions = {}): Carried {
-    if (prior.length === 0) return { settled, carried: [], dropped: [] };
-    const held = topRows(settled);
-    const json = { ...settled.json, decisions: [...settled.json.decisions], risks: [...settled.json.risks], };
+    if (prior.length === 0) return { settled, carried: [], dropped: [], replaced: 0 };
+    const same = opts.talkChanged !== true;
+    const rows = topRowsOf(settled);
+    const texts = rows.map((r) => r.text);
+    const json = { ...settled.json, decisions: [...settled.json.decisions], risks: [...settled.json.risks] };
     const apart = { ...settled.apart, open: [...settled.apart.open], proposed: [...settled.apart.proposed], later: [...settled.apart.later] };
     const decisionTimes = { ...settled.decisionTimes };
     const riskTimes = { ...(settled.riskTimes ?? {}) };
     const carried: PriorMatter[] = [];
     const dropped: PriorMatter[] = [];
+    /** Each row of the reading that tells a kept line, with the lines it tells */
+    const told = new Map<number, string[]>();
+    const additions: Array<{ m: PriorMatter; from?: TopRow; at?: string }> = [];
     for (const m of prior) {
-        if (judgedTooShort(m.text) ? held.some((h) => repeatsLine(m.text, h)) : heldBy(m.text, held)) continue;
-        const at = heldAt(m.text, lines);
-        if (at === null && opts.talkChanged === true) { dropped.push(m); continue; }
-        const time = at === null ? undefined : formatClock(at);
-        const item: SetApart = { text: m.text, ...(time !== undefined ? { at: time } : {}) };
+        const holders = judgedTooShort(m.text) ? texts.flatMap((h, i) => (repeatsLine(m.text, h) ? [i] : [])) : holdersOf(m.text, texts);
+        if (!same && holders.length > 0) continue;
+        const from = same && holders.length > 0 ? rows[holders[0]] : undefined;
+        for (const i of same ? holders : []) told.set(i, [...(told.get(i) ?? []), m.text]);
+        const found = from?.at === undefined ? heldAt(m.text, lines) : null;
+        if (from === undefined && found === null && !same) { dropped.push(m); continue; }
+        additions.push({ m, ...(from ? { from } : {}), ...(from?.at !== undefined ? { at: from.at } : found !== null ? { at: formatClock(found) } : {}) });
+        carried.push(m);
+    }
+    // The rows a kept line stands for leave the reading; a decision by its id, any other row is emptied in its place, so the ids of the
+    // rows after it (`Q2`, `R3`, …) and what is keyed by them stay as they are.
+    let replaced = 0;
+    const shown = prior.map((m) => m.text);
+    for (const [i, kept] of told) {
+        const r = rows[i];
+        if (addsDetail(r.text, kept, shown)) continue;
+        replaced++;
+        removeRow(r, json, apart, decisionTimes, riskTimes);
+    }
+    const announced = settled.announced?.filter((id) => json.decisions.some((d) => d.id === id));
+    const unstated = settled.unstated.filter((id) => !/^D\d/.test(id) || json.decisions.some((d) => d.id === id));
+    for (const { m, from, at } of additions) {
+        const src = from ? sourceOf(from, settled) : undefined;
+        const part = typeof src?.part === 'string' ? { part: src.part } : {};
+        const tie = from?.agenda ?? (m.kind === 'decision' && opts.agenda ? agendaTie(m.text, opts.agenda) : undefined);
+        const item: SetApart = { text: m.text, ...(at !== undefined ? { at } : {}), ...(tie !== undefined ? { agenda: tie } : {}), ...part };
         if (m.kind === 'decision') {
             const id = `D${nextNumber(json.decisions.map((d) => d.id), 'D')}`;
-            const decision: Decision = { id, text: m.text, owner: '', due_date: '', verbatim_quote: '', confidence: 'medium', agenda_item_ref: null };
+            const decision: Decision = { id, text: m.text, owner: '', due_date: '', verbatim_quote: '', confidence: 'medium', agenda_item_ref: tie ?? null, ...part };
             json.decisions.push(decision);
-            if (time !== undefined) decisionTimes[id] = time;
+            if (at !== undefined) decisionTimes[id] = at;
         } else if (m.kind === 'risk') {
-            const risk: Risk = { id: `R${nextNumber(json.risks.map((r) => r.id), 'R')}`, text: m.text, impact: '', mitigation: '', owner: '', confidence: 'medium' };
+            const risk: Risk = { id: `R${nextNumber(json.risks.map((r) => r.id), 'R')}`, text: m.text, impact: '', mitigation: '', owner: '', confidence: 'medium', ...(tie !== undefined ? { agenda_item_ref: tie } : {}), ...part };
             json.risks.push(risk);
-            if (time !== undefined) riskTimes[risk.id] = time;
+            if (at !== undefined) riskTimes[risk.id] = at;
         } else if (m.kind === 'question') apart.open.push(item);
         else if (m.kind === 'proposed') apart.proposed.push(item);
         // A put-off line keeps the reason it was shown with, in its own words: it is no deferred item of the new reading, so no reason of theirs pairs with it
         else apart.later.push(item);
-        held.push(m.text);
-        carried.push(m);
     }
-    if (carried.length === 0) return { settled, carried, dropped };
-    return { settled: { ...settled, json, apart, decisionTimes, ...(Object.keys(riskTimes).length > 0 ? { riskTimes } : {}) }, carried, dropped };
+    if (carried.length === 0 && replaced === 0) return { settled, carried, dropped, replaced };
+    return {
+        settled: {
+            ...settled, json, apart, decisionTimes, ...(Object.keys(riskTimes).length > 0 ? { riskTimes } : {}),
+            ...(announced !== undefined ? { announced } : {}), unstated,
+        },
+        carried, dropped, replaced,
+    };
+}
+
+/** The item a row was read from: its decision, risk or set-apart entry (for its part) */
+function sourceOf(r: TopRow, settled: SettledMinutes): { part?: unknown } | undefined {
+    const at = Number(r.id.slice(1)) - 1;
+    switch (r.kind) {
+        case 'decision': case 'announced': return settled.json.decisions.find((d) => d.id === r.id) as { part?: unknown } | undefined;
+        case 'risk': return settled.json.risks[at] as { part?: unknown } | undefined;
+        case 'question': return settled.apart.open[at];
+        case 'later': return settled.apart.later[at];
+        case 'proposed': return settled.apart.proposed[at];
+        default: return undefined;
+    }
+}
+
+/** Takes a row out of the reading being built: a decision by its id, any other row emptied in its place (an empty row is never shown) */
+function removeRow(r: TopRow, json: { decisions: Decision[]; risks: Risk[] }, apart: { open: SetApart[]; later: SetApart[]; proposed: SetApart[] }, decisionTimes: Record<string, string>, riskTimes: Record<string, string>): void {
+    const at = Number(r.id.slice(1)) - 1;
+    const blank = (list: SetApart[]): void => { if (list[at] !== undefined) list[at] = { ...list[at], text: '' }; };
+    switch (r.kind) {
+        case 'decision': case 'announced':
+            json.decisions = json.decisions.filter((d) => d.id !== r.id);
+            delete decisionTimes[r.id];
+            return;
+        case 'risk': {
+            const risk = json.risks[at];
+            if (risk === undefined) return;
+            json.risks[at] = { ...risk, text: '' };
+            delete riskTimes[risk.id];
+            return;
+        }
+        case 'question': blank(apart.open); return;
+        case 'later': blank(apart.later); return;
+        case 'proposed': blank(apart.proposed); return;
+        default: return;
+    }
 }
 
 /** `tellsMatter` needs three words of substance; a matter with fewer cannot be told apart from a reworded one by `heldBy`. */
 const judgedTooShort = (text: string): boolean => !tellsMatter(text, text);
 
 function nextNumber(ids: readonly string[], letter: string): number {
-    const used = ids.map((id) => (id.startsWith(letter) ? Number(id.slice(letter.length)) : 0)).filter((n) => Number.isInteger(n));
+    const used = ids.map((id) => (typeof id === 'string' && id.startsWith(letter) ? Number(id.slice(letter.length)) : 0)).filter((n) => Number.isInteger(n));
     return Math.max(0, ...used) + 1;
 }

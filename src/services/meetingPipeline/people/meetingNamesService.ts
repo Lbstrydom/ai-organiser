@@ -95,6 +95,11 @@ export interface NamesDeps {
     dropHeld(plaudId: string): Promise<Result<void>>;
     /** `request`: the actions to move with it; without one, those that are clear */
     regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>>;
+    /**
+     * New names for a finished note whose only change is its speakers' names, put right without reading the meeting again; null when that
+     * cannot be done so (the summary is then made again, as before)
+     */
+    renameNote?(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten> | null>;
     /** Only the actions, with the answer that counts */
     moveActions(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept } | void>>;
     /** What the note of a meeting needs now, with what is stored */
@@ -1053,7 +1058,10 @@ export class MeetingNamesService {
         // With the summary already made from this answer, only the actions are left to move: no model is asked.
         const onlyActions = !summaryToo && request !== undefined && !this.list().some((r) => r.meetingId === meetingId && r.state === 'rewrite');
         const moved = onlyActions ? await this.d.moveActions(path, request) : null;
-        const done: Result<Rewritten> = moved === null ? await this.d.regenerate(path, request) : moved.ok ? ok({ newActions: 0, ...(moved.value?.bottomKept ? { bottomKept: moved.value.bottomKept } : {}) }) : err(moved.error);
+        // New names only: the names are put right in the note as it stands, and nothing is read again. A summary asked for again, or one whose
+        // talk changed with an added call transcript (`summaryToo`), and anything the names cannot be put right in, is made again.
+        const renamed = moved === null && !summaryToo && this.d.renameNote ? await this.d.renameNote(path, request) : null;
+        const done: Result<Rewritten> = moved === null ? renamed ?? await this.d.regenerate(path, request) : moved.ok ? ok({ newActions: 0, ...(moved.value?.bottomKept ? { bottomKept: moved.value.bottomKept } : {}) }) : err(moved.error);
         this.changed();
         return done;
     }
