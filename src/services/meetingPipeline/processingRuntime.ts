@@ -150,7 +150,7 @@ export interface ProcessingDeps {
     /** A document in the vault, read as text (no pictures), for the documents read with the meeting; err when it cannot be read. */
     documentRead?(vaultPath: string, signal: AbortSignal, meetingId?: string): Promise<Result<ReadDocument>>;
     /** The agenda or a document the note names gave nothing: tell the person why. */
-    agendaProblem?(notePath: string, code: AgendaProblem): void;
+    agendaProblem?(notePath: string, code: AgendaProblem | 'meeting-check-not-done'): void;
     /**
      * Writes the agenda the note names, with what became of each point, as the agenda's part of the Agenda check (after the note was
      * written). Only while Add documents to this meeting is on; err with a guidance code when it could not be written.
@@ -2189,7 +2189,7 @@ export class ProcessingRuntime {
                                 ...(functions ? { functions: true as const } : {}),
                                 ...(coverage ? { parts: true as const } : {}),
                                 // A layout in levels keeps the action of an absent person, marked, and notes a time that is no day
-                                ...(isLevels(layout) ? { levels: true as const } : {}),
+                                ...(isLevels(layout) ? { levels: true as const, onCheckFailed: () => { if (!this.quiet.has(entry.notePath)) this.deps.agendaProblem?.(entry.notePath, 'meeting-check-not-done'); } } : {}),
                                 // Of every agenda point, whether it was talked about and when: only where the Agenda check uses the answer
                                 ...(functions && agendaInCheck && agenda.length > 0 ? { agendaPoints: agenda.length } : {}),
                                 ...(words.length > 0 ? { words } : {}),

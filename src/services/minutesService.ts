@@ -6,7 +6,9 @@ import { err, ok, type Result } from '../core/result';
 import { assertWritable } from '../core/protectedPaths';
 import type { MultiSegmentInput } from './minutes/minutesTypes';
 import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
-import { decodeMinutes, modelRoom, partsRoom, readWhole } from './minutes/wholeReading';
+import { decodeMinutes, decodeWholeJson, modelRoom, partsRoom, readWhole } from './minutes/wholeReading';
+import { applyCheck, decodeCheck, firstReadingRows } from './minutes/secondCheck';
+import { buildCheckPrompt } from './prompts/meetingCheckPrompts';
 import { stampsFor } from './meetingPipeline/transcriptFile';
 import { rejoinEvidence, settleEvidence, withDecisionTimes, type NoteSource, type SettledMinutes } from './minutes/minutesEvidence';
 import { presentOwners } from './minutes/presentOwners';
@@ -214,6 +216,11 @@ const wholeStyle = (style: MinutesStyle): MinutesStyle => (style === 'guided' ? 
 const WHOLE_READING_MS = 600_000;
 /** The whole of the minutes when a meeting is read in one call, the way back included */
 const WHOLE_MINUTES_MS = 1_200_000;
+/** The second check of a transcript: its bound, what it leaves of the meeting's time, and the least worth starting */
+const CHECK_MS = 300_000;
+const CHECK_SPARE_MS = 30_000;
+const CHECK_LEAST_MS = 60_000;
+const CHECK_ROOM = 12_000;
 
 /** Read the whole meeting in one call and look up the words behind every action. When that fails or does not fit, today's way runs. */
 /**
@@ -260,8 +267,11 @@ export interface WholeMinutesRequest {
     functions?: true;
     /** Ask for the parts of the meeting and the part of every item (see PARTS_SECTION); absent: the reading is exactly as without it */
     parts?: true;
-    /** For a note in levels: an absent person's action stays theirs, marked, and a time that is no day is noted */
+    /** For a note in levels: an absent person's action stays theirs, marked, a time that is no day is noted, and the transcript is
+     * checked a second time (`secondCheck.ts`) */
     levels?: true;
+    /** The second check could not be done: the first reading stands */
+    onCheckFailed?: () => void;
     /**
      * With `functions`: how many agenda points the meeting has (the Agenda check), to ask of each whether it was talked about and when; only
      * a point of that number is kept, whatever the reply numbers. Absent or 0: the reading is exactly as without it.
@@ -644,7 +654,8 @@ export class MinutesService {
         const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines, ...(notes ? [notes] : []), ...(whole.functions && whole.agendaPoints ? [{ agendaPoints: whole.agendaPoints }] : []), ...(whole.levels ? [{ levels: true }] : [])]);
         const kept = whole.record ? await whole.record.take(recordInput) : null;
         this.stopIfCancelled();
-        if (kept) return kept;
+        if (kept && (!whole.levels || kept.checked)) return kept;
+        if (kept) return this.checkReading(kept, input, whole, outputLanguage, recordInput);
         const read = await readWhole({
             system,
             user,
@@ -676,7 +687,56 @@ export class MinutesService {
         logger.debug('Minutes', 'Whole reading', settled.counts);
         this.stopIfCancelled();
         await whole.record?.keep(recordInput, settled);
-        return settled;
+        return whole.levels ? this.checkReading(settled, input, whole, outputLanguage, recordInput) : settled;
+    }
+
+    /** The second look at the transcript. Whatever goes wrong with it, the first reading stands; only a cancel stops the meeting. */
+    private async checkReading(
+        first: SettledMinutes, input: MinutesGenerationInput, whole: WholeMinutesRequest, outputLanguage: string, recordInput: string,
+    ): Promise<SettledMinutes> {
+        const { serviceType, cloudServiceType, cloudModel } = this.plugin.settings;
+        const failed = (why: string): SettledMinutes => {
+            logger.warn('Minutes', `The second check was not done (${why})`);
+            whole.onCheckFailed?.();
+            return first;
+        };
+        const budgetMs = Math.min(CHECK_MS, (this.bounds?.end ?? Infinity) - Date.now() - CHECK_SPARE_MS);
+        if (budgetMs < CHECK_LEAST_MS) return failed('no time left');
+        const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript.map((s) => s.text).join('\n');
+        const prompt = buildCheckPrompt({ language: outputLanguage, date: input.metadata.date, firstReading: firstReadingRows(first), transcript });
+        const started = Date.now();
+        const read = await readWhole({
+            ...prompt,
+            transcriptChars: transcript.length,
+            firstRoom: CHECK_ROOM,
+            model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
+            call: (text, options) => withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), text, options)),
+            decode: (answer) => {
+                const d = decodeWholeJson(answer);
+                if (typeof d === 'string') return d;
+                const reply = decodeCheck(d.value);
+                return reply ? { value: reply } : 'unreadable';
+            },
+            thinking: 'low',
+            label: 'minutes-check',
+            budgetMs,
+            ...(whole.signal ? { signal: whole.signal } : {}),
+        });
+        logger.debug('Minutes', `The second check took ${Math.round((Date.now() - started) / 1000)} s`);
+        if (!read.ok) {
+            if (read.error === 'cancelled') throw this.cancelled();
+            return failed(read.error);
+        }
+        const checked = applyCheck(first, read.value, whole.lines, {
+            participants: this.parseParticipants(input.participantsRaw).map((p) => p.name),
+            ...(whole.confirmedSpeakers ? { confirmedSpeakers: whole.confirmedSpeakers } : {}),
+            ...(whole.myNames ? { myNames: whole.myNames } : {}),
+            day: input.metadata.date,
+            levels: true,
+        });
+        this.stopIfCancelled();
+        await whole.record?.keep(recordInput, checked);
+        return checked;
     }
 
     private cancelled(): Error {

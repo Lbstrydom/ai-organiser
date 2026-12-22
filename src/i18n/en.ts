@@ -4716,6 +4716,7 @@ export const en: Translations = {
         "meeting-changes-no-id": { message: "A new action could not be given its own reference.", nextStep: "Save again; if it happens again, add the action by hand." },
         "meeting-notes-write-failed": { message: "Your notes file could not be written.", nextStep: "Check that the transcript folder can be written to, then try again." },
         "meeting-changes-too-long-for-model": { message: "The AI model in use writes replies too short for this, at least for this much at once.", nextStep: "Say it in shorter parts, or choose a model that writes longer replies in the AI settings." },
+        "meeting-check-not-done": { message: "The second check of this meeting could not be done.", nextStep: "The note was made from the first reading. Remake the summary to try the check again." },
         "meeting-parts-invalid": { message: "The parts saved in this note cannot be read.", nextStep: "Choose Start over to list the parts again, all told in full. The rest of the note stays as it is." },
         "meeting-parts-unreadable": { message: "The parts of this meeting could not be listed.", nextStep: "Try again. If it keeps failing, close the window and open the note again." },
         "meeting-parts-save-failed": { message: "Your choices for the parts were not saved, so nothing was remade.", nextStep: "Try again. If the note is in a protected folder, move it out first." },

@@ -23,13 +23,17 @@ const saidAs = (n: string): string[] => {
 /** Words that tell the talk is about a time, so a year worked out from it counts as said */
 const TIME_WORD = /\b(?:this year|next year|last year|year end|quarter|q[1-4]|january|february|march|april|may|june|july|august|september|october|november|december|month)\b/i;
 
+/** A day, or words that put something in time: without one, a date a model worked out stands on nothing */
+const DAY_WORD = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:today|tonight|tomorrow|week|weeks|month|quarter|year|q[1-4]|easter|christmas|summer|spring|autumn|winter|january|february|march|april|june|july|august|september|october|november|december)\b|\b(?:end of|by the|before|until|deadline)\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}[./]\d{1,2}\b|\b(?:in|on|by|of) may\b|\bmay \d/i;
+export const hasTimeWord = (words: string): boolean => DAY_WORD.test(words);
+
 export interface Span { from: number; to: number }
 
 export interface Talk {
     /** The time as a line of the talk gives it ("12:34"), or null when no line is within a minute of it */
     place(at: unknown): string | null;
     /** Every number of `text` was said near `at` (or inside `span`); a year about the meeting's own counts when the talk there speaks of time */
-    numbersSaid(text: string, at: string, span?: Span): boolean;
+    numbersSaid(text: string, at: string, span?: Span, seconds?: number): boolean;
     /** Enough words of `text` are in the talk near `at`, or in `item`, the line it belongs to */
     wordsSaid(text: string, at: string, item?: string): boolean;
     /** The words within a minute of `at` hold one of `words` */
@@ -53,8 +57,8 @@ export function talkOf(lines: readonly TranscriptLine[], meetingYear?: number): 
             for (const l of talk) if (Math.abs(l.at - s) <= NEAREST_SECONDS && (best === null || Math.abs(l.at - s) < Math.abs(best - s))) best = l.at;
             return best === null ? null : formatClock(best);
         },
-        numbersSaid(text, at, span) {
-            const idx = [...near(at, NEAR_SECONDS), ...(span ? within(span.from, span.to) : [])];
+        numbersSaid(text, at, span, seconds = NEAR_SECONDS) {
+            const idx = [...near(at, seconds), ...(span ? within(span.from, span.to) : [])];
             return plainWordsOf(text).filter(isNumber).every((n) => saidAs(n).some((f) => holds(idx, f))
                 || (meetingYear !== undefined && /^\d{4}$/.test(n) && Math.abs(Number(n) - meetingYear) <= 1 && TIME_WORD.test(around(at, NEAR_SECONDS))));
         },

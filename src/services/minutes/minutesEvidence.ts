@@ -118,6 +118,8 @@ export interface SettledMinutes {
     counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
     /** The parts of the meeting, when they were asked and the reading gave usable ones; items then carry `part`, the id of theirs */
     parts?: MeetingPart[];
+    /** A second check of the transcript was taken into this reading (`secondCheck.ts`) */
+    checked?: true;
     /** What the reading said of each agenda point (`agenda_points`, asked with the functions), when it said something usable (`agendaSaidOf`) */
     agendaSaid?: AgendaSaid[];
 }
