@@ -2183,7 +2183,7 @@ export class ProcessingRuntime {
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         // A remake keeps the note's own kind, and a list the person worked on stays a working meeting's; an older note follows the reading
         const onNote = again && noteText !== null ? layoutOf(noteText) : 'classic';
-        const noteKind = chosen ?? (isLevels(onNote) ? onNote : again && keeps ? 'levels' as const : undefined);
+        const noteKind = chosen ?? (isLevels(onNote) ? onNote : again && keeps && noteText !== null && parseMeetingActions(noteText, plugin.settings.meetingMyNames, false).lines.length > 0 ? 'levels' as const : undefined);
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
                 // Before each send, not only before the operation: the reading and naming before it took time.

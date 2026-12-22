@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+/**
+ * The layouts in levels through the pipeline: the first write, a remake of the same talk, the switch of kind and back (invariants 12, 13).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ai = vi.hoisted(() => ({ calls: [] as Array<{ prompt: string; options: any }>, answer: (_p: string, _o: any): any => ({ success: false }) }));
+vi.mock('../src/services/llmFacade', () => ({
+    pluginContext: () => ({}),
+    summarizeText: async (_c: unknown, prompt: string, options: any) => { ai.calls.push({ prompt, options }); return ai.answer(prompt, options); },
+}));
+vi.mock('../src/services/speakerNames/speakerNameSuggester', async () => (await import('./helpers/meetingNamesWorld')).suggesterMock);
+vi.mock('../src/ui/modals/ReviewEditsModal', async () => (await import('./helpers/meetingNamesWorld')).reviewMock);
+vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
+    const { WHO } = await import('./helpers/meetingNamesWorld');
+    return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: null, llm: WHO }) };
+});
+
+import { err, ok, type Result } from '../src/core/result';
+import type { AIOrganiserSettings } from '../src/core/settings';
+import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
+import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { ProcessingRuntime, type NamesPort } from '../src/services/meetingPipeline/processingRuntime';
+import type { NamedLines } from '../src/services/meetingPipeline/people/namesForMeeting';
+import type { RelabelRequest } from '../src/services/meetingPipeline/people/relabelActions';
+import { CHECK_HEAD } from '../src/services/prompts/meetingCheckPrompts';
+import { LEVELS_HEAD } from '../src/services/prompts/meetingLevelsPrompts';
+import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
+import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { rest, modelReply as reply, isWhole, firstNote as note, annasComputer as make, agendaPorts as ports } from './helpers/wholeMeetingWorld';
+
+const LINES: TranscriptLine[] = [
+    { at: 0, speaker: 'Speaker 1', text: 'Shall we plan the hedge and the garden party today?' },
+    { at: 20, speaker: 'Speaker 2', text: "I'll order the hedge plants from the nursery this week." },
+    { at: 40, speaker: 'Speaker 1', text: 'Good, then the party is in the garden and not in the hall.' },
+    { at: 70, speaker: 'Speaker 1', text: 'Perhaps somebody could build a pond one day.' },
+    { at: 90, speaker: 'Speaker 2', text: 'I can share the photos of last year with the group.' },
+];
+const REST = { metadata: { title: 'Garden' }, participants: [], agenda: [], risks: [], notable_points: [{ id: 'N1', text: 'The nursery is open on Saturday' }], open_questions: [], deferred_items: [] };
+const FOUND = {
+    understanding: { purpose: 'Plan the garden party', subjects: [{ id: 'S1', title: 'Hedge' }] }, ...REST,
+    decisions: [{ text: 'The party is in the garden', quote: 'then the party is in the garden', source_timecodes: ['00:40'], state: 'agreed', made: 'here', agenda_item_ref: 2 }],
+    actions: [
+        { text: 'Order the hedge plants', owner: 'Anna', due_date: '2026-12-18', quote: "I'll order the hedge plants from the nursery", source_timecodes: ['00:20'], state: 'agreed', serves: 'S1', result: 'Plants are ordered', weight: 'main', agenda_item_ref: 1 },
+        { text: 'Call the neighbour', owner: 'Ben', quote: 'words that nobody ever said', source_timecodes: ['00:30'], state: 'agreed', serves: 'S1', weight: 'main' },
+        { text: 'Share the photos', owner: 'Anna', quote: 'I can share the photos of last year', source_timecodes: ['01:30'], state: 'agreed', serves: '', weight: 'small' },
+        { text: 'Build a pond', owner: 'TBC', quote: 'somebody could build a pond one day', source_timecodes: ['01:10'], state: 'proposed' },
+    ],
+};
+const TODAY = { ...REST, decisions: [], actions: [{ id: 'A1', text: "From today's way", owner: 'Anna', due_date: 'TBC', confidence: 'high' }] };
+const SECTIONS = { title: 'Garden party', subtitle: 'The party is in the garden.', sections: [] };
+const BRIEF = { title: 'Garden party plan', bullets: [{ kind: 'upshot', text: 'The hall stays free on the day', ids: ['D1'] }], worth: ['N1'] };
+
+const ON = { meetingSummaryStyle: 'sections', meetingNoteFunctions: true, meetingLevelsLayout: true } as Partial<AIOrganiserSettings>;
+const lines = (text: string): unknown => parseMeetingActions(text, ['Anna'], false).lines.map((l) => [l.blockId, l.text, l.ticked]);
+const ids = (text: string): unknown => parseMeetingActions(text, ['Anna'], false).lines.map((l) => l.blockId).sort();
+const TOPICS = {
+    kind: 'working', title: 'Garden party plan', why: {},
+    in_short: [{ text: 'The party is in the garden', ids: ['D1'] }],
+    topics: [
+        { title: 'The pond', at: '01:10', bullets: [{ text: 'Somebody could perhaps build a pond one day', at: '01:10' }] },
+        { title: 'Planning', at: '00:00', bullets: [{ text: 'The group asked whether to plan the hedge and garden party today', at: '00:00' }] },
+    ],
+};
+let topics: object = TOPICS;
+
+async function written(over: Partial<AIOrganiserSettings> = ON): Promise<{ c: Computer; r: ProcessingRuntime; path: string }> {
+    const c = make(over);
+    await seedMeeting(c, 1, LINES);
+    const path = c.journal().rec1.notePath;
+    const r = new ProcessingRuntime(c.plugin, ports());
+    await r.start(); await rest(r);
+    expect(c.journal().rec1.stage).toBe('written');
+    return { c, r, path };
+}
+
+beforeEach(() => {
+    resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] });
+    ai.calls = []; topics = TOPICS;
+    ai.answer = (p, o) => (o?.stablePrefix === CHECK_HEAD ? reply({ fixes: [], missed: [] }) : o?.stablePrefix === LEVELS_HEAD ? reply(topics) : isWhole(o) ? reply(FOUND) : o?.timeoutMs === 120_000 ? reply(SECTIONS) : reply(TODAY));
+    model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'q', atMs: 0 }]);
+});
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('a meeting note in levels', () => {
+    it('is written with its sections and topics', async () => {
+        const { c, r } = await written();
+        r.stop();
+        const text = note(c);
+        expect(layoutGuard(text)).toEqual({ ok: true, value: 'levels' });
+        expect(text).toMatch(/^## In short$/m);
+        expect(text).toContain('The pond');
+        expect(text).toContain('Planning');
+    });
+
+    it('a remake of the same talk keeps the person\'s edits, and a topic they took out stays out', async () => {
+        const { c, r, path } = await written();
+        const before = note(c);
+        const out = before.split('\n');
+        const at = out.findIndex((l) => l.startsWith('> [!') && l.includes('Planning'));
+        let end = at; while (end < out.length && out[end].startsWith('>')) end++;
+        out.splice(at, end - at);
+        const edited = out.join('\n').replace('- The party is in the garden', '- The party is in our garden').replace('could perhaps build a pond', 'could perhaps dig a pond');
+        c.files.set(path, edited);
+        const again = await r.regenerate(path);
+        r.stop();
+        expect(again.ok).toBe(true);
+        const text = note(c);
+        expect(text).toContain('The party is in our garden');
+        expect(text).toContain('dig a pond');
+        expect(text).not.toContain('build a pond one day');
+        expect(text).not.toMatch(/^> \[!\S+ Planning/m);
+    });
+
+    it('switches to information and back with the same block ids and the ticked action kept', async () => {
+        const { c, r, path } = await written();
+        const before = note(c).replace(/- \[ \] (.*hedge plants)/, '- [x] $1');
+        expect(before).toMatch(/- \[x\]/);
+        c.files.set(path, before);
+        topics = { ...TOPICS, kind: 'information' };
+        expect((await r.regenerate(path, undefined, { reuse: true, kind: 'info' })).ok).toBe(true);
+        const info = note(c);
+        expect(layoutGuard(info)).toEqual({ ok: true, value: 'info' });
+        expect(info).toMatch(/^## Asked of you$/m);
+        expect(info).not.toMatch(/^## (Decided|Still open|Actions)$/m);
+        expect(lines(info)).toEqual(lines(before));
+        topics = TOPICS;
+        expect((await r.regenerate(path, undefined, { reuse: true, kind: 'levels' })).ok).toBe(true);
+        r.stop();
+        const back = note(c);
+        expect(layoutGuard(back)).toEqual({ ok: true, value: 'levels' });
+        expect(back).toMatch(/^## Actions$/m);
+        expect(ids(back)).toEqual(ids(before));
+        expect(back).toMatch(/- \[x\].*hedge plants/);
+    });
+
+    it('an information note keeps its kind at a remake, and an older classic note can become one', async () => {
+        topics = { ...TOPICS, kind: 'information' };
+        ai.answer = ((was) => (p: string, o: any) => (isWhole(o) && o?.stablePrefix !== CHECK_HEAD && o?.stablePrefix !== LEVELS_HEAD ? reply({ ...FOUND, decisions: [], actions: [] }) : was(p, o)))(ai.answer);
+        const { c, r, path } = await written({ ...ON, meetingLevelsLayout: false } as Partial<AIOrganiserSettings>);
+        c.plugin.settings.meetingLevelsLayout = true;
+        const first = await r.regenerate(path);
+        expect(first).toMatchObject({ ok: true });
+        expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'info' });
+        expect(note(c)).not.toMatch(/^## (Actions|Asked of you)$/m);
+        const second = await r.regenerate(path);
+        r.stop();
+        expect(second).toMatchObject({ ok: true });
+        expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'info' });
+    });
+
+    it('turns back into a classic note when the setting is off, with every action kept', async () => {
+        const { c, r, path } = await written();
+        const before = note(c).replace('Call the neighbour', 'Call the neighbour on Monday');
+        c.files.set(path, before);
+        c.plugin.settings.meetingLevelsLayout = false;
+        const again = await r.regenerate(path);
+        r.stop();
+        expect(again.ok).toBe(true);
+        expect(note(c)).not.toContain('aio-layout');
+        expect(note(c)).not.toContain('## In short');
+        expect(lines(note(c))).toEqual(lines(before));
+    });
+});

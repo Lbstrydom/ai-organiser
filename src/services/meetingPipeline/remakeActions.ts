@@ -185,7 +185,10 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
         // The swap took the section out: an information meeting that asked nothing
         const emptied = at.length === 0 && plan.target === 'info' && parseMeetingActions(out, myNames, false).lines.length === 0;
         if (at.length !== 1 && !emptied) return changed;
-        if (!emptied) raw[at[0]] = `${edit.to}${raw[at[0]].endsWith('\r') ? '\r' : ''}`;
+        // An information meeting with nothing under the heading has no section, not an empty one
+        const nothing = plan.target === 'info' && at.length === 1 && lines.slice(at[0] + 1, open).every((l) => ['', NO_ACTIONS, ACTIONS_GUIDANCE].includes(l.trim()));
+        if (nothing) raw.splice(at[0], open - at[0]);
+        else if (!emptied) raw[at[0]] = `${edit.to}${raw[at[0]].endsWith('\r') ? '\r' : ''}`;
         out = raw.join('\n');
     }
     if (plan.target !== plan.current) {
