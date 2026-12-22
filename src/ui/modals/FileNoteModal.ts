@@ -29,10 +29,10 @@ import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
 import { plural } from '../../utils/plural';
 import { mergeSuggestions, type Suggestion } from '../../services/filing/suggestFolders';
 import { similarNotesFor, voteFolders, type FolderVote } from '../../services/filing/similarFolders';
-import { childFolders, holdsExcludedTerm, filingAiOn, filingScopes, filingTargets, suggestFolderWithAi, type AiFolders } from '../../services/filing/aiFolderSuggest';
-import { isInsideOrEqual } from '../../core/protectedPaths';
+import { filingAiOn, filingTargets, refusalDetail, suggestFolderWithAi, type AiFolders } from '../../services/filing/aiFolderSuggest';
 
-type AiState = { state: 'idle' } | { state: 'asking' } | { state: 'done'; result: AiFolders; kind: 'pick' | 'new' } | { state: 'failed'; error: string };
+/** The AI's answer belongs to the browsed level it was asked at (`level`); at any other level it is not shown. */
+type AiState = { state: 'idle' } | { state: 'asking' } | { state: 'done'; result: AiFolders; level: string | null } | { state: 'failed'; error: string; detail: string | null };
 
 export interface FileNoteOptions {
     /** Opened from the waiting page: the notice offers Next */
@@ -75,7 +75,7 @@ export class FileNoteModal extends Modal {
     private browserCleanups: Array<() => void> = [];
     private browserButtons: HTMLButtonElement[] = [];
     /** Where focus goes once the browser has redrawn after a chevron or crumb click */
-    private focusAfter: { kind: 'first' } | { kind: 'row'; folder: string | null } | null = null;
+    private focusAfter: { kind: 'first' } | { kind: 'ask' } | { kind: 'row'; folder: string | null } | null = null;
     private busy = false;
     private plan: FilingPlan | null = null;
     private status: HTMLElement | null = null;
@@ -101,18 +101,16 @@ export class FileNoteModal extends Modal {
     private spellingsHost: HTMLElement | null = null;
     /** Each spelling's save, kept on the window so a redraw (after Nothing to track here or Undo) shows it, not a fresh button */
     private spellingState = new Map<EditedSpelling, 'saving' | 'failed' | 'done'>();
-    // "Suggest a folder" (only with the setting on): similar notes' folders, and the AI's answer for the chosen scope
+    // "Ask AI" (only with the setting on): similar notes' folders, and the AI's answer for the browsed level
     private votes: FolderVote[] = [];
     private targets: string[] | null = null;
     private suggestHost: HTMLElement | null = null;
-    private aiResults: HTMLElement | null = null;
-    private aiButton: HTMLButtonElement | null = null;
-    private aiNewButton: HTMLButtonElement | null = null;
-    private levelHost: HTMLElement | null = null;
+    private askButton: HTMLButtonElement | null = null;
     private aiStatus: HTMLElement | null = null;
-    private chips: Array<{ path: string | null; button: HTMLButtonElement }> = [];
     private ai: AiState = { state: 'idle' };
-    private aiScope: string | null = null;
+    /** Redraws the browse area (set by the folder search) */
+    private redrawBrowse: (() => void) | null = null;
+    /** The request token: a new level, a new request or a closed window moves it, so a slow answer for an old level paints nothing */
     private aiSeq = 0;
     private aiAbort: AbortController | null = null;
 
@@ -179,7 +177,7 @@ export class FileNoteModal extends Modal {
         const el = this.contentEl;
         el.empty();
         this.buttons = [];
-        this.aiButton = null;
+        this.askButton = null;
         el.createDiv({ text: file.basename, cls: 'ai-organiser-filing-title' });
         this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
         this.standingHost = el.createDiv();
@@ -199,14 +197,14 @@ export class FileNoteModal extends Modal {
         };
         if (plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
 
-        // With "Suggest a folder" on, the suggestions live in their own hosts so the similar notes and the AI's answer can arrive later.
-        if (filingAiOn(this.plugin.settings)) this.drawAiPart(file, el);
+        // With "Ask AI" on, the suggested folders live in their own host so the similar notes can arrive later; the AI itself is in the browse area.
+        if (filingAiOn(this.plugin.settings)) { this.suggestHost = el.createDiv(); this.drawSuggested(file); }
         else this.suggestionList(file, el, plan.suggestions);
 
         // Suggestions, then the other-folder search, then the archive (first only when the note has waited long: `archiveFirst`)
         if (plan.archiveFirst) el.createDiv({ cls: 'ai-organiser-filing-row' });
-        // Folded unless nothing else is offered: then the browser is the main way to file
-        if (!this.browseOpenSet) { this.browseOpen = plan.suggestions.length === 0 && !plan.archive; this.browseOpenSet = true; }
+        // Folded unless nothing else is offered (or Ask AI is on, which lives in it): then the browser is the main way to file
+        if (!this.browseOpenSet) { this.browseOpen = (plan.suggestions.length === 0 && !plan.archive) || filingAiOn(this.plugin.settings); this.browseOpenSet = true; }
         this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
         if (!plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
@@ -281,134 +279,52 @@ export class FileNoteModal extends Modal {
     private drawSuggested(file: TFile): void {
         const host = this.suggestHost;
         if (!host || !this.plan) return;
-        this.keepingFocus(host, () => { host.empty(); this.suggestionList(file, host, mergeSuggestions(this.plan!.suggestions, this.votes)); }, () => this.aiButton);
+        this.keepingFocus(host, () => { host.empty(); this.suggestionList(file, host, mergeSuggestions(this.plan!.suggestions, this.votes)); }, () => this.askButton);
     }
 
-    /** Suggested folders (rules and similar notes), then Ask AI with its scope, its status and its answer. */
-    private drawAiPart(file: TFile, el: HTMLElement): void {
-        const t = this.plugin.t.filing;
-        this.suggestHost = el.createDiv();
-        this.drawSuggested(file);
-        const box = el.createDiv({ cls: 'ai-organiser-filing-ai' });
-        box.createDiv({ text: t.aiHeading, cls: 'setting-item-description' });
-        const row = box.createDiv({ cls: 'ai-organiser-filing-ai-row' });
-        const chips = row.createDiv({ cls: 'ai-organiser-filing-ai-chips', attr: { role: 'group' } });
-        nameContainer(chips, t.aiLookIn);
-        chips.createSpan({ text: t.aiLookIn, cls: 'setting-item-description', attr: { 'aria-hidden': 'true' } });
-        this.chips = [];
-        const scopes: Array<{ path: string | null; label: string }> = [{ path: null, label: t.aiAll }, ...filingScopes(this.plugin, this.aiTargets()).map((s) => ({ path: s.path, label: leaf(s.path) }))];
-        for (const s of scopes) this.chips.push({ path: s.path, button: this.button(chips, s.label, () => this.setScope(file, s.path), 'ai-organiser-filing-chip') });
-        this.aiButton = this.button(row, t.aiAsk, () => { void this.askAi(file, 'pick'); });
-        this.levelHost = box.createDiv({ cls: 'ai-organiser-filing-ai-row' });
-        this.drawLevel(file);
-        this.aiStatus = box.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
-        this.aiResults = box.createDiv();
-        this.syncAi();
-        this.drawAiResults(file);
-    }
-
-    /** Below a chosen level: the way back up, the folders inside it, and "a new folder here". Nothing at the top level. */
-    private drawLevel(file: TFile): void {
-        const host = this.levelHost;
-        if (!host) return;
-        const t = this.plugin.t.filing;
-        const had = host.contains(activeDocument.activeElement);
-        host.empty();
-        this.aiNewButton = null;
-        const scope = this.aiScope;
-        if (scope === null) return;
-        const root = filingScopes(this.plugin, this.aiTargets()).find((r) => isInsideOrEqual(scope, r.path));
-        if (!root) return;
-        const crumbs = host.createDiv({ cls: 'ai-organiser-filing-ai-chips', attr: { role: 'group' } });
-        nameContainer(crumbs, t.aiLookIn);
-        const depth = root.path.split('/').length;
-        const parts = scope.split('/');
-        for (let n = depth; n <= parts.length; n++) {
-            const path = parts.slice(0, n).join('/');
-            if (n === parts.length) crumbs.createSpan({ text: parts[n - 1], cls: 'ai-organiser-filing-chip', attr: { 'aria-current': 'true' } });
-            else this.button(crumbs, parts[n - 1], () => this.setScope(file, path), 'ai-organiser-filing-chip');
-        }
-        const inside = childFolders(this.aiTargets(), scope).filter((c) => !holdsExcludedTerm(c, this.plugin.settings.sweepExcludedTerms ?? []));
-        let select: HTMLSelectElement | null = null;
-        if (inside.length > 0) {
-            select = host.createEl('select', { cls: 'dropdown', attr: { 'aria-label': t.aiDeeper } });
-            select.createEl('option', { text: t.aiDeeperNone, attr: { value: '' } });
-            for (const c of inside) select.createEl('option', { text: leaf(c), attr: { value: c } });
-            const sel = select;
-            this.cleanups.push(listen(sel, 'change', () => { if (!this.busy && sel.value !== '') this.setScope(file, sel.value); }));
-        }
-        this.aiNewButton = this.button(host, t.aiAskNew, () => { void this.askAi(file, 'new'); });
-        if (had) (select ?? this.aiNewButton).focus();
-    }
-
-    /** The AI controls' state: one chip pressed, the button off while asking or filing, the status line. Never redraws them. */
+    /** The AI controls' state: the button off while asking or filing, the status line. Never redraws them. */
     private syncAi(): void {
-        if (!this.aiButton) return;
+        if (!this.askButton) return;
         const t = this.plugin.t.filing;
-        this.aiButton.disabled = this.busy || this.ai.state === 'asking';
-        if (this.aiNewButton) this.aiNewButton.disabled = this.aiButton.disabled;
-        const scope = this.aiScope;
-        for (const c of this.chips) c.button.setAttribute('aria-pressed', String(c.path === null ? scope === null : scope !== null && isInsideOrEqual(scope, c.path)));
-        const text = this.ai.state === 'asking' ? t.aiAsking : this.ai.state === 'failed' ? formatGuidance(describeError(this.plugin.t, this.ai.error)) : '';
+        this.askButton.disabled = this.busy || this.ai.state === 'asking';
+        const text = this.ai.state === 'asking' ? t.aiAsking : this.ai.state === 'failed' ? `${formatGuidance(describeError(this.plugin.t, this.ai.error))}${this.ai.detail ? ` (${this.ai.detail})` : ''}` : '';
         this.aiStatus?.setText(text);
     }
 
-    /** A new scope ends the request for the old one: its answer is dropped and the window is ready to ask again. */
-    private setScope(file: TFile, scope: string | null): void {
-        if (scope === this.aiScope) return;
-        this.aiScope = scope;
+    /** Another level (or a closed window) ends the request for the old one: its answer is dropped and the AI is ready to ask again. */
+    private resetAi(): void {
         this.aiAbort?.abort();
         this.aiAbort = null;
         this.aiSeq++;
         this.ai = { state: 'idle' };
-        this.drawLevel(file);
-        this.syncAi();
-        this.drawAiResults(file);
     }
 
-    private async askAi(file: TFile, kind: 'pick' | 'new'): Promise<void> {
+    /** Ask the AI about the level the person is browsing. Existing folders there are marked; a new folder only prefills the box. */
+    private async askAi(file: TFile): Promise<void> {
         if (this.ai.state === 'asking' || !filingAiOn(this.plugin.settings)) return;
+        const level = this.browseAt;
         const seq = ++this.aiSeq;
         const ctl = new AbortController();
         this.aiAbort = ctl;
         this.ai = { state: 'asking' };
         this.syncAi();
-        this.drawAiResults(file);
-        const r = await suggestFolderWithAi(this.plugin, { path: file.path, scope: this.aiScope, kind, signal: ctl.signal });
-        // A newer request, a new scope, a closed window or a filing that started meanwhile: this answer is not shown.
-        if (this.closed || seq !== this.aiSeq) return;
+        const r = await suggestFolderWithAi(this.plugin, { path: file.path, scope: level, kind: 'pick', signal: ctl.signal });
+        // Another level, a newer request, a closed window or a filing that started meanwhile: this answer is not shown.
+        if (this.closed || seq !== this.aiSeq || this.browseAt !== level) return;
         this.aiAbort = null;
-        this.ai = this.busy ? { state: 'idle' } : r.ok ? { state: 'done', result: r.value, kind } : { state: 'failed', error: r.error };
+        let detail: string | null = null;
+        if (!r.ok && !this.busy) detail = await this.refusalNamed(file, r.error);
+        if (this.closed || seq !== this.aiSeq || this.browseAt !== level) return;
+        this.ai = this.busy ? { state: 'idle' } : r.ok ? { state: 'done', result: r.value, level } : { state: 'failed', error: r.error, detail };
+        this.focusAfter = { kind: 'ask' };
+        this.redrawBrowse?.();
         this.syncAi();
-        this.drawAiResults(file);
     }
 
-    private drawAiResults(file: TFile): void {
-        const host = this.aiResults;
-        if (!host) return;
-        const t = this.plugin.t.filing;
-        this.keepingFocus(host, () => {
-            host.empty();
-            if (this.ai.state !== 'done') return;
-            const { picks, newFolder, elsewhere } = this.ai.result;
-            const fresh = this.ai.kind === 'new';
-            if (picks.length === 0 && !newFolder) { host.createDiv({ text: fresh ? t.aiNoNew : t.aiNone, cls: 'setting-item-description' }); return; }
-            host.createDiv({ text: t.aiSuggested, cls: 'setting-item-description' });
-            const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
-            nameContainer(list, t.aiSuggested);
-            for (const p of picks) {
-                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${(p.how === 'exists' ? t.aiAlreadyHere : t.aiWhy).replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', () => p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
-            }
-            if (newFolder) {
-                const title = t.aiNewFolder.replace('{folder}', () => newFolder.path);
-                this.suggestionRow(list, title, newFolder.why ? t.aiWhy.replace('{why}', () => newFolder.why) : newFolder.path, t.createAndFile, t.createAndFileIn.replace('{folder}', () => newFolder.path), newFolder.path, () => { void this.moveTo(file, newFolder.path, newFolder.typed); });
-                // A folder of the same name elsewhere is a second choice, after the new folder, with its whole path
-                if (elsewhere) {
-                    const where = elsewhere.folder;
-                    this.suggestionRow(list, (elsewhere.project ? t.aiElsewhereProject : t.aiElsewhere).replace('{folder}', () => where), where, t.fileHere, t.fileHereIn.replace('{folder}', () => where), where, () => { void this.moveTo(file, where); });
-                }
-            }
-        }, () => this.aiButton);
+    /** The excluded folder or tag that stopped the note, said only where it is safe (never a word or a property value) */
+    private async refusalNamed(file: TFile, code: string): Promise<string | null> {
+        if (code !== 'filing-ai-out-folder' && code !== 'filing-ai-out-tag') return null;
+        try { return refusalDetail(this.plugin, file.path, await readLive(this.plugin, file), code); } catch { return null; }
     }
 
     private folderSearch(file: TFile, host: HTMLElement): void {
@@ -422,6 +338,7 @@ export class FileNoteModal extends Modal {
         const all = otherFolders(this.plugin);
         const tree = buildFolderTree(all);
         const show = (): void => {
+            this.redrawBrowse = show;
             list.empty();
             toggle.empty();
             setIcon(toggle, this.browseOpen ? 'chevron-down' : 'chevron-right');
@@ -455,8 +372,10 @@ export class FileNoteModal extends Modal {
         host.empty();
         const at = validLevel(tree, this.browseAt);
         this.browseAt = at;
+        this.askButton = null;
         const go = (level: string | null): void => {
             const from = this.browseAt;
+            if (level !== this.browseAt) this.resetAi();
             const down = level !== null && (from === null || level.startsWith(`${from}/`));
             // Down: the new level's first row. Up: the row of the folder came from (its ancestor directly under the new level), else the first row.
             const under = (l: string | null): string | null => {
@@ -484,10 +403,31 @@ export class FileNoteModal extends Modal {
             crumb(c.label, c.path, c.path === at);
         }
 
+        // Ask AI: one button, scoped to the level shown. Its answer marks folders in the list below and may fill the new folder box.
+        const ai = filingAiOn(this.plugin.settings);
+        if (ai) {
+            const aiRow = host.createDiv({ cls: 'ai-organiser-filing-ai-row' });
+            this.askButton = this.browserButton(aiRow, '', () => { void this.askAi(file); });
+            setIcon(this.askButton, 'sparkles');
+            this.askButton.createSpan({ text: t.aiAsk });
+            this.askButton.setAttribute('aria-label', t.aiAskIn.replace('{folder}', () => at ?? t.browseTop));
+            this.aiStatus = aiRow.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+            this.syncAi();
+        }
+        const answer = this.ai.state === 'done' && this.ai.level === at ? this.ai.result : null;
+        const picked = new Map((answer?.picks ?? []).map((p) => [p.folder, p]));
+
         const rows = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-browse-rows' });
         const row = (name: string, folder: string, opens: boolean, here: boolean): void => {
+            const pick = picked.get(folder);
             const li = rows.createEl('li', { cls: 'ai-organiser-action-row ai-organiser-filing-browse-row' });
-            li.createDiv({ text: name, cls: 'ai-organiser-action-row-title ai-organiser-filing-browse-name' });
+            const text = li.createDiv({ cls: 'ai-organiser-filing-browse-name' });
+            text.createDiv({ text: name, cls: 'ai-organiser-action-row-title' });
+            if (pick) {
+                const mark = text.createDiv({ cls: 'setting-item-description' });
+                mark.createSpan({ text: t.aiPick, cls: 'ai-organiser-filing-ai-mark' });
+                if (pick.why) mark.createSpan({ text: ` · ${pick.why}` });
+            }
             const buttons = li.createDiv({ cls: 'ai-organiser-action-row-buttons' });
             if (opens) {
                 const open = this.browserButton(buttons, '', () => go(folder), 'ai-organiser-filing-open');
@@ -502,24 +442,37 @@ export class FileNoteModal extends Modal {
             if (!firstButtons.has(folder)) firstButtons.set(folder, fileBtn);
             firstRow ??= fileBtn;
         };
-        // The folder itself first: it is always offered, since a level is only ever reached through offered folders
-        if (at !== null) row(nameWithin(at, tree.parent.get(at) ?? null), at, false, true);
         const kids = childrenOf(tree, at);
-        for (const k of kids) row(nameWithin(k, at), k, tree.children.has(k), false);
+        // AI picks deeper than this level's own rows come first, with their whole path (they cannot be seen otherwise); then the folder itself,
+        // then the sub-folders with the AI's picks ahead of the rest
+        const shown = new Set<string>([...kids, ...(at !== null ? [at] : [])]);
+        for (const p of picked.keys()) if (!shown.has(p)) row(p, p, false, false);
+        if (answer?.newFolder && answer.elsewhere) row(answer.elsewhere.folder, answer.elsewhere.folder, false, false);
+        // The folder itself: it is always offered, since a level is only ever reached through offered folders
+        if (at !== null) row(nameWithin(at, tree.parent.get(at) ?? null), at, false, true);
+        const ordered = [...kids.filter((k) => picked.has(k)), ...kids.filter((k) => !picked.has(k))];
+        for (const k of ordered) row(nameWithin(k, at), k, tree.children.has(k), false);
+        if (answer && answer.picks.length === 0 && !answer.newFolder) host.createDiv({ text: t.aiNone, cls: 'setting-item-description' });
         if (at === null && kids.length === 0) host.createDiv({ text: t.browseEmpty, cls: 'setting-item-description' });
-        if (at !== null) this.newFolderHere(file, host, at);
+        if (at !== null) this.newFolderHere(file, host, at, answer?.newFolder ?? null);
         const want = this.focusAfter;
         this.focusAfter = null;
-        if (want) (want.kind === 'row' && want.folder !== null ? firstButtons.get(want.folder) ?? firstRow : firstRow)?.focus();
+        if (want?.kind === 'ask') this.askButton?.focus();
+        else if (want) (want.kind === 'row' && want.folder !== null ? firstButtons.get(want.folder) ?? firstRow : firstRow)?.focus();
     }
 
     /** A name only: the path is the open folder plus the name, planned by the same rules as a typed path. */
-    private newFolderHere(file: TFile, host: HTMLElement, at: string): void {
+    private newFolderHere(file: TFile, host: HTMLElement, at: string, proposal: { typed: string; why: string } | null): void {
         const t = this.plugin.t.filing;
         const box = host.createDiv({ cls: 'ai-organiser-filing-new-here' });
         box.createEl('h5', { text: t.newFolderHere });
         const line = box.createDiv({ cls: 'ai-organiser-filing-new-here-line' });
         const name = line.createEl('input', { type: 'text', attr: { placeholder: t.newFolderName, 'aria-label': t.newFolderName } });
+        // An AI proposal only fills the box, for the person to edit or ignore; nothing is created until Create and file here
+        if (proposal) {
+            name.value = proposal.typed.slice(proposal.typed.lastIndexOf('/') + 1);
+            box.createDiv({ text: proposal.why ? t.aiPrefilled.replace('{why}', () => proposal.why) : t.aiPick, cls: 'setting-item-description' });
+        }
         const say = box.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
         const submit = (): void => {
             this.pathIndex ??= buildPathIndex(this.plugin);

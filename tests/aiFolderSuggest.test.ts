@@ -18,7 +18,7 @@ import { createTFile, createTFolder } from './mocks/obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import {
     buildFolderPrompt, candidateFolders, childFolders, commonWord, matchName, nearSibling, projectOf, type NameContext, parseNewFolderAnswer, scopeAllowed, filingAiBlocker, filingAiOn, filingTargets, noteForPrompt, parseFolderAnswer, suggestFolderWithAi,
-    MAX_CANDIDATES, MAX_CANDIDATE_CHARS, MAX_NOTE_CHARS, MAX_ANSWER_TOKENS,
+    MAX_CANDIDATES, MAX_CANDIDATE_CHARS, FOLDER_EXCERPT_BODY_CHARS, MAX_ANSWER_TOKENS, atLevel, keptOutCode, refusalDetail,
 } from '../src/services/filing/aiFolderSuggest';
 
 const FOLDERS = ['1 Projects', '1 Projects/Bridge', '2 Areas', '2 Areas/Infra', '2 Areas/Infra/Sites', '3 Reference', '3 Reference/Markets', '4 Archive', '4 Archive/Old'];
@@ -48,7 +48,7 @@ describe('the prompt', () => {
     it('holds the note inside <note>, only the listed folders, and says when the note was cut', () => {
         const long = noteForPrompt(`---\nsecret: yes\n---\n${'line of text\n'.repeat(2000)}`);
         expect(long.cut).toBe(true);
-        expect(long.text.length).toBeLessThanOrEqual(MAX_NOTE_CHARS);
+        expect(long.text.length).toBeLessThanOrEqual(FOLDER_EXCERPT_BODY_CHARS + 600);
         expect(long.text).not.toContain('secret: yes');
         const prompt = buildFolderPrompt('Datacentres', long, ['2 Areas/Infra']);
         expect(prompt).toContain('<folders>\n2 Areas/Infra\n</folders>');
@@ -155,23 +155,23 @@ describe('suggestFolderWithAi', () => {
 
     it('a kept-out note is never sent', async () => {
         live = '#private\nA note about datacentres';
-        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-kept-out' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-out-tag' });
         live = 'This is confidential.';
-        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-kept-out' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-out-term' });
         expect(summarize).not.toHaveBeenCalled();
     });
 
     it('a keep-out rule changed while the note was read stops the call', async () => {
         const p = plugin({ enableSemanticSearch: true });
         p.vectorStore.getDocumentsByFile = vi.fn(async () => { p.settings.sweepExcludedTerms = ['datacentre']; return []; });
-        expect(await suggestFolderWithAi(p as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-kept-out' });
+        expect(await suggestFolderWithAi(p as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-rules-changed' });
         expect(summarize).not.toHaveBeenCalled();
     });
 
     it('a note moved or deleted while the folders were gathered is never sent', async () => {
         const p = plugin({ enableSemanticSearch: true });
         p.vectorStore.getDocumentsByFile = vi.fn(async () => { p.app.vault.getAbstractFileByPath = () => null; return []; });
-        expect(await suggestFolderWithAi(p as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-kept-out' });
+        expect(await suggestFolderWithAi(p as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-rules-changed' });
         expect(summarize).not.toHaveBeenCalled();
     });
 
@@ -182,8 +182,8 @@ describe('suggestFolderWithAi', () => {
         expect(prompt).not.toContain('2 Areas/Infra');
         summarize.mockClear();
         expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '4 Archive' })).toEqual({ ok: false, error: 'filing-ai-no-folders' });
-        // A root that was removed after the window drew its chips
-        expect(await suggestFolderWithAi(plugin({ paraRoots: [{ path: '2 Areas', kind: 'areas' }] }) as never, { path: NOTE, scope: '3 Reference' })).toEqual({ ok: false, error: 'filing-ai-no-folders' });
+        // A level that holds no allowed folder
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: 'Nowhere' })).toEqual({ ok: false, error: 'filing-ai-no-folders' });
         expect(summarize).not.toHaveBeenCalled();
     });
 
@@ -298,7 +298,7 @@ describe('the level the person is at, and a new folder there', () => {
         summarize.mockResolvedValue({ success: true, content: '{"name":"Site","why":"Places"}' });
         expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets', kind: 'new' })).toEqual({ ok: true, value: { picks: [], newFolder: created('Site') } });
         summarize.mockResolvedValue({ success: true, content: '{"folders":[],"newFolder":{"parent":"3 Reference/Markets","name":"Sites","why":"Places"}}' });
-        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: true, value: { picks: [], newFolder: created('Sites') } });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets' })).toEqual({ ok: true, value: { picks: [], newFolder: created('Sites') } });
         summarize.mockResolvedValue({ success: true, content: '{"name":"Photography","why":"Places"}' });
         expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets', kind: 'new' })).toEqual({ ok: true, value: { picks: [], newFolder: created('Photography'), elsewhere: { folder: '3 Reference/Photography', project: false } } });
         summarize.mockResolvedValue({ success: true, content: '{"name":"Bridge","why":"Places"}' });
@@ -317,14 +317,14 @@ describe('the level the person is at, and a new folder there', () => {
         for (const f of ['1 Projects', '1 Projects/Bridge', '1 Projects/Bridge/Docs']) exists.add(f.toLowerCase());
         for (const parent of ['1 Projects/Bridge', '1 Projects/Bridge/Docs']) {
             summarize.mockResolvedValue({ success: true, content: JSON.stringify({ folders: [], newFolder: { parent, name: 'Drawings', why: 'Drawings' } }) });
-            const r = await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null });
-            expect(r, parent).toEqual({ ok: true, value: { picks: [{ folder: '1 Projects/Bridge', why: 'Drawings' }], newFolder: { path: `${parent}/Drawings`, typed: `${parent}/Drawings`, why: 'Drawings' } } });
+            const r = await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: parent });
+            expect(r, parent).toEqual({ ok: true, value: { picks: parent === '1 Projects/Bridge' ? [{ folder: '1 Projects/Bridge', why: 'Drawings' }] : [], newFolder: { path: `${parent}/Drawings`, typed: `${parent}/Drawings`, why: 'Drawings' } } });
         }
         expect(summarize.mock.calls[0][1] as string).toContain('prefer the project\'s own folder over a new sub-folder');
         // Outside a project a new folder stays the only choice
         exists.add('2 areas'); exists.add('2 areas/infra');
         summarize.mockResolvedValue({ success: true, content: '{"folders":[],"newFolder":{"parent":"2 Areas/Infra","name":"Power","why":"x"}}' });
-        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: true, value: { picks: [], newFolder: { path: '2 Areas/Infra/Power', typed: '2 Areas/Infra/Power', why: 'x' } } });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '2 Areas/Infra' })).toEqual({ ok: true, value: { picks: [], newFolder: { path: '2 Areas/Infra/Power', typed: '2 Areas/Infra/Power', why: 'x' } } });
         exists.clear();
     });
 
@@ -369,7 +369,7 @@ describe('the level the person is at, and a new folder there', () => {
     it('a level whose path holds an excluded term is never sent, for either request', async () => {
         for (const kind of ['pick', 'new'] as const) {
             const r = await suggestFolderWithAi(plugin({ sweepExcludedTerms: ['infra'] }) as never, { path: NOTE, scope: '2 Areas/Infra/Sites', kind });
-            expect(r, kind).toEqual({ ok: false, error: 'filing-ai-kept-out' });
+            expect(r, kind).toEqual({ ok: false, error: 'filing-ai-out-term' });
         }
         expect(summarize).not.toHaveBeenCalled();
     });
@@ -387,5 +387,90 @@ describe('the level the person is at, and a new folder there', () => {
         const prompt = summarize.mock.calls[0][1] as string;
         expect(prompt).toContain('2 Areas/Infra/Sites');
         expect(prompt).not.toContain('1 Projects');
+    });
+});
+
+describe('a long note, and a refusal that names its rule', () => {
+    const LONG_BODY = 'A paragraph about datacentre sites and power prices.\n'.repeat(5000);
+
+    it('a note far over the sweep size limit is judged and sent as a bounded excerpt, never refused as too large', async () => {
+        live = `# Sites\n${LONG_BODY}`;
+        expect(live.length).toBeGreaterThan(69000);
+        const r = await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null });
+        expect(r.ok).toBe(true);
+        const prompt = summarize.mock.calls[0][1] as string;
+        const note = prompt.split('<note')[1];
+        expect(note.length).toBeLessThan(FOLDER_EXCERPT_BODY_CHARS + 1200);
+        expect(prompt).toContain('cut=');
+        expect(prompt).toContain('Headings: Sites');
+    });
+
+    it('an excluded term far past the excerpt still blocks the whole note, and nothing is sent', async () => {
+        live = `${LONG_BODY}the project is confidential.`;
+        expect(live.indexOf('confidential')).toBeGreaterThan(FOLDER_EXCERPT_BODY_CHARS * 10);
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-out-term' });
+        expect(summarize).not.toHaveBeenCalled();
+    });
+
+    it('a tag, property or folder rule on a long note blocks it, each with its own code', async () => {
+        live = `---\ntags: [private]\n---\n${LONG_BODY}`;
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-out-tag' });
+        live = `---\nclient: acme\n---\n${LONG_BODY}`;
+        expect(await suggestFolderWithAi(plugin({ sweepExcludedProperties: ['client: acme'] }) as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-out-property' });
+        live = LONG_BODY;
+        expect(await suggestFolderWithAi(plugin({ sweepExcludedFolders: ['0 Inbox'] }) as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-out-folder' });
+        expect(summarize).not.toHaveBeenCalled();
+    });
+
+    it('every exclusion reason has its own guidance code, and the size limit is never one of them', () => {
+        const reasons = ['protected', 'folder', 'tag', 'property', 'term', 'unreadable', 'unknown'] as const;
+        const codes = reasons.map(keptOutCode);
+        expect(new Set(codes).size).toBe(7);
+        expect(codes.every((c) => c.startsWith('filing-ai-out-'))).toBe(true);
+    });
+
+    it('the refusal names a folder or a tag, never a word or a property value', () => {
+        const p = plugin({ sweepExcludedFolders: ['0 Inbox'], sweepExcludedTags: ['private'], sweepExcludedProperties: ['client: acme'] });
+        expect(refusalDetail(p as never, NOTE, 'x', 'filing-ai-out-folder')).toBe('0 Inbox');
+        expect(refusalDetail(p as never, NOTE, '#private/sub text', 'filing-ai-out-tag')).toBe('#private/sub');
+        expect(refusalDetail(p as never, NOTE, 'confidential', 'filing-ai-out-term')).toBeNull();
+        expect(refusalDetail(p as never, NOTE, 'client: acme', 'filing-ai-out-property')).toBeNull();
+    });
+});
+
+describe('Ask AI at the level browsed', () => {
+    const NEW = '{"folders":[],"newFolder":{"parent":"2 Areas/Infra","name":"Power","why":"Prices"}}';
+
+    it('at the top level only existing folders are offered: the prompt allows no new folder and a proposed one is dropped', async () => {
+        summarize.mockResolvedValue({ success: true, content: NEW });
+        const r = await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null });
+        expect(summarize.mock.calls[0][1] as string).toContain('Do not propose a new folder');
+        expect(summarize.mock.calls[0][1] as string).not.toContain('"newFolder"');
+        expect(r).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+    });
+
+    it('inside a level a new folder goes only directly in that level', async () => {
+        exists.clear();
+        for (const x of ['2 Areas', '2 Areas/Infra']) exists.add(x.toLowerCase());
+        summarize.mockResolvedValue({ success: true, content: NEW });
+        const here = await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '2 Areas/Infra' });
+        expect(here.ok && here.value.newFolder?.typed).toBe('2 Areas/Infra/Power');
+        expect(summarize.mock.calls[0][1] as string).toContain('directly inside "2 Areas/Infra"');
+        const wrong = await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '2 Areas' });
+        expect(wrong).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+    });
+
+    it('atLevel keeps picks and drops only a misplaced new folder', () => {
+        const nf = { path: 'A/B/C', typed: 'A/B/C', why: '' };
+        const found = { picks: [{ folder: 'A', why: '' }], newFolder: nf };
+        expect(atLevel(found, null)).toEqual({ picks: found.picks, newFolder: null });
+        expect(atLevel(found, 'A/B')).toBe(found);
+        expect(atLevel(found, 'A')).toEqual({ picks: found.picks, newFolder: null });
+    });
+
+    it('any folder that holds an allowed folder is a level, whatever its place in the PARA roots', () => {
+        const p = plugin();
+        expect(scopeAllowed(p as never, ['Work/Clients/Acme'], 'Work')).toBe(true);
+        expect(scopeAllowed(p as never, ['Work/Clients/Acme'], 'Play')).toBe(false);
     });
 });
