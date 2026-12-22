@@ -32,7 +32,7 @@ function unitParts(unit: string | undefined): { prefix: string; suffix: string; 
 /** Decimals a value needs (at most 6), or null when 6 decimals would change it. */
 function decimalsNeeded(v: number): number | null {
     const fixed = v.toFixed(6);
-    if (Math.abs(Number(fixed) - v) > 1e-9 * Math.max(1e-3, Math.abs(v)) || fixed.includes('e')) return null;
+    if (Math.abs(Number(fixed) - v) > 1e-9 * Math.abs(v) || fixed.includes('e')) return null;
     return (fixed.split('.')[1] ?? '').replace(/0+$/, '').length;
 }
 

@@ -42,8 +42,7 @@ export function grownTheme(theme: ExportTheme, scale: number): ExportTheme {
 
 /** Whether the longest word of a text fits a line of width `w` (inches). */
 export function wordsFit(text: string, w: number, pt: number): boolean {
-    const longest = Math.max(0, ...text.split(/[\s/-]+/).map((x) => x.length));
-    return (longest * pt * 0.58) / 72 <= w;
+    return text.split(/[\s/-]+/).every((x) => (x.length * pt * 0.58) / 72 <= w);
 }
 
 export interface GrowthTrial { clean: boolean; bottom: number; notes: string[] }

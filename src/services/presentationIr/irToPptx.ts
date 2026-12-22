@@ -966,7 +966,7 @@ function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' 
         // Wider label column so long category labels ("Short-Term Memory",
         // "Transformer (Big)") don't wrap + crowd the bars. Parity with the HTML
         // renderer's 280px (≈1.9"). Radar-caught on the Chen/Maya persona decks.
-        const labelW = 1.9;
+        const labelW = figures ? Math.min(1.9, box.w * 0.45) : 1.9;
         const barPt = IR_RENDER_SPEC.font.barPctPt(theme);
         const inside = !figures || figuresFitInside(figures, box.w - labelW - 0.1, barPt);
         // In a narrow column a long figure wraps rather than take the room of the bars.

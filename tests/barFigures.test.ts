@@ -1,6 +1,7 @@
 /** The figures a bar chart shows: the real ones, on screen, in PowerPoint and in the figure checks. */
 import { describe, expect, it } from 'vitest';
 import { barAxisLabel, barFigures, normaliseBarChart } from '../src/services/presentationIr/barFigures';
+import { wordsFit } from '../src/services/presentationIr/bodyGrowth';
 import { renderDeckToHtml } from '../src/services/presentationIr/irToHtml';
 import { renderDeckToPptx } from '../src/services/presentationIr/irToPptx';
 import { irOccurrences, validateOccurrences } from '../src/services/presentationIr/occurrences';
@@ -96,6 +97,22 @@ describe('bars drawn as shapes in a narrow column', () => {
         for (const s of shapes.slice(1)) expect(s.w).toBeGreaterThan(0);
         expect(shapes[1].w).toBeCloseTo(0.4, 5);
     });
+    it('stay inside a very narrow area', async () => {
+        const chart = { kind: 'bar-chart', unit: 'thousand cups/wk', bars: [{ label: 'A', value: 1 }, { label: 'B', value: 390 }] };
+        const area = { headerBandIn: 1, contentTopIn: 1.2, footerBandIn: 6.8, logoReserveIn: 0, sideMarginIn: 5.5 };
+        const { shapes } = await pptx(read(chart), 'bars', { ...theme, safeArea: area });
+        const bars = shapes.slice(-4);
+        for (const s of bars) { expect(s.w).toBeGreaterThan(0); expect(s.x + s.w).toBeLessThanOrEqual(13.34 - 5.5); }
+        expect(bars[0].w).toBeGreaterThanOrEqual(0.399);
+    });
+});
+
+describe('wordsFit', () => {
+    it('reads the longest word, also in a very long text', () => {
+        expect(wordsFit('a '.repeat(200_000), 5, 12)).toBe(true);
+        expect(wordsFit(`a ${'b'.repeat(60)}`, 5, 12)).toBe(false);
+        expect(wordsFit('and/or-'.repeat(20), 1, 12)).toBe(true);
+    });
 });
 
 describe('barFigures', () => {
@@ -110,6 +127,8 @@ describe('barFigures', () => {
     it('never rounds a figure away', () => {
         expect(fig(undefined, 0.00000012).texts).toEqual(['1.2e-7']);
         expect(fig('%', 0.125).texts).toEqual(['0.125%']);
+        expect(fig(undefined, 1e-13, 2e-13).texts).toEqual(['1e-13', '2e-13']);
+        expect(fig(undefined, 0.1 + 0.2, 0).texts).toEqual(['0.3', '0.0']);
     });
     it('puts a long unit in the axis label instead of on every bar', () => {
         const block = { unit: 'thousand cups per site', axisLabel: 'Volume', bars: [{ label: 'x', pct: 100, value: 4 }] };
