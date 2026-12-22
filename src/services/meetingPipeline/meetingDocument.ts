@@ -21,7 +21,7 @@ export type Block =
 
 export interface DocumentAction { owner: string; runs: Run[]; due?: string; done: boolean; why?: string; dueNeeded?: true }
 /** `bottom` … `added`: the sections of a brief note besides its actions and Detailed minutes (`minutes`) */
-export type TextSectionId = 'glance' | 'minutes' | 'summary' | 'ideas' | 'bottom' | 'decided' | 'open' | 'agenda' | 'worth' | 'added' | 'inShort' | 'changes' | 'topics' | 'questions';
+export type TextSectionId = 'glance' | 'minutes' | 'summary' | 'ideas' | 'bottom' | 'decided' | 'open' | 'agenda' | 'worth' | 'added' | 'inShort' | 'changes' | 'topics' | 'questions' | 'meaning' | 'terms';
 export type Section = { id: TextSectionId; blocks: Block[] } | { id: 'actions'; actions: DocumentAction[] };
 
 /** `above`: before the first section. `section`: a section of the person's own. `under`: own text inside a known section. `hidden`: after a comment that never closes. */
@@ -287,8 +287,8 @@ const SECTIONS: Record<'meeting' | 'brief' | 'levels' | 'info' | 'voice', Readon
         [headingName(LEVELS_HEADING.topics), { id: 'topics', owned: 'minutes' }], [headingName(LEVELS_HEADING.added), { id: 'added', owned: 'minutes' }],
     ]),
     info: new Map<string, KnownSection>([
-        [headingName(LEVELS_HEADING.inShort), { id: 'inShort', owned: 'glance' }], [headingName(LEVELS_HEADING.changes), { id: 'changes', owned: 'glance' }],
-        [headingName(LEVELS_HEADING.topics), { id: 'topics', owned: 'glance' }], [headingName(LEVELS_HEADING.questions), { id: 'questions', owned: 'glance' }],
+        [headingName(LEVELS_HEADING.inShort), { id: 'inShort', owned: 'glance' }], [headingName(LEVELS_HEADING.changes), { id: 'changes', owned: 'glance' }], [headingName(LEVELS_HEADING.meaning), { id: 'meaning', owned: 'glance' }],
+        [headingName(LEVELS_HEADING.topics), { id: 'topics', owned: 'glance' }], [headingName(LEVELS_HEADING.questions), { id: 'questions', owned: 'glance' }], [headingName(LEVELS_HEADING.terms), { id: 'terms', owned: 'glance' }],
         [actionsName('info'), 'actions'],
         [headingName(LEVELS_HEADING.added), { id: 'added', owned: 'minutes' }],
     ]),

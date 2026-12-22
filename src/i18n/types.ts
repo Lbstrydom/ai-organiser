@@ -5774,6 +5774,8 @@ export interface Translations {
         wordTopics: string;
         wordQuestions: string;
         wordAsked: string;
+        wordMeaning: string;
+        wordTerms: string;
         wordWhy: string;
         wordDateNeeded: string;
         wordAction: string;

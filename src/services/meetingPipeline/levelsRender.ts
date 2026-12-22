@@ -19,7 +19,7 @@ export interface LevelsContent { layout: StoredLayout; brief: ExecBriefV1; actio
 /** The headings of each layout, in the order they stand */
 export const LEVELS_ORDER: Readonly<Record<LevelsV1['kind'], readonly string[]>> = {
     levels: [LEVELS_HEADING.inShort, LEVELS_HEADING.decided, LEVELS_HEADING.open, ACTIONS_HEADING, LEVELS_HEADING.topics, LEVELS_HEADING.added],
-    info: [LEVELS_HEADING.inShort, LEVELS_HEADING.changes, LEVELS_HEADING.topics, LEVELS_HEADING.questions, ASKED_HEADING, LEVELS_HEADING.added],
+    info: [LEVELS_HEADING.inShort, LEVELS_HEADING.changes, LEVELS_HEADING.meaning, LEVELS_HEADING.topics, LEVELS_HEADING.questions, LEVELS_HEADING.terms, ASKED_HEADING, LEVELS_HEADING.added],
 };
 
 const section = (heading: string, lines: readonly string[]): string => (lines.length === 0 ? '' : `${heading}\n\n${lines.map(withoutCheckbox).join('\n')}\n`);
@@ -62,6 +62,9 @@ const questions = (brief: ExecBriefV1, levels: LevelsV1): string[] => [
     ...brief.sections.open.flatMap((l) => [bullet(l, true), ...(l.under ?? []).map((u) => `  ${bullet(u, false)}`), `  - ${UNANSWERED}`]),
 ];
 
+const meaning = (levels: LevelsV1): string[] => (levels.meaning ?? []).map((m) => `- ${behind(m.text, m.at)}`);
+const terms = (levels: LevelsV1): string[] => (levels.terms ?? []).map((t) => `- **${t.term}:** ${behind(t.text, t.at)}`);
+
 export function renderLevelsBody(c: LevelsContent, opts: RenderOptions & { actionsHeading?: string }): string {
     const { brief } = c;
     const levels: LevelsV1 = brief.levels ?? { kind: 'levels', topics: [], also: [] };
@@ -69,7 +72,8 @@ export function renderLevelsBody(c: LevelsContent, opts: RenderOptions & { actio
     const inShort = section(LEVELS_HEADING.inShort, brief.bottom.map((x) => `- ${x.text}`));
     const added = section(LEVELS_HEADING.added, [...brief.sections.added.map((l) => bullet(l, false)), ...brief.aboutActions.map((a) => `- ${a.later.label}, on "${a.action}": ${a.later.text}`)]);
     const glance = (info
-        ? [inShort, section(LEVELS_HEADING.changes, changes(brief, levels)), topics(brief, levels), section(LEVELS_HEADING.questions, questions(brief, levels))]
+        ? [inShort, section(LEVELS_HEADING.changes, changes(brief, levels)), section(LEVELS_HEADING.meaning, meaning(levels)), topics(brief, levels),
+            section(LEVELS_HEADING.questions, questions(brief, levels)), section(LEVELS_HEADING.terms, terms(levels))]
         : [inShort, section(LEVELS_HEADING.decided, brief.sections.decided.flatMap((l) => withUnder(l, true))), section(LEVELS_HEADING.open, brief.sections.open.flatMap((l) => withUnder(l, true)))]
     ).filter((s) => s !== '');
     const minutes = (info ? [added] : [topics(brief, levels), added]).filter((s) => s !== '');

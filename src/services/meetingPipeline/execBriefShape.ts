@@ -10,6 +10,7 @@ export type StoredLayout = 'brief' | 'levels' | 'info';
 /** The headings of the two layouts in levels, besides their actions heading (`actionsHeadingFor`). Decided and Still open are the brief's. */
 export const LEVELS_HEADING = {
     inShort: '## In short', decided: '## Decided', open: '## Still open', changes: '## What is new or changing',
+    meaning: '## What it means for us', terms: '## Terms explained',
     topics: '## Topics', questions: '## Questions and answers', added: '## Added since the meeting',
 } as const;
 
@@ -23,12 +24,19 @@ export interface LevelsV1 {
     next?: string;
     /** Information meetings only; `id`: C1…, or the decision the change tells */
     changes?: Change[];
+    /** What it means for the listeners' own work, only as someone there said it */
+    meaning?: Array<{ text: string; at?: string }>;
     questions?: QA[];
+    /** Words the meeting itself explained */
+    terms?: Term[];
 }
+export interface Term { term: string; text: string; at?: string }
 export interface Topic { title: string; at?: string; bullets: Array<{ lead?: string; text: string; at?: string }> }
 export interface Change { id: string; text: string; from?: string; who?: string; at?: string }
 export interface QA { q: string; a?: string; at?: string }
-export const LEVELS_BOUNDS = { topics: 14, bullets: 6, changes: 8, questions: 12, title: 80, lead: 40, text: 280 } as const;
+/** `bullets`: the most under one topic of an information meeting that teaches; a working meeting takes {@link WORKING_BULLETS} */
+export const LEVELS_BOUNDS = { topics: 14, bullets: 8, changes: 8, meaning: 5, questions: 12, terms: 10, title: 80, lead: 40, text: 280 } as const;
+export const WORKING_BULLETS = 6;
 
 export type SectionId = 'bottom' | 'decided' | 'open' | 'next' | 'agenda' | 'worth' | 'added' | 'detail';
 

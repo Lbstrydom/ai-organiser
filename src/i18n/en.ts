@@ -6465,6 +6465,8 @@ export const en: Translations = {
         wordTopics: "Topics",
         wordQuestions: "Questions and answers",
         wordAsked: "Asked of you",
+        wordMeaning: "What it means for us",
+        wordTerms: "Terms explained",
         wordWhy: "Why",
         wordDateNeeded: "Date needed",
         wordAction: "Action",

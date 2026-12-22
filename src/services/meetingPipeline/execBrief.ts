@@ -614,6 +614,8 @@ function isLevelsPart(x: unknown): x is NonNullable<ExecBriefV1['levels']> {
     if (!list(x.topics, b.topics, (t) => plain(t.title, b.title) && at(t.at) && list(t.bullets, b.bullets, (p) => opt(p.lead, b.lead) && plain(p.text, b.text) && at(p.at)))) return false;
     if (x.changes !== undefined && !(list(x.changes, b.changes, (c) => typeof c.id === 'string' && ID.test(c.id) && plain(c.text, b.text) && opt(c.from, b.text) && opt(c.who, b.text) && at(c.at))
         && new Set((x.changes as Array<{ id: string }>).map((c) => c.id)).size === (x.changes as unknown[]).length)) return false;
+    if (x.meaning !== undefined && !list(x.meaning, b.meaning, (m) => plain(m.text, b.text) && at(m.at))) return false;
+    if (x.terms !== undefined && !list(x.terms, b.terms, (t) => plain(t.term, b.lead) && plain(t.text, b.text) && at(t.at))) return false;
     return x.questions === undefined || list(x.questions, b.questions, (q) => plain(q.q, b.text) && opt(q.a, b.text) && at(q.at));
 }
 
