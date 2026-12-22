@@ -558,7 +558,7 @@ style; guided is read as standard). A long meeting is told part by part, and the
     line; a row that says something no kept line says (`addsDetail`: a new number with an agreeing unit, a month or day, a name, or a clause
     of three words of substance none of the kept lines has) stays beside it as its own line. A kept decision no row held is tied to the one
     agenda point whose words (two at least) it says in full (`agendaTie`). New matters of the reading are added as before.
-  - **Changed talk** (an added call transcript, documents, notes or corrections: all are in `heard` now, 2026-12-22): a matter the new reading
+  - **Changed talk** (an added call transcript, notes or corrections: all are in `heard`; **documents and the agenda are not**, 2026-12-22, because they change what is read beside the talk and not what was said, so adding a screenshot keeps the note's lines, and Add documents to this meeting also keeps the actions, `keepActions`: the list is never swapped for the new reading's, while saved speaker names and spellings are still put right in it, as in every remake that keeps its actions): a matter the new reading
     shows in Decided or Still open stays as it says it, and other note lines are checked against the talk (`heldAt`) or dropped. A line taken out while the remake runs counts too: at the moment of writing, both write paths (with and
   without a names answer) leave out of the brief every line the snapshot showed and the note no longer shows (`withoutTakenOut`), with any
   Bottom line bullet resting on it (none left: the code's counts line), and keep that brief. The inputs check (`inputsDigest`) counts the

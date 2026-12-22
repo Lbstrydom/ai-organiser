@@ -260,7 +260,7 @@ describe('a picture that was added before', () => {
         expect(r.note()).toContain('Picture 2 (1 picture)');
         expect(r.note()).toContain('## Documents');
         expect(r.note()).toMatch(/^aio-documents: \[.+\]$/m);
-        expect(r.regenerate).toHaveBeenCalledWith(NOTE);
+        expect(r.regenerate).toHaveBeenCalledWith(NOTE, undefined, { keepActions: true });
         expect(text()).toContain(en.meetingDocs.agendaRemade);
         const read = await r.service.readAgenda(r.agendaFile(), signal(), /aio-meeting-id: (\S+)/.exec(r.note())![1]);
         expect(read).toMatchObject({ ok: true, value: { points: TOPICS } });

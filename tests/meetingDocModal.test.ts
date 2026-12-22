@@ -174,7 +174,7 @@ describe('an agenda read with the meeting', () => {
         await flush(40);
         expect(saved).toHaveBeenCalledTimes(1);
         expect(regenerate).toHaveBeenCalledTimes(1);
-        expect(regenerate).toHaveBeenCalledWith(NOTE);
+        expect(regenerate).toHaveBeenCalledWith(NOTE, undefined, { keepActions: true });
         expect(text()).toContain(en.meetingDocs.agendaRemade);
         expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
     });
@@ -220,7 +220,7 @@ describe('a deck read with the meeting', () => {
         const [, named] = saved.mock.calls[0] as unknown as [string, { agenda?: unknown; documents: unknown[] }];
         expect(named.agenda).toBeUndefined();
         expect(named.documents).toHaveLength(1);
-        expect(regenerate).toHaveBeenCalledWith(NOTE);
+        expect(regenerate).toHaveBeenCalledWith(NOTE, undefined, { keepActions: true });
         expect(text()).toContain(en.meetingDocs.documentsRemade);
         expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
     });

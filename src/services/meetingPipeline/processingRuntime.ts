@@ -888,8 +888,10 @@ export class ProcessingRuntime {
      * `how.reuse`: the remake only changes which parts are told in full, so the meeting's last reading serves again when nothing else changed.
      * `how.fresh`: the person starts fresh: the note's earlier lines are not carried (`priorMatters.ts`), and nothing the earlier version's
      * Agenda check counted as settled is kept so; the note as it was is kept first, in the plugin folder (`keepCopyBeforeFresh`).
+     * `how.keepActions`: documents were added to a finished note, which is no reason to replace its actions: the list stays, touched or not.
+     * Saved speaker names and spellings are still put right in it, as in every remake that keeps its actions.
      */
-    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true } = {}): Promise<Result<Rewritten>> {
+    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true } = {}): Promise<Result<Rewritten>> {
         // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
         const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
@@ -939,7 +941,7 @@ export class ProcessingRuntime {
         // Actions nobody has touched are only the old reading's list: the remade note takes the new reading's list with its minutes. Saved
         // speaker names do not change that: the new reading already uses them. Only an answer given now in the names window keeps the list,
         // because that window moves the person's own actions.
-        const reviewed = (names && answer && request) || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
+        const reviewed = (names && answer && request) || how.keepActions === true || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
         const written = reviewed?.ok ? await readWrittenLines(this.recordPorts().files, entry.meetingId) : null;
         const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, written) : null;
         // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
@@ -1883,7 +1885,7 @@ export class ProcessingRuntime {
     /**
      * The reading with the note's earlier lines. Of the same talk (unchanged or unknown), every line is kept as the note says it and a row of
      * the reading that tells the same matter again goes; only when the talk changed since the note was made (`heard` on file and not the
-     * talk's now: an added call transcript, documents, notes or corrections) does the new reading win, and earlier lines the talk does not
+     * talk's now: an added call transcript, notes or corrections, never documents) does the new reading win, and earlier lines the talk does not
      * hold whole are dropped (`carryForward`).
      */
     private withPrior(settled: SettledMinutes | undefined, prior: Prior, lines: readonly TranscriptLine[], heard: string | undefined, agenda: readonly string[]): SettledMinutes | undefined {
@@ -2074,10 +2076,13 @@ export class ProcessingRuntime {
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
         this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior.matters, prior.note !== undefined ? shownLinesOf(prior.note) : []) };
-        // What the reading was given, kept with a brief so its remake knows whether that changed since (`ExecBriefV1.heard`): the talk, and
-        // the documents and the person's notes when there are any (a note without them keeps the hash it always had); names are not part of it
+        // What was heard, kept with a brief so its remake knows whether that changed since (`ExecBriefV1.heard`): the talk, and the person's
+        // notes when there are any (a note without them keeps the hash it always had). Names are not part of it, and neither are documents or
+        // the agenda: they change what is read beside the talk, not what was said, so a note keeps its lines when they are added or removed.
         const talk = lines.map((l) => [l.at, l.text]);
-        const heard = layout === 'brief' && functions ? await hashText(JSON.stringify(documents.length > 0 || notes.length > 0 ? { talk, documents: documents.length > 0 ? [words, documentKeys(documents)] : [], notes } : talk)) : undefined;
+        const heard = layout === 'brief' && functions ? await hashText(JSON.stringify(notes.length > 0 ? { talk, documents: [], notes } : talk)) : undefined;
+        // A brief made while the documents still counted has them in its hash: with the same documents now, the talk is the same
+        if (documents.length > 0 && heard !== undefined && prior.heard === await hashText(JSON.stringify({ talk, documents: [words, documentKeys(documents)], notes }))) prior.heard = heard;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
