@@ -99,6 +99,7 @@ import type { ProjectConfig } from '../../services/chat/projectService';
 import { registerPresentationTarget, unregisterPresentationTarget } from './presentation/presentationCommandRegistry';
 import { PresentationThemeResolver } from './presentation/presentationThemeResolver';
 import { PresentationExporter } from './presentation/presentationExporter';
+import { brandFileStamp, brandGuidelinesPath } from '../../services/export/brand/brandAssets';
 import { resolveBrandRenderContext, type ResolvedBrandAssets } from '../../services/export/brand/brandRenderContext';
 import { collectDeckIconConcepts } from '../../services/presentationIr/deckIconConcepts';
 import { EditScopeController } from './presentation/editScopeController';
@@ -159,6 +160,8 @@ export class PresentationModeHandler implements ChatModeHandler {
     // Brand
     private brandEnabled = false;
     private brandTheme: BrandTheme | null = null;
+    /** The brand file `brandTheme` was read from; another or an edited file is read again. */
+    private brandThemeStamp = '';
     private brandAvailable = false;
     /** The brand-guidelines file itself exists: the brand check reads its checklist, a template alone has none. */
     private brandFileAvailable = false;
@@ -2629,9 +2632,8 @@ export class PresentationModeHandler implements ChatModeHandler {
             checkbox.disabled = true;
             label.createEl('span', { text: ' On-brand' });
 
-            const configFolder = ctx.plugin.settings.configFolderPath || 'Config';
             const hint = toggle.createEl('div', { cls: 'ai-organiser-pres-brand-hint' });
-            hint.textContent = `Create ${ctx.plugin.settings.pluginFolder}/${configFolder}/brand-guidelines.md to enable`;
+            hint.textContent = `Create ${brandGuidelinesPath(ctx.plugin.settings)} to enable`;
         }
     }
 
@@ -2840,8 +2842,10 @@ export class PresentationModeHandler implements ChatModeHandler {
     }
 
     private async getTheme(ctx: ModalContext): Promise<BrandTheme> {
-        if (this.brandTheme) return this.brandTheme;
+        const stamp = brandFileStamp(ctx.app, ctx.plugin.settings);
+        if (this.brandTheme && this.brandThemeStamp === stamp) return this.brandTheme;
         this.brandTheme = await resolveTheme(ctx.app, ctx.plugin.settings, this.brandEnabled);
+        this.brandThemeStamp = stamp;
         return this.brandTheme;
     }
 

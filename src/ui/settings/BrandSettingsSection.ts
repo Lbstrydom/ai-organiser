@@ -13,7 +13,7 @@ import { parseTemplateProfile } from '../../services/slideTemplate/templateTypes
 // Single shared brand-folder resolver + asset filename constants (audit M4/M9/M10)
 // so the settings detection matches `brandAssets` resolution exactly.
 import {
-    getBrandFolder, BRAND_GUIDELINES_FILE, LOGO_LIGHT, LOGO_DARK, ICONS_DIR,
+    getBrandFolder, findBrandFile, BRAND_GUIDELINES_FILE, LOGO_LIGHT, LOGO_DARK, ICONS_DIR,
     inspectBrandFontCandidates,
 } from '../../services/export/brand/brandAssets';
 
@@ -345,6 +345,14 @@ export class BrandSettingsSection extends BaseSettingSection {
 
         // State machine per §8: not-configured / invalid / partial / ok.
         const noFolder = this.plugin.app.vault.getAbstractFileByPath(this.brandFolder()) === null;
+
+        // A file in an earlier place is used while the folder has none: say so, never that the example is used.
+        const used = guidelines ? null : findBrandFile(this.plugin.app, this.plugin.settings);
+        if (used) {
+            const line = (brand.ok ? t.statusEarlierPlace : t.statusInvalid).replace('{path}', used.path).replace('{folder}', this.brandFolder());
+            this.renderStatusLine(this.statusEl, '⚠', line, 'ai-organiser-text-warning');
+            return;
+        }
 
         if (!guidelines && noFolder) {
             this.renderStatusLine(this.statusEl, '○', t.statusNotConfigured);

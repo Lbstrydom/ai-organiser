@@ -86,6 +86,32 @@ export function getBrandFolder(settings: AIOrganiserSettings): string {
 }
 
 /**
+ * The brand guidelines file every on-brand reader uses: the slides, the exports, the On-brand switch and the settings status. It is
+ * the one in the brand folder. Only when that folder has none is a file in an earlier place used (the path once set for slides, then
+ * the plugin's config folder), so a brand set up before the folder setting keeps working. Null when there is none.
+ */
+export function findBrandFile(app: App, settings: AIOrganiserSettings): TFile | null {
+    const earlier = (settings.presentationBrandGuidelinesPath ?? '').trim();
+    const config = `${(settings.pluginFolder || '').trim()}/${(settings.configFolderPath || 'Config').trim()}`;
+    const places = [brandGuidelinesPath(settings), ...(earlier ? [normalizePath(earlier)] : []), normalizePath(`${config}/${BRAND_GUIDELINES_FILE}`)];
+    for (const path of places) {
+        const file = app.vault.getAbstractFileByPath(path);
+        if (file instanceof TFile) return file;
+    }
+    return null;
+}
+
+/** Changes when another brand file is used or the used one is edited; empty without one (or without a vault, as in stub contexts). */
+export function brandFileStamp(app: App | undefined, settings: Parameters<typeof findBrandFile>[1]): string {
+    if (typeof app?.vault?.getAbstractFileByPath !== 'function') return '';
+    const file = findBrandFile(app, settings);
+    return file ? `${file.path}:${file.stat?.mtime ?? 0}` : '';
+}
+
+/** Where the brand guidelines file belongs: in the brand folder of the settings. */
+export const brandGuidelinesPath = (settings: AIOrganiserSettings): string => normalizePath(`${getBrandFolder(settings)}/${BRAND_GUIDELINES_FILE}`);
+
+/**
  * Normalize a brand-icon concept to a stable lookup key, shared so HTML / IR /
  * PPTX agree (plan M7). Lowercase, trim, collapse whitespace/underscores to
  * single hyphens, strip anything outside `[a-z0-9-]`.

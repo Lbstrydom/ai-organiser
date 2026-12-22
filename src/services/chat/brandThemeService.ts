@@ -9,11 +9,12 @@
  * ## Composition Rules list.
  */
 
-import { type App, TFile, normalizePath } from 'obsidian';
+import type { App } from 'obsidian';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { logger } from '../../utils/logger';
 import { type Result, ok, err } from '../../core/result';
 import { safeHex, safeFont } from '../presentationIr/themeSafe';
+import { brandGuidelinesPath, findBrandFile } from '../export/brand/brandAssets';
 import { SLIDE_WIDTH, SLIDE_HEIGHT } from './presentationConstants';
 // Icon data relocated to the neutral registry (dependency inverted — see
 // presentation-renderer-fidelity.md D1). Only the path map is needed here (the
@@ -283,12 +284,9 @@ export function getDefaultTheme(): BrandTheme {
     };
 }
 
-/** True only when the brand path resolves to a readable FILE — the SAME
- *  question `loadBrandTheme` answers (previously this returned true for a folder
- *  at the path, then `loadBrandTheme` rejected it → the two disagreed). */
+/** True when there is a brand file: the SAME question, by the same lookup, that `loadBrandTheme` answers. */
 export function isBrandAvailable(app: App, settings: AIOrganiserSettings): boolean {
-    const file = app.vault.getAbstractFileByPath(getBrandPath(settings));
-    return file instanceof TFile;
+    return findBrandFile(app, settings) !== null;
 }
 
 /**
@@ -305,17 +303,15 @@ export function isOnBrandAvailable(app: App, settings: AIOrganiserSettings): boo
 
 /**
  * Load + parse the brand-guidelines file. Returns a `Result` that distinguishes
- * the failure modes (missing / not-a-file / read-error) instead of collapsing
+ * the failure modes (missing / read-error) instead of collapsing
  * them all to `null` — the service-boundary convention. Parsing itself never
  * fails (it degrades to defaults per section), so a found-and-read file is `ok`.
  */
 export async function loadBrandTheme(app: App, settings: AIOrganiserSettings): Promise<Result<BrandTheme>> {
-    const path = getBrandPath(settings);
-    const abstract = app.vault.getAbstractFileByPath(path);
-    if (!abstract) return err(`brand file not found: ${path}`);
-    if (!(abstract instanceof TFile)) return err(`brand path is not a file: ${path}`);
+    const file = findBrandFile(app, settings);
+    if (!file) return err(`brand file not found: ${brandGuidelinesPath(settings)}`);
     try {
-        const content = await app.vault.cachedRead(abstract);
+        const content = await app.vault.cachedRead(file);
         return ok(parseBrandFile(content));
     } catch (e) {
         return err(`brand file read failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -334,19 +330,6 @@ export async function resolveTheme(
         return getDefaultTheme();
     }
     return brand.value;
-}
-
-// ── Path Resolution ──────────────────────────────────────────────────────────
-
-/** Resolve the brand-guidelines path, normalised (consistent slashes, no
- *  stray whitespace). A custom path overrides the default `<pluginFolder>/
- *  <configFolder>/brand-guidelines.md`. */
-function getBrandPath(settings: AIOrganiserSettings): string {
-    const custom = (settings as AIOrganiserSettings & { presentationBrandGuidelinesPath?: string }).presentationBrandGuidelinesPath;
-    if (custom && typeof custom === 'string' && custom.trim()) return normalizePath(custom.trim());
-    const pluginFolder = (settings.pluginFolder || '').trim();
-    const configFolder = (settings.configFolderPath || 'Config').trim();
-    return normalizePath(`${pluginFolder}/${configFolder}/brand-guidelines.md`);
 }
 
 // ── Section-Scoped Parsing (M7 fix) ─────────────────────────────────────────
