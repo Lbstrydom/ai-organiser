@@ -576,20 +576,23 @@ style; guided is read as standard). A long meeting is told part by part, and the
     line the note shows is kept exactly as written, read from the note (`sectionBullets` in `priorMatters.ts`, the reader `noteLines` uses
     too), with the lines indented under it; a line that still reads as the stored brief rendered it keeps its label and, in Worth knowing,
     its figure form. A row of the new reading is added only when the note does not say its matter anywhere it shows (Decided, Still open,
-    Worth knowing, Added since the meeting, Also discussed, Smaller follow-ups, Dropped, and the new Decided and Still open: `holdersOf`,
+    the actions of Next steps, Worth knowing, Added since the meeting, Also discussed, Smaller follow-ups, Dropped, and the new Decided and Still open: `holdersOf`,
     `repeatsLine`, `figureSaid` for a figure; a "Next meeting:" line says the next meeting), when no row added before it says it, and when it
-    is not a line the person took out (one the stored brief rendered and the note no longer shows). A follow-up with the time of a kept one
-    is that one. A kept line of the same matter takes the row's id, so a Bottom line bullet keyed by it still finds it; other kept lines get
+    is not a line the person took out (one the stored brief rendered, or a line under one, that the note no longer shows). A follow-up with
+    the time of a kept one is that one, however many rows of the reading stand at that time. A kept line of the same matter takes the row's id, so a Bottom line bullet keyed by it still finds it; other kept lines get
     `K` ids after every id the brief places.
   - **Limits**: Worth knowing keeps `WORTH_KNOWING_MAX` (and the figure and item caps of the stored validator); kept lines first, then
-    additions; what has no room goes to Also discussed, as the builder does. A result the stored validator refuses is never written: the
-    new reading's brief stands, with a warning in the log.
+    additions; what has no room goes to Also discussed, as the builder does. Words a stored line may not hold (a block id, a comment marker,
+    past 4000 characters) are made storable for that line alone. A result the stored validator still refuses is never written, and neither
+    is the new reading in its place: the remake stops with `meeting-remake-keep-failed` (guidance: Start fresh).
   - **The Bottom line** is kept as the note shows it ("Your move" aside, which the write makes again) while Decided and Still open show the
-    same lines as the note did (any order) and the bullets are exactly those the stored brief rendered; each bullet's ids are moved to the
-    lines that read as theirs did. A new or changed line there, a hand-edited Bottom line, or no stored brief: the new reading's Bottom line,
-    without a bullet that no longer rests on a shown line (none left: the code's counts line).
+    same lines as the note did (any order), a hand edit included. Bullets that are exactly those the stored brief rendered keep what they
+    rest on (ids moved to the lines that read as theirs did); others rest on the top lines they tell, else on the first one; the brief's own
+    counts line stays the code's. A new or changed line in Decided or Still open, more bullets than a brief holds (two), or no top line to
+    rest on: the new reading's Bottom line, without a bullet that no longer rests on a shown line (none left: the code's counts line).
   - **Taken out while the remake runs**: `withoutTakenOutShown` does for these three sections what `withoutTakenOut` does for Decided and
-    Still open, at the moment of writing, on every remake. The inputs check (`inputsDigest`) also counts these lines and the Bottom line
+    Still open, at the moment of writing, a line indented under a kept one included, but only for a brief the remake kept them in (the
+    runtime's `keptShown`); after changed talk the new reading's lines are its own. The inputs check (`inputsDigest`) also counts these lines and the Bottom line
     (`shownLinesOf`), only when the note has some, so a hand edit there makes a text made before stale.
   - Replayed on a real remake pair: Worth knowing 5 of 5, Also discussed 6 of 6 and Smaller follow-ups 1 of 1 lines of the first note kept
     (0 of each before), two new Also discussed matters added; the Bottom line was made again because the remake added a Decided line.
