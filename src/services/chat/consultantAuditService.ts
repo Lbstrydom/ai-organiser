@@ -24,6 +24,9 @@ export type { StructuralDimension, Severity, StructuralFinding, StructuralAuditR
 export interface AuditStoryboardOptions {
     /** Output language; the English-only title heuristics are skipped for others (audit M23). */
     outputLanguage?: string;
+    /** The outline content contract is on: stat cards and a process take their content from typed
+     *  lines, so a slide asking for one without them is a finding. Off = today's audit, unchanged. */
+    outlineItems?: boolean;
 }
 
 // Common action verbs / verb-ish tokens — a light heuristic (M6: a FLAG, not a gate).
@@ -113,10 +116,10 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
         // Stat cards and a process carry no data of their own: their content is the slide's typed lines.
         // With none (or no lines at all) the slide would silently become a paragraph, so it is a finding.
         const kinds = new Set(outlineItems(slide.id, slide.points).map((i) => i.kind));
-        if (slide.visual_data.type === 'stat-grid' && !kinds.has('figure')) {
+        if (options.outlineItems && slide.visual_data.type === 'stat-grid' && !kinds.has('figure')) {
             findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'Stat cards were asked for, but no line starts with "Figure:". Add them, or the slide shows its text only.' });
         }
-        if (slide.visual_data.type === 'process-flow' && !kinds.has('step')) {
+        if (options.outlineItems && slide.visual_data.type === 'process-flow' && !kinds.has('step')) {
             findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'A process was asked for, but no line starts with "Step:". Add them, or the slide shows its text only.' });
         }
         // Chart appropriateness is language-agnostic.

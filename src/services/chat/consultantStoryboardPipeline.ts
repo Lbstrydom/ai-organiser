@@ -67,7 +67,7 @@ export async function runStoryboardStage(
     // surface as Result.err, not reject past the contract.
     try {
         const grounding = selfCheckStoryboard(generated.value, catalog);
-        const audit = await auditStoryboardWithJudge(generated.value, grounding, options.judge, { outputLanguage: options.outputLanguage });
+        const audit = await auditStoryboardWithJudge(generated.value, grounding, options.judge, { outputLanguage: options.outputLanguage, outlineItems: options.outlineItems === true });
         const storylineMarkdown = storyboardToMarkdown(generated.value, { bySlide: audit.bySlide, intro: options.intro });
         return ok({ storyboard: generated.value, grounding, audit, storylineMarkdown });
     } catch (e) {
@@ -101,7 +101,7 @@ export function buildDeckFromStoryline(
         const parsed = markdownToStoryboard(storylineMarkdown, parse);
         if (!parsed.ok) return parsed;
         const grounding = selfCheckStoryboard(parsed.value.storyboard, catalog);
-        const audit = auditStoryboard(parsed.value.storyboard, grounding, { outputLanguage });
+        const audit = auditStoryboard(parsed.value.storyboard, grounding, { outputLanguage, outlineItems: parse.items === true });
         const deck = translateStoryboardToIr(parsed.value.storyboard, catalog, translate);
         if (!deck.ok) return deck;
         return ok({ deck: deck.value, storyboard: parsed.value.storyboard, grounding, audit, comments: parsed.value.comments });
@@ -143,7 +143,7 @@ export async function reviseStoryboard(
     if (!revised.ok) return revised;
     try { // Audit H8: keep post-generate steps inside the Result boundary.
         const grounding = selfCheckStoryboard(revised.value, catalog);
-        const audit = await auditStoryboardWithJudge(revised.value, grounding, options.judge, { outputLanguage: options.outputLanguage });
+        const audit = await auditStoryboardWithJudge(revised.value, grounding, options.judge, { outputLanguage: options.outputLanguage, outlineItems: options.outlineItems === true });
         const storylineMarkdown = storyboardToMarkdown(revised.value, { bySlide: audit.bySlide, intro: options.intro });
         return ok({ storyboard: revised.value, grounding, audit, storylineMarkdown });
     } catch (e) {

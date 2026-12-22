@@ -17,6 +17,8 @@
  * Pure module: no Obsidian, no DOM.
  */
 
+import { logger } from '../../utils/logger';
+
 const PHRASES = new Map<string, string>();   // lower-cased phrase → owner
 
 /** Register the internal annotation phrases a module defines (idempotent). */
@@ -25,7 +27,9 @@ export function registerInternalText(owner: string, phrases: readonly string[]):
         const k = p.trim().toLowerCase();
         // Enforced, not just documented: a bare word ("planned", "sourced") would match ordinary
         // content and drop real slides. A phrase must be a composed form (a space or punctuation).
-        if (k.length < 4 || /^[\p{L}\p{N}]+$/u.test(k)) throw new Error(`displayText: "${p}" from ${owner} is a bare word; register a composed phrase`);
+        // Refused with an error log, never a throw: registration runs at module load, where a throw
+        // would crash the plugin. A test pins every registered phrase as composed.
+        if (k.length < 4 || /^[\p{L}\p{N}]+$/u.test(k)) { logger.error('Presentation', `displayText: "${p}" from ${owner} is a bare word and was not registered`); continue; }
         PHRASES.set(k, owner);
     }
 }

@@ -13,7 +13,7 @@ import type { DesignerLlm } from '../src/services/presentationIr/designerPass';
 import { ok, err } from '../src/core/result';
 import { slideItems } from '../src/services/presentationIr/designerItems';
 import { auditStoryboard } from '../src/services/chat/consultantAuditService';
-import { registerInternalText } from '../src/services/presentationIr/displayText';
+import { registerInternalText, findInternalText } from '../src/services/presentationIr/displayText';
 
 const on = resolvePolicy({ framework: true, overrides: { timeline: true, tree: true } }, { planMode: 'storyline' }).policy;
 
@@ -196,7 +196,7 @@ describe('an outline visual is never silently lost (outline check)', () => {
             slide('s2', 'Three numbers matter', [{ text: 'Costs fell.' }], { suggested_visual: 'stat-grid', visual_data: { type: 'stat-grid' } }),
         ]);
         expect(s.slides[0].visual_dropped).toBe('bar');
-        const msgs = auditStoryboard(s, grounding).findings.map((f) => `${f.slideId}: ${f.message}`);
+        const msgs = auditStoryboard(s, grounding, { outlineItems: true }).findings.map((f) => `${f.slideId}: ${f.message}`);
         expect(msgs).toContain('s1: The bar chart had no usable data, so it was left out. Add its figures or choose another visual.');
         expect(msgs.some((m) => m.startsWith('s2: Stat cards were asked for'))).toBe(true);
     });
@@ -352,11 +352,14 @@ describe('remediation final gate', () => {
         const grounding = { blockers: [], danglingSpanIds: [], inferential: [] } as unknown as Parameters<typeof auditStoryboard>[1];
         for (const [type, word] of [['stat-grid', 'Figure:'], ['process-flow', 'Step:']] as const) {
             const s = sb([slide('s1', 'T', [], { core_message: 'Costs fell this year.', suggested_visual: type, visual_data: { type } })]);
-            expect(auditStoryboard(s, grounding).findings.some((f) => f.message.includes(word))).toBe(true);
+            expect(auditStoryboard(s, grounding, { outlineItems: true }).findings.some((f) => f.message.includes(word))).toBe(true);
+            // Contract off: today's audit, byte-identical (no new finding).
+            expect(auditStoryboard(s, grounding).findings.some((f) => f.message.includes(word))).toBe(false);
         }
     });
     it('the display-text registry refuses a bare word, which would drop ordinary slides', () => {
-        expect(() => registerInternalText('test', ['planned'])).toThrow(/bare word/);
-        expect(() => registerInternalText('test', ['(test-only phrase)'])).not.toThrow();
+        registerInternalText('test', ['planned', '(test-only phrase)']);
+        expect(findInternalText('Planned rollout')).toBeNull();
+        expect(findInternalText('a (test-only phrase) here')?.owner).toBe('test');
     });
 });
