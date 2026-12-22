@@ -24,7 +24,7 @@ import { minutesRows, type FunctionRow } from './leanMinutes';
 import { pointWords, reflected } from './meetingDocs/agendaCheck';
 import { bullet } from './execBriefRender';
 import { fencedLines } from './meetingNoteFormat';
-import { heldAt, matterWordsOf, numbersWithUnits, plainWordsOf, unitsAgree } from './heldTalk';
+import { heldAt, matterWordsOf, numbersWithUnits, plainWordsOf, sameFigures, unitsAgree } from './heldTalk';
 import { formatClock, type TranscriptLine } from './transcriptFile';
 
 /** The kind a brief line was, by the letter of its id: D decided, Q question, R risk, O not agreed, P put off. */
@@ -205,7 +205,15 @@ const topRowsOf = (settled: SettledMinutes): TopRow[] => minutesRows(settled).fi
  * Unchanged, the earlier reading had the same evidence as this one: every line the note shows stays as it is written. Unknown (a note made
  * before this was kept): unchanged. `agenda`: the agenda points the reading tied its rows to, so a carried decision can be tied too.
  */
-export interface CarryOptions { talkChanged?: boolean; agenda?: readonly string[] }
+export interface CarryOptions {
+    talkChanged?: boolean; agenda?: readonly string[];
+    /**
+     * A document was added to a finished note and nothing else: every other line the note shows (its actions included). Then a row of the
+     * reading about a matter the note has anywhere is left out, whatever it adds to it: only a new matter becomes a line. The talk is the
+     * one the note was made from, so nothing new was said.
+     */
+    onlyNew?: readonly string[];
+}
 
 /** Words of a month or a day of the week: a row that names one the line does not has a date the line lacks */
 const DATE_WORD = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|q[1-4]|h[12])$/;
@@ -307,7 +315,7 @@ export function agendaTie(text: string, agenda: readonly string[]): number | und
  * carried decision with no point of its own is tied to the one agenda point it says in full (`agendaTie`). Ids follow on after the reading's own.
  */
 export function carryForward(settled: SettledMinutes, prior: readonly PriorMatter[], lines: readonly TranscriptLine[], opts: CarryOptions = {}): Carried {
-    if (prior.length === 0) return { settled, carried: [], dropped: [], replaced: 0 };
+    if (prior.length === 0 && !opts.onlyNew) return { settled, carried: [], dropped: [], replaced: 0 };
     const same = opts.talkChanged !== true;
     const rows = topRowsOf(settled);
     const texts = rows.map((r) => r.text);
@@ -337,9 +345,17 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
     const talkNames = talkNamesOf(lines);
     for (const [i, kept] of told) {
         const r = rows[i];
-        if (addsDetail(r.text, kept, shown, talkNames)) continue;
+        if (!opts.onlyNew && addsDetail(r.text, kept, shown, talkNames)) continue;
         replaced++;
         removeRow(r, json, apart, decisionTimes, riskTimes);
+    }
+    if (same && opts.onlyNew) {
+        const noted = [...shown, ...opts.onlyNew];
+        rows.forEach((r, i) => {
+            if (told.has(i) || r.text === '' || !(noted.some((t) => repeatsLine(r.text, t) || sameFigures(r.text, t)) || holdersOf(r.text, noted).length > 0)) return;
+            replaced++;
+            removeRow(r, json, apart, decisionTimes, riskTimes);
+        });
     }
     const announced = settled.announced?.filter((id) => json.decisions.some((d) => d.id === id));
     const unstated = settled.unstated.filter((id) => !/^D\d/.test(id) || json.decisions.some((d) => d.id === id));

@@ -197,6 +197,78 @@ describe('renderDeckToPptx in template mode', () => {
         }
     });
 
+    /** Renders one content slide after a cover; the text sizes and heights drawn on it. */
+    const bodyTheme: ExportTheme = { ...theme, fontSize: 14, minFont: { body: 12, caption: 10, table: 11, footer: 9 } };
+    async function draw(...blocks: unknown[]) {
+        const d = deckOf(slide({ type: 'title', title: 'Cover' }), slide({ title: 'Body', blocks: blocks as Block[] }));
+        const t = await target(d);
+        const sizes: Array<Array<{ op: string; pt?: number; o: Record<string, number>; text?: unknown }>> = [];
+        class Pptx {
+            layout = '';
+            addSlide() {
+                const on: (typeof sizes)[number] = []; sizes.push(on);
+                const rec = (op: string, o: Record<string, number>, text?: unknown) => { on.push({ op, pt: o.fontSize, o, text }); };
+                return { addText: (x: unknown, o: Record<string, number>) => rec('text', o, x), addShape: (_: string, o: Record<string, number>) => rec('shape', o), addTable: (r: unknown, o: Record<string, number>) => rec('table', o, r), addChart: (_: unknown, data: unknown, o: Record<string, number>) => rec('chart', o, data), addImage: (o: Record<string, number>) => rec('image', o), addNotes() {} };
+            }
+            async write() { return new ArrayBuffer(8); }
+        }
+        const r = await renderDeckToPptx(d, bodyTheme, { pptxModule: Pptx as never, template: t });
+        if (!r.ok) throw new Error(r.error);
+        const body = t.plan[1].bodyRect!;
+        for (const s of sizes.slice(1)) for (const x of s) expect((x.o.y ?? 0) + (x.o.h ?? 0), JSON.stringify(x.text)).toBeLessThanOrEqual(body.y + body.h + 0.002);
+        return { slides: sizes.slice(1), body };
+    }
+    const CARDS = { kind: 'stat-grid', cards: [{ value: '310', label: 'Cups' }, { value: '12', label: 'Sites' }] };
+    const BARS = { kind: 'bar-chart', unit: 'k', axisLabel: 'Cups (k)', bars: [310, 340, 360, 390].map((value, i) => ({ label: `Q${i + 1}`, value, pct: 80 + i })) };
+    const LINE = { kind: 'line-chart', series: [{ label: 'Cups', points: [{ x: 'Q1', y: 1 }, { x: 'Q2', y: 2 }] }] };
+    const para = (n: number) => ({ kind: 'paragraph', text: 'with words '.repeat(n) });
+
+    it('uses larger text and taller blocks when a slide has room', async () => {
+        const { slides, body } = await draw({ kind: 'paragraph', text: 'One line.' }, CARDS, BARS);
+        expect(slides).toHaveLength(1);
+        const text = slides[0].find((x) => x.text === 'One line.')!;
+        expect(text.pt).toBeGreaterThan(14);
+        expect(text.pt).toBeLessThanOrEqual(20);
+        const lowest = Math.max(...slides[0].map((x) => x.o.y + (x.o.h ?? 0)));
+        expect(lowest - body.y).toBeGreaterThan(0.75 * body.h);
+    });
+
+    it('makes a short table taller, and its text larger', async () => {
+        const { slides } = await draw({ kind: 'table', headers: ['Item', 'Owner'], rows: [['Beans', 'Ana'], ['Cups', 'Ben']] });
+        const table = slides[0].find((x) => x.op === 'table')!;
+        expect(table.pt).toBeGreaterThan(12);
+        expect((table.o.rowH as unknown as number[])[0]).toBeGreaterThan(0.45);
+    });
+
+    it('draws a full slide as designed: same sizes, no stretch', async () => {
+        const { slides } = await draw({ kind: 'table', headers: ['Item'], rows: Array.from({ length: 13 }, (_, i) => [`Row ${i}`]) });
+        const table = slides[0].find((x) => x.op === 'table')!;
+        expect(table.pt).toBe(12);
+        expect(table.o.rowH).toBeUndefined();
+    });
+
+    it('keeps one text size across the pages of a slide that continues', async () => {
+        const { slides } = await draw(...Array.from({ length: 11 }, () => para(35)));
+        expect(slides.length).toBeGreaterThan(1);
+        expect(new Set(slides.flat().filter((x) => x.op === 'text').map((x) => x.pt))).toEqual(new Set([14]));
+    });
+
+    it('keeps text at a size where a long word still fits its card', async () => {
+        const word = 'Internationalised';
+        const { slides } = await draw({ kind: 'process-flow', steps: Array.from({ length: 6 }, () => ({ title: word })) });
+        const step = slides[0].find((x) => x.text === word)!;
+        expect((word.length * step.pt! * 0.58) / 72).toBeLessThanOrEqual(step.o.w);
+    });
+
+    it.each([['a line chart', LINE, ['Cups', 'Q1', 'Q2']], ['a bar chart', BARS, ['310', '340', '360', '390', 'Q1', 'Q4']], ['a diagram', TIMELINE, ['Survey', 'Pilot opens', 'Contract renewed', 'Full rollout']]])('continues %s that gets too little room, whole, on the next slide', async (_, block, parts) => {
+        const { slides } = await draw(para(110), para(45), block);
+        expect(slides).toHaveLength(2);
+        expect(slides[0].every((x) => x.op === 'text')).toBe(true);
+        const there = JSON.stringify(slides[1].map((x) => x.text));
+        const here = JSON.stringify(slides[0].map((x) => x.text));
+        for (const p of parts) { expect(there).toContain(p); expect(here).not.toContain(p); }
+    });
+
     it('refuses rather than ship a column with content left off, and says on which slide', async () => {
         const paras = Array.from({ length: 30 }, (_, i) => ({ kind: 'paragraph', text: `Point ${i} ${'with words '.repeat(20)}` }) as Block);
         const long = deckOf(slide({ type: 'title', title: 'Cover' }), slide({ title: 'Register', blocks: [{ kind: 'two-column', left: paras, right: [] } as unknown as Block] }));

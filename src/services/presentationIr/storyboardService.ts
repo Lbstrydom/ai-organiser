@@ -13,6 +13,7 @@ import type { LLMFacadeContext } from '../llmFacade';
 import { summarizeText } from '../llmFacade';
 import { logger } from '../../utils/logger';
 import { IR_SCHEMA_VERSION, MAX_SLIDE_SOURCES } from './slideIr';
+import { relativePcts } from './barFigures';
 import type { SlideDeckIr, SlideIr, Block } from './slideIr';
 import { validateDeckIr } from './slideIr';
 import type { ConsultantStoryboard, EvidenceSpan, StoryboardSlide, VisualData } from './consultantStoryboard';
@@ -219,11 +220,6 @@ export async function generateRevisedStoryboard(
 
 // ── Deterministic translation: visual_data -> IR Block ───────────────────────
 
-function clampPct(n: number): number {
-    if (!Number.isFinite(n)) return 0;
-    return Math.max(0, Math.min(100, Math.round(n)));
-}
-
 const HARVEY_FILLED = '●';
 const HARVEY_EMPTY = '○';
 function harveyGlyphs(rating: number): string {
@@ -233,17 +229,6 @@ function harveyGlyphs(rating: number): string {
 
 const MAX_BARS = 12;          // bar-chart readability cap
 const MAX_TABLE_ROWS_OUT = 20; // per-slide table cap (IR allows more, but a slide of 200 rows is unreadable)
-
-/**
- * Format a numeric value WITH its unit + (optionally) sign so the bar-chart
- * fallback doesn't drop the raw number / direction (audit H8/H11) — the bar
- * length is magnitude-only (`pct`), but the LABEL keeps "EMEA (+20 €m)".
- */
-function fmtValue(value: number, unit?: string, signed = false): string {
-    const sign = signed && value > 0 ? '+' : '';
-    const u = unit === '%' ? '%' : unit ? ` ${unit}` : '';
-    return `${sign}${value}${u}`;
-}
 
 /** Cap an array to `max`, logging (not silently dropping) when it truncates (audit M6). */
 function capWarn<T>(arr: readonly T[], max: number, what: string): T[] {
@@ -256,11 +241,12 @@ export function visualDataToBlock(v: VisualData): Block | null {
     switch (v.type) {
         case 'bar': {
             const items = capWarn(v.items, MAX_BARS, 'bar items');
-            const max = Math.max(1, ...items.map((i) => Math.abs(i.value)));
+            const pcts = relativePcts(items.map((i) => i.value));
             return {
                 kind: 'bar-chart',
-                bars: items.map((i) => ({ label: `${i.label} (${fmtValue(i.value, v.unit)})`, pct: clampPct((Math.abs(i.value) / max) * 100) })),
-                ...(v.unit ? { axisLabel: v.unit } : {}),
+                // The bar shows the figure itself; `pct` is only its length, by magnitude.
+                bars: items.map((i, n) => ({ label: i.label, value: i.value, pct: pcts[n] })),
+                ...(v.unit ? { unit: v.unit, axisLabel: v.unit } : {}),
             };
         }
         case 'table': {

@@ -22,7 +22,7 @@ import type { PresentationFeaturePolicy } from './featurePolicy';
  * One compact storyboard-slide → IR example. EVERY fact in the IR comes from the
  * evidence in the example's input (nothing is added, nothing is rounded into a new
  * claim), and it shows the pieces this prompt asks for: a subhead, a labelled chart
- * whose labels carry the real figures, and the slide-level source line. Kept small
+ * whose bars carry the real figures, and the slide-level source line. Kept small
  * to bound prompt cost. The company and figures are illustrative INPUT, not facts.
  */
 const FEW_SHOT = `<example>
@@ -39,7 +39,7 @@ Input — the evidence and ONE storyboard slide. Use only what is in the input:
     { "label": "Hardware", "value": 5.9, "evidence_span_id": "e2" },
     { "label": "Services", "value": 4.1, "evidence_span_id": "e1" } ] } }
 </storyboard_slide>
-IR (a bar's pct is its value ÷ the largest value × 100; the labels carry the real figures):
+IR (a bar's value is the real figure from the input; the chart's unit is printed with it):
 {
   "schemaVersion": ${IR_SCHEMA_VERSION},
   "title": "Revenue mix, FY24",
@@ -47,9 +47,9 @@ IR (a bar's pct is its value ÷ the largest value × 100; the labels carry the r
     { "id": "s1", "type": "title", "title": "Revenue mix, FY24", "blocks": [] },
     { "id": "s2", "type": "content", "title": "Services grew 12% while hardware stayed flat", "blocks": [
       { "kind": "subhead", "text": "Services revenue rose 12% to 4.1 EUR bn" },
-      { "kind": "bar-chart", "axisLabel": "Revenue, FY24 (EUR bn)", "bars": [
-        { "label": "Hardware (5.9 EUR bn)", "pct": 100 },
-        { "label": "Services (4.1 EUR bn)", "pct": 69 } ] }
+      { "kind": "bar-chart", "axisLabel": "Revenue, FY24 (EUR bn)", "unit": "EUR bn", "bars": [
+        { "label": "Hardware", "value": 5.9 },
+        { "label": "Services", "value": 4.1 } ] }
     ], "sources": ["Example Co annual report"] }
   ]
 }
@@ -113,7 +113,7 @@ Block (discriminated by "kind"):
 - { "kind": "paragraph", "text": string }
 - { "kind": "bullets", "items": string[], "ordered"?: boolean }    // 1–12 items
 - { "kind": "stat-grid", "cards": [ { "value": string, "label": string, "icon"?: "trending-up" } ] }   // 1–6 cards; icon = a NAME from <icons>
-- { "kind": "bar-chart", "bars": [ { "label": string, "pct": number, "color"?: "RRGGBB" } ], "axisLabel"?: string, "source"?: string, "caption"?: string }  // pct 0–100, 1–12 bars. ALWAYS set "axisLabel" with the metric + unit (e.g. "Relative CO₂ per kWh (diesel = 100)") so an index chart is interpretable; add "source" when the data has a provenance.
+- { "kind": "bar-chart", "bars": [ { "label": string, "value": number, "color"?: "RRGGBB" } ], "unit"?: string, "axisLabel"?: string, "source"?: string, "caption"?: string }  // 1–12 bars. "value" = the REAL figure from the input, as a plain number, NEVER a share of the largest bar; all bars share one "unit" ("%", "€m", "thousand"); do not repeat the figure in the label. The renderer works out the bar lengths. A bar of an existing deck that has only "pct" keeps it unless the input gives its real figure. ALWAYS set "axisLabel" with the metric + unit (e.g. "Relative CO₂ per kWh (diesel = 100)") so an index chart is interpretable; add "source" when the data has a provenance.
 - { "kind": "waterfall", "base": { "label": string, "value": number }, "deltas": [ { "label": string, "value": number } ], "total"?: { "label": string }, "unit"?: string, "caption"?: string }  // a build-up; 1–10 deltas
 - { "kind": "line-chart", "series": [ { "label": string, "points": [ { "x": string, "y": number } ] } ], "unit"?: string, "caption"?: string }  // a time series; 1–4 series, 2–20 points each
 - { "kind": "pyramid", "levels": [ { "label": string, "detail"?: string } ], "caption"?: string }  // a hierarchy; 2–6 levels
