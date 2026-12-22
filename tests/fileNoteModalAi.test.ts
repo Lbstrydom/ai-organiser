@@ -254,7 +254,7 @@ describe('Suggest a folder at the level the person is at', () => {
     });
 
     it('a new-folder answer that names a folder already there offers that folder; none says so', async () => {
-        ask.mockResolvedValueOnce({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Energy', why: 'Power prices' }], newFolder: null } });
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Energy', why: 'Power prices', how: 'exists' }], newFolder: null } });
         const { el } = open({ title: 'European datacentre deep research' }, ON);
         named(el, '3 Reference').click();
         choose(select(el)!, '3 Reference/Markets');
@@ -263,5 +263,21 @@ describe('Suggest a folder at the level the person is at', () => {
         ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: null } });
         named(el, 'Suggest a new folder here').click();
         await vi.waitFor(() => expect(el.textContent).toContain('No new folder needed here.'));
+    });
+
+    it('a folder of the same name elsewhere comes after the new folder, with its whole path, never as "Already exists"', async () => {
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Bridge', typed: '3 Reference/Markets/Bridge', why: 'Bridge costs' }, elsewhere: { folder: '1 Projects/Bridge', project: true } } });
+        const { el } = open({ title: 'European datacentre deep research' }, ON);
+        named(el, '3 Reference').click();
+        choose(select(el)!, '3 Reference/Markets');
+        named(el, 'Suggest a new folder here').click();
+        await vi.waitFor(() => expect(el.textContent).toContain('Or the project of the same name: 1 Projects/Bridge'));
+        const text = el.textContent ?? '';
+        expect(text.indexOf('New folder: 3 Reference/Markets/Bridge')).toBeGreaterThan(-1);
+        expect(text.indexOf('New folder: 3 Reference/Markets/Bridge')).toBeLessThan(text.indexOf('Or the project of the same name'));
+        expect(text).not.toContain('Already exists');
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Photos', typed: '3 Reference/Markets/Photos', why: 'x' }, elsewhere: { folder: '3 Reference/Photos', project: false } } });
+        named(el, 'Suggest a new folder here').click();
+        await vi.waitFor(() => expect(el.textContent).toContain('Or the folder of the same name: 3 Reference/Photos'));
     });
 });

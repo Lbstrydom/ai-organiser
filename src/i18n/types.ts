@@ -4952,6 +4952,8 @@ export interface Translations {
         aiDeeperNone: string;
         aiNoNew: string;
         aiAlreadyHere: string;
+        aiElsewhere: string;
+        aiElsewhereProject: string;
         archive: string;
         otherFolder: string;
         otherFolderPlaceholder: string;

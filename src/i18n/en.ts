@@ -5572,6 +5572,8 @@ export const en: Translations = {
         aiDeeperNone: "Choose a folder",
         aiNoNew: "No new folder needed here.",
         aiAlreadyHere: "Already exists: {why}",
+        aiElsewhere: "Or the folder of the same name: {folder}",
+        aiElsewhereProject: "Or the project of the same name: {folder}",
         archive: "Archive",
         otherFolder: "Other folder",
         otherFolderPlaceholder: "Search your folders",
