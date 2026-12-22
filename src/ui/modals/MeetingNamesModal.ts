@@ -119,7 +119,7 @@ export class MeetingNamesModal extends Modal {
             invite: () => this.invite,
             changed: (next) => {
                 this.invite = next;
-                if (this.view && !saveInvite(this.app, this.view.meetingId, next)) new Notice(this.t.draftNotKept, 6000);
+                this.keepInvite();
                 this.showInvited();
                 if (!this.busy) this.render();
             },
@@ -157,6 +157,10 @@ export class MeetingNamesModal extends Modal {
         if (!saved && this.slots.size === 0 && this.ticked.size === 0) { clearDraft(this.draftPorts(), v.meetingId); return; }
         const one = (c: Choice): DraftPerson => ('id' in c.ref ? { id: c.ref.id, name: c.name } : { name: c.name });
         if (!saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256, [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one))) new Notice(this.t.draftNotKept, 6000);
+    }
+
+    private keepInvite(): void {
+        if (this.view && !saveInvite(this.app, this.view.meetingId, this.invite)) new Notice(this.t.draftNotKept, 6000);
     }
 
     /** The draft of this meeting, when the speakers are the same. People removed since are left out; renamed ones carry their new name. */
@@ -203,7 +207,7 @@ export class MeetingNamesModal extends Modal {
                 this.ticked.delete(`id:${id}`);
                 // Someone removed is not offered again from the invite either.
                 this.invite = { ...this.invite, invited: this.invite.invited.filter((i) => i.id !== id && sameNameKey(i.name) !== sameNameKey(p.name)) };
-                if (this.view) saveInvite(this.app, this.view.meetingId, this.invite);
+                this.keepInvite();
                 this.showInvited();
                 this.people.sort(this.folder, this.present());
                 this.live.setText(this.t.removedLive.replace('{name}', () => p.name));

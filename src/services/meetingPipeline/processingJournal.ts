@@ -4,6 +4,7 @@
  *
  * Ownership of a note is the `aio-meeting-id` key IN the note; the journal only says how far the work got.
  */
+import { AZURE_SPEECH_MAX_SPEAKERS_MAX, AZURE_SPEECH_MAX_SPEAKERS_MIN } from '../../core/constants';
 import type { KindSource, RecordingKind } from '../plaudImport/plaudTypes';
 import { isRecord } from '../../utils/typeGuards';
 import type { TranscriptFormat, TranscriptPlatform } from './meetingTranscriptParse';
@@ -248,7 +249,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(source ? { source } : {}),
         ...(inbox ? { inbox } : {}),
         ...(raw.namesLine === true ? { namesLine: true as const } : {}),
-        ...(Number.isInteger(raw.maxSpeakers) && (raw.maxSpeakers as number) >= 2 && (raw.maxSpeakers as number) <= 35 ? { maxSpeakers: raw.maxSpeakers as number } : {}),
+        ...(Number.isInteger(raw.maxSpeakers) && (raw.maxSpeakers as number) >= AZURE_SPEECH_MAX_SPEAKERS_MIN && (raw.maxSpeakers as number) <= AZURE_SPEECH_MAX_SPEAKERS_MAX ? { maxSpeakers: raw.maxSpeakers as number } : {}),
     };
 }
 

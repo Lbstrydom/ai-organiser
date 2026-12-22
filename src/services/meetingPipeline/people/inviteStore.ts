@@ -1,6 +1,6 @@
 /**
  * Who was invited to a meeting, as the person confirmed it, and names pasted but not yet confirmed. Kept in this computer's local storage
- * until the meeting's names are settled: names only, never an address or a picture, never in a note and never synced. Invited is not
+ * until the meeting's names are settled (at most 60 days): names only, never an address or a picture, never in a note and never synced. Invited is not
  * present, so nothing here says who was there.
  */
 import type { App } from 'obsidian';
