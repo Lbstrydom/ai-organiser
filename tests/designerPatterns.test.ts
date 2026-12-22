@@ -63,7 +63,16 @@ function accept(slide: StoryboardSlide, patternId: string, slots: Record<string,
     const entry = entryFor(slide, patternId);
     if (!entry) throw new Error(`no ${patternId} entry`);
     const items = slideItems(slide);
-    return acceptPatternAnswer({ slideId: slide.id, outcome: 'pattern', entryId: entry.id, slots }, entry, items, slideNumbers(slide, items), slide);
+    return acceptPatternAnswer({ slideId: slide.id, outcome: 'pattern', entryId: entry.id, slots }, entry, items, slide);
+}
+
+/** The change of every tile of an accepted KPI row. */
+function kpiTiles(slide: StoryboardSlide, tiles: Record<string, unknown>[]): Array<[string | undefined, string | undefined]> {
+    const res = accept(slide, 'kpi-row', { tiles });
+    if (!res.ok) throw new Error(res.error);
+    const b = parsePatternBlock(res.value.block);
+    if (b?.pattern !== 'kpi-row') throw new Error('not a KPI row');
+    return b.tiles.map((t) => [t.delta?.text, t.direction]);
 }
 
 describe('pattern menu entries', () => {
@@ -96,8 +105,8 @@ describe('pattern menu entries', () => {
     });
 
     it('states the pattern rules in the designer prefix only while patterns are on', () => {
-        expect(buildDesignerStablePrefix(on)).toContain('A pattern answer fills');
-        expect(buildDesignerStablePrefix(noPatterns)).not.toContain('A pattern answer fills');
+        expect(buildDesignerStablePrefix(on)).toContain('a pattern answer fills');
+        expect(buildDesignerStablePrefix(noPatterns)).not.toContain('a pattern answer fills');
     });
 });
 
@@ -161,16 +170,12 @@ describe('pattern acceptance', () => {
         expect(b?.pattern === 'from-to' && b.rows.map((r) => [r.from.text, r.to.text])).toEqual([['Monthly planning', 'Weekly planning'], ['Paper orders', 'Digital orders']]);
     });
 
-    it('needs a change stated for every KPI tile, in its direction', () => {
-        const tiles = [{ itemRef: 's5.r1', delta: '+15%', direction: 'up' }, { itemRef: 's5.r2', delta: '+10%', direction: 'up' }, { itemRef: 's5.r3', delta: '-5%', direction: 'down' }];
-        expect(accept(kpis, 'kpi-row', { tiles }).ok).toBe(true);
-        expect(accept(kpis, 'kpi-row', { tiles: tiles.slice(0, 2) })).toEqual({ ok: false, error: 'missing-delta' });
-        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tiles[0], delta: '+20%' }, tiles[1], tiles[2]] })).toEqual({ ok: false, error: 'invented-number' });
-        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tiles[0], direction: 'sideways' }, tiles[1], tiles[2]] })).toEqual({ ok: false, error: 'bad-direction' });
-        // South's change pinned on North: the number is on the slide, but not for North.
-        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tiles[0], delta: '+10%' }, tiles[1], tiles[2]] })).toEqual({ ok: false, error: 'unstated-change' });
-        // West fell: an "up" arrow contradicts the wording.
-        expect(accept(kpis, 'kpi-row', { tiles: [tiles[0], tiles[1], { ...tiles[2], direction: 'up' }] })).toEqual({ ok: false, error: 'bad-direction' });
+    it('reads every KPI change from the slide, never from the answer', () => {
+        const refs = ['s5.r1', 's5.r2', 's5.r3'].map((itemRef) => ({ itemRef }));
+        const stated = [['+15%', 'up'], ['+10%', 'up'], ['-5%', 'down']];
+        expect(kpiTiles(kpis, refs)).toEqual(stated);
+        // An invented number, another tile's change or a wrong arrow in the answer changes nothing.
+        expect(kpiTiles(kpis, [{ ...refs[0], delta: '+20%' }, { ...refs[1], delta: '+15%' }, { ...refs[2], direction: 'up' }])).toEqual(stated);
     });
 
     it('splits pros and cons using every sentence once', () => {
@@ -287,12 +292,8 @@ describe('KPI change for the right tile (audit B-r2 H1)', () => {
                 { label: 'Costs', value: 20, evidence_span_id: 'e1' },
             ] },
         };
-        const res = accept(slide, 'kpi-row', { tiles: [
-            { itemRef: 's7.r1', delta: '+5%', direction: 'up' },
-            { itemRef: 's7.r2', delta: '+5%', direction: 'up' },
-            { itemRef: 's7.r3', delta: '-2%', direction: 'down' },
-        ] });
-        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+        // One tile has no stated change of its own, so the row is not offered at all.
+        expect(entryFor(slide, 'kpi-row')).toBeUndefined();
     });
 });
 
@@ -307,12 +308,7 @@ describe('KPI change per clause (audit B-r3 H1)', () => {
                 { label: 'Cost', value: 20, evidence_span_id: 'e1' },
             ] },
         };
-        const res = accept(slide, 'kpi-row', { tiles: [
-            { itemRef: 's8.r1', delta: '+5%', direction: 'up' },
-            { itemRef: 's8.r2', delta: '+5%', direction: 'up' },
-            { itemRef: 's8.r3', delta: '-1%', direction: 'down' },
-        ] });
-        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+        expect(kpiTiles(slide, ['s8.r1', 's8.r2', 's8.r3'].map((itemRef) => ({ itemRef })))).toEqual([['+5%', 'up'], ['+2%', 'up'], ['-1%', 'down']]);
     });
 });
 
@@ -338,12 +334,7 @@ describe('audit B-r4 regressions', () => {
                 { label: 'Cost', value: 20, evidence_span_id: 'e1' },
             ] },
         };
-        const res = accept(slide, 'kpi-row', { tiles: [
-            { itemRef: 's9.r1', delta: '+5%', direction: 'up' },
-            { itemRef: 's9.r2', delta: '+5%', direction: 'up' },
-            { itemRef: 's9.r3', delta: '-1%', direction: 'down' },
-        ] });
-        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+        expect(kpiTiles(slide, ['s9.r1', 's9.r2', 's9.r3'].map((itemRef) => ({ itemRef })))).toEqual([['+5%', 'up'], ['+2%', 'up'], ['-1%', 'down']]);
     });
 
     it('does not take a name followed by a negation as the recommendation (H3)', async () => {
@@ -364,12 +355,8 @@ describe('audit B-r5 regressions', () => {
                 { label: 'West revenue', value: 20, evidence_span_id: 'e1' },
             ] },
         };
-        const res = accept(slide, 'kpi-row', { tiles: [
-            { itemRef: 's10.r1', delta: '+5%', direction: 'up' },
-            { itemRef: 's10.r2', delta: '+2%', direction: 'up' },
-            { itemRef: 's10.r3', delta: '+3%', direction: 'up' },
-        ] });
-        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+        // One tile has no stated change of its own, so the row is not offered at all.
+        expect(entryFor(slide, 'kpi-row')).toBeUndefined();
     });
 
     it('keeps a KPI direction in the loose fallback (H2)', async () => {
@@ -391,12 +378,8 @@ describe('final review B regressions', () => {
                 { label: 'West revenue', value: 20, evidence_span_id: 'e1' },
             ] },
         };
-        const res = accept(slide, 'kpi-row', { tiles: [
-            { itemRef: 's11.r1', delta: '+5%', direction: 'up' },
-            { itemRef: 's11.r2', delta: '+2%', direction: 'up' },
-            { itemRef: 's11.r3', delta: '+3%', direction: 'up' },
-        ] });
-        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+        // One tile has no stated change of its own, so the row is not offered at all.
+        expect(entryFor(slide, 'kpi-row')).toBeUndefined();
         const synonyms = (await import('../src/services/presentationIr/data/status-synonyms.json')).default.synonyms as Record<string, string[]>;
         expect(Object.values(synonyms).flat()).not.toContain('green');
     });

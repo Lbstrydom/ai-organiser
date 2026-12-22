@@ -21,7 +21,8 @@ import type { Block } from './slideIr';
 import type { SlideItem } from './designerItems';
 import type { MenuEntry, MenuSlot } from './designerMenu';
 import type { VisualCapability } from './visualCapabilities';
-import { budgetFor, processTitleMax } from './slotBudgets';
+import { budgetFor, processTitleMax, statLabelMax } from './slotBudgets';
+import { tileChanges } from './kpiChange';
 import { itemDisplayText } from './outlineItems';
 import { plannedTimeline } from './designerExhibits';
 import { normaliseTreeBlock } from './treeBlocks';
@@ -87,6 +88,8 @@ interface TypedShape {
 function treeLines(items: readonly SlideItem[]): SlideItem[] | null {
     const lines = lineItems(items);
     if (lines.length < 3 || lines.length > TYPED_TREE_MAX_NODES) return null;
+    // A tree node has no place for a status: such lines stay a list, which shows it.
+    if (lines.some((i) => i.status)) return null;
     if (lines.filter((i) => (i.depth ?? 0) === 0).length !== 1 || (lines[0].depth ?? 0) !== 0) return null;
     return lines;
 }
@@ -129,7 +132,8 @@ function shapeFor(id: string, slide: StoryboardSlide, items: readonly SlideItem[
             // One run of figures, like every typed pattern: the points around it keep their places.
             const figs = run(items, 'figure', 3, 5);
             if (!figs || lines.some((i) => i.role !== 'figure' && i.role !== 'point')) return null;
-            if (figs.some((f) => !f.value || f.value.length > cap('kpi-row', 'value'))) return null;
+            // Without a stated change for every figure the row cannot be built: a stat grid is then the exhibit.
+            if (!tileChanges(figs, [slide.action_title, ...lines.filter((i) => i.role === 'point').map((i) => i.text)])) return null;
             return { itemKind: 'row', pool: figs, slots: [slot('tiles', figs.length, cap('kpi-row', 'label'), 'row')] };
         }
         case 'chevron-process': {
@@ -273,8 +277,9 @@ export function typedVisualEntry(cap_: VisualCapability, items: readonly SlideIt
         maxChars = pool ? processTitleMax(pool.length) : maxChars;
     } else if (cap_.irKind === 'stat-grid') {
         pool = run(items, 'figure', Math.max(2, cap_.capacity.minItems), Math.min(6, cap_.capacity.maxItems));
+        maxChars = pool ? statLabelMax(pool.length) : maxChars;
     }
-    if (!pool || pool.some((i) => i.text.length > maxChars)) return null;
+    if (!pool || pool.some((i) => (i.label ?? i.text).length > maxChars)) return null;
     return {
         id: cap_.id, kind: 'visual', irKind: cap_.irKind, itemKind: cap_.irKind === 'stat-grid' ? 'row' : 'sentence',
         minItems: pool.length, maxItems: pool.length, maxLabelChars: maxChars,

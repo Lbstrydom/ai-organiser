@@ -49,7 +49,7 @@ function accept(s: StoryboardSlide, id: string, slots: Record<string, unknown> =
     const entry = entryFor(s, id);
     if (!entry) throw new Error(`no ${id} entry`);
     const items = slideItems(s);
-    return acceptPatternAnswer({ slideId: s.id, outcome: 'pattern', entryId: id, slots }, entry, items, slideNumbers(s, items), s);
+    return acceptPatternAnswer({ slideId: s.id, outcome: 'pattern', entryId: id, slots }, entry, items, s);
 }
 
 describe('roadmap builds a timeline block', () => {
@@ -79,9 +79,12 @@ describe('roadmap builds a timeline block', () => {
         expect(entryFor(slide('r4', 'Blank', table(['P', 'M'], [['Phase 1', 'A step'], ['—', 'Another step']])), 'roadmap')).toBeUndefined();
         expect(entryFor(slide('r5', 'Long', table(['P', 'M'], [['Phase 1', 'x '.repeat(40)], ['Phase 2', 'Short']])), 'roadmap')).toBeUndefined();
     });
-    it('refuses a designer slot (it writes nothing)', () => {
+    it('has no slots: what a designer writes there is never read, and never a refusal', () => {
+        const plain = accept(roadmap, 'roadmap');
         const r = accept(roadmap, 'roadmap', { steps: [{ itemRef: 'r1.r1', label: 'Made up' }] });
-        expect(r.ok).toBe(false);
+        expect(r.ok).toBe(true);
+        expect(r).toEqual(plain);
+        expect(JSON.stringify(r)).not.toContain('Made up');
     });
 });
 

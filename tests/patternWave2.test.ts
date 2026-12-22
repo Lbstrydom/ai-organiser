@@ -195,7 +195,7 @@ describe('designer: acceptance and menu', () => {
     const accept = (slide: StoryboardSlide, id: string, slots: Record<string, unknown>) => {
         const e = entry(slide, id); if (!e) throw new Error(`no ${id}`);
         const items = slideItems(slide);
-        return acceptPatternAnswer({ slideId: slide.id, outcome: 'pattern', entryId: e.id, slots }, e, items, slideNumbers(slide, items), slide);
+        return acceptPatternAnswer({ slideId: slide.id, outcome: 'pattern', entryId: e.id, slots }, e, items, slide);
     };
 
     it('builds before-after from every sentence once, in order', () => {

@@ -149,6 +149,12 @@ export function processTitleMax(steps: number): number {
     return Math.floor((at8 * 8) / Math.max(2, Math.min(8, steps)));
 }
 
+/** The label budget of a stat grid of `cards` cards: the 6-card (worst-case) budget, widened as the cards get wider. */
+export function statLabelMax(cards: number): number {
+    const at6 = budgetFor('stat-grid', 'label') ?? 40;
+    return Math.floor((at6 * 6) / Math.max(1, Math.min(6, cards)));
+}
+
 export function budgetFor(primitiveId: string, slot?: string): number | undefined {
     const slots = SLOT_SPECS[primitiveId];
     if (!slots) return undefined;

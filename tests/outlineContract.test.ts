@@ -143,7 +143,7 @@ describe('plain layout of typed items (no silent paragraph)', () => {
         const ir = translateStoryboardToIr(sb([slide('s1', 'Pilot then roll out', [{ text: 'Milestone: Mar 2027 — Pilot [planned]' }, { text: 'Milestone: Sep 2027 — Roll out' }])]));
         expect(ir.ok).toBe(true);
         if (!ir.ok) return;
-        expect(ir.value.slides[1].blocks).toEqual([{ kind: 'bullets', items: ['Mar 2027: Pilot · Planned', 'Sep 2027: Roll out'] }]);
+        expect(ir.value.slides[1].blocks).toEqual([{ kind: 'process-flow', steps: [{ title: 'Mar 2027', sub: 'Pilot · Planned' }, { title: 'Sep 2027', sub: 'Roll out' }] }]);
     });
 });
 
@@ -290,9 +290,9 @@ describe('persona run: nothing shows twice, trade-offs read by code', () => {
 
 describe('audit round 2', () => {
     it('kpi-row takes one run of figures; a point between figures keeps it from being offered', () => {
-        const run3 = sb([slide('s1', 'T', [{ text: 'Adoption is ahead.' }, { text: 'Figure: 70% — adoption' }, { text: 'Figure: 20% — savings' }, { text: 'Figure: 90% — satisfaction' }])]);
+        const run3 = sb([slide('s1', 'T', [{ text: 'Adoption is ahead.' }, { text: 'Figure: 70% (+5 pts) — adoption' }, { text: 'Figure: 15% → 20% — savings' }, { text: 'Figure: 90% (-1 pt) — satisfaction' }])]);
         expect(menuOf(run3)).toContain('kpi-row');
-        const split = sb([slide('s1', 'T', [{ text: 'Figure: 70% — adoption' }, { text: 'Adoption is ahead.' }, { text: 'Figure: 20% — savings' }, { text: 'Figure: 90% — satisfaction' }])]);
+        const split = sb([slide('s1', 'T', [{ text: 'Figure: 70% (+5 pts) — adoption' }, { text: 'Adoption is ahead.' }, { text: 'Figure: 15% → 20% — savings' }, { text: 'Figure: 90% (-1 pt) — satisfaction' }])]);
         expect(menuOf(split)).not.toContain('kpi-row');
     });
     it('a chain of empty parents is bounded, never a stack overflow', () => {

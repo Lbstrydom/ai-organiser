@@ -15,11 +15,14 @@ import { itemDisplayText } from './outlineItems';
 import type { VisualData } from './consultantStoryboard';
 import { contentWords } from './slideDefects';
 import { numberTokens } from './designerItems';
+import { processTitleMax } from './slotBudgets';
 
 /** The IR caps a list and a slide at twelve; a longer list is split, never cut. */
 const MAX_LIST = 12;
 const MAX_PROCESS = 8;
 const MAX_CARDS = 6;
+/** A milestone under its date: about three lines of a step's text. */
+const MAX_MILESTONE_TEXT = 90;
 
 /** The words a status is shown in (fixed vocabulary, never the line's own text). */
 export const STATUS_LABEL: Readonly<Record<OutlineStatus, string>> = { done: 'Done', current: 'Under way', planned: 'Planned' };
@@ -69,6 +72,16 @@ export function outlineBlocks(items: readonly OutlineItem[]): Block[] {
         const cons = rest.filter((i) => i.kind === 'con').map((i) => i.text);
         const n = Math.max(pros.length, cons.length);
         return [...head, { kind: 'table', headers: ['Pros', 'Cons'], rows: Array.from({ length: n }, (_, k) => [pros[k] ?? '—', cons[k] ?? '—']) }];
+    }
+    if (flat(rest) && allOf(rest, 'milestone') && rest.length >= 2 && rest.length <= MAX_PROCESS
+        && rest.every((i) => (i.when ?? '').length <= processTitleMax(rest.length) && i.text.length <= MAX_MILESTONE_TEXT)) {
+        // A plan is a sequence even where no timeline exhibit is available: its dates in order, each with
+        // what happens and its status in words.
+        return [...head, { kind: 'process-flow', steps: rest.map((m) => ({ title: m.when ?? '', sub: `${m.text}${m.status ? ` \u00b7 ${STATUS_LABEL[m.status]}` : ''}` })) }];
+    }
+    if (plain && allOf(rest, 'risk') && rest.length >= 2 && rest.some((i) => i.detail)) {
+        // Risks with their answers: two columns, since a risk matrix has no place for a mitigation.
+        return [...head, { kind: 'table', headers: ['Risk', 'Mitigation'], rows: rest.map((i) => [i.text, i.detail ?? '\u2014']) }];
     }
     if (rest.length === 1 && rest[0].kind === 'point' && rest[0].depth === 0) {
         return [...head, { kind: 'paragraph', text: itemDisplayText(rest[0]) }];

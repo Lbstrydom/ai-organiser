@@ -23,6 +23,7 @@ export interface StoryboardPromptOptions {
 /** The content contract, as the model is told it. One home: the draft and the revision prompts both use it. */
 export const OUTLINE_ITEMS_RULES = `- SUPPORT AS ITEMS, not a paragraph. Give each slide "points": one item per line, each line one fact, step or action (never two joined). Start a line with a prefix when it is one of these kinds; a plain line is a point:
   "Figure: <number> — <what it measures>"            e.g. "Figure: 70% — of depots run over capacity"
+      When the source states how the figure changed, put the change beside it, as stated: "Figure: 42% (+5 pts) — win rate", or both values: "Figure: 96% → 89% — on-time delivery".
   "Step: <step> — <optional detail>"                 e.g. "Step: Map the depots — two weeks"
   "Milestone: <when> — <what> [planned|current|done]" e.g. "Milestone: Mar 2027 — Pilot the northern depot [planned]"
   "Owner: <who> — <action>"   (or "Action: <action>" when no owner is stated)
@@ -30,6 +31,7 @@ export const OUTLINE_ITEMS_RULES = `- SUPPORT AS ITEMS, not a paragraph. Give ea
   "Option: <name> — <what it means>"
   "Pro: <argument for>" / "Con: <argument against>"
   An owner is its own line ("Owner: Procurement — Shortlist carriers"), never "…, owner X" inside another line. The lines ARE the slide's content: visual_data adds data the lines do not hold (a series, a matrix, a ranked chart) and never restates them; with only lines, use "visual_data":{"type":"bullets"}.
+  A visual with no data of its own is drawn from the lines, so give it those lines: "stat-grid" needs "Figure:" lines, "process-flow" needs "Step:" lines, and a timeline, roadmap or dated plan is "process-flow" with one "Milestone:" line per date or phase the source states. Without them the slide is only text.
   Use a prefix ONLY when the line truly is that kind, and keep each slide to one kind where you can (a slide of steps, a slide of figures, a slide of actions); one plain point may introduce them. A caveat or condition is a point, never an Action. Nest a line under another ({"text":...,"children":[...]}) only for a real breakdown (a question into drivers into causes, a team into who reports to whom): at most 3 levels and 12 lines. 2 to 6 lines per slide; each line under ~90 characters.
 - Do not write core_message: it is derived from the points.`;
 

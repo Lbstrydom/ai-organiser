@@ -146,6 +146,18 @@ export function outlineItems(slideId: string, lines: readonly OutlineLine[] | un
     return out;
 }
 
+/**
+ * The line prefixes a requested exhibit takes its content from, when the slide has none of them:
+ * stat cards need figures, a process or plan needs steps or milestones. Null when nothing is
+ * missing. One rule for the outline check's finding and for the repair round that fixes it.
+ */
+export function missingLinesFor(visualType: string, items: readonly Pick<OutlineItem, 'kind'>[]): string | null {
+    const has = (...kinds: OutlineItemKind[]): boolean => items.some((i) => kinds.includes(i.kind));
+    if (visualType === 'stat-grid') return has('figure') ? null : '"Figure:"';
+    if (visualType === 'process-flow') return has('step', 'milestone') ? null : '"Step:" or "Milestone:"';
+    return null;
+}
+
 /** What a reader sees for an item when it is shown as text: its words, no prefix, no status. */
 export function itemDisplayText(item: Pick<OutlineItem, 'kind' | 'text' | 'value' | 'when' | 'owner' | 'detail'>): string {
     switch (item.kind) {

@@ -5,8 +5,8 @@
  * every item exactly once; the designer only CHOOSES the pattern and may add, by item
  * reference, what the pattern needs and code can check: a shorter label (its words and
  * numbers come from the item), a status from the closed vocabulary (stated in the item),
- * a KPI change (a number the slide states) and which option is recommended (named in the
- * title). Coverage, multiplicity and order therefore hold by construction; anything the
+ * and which option is recommended (named in the title). A KPI's change is read by code
+ * (`kpiChange.ts`), and an entry that lists no slots is built by code whole. Coverage, multiplicity and order therefore hold by construction; anything the
  * designer writes beyond that is refused, and the slide keeps its outline visual.
  *
  * Pure module.
@@ -24,10 +24,11 @@ import { buildTypedPattern, itemsForPattern, typedExhibit, typedPatternEntry, vi
 import type { MenuEntry, MenuSlot } from './designerMenu';
 import { registerPatternEntryBuilder } from './designerMenu';
 import type { VisualCapability } from './visualCapabilities';
+import { tileChanges } from './kpiChange';
 import { budgetFor } from './slotBudgets';
 import { contentWords } from './slideDefects';
-import type { Direction, PatternBlock, PatternId, PatternText, StatusWord } from './patternBlocks';
-import { DIRECTIONS, RISK_LEVELS, STATUS_WORDS, groundJudgementBlock, groundQuoteBlock, isPatternId, parsePatternBlock, verbatimQuote } from './patternBlocks';
+import type { PatternBlock, PatternId, PatternText, StatusWord } from './patternBlocks';
+import { RISK_LEVELS, STATUS_WORDS, groundJudgementBlock, groundQuoteBlock, isPatternId, parsePatternBlock, verbatimQuote } from './patternBlocks';
 import type { RiskLevel } from './patternBlocks';
 import type { EvidenceSpan } from './consultantStoryboard';
 import synonymsJson from './data/status-synonyms.json';
@@ -125,11 +126,9 @@ function shapeFor(id: PatternId, slide: StoryboardSlide, items: readonly SlideIt
             return { itemKind: 'row', count: 1, slots: [slot('figure', 1, 1, cap('key-figure', 'label'), 'row')] };
         }
         case 'kpi-row': {
-            if (r.length < 3 || r.length > 5 || r.some((x) => !x.value || x.value.length > cap('kpi-row', 'value'))) return null;
-            // A change must be a number the slide states beyond the tiles' own values.
-            const own = new Set(r.flatMap((x) => numberTokens(x.value ?? '')));
-            const others = [...numberTokens(slide.action_title), ...s.flatMap((x) => numberTokens(x.text))].filter((n) => !own.has(n));
-            if (others.length === 0) return null;
+            if (r.length < 3 || r.length > 5) return null;
+            // Offered only when the slide states a change for every tile: the build reads the same ones.
+            if (!tileChanges(r, [slide.action_title, ...s.map((x) => x.text)])) return null;
             return { itemKind: 'row', count: r.length, slots: [slot('tiles', r.length, r.length, cap('kpi-row', 'label'), 'row')] };
         }
         case 'chevron-process':
@@ -276,61 +275,12 @@ function untypedEntry(cap: VisualCapability, slide: StoryboardSlide, items: read
     };
 }
 
-const UP_WORDS = /\b(?:up|rose|rise|rising|grew|grow|growing|growth|increase[sd]?|increasing|gain(?:ed|s)?|higher|improved?)\b/i;
-const DOWN_WORDS = /\b(?:down|fell|fall|falling|drop(?:ped|s)?|declined?|declining|decrease[sd]?|decreasing|lower|shrank|cut|loss)\b/i;
-
-/**
- * Where the slide states a change of `num` for the item `label`: in a text naming the label (its
- * content words) and holding the number. Returns the direction the wording gives ('up' / 'down'),
- * 'any' when it gives none (or the sign decides it), or null when no such statement exists.
- */
-/** "A grew 5% and B grew 2%" is two claims; "revenue and margin grew 5%" is one: a part with no number joins the next. */
-function splitOnAnd(clause: string): string[] {
-    const out: string[] = [];
-    let carry = '';
-    for (const part of clause.split(/\band\b/i)) {
-        const joined = carry ? `${carry} and ${part}` : part;
-        if (numberTokens(part).length > 0) { out.push(joined); carry = ''; } else carry = joined;
-    }
-    if (carry) { if (out.length > 0) out[out.length - 1] = `${out[out.length - 1]} and ${carry}`; else out.push(carry); }
-    return out;
-}
-
-const CLAUSE_NEGATORS = new Set(['not', 'no', 'never', "didn't", 'didnt', "wasn't", 'wasnt', "hasn't", 'hasnt', "haven't", 'failed', 'without']);
-
-function changeStatement(label: string, num: string, texts: readonly string[]): Direction | 'any' | null {
-    const want = contentWords(label);
-    // One claim at a time: "North grew 5%, while South grew 2%" lends South nothing (audit B-r3 H1).
-    const clauses = texts.flatMap((t) => t.split(/[,;:]|\b(?:while|whereas|but|although|though)\b/i).flatMap(splitOnAnd)).map((c) => c.trim()).filter(Boolean);
-    for (const text of clauses) {
-        if (!numberTokens(text).map((n) => n.replace(/^-/, '')).includes(num)) continue;
-        const have = contentWords(text);
-        // Every word of the tile's label, so "South revenue" never borrows "North revenue grew 5%" (audit B-r2 H1).
-        if (want.size > 0 && ![...want].every((w) => have.has(w))) continue;
-        // "did not grow 5%" states no change (audit B-r5 H1).
-        if (text.toLowerCase().split(/[^\p{L}']+/u).some((w) => CLAUSE_NEGATORS.has(w))) continue;
-        const up = UP_WORDS.test(text);
-        const down = DOWN_WORDS.test(text);
-        if (up && !down) return 'up';
-        if (down && !up) return 'down';
-        if (up && down) return 'any';
-        // No change wording: only a signed figure states a change; "a 5% share" does not (final review B).
-        const lower = text.toLowerCase();
-        if (lower.includes(`+${num}`)) return 'up';
-        if (lower.includes(`-${num}`) || lower.includes(`\u2212${num}`)) return 'down';
-        continue;
-    }
-    return null;
-}
-
 // ── Answer acceptance ───────────────────────────────────────────────────────
 
 interface SlotEntry {
     readonly itemRef: string;
     readonly label?: string;
     readonly status?: string;
-    readonly delta?: string;
-    readonly direction?: string;
     readonly attribution?: string;
     readonly likelihood?: string;
     readonly impact?: string;
@@ -346,7 +296,7 @@ function readSlot(slots: Record<string, unknown>, name: string): SlotEntry[] | n
         const o = e as Record<string, unknown>;
         if (typeof o.itemRef !== 'string') return null;
         const str = (k: string): string | undefined => (typeof o[k] === 'string' && (o[k]).trim() ? (o[k]).trim() : undefined);
-        out.push({ itemRef: o.itemRef, label: str('label'), status: str('status'), delta: str('delta'), direction: str('direction'), attribution: str('attribution'), likelihood: str('likelihood'), impact: str('impact') });
+        out.push({ itemRef: o.itemRef, label: str('label'), status: str('status'), attribution: str('attribution'), likelihood: str('likelihood'), impact: str('impact') });
     }
     return out;
 }
@@ -471,17 +421,15 @@ export function acceptPatternAnswer(
     answer: DesignerPatternAnswer,
     entry: MenuEntry,
     items: readonly SlideItem[],
-    numbers: ReadonlySet<string>,
     slide?: StoryboardSlide,
 ): Result<PatternAcceptance> {
     try {
-        if (slide && entry.itemIds) return acceptTyped(answer, entry, items, numbers, slide);
-        if (slide && entry.patternId && isExhibitPattern(entry.patternId)) return buildExhibit(entry.patternId, answer.slots ?? {}, slide, items);
+        const slots = readableSlots(answer, entry);
+        if (!slots.ok) return slots;
+        if (slide && entry.itemIds) return acceptTyped(slots.value, entry, items, slide);
+        if (slide && entry.patternId && isExhibitPattern(entry.patternId)) return buildExhibit(entry.patternId, slide, items);
         if (!slide || !entry.patternId || !isPatternId(entry.patternId)) return err('pattern-unknown');
-        const slots = answer.slots ?? {};
-        const known = new Set((entry.slots ?? []).map((s) => s.name));
-        if (Object.keys(slots).some((k) => !known.has(k))) return err('unknown-slot');
-        return build(entry.patternId, slots, slide, items, numbers);
+        return build(entry.patternId, slots.value, slide, items);
     } catch (e) {
         // An unexpected throw is a defect, not a refusal: it is logged with its context, then refused.
         logger.error('Presentation', `designer pattern ${entry.patternId ?? entry.id} on slide ${slide?.id ?? '?'} threw: ${e instanceof Error ? e.message : String(e)}`);
@@ -490,24 +438,32 @@ export function acceptPatternAnswer(
 }
 
 /**
+ * The slots of an answer that the entry reads. An entry listing no slots is built by code whole:
+ * choosing it is the entire answer, so whatever the designer wrote in `slots` is neither read nor
+ * a reason to refuse. An entry with slots still refuses one it does not have.
+ */
+function readableSlots(answer: DesignerPatternAnswer, entry: MenuEntry): Result<Record<string, unknown>> {
+    const known = new Set((entry.slots ?? []).map((s) => s.name));
+    if (known.size === 0) return ok({});
+    const slots = answer.slots ?? {};
+    return Object.keys(slots).some((k) => !known.has(k)) ? err('unknown-slot') : ok(slots);
+}
+
+/**
  * A pattern answer on a slide under the content contract: built only from the entry's own items
  * (`entry.itemIds`), which the acceptance names so the slide keeps every other line.
  */
-function acceptTyped(answer: DesignerPatternAnswer, entry: MenuEntry, items: readonly SlideItem[], numbers: ReadonlySet<string>, slide: StoryboardSlide): Result<PatternAcceptance> {
+function acceptTyped(slots: Record<string, unknown>, entry: MenuEntry, items: readonly SlideItem[], slide: StoryboardSlide): Result<PatternAcceptance> {
     const ids = entry.itemIds ?? [];
     const pool = ids.map((id) => items.find((i) => i.itemId === id)).filter((i): i is SlideItem => !!i);
     if (pool.length !== ids.length || !entry.patternId) return err('pattern-shape');
-    const slots = answer.slots ?? {};
     const tag = (r: Result<PatternAcceptance>): Result<PatternAcceptance> => (r.ok ? ok({ ...r.value, itemIds: ids }) : r);
     if (isExhibitPattern(entry.patternId)) {
-        if (Object.keys(slots).length > 0) return err('unknown-slot');
         const fromLines = typedExhibit(entry.patternId, items);
         if (fromLines && fromLines.pool.map((i) => i.itemId).join() === ids.join()) return tag(ok({ block: fromLines.block, consumesSentences: false }));
-        return tag(buildExhibit(entry.patternId, {}, slide, pool));
+        return tag(buildExhibit(entry.patternId, slide, pool));
     }
     if (!isPatternId(entry.patternId)) return err('pattern-unknown');
-    const known = new Set((entry.slots ?? []).map((s) => s.name));
-    if (Object.keys(slots).some((k) => !known.has(k))) return err('unknown-slot');
     const typed = buildTypedPattern(entry.patternId, slots, slide, pool);
     if (typed) {
         if (!typed.ok) return typed;
@@ -515,10 +471,10 @@ function acceptTyped(answer: DesignerPatternAnswer, entry: MenuEntry, items: rea
     }
     // A KPI change may be read from the slide's plain points; the tiles are only the entry's own run of figures.
     const buildItems = entry.patternId === 'kpi-row' ? items.filter((i) => pool.includes(i) || i.role === 'point') : pool;
-    return tag(build(entry.patternId, slots, slide, buildItems, numbers));
+    return tag(build(entry.patternId, slots, slide, buildItems));
 }
 
-function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardSlide, items: readonly SlideItem[], numbers: ReadonlySet<string>): Result<PatternAcceptance> {
+function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardSlide, items: readonly SlideItem[]): Result<PatternAcceptance> {
     const s = sentencesOf(items);
     const r = rowsOf(items);
     const read = (name: string): SlotEntry[] | string => readSlot(slots, name) ?? 'bad-slot';
@@ -538,26 +494,15 @@ function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardS
             if (typeof tiles === 'string') return err(tiles);
             const aligned = alignToPool(tiles, r);
             if (typeof aligned === 'string') return err(aligned);
+            // The change is the slide's own statement, read by code: the menu offers the row only when every tile has one.
+            const changes = tileChanges(r, [slide.action_title, ...s.map((x) => x.text)]);
+            if (!changes) return err('unstated-change');
             const out: PatternOf<'kpi-row'>['tiles'] = [];
             for (let k = 0; k < r.length; k++) {
                 const row = r[k];
-                const e = aligned[k];
-                // No change for every tile -> a stat grid is the honest exhibit (§6.1).
-                if (!e?.delta) return err('missing-delta');
-                // The sign is the delta's own notation ("-5%" for "fell 5%"): compare magnitudes.
-                const nums = numberTokens(e.delta).map((n) => n.replace(/^-/, ''));
-                if (nums.length !== 1 || !numbers.has(nums[0]) || e.delta.length > cap('kpi-row', 'delta')) return err('invented-number');
-                if (!e.direction || !(DIRECTIONS as readonly string[]).includes(e.direction)) return err('bad-direction');
-                // The change must be stated FOR this tile: a sentence (or the title) naming the tile's label
-                // holds the number, and its wording does not point the other way (audit B-r1 H2).
-                const stated = changeStatement(row.label ?? row.text, nums[0], [slide.action_title, ...s.map((x) => x.text)]);
-                if (!stated) return err('unstated-change');
-                if (stated !== 'any' && stated !== e.direction) return err('bad-direction');
-                const sign = e.delta.trim()[0];
-                if ((sign === '-' && e.direction === 'up') || (sign === '+' && e.direction === 'down')) return err('bad-direction');
-                const lab = labelled({ ...row, text: row.label ?? row.text }, e, cap('kpi-row', 'label'));
+                const lab = labelled({ ...row, text: row.label ?? row.text }, aligned[k], cap('kpi-row', 'label'));
                 if (!lab.ok) return lab;
-                out.push({ value: txt(row, row.value ?? row.text), label: lab.value.label, delta: { text: e.delta }, direction: e.direction as Direction });
+                out.push({ value: txt(row, changes[k].value), label: lab.value.label, delta: { text: changes[k].delta }, direction: changes[k].direction });
             }
             return finish({ kind: 'pattern', pattern: 'kpi-row', tiles: out }, false);
         }
