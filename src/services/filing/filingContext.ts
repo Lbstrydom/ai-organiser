@@ -11,6 +11,7 @@ import { getProjectService } from '../projects/projectService';
 import { filingFoldersFor, pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { isPeopleFile } from '../../core/peopleFiles';
 import type { PlanInput } from './filingChoices';
+import { isPluginOwned, pluginOwnedFolders } from './otherFolders';
 import { actionsForWrite } from '../meetingPipeline/meetingActions';
 import { isMeetingNote } from '../meetingPipeline/meetingClaim';
 
@@ -20,7 +21,9 @@ export function planInputFor(plugin: AIOrganiserPlugin, file: TFile, now: number
     const { vault, metadataCache } = plugin.app;
     const fm = metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
     const roots = normaliseParaRoots(plugin.settings.paraRoots);
-    const folders = filingFoldersFor(plugin);
+    // The plugin's own folders are never suggested, nor counted as where earlier meetings were filed.
+    const owned = pluginOwnedFolders(plugin);
+    const folders = filingFoldersFor(plugin).filter((f) => !isPluginOwned(f, owned));
     const archiveRoot = roots.find((r) => r.kind === 'archive');
     const archive = archiveRoot ? normalisePath(archiveRoot.path) : pluginArchiveFolder(plugin.settings);
     const service = getProjectService(plugin);
