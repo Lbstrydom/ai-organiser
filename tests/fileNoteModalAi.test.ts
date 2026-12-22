@@ -136,7 +136,7 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         const { el } = openOn();
         askButton(el).click();
         await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
-        expect(ask.mock.calls[0][1]).toMatchObject({ scope: null, kind: 'pick' });
+        expect(ask.mock.calls[0][1]).toMatchObject({ scope: null });
         await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
         into(el, '3 Reference');
         askButton(el).click();
@@ -208,6 +208,19 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         expect(buttons(el).filter((b) => b.textContent === 'Create and file here')).toHaveLength(1);
     });
 
+    it('a twin says it already exists, and a folder of the same name elsewhere is listed as that, not as an AI pick', async () => {
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [{ folder: '3 Reference/Markets/Energy', why: 'Power prices', how: 'exists' }], newFolder: null } });
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        await vi.waitFor(() => expect(el.textContent).toContain('AI pick · Already exists: Power prices'));
+        ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Scoring', typed: '3 Reference/Markets/Scoring', why: 'x' }, elsewhere: { folder: '1 Projects/Scoring', project: true } } });
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        askButton(el).click();
+        await vi.waitFor(() => expect(el.textContent).toContain('Or the project of the same name: 1 Projects/Scoring'));
+        expect(el.textContent).not.toContain('AI pick');
+    });
+
     it('at the top there is no New folder box to prefill, and a new-folder answer shows nothing', async () => {
         ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/New', typed: '3 Reference/New', why: 'x' } } });
         const { el } = openOn();
@@ -222,7 +235,7 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: null } });
         const { el } = openOn();
         askButton(el).click();
-        await vi.waitFor(() => expect(el.textContent).toContain('No folder fits'));
+        await vi.waitFor(() => expect(el.textContent).toContain('No folder here fits'));
         for (const [error, text] of [['filing-ai-out-term', 'A word you keep out'], ['filing-ai-out-tag', 'a tag you keep out'], ['filing-ai-out-protected', 'protected folder']] as const) {
             ask.mockResolvedValueOnce({ ok: false, error });
             askButton(el).click();

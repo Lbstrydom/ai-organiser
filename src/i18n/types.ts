@@ -4947,16 +4947,15 @@ export interface Translations {
         reasonSimilar: string;
         aiSettingName: string;
         aiSettingDesc: string;
-        aiHeading: string;
         aiAsk: string;
         aiAskIn: string;
         aiPick: string;
         aiPrefilled: string;
         aiAsking: string;
-        aiSuggested: string;
-        aiWhy: string;
         aiNone: string;
         aiAlreadyHere: string;
+        aiElsewhere: string;
+        aiElsewhereProject: string;
         archive: string;
         otherFolder: string;
         otherFolderPlaceholder: string;

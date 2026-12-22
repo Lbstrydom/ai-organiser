@@ -308,7 +308,7 @@ export class FileNoteModal extends Modal {
         this.aiAbort = ctl;
         this.ai = { state: 'asking' };
         this.syncAi();
-        const r = await suggestFolderWithAi(this.plugin, { path: file.path, scope: level, kind: 'pick', signal: ctl.signal });
+        const r = await suggestFolderWithAi(this.plugin, { path: file.path, scope: level, signal: ctl.signal });
         // Another level, a newer request, a closed window or a filing that started meanwhile: this answer is not shown.
         if (this.closed || seq !== this.aiSeq || this.browseAt !== level) return;
         this.aiAbort = null;
@@ -416,6 +416,8 @@ export class FileNoteModal extends Modal {
         }
         const answer = this.ai.state === 'done' && this.ai.level === at ? this.ai.result : null;
         const picked = new Map((answer?.picks ?? []).map((p) => [p.folder, p]));
+        // A folder of the same name elsewhere is a second choice beside a new folder: listed, and said to be that, not an AI pick
+        const elsewhere = answer?.newFolder ? answer.elsewhere : undefined;
 
         const rows = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-browse-rows' });
         const row = (name: string, folder: string, opens: boolean, here: boolean): void => {
@@ -426,8 +428,10 @@ export class FileNoteModal extends Modal {
             if (pick) {
                 const mark = text.createDiv({ cls: 'setting-item-description' });
                 mark.createSpan({ text: t.aiPick, cls: 'ai-organiser-filing-ai-mark' });
-                if (pick.why) mark.createSpan({ text: ` · ${pick.why}` });
+                const why = pick.how === 'exists' && pick.why ? t.aiAlreadyHere.replace('{why}', () => pick.why) : pick.why;
+                if (why) mark.createSpan({ text: ` · ${why}` });
             }
+            if (elsewhere?.folder === folder) text.createDiv({ text: (elsewhere.project ? t.aiElsewhereProject : t.aiElsewhere).replace('{folder}', () => folder), cls: 'setting-item-description' });
             const buttons = li.createDiv({ cls: 'ai-organiser-action-row-buttons' });
             if (opens) {
                 const open = this.browserButton(buttons, '', () => go(folder), 'ai-organiser-filing-open');
@@ -447,7 +451,7 @@ export class FileNoteModal extends Modal {
         // then the sub-folders with the AI's picks ahead of the rest
         const shown = new Set<string>([...kids, ...(at !== null ? [at] : [])]);
         for (const p of picked.keys()) if (!shown.has(p)) row(p, p, false, false);
-        if (answer?.newFolder && answer.elsewhere) row(answer.elsewhere.folder, answer.elsewhere.folder, false, false);
+        if (elsewhere && !shown.has(elsewhere.folder) && !picked.has(elsewhere.folder)) row(elsewhere.folder, elsewhere.folder, false, false);
         // The folder itself: it is always offered, since a level is only ever reached through offered folders
         if (at !== null) row(nameWithin(at, tree.parent.get(at) ?? null), at, false, true);
         const ordered = [...kids.filter((k) => picked.has(k)), ...kids.filter((k) => !picked.has(k))];
