@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { confirmedProfile, TemplateProfileService, type TemplateFilePort } from '../src/services/slideTemplate/templateProfileService';
 import { migrateOldSettings, DEFAULT_SETTINGS } from '../src/core/settings';
 import { buildTemplate, xmlPorts } from './helpers/slideTemplateFixture';
@@ -149,7 +149,10 @@ describe('confirming a review', () => {
         const target = { path: PATH, sha: scanned.sha256, generation: 1 };
         const a = svc.confirm(target, scanned.derivation.bindings, h1);
         const b = svc.confirm(target, scanned.derivation.bindings, h2);
-        await new Promise((r) => setTimeout(r, 20));
+        // Wait for the first save to start (the confirm re-reads and hashes the file first; slow runners take longer),
+        // then give the second window time to run if the lock were missing.
+        await vi.waitFor(() => expect(order.length).toBeGreaterThan(0), { timeout: 5000 });
+        await new Promise((r) => setTimeout(r, 50));
         expect(order).toEqual(['save1-start']);
         release();
         expect((await a).ok).toBe(true);
