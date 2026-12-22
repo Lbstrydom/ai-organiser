@@ -75,7 +75,7 @@ export class FileNoteModal extends Modal {
     private browserCleanups: Array<() => void> = [];
     private browserButtons: HTMLButtonElement[] = [];
     /** Where focus goes once the browser has redrawn after a chevron or crumb click */
-    private focusAfter: { kind: 'first' } | { kind: 'ask' } | { kind: 'row'; folder: string | null } | null = null;
+    private focusAfter: { kind: 'first' } | { kind: 'ask' } | { kind: 'name' } | { kind: 'row'; folder: string | null } | null = null;
     private busy = false;
     private plan: FilingPlan | null = null;
     private status: HTMLElement | null = null;
@@ -108,6 +108,8 @@ export class FileNoteModal extends Modal {
     private askButton: HTMLButtonElement | null = null;
     private aiStatus: HTMLElement | null = null;
     private ai: AiState = { state: 'idle' };
+    /** What the person typed in a level's New folder box: a redraw keeps it, and an AI proposal never replaces it */
+    private typedNames = new Map<string, string>();
     /** Redraws the browse area (set by the folder search) */
     private redrawBrowse: (() => void) | null = null;
     /** The request token: a new level, a new request or a closed window moves it, so a slow answer for an old level paints nothing */
@@ -316,7 +318,8 @@ export class FileNoteModal extends Modal {
         if (!r.ok && !this.busy) detail = await this.refusalNamed(file, r.error);
         if (this.closed || seq !== this.aiSeq || this.browseAt !== level) return;
         this.ai = this.busy ? { state: 'idle' } : r.ok ? { state: 'done', result: r.value, level } : { state: 'failed', error: r.error, detail };
-        this.focusAfter = { kind: 'ask' };
+        // Someone typing a folder name while the AI was thinking stays in the box
+        this.focusAfter = activeDocument.activeElement?.classList.contains('ai-organiser-filing-new-name') ? { kind: 'name' } : { kind: 'ask' };
         this.redrawBrowse?.();
         this.syncAi();
     }
@@ -462,6 +465,7 @@ export class FileNoteModal extends Modal {
         const want = this.focusAfter;
         this.focusAfter = null;
         if (want?.kind === 'ask') this.askButton?.focus();
+        else if (want?.kind === 'name') host.querySelector<HTMLInputElement>('.ai-organiser-filing-new-name')?.focus();
         else if (want) (want.kind === 'row' && want.folder !== null ? firstButtons.get(want.folder) ?? firstRow : firstRow)?.focus();
     }
 
@@ -471,10 +475,11 @@ export class FileNoteModal extends Modal {
         const box = host.createDiv({ cls: 'ai-organiser-filing-new-here' });
         box.createEl('h5', { text: t.newFolderHere });
         const line = box.createDiv({ cls: 'ai-organiser-filing-new-here-line' });
-        const name = line.createEl('input', { type: 'text', attr: { placeholder: t.newFolderName, 'aria-label': t.newFolderName } });
+        const name = line.createEl('input', { type: 'text', cls: 'ai-organiser-filing-new-name', attr: { placeholder: t.newFolderName, 'aria-label': t.newFolderName } });
         // An AI proposal only fills the box, for the person to edit or ignore; nothing is created until Create and file here
+        const own = this.typedNames.get(at) ?? '';
+        name.value = own !== '' ? own : proposal ? proposal.typed.slice(proposal.typed.lastIndexOf('/') + 1) : '';
         if (proposal) {
-            name.value = proposal.typed.slice(proposal.typed.lastIndexOf('/') + 1);
             box.createDiv({ text: proposal.why ? t.aiPrefilled.replace('{why}', () => proposal.why) : t.aiPick, cls: 'setting-item-description' });
         }
         const say = box.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
@@ -487,7 +492,7 @@ export class FileNoteModal extends Modal {
             void this.moveTo(file, planned.plan.path, typed);
         };
         this.browserButton(line, t.createAndFile, submit, 'mod-cta');
-        this.browserCleanups.push(listen(name, 'input', () => say.setText('')));
+        this.browserCleanups.push(listen(name, 'input', () => { this.typedNames.set(at, name.value); say.setText(''); }));
         this.browserCleanups.push(listen(name, 'keydown', (e) => {
             if (e.key !== 'Enter' || this.busy) return;
             e.preventDefault();

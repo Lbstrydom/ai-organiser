@@ -405,6 +405,11 @@ describe('a long note, and a refusal that names its rule', () => {
         expect(summarize).not.toHaveBeenCalled();
     });
 
+    it('headings and tags stay bounded whatever the note holds', () => {
+        const sent = noteForPrompt(`---\ntags: [${'x'.repeat(5000)}]\n---\n${'## Heading\n'.repeat(5000)}`);
+        expect(sent.text.length).toBeLessThan(FOLDER_EXCERPT_BODY_CHARS + 600);
+    });
+
     it('every exclusion reason has its own guidance code, and the size limit is never one of them', () => {
         const reasons = ['protected', 'folder', 'tag', 'property', 'term', 'unreadable', 'unknown'] as const;
         const codes = reasons.map(keptOutCode);

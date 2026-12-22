@@ -32,6 +32,7 @@ export const FOLDER_EXCERPT_BODY_CHARS = 4000;
 const MAX_HEADINGS = 30;
 const MAX_HEADING_CHARS = 100;
 const MAX_TAGS = 20;
+const MAX_TAG_CHARS = 50;
 export const MAX_CANDIDATES = 150;
 export const MAX_CANDIDATE_CHARS = 9000;
 export const MAX_PATH_CHARS = 200;
@@ -284,8 +285,13 @@ export function candidateFolders(i: CandidateInput): string[] {
 /** The note as sent: tags, headings (all of them, bounded) and the first FOLDER_EXCERPT_BODY_CHARS of the body, cut at a line end; and whether the body was cut */
 export function noteForPrompt(text: string): { text: string; cut: boolean } {
     const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
-    const tags = parseSnapshotMetadata(text).tags.slice(0, MAX_TAGS);
-    const headings = body.split(/\r?\n/).filter((l) => /^#{1,6}\s+\S/.test(l)).slice(0, MAX_HEADINGS).map((l) => l.replace(/^#{1,6}\s+/, '').trim().slice(0, MAX_HEADING_CHARS));
+    const tags = parseSnapshotMetadata(text).tags.slice(0, MAX_TAGS).map((t) => t.slice(0, MAX_TAG_CHARS));
+    // Stops at the last heading wanted: a very long note is not split into lines
+    const headings: string[] = [];
+    for (const m of body.matchAll(/^#{1,6}[ \t]+(\S.*)$/gm)) {
+        headings.push(m[1].trim().slice(0, MAX_HEADING_CHARS));
+        if (headings.length === MAX_HEADINGS) break;
+    }
     const cut = body.length > FOLDER_EXCERPT_BODY_CHARS;
     let head = body;
     if (cut) {

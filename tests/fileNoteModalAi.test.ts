@@ -221,6 +221,22 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         expect(el.textContent).not.toContain('AI pick');
     });
 
+    it('a name the person is typing is never replaced by a proposal, or lost when the answer arrives', async () => {
+        let answer!: (v: unknown) => void;
+        ask.mockReturnValue(new Promise((r) => { answer = r; }));
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        const box = () => el.querySelector('input[aria-label="Name of the new folder"]') as HTMLInputElement;
+        box().value = 'My own name';
+        box().dispatchEvent(new Event('input'));
+        box().focus();
+        answer({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Sites', typed: '3 Reference/Markets/Sites', why: 'Places' } } });
+        await vi.waitFor(() => expect(el.textContent).toContain('AI suggests this new folder'));
+        expect(box().value).toBe('My own name');
+        expect(document.activeElement).toBe(box());
+    });
+
     it('at the top there is no New folder box to prefill, and a new-folder answer shows nothing', async () => {
         ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/New', typed: '3 Reference/New', why: 'x' } } });
         const { el } = openOn();
