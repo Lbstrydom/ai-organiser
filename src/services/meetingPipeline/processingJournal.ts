@@ -142,6 +142,8 @@ export interface JournalEntry {
     source?: TranscriptSource;
     /** Set only on a recording from the meeting inbox folder (see `InboxOrigin`) */
     inbox?: InboxOrigin;
+    /** The note was given the "Name the speakers" line (see `namesWaitingBlock.ts`). Cleared only once the line is seen to be gone, so a failed removal is tried again at start. */
+    namesLine?: true;
 }
 
 export interface ProcessingJournal {
@@ -243,6 +245,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(renameIntent ? { renameIntent } : {}),
         ...(source ? { source } : {}),
         ...(inbox ? { inbox } : {}),
+        ...(raw.namesLine === true ? { namesLine: true as const } : {}),
     };
 }
 

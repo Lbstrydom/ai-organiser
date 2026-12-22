@@ -33,6 +33,7 @@ import { pathExclusion } from '../captureInbox/capturePolicy';
 import { spokenTasks } from '../captureInbox/spokenTasks';
 import { suggestSpeakerNames } from '../speakerNames/speakerNameSuggester';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
+import { namesWaitingState, putNamesWaiting, renderNamesWaiting, stripNamesWaiting } from './namesWaitingBlock';
 import { createPlaudVaultPort, type PlaudVaultPort } from '../plaudImport/plaudWriter';
 import { displayTitle } from '../plaudImport/plaudParse';
 import { parseDurationSec } from '../plaudImport/plaudTypes';
@@ -285,6 +286,7 @@ export class ProcessingRuntime {
         }
         await this.settleInbox();
         await this.finishInterruptedReleases();
+        await this.settleNamesLines();
         await this.settleRenames();
         await clearOldWork(this.recordPorts(), this.noteState());
         this.started = true;
@@ -475,7 +477,89 @@ export class ProcessingRuntime {
     retry(plaudId: string): Promise<Result<void>> { return this.queue.retry(plaudId); }
     restartTranscription(plaudId: string): Promise<Result<void>> { return this.queue.restartTranscription(plaudId); }
     /** A held meeting was answered */
-    release(plaudId: string): Promise<Result<void>> { return this.queue.release(plaudId); }
+    async release(plaudId: string): Promise<Result<void>> {
+        const held = this.store.get().entries[plaudId];
+        const r = await this.queue.release(plaudId);
+        // Answered: the line that asked for the names goes (a failed edit is left for the write of the summary, which removes it too).
+        if (r.ok && held) await this.removeNamesLine(held);
+        return r;
+    }
+
+    /** Line edits run one at a time, so an answer given while the line is being written cannot be overtaken by that write. */
+    private namesLineChain: Promise<void> = Promise.resolve();
+    private inTurn(work: () => Promise<void>): Promise<void> {
+        this.namesLineChain = this.namesLineChain.then(work).catch((e: unknown) => { logger.warn('MeetingPipeline', 'The names line could not be updated', e); });
+        return this.namesLineChain;
+    }
+
+    private stillWaits(plaudId: string): boolean {
+        const now = this.store.get().entries[plaudId];
+        return !!now && isWaitingForNames(now);
+    }
+
+    private async markNamesLine(plaudId: string, there: boolean): Promise<void> {
+        const now = this.store.get().entries[plaudId];
+        if (!now || !!now.namesLine === there) return;
+        const next: JournalEntry = { ...now, namesLine: true };
+        if (!there) delete next.namesLine;
+        const saved = await this.transcribePorts().saveEntry(next);
+        if (!saved.ok) logger.warn('MeetingPipeline', `The names line could not be recorded (${saved.error})`);
+    }
+
+    /** One owned line on a note that waits for names, with a link that opens the naming window for it. With the setting off, never written. */
+    private showNamesLine(entry: JournalEntry): Promise<void> {
+        return this.inTurn(async () => {
+            if (!this.plugin.settings.meetingNamesFirst || !this.stillWaits(entry.plaudId) || !this.notePathAllowed(entry.notePath)) return;
+            const text = await this.vault.readText(entry.notePath);
+            if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== entry.meetingId) return;
+            const state = namesWaitingState(text.value);
+            if (state === 'damaged') return;
+            if (state === 'gone') {
+                const block = renderNamesWaiting(this.plugin.app.vault.getName(), entry.meetingId);
+                const done = await applyNoteEdit(this.plugin, {
+                    kind: 'composite', filePath: entry.notePath, baseline: text.value,
+                    recompute: (current) => {
+                        if (!this.plugin.settings.meetingNamesFirst || !this.stillWaits(entry.plaudId) || isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
+                        const put = putNamesWaiting(current, block);
+                        return put.ok ? ok({ content: put.value }) : err(put.error);
+                    },
+                }, { review: false });
+                if (!done.ok) { logger.warn('MeetingPipeline', `Could not add the names line to ${entry.notePath} (${done.error})`); return; }
+            }
+            await this.markNamesLine(entry.plaudId, true);
+        });
+    }
+
+    private removeNamesLine(entry: JournalEntry): Promise<void> {
+        return this.inTurn(async () => {
+            if (!this.notePathAllowed(entry.notePath)) return;
+            const text = await this.vault.readText(entry.notePath);
+            if (!text.ok || text.value === null) return;
+            const state = namesWaitingState(text.value);
+            if (state === 'damaged') return;
+            if (state === 'there') {
+                const done = await applyNoteEdit(this.plugin, {
+                    kind: 'composite', filePath: entry.notePath, baseline: text.value,
+                    recompute: (current) => (isMeetingNote(current)?.meetingId === entry.meetingId ? ok({ content: stripNamesWaiting(current) }) : err('plaud-process-note-changed')),
+                }, { review: false });
+                if (!done.ok) { logger.warn('MeetingPipeline', `Could not remove the names line from ${entry.notePath} (${done.error})`); return; }
+            }
+            await this.markNamesLine(entry.plaudId, false);
+        });
+    }
+
+    /**
+     * At start: a meeting that already waits gets its line once (the flag in its entry), and a line left behind on a meeting that no
+     * longer waits (the removal failed or the app was closed in between) is taken away.
+     */
+    private async settleNamesLines(): Promise<void> {
+        if (!this.deps.ownsImport()) return;
+        for (const e of this.entries()) {
+            // An unfinished meeting is looked at even without the flag: the line may have been written and the flag not saved.
+            if (!isWaitingForNames(e)) { if (e.namesLine || !TERMINAL_STAGES.includes(e.stage)) await this.removeNamesLine(e); }
+            else if (!e.namesLine && this.plugin.settings.meetingNamesFirst) await this.showNamesLine(e);
+        }
+    }
     /** A held meeting whose note is gone: nothing is left to write to, so it is let go like a recording handed elsewhere. */
     async dropHeld(plaudId: string): Promise<Result<void>> {
         const e = this.store.get().entries[plaudId];
@@ -1621,7 +1705,7 @@ export class ProcessingRuntime {
             transcribe: (entry, signal) => (entry.source ? Promise.resolve(err('meeting-transcript-import-interrupted')) : transcribeRecording(entry, tp(), signal)),
             transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, meetingGuardPolicy(plugin)) === null,
             nameSpeakers: (lines, signal) => this.nameSpeakers(lines, signal),
-            ...(this.deps.names ? { names: (entry, lines) => this.deps.names!().decide(entry, lines), held: (entry) => this.deps.names!().holdStarted(entry) } : {}),
+            ...(this.deps.names ? { names: (entry, lines) => this.deps.names!().decide(entry, lines), held: (entry) => { this.deps.names!().holdStarted(entry); void this.showNamesLine(entry); } } : {}),
             discardParts: Platform.isMobile ? undefined : (entry) => this.longPorts().discardParts(entry),
             egressAllowed: () => this.checkEgress('llm'),
             readTranscript: async (entry) => {
@@ -2140,7 +2224,7 @@ const usedOf = (c: NoteContent): string | undefined => (c.kind === 'meeting' ? c
 
 /** Remove the pipeline's keys from the OPENING frontmatter block only: the person's own text, fenced examples included, is never touched. Each property goes whole, a block list under it included. */
 function stripClaim(current: string): string {
-    return CLAIM_KEYS.reduce((text, key) => removePropertyText(text, key), current);
+    return stripNamesWaiting(CLAIM_KEYS.reduce((text, key) => removePropertyText(text, key), current));
 }
 
 const CLAIM_KEYS = ['aio-meeting-id', 'aio-note-type', 'aio-actions'] as const;

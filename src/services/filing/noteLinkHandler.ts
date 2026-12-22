@@ -10,6 +10,8 @@ import { notPeopleFile } from '../../core/peopleFiles';
 import { followNoteMove } from './followMove';
 import { refreshActionButtons } from '../../ui/meetingActionsButton';
 import { noteRenamed } from './renameLog';
+import { NAMES_LINK_ACTION } from '../meetingPipeline/namesWaitingBlock';
+import { logger } from '../../utils/logger';
 import { NOTE_LINK_ACTION, parseNoteLink, resolveNoteLink } from './noteLink';
 
 export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
@@ -29,6 +31,21 @@ export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
         // The note itself, never a link text: opening a path that is not there would create a note.
         const found = vault.getAbstractFileByPath(target.path);
         if (found instanceof TFile) void workspace.getLeaf().openFile(found); else new Notice(t.noteLinkMissing, 8000);
+    });
+}
+
+/**
+ * The link in the "Name the speakers" line of a recording that waits (`obsidian://ai-organiser-name-speakers?vault=…&meeting=…`): opens the
+ * naming window for that one meeting's note. It only opens a window; an id the names service does not know opens nothing.
+ */
+export function registerNamesLinkHandler(plugin: AIOrganiserPlugin): void {
+    plugin.registerObsidianProtocolHandler(NAMES_LINK_ACTION, (params) => {
+        if (!plaudImportActive(plugin.settings) || !plugin.settings.meetingNamesFirst) return;
+        const names = plugin.plaudImport?.names;
+        const path = typeof params.meeting === 'string' ? names?.notePathOf(params.meeting) : null;
+        const file = path ? plugin.app.vault.getAbstractFileByPath(path) : null;
+        if (!(file instanceof TFile) || names?.meetingOf(file.path) !== params.meeting) { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); return; }
+        void import('../../commands/plaudImportCommands').then((m) => { m.nameMeetingSpeakers(plugin, file); }).catch((e: unknown) => { logger.warn('MeetingPipeline', 'The naming window could not be opened', e); new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); });
     });
 }
 
