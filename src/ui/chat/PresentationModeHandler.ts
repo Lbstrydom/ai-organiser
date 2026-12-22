@@ -1065,6 +1065,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             isLocal: s.serviceType === 'local',
             adapterType: s.cloudServiceType,
             speedTier: this.creationConfig.speedTier,
+            mainModel: mainCapabilityModel(s),
         });
     }
 

@@ -30,6 +30,8 @@ export function resolveStoryboardModelOverride(params: {
     adapterType: AdapterType;
     /** The deck's Speed pill (`creationConfig.speedTier`). */
     speedTier: ModelTier;
+    /** The model the main service runs, when known. */
+    mainModel?: string;
 }): string {
     if (params.roleOverride) return params.roleOverride;   // explicit role override wins over the pill
     if (!params.isMainContext) return '';                  // cross-provider role keeps its baked model
@@ -38,5 +40,6 @@ export function resolveStoryboardModelOverride(params: {
         adapterType: params.adapterType,
         tier: params.speedTier,
         availableIds: computeAvailableModelIds(params.adapterType),
+        mainModel: params.mainModel,
     });
 }

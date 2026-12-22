@@ -1,4 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('obsidian', async () => {
+    const mod = await import('./mocks/obsidian');
+    return { ...mod, requestUrl: vi.fn() };
+});
+
+import { requestUrl } from 'obsidian';
+import { ClaudeWebSearchAdapter } from '../src/services/research/adapters/claudeWebSearchAdapter';
 import { computeAvailableModelIds, resolveModelOverride } from '../src/services/cloudService';
 import { PROVIDER_DEFAULT_MODEL } from '../src/services/adapters/providerRegistry';
 import {
@@ -12,6 +20,13 @@ describe('direct Claude runs on Opus and Sonnet 5.6', () => {
     it('resolves the latest names to 5.6', () => {
         expect(resolveModelOverride('claude', 'latest-opus', ids)).toBe('claude-opus-5-6');
         expect(resolveModelOverride('claude', 'latest-sonnet', ids)).toBe('claude-sonnet-5-6');
+    });
+
+    it.each([[undefined, 'claude-sonnet-5-6'], ['latest-opus', 'claude-opus-5-6']])('web search with %s sends %s', async (model, expected) => {
+        const send = requestUrl as unknown as ReturnType<typeof vi.fn>;
+        send.mockReset().mockResolvedValue({ status: 200, headers: {}, text: '', json: { content: [{ type: 'text', text: 'ok' }] } });
+        await new ClaudeWebSearchAdapter(async () => 'k', { model }).searchAndSynthesize('question');
+        expect(JSON.parse((send.mock.calls[0][0] as { body: string }).body).model).toBe(expected);
     });
 
     it('keeps a hand-picked model', () => {
