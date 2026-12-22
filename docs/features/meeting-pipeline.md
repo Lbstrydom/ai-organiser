@@ -568,6 +568,31 @@ style; guided is read as standard). A long meeting is told part by part, and the
   - Measured on a real remake pair: 15 of 15 lines of the original stayed at the top (12 before), and 13 of 13 of the next (12 before), with
     no matter twice. The price: a wrong line of an earlier reading stays until the person deletes it, and a rewording the same-matter test
     misses stands twice until they delete one.
+- **A remake of the same talk keeps the rest of the note too** (`remakeKeep.ts`, 2026-12-22, owner decision: a note the reader may already
+  have read, shared or acted on does not change under them when nothing new was heard; Start fresh is the way to a new take). Only when the
+  talk is unchanged (`talkChangedOf` in the runtime, the same test as above); changed talk, a first write, Start fresh and the layout off are
+  as before. `keepShownLines` runs on the brief the remake made, after the brief call (`withShown` in `processingRuntime.ts`):
+  - **Worth knowing, Also discussed and Smaller follow-ups** (`### Also discussed`, `### Smaller follow-ups` under Detailed minutes): every
+    line the note shows is kept exactly as written, read from the note (`sectionBullets` in `priorMatters.ts`, the reader `noteLines` uses
+    too), with the lines indented under it; a line that still reads as the stored brief rendered it keeps its label and, in Worth knowing,
+    its figure form. A row of the new reading is added only when the note does not say its matter anywhere it shows (Decided, Still open,
+    Worth knowing, Added since the meeting, Also discussed, Smaller follow-ups, Dropped, and the new Decided and Still open: `holdersOf`,
+    `repeatsLine`, `figureSaid` for a figure; a "Next meeting:" line says the next meeting), when no row added before it says it, and when it
+    is not a line the person took out (one the stored brief rendered and the note no longer shows). A follow-up with the time of a kept one
+    is that one. A kept line of the same matter takes the row's id, so a Bottom line bullet keyed by it still finds it; other kept lines get
+    `K` ids after every id the brief places.
+  - **Limits**: Worth knowing keeps `WORTH_KNOWING_MAX` (and the figure and item caps of the stored validator); kept lines first, then
+    additions; what has no room goes to Also discussed, as the builder does. A result the stored validator refuses is never written: the
+    new reading's brief stands, with a warning in the log.
+  - **The Bottom line** is kept as the note shows it ("Your move" aside, which the write makes again) while Decided and Still open show the
+    same lines as the note did (any order) and the bullets are exactly those the stored brief rendered; each bullet's ids are moved to the
+    lines that read as theirs did. A new or changed line there, a hand-edited Bottom line, or no stored brief: the new reading's Bottom line,
+    without a bullet that no longer rests on a shown line (none left: the code's counts line).
+  - **Taken out while the remake runs**: `withoutTakenOutShown` does for these three sections what `withoutTakenOut` does for Decided and
+    Still open, at the moment of writing, on every remake. The inputs check (`inputsDigest`) also counts these lines and the Bottom line
+    (`shownLinesOf`), only when the note has some, so a hand edit there makes a text made before stale.
+  - Replayed on a real remake pair: Worth knowing 5 of 5, Also discussed 6 of 6 and Smaller follow-ups 1 of 1 lines of the first note kept
+    (0 of each before), two new Also discussed matters added; the Bottom line was made again because the remake added a Decided line.
 
   `heldAt`, the check of a changed talk: one stretch of three minutes holds every clause (split at brackets,
   semicolons, "because", "since" and a dash), by two tests apart: all its numbers (each with a unit that agrees when both sides say one: "40 hours" is not "40 euros"), and three in five of its other words by stem ("harbours"
