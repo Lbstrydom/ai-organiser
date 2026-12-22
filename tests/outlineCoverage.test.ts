@@ -40,6 +40,13 @@ describe('leftOutOf', () => {
         expect(long.length).toBeGreaterThan(1);
         expect(leftOutOf(long, outline([{ title: 'The slipway needs new timber', lines: ['Before spring'] }]))).toEqual([{ name: 'Works', points: { missing: 1, of: 2 } }]);
     });
+    it('an outline in the same language that tells one action of many is not taken for a translation', () => {
+        const acts = ['Measure the slipway timber', 'Order brushes and varnish', 'Phone the insurance broker', 'Photograph every brass bell', 'Translate the garden signs', 'Replace broken lanterns',
+            'Invite the choir for June', 'Sort postcards by decade', 'Repair the kitchen boiler', 'Count unsold calendars', 'Print spring leaflets', 'Clean the boathouse gutters'];
+        const src = buildEvidenceCatalog([{ ref: 'a', content: `## Actions\n${acts.map((a) => `- ${a}`).join('\n')}` }]);
+        const got = leftOutOf(src, outline([{ title: 'Measure the slipway timber', lines: ['Slipway timber'], cites: [src[0].id] }]));
+        expect(got).toEqual([{ name: 'Actions', points: { missing: 11, of: 12 } }]);
+    });
     it('stays quick on a long source', () => {
         const long = buildEvidenceCatalog([{ ref: 'l', content: Array.from({ length: 6000 }, (_, i) => `${i % 50 ? '' : `## Part ${i}\n`}- Point ${i} about slipway${i % 997} and harbour${i % 499} work`).join('\n') }], { maxTotalChars: 600_000 });
         const began = Date.now();

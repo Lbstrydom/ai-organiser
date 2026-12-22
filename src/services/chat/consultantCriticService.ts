@@ -114,8 +114,15 @@ function buildSummaryCriticPrompt(storyboard: ConsultantStoryboard, inferential:
     const langLine = outputLanguage && outputLanguage !== 'en' ? `\nWrite all messages in ${neutralise(outputLanguage)}.` : '';
     const slides = storyboard.slides.map((s, i) => `${i + 1}. id=${s.id} — ${neutralise(s.action_title)}${checklistDetail(s)}`).join('\n');
     const whole = catalog.reduce((n, s) => n + s.text.length, 0) <= REVIEW_SOURCE_CHARS;
-    // Without the source at hand, a claim comes with the text it cites
-    const claims = inferential.map((c, i) => `N${i + 1} (slide ${c.slideId}): claim="${neutralise(c.claim)}" | ${whole ? `cited spans: ${c.citedSpanIds.map(neutralise).join(', ')}` : `cited_sources=${neutralise(JSON.stringify(buildGroundingAuditPayload(c, catalog).cited_spans))}`}`).join('\n');
+    // Without the source at hand, a claim comes with the text it cites, as long as there is room
+    let room = REVIEW_SOURCE_CHARS;
+    const citedText = (c: ClaimCheck): string => {
+        const text = neutralise(JSON.stringify(buildGroundingAuditPayload(c, catalog).cited_spans));
+        if (whole || text.length > room) return `cited spans: ${c.citedSpanIds.map(neutralise).join(', ')}`;
+        room -= text.length;
+        return `cited_sources=${text}`;
+    };
+    const claims = inferential.map((c, i) => `N${i + 1} (slide ${c.slideId}): claim="${neutralise(c.claim)}" | ${citedText(c)}`).join('\n');
     const source = whole
         ? catalog.map((s) => `[${neutralise(s.id)}] ${neutralise(s.text)}`).join('\n')
         : `(too long to give in full; its sections)\n${[...new Set(catalog.map((s) => s.section ?? ''))].filter(Boolean).map((s) => `- ${neutralise(s)}`).join('\n')}`;
@@ -222,9 +229,11 @@ export function buildStoryboardJudge(
                 options.onFailure?.();
                 return { findings: [] };
             }
-            const reviewed = Array.isArray(tryExtractJson(r.content));
-            if (!reviewed) options.onFailure?.();
             const findings = parseCriticFindings(r.content, options.criticChecklist === true, summary);
+            // An empty list is a review; a list of which nothing can be used is none
+            const reply = tryExtractJson(r.content);
+            const reviewed = Array.isArray(reply) && (reply.length === 0 || findings.length > 0);
+            if (!Array.isArray(reply) || (summary && !reviewed)) options.onFailure?.();
             if (!options.getGeneratorFidelity && !options.onIndependence) return { findings, reviewed };
             // The identity getter and the notice hook are auxiliary: a throw in either must not
             // discard findings the critic already produced.

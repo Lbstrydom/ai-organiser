@@ -24,7 +24,7 @@ const PART = /\b(?:with|includ\w*|add\w*|plus|ends?|ending|start\w*|open\w*|clos
 const NOT = /\b(?:not|don['’]?t|no|never|without|instead of|rather than)\b(?:\s+\w+){0,3}?\s+(?:summar\w+|recap\w*|overview)\b/i;
 
 /** "Do not recommend anything" asks for no argument. */
-const NO_ARGUMENT = new RegExp(String.raw`\b(?:not|don['’]?t|no|never|without|avoid)\b(?:\s+\w+){0,2}?\s+${ARGUE.source}`, 'gi');
+const NO_ARGUMENT = new RegExp(String.raw`\b(?:not|don['’]?t|no|never|without|avoid|instead of|rather than)\b(?:\s+\w+){0,2}?\s+${ARGUE.source}`, 'gi');
 
 export function outlineKindFor(request: string): OutlineKind {
     if (!SUMMARY.test(request) || ARGUE.test(request.replace(NO_ARGUMENT, ' ').replace(OF_AN_ARGUMENT, ' ')) || NOT.test(request)) return 'persuade';

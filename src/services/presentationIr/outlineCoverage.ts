@@ -15,8 +15,8 @@ export interface LeftOut {
 
 /** A point is told when at least this share of its words of substance stands on one slide. */
 const POINT_SHARE = 0.4;
-/** Below this share of told points in the whole source, words say nothing (another language): citations decide. */
-const WORDS_USABLE = 0.15;
+/** When less than this share of the slides' own words stands in the source, words say nothing (another language): citations decide. */
+const WORDS_USABLE = 0.35;
 const ACTIONS = /^(?:actions?|action items|next steps|asked of you)$/i;
 const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
 
@@ -51,6 +51,21 @@ function sectionsOf(catalog: readonly EvidenceSpan[]): Section[] {
     return [...byKey.values()].filter((s) => s.points.length > 0);
 }
 
+/** Finds a word in a list by its first letter, so a long source against a long outline stays quick. */
+function wordFinder(words: Iterable<string>): (w: string) => boolean {
+    const byLetter = new Map<string, string[]>();
+    for (const w of new Set(words)) {
+        const list = byLetter.get(w[0]);
+        if (list) list.push(w); else byLetter.set(w[0], [w]);
+    }
+    const known = new Map<string, boolean>();
+    return (w) => {
+        let is = known.get(w);
+        if (is === undefined) { is = (byLetter.get(w[0]) ?? []).some((x) => sameWord(w, x)); known.set(w, is); }
+        return is;
+    };
+}
+
 const slideText = (s: StoryboardSlide): string => `${s.action_title}\n${s.core_message}\n${JSON.stringify(s.points ?? '')}\n${JSON.stringify(s.visual_data)}`;
 
 /** The sections, and points of them, that no slide tells. In the order of the source. */
@@ -58,20 +73,11 @@ export function leftOutOf(catalog: readonly EvidenceSpan[], storyboard: Consulta
     const sections = sectionsOf(catalog);
     const slides = storyboard.slides.map((s) => matterWordsOf(slideText(s)));
     const cited = new Set(storyboard.slides.flatMap((s) => s.evidence_span_ids));
-    // Each word of the source is looked up once, so a long source stays quick
-    const where = new Map<string, boolean[]>();
-    const slidesWith = (w: string): boolean[] => {
-        let on = where.get(w);
-        if (!on) { on = slides.map((ws) => ws.some((x) => sameWord(w, x))); where.set(w, on); }
-        return on;
-    };
-    const told = (words: readonly string[]): boolean => {
-        const hits = words.map(slidesWith);
-        return slides.some((_, i) => hits.filter((h) => h[i]).length >= Math.max(1, words.length * POINT_SHARE));
-    };
+    const onSlide = slides.map(wordFinder);
+    const told = (words: readonly string[]): boolean => onSlide.some((has) => words.filter(has).length >= Math.max(1, words.length * POINT_SHARE));
     const marks = sections.map((s) => s.points.map((p) => told(p.words)));
-    const all = marks.flat();
-    const byWords = all.length === 0 || all.filter(Boolean).length / all.length >= WORDS_USABLE;
+    const own = [...new Set(slides.flat())];
+    const byWords = own.filter(wordFinder(sections.flatMap((s) => s.points.flatMap((p) => p.words)))).length >= own.length * WORDS_USABLE;
     return sections.flatMap((s, i) => {
         // A cited span may hold several points, so a citation speaks for the section, never for one point
         if (!byWords) return s.points.some((p) => p.spanIds.some((id) => cited.has(id))) ? [] : [{ name: s.name }];

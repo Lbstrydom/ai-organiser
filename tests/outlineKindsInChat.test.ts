@@ -58,7 +58,9 @@ describe('the kind of outline', () => {
         const { early } = await handler.runConsultantStage(run('Make slides from this note', 'Project: weekly summary\n\nMake slides from this note'), []);
         expect(drafts()[0]).toContain('Write a "ghost deck"');
         expect(early).toContain('**Thesis:** Argument');
-        expect(early).not.toContain('Left out:');
+        // Making a case means choosing: whole sections are named, never single points
+        expect(early).toMatch(/Left out: /);
+        expect(early).not.toMatch(/\d+ of \d+ points/);
         expect(prompts.find((p) => p.includes('INDEPENDENT'))).toContain('LADDERING');
     });
     it('says so when the source was too long to read whole', async () => {

@@ -60,19 +60,17 @@ import type { DesignerLlm } from '../../services/presentationIr/designerPass';
 import { maxStoryboardSlides } from '../../services/presentationIr/storyboardService';
 import { classifyStorylineNote } from '../../services/chat/storylineNote';
 import { applyNoteEdit } from '../../services/noteEdit/applyNoteEdit';
-import { resolveReviewerFamily, settingForRole, type PresentationRole, type ResolvedRole, type Independence } from '../../services/presentationIr/presentationModelResolver';
+import { settingForRole, type PresentationRole, type ResolvedRole, type Independence } from '../../services/presentationIr/presentationModelResolver';
 import { routeRole, type DowngradeReason } from '../../services/llm/optionCapabilities';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { assertWritable } from '../../core/protectedPaths';
 import type { Fidelity } from '../../services/types';
 import { buildStoryboardJudge } from '../../services/chat/consultantCriticService';
 import type { StoryboardJudge, StructuralAuditResult } from '../../services/chat/consultantAuditService';
-import { resolveProviderProfile } from '../../services/providerProfile';
+import { resolveSlideRole } from '../../services/presentationIr/slideRoles';
 import { CloudLLMService } from '../../services/cloudService';
 import { resolveStoryboardModelOverride } from './presentation/speedPillModel';
-import { ALL_ADAPTERS } from '../../services/adapters/providerRegistry';
 import { resolveProviderConnection } from '../../services/apiKeyHelpers';
-import { isAzureMode } from '../../services/azure/endpointResolver';
 import type { AdapterType } from '../../services/adapters';
 import { ResearchSearchService } from '../../services/research/researchSearchService';
 import { PolishSelectorModal, type PolishSubmit } from '../modals/PolishSelectorModal';
@@ -112,7 +110,7 @@ import { EditScopeController } from './presentation/editScopeController';
 import { PresentationDeckStore } from './presentation/presentationDeckStore';
 import { PresentationCanvasView } from './presentation/presentationCanvasView';
 import { PresentationRunController, type RunToken } from './presentation/presentationRunController';
-import { azureCapabilityModel, effectiveAzureClaudeDeployment, effectiveAzureGptModel, mainCapabilityModel } from '../../services/azure/azureModelSync';
+import { azureCapabilityModel, mainCapabilityModel } from '../../services/azure/azureModelSync';
 
 /** Bundled params for the runGenerate/runRefine helpers — keeps method
  *  signatures under the max-param lint threshold. */
@@ -847,16 +845,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const r = { ctx, llmCtx };
         const plugin = r.ctx.fullPlugin;
         const s = plugin.settings;
-        const profile = await resolveProviderProfile(plugin);
-        const reviewerFamily = this.deck?.featurePolicy?.reviewerFamily ?? 'main';
-        const ready = await this.connectedProviders(plugin, reviewerFamily);
-        // O9: with the framework's reviewerFamily 'other', an unset critic prefers the other model family;
-        // every other case (and every other role) is exactly resolvePresentationRole.
-        const resolved = resolveReviewerFamily(role, {
-            profile, roles: s.presentationModelRoles, reviewerFamily,
-            hasKey: (p) => ready.has(p),
-            azureDeployment: (p) => (p === 'azure-openai' ? effectiveAzureGptModel(s) : effectiveAzureClaudeDeployment(s)),
-        });
+        const { profile, resolved } = await resolveSlideRole(plugin, role, this.deck?.featurePolicy?.reviewerFamily ?? 'main');
         if (!resolved.ok) return { context: r.llmCtx, modelOverride: '' };
         const resolvedRole = resolved.value;
         const chosen = !!s.presentationModelRoles?.independentCritic;
@@ -874,23 +863,6 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (resolvedRole.provider === 'local') return { context: r.llmCtx, modelOverride: '' };
         const context = await this.specialistContext(r.ctx, resolvedRole.provider, resolvedRole.resolvedModel);
         return { context: context ?? r.llmCtx, modelOverride: '' };
-    }
-
-    /**
-     * The providers a role may need that are set up (key found, and for Azure an endpoint). Only the
-     * chosen ones and, for an unchosen reviewer, the possible other-family ones are looked up; in Azure
-     * mode a personal Claude or OpenAI key is not even read.
-     */
-    private async connectedProviders(plugin: ModalContext['fullPlugin'], reviewerFamily: 'main' | 'other'): Promise<Set<AdapterType>> {
-        const s = plugin.settings;
-        const wanted = new Set<string>(Object.values(s.presentationModelRoles ?? {}).filter((p): p is string => !!p));
-        if (reviewerFamily === 'other' && !s.presentationModelRoles?.independentCritic) {
-            wanted.add('azure-claude').add('azure-openai');
-            if (!isAzureMode(s)) wanted.add('claude').add('openai');
-        }
-        const known = ALL_ADAPTERS.filter((p) => wanted.has(p));
-        const found = await Promise.all(known.map((p) => resolveProviderConnection(plugin, p)));
-        return new Set(known.filter((_p, i) => found[i] !== null));
     }
 
     /** A service of its own for a role on another provider; null when that provider is not set up. */
@@ -1192,7 +1164,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const kind = otherKind(pending.kind ?? 'persuade');
         if (!pending.draft) return { early: t.outlineSwitchUnavailable };
         // Shown again as it stands now, with the edits that were made in its note
-        const left = { storyboard: pending.storyboard, chat: usedNote || !pending.chat ? this.outlineForChat(t, pending.storyboard, null, pending.catalog, pending.kind ?? 'persuade') : pending.chat };
+        const left = { storyboard: pending.storyboard, chat: !pending.chat ? this.outlineForChat(t, pending.storyboard, null, pending.catalog, pending.kind ?? 'persuade') : pending.chat };
         let next = pending.other;
         if (!next) {
             const stage = await this.draftOutline(r, pending.catalog, kind, pending.draft);
@@ -1239,7 +1211,8 @@ export class PresentationModeHandler implements ChatModeHandler {
     private outlineForChat(t: Translations['modals']['unifiedChat'], storyboard: ConsultantStoryboard, audit: StructuralAuditResult | null, catalog: readonly EvidenceSpan[], kind: OutlineKind, extra = ''): string {
         let missing = '';
         try {
-            if (kind === 'summarise') missing = leftOutLine(leftOutOf(catalog, storyboard), t);
+            // Making a case means choosing, so only a section it does not touch at all is named there
+            missing = leftOutLine(leftOutOf(catalog, storyboard).filter((l) => kind === 'summarise' || !l.points), t);
         } catch (e) {
             logger.warn('Presentation', `outline coverage failed: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -1273,6 +1246,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         }
         pending.storyboard = parsed.value.storyboard;
         pending.storylineMarkdown = current;
+        pending.chat = undefined; // it showed the outline before these edits
         // The note now holds what the outline is, so a later revision may update it in place.
         pending.savedNoteMarkdown = current;
         return ok({ used: name });

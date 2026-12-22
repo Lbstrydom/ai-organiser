@@ -52,6 +52,17 @@ describe('outlineSourceText', () => {
         expect(out.indexOf('### Roof')).toBeLessThan(out.lastIndexOf('## Topics'));
         expect(out.lastIndexOf('## Topics')).toBeLessThan(out.indexOf('All agreed.'));
     });
+    it('gives text after a callout no section when it had none', () => {
+        const spans = buildSourceCatalog([{ ref: 'a', content: outlineSourceText('Introduction\n\n> [!note]- Roof\n> - Repair the roof\n\nThe ferry service ends in January') }]).spans;
+        expect(spans.find((s) => s.text.includes('ferry'))?.section).toBeFalsy();
+        expect(spans.find((s) => s.text.includes('Repair'))?.section).toBe('Roof');
+        expect(JSON.stringify(spans)).not.toContain('\\f');
+    });
+    it('stays quick on a line full of comment openings that never close', () => {
+        const began = Date.now();
+        outlineSourceText('<!-- unfinished '.repeat(20_000));
+        expect(Date.now() - began).toBeLessThan(1000);
+    });
     it('reads links and removes comments over several lines', () => {
         expect(outlineSourceText('See [[a/b|the plan]] and [[Notes/Roof]].\n<!-- one\ntwo -->\nEnd')).toBe('See the plan and Roof.\n\nEnd');
     });

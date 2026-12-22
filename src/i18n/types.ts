@@ -1527,6 +1527,15 @@ export interface Translations {
         generatorDesc: string;
         criticName: string;
         criticDesc: string;
+        criticAuto: string;
+        reviewNow: string;
+        reviewSameModel: string;
+        reviewSameFamily: string;
+        reviewNoOther: string;
+        reviewNotSetUp: string;
+        reviewCannotSwitch: string;
+        reviewLocal: string;
+        reviewFrameworkOff: string;
         noKeyWarning: string;
         designerName: string;
         designerDesc: string;

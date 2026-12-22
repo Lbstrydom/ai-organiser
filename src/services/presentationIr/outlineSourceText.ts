@@ -16,6 +16,8 @@ const MOMENT = /\s*\((?:\d+:)?\d{1,2}:\d{2}\)\s*$/;
 /** The line that links a meeting note to its transcript: nothing to tell */
 const TRANSCRIPT_LINK = /^Transcript: \[\[[^\]]*\]\]\s*$/;
 const BLOCK_ID = /\s+\^[A-Za-z0-9-]+\s*$/;
+/** A line that ends a section where no heading does; the catalogue reads it and drops it. */
+export const NO_SECTION = '\f';
 const isMeetingNote = (text: string): boolean => /<!--\s*aio:meeting-|^aio-(?:type|layout|meeting-id):/m.test(text);
 
 /** `due` is said in words and a meeting note's `at` (a moment in the recording) goes; every other field is the person's own and stays. */
@@ -64,7 +66,7 @@ function cleanLines(lines: readonly string[], meeting: boolean, outer: { level: 
         }
         // Text behind a callout belongs to the section around it again
         if (afterCallout && cleanLine(line, meeting).trim() !== '') {
-            if (under.line) out.push(under.line);
+            out.push(under.line || NO_SECTION);
             afterCallout = false;
         }
         out.push(cleanLine(line, meeting));
@@ -91,8 +93,11 @@ function withoutComments(text: string): string {
             l = l.slice(end + 3);
             open = false;
         }
-        l = l.replace(/<!--.*?-->/g, '');
-        const start = l.indexOf('<!--');
+        let start = l.indexOf('<!--');
+        for (let end = start < 0 ? -1 : l.indexOf('-->', start); end >= 0; end = start < 0 ? -1 : l.indexOf('-->', start)) {
+            l = l.slice(0, start) + l.slice(end + 3);
+            start = l.indexOf('<!--', start);
+        }
         if (start >= 0 && i < lastEnd) { l = l.slice(0, start); open = true; }
         if (!(began && l.trim() === '')) out.push(l);
     });

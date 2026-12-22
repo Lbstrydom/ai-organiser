@@ -8,6 +8,7 @@
  */
 import type { EvidenceSpan } from './consultantStoryboard';
 import { fencedLines } from '../meetingPipeline/meetingNoteFormat';
+import { NO_SECTION } from './outlineSourceText';
 
 export interface CatalogOptions {
     /** Total character budget for the catalogue (default 40 000). */
@@ -71,6 +72,7 @@ function blocksOf(content: string): Block[] {
     };
     lines.forEach((line, i) => {
         const h = headingOf(i);
+        if (line === NO_SECTION) { flush(); path = []; return; }
         if (h && h[2]) {
             flush();
             // A heading with nothing under it, followed by one that is not below it, is still said

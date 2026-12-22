@@ -69,9 +69,32 @@ describe('resolveReviewerFamily', () => {
         expect(resolveReviewerFamily('structural_critic', c)).toEqual(resolvePresentationRole('structural_critic', c));
     });
 
-    it('a generator family with no fixed opposite (gemini) is unchanged', () => {
-        const c = ctx(profile('gemini', 'latest-pro'), ['openai', 'claude']);
-        expect(resolveReviewerFamily('structural_critic', c)).toEqual(resolvePresentationRole('structural_critic', c));
+    describe('a writer that is neither Claude nor OpenAI', () => {
+        const pick = (main: ProviderProfile, keys: AdapterType[]) => {
+            const r = resolveReviewerFamily('structural_critic', ctx(main, keys));
+            return r.ok ? r.value : null;
+        };
+        it('Gemini: Claude first, else OpenAI, else an Azure surface', () => {
+            const main = profile('gemini', 'latest-pro');
+            expect(pick(main, ['openai', 'claude'])).toMatchObject({ provider: 'claude', crossProvider: true });
+            expect(pick(main, ['openai', 'azure-claude'])).toMatchObject({ provider: 'openai', crossProvider: true });
+            expect(pick(main, ['azure-openai'])).toMatchObject({ provider: 'azure-openai', crossProvider: true });
+        });
+        it('an unknown family: the same; nothing set up is flagged', () => {
+            const main = profile('groq', 'some-open-model');
+            expect(pick(main, ['openai'])).toMatchObject({ provider: 'openai', crossProvider: true });
+            expect(pick(main, [])).toMatchObject({ provider: 'groq', fellBackToMain: true });
+        });
+        it('a gateway that runs Claude is a Claude writer', () => {
+            for (const id of ['claude-sonnet-4-6', 'anthropic/claude-sonnet-4-6', 'global.anthropic.claude-sonnet-4-6']) {
+                expect(pick(profile('openrouter', id), ['claude', 'openai'])).toMatchObject({ provider: 'openai' });
+            }
+            expect(pick(profile('openrouter', 'openai/gpt-5.2'), ['claude', 'openai'])).toMatchObject({ provider: 'claude' });
+        });
+        it('a local main model: no cloud reviewer unasked', () => {
+            const c = ctx(profile('local', 'my-model'), ['claude', 'openai']);
+            expect(resolveReviewerFamily('structural_critic', c)).toEqual(resolvePresentationRole('structural_critic', c));
+        });
     });
 
     it('does not touch the generator or designer roles', () => {
