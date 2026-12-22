@@ -36,7 +36,7 @@ describe('Claude 5.6 is offered', () => {
     });
 
     it('says in its name that Opus 5.6 keeps data', () => {
-        expect(getAzureClaudeModels().find(m => m.id === 'claude-opus-5-6')?.name).toContain('30 days');
+        expect(getAzureClaudeModels().find(m => m.id === 'claude-opus-5-6')?.name).toContain('at least 30 days');
     });
 
     it('is paced at its own rate', () => {

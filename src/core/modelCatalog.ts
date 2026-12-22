@@ -104,7 +104,7 @@ export const MODEL_CATALOG: CatalogEntry[] = [
 	{
 		id: 'claude-opus-5-6' as ModelId,
 		// A Covered Model, hosted by Anthropic only: docs/features/azure-and-llm.md.
-		name: 'Claude Opus 5.6 (keeps data 30 days)',
+		name: 'Claude Opus 5.6 (keeps data at least 30 days)',
 		provider: 'azure-claude',
 		optIn: true,
 		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 1024 },
