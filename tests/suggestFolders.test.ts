@@ -63,3 +63,10 @@ describe('the title rule matches whole words', () => {
         expect(out.map((s) => s.folder)).toEqual(['2 Areas/Pricing']);
     });
 });
+
+describe('the archive has its own button', () => {
+    it('no rule suggests the archive or a folder inside it', () => {
+        const out = suggestFolders({ title: 'Photography lens notes', projectFolder: '4 Archive/Old project', earlier: [{ title: 'Photography lens review', folder: '4 Archive/Photography', mtime: 1 }], folders: ['3 Reference/Photography', '4 Archive/Photography', '4 Archive/Old project'], archive: '4 Archive' });
+        expect(out.map((s) => s.folder)).toEqual(['3 Reference/Photography']);
+    });
+});

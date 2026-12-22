@@ -280,7 +280,7 @@ describe('the names of the speakers and the Agenda check', () => {
 });
 
 describe('a remake whose reading passes over an earlier risk', () => {
-    it('keeps the risk the transcript holds and drops the one it does not', async () => {
+    it('keeps both risks while the talk is unchanged, each once, whether the talk holds its words or not', async () => {
         const { c, r, path } = await written();
         expect(note(c)).toContain(`Risk: ${MARQUEE}`);
         expect(note(c)).toContain(`Risk: ${CATERER}`);
@@ -288,9 +288,29 @@ describe('a remake whose reading passes over an earlier risk', () => {
         expect((await r.regenerate(path)).ok).toBe(true);
         r.stop();
         const text = note(c);
+        expect(text.split(`Risk: ${MARQUEE}`)).toHaveLength(2);
+        expect(text.split(`Risk: ${CATERER}`)).toHaveLength(2);
+    });
+    it('after the talk changed (a spelling correction), keeps the risk the transcript holds and drops the one it does not', async () => {
+        const { c, r, path } = await written();
+        c.plugin.settings.meetingTranscriptCorrections = ['hall -> village hall'];
+        found = SECOND;
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const text = note(c);
         expect(text).toContain(`Risk: ${MARQUEE}`);
         expect(text).not.toContain('caterer');
         expect(text.split(MARQUEE)).toHaveLength(2);
+    });
+    it('with no stored brief at all (another computer, or the store was lost), keeps every line the note shows', async () => {
+        const { c, r, path } = await written();
+        for (const k of [...c.hidden.keys()].filter((k) => k.endsWith('.briefs.json'))) c.hidden.delete(k);
+        found = SECOND;
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const text = note(c);
+        expect(text.split(`Risk: ${MARQUEE}`)).toHaveLength(2);
+        expect(text.split(`Risk: ${CATERER}`)).toHaveLength(2);
     });
     it('a refused remake is not reused after the person takes a carried line out of Still open: the earlier matters are part of its inputs', async () => {
         let refuse = 1;
@@ -322,5 +342,62 @@ describe('a remake whose reading passes over an earlier risk', () => {
         expect((await r.regenerate(path)).ok).toBe(true);
         r.stop();
         expect(note(c)).not.toContain(`Risk: ${MARQUEE}`);
+    });
+});
+
+describe('a new recording claimed while the names planner fails', () => {
+    it('a planner that rejects is logged, and the claim still returns its meeting id', async () => {
+        const c = make(ON);
+        const r = new ProcessingRuntime(c.plugin, { ...agendaPorts(), names: () => ({ ...NAMES_GO, plan: () => Promise.reject(new Error('planner down')) }) as unknown as NamesPort });
+        await r.start(); await rest(r);
+        const claim = { plaudId: 'e'.repeat(32), kind: 'meeting' as const, kindSource: 'guessed' as const, notePath: '0 Inbox/New.md', audioPath: 'Audio/New.mp3', audioSha256: 'b'.repeat(64), planned: { present: [{ name: 'Anna' }], recorded: '2026-12-15' } };
+        const claimed = await r.hooks()!.onImporting(claim);
+        r.stop();
+        expect(claimed.ok).toBe(true);
+        expect(claimed.ok && typeof claimed.value.meetingId).toBe('string');
+        expect(c.journal()[claim.plaudId]).toMatchObject({ stage: 'importing' });
+    });
+});
+
+describe('a line the person takes out of Still open while the remake runs', () => {
+    /** The agenda read during the making: the moment the person's edit lands, after the remake took its snapshot */
+    const during: { edit: (() => void) | null } = { edit: null };
+    const ports = (): ProcessingDeps => ({
+        ...agendaPorts(),
+        actions: () => ({
+            decided: async () => ok(new Set<string>()), rekeyCandidates: () => [], rekeyVerified: async () => [],
+            relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result,
+        }) as never,
+        agendaPoints: async () => { during.edit?.(); during.edit = null; return ok(['Hedge', 'Party place', 'Parking']); },
+    });
+    for (const [how, named] of [['without a names answer', false], ['with a names answer', true]] as const) {
+        it(`is never written back (${how})`, async () => {
+            const p = ports();
+            const { c, r, path } = await written(p);
+            if (named) p.names = () => names();
+            found = SECOND;
+            during.edit = () => c.files.set(path, note(c).replace(`- Risk: ${CATERER}\n`, ''));
+            expect((await r.regenerate(path, named ? { moves: [], learned: [] } : undefined)).ok).toBe(true);
+            r.stop();
+            const text = note(c);
+            expect(during.edit).toBeNull();
+            expect(text).not.toContain(CATERER);
+            expect(text.split(`Risk: ${MARQUEE}`)).toHaveLength(2);
+        });
+    }
+});
+
+describe('the inputs check counts the earlier matters only where the making reads them', () => {
+    it('for a remake to a classic note the Decided and Still open lines are not part of it; to a brief note they are', async () => {
+        const { c, r, path } = await written();
+        const entry = c.journal().rec1;
+        const signal = new AbortController().signal;
+        const digest = (snapshot: string, target: 'brief' | 'classic'): Promise<string> => (r as unknown as { inputsDigest(e: unknown, s: AbortSignal, t: string, l: string): Promise<string> }).inputsDigest(entry, signal, snapshot, target);
+        const before = note(c);
+        const without = before.replace(`- Risk: ${CATERER}\n`, '');
+        expect(await digest(before, 'classic')).toBe(await digest(without, 'classic'));
+        expect(await digest(before, 'brief')).not.toBe(await digest(without, 'brief'));
+        r.stop();
+        expect(path).toBeTruthy();
     });
 });

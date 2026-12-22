@@ -8,6 +8,7 @@ import type AIOrganiserPlugin from '../../main';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
+import { captureOutputRoots } from '../captureInbox/captureConfig';
 
 export interface FolderRules {
     protectedFolders: readonly string[];
@@ -39,3 +40,11 @@ export function otherFolders(plugin: AIOrganiserPlugin): string[] {
         keptOut: (folder) => { const why = exclusionReason(`${folder}/x.md`, '', policy); return why === 'folder' || why === 'protected'; },
     });
 }
+
+/** The folders the plugin itself writes into (its config and output roots, reports, the agent index): never suggested as a place to file a note. */
+export function pluginOwnedFolders(plugin: AIOrganiserPlugin): string[] {
+    return captureOutputRoots(plugin.settings).map(normalisePath).filter((p) => p !== '');
+}
+
+/** Whether `folder` is one of the plugin's own folders or inside one */
+export const isPluginOwned = (folder: string, owned: readonly string[]): boolean => owned.some((o) => isInsideOrEqual(folder, o));

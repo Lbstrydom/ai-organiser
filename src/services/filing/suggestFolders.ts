@@ -3,6 +3,8 @@
  * project, where earlier notes were filed, and the folders that are allowed. No match gives nothing: a guess is never shown as a
  * suggestion. People files and note text are never input. `mergeSuggestions` adds the folders of similar notes (`similarFolders.ts`) after them.
  */
+import { isInsideOrEqual } from '../../core/protectedPaths';
+
 export type SuggestionReason = 'project' | 'earlier' | 'title' | 'similar';
 
 export interface Suggestion { folder: string; reason: SuggestionReason; /** How many similar notes are there (reason 'similar') */ count?: number }
@@ -22,7 +24,7 @@ export interface SuggestInput {
     earlier: ReadonlyArray<{ title: string; folder: string; mtime: number }>;
     /** The folders that may be suggested (allowed, not protected, not left out, not the inbox, not the archive) */
     folders: readonly string[];
-    /** The archive folder: always offered as its own choice, never as a suggestion */
+    /** The archive folder: always offered as its own choice; neither it nor a folder inside it is ever a suggestion */
     archive?: string;
 }
 
@@ -44,7 +46,8 @@ const lastSegment = (folder: string): string => folder.slice(folder.lastIndexOf(
 const wholeInTitle = (title: string, name: string): boolean => (` ${title.replace(/[^\p{L}\p{N}]+/gu, ' ')} `).includes(` ${name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
 
 export function suggestFolders(input: SuggestInput): Suggestion[] {
-    const allowed = new Set(input.folders.filter((f) => f !== input.archive));
+    const archive = input.archive;
+    const allowed = new Set(input.folders.filter((f) => !(archive && isInsideOrEqual(f, archive))));
     const out: Suggestion[] = [];
     const add = (folder: string, reason: SuggestionReason): void => {
         if (out.length < 3 && allowed.has(folder) && !out.some((s) => s.folder === folder)) out.push({ folder, reason });
