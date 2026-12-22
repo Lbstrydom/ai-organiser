@@ -293,8 +293,8 @@ describe('Opus 5.5 always-thinking request shape', () => {
         expect(old).not.toHaveProperty('output_config');
     });
 
-    it('latest-opus resolves to Opus 5.5 against the static claude pool', () => {
-        expect(resolveModelOverride('claude', 'latest-opus', computeAvailableModelIds('claude'))).toBe('claude-opus-5-5');
+    it('latest-opus resolves to Opus 5.6 against the static claude pool', () => {
+        expect(resolveModelOverride('claude', 'latest-opus', computeAvailableModelIds('claude'))).toBe('claude-opus-5-6');
     });
 });
 

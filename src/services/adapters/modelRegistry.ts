@@ -33,8 +33,10 @@ export const PROVIDER_MODELS: Partial<Record<AdapterType, Record<string, string>
         'latest-opus':   'Opus (latest)',
         'latest-sonnet': 'Sonnet (latest)',
         'latest-haiku':  'Haiku (latest)',
-        // Opus 5.5 (2026-09): the newest Opus here, so `latest-opus` resolves to
-        // it offline. Thinking is always on — see claudeThinkingAlwaysOn.
+        // The newest pin of each tier is what `latest-*` resolves to offline.
+        // Opus and Sonnet 5.6 cannot turn thinking off — see claudeThinkingAlwaysOn.
+        'claude-opus-5-6': 'Claude Opus 5.6 (pin)',
+        'claude-sonnet-5-6': 'Claude Sonnet 5.6 (pin)',
         'claude-opus-5-5': 'Claude Opus 5.5 (pin)',
         'claude-sonnet-5-5': 'Claude Sonnet 5.5 (pin)',
         'claude-haiku-5-5': 'Claude Haiku 5.5 (pin)',
@@ -128,8 +130,10 @@ export const PROVIDER_MODELS: Partial<Record<AdapterType, Record<string, string>
 
     // OpenRouter (aggregator - popular models)
     openrouter: {
-        'anthropic/claude-opus-4.7': 'Claude Opus 4.7 (Best)',
-        'anthropic/claude-sonnet-4.6': 'Claude Sonnet 4.6 (Anthropic)',
+        'anthropic/claude-opus-5.6': 'Claude Opus 5.6 (Best)',
+        'anthropic/claude-sonnet-5.6': 'Claude Sonnet 5.6 (Anthropic)',
+        'anthropic/claude-opus-4.7': 'Claude Opus 4.7 (Legacy)',
+        'anthropic/claude-sonnet-4.6': 'Claude Sonnet 4.6 (Legacy)',
         'anthropic/claude-haiku-4.5': 'Claude Haiku 4.5 (Fast)',
         'anthropic/claude-opus-4.6': 'Claude Opus 4.6 (Legacy)',
         'anthropic/claude-sonnet-4.5': 'Claude Sonnet 4.5 (Legacy)',

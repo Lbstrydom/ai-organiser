@@ -58,8 +58,8 @@ body:
     id: provider
     attributes:
       label: AI provider + model
-      description: Which provider/model were you using? (e.g. Claude / Sonnet 4.6, OpenAI / GPT-5.4, Azure, Ollama)
-      placeholder: "Claude / Sonnet 4.6"
+      description: Which provider/model were you using? (e.g. Claude / Sonnet 5.6, OpenAI / GPT-5.4, Azure, Ollama)
+      placeholder: "Claude / Sonnet 5.6"
     validations:
       required: false
   - type: textarea
