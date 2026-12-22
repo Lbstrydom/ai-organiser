@@ -232,7 +232,8 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         box().dispatchEvent(new Event('input'));
         box().focus();
         answer({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Sites', typed: '3 Reference/Markets/Sites', why: 'Places' } } });
-        await vi.waitFor(() => expect(el.textContent).toContain('AI suggests this new folder'));
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        expect(el.textContent).not.toContain('AI suggests this new folder');
         expect(box().value).toBe('My own name');
         expect(document.activeElement).toBe(box());
     });
@@ -249,7 +250,8 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         const search = el.querySelector('input[aria-label="Other folder"]') as HTMLInputElement;
         search.focus();
         answer({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Sites', typed: '3 Reference/Markets/Sites', why: 'Places' } } });
-        await vi.waitFor(() => expect(el.textContent).toContain('AI suggests this new folder'));
+        await vi.waitFor(() => expect(askButton(el).disabled).toBe(false));
+        expect(el.textContent).not.toContain('AI suggests this new folder');
         expect(box().value).toBe('');
         expect(document.activeElement).toBe(search);
     });

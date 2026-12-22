@@ -4525,7 +4525,7 @@ export const en: Translations = {
         "filing-ai-out-unreadable": { message: "This note's properties could not be read, so it was not sent to your AI.", nextStep: "Fix the properties at the top of the note, or choose a folder yourself." },
         "filing-ai-out-unknown": { message: "Your keep-out rules could not be checked for this note, so it was not sent to your AI.", nextStep: "Choose a folder yourself, or check the inbox sweep settings and ask again." },
         "filing-ai-rules-changed": { message: "Your keep-out rules or the note changed while it was being read, so nothing was sent to your AI.", nextStep: "Ask again, or choose a folder yourself." },
-        "filing-ai-no-folders": { message: "There are no folders here to suggest.", nextStep: "Look in all folders, or choose your folders in settings." },
+        "filing-ai-no-folders": { message: "There are no folders here to suggest.", nextStep: "Go to another level and ask again, or choose your folders in settings." },
         "filing-ai-no-answer": { message: "Your AI's answer could not be read.", nextStep: "Ask again, or choose a folder yourself." },
         "filing-ai-failed": { message: "Your AI could not be reached.", nextStep: "Check your AI provider in settings and ask again, or choose a folder yourself." },
         "people-folder-missing": { message: "The folder with the notes about people is not set, or is no longer there.", nextStep: "Choose the folder again in settings, under weekly review." },

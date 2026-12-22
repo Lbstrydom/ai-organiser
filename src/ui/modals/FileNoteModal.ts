@@ -489,7 +489,8 @@ export class FileNoteModal extends Modal {
         // An AI proposal only fills the box, for the person to edit or ignore; nothing is created until Create and file here
         // An emptied box is the person's choice too: it stays empty
         name.value = this.typedNames.get(at) ?? (proposal ? proposal.typed.slice(proposal.typed.lastIndexOf('/') + 1) : '');
-        if (proposal) {
+        // The caption speaks of the suggested name, so only while the box holds it
+        if (proposal && name.value === proposal.typed.slice(proposal.typed.lastIndexOf('/') + 1)) {
             box.createDiv({ text: proposal.why ? t.aiPrefilled.replace('{why}', () => proposal.why) : t.aiPick, cls: 'setting-item-description' });
         }
         const say = box.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
