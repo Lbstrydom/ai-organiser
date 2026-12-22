@@ -40,6 +40,7 @@ vi.mock('../src/services/llmFacade', () => ({
 
 vi.mock('../src/services/chat/brandThemeService', () => ({
     isBrandAvailable: () => false,
+    isOnBrandAvailable: () => false,
     resolveTheme: () => Promise.resolve({ css: '', auditChecklist: [], promptRules: '' }),
     loadBrandTheme: () => Promise.resolve({ ok: false, error: 'no brand' }),
     // brandRenderContext → exampleBrandTheme imports these defaults; the renderer

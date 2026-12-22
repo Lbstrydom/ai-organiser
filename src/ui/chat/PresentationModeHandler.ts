@@ -88,7 +88,7 @@ import {
     REFINEMENT_SOFT_BUDGET_MS, REFINEMENT_HARD_BUDGET_MS,
 } from '../../services/chat/presentationConstants';
 import {
-    isBrandAvailable, resolveTheme,
+    isBrandAvailable, isOnBrandAvailable, resolveTheme,
     type BrandTheme,
 } from '../../services/chat/brandThemeService';
 import { extractDeckTitle, countSlides, buildWebSearchGroundingPrompt, GROUNDED_QUERY_MAX_CHARS } from '../../services/prompts/presentationChatPrompts';
@@ -160,6 +160,8 @@ export class PresentationModeHandler implements ChatModeHandler {
     private brandEnabled = false;
     private brandTheme: BrandTheme | null = null;
     private brandAvailable = false;
+    /** The brand-guidelines file itself exists: the brand check reads its checklist, a template alone has none. */
+    private brandFileAvailable = false;
     // F7 — live On-brand re-render scheduler (monotonic last-write-wins).
     // `brandReqId` is bumped on EVERY toggle request (incl. queued) so no stale
     // in-flight render can commit; `pendingBrand` holds the latest desired state
@@ -372,7 +374,8 @@ export class PresentationModeHandler implements ChatModeHandler {
         container.empty();
 
         // Check brand availability
-        this.brandAvailable = isBrandAvailable(ctx.app, ctx.plugin.settings);
+        this.brandFileAvailable = isBrandAvailable(ctx.app, ctx.plugin.settings);
+        this.brandAvailable = isOnBrandAvailable(ctx.app, ctx.plugin.settings);
 
         // Brand toggle — always shown, disabled with instructions if no file
         this.renderBrandToggle(container, ctx);
@@ -1673,7 +1676,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 { id: 'export-pptx', labelKey: 'actionExportPptx' },
             ],
         }];
-        if (this.brandEnabled && this.brandAvailable) {
+        if (this.brandEnabled && this.brandFileAvailable) {
             actions.push({ id: 'check-brand', labelKey: 'actionCheckBrand', tooltipKey: 'actionCheckBrandTooltip', isEnabled: enabled, requiresEditor: false });
         }
         actions.push({ id: 'polish', labelKey: 'actionPolish', tooltipKey: 'actionPolishTooltip', isEnabled: enabled, requiresEditor: false });
