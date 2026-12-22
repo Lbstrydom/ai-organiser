@@ -652,7 +652,7 @@ export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     // Owned-block markers in the free text would end a block early
     if (/<!--|-->/.test(d.checks) || /<!--|-->/.test(d.shape) || d.header.some((h) => /<!--|-->/.test(h as string))) return false;
     const levels = v.levels;
-    if (levels !== undefined && !(isLevelsPart(levels) && [s.worth, d.alsoDiscussed, d.dropped, d.small].every((l) => (l as Line[]).length === 0))) return false;
+    if (levels !== undefined && !(isLevelsPart(levels) && [s.worth, d.alsoDiscussed, d.dropped, d.small].every((l) => l.length === 0))) return false;
     const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small, levels?.also ?? []].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
     if (new Set(placed).size !== placed.length) return false;
     // In levels a model bullet may rest on any row the note shows, a change of an information meeting included

@@ -42,7 +42,6 @@ export const actionText = (raw: string): string => safe(raw, ACTION_TEXT_LIMIT);
 /** An owner heading: the same, without any `#`, at most 60 characters. */
 export const ownerLabel = (raw: string): string => safe(raw.replace(/#/g, ' '), OWNER_LIMIT).replace(/\s+/g, ' ').trim();
 
-const norm = (s: string): string => plainLine(s).toLowerCase().replace(/\s+/g, ' ').trim();
 const sameHeading = sameOwnerHeading;
 
 /** The heading a patch files its line under, or undefined when it does not move it. */

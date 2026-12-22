@@ -6,7 +6,7 @@
  * stands between the two blocks and "Asked of you" comes last; that section is left out when nothing was asked. The code's line in In short
  * is made at the write (`finalizeBrief`), never stored.
  */
-import { BOTTOM_OWN_MAX, LEVELS_HEADING, type Change, type ExecBriefV1, type LevelsV1, type Line, type StoredLayout } from './execBriefShape';
+import { BOTTOM_OWN_MAX, LEVELS_HEADING, type Change, type ExecBriefV1, type LevelsV1, type StoredLayout } from './execBriefShape';
 import { agendaSummary, bullet, withUnder } from './execBriefRender';
 import {
     GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions, sectionEnd, withoutCheckbox, writtenActions,
