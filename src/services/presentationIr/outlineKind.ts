@@ -19,6 +19,8 @@ const SUMMARY = new RegExp([
 const ARGUE = /\b(?:convinc\w*|persua\w*|pitch\w*|recommend\w*|business case|propos(?:e|al|als|ing)|argu(?:e|es|ing|ment|ments)|make (?:the|a|our|my) case|sell|justif\w*|get (?:approval|buy-in)|ask(?:ing)? for (?:approval|budget|funding))\b/i;
 /** The thing to be summarised may itself be a proposal or a recommendation: that asks for no argument. */
 const OF_AN_ARGUMENT = /\b(?:summar\w+|re-?cap\w*|overview|(?:key|main) (?:points|messages|topics)|take-?aways)\b(?:\s+(?:of|from|on|for))?\s+(?:(?:the|this|that|these|our|their|all|what|was|were|\w+['’]s)\s+)*(?:\w+\s+)?(?:proposals?|pitch|recommend(?:ations?|ed)|business case|arguments?)\b/gi;
+/** A proposal the meeting or note was about is its topic, not a wish for an argument. */
+const ABOUT_AN_ARGUMENT = /\b(?:about|on|regarding|covering|discussing)\s+(?:[\w'’-]+\s+){0,4}?(?:proposals?|pitch|recommendations?|business case|justifications?|arguments?)\b/gi;
 /** A summary that is one part of a deck, or is not wanted. */
 const PART = /\b(?:with|includ\w*|add\w*|plus|ends?|ending|start\w*|open\w*|clos\w*|finish\w*|conclud\w*)\b(?:\s+\w+){0,4}?\s+(?:summar\w+|recap|takeaways|take-aways|key points)\b(?!\s+of\b)|\bsummary (?:slide|page|section)\b/i;
 const NOT = /\b(?:not|don['’]?t|no|never|without|instead of|rather than)\b(?:\s+\w+){0,3}?\s+(?:summar\w+|recap\w*|overview)\b/i;
@@ -27,7 +29,7 @@ const NOT = /\b(?:not|don['’]?t|no|never|without|instead of|rather than)\b(?:\
 const NO_ARGUMENT = new RegExp(String.raw`\b(?:not|don['’]?t|no|never|without|avoid|instead of|rather than)\b(?:\s+\w+){0,2}?\s+${ARGUE.source}`, 'gi');
 
 export function outlineKindFor(request: string): OutlineKind {
-    if (!SUMMARY.test(request) || ARGUE.test(request.replace(NO_ARGUMENT, ' ').replace(OF_AN_ARGUMENT, ' ')) || NOT.test(request)) return 'persuade';
+    if (!SUMMARY.test(request) || ARGUE.test(request.replace(NO_ARGUMENT, ' ').replace(OF_AN_ARGUMENT, ' ').replace(ABOUT_AN_ARGUMENT, ' ')) || NOT.test(request)) return 'persuade';
     // "Summarise the note, with a summary slide first" still asks for a summary: only the part-of-a-deck words are taken out
     const rest = request.replace(new RegExp(PART.source, 'gi'), ' ');
     return SUMMARY.test(rest) ? 'summarise' : 'persuade';

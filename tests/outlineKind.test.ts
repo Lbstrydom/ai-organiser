@@ -9,12 +9,13 @@ describe('outlineKindFor', () => {
         'Executive summary presentation of the notes', 'Maak een samenvatting van deze notitie', 'Fasse zusammen: Zusammenfassung der Sitzung', 'Tee yhteenveto kokouksesta',
         'Résumé de la réunion', 'Summarise this proposal', 'A recap of the committee recommendations', 'Summary of what was recommended', 'Overview of the business case', 'Summarise the meeting; do not recommend any action', 'Summarise the meeting, with a summary slide first',
         'Summarise the meeting rather than recommend actions', 'A recap instead of a recommendation',
+        'Summarise the meeting about the budget proposal', 'Recap the notes on the new sales pitch',
     ])('summarise: %s', (q) => expect(outlineKindFor(q)).toBe('summarise'));
 
     it.each([
         '', 'Make a presentation about this', 'Turn this into slides', 'Convince the board to repair the roof', 'Summarise the case for a new roof and recommend an option',
         'A pitch deck with an executive summary', 'Build a deck with a summary slide', 'Slides on ticket sales that end with a summary', "Don't summarise, make the argument",
-        'A deck, not a summary', 'Summarise the proposal and convince the board', 'Business case for the northern berth', 'Create a proposal from this note', 'Why we should close the coffee corner', 'Overview slides',
+        'A deck, not a summary', 'Summarise the proposal and convince the board', 'Summarise the meeting about the roof and recommend an option', 'Business case for the northern berth', 'Create a proposal from this note', 'Why we should close the coffee corner', 'Overview slides',
     ])('persuade: %s', (q) => expect(outlineKindFor(q)).toBe('persuade'));
 
     it('has one other kind', () => {

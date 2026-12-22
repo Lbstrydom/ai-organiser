@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildEvidenceCatalog, buildSourceCatalog } from '../src/services/presentationIr/evidenceCatalog';
 import { outlineSourceText } from '../src/services/presentationIr/outlineSourceText';
+import { gatherOutlineSources } from '../src/services/chat/outlineSources';
 import { buildStoryboardPrompt } from '../src/services/presentationIr/storyboardPrompts';
 import { ACTION_LINES, DECIDED, LAST_ACTION, NOTE_LEVELS, NOTE_TODAY, OPEN, TOPIC_LINES, TOPIC_NAMES } from './helpers/outlineMeetingNote';
 
@@ -106,5 +107,17 @@ describe('buildSourceCatalog', () => {
     });
     it('keeps a heading in code out of the sections', () => {
         expect(buildSourceCatalog([{ ref: 's', content: '# A\n```\n# not a heading\n```' }]).spans.map((s) => s.section)).toEqual(['A']);
+    });
+});
+
+describe('gatherOutlineSources', () => {
+    it('names a source that is only a few characters over, and never quotes the cut mark', () => {
+        const text = Array.from({ length: 900 }, (_, i) => `Line ${i} tells of the slipway.`).join('\n\n');
+        for (const over of [1, 5, 12, 20, 40]) {
+            const got = gatherOutlineSources(undefined, [{ kind: 'note', ref: 'Long.md', content: text }], text.length - over);
+            expect(got.cut).toEqual(['Long.md']);
+            expect(JSON.stringify(got.catalog)).not.toContain('Content truncated');
+        }
+        expect(gatherOutlineSources(undefined, [{ kind: 'note', ref: 'Long.md', content: text }], text.length).cut).toEqual([]);
     });
 });

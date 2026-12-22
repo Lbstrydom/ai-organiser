@@ -128,7 +128,13 @@ function buildSummaryCriticPrompt(storyboard: ConsultantStoryboard, inferential:
     const source = whole
         ? catalog.map((s) => `[${neutralise(s.id)}] ${neutralise(s.text)}`).join('\n')
         : `(too long to give in full; its sections)\n${[...new Set(catalog.map((s) => s.section ?? ''))].filter(Boolean).map((s) => `- ${neutralise(s)}`).join('\n')}`;
-    const missing = leftOutOf(catalog, storyboard).map((l) => (l.points ? `${l.name} (${l.points.missing} of ${l.points.of} points)` : l.name));
+    let missing: string[] = [];
+    try {
+        missing = leftOutOf(catalog, storyboard).map((l) => (l.points ? `${l.name} (${l.points.missing} of ${l.points.of} points)` : l.name));
+    } catch (e) {
+        // A help for the reviewer only: it reviews without it
+        logger.warn('Presentation', `outline coverage failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
 
     const prompt = `You are an INDEPENDENT reviewer. A colleague wrote a slide outline that SUMMARISES the source below for readers who were not there. Compare the outline with the source.${langLine}
 
@@ -233,10 +239,11 @@ export function buildStoryboardJudge(
                 return { findings: [] };
             }
             const findings = parseCriticFindings(r.content, options.criticChecklist === true, summary);
-            // An empty list is a review; a list of which nothing can be used is none
+            // An empty list is a review; a list of which nothing can be used is none. A review that did not see the source of every
+            // number is one too, but not a `reviewed` one: the code's own warnings about the numbers then stay.
             const reply = tryExtractJson(r.content);
             const reviewed = Array.isArray(reply) && (reply.length === 0 || findings.length > 0);
-            if (!Array.isArray(reply) || (summary && !reviewed)) options.onFailure?.();
+            if (!reviewed) options.onFailure?.();
             if (!options.getGeneratorFidelity && !options.onIndependence) return { findings, reviewed: reviewed && sourced };
             // The identity getter and the notice hook are auxiliary: a throw in either must not
             // discard findings the critic already produced.

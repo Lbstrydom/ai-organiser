@@ -28,8 +28,8 @@ export function gatherOutlineSources(openNote: string | undefined, attached: rea
         .map((s) => ({ ...s, content: outlineSourceText(s.content, s.kind === 'note' ? s.ref : undefined).trim() }))
         .filter((s) => { if (s.content === '' || seen.has(s.content)) return false; seen.add(s.content); return true; });
     if (note) clean.push({ kind: 'note', ref: OPEN_NOTE, content: note } as PromptSource);
-    // The open note is last in line to be shortened, and first to be read.
-    const fitted = allocateBudget(clean, maxTotalChars).map((s, i) => ({ ref: s.ref, whole: s.content.length >= clean[i].content.length, content: s.content }));
+    // The open note is last in line to be shortened, and first to be read. The budget keeps the order, and a text that fits as it is.
+    const fitted = allocateBudget(clean, maxTotalChars).map((s, i) => ({ ref: s.ref, whole: s.content === clean[i].content, content: s.content }));
     const own = fitted.filter((s) => s.ref === OPEN_NOTE);
     const ordered = [...own, ...fitted.filter((s) => s.ref !== OPEN_NOTE)].map((s) => (s.whole ? s : { ...s, content: s.content.replace(CUT_MARK, '') }));
     const { spans, leftOut } = buildSourceCatalog(ordered, { maxTotalChars, firstId });
