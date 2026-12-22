@@ -2094,11 +2094,12 @@ export class ProcessingRuntime {
             return voice.ok ? ok({ ...voice.value, actions: voice.value.actions.map((a) => withDue(a, dueFor(a.due, this.recordedOf(entry)))) }) : voice;
         }
         const made = await generateMeetingContent(lines, ports, signal);
+        // Before the reading counts as used: a remake that cannot keep the note's lines writes nothing, and the next remake takes the reading again
+        const shown = made.ok && made.value.kind === 'meeting' ? this.withShown(made.value, prior, heard) : null;
+        if (shown !== null && !shown.ok) return shown;
         if (made.ok) this.readingUnused.delete(entry.meetingId);
         if (made.ok && records) await records.done(entry.meetingId);
-        if (!made.ok || made.value.kind !== 'meeting') return made;
-        const shown = this.withShown(made.value, prior, heard);
-        if (!shown.ok) return shown;
+        if (!made.ok || made.value.kind !== 'meeting' || shown === null) return made;
         return ok({ ...shown.value, ...(used !== undefined ? { added: used } : {}), ...(forCheck ? { agendaCheck: forCheck } : {}) });
     }
 }

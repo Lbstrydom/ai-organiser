@@ -52,9 +52,10 @@ export interface SectionBullet<K extends string> { section: K; text: string; und
  * `sectionAt` gets every heading line (trimmed) and the section before it, and returns the section it opens, or null for one whose
  * bullets are not wanted; an HTML comment line ends any section. Nesting is by indent within the section: its least indented bullets are
  * top lines, whatever that indent is (a list indented as a whole keeps every line), and a deeper bullet belongs to the nearest less
- * indented one before it. A bullet with none before it is a top line.
+ * indented one before it. A bullet with none before it is a top line. `deep`: a bullet indented deeper than right under a top line counts
+ * under it too, in its order (else it is left out: a note about an option is no option).
  */
-export function sectionBullets<K extends string>(note: string, sectionAt: (heading: string, current: K | null) => K | null): Array<SectionBullet<K>> {
+export function sectionBullets<K extends string>(note: string, sectionAt: (heading: string, current: K | null) => K | null, deep = false): Array<SectionBullet<K>> {
     const all = note.split(/\r?\n/);
     const fenced = fencedLines(all);
     const found: Array<{ section: K; indent: number; text: string; run: number }> = [];
@@ -84,7 +85,7 @@ export function sectionBullets<K extends string>(note: string, sectionAt: (headi
             } else {
                 const top = stack[0].top;
                 // Only a bullet right under a top line is one of its own (an option under Options weighed); deeper ones are notes about those
-                if (stack.length === 1) top.under.push(f.text);
+                if (stack.length === 1 || deep) top.under.push(f.text);
                 stack.push({ indent: f.indent, top });
             }
         }

@@ -136,6 +136,14 @@ describe('a remake of the same talk keeps the rest of the note', () => {
         expect(section(note(lost.brief, 'w2'), WORTH).slice(0, 4)).toEqual(section(note(b1), WORTH));
     });
 
+    it('keeps a line the person indented two levels deep under a kept line: no word the note shows is lost', () => {
+        const b1 = firstBrief();
+        const n1 = note(b1).replace(`- ${TEA} (03:20)`, `- ${TEA} (03:20)\n  - Rota sheet\n    - Ingrid swaps in for March only`);
+        const n2 = note(keepShownLines(secondBrief(), n1, b1).brief, 'w2');
+        expect(n2).toContain('Rota sheet');
+        expect(n2).toContain('Ingrid swaps in for March only');
+    });
+
     it('a matter the note gives as an action in Next steps is not added again as a follow-up', () => {
         const b1 = firstBrief();
         const n1 = note(b1).replace('No actions.', '### Louis\n\n- [ ] Print the raffle tickets on the parish printer [due:: 2027-01-08] ^aio-k3m9qz');

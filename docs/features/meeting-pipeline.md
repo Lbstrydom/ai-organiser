@@ -574,7 +574,7 @@ style; guided is read as standard). A long meeting is told part by part, and the
   as before. `keepShownLines` runs on the brief the remake made, after the brief call (`withShown` in `processingRuntime.ts`):
   - **Worth knowing, Also discussed and Smaller follow-ups** (`### Also discussed`, `### Smaller follow-ups` under Detailed minutes): every
     line the note shows is kept exactly as written, read from the note (`sectionBullets` in `priorMatters.ts`, the reader `noteLines` uses
-    too), with the lines indented under it; a line that still reads as the stored brief rendered it keeps its label and, in Worth knowing,
+    too), with the lines indented under it (a line indented deeper by hand is kept too, one level under its top line); a line that still reads as the stored brief rendered it keeps its label and, in Worth knowing,
     its figure form. A row of the new reading is added only when the note does not say its matter anywhere it shows (Decided, Still open,
     the actions of Next steps, Worth knowing, Added since the meeting, Also discussed, Smaller follow-ups, Dropped, and the new Decided and Still open: `holdersOf`,
     `repeatsLine`, `figureSaid` for a figure; a "Next meeting:" line says the next meeting), when no row added before it says it, and when it
@@ -584,7 +584,8 @@ style; guided is read as standard). A long meeting is told part by part, and the
   - **Limits**: Worth knowing keeps `WORTH_KNOWING_MAX` (and the figure and item caps of the stored validator); kept lines first, then
     additions; what has no room goes to Also discussed, as the builder does. Words a stored line may not hold (a block id, a comment marker,
     past 4000 characters) are made storable for that line alone. A result the stored validator still refuses is never written, and neither
-    is the new reading in its place: the remake stops with `meeting-remake-keep-failed` (guidance: Start fresh).
+    is the new reading in its place: the remake stops with `meeting-remake-keep-failed` (guidance: Start fresh), before the reading counts
+    as used, so the next remake takes it again (`readingUnused`).
   - **The Bottom line** is kept as the note shows it ("Your move" aside, which the write makes again) while Decided and Still open show the
     same lines as the note did (any order), a hand edit included. Bullets that are exactly those the stored brief rendered keep what they
     rest on (ids moved to the lines that read as theirs did); others rest on the top lines they tell, else on the first one; the brief's own

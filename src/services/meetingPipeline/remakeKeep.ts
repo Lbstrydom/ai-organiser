@@ -48,7 +48,8 @@ function partAt(heading: string, current: Part | null): Part | null {
 /** An action line of Next steps as words: no checkbox, inline fields or block id */
 const actionWords = (text: string): string => text.replace(/^\[[ xX]\]\s*/, '').replace(/\s*\[[\w-]+:: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, '').trim();
 
-const noteParts = (note: string): Array<SectionBullet<Part>> => sectionBullets<Part>(note, partAt)
+/** The note's bullets by section; a bullet indented deeper than one level is kept under its top line too, so no word the note shows is lost */
+const noteParts = (note: string): Array<SectionBullet<Part>> => sectionBullets<Part>(note, partAt, true)
     .map((b) => (b.section === 'next' ? { ...b, text: actionWords(b.text), under: b.under.map(actionWords) } : b));
 
 /** The three sections kept here */
