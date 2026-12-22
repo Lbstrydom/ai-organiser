@@ -32,15 +32,18 @@ export interface Model {
     calls: Calls;
     /** What the naming call answers */
     suggest: (hints: string[], signal?: AbortSignal) => Promise<Result<Array<{ label: string; name: string; basis: string; quote: string; atMs: number }>>>;
+    /** Awaited before a summary or minutes call is recorded, with the text sent: a test can fix the order recordings are read in */
+    turn: (sent: string) => Promise<void>;
     /** Runs while the summary is being made */
     duringSummary: () => Promise<void>;
     /** What the minutes list, by the owner found at a time in the transcript; null: the two usual ones */
     actions: ((owner: (clock: string) => string) => Array<{ text: string; owner: string; due_date?: string }>) | null;
 }
-export const model: Model = { calls: { prompts: [], suggestHints: [], minutes: [] }, suggest: async () => ok([]), duringSummary: async () => undefined, actions: null };
+export const model: Model = { calls: { prompts: [], suggestHints: [], minutes: [] }, suggest: async () => ok([]), turn: async () => undefined, duringSummary: async () => undefined, actions: null };
 export function resetModel(): void {
     model.calls = { prompts: [], suggestHints: [], minutes: [] };
     model.suggest = async () => ok([]);
+    model.turn = async () => undefined;
     model.duringSummary = async () => undefined;
     model.actions = null;
 }
@@ -49,6 +52,7 @@ export function resetModel(): void {
 export const llmFacadeMock = {
     pluginContext: () => ({}),
     summarizeText: async (_c: unknown, prompt: string) => {
+        await model.turn(prompt);
         model.calls.prompts.push(prompt);
         await model.duringSummary();
         return { success: true, content: JSON.stringify({ title: 'Budget and workshop', purpose: 'Agree the budget', core_issue: 'Figures are late', key_facts: [], options: [], next_steps: ['Book the room'] }) };
@@ -60,13 +64,14 @@ export const suggesterMock = {
 /** Two actions, each owned by the label the transcript gives the speaker, as the real minutes do. */
 export const minutesMock = {
     MinutesService: class {
-        generateMinutesContent(input: { participantsRaw: string; transcript: string }): Promise<unknown> {
+        async generateMinutesContent(input: { participantsRaw: string; transcript: string }): Promise<unknown> {
+            await model.turn(input.transcript);
             model.calls.minutes.push({ participants: input.participantsRaw, transcript: input.transcript });
             const owner = (clock: string): string => new RegExp(`^\\[${clock}\\] (.+?): `, 'm').exec(input.transcript)?.[1] ?? '';
-            return Promise.resolve({
+            return {
                 json: { actions: model.actions ? model.actions(owner).map((a) => ({ due_date: '', ...a, source_timecodes: [] })) : [{ text: 'Send the new figures', owner: owner('00:08'), due_date: '2026-12-18', source_timecodes: ['00:08'] }, { text: 'Book the workshop room', owner: owner('01:30'), due_date: '', source_timecodes: ['01:30'] }] },
                 markdown: `# Minutes\n\nPresent: ${input.participantsRaw.split('\n').join(', ')}\n`,
-            });
+            };
         }
     },
 };

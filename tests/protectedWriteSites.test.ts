@@ -145,7 +145,7 @@ const MANIFEST: Record<string, Entry> = {
 type FsClass = 'outside-vault' | 'not-executed';
 const FS_MANIFEST: Record<string, { count: number; cls: FsClass; reason: string }> = {
 	'src/services/aiWorkspaces/liveFileWriter.ts': { count: 5, cls: 'outside-vault', reason: 'the live pack file in the person-chosen Drive for desktop folder, checked to lie outside the vault, written in place through one verified handle, only over its own marked file' },
-	'src/services/offload/localMount.ts': { count: 2, cls: 'outside-vault', reason: 'the offload copy into the Drive for desktop mount (checked not to overlap the vault), exclusive create, and removal of only its own partial copy' },
+	'src/services/offload/localMount.ts': { count: 3, cls: 'outside-vault', reason: 'the offload copy into the Drive for desktop mount (checked not to overlap the vault), exclusive create, the write through that handle, and removal of only its own partial copy while it holds what was written' },
 	'src/services/audioCompressionService.ts': { count: 12, cls: 'outside-vault', reason: 'FFmpeg input and output files in the OS temp folder, removed after use' },
 	'src/services/audioSplitService.ts': { count: 8, cls: 'outside-vault', reason: 'long-recording split: probe, re-encode and part files in a private OS temp folder, removed after use' },
 	'src/commands/flashcardCommands.ts': { count: 2, cls: 'outside-vault', reason: 'flashcard CSV to the path the person chose in the save dialog, or the Downloads folder' },

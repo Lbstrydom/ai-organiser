@@ -26,7 +26,27 @@ const TEAMS: TranscriptLine[] = [{ at: 0, speaker: 'Maria Lind', text: 'We start
 const NO_LABELS: TranscriptLine[] = [{ at: 0, text: 'We start with the budget.' }, { at: 8, text: 'I send the figures.' }];
 const ALONE: TranscriptLine[] = [{ at: 0, speaker: 'Speaker 1', text: 'A short memo to myself.' }, { at: 30, speaker: 'Speaker 1', text: 'Call the garage.' }];
 
+/**
+ * The order the fixture's note writes happened in, each recording told by words only its own transcript has. Two recordings are processed
+ * at once and each write takes the next id, so without this the ids follow whichever hash finishes first.
+ */
+const WRITE_ORDER: ReadonlyArray<readonly [number, string]> = [[2, 'Maria Lind: We start'], [1, 'Good morning, shall we'], [3, '[00:00] We start with the budget.'], [4, 'A short memo to myself.']];
+function inWriteOrder(c: Computer): (sent: string) => Promise<void> {
+    const waiting: Array<() => void> = [];
+    const push = c.writes.push.bind(c.writes);
+    // Woken by the write itself, so a slow machine only makes the test slower
+    c.writes.push = (...paths) => { const n = push(...paths); for (const wake of waiting.splice(0)) wake(); return n; };
+    return async (sent) => {
+        const at = WRITE_ORDER.findIndex(([, words]) => sent.includes(words));
+        if (at < 0) throw new Error('a call for a recording with no place in the write order');
+        if (at === 0) return;
+        const before = ` Meeting ${WRITE_ORDER[at - 1][0]}.md`;
+        while (!c.writes.some((p) => p.endsWith(before))) await new Promise<void>((r) => { waiting.push(r); });
+    };
+}
+
 export async function runOffPath(c: Computer, withNames = false): Promise<unknown> {
+    model.turn = inWriteOrder(c);
     model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 90_000 }]);
     await seedMeeting(c, 1, TWO_SPEAKERS);
     await seedMeeting(c, 2, TEAMS);
