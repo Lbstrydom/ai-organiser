@@ -33,7 +33,7 @@ const wordIn = (word: string, name: string): boolean => new RegExp(`(?<![\\p{L}\
  * another person's name ("Kim" and "Kim Ash"), so a line about the other one would change too.
  */
 export function renamesOf(before: readonly { label: string; name: string }[], after: readonly { label: string; name: string }[], present: readonly string[] = []): Rename[] | null {
-    const out: Rename[] = [];
+    const out: Array<Rename & { labels: string[] }> = [];
     for (const { label, name } of after) {
         const from = (before.find((b) => b.label === label)?.name ?? label).trim();
         const to = name.trim();
@@ -42,18 +42,23 @@ export function renamesOf(before: readonly { label: string; name: string }[], af
         if (same && same.to !== to) return null;
         // One old name for two speakers, of whom only one is renamed: which of them a line is about cannot be told
         if (before.filter((b) => b.name.trim() === from).length > 1) return null;
-        if (!same) out.push({ from, to });
+        if (same) same.labels.push(label); else out.push({ from, to, labels: [label] });
     }
-    const others = (r: Rename): string[] => [...before.map((b) => b.name), ...after.map((a) => a.name), ...present].map((n) => n.trim()).filter((n) => n !== r.from && n !== r.to && n !== '');
+    // Every other person of the meeting: the speakers of other labels, before and now, and whoever is present but not the new name itself
+    // (one present under the old name is somebody else, who keeps it)
+    const others = (r: Rename & { labels: string[] }): string[] => [
+        ...before.filter((b) => !r.labels.includes(b.label)).map((b) => b.name), ...after.filter((a) => !r.labels.includes(a.label)).map((a) => a.name), ...present,
+    ].map((n) => n.trim()).filter((n) => n !== r.to && n !== '');
     if (out.some((r) => others(r).some((n) => wordIn(r.from, n)))) return null;
     const firsts: Rename[] = [];
     for (const r of out) {
         const [f, t] = [firstWord(r.from), firstWord(r.to)];
         if (isGenericSpeaker(r.from) || f === r.from || f === t || f.length < 2 || out.some((o) => o.from === f)) continue;
+        // The first name alone is changed only when no other person of the meeting has that word in their name
         if (others(r).some((n) => wordIn(f, n))) continue;
         firsts.push({ from: f, to: t });
     }
-    return [...out, ...firsts];
+    return [...out.map(({ from, to }) => ({ from, to })), ...firsts];
 }
 
 

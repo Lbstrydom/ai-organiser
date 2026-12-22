@@ -827,6 +827,11 @@ export class ProcessingRuntime {
         if (plan.target === 'brief' && readingOff) return err('meeting-brief-needs-reading');
         if (plan.current === 'brief' && this.plugin.settings.meetingExecLayout === true && !settingOn) return err('meeting-brief-needs-reading');
         if (plan.refused) logger.debug('MeetingPipeline', `The note keeps its layout (${plan.refused})`);
+        // Starting fresh: the note as it is now is kept before anything is made, so it can be found again; without that copy nothing is made.
+        if (how.fresh === true) {
+            const copied = await this.keepCopyBeforeFresh(entry.meetingId, text.value);
+            if (!copied.ok) return err(copied.error);
+        }
         const allowed = await this.checkEgress('llm');
         if (!allowed.ok) return err(allowed.error);
         const file = await this.vault.readText(entry.transcriptPath);
@@ -856,11 +861,6 @@ export class ProcessingRuntime {
         // Start fresh never takes a text made before (nor its parts): it is made anew from the recording
         const reuse = how.fresh !== true && sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
         this.partsMade.delete(entry.meetingId);
-        // Starting fresh: the note as it is now is kept before anything is made, so it can be found again; without that copy nothing is made.
-        if (how.fresh === true) {
-            const copied = await this.keepCopyBeforeFresh(entry.meetingId, text.value);
-            if (!copied.ok) return err(copied.error);
-        }
         const fresh = how.fresh === true;
         const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh);
         if (!made.ok) return err(made.error);
