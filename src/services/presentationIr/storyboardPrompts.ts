@@ -14,6 +14,8 @@ import type { OutlineKind } from './outlineKind';
 export interface StoryboardPromptOptions {
     outputLanguage?: string;
     targetLength?: number;
+    /** The most slides the model can write in one answer; a summary never asks for more. */
+    maxLength?: number;
     /**
      * The outline content contract (`outlineItems.ts`): each slide's support is a list of typed
      * lines in `points`, not a paragraph. Off (absent), the prompt is exactly as before.
@@ -129,8 +131,14 @@ suggested_visual MUST equal visual_data.type. No unknown JSON keys (they are rej
 </output_format>`;
 }
 
+/** How far a summary may go over the asked number of slides, for complete lists. */
+export function summaryRoom(target: number, maxLength = MAX_SLIDES): number {
+    return Math.max(target, Math.min(MAX_SLIDES, maxLength, target + 3));
+}
+
 function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, targetLen: number, options: StoryboardPromptOptions): string {
-    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer when the sources hold less. ${targetLen < MAX_SLIDES ? ` Go over it, to ${Math.min(MAX_SLIDES, targetLen + 3)} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
+    const room = summaryRoom(targetLen, options.maxLength);
+    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer when the sources hold less. ${targetLen < room ? ` Go over it, to ${room} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
 
 <task>
 Read ALL of the sources below, to the end, before you write. List for yourself every matter they hold, decide which are the main ones, then write the outline. Output ONE JSON object — a ConsultantStoryboard — and nothing else.

@@ -12,7 +12,7 @@ const HEADING = /^ {0,3}(#{1,6})\s+\S/;
 const CALLOUT = /^>\s*\[![^\]]+\][-+]?\s*(.*)$/;
 const RECORDING = /!\[\[[^\]]+\.(?:m4a|mp3|wav|webm|ogg|flac|mp4|mov|aac|3gp|mkv)(?:[#|][^\]]*)?\]\]/gi;
 /** The moment in the recording behind a line of a meeting note */
-const MOMENT = /\s*\((?:\d+:)?\d{1,2}:\d{2}\)\s*$/;
+const MOMENT = /\s*(?:\((?:\d+:)?\d{1,2}:\d{2}\)|\[(?:\d+:)?\d{1,2}:\d{2}\])\s*$/;
 /** The line that links a meeting note to its transcript: nothing to tell */
 const TRANSCRIPT_LINK = /^Transcript: \[\[[^\]]*\]\]\s*$/;
 const BLOCK_ID = /\s+\^[A-Za-z0-9-]+\s*$/;

@@ -1106,7 +1106,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         // Cap the request at what this provider can emit in ONE storyboard JSON response,
         // so an over-large config can never silently overflow the model's output budget
         // and truncate ("no JSON object found"). The UI advises the same cap up front.
-        const slideCap = maxStoryboardSlides(provider, mainCapabilityModel(settings));
+        const slideCap = this.outlineSlideCap(r.ctx);
         const cappedLength = Math.min(this.creationConfig.length, slideCap);
         if (cappedLength < this.creationConfig.length) {
             logger.warn('Presentation', `storyboard slide count capped ${this.creationConfig.length} → ${cappedLength} (provider ${provider} output budget)`);
@@ -1132,6 +1132,12 @@ export class PresentationModeHandler implements ChatModeHandler {
         return { early: chat };
     }
 
+    /** The most slides the main model can write in one outline. */
+    private outlineSlideCap(ctx: ModalContext): number {
+        const s = ctx.fullPlugin.settings;
+        return maxStoryboardSlides(s.serviceType === 'local' ? 'local' : s.cloudServiceType, mainCapabilityModel(s));
+    }
+
     /** One draft of the outline of a kind, reviewed and (when the policy has it) repaired. */
     private async draftOutline(r: RunContext, catalog: EvidenceSpan[], kind: OutlineKind, draft: { brief: string; length: number }): Promise<Result<StoryboardStageResult>> {
         // Storyline drafting, not slide generation — surface the right phase label
@@ -1145,6 +1151,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             ...this.outlineContract(r.ctx),
             kind,
             targetLength: draft.length,
+            maxLength: this.outlineSlideCap(r.ctx),
             signal: r.abort.signal,
             intro: t.modals.unifiedChat.outlineNoteIntro,
             modelOverride: this.resolveStoryboardModel(r, gen),

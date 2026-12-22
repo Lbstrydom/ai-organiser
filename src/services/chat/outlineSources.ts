@@ -43,13 +43,15 @@ const listed = (names: readonly string[], t: OutlineStrings): string =>
 /** The line that names what was read only in part; '' when all was read. */
 export function cutLine(cut: readonly string[], t: OutlineStrings): string {
     if (cut.length === 0) return '';
-    return t.outlineSourceCut.replace('{names}', () => listed(cut.map((ref) => (ref === OPEN_NOTE ? t.outlineOpenNote : (ref.split('/').pop() ?? ref).replace(/\.md$/, ''))), t));
+    return t.outlineSourceCut.replace('{names}', () => listed(cut.map((ref) => sourceName(ref, t)), t));
 }
+const sourceName = (ref: string, t: OutlineStrings): string => (ref === OPEN_NOTE ? t.outlineOpenNote : (ref.split('/').pop() ?? ref).replace(/\.md$/, ''));
 
 /** The line that names what a summary leaves out; '' when nothing is missing. */
 export function leftOutLine(leftOut: readonly LeftOut[], t: OutlineStrings): string {
     if (leftOut.length === 0) return '';
+    const shown = (l: LeftOut): string => (l.source ? sourceName(l.name, t) : l.name);
     const names = leftOut.map((l) => (l.points
-        ? t.outlineLeftOutPoints.replace('{n}', String(l.points.missing)).replace('{of}', String(l.points.of)).replace('{name}', () => l.name) : l.name));
+        ? t.outlineLeftOutPoints.replace('{n}', String(l.points.missing)).replace('{of}', String(l.points.of)).replace('{name}', () => shown(l)) : shown(l)));
     return t.outlineLeftOut.replace('{names}', () => listed(names, t));
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildEvidenceCatalog } from '../src/services/presentationIr/evidenceCatalog';
 import { outlineSourceText } from '../src/services/presentationIr/outlineSourceText';
+import { leftOutLine } from '../src/services/chat/outlineSources';
+import { en } from '../src/i18n/en';
 import { leftOutOf } from '../src/services/presentationIr/outlineCoverage';
 import { validateStoryboard, type ConsultantStoryboard } from '../src/services/presentationIr/consultantStoryboard';
 import { ACTION_LINES, DECIDED, LAST_ACTION, NOTE_LEVELS, OPEN, TOPIC_LINES } from './helpers/outlineMeetingNote';
@@ -60,5 +62,10 @@ describe('leftOutOf', () => {
         expect(ids('Winter ferry').length).toBeGreaterThan(0);
         expect(leftOutOf(catalog, fi).map((x) => x.name)).toEqual(['Winter ferry']);
     });
-    it('says nothing without sections', () => expect(leftOutOf([{ id: 'e1', source_ref: 's', text: 'Plain text' }], outline(FULL))).toEqual([]));
+    it('counts a source without headings as one section, called after the source', () => {
+        const plain = buildEvidenceCatalog([{ ref: 'active note', content: '- Measure the slipway timber\n- Phone the insurance broker\n- Repair the kitchen boiler' }]);
+        const got = leftOutOf(plain, outline([{ title: 'Measure the slipway timber', lines: ['And phone the insurance broker'] }]));
+        expect(got).toEqual([{ name: 'active note', source: true, points: { missing: 1, of: 3 } }]);
+        expect(leftOutLine(got, en.modals.unifiedChat)).toContain(en.modals.unifiedChat.outlineOpenNote);
+    });
 });

@@ -9,6 +9,8 @@ import type { ConsultantStoryboard, EvidenceSpan, StoryboardSlide } from './cons
 export interface LeftOut {
     /** The section's own name */
     readonly name: string;
+    /** The name is a source's, not a heading's: the source has no headings. */
+    readonly source?: true;
     /** Set when only some points of the section are missing */
     readonly points?: { readonly missing: number; readonly of: number };
 }
@@ -20,18 +22,21 @@ const WORDS_USABLE = 0.35;
 const ACTIONS = /^(?:actions?|action items|next steps|asked of you)$/i;
 const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
 
-interface Section { name: string; points: Array<{ words: string[]; spanIds: string[] }> }
+interface Section { name: string; source?: true; points: Array<{ words: string[]; spanIds: string[] }> }
 
+/** The whole of a source without headings counts as one section, called after the source. */
 function sectionsOf(catalog: readonly EvidenceSpan[]): Section[] {
+    const headed = new Set(catalog.filter((s) => s.section).map((s) => s.source_ref));
     const byKey = new Map<string, Section>();
     for (const span of catalog) {
-        if (!span.section) continue;
+        const title = span.section || (headed.has(span.source_ref) ? '' : span.source_ref);
+        if (!title) continue;
         // Actions grouped by person are one list to a reader, whoever they are for
-        const names = span.section.split(' / ');
+        const names = span.section ? title.split(' / ') : [title];
         const list = names.findIndex((n) => ACTIONS.test(n));
         const own = list >= 0 ? names.slice(0, list + 1) : names;
         const key = `${span.source_ref}\u0000${own.join(' / ')}`;
-        const s: Section = byKey.get(key) ?? { name: own[own.length - 1], points: [] };
+        const s: Section = byKey.get(key) ?? { name: own[own.length - 1], ...(span.section ? {} : { source: true as const }), points: [] };
         byKey.set(key, s);
         // A list gives a point per item with the lines under it; other text is one point. The headings at the top are no point.
         const lines = span.text.split('\n').filter((l) => l.trim() !== '' && !names.includes(l.trim()));
@@ -79,11 +84,12 @@ export function leftOutOf(catalog: readonly EvidenceSpan[], storyboard: Consulta
     const own = [...new Set(slides.flat())];
     const byWords = own.filter(wordFinder(sections.flatMap((s) => s.points.flatMap((p) => p.words)))).length >= own.length * WORDS_USABLE;
     return sections.flatMap((s, i) => {
+        const called = { name: s.name, ...(s.source ? { source: true as const } : {}) };
         // A cited span may hold several points, so a citation speaks for the section, never for one point
-        if (!byWords) return s.points.some((p) => p.spanIds.some((id) => cited.has(id))) ? [] : [{ name: s.name }];
+        if (!byWords) return s.points.some((p) => p.spanIds.some((id) => cited.has(id))) ? [] : [called];
         const seen = marks[i];
         const missing = seen.filter((x) => !x).length;
         if (missing === 0) return [];
-        return missing === s.points.length ? [{ name: s.name }] : [{ name: s.name, points: { missing, of: s.points.length } }];
+        return missing === s.points.length ? [called] : [{ ...called, points: { missing, of: s.points.length } }];
     });
 }

@@ -223,8 +223,8 @@ export function buildStoryboardJudge(
         // deck is too small to have MECE/laddering structure.
         const summary = options.kind === 'summarise';
         if (!summary && grounding.inferential.length === 0 && storyboard.slides.length < 2) return { findings: [] };
-        const { prompt, sourced } = summary ? buildSummaryCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage) : { sourced: true, prompt: buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage, options.criticChecklist === true) };
         try {
+            const { prompt, sourced } = summary ? buildSummaryCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage) : { sourced: true, prompt: buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage, options.criticChecklist === true) };
             const r = await summarizeText(context, prompt, {
                 signal: options.signal,
                 timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,

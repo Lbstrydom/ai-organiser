@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildEvidenceCatalog, buildSourceCatalog } from '../src/services/presentationIr/evidenceCatalog';
 import { outlineSourceText } from '../src/services/presentationIr/outlineSourceText';
 import { gatherOutlineSources } from '../src/services/chat/outlineSources';
-import { buildStoryboardPrompt } from '../src/services/presentationIr/storyboardPrompts';
+import { buildStoryboardPrompt, summaryRoom } from '../src/services/presentationIr/storyboardPrompts';
 import { ACTION_LINES, DECIDED, LAST_ACTION, NOTE_LEVELS, NOTE_TODAY, OPEN, TOPIC_LINES, TOPIC_NAMES } from './helpers/outlineMeetingNote';
 
 const LAYOUTS = [['today', NOTE_TODAY], ['levels', NOTE_LEVELS]] as const;
@@ -120,4 +120,12 @@ describe('gatherOutlineSources', () => {
         }
         expect(gatherOutlineSources(undefined, [{ kind: 'note', ref: 'Long.md', content: text }], text.length).cut).toEqual([]);
     });
+});
+
+it('a summary never asks for more slides than the model can write', () => {
+    expect(summaryRoom(10)).toBe(13);
+    expect(summaryRoom(9, 10)).toBe(10);
+    expect(summaryRoom(10, 10)).toBe(10);
+    expect(buildStoryboardPrompt('x', [], { kind: 'summarise', targetLength: 10, maxLength: 10 })).not.toContain('Go over it');
+    expect(buildStoryboardPrompt('x', [], { kind: 'summarise', targetLength: 10 })).toContain('to 13 at most');
 });
