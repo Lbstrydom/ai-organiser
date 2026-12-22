@@ -52,6 +52,23 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+describe('a picture read with the meeting', () => {
+    it('gives the note no pointer and no Documents line of its own', async () => {
+        const BOARD = 'Transcripts/Picture 2 (fedcba).md';
+        const c = make(ON);
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        const r = new ProcessingRuntime(c.plugin, { ...agendaPorts(), documentRead: async () => ok(pictureDocument('cider press parts from the foundry\nplanting on the east slope by the barn')) });
+        await r.start(); await rest(r);
+        c.files.set(BOARD, ownFile);
+        c.files.set(path, note(c).replace('---\n', `---\naio-documents: ["[[${BOARD}]]"]\n`));
+        expect(await r.regenerate(path)).toMatchObject({ ok: true });
+        r.stop();
+        expect(note(c)).not.toContain('**Documents:**');
+        expect(note(c)).not.toMatch(/page 1\b|slide 1\b/i);
+    });
+});
+
 describe('the remake after a picture was made the agenda', () => {
     it('reads the topics from the picture\'s own file and keeps the tick and the person\'s own line', async () => {
         const points: string[][] = [];

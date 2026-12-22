@@ -202,6 +202,8 @@ describe('a picture that is the agenda', () => {
         // An agenda that was checked: the section keeps its heading
         expect(r.note()).toContain('## Agenda check');
         expect(r.regenerate).not.toHaveBeenCalled();
+        // A point the answer passes over is kept, as not clear: none of the picture's topics is lost
+        for (const topic of TOPICS) expect(r.note()).toContain(`- ${topic}: not clear`);
     });
 });
 
