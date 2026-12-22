@@ -15,6 +15,11 @@ describe('the language of a talk', () => {
     it('is unknown where the words do not say', () => {
         expect(languageOfTalk(talk('Okay. Hmm. 450.'))).toBeNull();
     });
+    it('does not take a script several languages share as proof of one of them', () => {
+        expect(languageOfTalk(talk('本日の会議資料、事業計画、予算変更事項、担当者一覧を確認。'))).toBe('ja');
+        const ukrainian = talk('Ми обговорили наступні кроки.');
+        expect([isTranslated(ukrainian, 'uk'), isTranslated(ukrainian, 'en')]).toEqual([false, true]);
+    });
     it('a note is a translation only where both are known and differ; no setting is English', () => {
         expect(isTranslated(ENGLISH, 'de')).toBe(true);
         expect(isTranslated(GERMAN, '')).toBe(true);

@@ -4,11 +4,18 @@
  */
 import type { TranscriptLine } from './transcriptFile';
 
-/** A script that names its language. Japanese is asked before Chinese: it uses Chinese characters too. */
+/** A script and the language it most often is. Japanese is told apart first, by its kana: it uses Chinese characters too. */
 const SCRIPTS: ReadonlyArray<readonly [string, RegExp]> = [
-    ['ja', /[\p{sc=Hiragana}\p{sc=Katakana}]/gu], ['ko', /\p{sc=Hangul}/gu], ['zh', /\p{sc=Han}/gu], ['th', /\p{sc=Thai}/gu],
+    ['ko', /\p{sc=Hangul}/gu], ['zh', /\p{sc=Han}/gu], ['th', /\p{sc=Thai}/gu],
     ['he', /\p{sc=Hebrew}/gu], ['ar', /\p{sc=Arabic}/gu], ['el', /\p{sc=Greek}/gu], ['hi', /\p{sc=Devanagari}/gu], ['ru', /\p{sc=Cyrillic}/gu],
 ];
+
+/** Kana no Chinese talk holds this much of */
+const KANA = /[\p{sc=Hiragana}\p{sc=Katakana}]/gu;
+const KANA_SHARE = 0.05;
+
+/** Other languages written in the script of one named above: a note in one of them cannot be told from the talk's own language */
+const SHARE_SCRIPT: Readonly<Record<string, readonly string[]>> = { ru: ['uk', 'bg', 'sr', 'mk', 'be', 'kk'], hi: ['mr', 'ne'], ar: ['fa', 'ur'], he: ['yi'] };
 
 /** Small words frequent in speech. A language not listed, and one a list does not tell apart, stays unknown. */
 const WORDS: Readonly<Record<string, readonly string[]>> = {
@@ -33,6 +40,7 @@ const LEAD = 1.25;
 export function languageOfTalk(lines: readonly TranscriptLine[]): string | null {
     const text = lines.map((l) => l.text).join(' ').toLowerCase();
     const letters = text.match(/\p{L}/gu)?.length ?? 0;
+    if (letters > 0 && (text.match(KANA)?.length ?? 0) > letters * KANA_SHARE) return 'ja';
     for (const [code, script] of SCRIPTS) if (letters > 0 && (text.match(script)?.length ?? 0) > letters * 0.3) return code;
     const words = text.match(/[\p{L}']+/gu) ?? [];
     if (words.length === 0) return null;
@@ -48,5 +56,5 @@ export function languageOfTalk(lines: readonly TranscriptLine[]): string | null 
 export function isTranslated(lines: readonly TranscriptLine[], setting: string): boolean {
     const note = !setting || setting === 'auto' ? 'en' : setting.split('-')[0];
     const talk = languageOfTalk(lines);
-    return talk !== null && talk !== note;
+    return talk !== null && talk !== note && !(SHARE_SCRIPT[talk]?.includes(note) ?? false);
 }
