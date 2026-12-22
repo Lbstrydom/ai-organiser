@@ -889,6 +889,7 @@ export class ProcessingRuntime {
      * `how.fresh`: the person starts fresh: the note's earlier lines are not carried (`priorMatters.ts`), and nothing the earlier version's
      * Agenda check counted as settled is kept so; the note as it was is kept first, in the plugin folder (`keepCopyBeforeFresh`).
      * `how.keepActions`: documents were added to a finished note, which is no reason to replace its actions: the list stays, touched or not.
+     * Saved speaker names and spellings are still put right in it, as in every remake that keeps its actions.
      */
     async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true } = {}): Promise<Result<Rewritten>> {
         // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
