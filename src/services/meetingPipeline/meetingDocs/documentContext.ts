@@ -16,6 +16,8 @@ export interface ContextDocument {
     /** The vault path, as the note names it */
     path: string;
     doc: ReadDocument;
+    /** A picture's own file, written by the app: context for spelling only */
+    own?: true;
 }
 
 const STOP = new Set(('about above after again against also among because been before being below between both could does doing during each ' +

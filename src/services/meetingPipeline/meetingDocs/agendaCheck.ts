@@ -104,7 +104,7 @@ export function keepSettledBefore(points: readonly AgendaPoint[], listed: readon
 export const settledCount = (settled: number, total: number): string => `${settled} of ${total} agenda ${total === 1 ? 'point' : 'points'} settled`;
 
 /** The agenda file named with the meeting, as one read found it: the points were made from these very bytes. */
-export interface AgendaSource { path: string; sha256: string; name: string; pages: number }
+export interface AgendaSource { path: string; sha256: string; name: string; pages: number; /** A picture's own file: the part of the note it is */ partId?: string }
 /** What a reading made of an agenda named with the meeting, for its part of the Agenda check; kept with the content it was made with. */
 export interface AgendaForCheck { source: AgendaSource; points: AgendaPoint[] }
 /** The points of an agenda named with the meeting, and the read they came from. */

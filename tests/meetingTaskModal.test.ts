@@ -34,6 +34,12 @@ const boxes = (name: string | RegExp): HTMLInputElement[] => Array.from(document
     .filter((l) => (typeof name === 'string' ? l.textContent === name : name.test(l.textContent ?? ''))).flatMap((l) => Array.from(l.querySelectorAll<HTMLInputElement>('input[type=checkbox]')));
 const box = (name: string | RegExp): HTMLInputElement => { const [b] = boxes(name); if (!b) throw new Error(`no checkbox ${String(name)}`); return b; };
 const status = (): string => document.body.querySelector('[role=status]')?.textContent ?? '';
+/** The choice "What is this?" of the first file: its document or its team list radio. */
+const what = (kind: 'document' | 'list'): HTMLInputElement => {
+    const found = document.body.querySelector<HTMLInputElement>(`input[type=radio][data-ctl^="what-${kind}-"]`);
+    if (!found) throw new Error(`no choice ${kind}`);
+    return found;
+};
 /** The heading above the row with this name. */
 const groupOf = (name: string): string => boxes(name)[0]?.closest('.ai-organiser-task-list-group')?.querySelector('h5')?.textContent ?? '';
 
@@ -55,11 +61,11 @@ describe('the window with a shared task list', () => {
     it('ticks a Planner export beforehand, says what it sends, and sends only on the press', async () => {
         const w = await listWorld();
         await open(w);
-        expect(box(/shared task list/i).checked).toBe(true);
+        expect(what('list').checked).toBe(true);
         expect(text()).toContain('6 tasks · 1 completed · Planner export');
         expect(text()).toContain(t.ownActions);
         expect(text()).toContain('Sends 5 tasks of the shared task list, the names of all 6 tasks, 3 open actions of this note and the transcript');
-        expect(text()).toContain('Requests: 2, then up to');
+        expect(text()).toContain('Requests for the shared task list: 2, then up to');
         expect(button(/^Send to claude/).disabled).toBe(false);
         expect(w.asked).toHaveLength(0);
     });
@@ -67,7 +73,7 @@ describe('the window with a shared task list', () => {
     it('treats the same file as a document again when the tick is taken away', async () => {
         const w = await listWorld();
         await open(w);
-        box(/shared task list/i).click();
+        what('document').click();
         expect(text()).not.toContain(t.ownActions);
         await send();
         expect(w.asked.map((a) => a.kind)).toEqual(['document']);
@@ -145,8 +151,8 @@ describe('the window with a shared task list', () => {
     it('asks for the column with the tasks, and then does not call the list Planner', async () => {
         const w = await listWorld({}, ROWS, ['Nr', 'Was', 'Wo', 'Stand', 'Wer', 'Bis', 'a', 'b']);
         await open(w);
-        expect(box(/shared task list/i).checked).toBe(false);
-        box(/shared task list/i).click();
+        expect(what('list').checked).toBe(false);
+        what('list').click();
         expect(button(/^Send to/).disabled).toBe(true);
         // Said once, beside the choice.
         expect(text().split('The column with the tasks is not known.')).toHaveLength(2);

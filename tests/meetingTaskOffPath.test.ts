@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * With the setting for shared task lists off, and with it on and no list ticked, everything is as it was before the feature: what is sent,
- * the windows, the note. The fixture was written by the code of 4654a90b (`GOLDEN=write`).
+ * the windows, the note. The fixture was written by the code of 4654a90b (`GOLDEN=write`); the documents window's `chosen` view was
+ * written again when its send line was put in plain words, and `chosen` and `note` when the file choice got its three
+ * answers and a block with no agenda checked became "Documents" (the requests did not change).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -79,8 +81,8 @@ describe('shared task lists: off', () => {
         new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE).open();
         await flush(40);
         await press(/^Choose a file$/);
-        // On, the window has one more box for each file; a Planner export comes ticked, so the person takes the tick away.
-        if (on) { document.querySelector<HTMLInputElement>('input[data-ctl^="list-"]:checked')?.click(); await flush(40); }
+        // On, the window asks of each file what it is; a Planner export comes as the team's list, so the person chooses "document".
+        if (on) { document.querySelector<HTMLInputElement>('input[data-ctl^="what-document-"]')?.click(); await flush(40); }
         const chosen = html();
         await press(/^Send to /);
         const found = html();
@@ -88,7 +90,7 @@ describe('shared task lists: off', () => {
         if (on) {
             const was = recorded.documents as { prompts: string[]; pictures: number; note: string };
             expect([w.state.texts, w.state.pictures, w.state.files.get(NOTE)]).toEqual([was.prompts, was.pictures, was.note]);
-            expect(chosen).toContain('list-');
+            expect(chosen).toContain('what-list-');
             return;
         }
         golden('documents', { chosen, found, prompts: w.state.texts, pictures: w.state.pictures, note: w.state.files.get(NOTE), done: html() });

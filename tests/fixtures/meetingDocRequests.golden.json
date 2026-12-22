@@ -1,0 +1,35 @@
+{
+ "screenshots": {
+  "requests": 14,
+  "transcriptSends": 12,
+  "sent": [
+   "pictures 6000 b47e6e63ef77d2fb",
+   "pictures 6000 b47e6e63ef77d2fb",
+   "text 2000 2e9cc9dfe4e8b331",
+   "text 2000 50f24cc7ac9d9fe0",
+   "text 2000 6e587a24deda70b3",
+   "text 2000 4586dbea107cb594",
+   "text 2000 89d5ce3222597afe",
+   "text 2000 0b083983b8d1a589",
+   "text 2000 2e9cc9dfe4e8b331",
+   "text 2000 50f24cc7ac9d9fe0",
+   "text 2000 6e587a24deda70b3",
+   "text 2000 4586dbea107cb594",
+   "text 2000 89d5ce3222597afe",
+   "text 2000 0b083983b8d1a589"
+  ]
+ },
+ "list": {
+  "plan": {
+   "first": 2,
+   "checks": 2,
+   "talkSends": 1
+  },
+  "sent": [
+   "find 6324d31a8fc0c4da",
+   "pairs 1219729a2da70c45",
+   "check fda1e1bb6bca2474",
+   "check-actions e230f863f82998ed"
+  ]
+ }
+}

@@ -26,7 +26,7 @@ describe('the documents block', () => {
         const got = add(note, part(A, 'Start 2027', { file: 'Meetings/plan aa (aaaaaa).md' }));
         expect(got.indexOf('<!-- /aio:meeting-glance -->')).toBeLessThan(got.indexOf(DOCS_OPEN));
         expect(got.indexOf('## Actions')).toBeLessThan(got.indexOf(DOCS_OPEN));
-        expect(got).toContain('<!-- aio:meeting-docs -->\n## Agenda check\n\n<!-- aio:meeting-doc');
+        expect(got).toContain('<!-- aio:meeting-docs -->\n## Documents\n\n<!-- aio:meeting-doc');
         expect(got).toContain('-->\n[[Meetings/plan aa (aaaaaa).md|plan aa (4 slides)]]\n<!-- /aio:meeting-doc -->');
         for (const gone of ['Files that belong', 'not necessarily', 'Start 2027', 'Slide 2', 'On the slide', 'Compared on']) expect(got).not.toContain(gone);
         expect(lintMeetingNote(got)).toEqual([]);
@@ -45,7 +45,7 @@ describe('the documents block', () => {
 
     it('brings a block of an earlier version to today\'s heading and place, with the parts it had', () => {
         const now = add(note, part(A));
-        const block = takeDocuments(now).block.replace('## Agenda check\n', '## From the documents\n\nText copied from files. It was not necessarily said in the meeting.\n');
+        const block = takeDocuments(now).block.replace('## Documents\n', '## From the documents\n\nText copied from files. It was not necessarily said in the meeting.\n');
         const earlier = note.replace('## Actions', () => `${block}\n\n## Actions`);
         expect(removePart(earlier, A)).toMatchObject({ ok: true, value: note });
         expect(add(earlier, part(A, 'Start 2028'))).toBe(add(note, part(A, 'Start 2028')));
@@ -95,7 +95,7 @@ describe('the documents block', () => {
         const removed = removePart(own, A);
         if (!removed.ok) throw new Error(removed.error);
         expect(removed.value).toContain('My own remark.');
-        expect(removed.value).toContain('## Agenda check');
+        expect(removed.value).toContain('## Documents');
         expect(removed.value).not.toContain('<!-- aio:meeting-doc');
         for (const broken of [NOTES.broken, NOTES.doubled, one.replace('<!-- /aio:meeting-doc -->', '')]) {
             expect(addPart(broken, renderPart(part(B)), B).ok).toBe(false);

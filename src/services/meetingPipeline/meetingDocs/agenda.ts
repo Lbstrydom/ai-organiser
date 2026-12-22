@@ -8,6 +8,7 @@ import { answerJson } from './documentPictures';
 import { escapeData, type Passage } from './documentLinks';
 import type { ReadDocument } from './documentTypes';
 import { listItems, withoutMark, type ListItem } from './listItems';
+import { pictureAgenda } from './pictureAgenda';
 
 /**
  * `taken-on`: agreed that someone does it after the meeting. Apart from `settled`, because a point is not finished by promising it.
@@ -44,6 +45,11 @@ export const MAX_MEETING_AGENDA_POINTS = 40;
 export function agendaPointsOf(document: ReadDocument): Result<string[]> {
     const text = agendaText(document);
     if (text.length > MAX_AGENDA_REQUEST_CHARS) return err('meeting-docs-too-much');
+    // A picture's text is rows of a table as often as a list: its topics are found by their numbers and times.
+    if (document.kind === 'image') {
+        const topics = pictureAgenda(text).topics.map((t) => t.topic);
+        return topics.length > MAX_MEETING_AGENDA_POINTS ? err('meeting-docs-too-much') : ok(topics);
+    }
     const items = listItems(text, document.kind === 'pdf').filter((i) => i.text.trim() !== '');
     const detail = detailOf(items);
     const listed = items.some((x) => x.mark !== null);

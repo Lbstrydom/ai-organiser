@@ -145,9 +145,9 @@ export interface ProcessingDeps {
      * The points of an agenda file in the vault, in its order, bounded; err when it cannot be read. Only asked with the minutes by function
      * on. With the read they came from (`AgendaRead`), the agenda can go into the Agenda check; the points alone keep the agenda line.
      */
-    agendaPoints?(vaultPath: string, signal: AbortSignal): Promise<Result<string[] | AgendaRead>>;
+    agendaPoints?(vaultPath: string, signal: AbortSignal, meetingId?: string): Promise<Result<string[] | AgendaRead>>;
     /** A document in the vault, read as text (no pictures), for the documents read with the meeting; err when it cannot be read. */
-    documentRead?(vaultPath: string, signal: AbortSignal): Promise<Result<ReadDocument>>;
+    documentRead?(vaultPath: string, signal: AbortSignal, meetingId?: string): Promise<Result<ReadDocument>>;
     /** The agenda or a document the note names gave nothing: tell the person why. */
     agendaProblem?(notePath: string, code: AgendaProblem): void;
     /**
@@ -1838,7 +1838,7 @@ export class ProcessingRuntime {
         const path = note !== null ? agendaPathOf(note) : null;
         if (path === null || !this.deps.agendaPoints) return { points: [] };
         // A reader that throws is a file that cannot be read.
-        const read: Result<string[] | AgendaRead> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-agenda-unreadable'));
+        const read: Result<string[] | AgendaRead> = await this.deps.agendaPoints(path, signal, meetingIdOf(note)).catch(() => err('meeting-agenda-unreadable'));
         const points = read.ok ? (Array.isArray(read.value) ? read.value : read.value.points) : [];
         const problem: AgendaProblem | null = !read.ok ? (read.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : read.error === 'meeting-docs-kept-out' ? 'meeting-docs-kept-out' : 'meeting-agenda-unreadable')
             : points.length === 0 ? 'meeting-agenda-empty' : null;
@@ -2010,7 +2010,8 @@ export class ProcessingRuntime {
         if (list === 'none') return [];
         if (list === 'invalid') { this.tellProblem(notePath, 'meeting-documents-list-invalid'); return []; }
         // At most six files, each read on its own: together, so a slow one does not hold up the others.
-        const docs = await Promise.all(list.map(async (path) => ({ path, doc: await read(path, signal).catch((): Result<ReadDocument> => err('meeting-documents-unreadable')) })));
+        const meetingId = meetingIdOf(note);
+        const docs = await Promise.all(list.map(async (path) => ({ path, doc: await read(path, signal, meetingId).catch((): Result<ReadDocument> => err('meeting-documents-unreadable')) })));
         if (signal.aborted) return [];
         const failed = docs.flatMap((d) => (d.doc.ok ? [] : [d.doc.error]));
         if (failed.length > 0) {
@@ -2018,7 +2019,8 @@ export class ProcessingRuntime {
             // A file now in a keep-out folder, or with a keep-out word, is kept out, and the person is told that rather than "could not be read".
             this.tellProblem(notePath, failed.includes('meeting-docs-kept-out') ? 'meeting-docs-kept-out' : 'meeting-documents-unreadable');
         }
-        return docs.flatMap((d) => (d.doc.ok ? [{ path: d.path, doc: d.doc.value }] : []));
+        // A Markdown file that could be read is the app's own file of a picture: the note links it in its documents block already.
+        return docs.flatMap((d) => (d.doc.ok ? [{ path: d.path, doc: d.doc.value, ...(/\.md$/i.test(d.path) ? { own: true as const } : {}) }] : []));
     }
 
     /**
@@ -2055,6 +2057,8 @@ export class ProcessingRuntime {
         const prior: Prior = again && !fresh && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
         const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
         const words = documents.length > 0 ? wordsOf(documents) : [];
+        // A picture's own file gives names and figures only: no pointer, figure check or Documents line comes from it.
+        const cited = documents.filter((d) => !d.own);
         const added = entry.kind === 'meeting' && transcriptPath
             ? await this.added.apply({ meetingId: entry.meetingId, notePath: entry.notePath, transcriptPath }, named, async () => { const r = await this.vault.readText(transcriptPath); return r.ok && r.value !== null ? parseTranscriptFile(r.value)?.lines ?? null : null; })
             : ok<{ lines: TranscriptLine[]; used?: string }>({ lines: named });
@@ -2137,11 +2141,11 @@ export class ProcessingRuntime {
                     // What became of each agenda point, from the checked reading, in every minutes style: the Agenda check is the agenda's place in all of them
                     const points = agendaSource && settled ? meetingAgendaPoints(agenda, minutesRows(settled), settled.agendaSaid) : [];
                     // A remake keeps settled what the note's earlier check of this very agenda (its id is the file's checksum) counted as settled
-                    const before = again && agendaSource && noteText !== null && !fresh ? partLinesOf(noteText, agendaSource.sha256.slice(0, 12)) : null;
+                    const before = again && agendaSource && noteText !== null && !fresh ? partLinesOf(noteText, agendaSource.partId ?? agendaSource.sha256.slice(0, 12)) : null;
                     forCheck = agendaSource && settled ? { source: agendaSource, points: before === null ? points : keepSettledBefore(points, listedBefore(before), reflectedLines(noteText ?? '', ['## Still open'], false)) } : undefined;
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
-                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
+                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(cited.length > 0 ? { documents: { docs: cited, lines: ls } } : {}) } : undefined);
                         // The brief is made from the same checked reading; the request that read it is the same either way.
                         const brief = layout === 'brief' && functions && lean.parts ? { ...briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames), ...(heard !== undefined ? { heard } : {}) } : undefined;
                         if (brief) this.readingUnused.add(entry.meetingId);
@@ -2202,6 +2206,9 @@ function firstWriteLayout(s: Parameters<typeof execLayoutOn>[0], note: string | 
     }
     return 'brief';
 }
+
+/** The meeting a note belongs to; undefined for a note that claims none. */
+const meetingIdOf = (note: string | null): string | undefined => (note === null ? undefined : isMeetingNote(note)?.meetingId);
 
 /**
  * What a remake knows of the brief note it replaces: the matters of Decided and Still open; when the note is a brief note, its text and the
