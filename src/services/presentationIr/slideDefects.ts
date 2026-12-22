@@ -16,6 +16,7 @@ import type { Finding, FindingEvidence, FindingFamily, FindingSeverity, FindingS
 import type { PlanMode } from './featurePolicy';
 import type { ConsultantStoryboard, StoryboardSlide, VisualData } from './consultantStoryboard';
 import type { Block, SlideDeckIr, SlideIr } from './slideIr';
+import { barFigures } from './barFigures';
 import { NUMERIC_RE, normaliseNumeric } from './evidenceGrounding';
 import thresholdsJson from './data/slide-check-thresholds.json';
 import genericTitlesJson from './data/generic-titles.json';
@@ -623,7 +624,7 @@ function blockText(b: Block): string[] {
         case 'heading': case 'paragraph': case 'subhead': case 'caption': case 'callout': return [b.text];
         case 'bullets': return b.items;
         case 'stat-grid': return b.cards.flatMap((c) => [c.value, c.label]);
-        case 'bar-chart': return b.bars.map((x) => x.label);
+        case 'bar-chart': return [...b.bars.map((x) => x.label), ...(barFigures(b)?.texts ?? [])];
         case 'process-flow': return b.steps.flatMap((s) => (s.sub ? [s.title, s.sub] : [s.title]));
         case 'table': return [...b.headers, ...b.rows.flat()];
         case 'waterfall': return [b.base.label, ...b.deltas.map((d) => d.label)];
@@ -671,11 +672,19 @@ function irView(slide: SlideIr): ViewSlide<SlideIr> {
                     if (q) occurrences.push({ slideId: slide.id, label: c.label, value: c.value, parsed: q });
                 });
                 break;
-            case 'bar-chart':
+            case 'bar-chart': {
                 hasExhibit = true;
+                const real = barFigures(b);
+                if (real) {
+                    b.bars.forEach((x, i) => { addExhibit(structuredQuantity(real.values[i], b.unit ?? b.axisLabel)); scores.push({ label: x.label, value: real.values[i] }); });
+                    // Only percentages can be parts of a whole.
+                    if (real.percent) shares.push({ items: b.bars.map((x, i) => ({ label: x.label, value: real.values[i] })), hint: `${title} ${b.axisLabel ?? ''} ${b.caption ?? ''}` });
+                    break;
+                }
                 b.bars.forEach((x) => { addExhibit(structuredQuantity(x.pct, '%')); scores.push({ label: x.label, value: x.pct }); });
                 shares.push({ items: b.bars.map((x) => ({ label: x.label, value: x.pct })), hint: `${title} ${b.axisLabel ?? ''} ${b.caption ?? ''}` });
                 break;
+            }
             case 'table':
                 hasExhibit = true;
                 b.rows.forEach((r) => r.slice(1).forEach((c) => addExhibit(cellQuantity(c))));

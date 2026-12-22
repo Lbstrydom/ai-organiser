@@ -1,0 +1,161 @@
+/**
+ * What a bar chart's bars SAY and how long they are: the one place both renderers and the figure checks read it.
+ *
+ * A bar carries its real figure in `value` and the chart its `unit`; `pct` (length relative to the largest bar) is
+ * derived by code. A deck saved before `value` existed carries only `pct` and still renders as it did.
+ *
+ * Pure module: no Obsidian imports.
+ */
+import { formatNumber } from './numberFormat';
+
+interface BarLike { label: string; pct: number; value?: number }
+export interface BarChartLike { bars: readonly BarLike[]; unit?: string; axisLabel?: string }
+
+/** A unit longer than this is not repeated on every bar: it stands in the axis label. */
+const MAX_UNIT_ON_BAR = 16;
+const PERCENT_RE = /^(?:%|percent|per cent|pct)$/i;
+/** Bold digits and letters, deliberately generous. */
+const FIGURE_CHAR_EM = 0.6;
+
+/** The words around the number: "€" + "m", "%" or " thousand". `shown` is false when the unit is too long for a bar. */
+function unitParts(unit: string | undefined): { prefix: string; suffix: string; shown: boolean } {
+    const u = (unit ?? '').trim();
+    if (!u) return { prefix: '', suffix: '', shown: true };
+    if (PERCENT_RE.test(u)) return { prefix: '', suffix: '%', shown: true };
+    const money = /^([$€£])\s?(k|mn|m|bn|b|tn|t)?$/i.exec(u);
+    if (money) return { prefix: money[1], suffix: money[2] ?? '', shown: true };
+    const short = u.length <= MAX_UNIT_ON_BAR;
+    if (u.startsWith('%')) return { prefix: '', suffix: short ? u : '%', shown: short };
+    return { prefix: '', suffix: short ? ` ${u}` : '', shown: short };
+}
+
+/** Decimals a value needs (at most 6), or null when 6 decimals would change it. */
+function decimalsNeeded(v: number): number | null {
+    const fixed = v.toFixed(6);
+    if (Math.abs(Number(fixed) - v) > 1e-9 * Math.max(1e-3, Math.abs(v)) || fixed.includes('e')) return null;
+    return (fixed.split('.')[1] ?? '').replace(/0+$/, '').length;
+}
+
+/** Length of each bar relative to the largest, 0 to 1, by magnitude. */
+function relativeLengths(values: readonly number[]): number[] {
+    const max = Math.max(0, ...values.map((v) => Math.abs(v)));
+    return values.map((v) => (max > 0 ? Math.abs(v) / max : 0));
+}
+
+/** The derived `pct` of each value: 0 to 100, relative to the largest. */
+export function relativePcts(values: readonly number[]): number[] {
+    return relativeLengths(values).map((r) => Math.round(r * 100));
+}
+
+export interface BarFigures {
+    readonly values: number[];
+    /** What each bar reads, with its unit and one precision for the whole chart. */
+    readonly texts: string[];
+    /** Length of each bar relative to the largest, 0 to 1. */
+    readonly lengths: number[];
+    /** The same text as an Office number format, for a native chart's data labels. */
+    readonly formatCode: string;
+    readonly percent: boolean;
+}
+
+/** The real figures of a chart, or null for a chart that only carries relative lengths. */
+export function barFigures(block: BarChartLike): BarFigures | null {
+    const values: number[] = [];
+    for (const b of block.bars) {
+        if (typeof b.value !== 'number' || !Number.isFinite(b.value)) return null;
+        values.push(b.value);
+    }
+    if (values.length === 0) return null;
+    const { prefix, suffix } = unitParts(block.unit);
+    const needed = values.map(decimalsNeeded);
+    const exact = needed.every((d): d is number => d !== null);
+    const decimals = exact ? Math.max(...(needed)) : 0;
+    // A non-breaking space keeps the figure and its unit on one line of the label.
+    const quote = (s: string): string => (s ? `"${s.replace(/["\\]/g, '').replace(/\s/g, '\u00a0')}"` : '');
+    return {
+        values,
+        texts: values.map((v) => `${v < 0 ? '-' : ''}${prefix}${exact ? formatNumber(Math.abs(v), { decimals }) : String(Math.abs(v))}${suffix}`),
+        lengths: relativeLengths(values),
+        formatCode: `${quote(prefix)}${exact ? `#,##0${decimals > 0 ? `.${'0'.repeat(decimals)}` : ''}` : 'General'}${quote(suffix)}`,
+        percent: suffix.startsWith('%'),
+    };
+}
+
+/** The line under the chart: its axis label, with the unit added when the bars could not show it. */
+export function barAxisLabel(block: BarChartLike): string | undefined {
+    const unit = block.unit?.trim();
+    if (!unit || !barFigures(block)) return block.axisLabel;
+    if (!block.axisLabel) return unit;
+    if (unitParts(unit).shown || block.axisLabel.toLowerCase().includes(unit.toLowerCase())) return block.axisLabel;
+    return `${block.axisLabel} (${unit})`;
+}
+
+/** Width (inches) the longest figure needs at `pt`. */
+export function figureWidthIn(texts: readonly string[], pt: number): number {
+    return (Math.max(0, ...texts.map((t) => t.length)) * pt * FIGURE_CHAR_EM) / 72 + 0.2;
+}
+
+/** Whether every figure fits INSIDE its own bar; if one does not, the whole chart shows them beside the bars. */
+export function figuresFitInside(f: BarFigures, trackIn: number, pt: number): boolean {
+    return f.texts.every((t, i) => f.lengths[i] * trackIn >= figureWidthIn([t], pt));
+}
+
+// ── Degrading a malformed chart before strict validation ─────────────────────
+
+const PLAIN_NUMBER = /^([$€£]?)\s*([+-]?)\s*([$€£]?)\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([^\d\s.,/(+–—-].*)?$/;
+/** A second number after the first ("10 to 12") is a range, not a unit. */
+const SECOND_NUMBER = /(?:^|\s)\d/;
+
+/** A value as the model wrote it: a number, or a string such as "1,200" or "310 thousand". Null when it is not one number. */
+function readValue(raw: unknown): { value: number; unit: string } | null {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? { value: raw, unit: '' } : null;
+    if (typeof raw !== 'string') return null;
+    const m = PLAIN_NUMBER.exec(raw.trim());
+    if (!m || SECOND_NUMBER.test(m[5] ?? '')) return null;
+    const n = Number(m[4].replace(/,/g, ''));
+    return { value: m[2] === '-' ? -n : n, unit: `${m[1] || m[3]}${(m[5] ?? '').trim()}` };
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+const wordOf = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
+
+/**
+ * A bar chart as the schema wants it. Bars with real figures get their `pct` computed here, whatever the model wrote.
+ * When the figures cannot share one scale (one is missing, is not one number, or has another unit) the chart becomes
+ * a table of the figures as written: a wrong bar is worse than no bar. A chart with only `pct` is returned as is.
+ */
+export function normaliseBarChart(block: Record<string, unknown>): unknown[] {
+    const bars = block.bars;
+    if (!Array.isArray(bars) || !bars.every(isRecord)) return [block];
+    const { unit: rawUnit, ...rest } = block;
+    const unit = wordOf(rawUnit);
+    const stated = (b: Record<string, unknown>): boolean => b.value !== undefined && b.value !== null && b.value !== '';
+    if (!bars.some(stated)) {
+        if (!('unit' in block) && !bars.some((b) => 'value' in b)) return [block];
+        const bare = bars.map(({ value: _none, ...b }) => b);
+        return [{ ...rest, bars: bare, ...(unit ? { unit } : {}) }];
+    }
+    const read = bars.map((b) => readValue(b.value));
+    const units = new Set(read.map((r) => r?.unit ?? '').filter(Boolean));
+    const same = (a: string, b: string): boolean => a.toLowerCase().replace(/\s+/g, '') === b.toLowerCase().replace(/\s+/g, '');
+    const own = [...units][0] ?? '';
+    const oneUnit = units.size === 0 || (units.size === 1 && (unit ? same(own, unit) : read.every((r) => r?.unit)));
+    if (oneUnit && read.every((r) => r !== null)) {
+        const values = read.map((r) => r?.value ?? 0);
+        const pcts = relativePcts(values);
+        const shown = unit || own;
+        return [{ ...rest, bars: bars.map((b, i) => ({ ...b, value: values[i], pct: pcts[i] })), ...(shown ? { unit: shown } : {}) }];
+    }
+    const cells = bars.map((b) => (stated(b) && (typeof b.value === 'number' || typeof b.value === 'string') ? String(b.value) : '—'));
+    const bindings = Object.fromEntries(bars.flatMap((b, i) => (typeof b.bindingId === 'string' ? [[`${i},1`, b.bindingId]] : [])));
+    const axis = wordOf(block.axisLabel);
+    const header = axis ? (unit && !axis.toLowerCase().includes(unit.toLowerCase()) ? `${axis} (${unit})` : axis) : unit ? `Value (${unit})` : 'Value';
+    return [
+        {
+            kind: 'table', headers: ['Item', header], rows: bars.map((b, i) => [b.label, cells[i]]),
+            ...(wordOf(block.caption) ? { caption: block.caption } : {}),
+            ...(Object.keys(bindings).length > 0 ? { cellBindings: bindings } : {}),
+        },
+        ...(wordOf(block.source) ? [{ kind: 'caption', text: block.source }] : []),
+    ];
+}

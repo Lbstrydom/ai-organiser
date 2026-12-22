@@ -17,7 +17,7 @@ describe('visualDataToBlock', () => {
         expect(block?.kind).toBe('bar-chart');
         if (block?.kind === 'bar-chart') {
             // Labels keep the raw value (+ unit) so the number isn't dropped (H8).
-            expect(block.bars).toEqual([{ label: 'EMEA (60%)', pct: 100 }, { label: 'APAC (30%)', pct: 50 }]);
+            expect(block.bars).toEqual([{ label: 'EMEA', value: 60, pct: 100 }, { label: 'APAC', value: 30, pct: 50 }]);
             expect(block.axisLabel).toBe('%');
         }
     });

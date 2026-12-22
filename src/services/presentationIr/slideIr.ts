@@ -23,6 +23,7 @@ import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { BindingOp, BindingState, NumericBinding } from './evidenceGrounding';
 import { LoosePatternBlockSchema, normalisePatternBlock } from './patternBlocks';
+import { normaliseBarChart } from './barFigures';
 import { LooseTimelineBlockSchema, normaliseTimelineBlock, timelineTableBlocks, coerceTemporalRefs, coerceTextRefs, resolveDeckRefs } from './timelineBlocks';
 import type { EvidenceSpan } from './consultantStoryboard';
 import { LooseTreeBlockSchema, normaliseTreeBlock, treeListBlocks } from './treeBlocks';
@@ -160,10 +161,15 @@ const barChartBlock = z.object({
     kind: z.literal('bar-chart'),
     bars: z.array(z.object({
         label: text,
+        /** The real figure, in the chart's `unit`. Absent only on a deck saved before it existed. */
+        value: z.number().optional(),
+        /** Length relative to the largest bar; computed from the values when they are there (`normaliseBarChart`). */
         pct: z.number().min(0).max(100),
         color: z.string().regex(HEX_COLOR, 'color must be a 6-digit hex').optional(),
         bindingId: bindingIdField,
     }).strict()).min(1).max(12),
+    /** The unit of every bar's `value`, e.g. "%", "€m", "thousand". */
+    unit: text.optional(),
     /** What the bar values represent + their unit, e.g. "Relative CO₂ per kWh (diesel = 100)".
      *  Without it an index chart is uninterpretable — strongly encouraged for credibility. */
     axisLabel: text.optional(),
@@ -392,15 +398,16 @@ function checkBlock(block: unknown, ctx: z.RefinementCtx, path: (string | number
 /**
  * Pattern blocks degrade, never reject (plan §6): a pattern block whose shape does not fit
  * its pattern (over or under range, unknown pattern, stray key) is replaced by its lossless
- * fallback before strict validation. A deck without pattern blocks is returned as is, so the
- * off path is byte-identical.
+ * fallback before strict validation. Bar charts are read here too (`normaliseBarChart`): lengths
+ * are computed from the real figures, and figures that cannot share a scale become a table. A
+ * deck without either is returned as is.
  */
-function normalisePatterns(value: unknown): unknown {
+function normaliseBlocks(value: unknown): unknown {
     if (!value || typeof value !== 'object' || !Array.isArray((value as { slides?: unknown }).slides)) return value;
     const isPattern = (b: unknown): boolean => !!b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'pattern';
     const fixList = (blocks: unknown): unknown => {
         if (!Array.isArray(blocks)) return blocks;
-        if (!blocks.some((b) => isPattern(b) || (b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'two-column'))) return blocks;
+        if (!blocks.some((b) => isPattern(b) || (b && typeof b === 'object' && ['two-column', 'bar-chart'].includes((b as { kind?: unknown }).kind as string)))) return blocks;
         let changed = false;
         const out: unknown[] = [];
         for (const b of blocks) {
@@ -409,6 +416,12 @@ function normalisePatterns(value: unknown): unknown {
                 if (n.pattern) out.push(n.pattern);
                 else { out.push(...n.fallback); changed = true; }
                 if (n.pattern && n.pattern !== b) changed = true;
+                continue;
+            }
+            if (b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'bar-chart') {
+                const charts = normaliseBarChart(b as Record<string, unknown>);
+                out.push(...charts);
+                if (charts.length !== 1 || charts[0] !== b) changed = true;
                 continue;
             }
             if (b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'two-column') {
@@ -571,7 +584,7 @@ export function validateDeckIr(value: unknown, options: DeckValidation): Result<
     if (bytes > MAX_DECK_BYTES) {
         return err(`deck exceeds ${MAX_DECK_BYTES} byte cap (${bytes})`);
     }
-    const exhibits = normaliseExhibits(normalisePatterns(value), { timeline: options.policy?.timeline === true, tree: options.policy?.tree === true }, options.evidence);
+    const exhibits = normaliseExhibits(normaliseBlocks(value), { timeline: options.policy?.timeline === true, tree: options.policy?.tree === true }, options.evidence);
     const parsed = SlideDeckIrSchema.safeParse(exhibits.value);
     if (!parsed.success) {
         const first = parsed.error.issues[0];

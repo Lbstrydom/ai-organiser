@@ -11,6 +11,7 @@ import type { NumericBinding } from './evidenceGrounding';
 import { NUMERIC_RE, normaliseUnit, parseNumberToken, periodShown } from './evidenceGrounding';
 import { boundDetail, type Finding } from './findings';
 import { decimalsOf, valueMatches } from './numberFormat';
+import { barFigures } from './barFigures';
 
 export interface Occurrence {
     readonly slideId: string;
@@ -37,7 +38,7 @@ export interface Occurrence {
 interface LooseBlock {
     kind?: string; text?: string; items?: string[]; bindingIds?: string[];
     cards?: Array<{ value: string; label: string; bindingId?: string }>;
-    bars?: Array<{ label: string; pct: number; bindingId?: string }>;
+    bars?: Array<{ label: string; pct: number; value?: number; bindingId?: string }>;
     base: { label: string; value: number; bindingId?: string };
     deltas?: Array<{ label: string; value: number; bindingId?: string }>;
     series?: Array<{ label: string; points: Array<{ x: string; y: number; bindingId?: string }> }>;
@@ -91,8 +92,8 @@ export function irOccurrences(deck: SlideDeckIr): Occurrence[] {
             }));
             if (found.length === 0 && Object.keys(idProps).length > 0) push({ path: `${path}#0`, displayed: '', value: null, group, context, ...idProps });
         };
-        const fromValue = (value: number, path: string, id: string | undefined, context: string): void => {
-            push({ path, displayed: String(value), value, group: path, context, ...(id ? { bindingId: id } : {}) });
+        const fromValue = (value: number, path: string, id: string | undefined, context: string, unit?: string): void => {
+            push({ path, displayed: String(value), value, group: path, context, ...(unit ? { unit } : {}), ...(id ? { bindingId: id } : {}) });
         };
 
         const walk = (block: unknown, bp: string): void => {
@@ -113,10 +114,15 @@ export function irOccurrences(deck: SlideDeckIr): Occurrence[] {
                     (b.cards ?? []).forEach((c, i) =>
                         fromText(c.value, `${bp}.cards.${i}.value`, `${bp}.cards.${i}.value`, undefined, c.label, c.bindingId));
                     return;
-                case 'bar-chart':
+                case 'bar-chart': {
+                    // The number on the bar is its real figure; a deck without figures shows the relative length.
+                    const real = barFigures({ bars: b.bars ?? [], unit: b.unit });
+                    const unit = normaliseUnit(b.unit);
+                    const printed = real && /^[$€£]?[kmbt]?%?$/.test(unit) ? unit : undefined;
                     (b.bars ?? []).forEach((c, i) =>
-                        fromValue(c.pct, `${bp}.bars.${i}.pct`, c.bindingId, [c.label, b.axisLabel, b.caption].filter(Boolean).join(' ')));
+                        fromValue(real ? real.values[i] : c.pct, `${bp}.bars.${i}.${real ? 'value' : 'pct'}`, c.bindingId, [c.label, b.unit, b.axisLabel, b.caption].filter(Boolean).join(' '), printed));
                     return;
+                }
                 case 'waterfall': {
                     const tail = [b.unit, b.caption].filter(Boolean).join(' ');
                     fromValue(b.base.value, `${bp}.base.value`, b.base.bindingId, `${b.base.label} ${tail}`);

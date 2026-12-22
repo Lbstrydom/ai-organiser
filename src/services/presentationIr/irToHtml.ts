@@ -30,6 +30,7 @@ import type { ExportTheme } from '../export/exportTheme';
 import { sanitizeSvgMarkup, stripDangerousHtml } from '../../utils/svgSanitize';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
+import { barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
 import { IR_RENDER_SPEC, PX_PER_IN, ptToPx, inToPx } from './irRenderSpec';
 import { SLIDE_W, SLIDE_H, COL_GAP, CONTENT_WIDTH, TRACKER_Y, TRACKER_H, splitColumns } from './irLayout';
 import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
@@ -527,19 +528,31 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
         }
         case 'bar-chart': {
             const max = Math.max(...block.bars.map(b => b.pct), 1);
-            const rows = block.bars.map(bar => {
+            const figures = barFigures(block);
+            const figurePt = IR_RENDER_SPEC.font.barPctPt(theme);
+            const inside = !figures || figuresFitInside(figures, widthIn - (280 + 24) / PX_PER_IN, figurePt);
+            const rows = block.bars.map((bar, i) => {
                 const fill = bar.color ? hx(bar.color) : accent;
-                const w = (bar.pct / max) * 100;
+                if (figures && !inside) {
+                    // A figure too wide for a short bar: every figure of the chart stands beside its bar, in the text colour.
+                    return `<div style="display:flex;align-items:center;gap:24px;">`
+                        + `<div style="width:280px;font-size:${ptToPx(IR_RENDER_SPEC.font.barLabelPt(theme))}px;font-weight:600;color:${primary};text-align:right;line-height:1.25;">${esc(bar.label)}</div>`
+                        + `<div style="flex:1;background:#eef0f2;border-radius:8px;height:56px;"><div style="width:${figures.lengths[i] * 100}%;background:${fill};height:100%;border-radius:8px;"></div></div>`
+                        + `<div style="width:${inToPx(figureWidthIn(figures.texts, figurePt))}px;font-size:${ptToPx(figurePt)}px;font-weight:700;color:${body};">${esc(figures.texts[i])}</div></div>`;
+                }
+                const figure = figures ? esc(figures.texts[i]) : `${bar.pct}%`;
+                const w = figures ? figures.lengths[i] * 100 : (bar.pct / max) * 100;
                 return `<div style="display:flex;align-items:center;gap:24px;">`
                     + `<div style="width:280px;font-size:${ptToPx(IR_RENDER_SPEC.font.barLabelPt(theme))}px;font-weight:600;color:${primary};text-align:right;line-height:1.25;">${esc(bar.label)}</div>`
                     + `<div style="flex:1;background:#eef0f2;border-radius:8px;height:56px;display:flex;align-items:center;">`
-                    + `<div style="width:${w}%;min-width:64px;background:${fill};height:100%;border-radius:8px;display:flex;align-items:center;padding-left:20px;box-sizing:border-box;">`
-                    + `<span style="font-size:${ptToPx(IR_RENDER_SPEC.font.barPctPt(theme))}px;font-weight:700;color:#fff;">${bar.pct}%</span></div></div></div>`;
+                    + `<div style="width:${w}%;${figures ? '' : 'min-width:64px;'}background:${fill};height:100%;border-radius:8px;display:flex;align-items:center;padding-left:20px;box-sizing:border-box;">`
+                    + `<span style="font-size:${ptToPx(IR_RENDER_SPEC.font.barPctPt(theme))}px;font-weight:700;color:#fff;">${figure}</span></div></div></div>`;
             }).join('');
             // #3 chart credibility: axis label/units + source footnote so an index
             // chart isn't an unlabelled set of bars.
             const capPx = ptToPx(IR_RENDER_SPEC.font.captionPt(theme));
-            const axis = block.axisLabel ? `<div${roleAttr(markers, 'chart-label')} style="font-size:${capPx}px;color:${body};opacity:0.75;margin-top:4px;">${esc(block.axisLabel)}</div>` : '';
+            const axisText = barAxisLabel(block);
+            const axis = axisText ? `<div${roleAttr(markers, 'chart-label')} style="font-size:${capPx}px;color:${body};opacity:0.75;margin-top:4px;">${esc(axisText)}</div>` : '';
             const src = block.source ? `<div${roleAttr(markers, 'chart-label')} style="font-size:${ptToPx(IR_RENDER_SPEC.font.footerPt(theme))}px;color:${body};opacity:0.55;margin-top:2px;font-style:italic;">${esc(block.source)}</div>` : '';
             const cap = block.caption ? `<div${roleAttr(markers, 'chart-label')} style="font-size:${capPx}px;color:${body};opacity:0.65;margin-top:6px;">${esc(block.caption)}</div>` : '';
             return `<div style="display:flex;flex-direction:column;gap:20px;">${rows}${axis}${cap}${src}</div>`;
