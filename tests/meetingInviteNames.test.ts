@@ -1,0 +1,105 @@
+/** Names from an invite, written the many ways invites write them, against the kept people. All names are invented. */
+import { describe, it, expect } from 'vitest';
+import { parseInvite } from '../src/services/meetingPipeline/people/inviteList';
+import { displayName, nearName, sameFullName } from '../src/services/meetingPipeline/people/personName';
+import { addPatch, applyPatch, combinePeople, keptPerson, matchInvitee, matchSuggestion, renamePatch, sameNameKey, answerPatch, presentNow } from '../src/services/meetingPipeline/people/meetingPeople';
+import { emptyPeopleFile, type PeopleFile } from '../src/services/meetingPipeline/people/peopleFile';
+import { idOf } from './helpers/testUtils';
+
+function kept(...names: string[]): PeopleFile {
+    let file = emptyPeopleFile('aaaaaaaaaaaaaaaa');
+    names.forEach((name, i) => { file = applyPatch(file, addPatch(combinePeople([file]), idOf(i + 1), name)); });
+    return file;
+}
+const match = (names: string[], name: string, invited: string[] = [name]) => {
+    const m = matchInvitee(combinePeople([kept(...names)]), name, invited);
+    return m.kind === 'new' ? 'new' : m.kind === 'question' ? `question: ${m.options.map((p) => p.name).sort().join(' / ')}` : `${m.kind}: ${m.person.name}`;
+};
+
+describe('one name written two ways', () => {
+    it.each([
+        ['Berg, Anna', 'Anna Berg'],
+        ['Berg Anna', 'Anna Berg'],
+        ['ANNA   BERG', 'Anna Berg'],
+        ['Zoë Ångström', 'Zoe Angstrom'],
+        ['Anna Berg (External)', 'Anna Berg'],
+        ['Berg, Anna (Finance Department)', 'Anna Berg'],
+        ['Dr. Anna Berg', 'Anna Berg'],
+        ['Anna Berg, PhD', 'Anna Berg'],
+        ['van der Berg, Jan', 'Jan van der Berg'],
+        ['Dubois-Martin, Anne-Marie', 'Anne-Marie Dubois-Martin'],
+        ['Anne Marie Dubois Martin', 'Anne-Marie Dubois-Martin'],
+        ['Garcia Lopez, Maria', 'Maria Garcia Lopez'],
+    ])('%s is %s', (a, b) => { expect(sameFullName(a, b)).toBe(true); });
+    it('another surname, or a longer name, is somebody else', () => {
+        expect(sameFullName('Anna Berg', 'Anna Holm')).toBe(false);
+        expect(sameFullName('Anna', 'Anna Berg')).toBe(false);
+        expect(sameFullName('Jan van der Berg', 'Jan Berg')).toBe(false);
+        expect(displayName('Berg, Anna')).toBe('Anna Berg');
+    });
+    it('typed and suggested names find the kept person, and the stored key is unchanged', () => {
+        const c = combinePeople([kept('Anna Berg', 'Bo Lund')]);
+        expect([keptPerson(c, 'Berg, Anna')?.name, matchSuggestion(c, 'Lund Bo')?.name]).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(sameNameKey('Berg, Anna')).toBe('berg, anna');
+    });
+});
+
+describe('a name on the invite among the kept people', () => {
+    it('is the kept person, however it is written', () => {
+        expect(match(['Anna Berg'], 'Berg, Anna (External)')).toBe('kept: Anna Berg');
+        expect(match(['Anna Berg'], 'Anna')).toBe('kept: Anna Berg');
+    });
+    it('offers the surname to a person kept by first name only', () => {
+        expect(match(['Anna'], 'Anna Berg')).toBe('surname: Anna');
+    });
+    it('asks when two share a first name, on either side', () => {
+        expect(match(['Anna Berg', 'Anna Holm'], 'Anna')).toBe('question: Anna Berg / Anna Holm');
+        expect(match(['Anna'], 'Anna Berg', ['Anna Berg', 'Anna Holm'])).toBe('question: Anna');
+        expect(match(['Anna Berg'], 'Anna', ['Anna', 'Anna Holm'])).toBe('question: Anna Berg');
+    });
+    it('never merges another surname, and one letter off is only a question', () => {
+        expect(match(['Anna Berg'], 'Anna Holm')).toBe('new');
+        expect(match(['Anna Berg'], 'Anna Borg')).toBe('question: Anna Berg');
+        expect(nearName('Jon', 'Jan')).toBe(false);
+        expect(keptPerson(combinePeople([kept('Anna Berg')]), 'Anna Borg')).toBeUndefined();
+    });
+    it('a surname accepted through the rename keeps older answers linked and the old name as an alias', () => {
+        let file = kept('Anna');
+        file = applyPatch(file, answerPatch(combinePeople([file]), idOf(50), { id: idOf(60), kind: 'named', recorded: '2026-01-01', present: [idOf(1)], labels: [{ label: 'Speaker 1', name: 'Anna', personId: idOf(1) }] }));
+        file = applyPatch(file, renamePatch(combinePeople([file]), idOf(1), 'Anna Berg')!);
+        const c = combinePeople([file]);
+        expect([...c.people.values()]).toEqual([{ id: idOf(1), name: 'Anna Berg', aliases: ['Anna'] }]);
+        expect(presentNow(c, c.live.get(idOf(50))![0])).toEqual([idOf(1)]);
+    });
+});
+
+describe('text copied from an invite', () => {
+    it('reads an Outlook line of "Surname, First <mail>;" and keeps no address', () => {
+        const names = parseInvite('Berg, Anna <anna.berg@example.com>; Lund, Bo (External) <bo@example.org>; van der Holm, Gus <g@example.com>');
+        expect(names).toEqual(['Anna Berg', 'Bo Lund', 'Gus van der Holm']);
+        expect(names.join(' ')).not.toContain('@');
+    });
+    it('reads a Teams list with roles and answers', () => {
+        expect(parseInvite('Anna Berg\nOrganizer\nBo Lund (Guest)\nAccepted\nDora Falk\nNo response\n')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
+    });
+    it('reads a tracking table and labelled lines', () => {
+        expect(parseInvite('Name\tAttendance\tResponse\nBerg, Anna\tRequired Attendee\tAccepted\nLund, Bo\tOptional Attendee\tNone')).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional: Dora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
+    });
+    it('splits a comma list and keeps a single "Surname, First"', () => {
+        expect(parseInvite('Anna Berg, Bo Lund, Dora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
+        expect(parseInvite('Berg, Anna')).toEqual(['Anna Berg']);
+        expect(parseInvite('Berg, Anna\nLund, Bo')).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(parseInvite('Anna Berg <a@example.com>, Bo Lund <b@example.com>')).toEqual(['Anna Berg', 'Bo Lund']);
+    });
+    it('uses an address only to make or turn a name', () => {
+        expect(parseInvite('anna.berg@example.com; info@example.com')).toEqual(['Anna Berg']);
+        expect(parseInvite('Berg Anna <anna.berg@example.com>')).toEqual(['Anna Berg']);
+    });
+    it('takes no room, group or distribution list for a person', () => {
+        expect(parseInvite('Anna Berg; Nordic Room 3.12; Project Team <team@example.com>; DL-Finance; All staff; HR; Meeting room Aurora')).toEqual(['Anna Berg']);
+    });
+    it('gives one person once', () => {
+        expect(parseInvite('Anna Berg\nBerg, Anna\nanna berg')).toEqual(['Anna Berg']);
+    });
+});

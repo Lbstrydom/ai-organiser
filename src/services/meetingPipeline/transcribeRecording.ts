@@ -39,7 +39,7 @@ export interface LongRecordingPorts extends LongPorts {
     /** The request the parts will be sent with, pinned for this recording. */
     makeSnapshot(entry: JournalEntry): Promise<SplitRecord['snapshot']>;
     /** Whether the snapshot's recipient is still the approved one. */
-    snapshotAllowed(snapshot: SplitRecord['snapshot']): Promise<Result<void>>;
+    snapshotAllowed(snapshot: SplitRecord['snapshot'], entry?: JournalEntry): Promise<Result<void>>;
     /** Remove the part sidecars of a committed transcript. Best effort, never throws. */
     discardParts(entry: JournalEntry): Promise<void>;
 }
@@ -200,7 +200,7 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
         if (split) {
             // A resume honours the request the split was planned with, and its consent.
             route = 'diarized-split';
-            const same = await p.long.snapshotAllowed(split.snapshot);
+            const same = await p.long.snapshotAllowed(split.snapshot, entry);
             if (!same.ok) return err(same.error);
         } else {
             const limit = diarizedLimit(p.long.model());

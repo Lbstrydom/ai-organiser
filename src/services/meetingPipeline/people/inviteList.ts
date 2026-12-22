@@ -1,0 +1,125 @@
+/**
+ * The people in text copied from an invite or an attendee list: an Outlook "To" line, one name per line, or the Teams list with its roles
+ * and answers. Read in code, with no AI. Pure. An e-mail address only helps to split a name and is never part of the result. Rooms, groups
+ * and distribution lists are not people.
+ *
+ * In an invite's tracking list the names stand under headers with a count (`Accepted: 3`, `Didn't respond: 4`), each with `Required` or
+ * `Optional` under it and a circle of initials beside it. A header gives the answer of those under it, never a person; what was answered is
+ * information only (people join without answering), and the counts say whether every row was read.
+ */
+import { cleanSpeakerName } from '../speakerLabels';
+import { displayName, nameWords, sameFullName } from './personName';
+
+export const MAX_INVITED = 100;
+const MAX_TEXT = 40_000;
+
+const ADDRESS = /<?\s*(?:mailto:)?([\p{L}\p{N}._%+'-]+)@[\p{L}\p{N}.-]+\s*>?/giu;
+const LABEL = /^\s*(?:(?:required|optional)(?:\s+attendees?)?|to|cc|attendees?|participants?|invitees?|organi[sz]er|from)\s*:/i;
+export type InviteResponse = 'accepted' | 'tentative' | 'declined' | 'none';
+export interface InviteRow { name: string; response?: InviteResponse }
+export interface InviteText {
+    rows: InviteRow[];
+    /** How many people the headers count; null without headers. */
+    stated: number | null;
+}
+
+const ANSWERS: ReadonlyArray<[InviteResponse, string]> = [['accepted', 'accepted'], ['tentative', 'tentative(?:ly accepted)?'], ['declined', 'declined'], ['none', "did(?:n['’]?t| not) respond|no response|not responded"]];
+const HEADER = new RegExp(`^(${ANSWERS.map(([, p]) => p).join('|')})\\s*(?::\\s*(\\d{1,4})|\\(\\s*(\\d{1,4})\\s*\\))$`, 'i');
+const answerOf = (text: string): InviteResponse | undefined => ANSWERS.find(([, p]) => new RegExp(`^(?:${p})$`, 'i').test(text.trim()))?.[0];
+const ROLE_LINE = /^\s*(?:(?:meeting )?organi[sz]er|(?:required|optional)(?: attendee)?)\s*$/i;
+
+/** A line or column that says a role or an answer, not a name. */
+const NOT_A_NAME = /^(?:(?:meeting )?organi[sz]er|required(?: attendee)?|optional(?: attendee)?|accepted|declined|tentative(?:ly accepted)?|none|no response|didn'?t respond|not responded|unknown|response|attendance|attendees?|participants?|in (?:the )?meeting|invited|name|presenter|guest|external|you)$/i;
+const NOT_A_PERSON = new Set(['room', 'boardroom', 'meetingroom', 'conference', 'team', 'teams', 'group', 'dept', 'department', 'staff', 'distribution', 'everyone', 'all', 'dl', 'mailbox', 'projector', 'equipment', 'zoom', 'committee', 'services', 'support', 'helpdesk', 'info', 'noreply']);
+const PARTICLE = /^(?:van|von|der|den|de|del|da|di|du|la|le|ter|ten|af|al|el|bin)\b/i;
+
+/** Whether this can be a person's name. */
+export function isPersonName(name: string): boolean {
+    const words = nameWords(name);
+    if (words.length === 0 || words.length > 6 || /[\d@&/\\?=_]/.test(name) || !/\p{L}{2}/u.test(name)) return false;
+    // `HR`, `IT`
+    if (words.length === 1 && name.length <= 3 && name === name.toUpperCase()) return false;
+    return !words.some((w) => w.split('-').some((part) => NOT_A_PERSON.has(part)));
+}
+
+const capital = (word: string): string => (PARTICLE.test(word) && word.length <= 3 ? word : word.replace(/(^|-)\p{L}/gu, (c) => c.toUpperCase()));
+/** `first.last` as a name; null for a local part that does not split into one. */
+function fromAddress(local: string): string | null {
+    const words = local.toLowerCase().split(/[._]/).filter((w) => w !== '');
+    return words.length > 1 && words.every((w) => /^\p{L}[\p{L}'-]*$/u.test(w)) ? words.map(capital).join(' ') : null;
+}
+
+/** `DT Tester, Dana`: the initials of the circle beside a name, copied along with it. */
+function withoutInitials(entry: string): string {
+    const m = /^\s*(\p{Lu}{2})\s+([^,]+,.+)$/u.exec(entry);
+    if (!m) return entry;
+    const starts = nameWords(m[2]).map((w) => w[0]);
+    return [...m[1].toLowerCase()].every((c) => starts.includes(c)) ? m[2] : entry;
+}
+
+/** One entry of a list: a name, its address beside it or instead of it. */
+function oneName(entry: string): string | null {
+    let local: string | null = null;
+    const without = entry.replace(ADDRESS, (_all, found: string) => { local = found; return ' '; }).replace(/\s+/g, ' ').trim();
+    const spelled = local === null ? null : fromAddress(local);
+    let name = without.replace(/^[,;]+|[,;]+$/g, '').trim() === '' ? spelled ?? '' : displayName(without.replace(/^[,;\s]+|[,;\s]+$/g, ''));
+    // `Surname First` written without a comma, when the address says which is which.
+    if (spelled !== null && !without.includes(',')) {
+        const a = nameWords(name);
+        const b = nameWords(spelled);
+        if (a.length === 2 && b.length === 2 && a[0] === b[1] && a[1] === b[0]) name = name.split(' ').reverse().join(' ');
+    }
+    const clean = cleanSpeakerName(name);
+    return !NOT_A_NAME.test(clean) && isPersonName(clean) ? clean : null;
+}
+
+/** A piece without `;` that may still hold several names with commas between them. */
+function splitCommas(piece: string, surnameFirst: boolean): string[] {
+    // `Jane Doe <j@x>, Richard Roe <r@x>`
+    if ((piece.match(/>/g)?.length ?? 0) > 1) return piece.match(/[^>]*>|[^>]+$/g) ?? [piece];
+    const bare = piece.replace(ADDRESS, ' ').replace(/\([^()]*\)/g, ' ');
+    const parts = bare.split(',').map((p) => p.trim()).filter((p) => p !== '');
+    if (parts.length < 2) return [piece];
+    const [left, right] = parts.map((p) => p.split(/\s+/).length);
+    const oneReversed = parts.length === 2 && (surnameFirst || left === 1 || right === 1 || PARTICLE.test(parts[0]));
+    return oneReversed ? [piece] : piece.split(',');
+}
+
+/** The people named in the text, each once, in the order given, with what each answered and how many the headers count. */
+export function readInvite(text: string): InviteText {
+    const lines = text.slice(0, MAX_TEXT).split(/\r?\n/);
+    // A list with `;`, with role lines under the names or with several lines of `Surname, First` writes names surname first: a comma there
+    // does not part two people.
+    const reversedLines = lines.filter((l) => l.replace(ADDRESS, '').split(',').length === 2).length;
+    const surnameFirst = text.includes(';') || reversedLines > 1 || lines.some((l) => ROLE_LINE.test(l) || HEADER.test(l.trim()));
+    const rows: InviteRow[] = [];
+    let section: InviteResponse | undefined;
+    let stated: number | null = null;
+    for (const line of lines) {
+        const header = HEADER.exec(line.trim());
+        if (header) {
+            section = answerOf(header[1]);
+            stated = (stated ?? 0) + Number(header[2] ?? header[3]);
+            continue;
+        }
+        const columns = line.split(/[\t;•]/);
+        // A table row carries its own answer in a column.
+        const own = columns.length > 1 ? columns.map(answerOf).find((a) => a !== undefined) : undefined;
+        for (const column of columns) {
+            const piece = column.replace(LABEL, ' ').trim();
+            if (piece === '' || NOT_A_NAME.test(piece)) continue;
+            for (const entry of splitCommas(withoutInitials(piece), surnameFirst || piece.includes('@'))) {
+                const name = oneName(entry.replace(LABEL, ' '));
+                if (name === null) continue;
+                const response = own ?? section;
+                const had = rows.find((r) => sameFullName(r.name, name));
+                if (had) had.response ??= response;
+                else if (rows.length < MAX_INVITED) rows.push({ name, ...(response ? { response } : {}) });
+            }
+        }
+    }
+    return { rows, stated };
+}
+
+/** The names alone. */
+export const parseInvite = (text: string): string[] => readInvite(text).rows.map((r) => r.name);

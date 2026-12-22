@@ -351,6 +351,8 @@ export const GUIDANCE_CODES = [
     'meeting-names-transcript-changed',
     'meeting-names-actions-changed',
     'meeting-names-note-missing',
+    'meeting-invite-no-pictures',
+    'meeting-invite-picture-failed',
     'meeting-names-waiting',
     'meeting-note-spelling-refused',
     'meeting-note-plan-changed',

@@ -10895,6 +10895,12 @@
 .ai-organiser-names-lines { max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; padding: var(--size-4-2); margin-block: var(--size-2-2); background-color: var(--background-secondary); font-size: var(--font-smaller); }
 .ai-organiser-names-remember { margin-block: var(--size-4-2); overflow-wrap: anywhere; }
 .ai-organiser-names-paste { width: 100%; resize: vertical; }
+.ai-organiser-names-invite { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: var(--size-4-2); margin-bottom: var(--size-4-2); overflow-wrap: anywhere; }
+.ai-organiser-names-invite .ai-organiser-names-line { margin-block: var(--size-2-2); }
+.ai-organiser-names-invite .ai-organiser-names-line button { height: auto; max-width: 100%; white-space: normal; }
+.ai-organiser-names-invite-text { width: 100%; resize: vertical; }
+.ai-organiser-names-invite-thumb { display: block; max-width: 100%; max-height: 20vh; margin-block: var(--size-2-2); }
+.ai-organiser-names-invite-list { max-height: 30vh; overflow-y: auto; }
 .ai-organiser-people-list { max-height: 40vh; overflow-y: auto; }
 
 /* ── Processing consent ────────────────────────────────────────────────────────────── */

@@ -144,6 +144,8 @@ export interface JournalEntry {
     inbox?: InboxOrigin;
     /** The note was given the "Name the speakers" line (see `namesWaitingBlock.ts`). Cleared only once the line is seen to be gone, so a failed removal is tried again at start. */
     namesLine?: true;
+    /** The most speakers to look for in this recording, from its invite; absent: the setting */
+    maxSpeakers?: number;
 }
 
 export interface ProcessingJournal {
@@ -246,6 +248,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(source ? { source } : {}),
         ...(inbox ? { inbox } : {}),
         ...(raw.namesLine === true ? { namesLine: true as const } : {}),
+        ...(Number.isInteger(raw.maxSpeakers) && (raw.maxSpeakers as number) >= 2 && (raw.maxSpeakers as number) <= 35 ? { maxSpeakers: raw.maxSpeakers as number } : {}),
     };
 }
 
