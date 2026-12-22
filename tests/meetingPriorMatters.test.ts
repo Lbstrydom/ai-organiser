@@ -1,7 +1,7 @@
 /**
- * A remake accounts for the matters the note it replaces showed: one the new reading passed over comes back only when the transcript holds
- * the whole line, every clause of it; one it does not hold, in whole or in part, is dropped; and one the new reading tells in other words is
- * never added twice. Invented content.
+ * A remake accounts for the matters the note it replaces showed: one the new reading passed over comes back as the note said it; only when
+ * the talk changed since the note was made must the transcript hold the whole line, every clause of it, or it is dropped; and one the new
+ * reading tells in other words is never added twice. Invented content.
  */
 import { describe, expect, it } from 'vitest';
 import { settleEvidence, type SettledMinutes } from '../src/services/minutes/minutesEvidence';
@@ -40,8 +40,8 @@ const LANTERN_WRONG: PriorMatter = { kind: 'later', text: 'Postpone the lantern 
 const CATERER: PriorMatter = { kind: 'risk', text: 'The caterer cancelled the booking yesterday evening' };
 
 describe('a remake that passed over earlier matters', () => {
-    it('keeps each one the transcript holds whole, as its own kind, and drops the one it does not hold', () => {
-        const out = carryForward(reading(), [MARQUEE, ORCHARD, HEDGE, LANTERN, CATERER], LINES);
+    it('after the talk changed: keeps each one the transcript holds whole, as its own kind, and drops the one it does not hold', () => {
+        const out = carryForward(reading(), [MARQUEE, ORCHARD, HEDGE, LANTERN, CATERER], LINES, { talkChanged: true });
         expect(out.carried).toEqual([MARQUEE, ORCHARD, HEDGE, LANTERN]);
         expect(out.dropped).toEqual([CATERER]);
         const rows = minutesRows(out.settled).map((r) => [r.kind, r.text]);
@@ -56,8 +56,8 @@ describe('a remake that passed over earlier matters', () => {
         expect(minutesRows(out.settled).find((r) => r.kind === 'risk')).toMatchObject({ text: MARQUEE.text, at: '00:20' });
     });
 
-    it('drops a line whose first part the talk holds and whose reason it does not, and never trims it to the part found', () => {
-        const out = carryForward(reading(), [LANTERN_WRONG], LINES);
+    it('after the talk changed: drops a line whose first part the talk holds and whose reason it does not, and never trims it to the part found', () => {
+        const out = carryForward(reading(), [LANTERN_WRONG], LINES, { talkChanged: true });
         expect(out).toMatchObject({ carried: [], dropped: [LANTERN_WRONG] });
         expect(minutesRows(out.settled).some((r) => r.text.includes('lantern'))).toBe(false);
         // Every clause is looked for by itself: brackets, "because", "since", a dash and a semicolon all split a line
@@ -69,7 +69,7 @@ describe('a remake that passed over earlier matters', () => {
         // Each clause is said, but an hour apart: no one stretch of talk holds the line
         expect(heldAt('The treasurer refused to sign the invoices', LINES)).toBe(3900);
         expect(heldAt('Postpone the lantern purchase until spring (the treasurer refused to sign the invoices)', LINES)).toBeNull();
-        expect(carryForward(reading(), [LANTERN_WRONG], LINES).dropped).toEqual([LANTERN_WRONG]);
+        expect(carryForward(reading(), [LANTERN_WRONG], LINES, { talkChanged: true }).dropped).toEqual([LANTERN_WRONG]);
     });
 
     it('adds nothing twice: a matter the new reading tells in other words stays as the new reading says it', () => {
@@ -81,10 +81,24 @@ describe('a remake that passed over earlier matters', () => {
         expect(out.settled).toBe(fresh);
     });
 
-    it('changes nothing without earlier matters, and leaves a matter too short to judge to the new reading', () => {
+    it('changes nothing without earlier matters, and keeps a matter too short to judge unless a line of the new reading says it whole', () => {
         const fresh = reading();
         expect(carryForward(fresh, [], LINES).settled).toBe(fresh);
-        expect(carryForward(fresh, [{ kind: 'risk', text: 'Storm damage' }], LINES)).toEqual({ settled: fresh, carried: [], dropped: [] });
+        const SHORT: PriorMatter = { kind: 'risk', text: 'Storm damage' };
+        expect(carryForward(fresh, [SHORT], LINES).carried).toEqual([SHORT]);
+        const told = reading({ risks: [{ text: 'Storm damage to the rented marquee is possible on arrival.' }] });
+        expect(carryForward(told, [SHORT], LINES)).toEqual({ settled: told, carried: [], dropped: [] });
+    });
+
+    it('with the talk unchanged, keeps every line the new reading passed over, even one the talk does not hold word for word', () => {
+        const out = carryForward(reading(), [MARQUEE, LANTERN_WRONG, CATERER], LINES);
+        expect(out.carried).toEqual([MARQUEE, LANTERN_WRONG, CATERER]);
+        expect(out.dropped).toEqual([]);
+        const rows = minutesRows(out.settled);
+        expect(rows.filter((r) => r.kind === 'risk').map((r) => r.text)).toEqual([MARQUEE.text, CATERER.text]);
+        // The time stays where the talk holds the line, and a line it does not hold has none
+        expect(rows.find((r) => r.text === MARQUEE.text)?.at).toBe('00:20');
+        expect(rows.find((r) => r.text === CATERER.text)?.at).toBeUndefined();
     });
 });
 
@@ -114,15 +128,15 @@ describe('the matters of the previous version', () => {
         const note = `## Decided\n\n- ${ORCHARD.text}\n\n## Still open\n\n- Risk: ${MARQUEE.text}\n- Put off: ${LANTERN.text}\n`;
         expect(priorMattersOf(brief, note)).toEqual([ORCHARD, MARQUEE, LANTERN]);
     });
-    // The person changed the line: the line is theirs, and the old matter is not carried over it
+    // The person changed the line: the line is theirs, and it is carried as they wrote it, never as the old matter
     for (const [what, edited] of [
-        ['a negation put in front', `- Do not approve: ${ORCHARD.text}`],
-        ['a verdict put after it', `- ${ORCHARD.text} — dismissed`],
-        ['a label put in front', `- Rejected alternative: ${ORCHARD.text}`],
+        ['a negation put in front', `Do not approve: ${ORCHARD.text}`],
+        ['a verdict put after it', `${ORCHARD.text} — dismissed`],
+        ['a label put in front', `Rejected alternative: ${ORCHARD.text}`],
     ] as const) {
-        it(`leave out a line the person changed: ${what}`, () => {
-            const note = `## Decided\n\n${edited}\n\n## Still open\n\n- Risk: ${MARQUEE.text}\n`;
-            expect(priorMattersOf(brief, note)).toEqual([MARQUEE]);
+        it(`carry a line the person changed in their own words: ${what}`, () => {
+            const note = `## Decided\n\n- ${edited}\n\n## Still open\n\n- Risk: ${MARQUEE.text}\n`;
+            expect(priorMattersOf(brief, note)).toEqual([{ kind: 'decision', text: edited }, MARQUEE]);
         });
     }
     it('count a line the same when only case, punctuation, the bullet or a quote mark differ', () => {

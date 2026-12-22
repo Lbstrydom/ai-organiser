@@ -92,6 +92,8 @@ export interface BriefInput {
     shape: string;
     /** The reader's names */
     reader: readonly string[];
+    /** What the talk was (`ExecBriefV1.heard`), kept with the brief */
+    heard?: string;
 }
 
 export interface BriefBullet { kind: 'upshot' | 'blocking'; text: string; ids: string[] }
@@ -563,6 +565,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
         ...(agenda ? { agenda } : {}),
         detail: { header, byPoint, alsoDiscussed, dropped, small, checks: withoutMarkers(input.checks), shape: '' },
         emphasis: 'default',
+        ...(input.heard !== undefined ? { heard: input.heard } : {}),
     };
     // The builder never makes what the stored validator would refuse on reuse
     if (!isExecBrief(brief)) return err('brief-invalid');
@@ -623,6 +626,7 @@ export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
         if (!isRecord(a) || !Number.isInteger(a.covered) || !Number.isInteger(a.total) || (a.covered as number) < 0 || (a.total as number) < 1 || (a.covered as number) > (a.total as number)) return false;
         if (!Array.isArray(a.none) || a.none.length !== (a.total as number) - (a.covered as number) || !a.none.every((p) => plain(p, BRIEF_BOUNDS.line))) return false;
     }
+    if (v.heard !== undefined && !(typeof v.heard === 'string' && /^[0-9a-f]{16,128}$/.test(v.heard))) return false;
     const d = v.detail;
     if (!isRecord(d) || !Array.isArray(d.header) || !d.header.every((h) => typeof h === 'string' && !/[\r\n]/.test(h)) || !lines(d.byPoint) || !lines(d.alsoDiscussed) || !lines(d.dropped) || !lines(d.small) || typeof d.checks !== 'string' || typeof d.shape !== 'string' || /[\r\n]/.test(d.shape)) return false;
     // Owned-block markers in the free text would end a block early

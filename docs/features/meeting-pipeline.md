@@ -159,6 +159,10 @@ Invariants:
   echoes), its first answer only (a first answer that cannot be checked is still the one, and a later one never stands in), and a time that is a stamp of a transcript line (`SettledMinutes.agendaSaid`). Talked about with such a time is
   "discussed, nothing recorded (mm:ss)" (state `discussed`, heading "Discussed, nothing recorded" in the agenda file); not talked about is
   "not discussed"; only a point the reading said nothing usable of is "not clear". It is made from the checked reading in every minutes style.
+  **A heading is settled by a settled point under it** (2026-12-22): the reading ties an item to the most specific point, so a heading point
+  ("Ordering") with no item of its own whose words all stand, as whole words, in a longer point that its own items settled ("Switch the
+  ordering screen off in the live shop …") is settled too. Only a settled point covers another, a point with an item keeps its own state, and a
+  point the reading said was not talked about stays "not discussed".
   **A point's label is its own words, never cut mid-line**: `clausePoint` (`meetingFunctions.ts`, 80 characters in the check, 60 elsewhere) keeps
   the whole point when it fits, else ends at its first clause break or at the last whole word, never on a word that leaves it hanging ("and",
   "of the") and never with "…"; the agenda file has the point whole.
@@ -504,16 +508,41 @@ style; guided is read as standard). A long meeting is told part by part, and the
 - **The check of a render never judges what was said.** A finding of `lintBrief` or `lintMeetingNote` stops the note for good, so each check looks only for what the render itself could get wrong, and words from the meeting, the agenda or the person's notes must never cause one (`tests/meetingBriefOwnWords.test.ts`). A moment of the recording at the top is found by comparing with the brief (one of its own lines with a time put behind it), so "Lunch moves to noon (12:30)" passes. A row whose words open with a checkbox ("[x] Approved") is written without it, as in the classic minutes. A model bullet that opens with "Your move:" is dropped, because that line is the app's own.
 - **One extent and one fence rule.** `sectionEnd`, `fencedLines`, `fenceOpener` and `fenceCloses` in `meetingNoteFormat.ts` say where a section ends and what is code, for the actions, the Bottom line, the check of the render and the Word export.
 - **"Your move" follows the actions.** Every brief write renders the Bottom line through one function (`rebuildBottom` in `execBriefFinish.ts`): the brief's bullets plus the one "Your move" made from the action lines as they stand. A first write and a remake render their own brief (`finalizeBrief`) and keep it in `<plugin>/plaud-processing/<meeting id>.briefs.json`, keyed by the write id the glance marker carries (`keepBrief`, the ten newest, `BRIEF_STORE_KEEP`, so a note several remakes back still finds its brief). The store is written right after the note, so the note stays the source of truth. A write that changes actions without a remake (actions moved by a names answer, every action edit of the Update box) calls `refreshYourMove` with that store. It rebuilds the Bottom line only while the section is exactly what the stored brief rendered, apart from the "Your move" line, and never reads bullets from the note's text. A Bottom line the person changed is a hand edit, like a touched action list: it is left byte for byte, the action change is still written, and the window says "You edited the Bottom line, so Your move was not updated." The store reader returns `ok(null)` when there is no store and `err` when the store cannot be read or is invalid. Callers map `err` to "unchecked" (`refreshFromStore`). Unchecked, like a store with no brief for the note's write id, leaves the Bottom line as it is the same way, with its own notice. The write id comes from the glance marker that the fence-aware section finder found, so an example marker inside fenced code is never used. The notice is kept with the steps record, so a retry after a later step failed still shows it. A remake renders the Bottom line again from its new brief and shows it in Review changes.
-- **A remake keeps what the note it replaces showed, when the talk holds it** (`priorMatters.ts`, 2026-12-21). Every remake reads anew, so a
-  second reading can pass over a decision, open question, risk, proposal or put-off item the first one gave. A remake of a brief note takes the
-  Decided and Still open lines of the stored brief its glance marker names (`glanceWriteId`), and each option under Options weighed (by its
-  name, as a matter not agreed; a later note under a line is the person's own and comes back from their notes), only those a line of those sections still equals
-  as rendered (`reflected` over `reflectedLines`, the Agenda check's normalisation: case, punctuation, the bullet and `>` aside, signs and digits
-  kept; never a substring). A line taken out stays out, even when its words stand elsewhere in the note, and a line the person changed ("Do not
-  approve: …", "… — dismissed", "Rejected alternative: …") is theirs: the old matter is not carried over it. Each one the new reading already tells
-  (`heldBy`: `tellsMatter` either way against every row, or three shared words of substance by stem, half of the shorter line's, two of them
-  words that stand in at most two rows) is left to the new reading. Any other comes back, as its own kind and in its own words, only when the
-  transcript holds the whole line (`heldAt` in `heldTalk.ts`, 2026-12-21): one stretch of three minutes holds every clause (split at brackets,
+- **A remake keeps what the note it replaces showed** (`priorMatters.ts`, 2026-12-21; reworked 2026-12-22). Every remake reads anew, so a
+  second reading can pass over a decision, open question, risk, proposal or put-off item the first one gave. The rule: **every Decided and
+  Still open line the note still shows is kept, unless the new reading shows the same matter in Decided or Still open (its wording then wins),
+  or the person took the line out.** A line taken out while the remake runs counts too: at the moment of writing, both write paths (with and
+  without a names answer) leave out of the brief every line the snapshot showed and the note no longer shows (`withoutTakenOut`), with any
+  Bottom line bullet resting on it (none left: the code's counts line), and keep that brief. The inputs check (`inputsDigest`) counts the
+  earlier matters under the same condition as the making: a remake, to a brief note, with the functions on.
+  - **The lines come from the note itself** (`priorMattersOf`), never only from the brief store, which is a plugin-folder file that does not
+    sync and was once lost whole: the top bullets under the note's own `## Decided` (a decision) and `## Still open` (by label: `Risk:`,
+    `Put off:`, `Not agreed:`; any other line an open question), outside fenced code, and each option under `Options weighed:` (a matter not
+    agreed, by its name). Lines indented under another (a later note) are the person's own, read again from their notes. A line the person
+    changed is carried as they wrote it; a line taken out stays out, even when its words stand elsewhere. The stored brief of the note's write
+    (`glanceWriteId`), when on file, is a hint only: a line it rendered (`reflected`) takes its id's kind and its exact words. Only a brief note
+    (`aio-layout: brief`) has these lines; a classic note is not covered.
+  - **Only Decided and Still open rows of the new reading hold a matter** (`heldBy` against those rows: `tellsMatter` either way, or three
+    shared words of substance by stem, half of the shorter line's, two in at most two rows). An action, a Worth knowing or Also discussed point
+    or a row of the detailed minutes about the same subject holds nothing: an action "Call the mill about flour deliveries" never takes the
+    place of the risk "Flour deliveries may stop over the holidays". A line too short for `tellsMatter` is held only by a row
+    that says it whole (`repeatsLine`).
+  - **The talk is checked again only when it changed.** Each brief keeps `heard`, a hash of every transcript line's time and words (the added
+    call transcript and spelling corrections included, speaker names not, since naming is a model call that can differ per run). A remake whose
+    talk hashes differently (`talkChanged`) drops a line the talk does not hold whole (`heldAt` in `heldTalk.ts`, below); the same talk, or a
+    brief from before `heard` was kept, or no brief on file, keeps every line: an earlier reading of the same talk grounded it already, and a
+    word test only lost lines (5 of 13 of a real note). A carried line keeps the time `heldAt` finds, when it finds one.
+  - **"prod" is "production".** `sameWord` writes out short forms said as often as the word (`SHORT_FORM` in `execBriefFigure.ts`: prod, dev,
+    env, config, admin, repo, info, spec, a plural too), so "Ordering mode will be disabled in production" and "The ordering function will be
+    disabled in prod" are one matter, never shown twice.
+  - **The brief store loses only a bad entry.** `parseBriefStore` leaves out a brief that is not valid and keeps the others (it used to discard
+    the whole store, and the next write kept only the newest brief), and logs it; reading never rewrites the store, so a left-out entry leaves
+    the file only when a new brief is kept anyway. A store of another version or meeting is still unreadable.
+  - Measured on a real remake pair: 15 of 15 lines of the original stayed at the top (12 before), and 13 of 13 of the next (12 before), with
+    no matter twice. The price: a wrong line of an earlier reading stays until the person deletes it, and a rewording the same-matter test
+    misses stands twice until they delete one.
+
+  `heldAt`, the check of a changed talk: one stretch of three minutes holds every clause (split at brackets,
   semicolons, "because", "since" and a dash), by two tests apart: all its numbers (each with a unit that agrees when both sides say one: "40 hours" is not "40 euros"), and three in five of its other words by stem ("harbours"
   holds "harbour") with one that is not everywhere in the talk; the speaker's name counts as said in a line. Numbers are read whole
   (`plainWordsOf`: "twenty-five" is 25, "one hundred and five" 105, "two thousand" 2000, "1.5" one number, digits before a scale word joined too: "2 million" is "two million" is 2000000, "1.5 million" 1500000; "sixty or
@@ -522,14 +551,11 @@ style; guided is read as standard). A long meeting is told part by part, and the
   the clause has one, both ways; a negation in another line, about something else, turns nothing around; a line opening with "no" answers
   what came before. Those lines are read only for a stretch whose counts already hold every clause. The stretch slides once over the talk with its
   words counted, and the same reading of numbers, with the unit after each (`numbersWithUnits`, `unitsAgree`: ms is not seconds, a
-  percentage is never a plain number), is what `numbersSaid` compares figures by. The lines carried are read only under their own section's
-  heading, never a callout elsewhere. Briefs are kept one turn per store file (`keepBriefIn`, `oneAtATimeByKey`), so two writes of one
-  meeting that finish together each keep theirs. Unlike `talkTimes` it does not ask that the stretch be the only place the words stand, so a line about a matter the
-  meeting came back to is carried (the earlier rule dropped 11 of 15 lines of a real remake). Worth knowing is not carried: a point told is the
-  reading's to pick, and one in other words would stand twice. One clause not found drops the whole matter; a line is never trimmed to the part found, and nothing is invented. A put-off line
-  keeps the reason it was shown with; the brief pairs a deferred item's reason with its row by the row's words, never by its place in the list. Too short to judge: left to the new reading. A remake reads the note once: `regenerate` passes that
-  snapshot to the making and to the check of its inputs (`inputsDigest`), and the agenda, documents, kept parts and earlier matters all come from it. The earlier matters, their exact lines, are part of that digest (only when there are some), so a text made for a refused try is not reused after the person changes Decided or Still open. No stored brief or a store that cannot be read: the remake reads as before. Classic notes
-  have no stored brief, so they are not covered.
+  percentage is never a plain number), is what `numbersSaid` compares figures by. Briefs are kept one turn per store file (`keepBriefIn`, `oneAtATimeByKey`), so two writes of one
+  meeting that finish together each keep theirs. Worth knowing is not carried: a point told is the
+  reading's to pick, and one in other words would stand twice. A line is never trimmed to the part found, and nothing is invented. A put-off line
+  keeps the reason it was shown with; the brief pairs a deferred item's reason with its row by the row's words, never by its place in the list. A remake reads the note once: `regenerate` passes that
+  snapshot to the making and to the check of its inputs (`inputsDigest`), and the agenda, documents, kept parts and earlier matters all come from it. The earlier matters, their exact lines, are part of that digest (only when there are some), so a text made for a refused try is not reused after the person changes Decided or Still open.
 - **A remake changes the layout only when it is safe.** `planLayout` changes a note to the chosen layout only while its actions heading is unchanged. `finishLayout` writes the property, compares the action set and renders the Bottom line. `remadeNote` in `remakeActions.ts` holds the fixed order of a remake's edit, for the runtime and its tests.
 - **The Word export reads a brief note by its own sections** (`meetingDocument.ts`). Bottom line, Decided and Still open belong to the glance block. Agenda, Worth knowing, Added since the meeting and Detailed minutes belong to the minutes block. The actions are titled "Next steps". A note whose `aio-layout` property was deleted is read as a classic note, so its brief headings count as the person's own text and nothing is lost. The team copy and the review button find the actions under `## Next steps` in the same way.
 

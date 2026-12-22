@@ -111,9 +111,15 @@ const STRENGTH: ReadonlyArray<(kind: EntryKind) => boolean> = [
  * the first), the strongest of them. A point no item names takes what the reading said of the point itself (`said`, its `agenda_points`):
  * talked about, with the time it was taken up, is "discussed"; not talked about is "not discussed". Only a point the reading said
  * nothing usable of is "not clear".
+ *
+ * An agenda often has headings ("Ordering") with the points under them ("Switch the ordering screen off in the live shop"), and
+ * the reading ties an item to the most specific one. So a point no item names whose words all stand, as whole words, in another point that
+ * was settled is settled too: the point under it covers it. Only a settled point covers another, only a longer one, and never a point the
+ * reading said was not talked about.
  */
 export function meetingAgendaPoints(points: readonly string[], items: readonly { kind: EntryKind; agenda?: number; at?: string }[], said: readonly AgendaSaid[] = []): AgendaPoint[] {
-    return points.slice(0, MAX_AGENDA_POINTS).map((words, i): AgendaPoint => {
+    const kept = points.slice(0, MAX_AGENDA_POINTS);
+    const own = kept.map((words, i): AgendaPoint & { tied: boolean } => {
         const tied = items.filter((x) => x.agenda === i + 1);
         const its = tied.map((x) => x.kind);
         const strongest = STRENGTH.map((test) => its.find(test)).find((k) => k !== undefined);
@@ -121,11 +127,24 @@ export function meetingAgendaPoints(points: readonly string[], items: readonly {
         const at = of?.discussed ? secondsOf(of.at) : null;
         // The point's own time, checked against the transcript, when none of its items has one: the file says where it was taken up
         const timed = at !== null && !tied.some((x) => secondsOf(x.at) !== null) ? { said: { at, text: '' } } : {};
-        if (strongest !== undefined) return { words, state: ITEM_STATE[strongest], ...timed };
-        if (at !== null) return { words, state: 'discussed', said: { at, text: '' } };
-        return { words, state: of?.discussed === false ? 'not-discussed' : 'unsure' };
+        if (strongest !== undefined) return { words, state: ITEM_STATE[strongest], ...timed, tied: true };
+        if (at !== null) return { words, state: 'discussed', said: { at, text: '' }, tied: false };
+        return { words, state: of?.discussed === false ? 'not-discussed' : 'unsure', tied: false };
+    });
+    const wordsOf = kept.map(pointWords);
+    return own.map(({ tied, ...p }, i): AgendaPoint => {
+        const mine = wordsOf[i];
+        // A point the reading said was not talked about stays so: the heading rule never overrides what the reading said
+        const covered = !tied && p.state !== 'not-discussed' && mine.length > 0 && own.some((o, j) => j !== i && o.tied && o.state === 'settled'
+            && wordsOf[j].length > mine.length && mine.every((w) => wordsOf[j].includes(w)));
+        return covered ? { words: p.words, state: 'settled', ...(p.said ? { said: p.said } : {}) } : p;
     });
 }
+
+/** Words that name nothing of a point */
+const POINT_FILLER: ReadonlySet<string> = new Set(['and', 'the', 'for', 'with', 'from', 'into', 'its', 'our', 'any', 'all', 'per', 'via']);
+/** The words a point names: lower case, letters and digits, three letters or more */
+const pointWords = (text: string): string[] => [...new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !POINT_FILLER.has(w)))];
 
 /** The file's name without its extension and without a trailing " (1)" or " - Copy" style suffix a download or a copy adds. */
 export function cleanTitle(fileName: string): string {

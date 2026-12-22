@@ -175,8 +175,19 @@ export function subjectWordsOf(label: string): string[] {
     return out;
 }
 
-/** Whether two words are one, up to an ending of at most three letters ("book" and "booked", "price" and "prices") */
-export const sameWord = (a: string, b: string): boolean => a === b || (Math.min(a.length, b.length) >= 4 && Math.abs(a.length - b.length) <= 3 && (a.startsWith(b) || b.startsWith(a)));
+/**
+ * Short forms said in meetings as often as the word itself: "prod" is "production", whatever ending either has. Lower case, as words are
+ * compared. Only forms that mean one word in a meeting about work: "app" (also "apply") and "doc" (also "doctor") are not here.
+ */
+const SHORT_FORM: Readonly<Record<string, string>> = {
+    prod: 'production', dev: 'development', env: 'environment', config: 'configuration', admin: 'administrator', repo: 'repository',
+    info: 'information', spec: 'specification',
+};
+/** A word with its short form written out: "prods" is "productions", "configs" is "configurations" */
+const written = (w: string): string => SHORT_FORM[w] ?? (w.endsWith('s') && SHORT_FORM[w.slice(0, -1)] !== undefined ? `${SHORT_FORM[w.slice(0, -1)]}s` : w);
+const sameStem = (a: string, b: string): boolean => a === b || (Math.min(a.length, b.length) >= 4 && Math.abs(a.length - b.length) <= 3 && (a.startsWith(b) || b.startsWith(a)));
+/** Whether two words are one, up to an ending of at most three letters ("book" and "booked", "price" and "prices"), a short form written out ("prod" and "production") */
+export const sameWord = (a: string, b: string): boolean => sameStem(a, b) || sameStem(written(a), written(b));
 
 /** The share of `subject` found in `words`, as "covered at least two thirds" (one word needs that word; two need both; three need two) */
 export const subjectCovered = (subject: readonly string[], words: readonly string[]): boolean =>
