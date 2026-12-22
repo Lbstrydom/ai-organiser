@@ -14,7 +14,8 @@ import { SECTIONS_OUT_CHARS } from './glanceSections';
 import { parseSections } from './glanceSectionsParse';
 import type { LeanMinutes } from './leanMinutes';
 import { VOICE_BOUNDS, buildVoiceNotePrompt } from '../prompts/voiceNotePrompts';
-import { codeLevelsBrief } from './levelsBuild';
+import { buildLevels, type LevelsInput, type LevelsMade, type LevelsSource } from './levelsBuild';
+import { buildLevelsPrompt } from '../prompts/meetingLevelsPrompts';
 import { hasStoredBrief, isLevels, type Layout } from './meetingNoteFormat';
 import type { BriefMeetingContent, ClassicMeetingContent, Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
 import { codeOnlyBrief, buildBrief, type BriefInput, type ExecBriefV1 } from './execBrief';
@@ -29,7 +30,16 @@ export interface GenerateMeetingPorts {
     /** One model call; `err` is a transport or provider failure */
     callLlm(prompt: string, maxTokens: number, signal: AbortSignal): Promise<Result<LlmReply>>;
     /** The minutes core over the whole transcript: JSON actions and the rendered minutes markdown. `lean`: the parts, for minutes that leave out what the summary says */
-    minutes(lines: readonly TranscriptLine[], signal: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; /** Only for a brief target: the checked reading the brief is made from */ brief?: BriefInput }>>;
+    minutes(lines: readonly TranscriptLine[], signal: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; /** Only for a brief target: the checked reading the brief is made from */ brief?: BriefInput; /** Only for a layout in levels: what goes with the brief input */ levels?: LevelsSource }>>;
+    /**
+     * The topics call of a note in levels: the whole meeting in one call, its reply as read. An err 'too-long', 'cut-off' or 'unreadable'
+     * leaves the note code makes alone, and so does a failed call on the last try. Absent: code alone.
+     */
+    topics?(system: string, user: string, transcriptChars: number, signal: AbortSignal): Promise<Result<Record<string, unknown>>>;
+    /** The note's own kind, which a remake keeps */
+    levelsKind?: 'levels' | 'info';
+    /** The day of the meeting, YYYY-MM-DD */
+    meetingDay?: string;
     /** The deterministic spoken-task cues over the transcript text, merged into a voice note's actions */
     spokenTasks(text: string): string[];
     language: string;
@@ -43,7 +53,7 @@ export interface GenerateMeetingPorts {
     /**
      * The note layout this generation is for (plan D6): absent or 'classic' is today's path, unchanged. Every other layout is made from
      * `minutes().brief`; without that input it is an error, or, with `briefFallback` (a note written for the first time), the classic note
-     * from the same reading. The layouts in levels are made by code alone, without a model call.
+     * from the same reading. A layout in levels is made by `buildLevels`, which settles its kind: `levels` or `info`.
      */
     layout?: Layout;
     briefFallback?: boolean;
@@ -218,9 +228,35 @@ async function boundedCall<T>(
 
 // ---- the two generators ---------------------------------------------------------------------------------------------------------
 
-function levelsBrief(input: BriefInput, kind: 'levels' | 'info'): Result<{ brief: ExecBriefV1; title?: string }> {
-    const made = codeLevelsBrief(input, kind);
-    return made.ok ? ok({ brief: made.value }) : err('plaud-process-generate-failed');
+/** What the topics call may fail with that no new try would change: then the note is code's own */
+const NO_TOPICS: ReadonlySet<string> = new Set(['too-long', 'cut-off', 'unreadable']);
+
+/** The note in levels: one call writes its reading layers, code grounds them; without a usable reply, code makes the note alone. */
+async function levelsBrief(x: LevelsInput, p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<LevelsMade>> {
+    if (signal.aborted) return err('plaud-cancelled');
+    const alone = (why: string): Result<LevelsMade> => {
+        p.log(`The note in levels was made without the model (${why})`);
+        const made = buildLevels(x, null);
+        return made.ok ? made : err('plaud-process-generate-failed');
+    };
+    if (!p.topics) return alone('no call for it');
+    const transcript = linesToPrompt(x.lines);
+    const prompt = buildLevelsPrompt({
+        language: p.language,
+        ...(x.kind ? { kind: x.kind === 'info' ? 'information' as const : 'working' as const } : {}),
+        firstReading: x.input.rows.filter((r) => !r.twice).map((r) => `${r.id} | ${r.owner ?? ''} | ${r.text.replace(/\|/g, '/')}`).join('\n'),
+        transcript,
+    });
+    const reply = await p.topics(prompt.system, prompt.user, transcript.length, signal);
+    if (signal.aborted) return err('plaud-cancelled');
+    if (!reply.ok) {
+        if (NO_TOPICS.has(reply.error) || (p.briefLastTry && reply.error === 'plaud-process-generate-failed')) return alone(reply.error);
+        return err(reply.error);
+    }
+    const made = buildLevels(x, reply.value);
+    if (!made.ok) return alone('the reply did not pass its last check');
+    if (made.value.dropped > 0) p.log(`${made.value.dropped} item(s) of the reading layers dropped: not borne out by the transcript`);
+    return made;
 }
 
 /**
@@ -265,8 +301,18 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     if (layout !== undefined && hasStoredBrief(layout)) {
         if (signal.aborted) return err('plaud-cancelled');
         const input = minutes.value.brief;
+        if (input && isLevels(layout)) {
+            const source = minutes.value.levels ?? { actionIds: [], unsure: [], briefParts: [] };
+            const made = await levelsBrief({
+                input, source, actions: minutes.value.actions, lines,
+                ...(p.levelsKind ? { kind: p.levelsKind } : {}), ...(p.meetingDay ? { day: p.meetingDay } : {}),
+            }, p, signal);
+            if (!made.ok) return err(made.error);
+            const { brief, actions, title } = made.value;
+            return ok({ kind: 'meeting', layout: brief.levels?.kind ?? 'levels', brief, actions, ...(title ? { title } : {}) });
+        }
         if (input) {
-            const brief = isLevels(layout) ? levelsBrief(input, layout) : await generateBrief(input, lines, p, signal);
+            const brief = await generateBrief(input, lines, p, signal);
             if (!brief.ok) return err(brief.error);
             const content: BriefMeetingContent = { kind: 'meeting', layout, brief: brief.value.brief, actions: minutes.value.actions, ...(brief.value.title ? { title: brief.value.title } : {}) };
             return ok(content);

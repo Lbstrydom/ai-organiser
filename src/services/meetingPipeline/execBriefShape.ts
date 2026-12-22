@@ -33,7 +33,8 @@ export interface LevelsV1 {
 export interface Term { term: string; text: string; at?: string }
 export interface Topic { title: string; at?: string; bullets: Array<{ lead?: string; text: string; at?: string }> }
 export interface Change { id: string; text: string; from?: string; who?: string; at?: string }
-export interface QA { q: string; a?: string; at?: string }
+/** `id`: the open question of the reading it answers, which then has no line of its own */
+export interface QA { id?: string; q: string; a?: string; at?: string }
 /** `bullets`: the most under one topic of an information meeting that teaches; a working meeting takes {@link WORKING_BULLETS} */
 export const LEVELS_BOUNDS = { topics: 14, bullets: 8, changes: 8, meaning: 5, questions: 12, terms: 10, title: 80, lead: 40, text: 280 } as const;
 export const WORKING_BULLETS = 6;

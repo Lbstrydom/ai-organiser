@@ -45,6 +45,8 @@ import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } fr
 import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, keepNoteCopyIn, parseBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
 import { namesShown, renamedBrief, renamedNote, renamesOf, writtenNames } from './people/renameInNote';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
+import type { LevelsSource } from './levelsBuild';
+import { decodeWholeJson, modelRoom, readWhole } from '../minutes/wholeReading';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { removePropertyText } from '../../utils/frontmatterBlock';
@@ -169,6 +171,10 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 /** A request for a whole recording, or for a part of hours, can take this long */
 const SPEECH_LONG_TIMEOUT_MS = 30 * 60 * 1000;
+/** The topics call of a note in levels: its time, the room for its answer and the longest answer read */
+const TOPICS_MS = 300_000;
+const TOPICS_ROOM = 20_000;
+const TOPICS_MAX_CHARS = 200_000;
 /** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try with a copy it can read. */
 const LONG_COPY_FAILED = 'long-copy-failed';
 const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
@@ -2159,6 +2165,9 @@ export class ProcessingRuntime {
         // A brief made while the documents still counted has them in its hash: with the same documents now, the talk is the same
         if (documents.length > 0 && heard !== undefined && prior.heard === await hashText(JSON.stringify({ talk, documents: [words, documentKeys(documents)], notes }))) prior.heard = heard;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
+        // A remake keeps the note's own kind, and a list the person worked on stays a working meeting's; an older note follows the reading
+        const onNote = again && noteText !== null ? layoutOf(noteText) : 'classic';
+        const noteKind = isLevels(onNote) ? onNote : again && keeps ? 'levels' as const : undefined;
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
                 // Before each send, not only before the operation: the reading and naming before it took time.
@@ -2167,7 +2176,7 @@ export class ProcessingRuntime {
                 const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens, disableThinking: true, signal: sig, timeoutMs: 120_000 });
                 return r.success && r.content ? ok({ text: r.content, truncated: r.truncated === true }) : err('plaud-process-generate-failed');
             },
-            minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; brief?: BriefInput }>> => {
+            minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; brief?: BriefInput; levels?: LevelsSource }>> => {
                 try {
                     const allowed = await this.checkEgress('llm');
                     if (!allowed.ok) return err(allowed.error);
@@ -2232,7 +2241,12 @@ export class ProcessingRuntime {
                         // The brief is made from the same checked reading; the request that read it is the same either way.
                         const brief = hasStoredBrief(layout) && functions && lean.parts ? { ...briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames), ...(heard !== undefined ? { heard } : {}) } : undefined;
                         if (brief) this.readingUnused.add(entry.meetingId);
-                        return ok({ actions, markdown: lean.render(new Set()), lean, ...(brief ? { brief } : {}) });
+                        const levels: LevelsSource | undefined = brief && isLevels(layout) ? {
+                            actionIds: (content.json.actions ?? []).filter((a) => shown === null || shown.has(a.id)).map((a) => a.id),
+                            unsure: [...settled.unstated, ...settled.ownerOpen],
+                            briefParts: (reconciled ?? []).flatMap((part) => (part.level === 'brief' && part.brief !== null ? [{ title: part.title, brief: part.brief, spans: part.spans }] : [])),
+                        } : undefined;
+                        return ok({ actions, markdown: lean.render(new Set()), lean, ...(brief ? { brief } : {}), ...(levels ? { levels } : {}) });
                     }
                     const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);
                     const apart = settled ? asApart(settled, content.json.metadata?.style === 'detailed') : '';
@@ -2243,6 +2257,27 @@ export class ProcessingRuntime {
                 }
             },
             spokenTasks: (text: string) => spokenTasks(text).map((t) => t.text),
+            ...(isLevels(layout) ? {
+                meetingDay: this.recordedOf(entry),
+                ...(noteKind ? { levelsKind: noteKind } : {}),
+                topics: async (system: string, user: string, transcriptChars: number, sig: AbortSignal): Promise<Result<Record<string, unknown>>> => {
+                    const allowed = await this.checkEgress('llm');
+                    if (!allowed.ok) return err(allowed.error);
+                    const { serviceType, cloudServiceType, cloudModel } = plugin.settings;
+                    const started = Date.now();
+                    const read = await readWhole({
+                        system, user, transcriptChars, firstRoom: TOPICS_ROOM,
+                        model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
+                        call: (prompt, options) => summarizeText(pluginContext(plugin), prompt, options),
+                        decode: (answer) => (answer.length > TOPICS_MAX_CHARS ? 'unreadable' : decodeWholeJson(answer)),
+                        thinking: 'low', label: 'meeting-topics', budgetMs: TOPICS_MS, signal: sig,
+                    });
+                    logger.debug('MeetingPipeline', `The topics call took ${Math.round((Date.now() - started) / 1000)} s`);
+                    if (read.ok) return ok(read.value);
+                    if (read.error === 'cancelled') return err('plaud-cancelled');
+                    return err(read.error === 'provider' || read.error === 'timeout' ? 'plaud-process-generate-failed' : read.error);
+                },
+            } : {}),
             language,
             inputBudgetChars: 60_000,
             summaryBudgetChars: plugin.settings.serviceType === 'cloud'

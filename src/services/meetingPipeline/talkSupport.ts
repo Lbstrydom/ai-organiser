@@ -35,7 +35,9 @@ export interface Talk {
     /** Every number of `text` was said near `at` (or inside `span`); a year about the meeting's own counts when the talk there speaks of time */
     numbersSaid(text: string, at: string, span?: Span, seconds?: number): boolean;
     /** Enough words of `text` are in the talk near `at`, or in `item`, the line it belongs to */
-    wordsSaid(text: string, at: string, item?: string): boolean;
+    wordsSaid(text: string, at: string, item?: string, seconds?: number): boolean;
+    /** The words stand, as they are, in the talk within two minutes of `at` (four words or more) */
+    quoted(quote: string, at: string): boolean;
     /** The words within a minute of `at` hold one of `words` */
     saidAt(words: readonly string[], at: string): boolean;
     /** The talk's own words of one stretch, raw */
@@ -62,16 +64,20 @@ export function talkOf(lines: readonly TranscriptLine[], meetingYear?: number): 
             return plainWordsOf(text).filter(isNumber).every((n) => saidAs(n).some((f) => holds(idx, f))
                 || (meetingYear !== undefined && /^\d{4}$/.test(n) && Math.abs(Number(n) - meetingYear) <= 1 && TIME_WORD.test(around(at, NEAR_SECONDS))));
         },
-        wordsSaid(text, at, item) {
+        wordsSaid(text, at, item, seconds = NEAR_SECONDS) {
             const own = matterWordsOf(text).filter((w) => !isNumber(w));
             if (own.length === 0) return true;
-            const idx = near(at, NEAR_SECONDS);
+            const idx = near(at, seconds);
             const inItem = item === undefined ? [] : plainWordsOf(item);
             return own.filter((w) => holds(idx, w) || inItem.some((x) => sameWord(x, w))).length >= own.length * SAID_PART;
         },
         saidAt(wanted, at) {
             const idx = near(at, NEAREST_SECONDS);
             return wanted.some((w) => holds(idx, w));
+        },
+        quoted(quote, at) {
+            const said = plainWordsOf(quote);
+            return said.length >= 4 && ` ${plainWordsOf(around(at, 120)).join(' ')} `.includes(` ${said.join(' ')} `);
         },
         around,
     };

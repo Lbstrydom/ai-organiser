@@ -616,7 +616,7 @@ function isLevelsPart(x: unknown): x is NonNullable<ExecBriefV1['levels']> {
         && new Set((x.changes as Array<{ id: string }>).map((c) => c.id)).size === (x.changes as unknown[]).length)) return false;
     if (x.meaning !== undefined && !list(x.meaning, b.meaning, (m) => plain(m.text, b.text) && at(m.at))) return false;
     if (x.terms !== undefined && !list(x.terms, b.terms, (t) => plain(t.term, b.lead) && plain(t.text, b.text) && at(t.at))) return false;
-    return x.questions === undefined || list(x.questions, b.questions, (q) => plain(q.q, b.text) && opt(q.a, b.text) && at(q.at));
+    return x.questions === undefined || list(x.questions, b.questions, (q) => (q.id === undefined || (typeof q.id === 'string' && ID.test(q.id))) && plain(q.q, b.text) && opt(q.a, b.text) && at(q.at));
 }
 
 /** What a brief made now must be: {@link isStoredExecBrief}, and at most {@link WORTH_KNOWING_MAX} lines in Worth knowing, figures included. */
@@ -633,7 +633,7 @@ export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > BRIEF_BOUNDS.bullets) return false;
     for (const b of v.bottom) {
         if (!isRecord(b) || (b.by !== 'model' && b.by !== 'code') || !Array.isArray(b.ids) || !b.ids.every((id) => typeof id === 'string' && ID.test(id))) return false;
-        if (b.by === 'model' ? !text(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length === 0 || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length > 0) return false;
+        if (b.by === 'model' ? !text(b.text, BRIEF_BOUNDS.bulletChars) || (b.ids.length === 0 && v.levels === undefined) || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length > 0) return false;
     }
     if (v.bottom.some((b) => (b as { by: string }).by === 'code') && v.bottom.length !== 1) return false;
     const s = v.sections;
@@ -653,7 +653,7 @@ export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     if (/<!--|-->/.test(d.checks) || /<!--|-->/.test(d.shape) || d.header.some((h) => /<!--|-->/.test(h as string))) return false;
     const levels = v.levels;
     if (levels !== undefined && !(isLevelsPart(levels) && [s.worth, d.alsoDiscussed, d.dropped, d.small].every((l) => l.length === 0))) return false;
-    const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small, levels?.also ?? []].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
+    const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small, levels?.also ?? [], levels?.questions ?? []].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
     if (new Set(placed).size !== placed.length) return false;
     // In levels a model bullet may rest on any row the note shows, a change of an information meeting included
     if (levels !== undefined) {
