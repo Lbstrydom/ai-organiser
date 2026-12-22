@@ -5,6 +5,7 @@
 import type AIOrganiserPlugin from '../../main';
 import type { Result } from '../../core/result';
 import type { AdapterType } from '../adapters';
+import { logger } from '../../utils/logger';
 import { ALL_ADAPTERS, PROVIDER_DEFAULT_MODEL } from '../adapters/providerRegistry';
 import { resolveProviderConnection } from '../apiKeyHelpers';
 import { effectiveAzureClaudeDeployment, effectiveAzureGptModel } from '../azure/azureModelSync';
@@ -86,7 +87,8 @@ export async function describeReview(plugin: AIOrganiserPlugin): Promise<ReviewP
         const writer = inUse(w.resolved.value.provider, w.resolved.value.resolvedModel);
         const reviewer = fallback ? main : inUse(got.provider, got.resolvedModel);
         return { writer, reviewer, relation: relationOf(writer, reviewer), ...(fallback ? { fallback } : {}), chosen, automatic };
-    } catch {
+    } catch (e) {
+        logger.warn('Presentation', `who writes and reviews could not be read: ${e instanceof Error ? e.name : 'error'}`);
         return null;
     }
 }

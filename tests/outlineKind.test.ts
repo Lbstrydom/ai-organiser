@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { otherKind, outlineKindFor } from '../src/services/presentationIr/outlineKind';
+import { markdownToStoryboard } from '../src/services/presentationIr/dotDashParser';
 
 describe('outlineKindFor', () => {
     it.each([
@@ -19,5 +20,16 @@ describe('outlineKindFor', () => {
     it('has one other kind', () => {
         expect(otherKind('persuade')).toBe('summarise');
         expect(otherKind('summarise')).toBe('persuade');
+    });
+});
+
+describe('the kind a saved outline has', () => {
+    const slide = '\n\n## The roof needs repair now\n- It leaks above the store\n';
+    it.each([
+        ['> **Thesis:** Use the **In one line:** format for every handover.', 'persuade'],
+        ['> **In one line:** The **Thesis:** label is gone.', 'summarise'],
+    ])('is read from the label only: %s', (line, kind) => {
+        const r = markdownToStoryboard(`${line}${slide}`);
+        expect(r.ok && r.value.kind).toBe(kind);
     });
 });

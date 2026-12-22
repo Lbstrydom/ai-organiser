@@ -93,12 +93,16 @@ function withoutComments(text: string): string {
             l = l.slice(end + 3);
             open = false;
         }
+        const kept: string[] = [];
+        let from = 0;
         let start = l.indexOf('<!--');
         for (let end = start < 0 ? -1 : l.indexOf('-->', start); end >= 0; end = start < 0 ? -1 : l.indexOf('-->', start)) {
-            l = l.slice(0, start) + l.slice(end + 3);
-            start = l.indexOf('<!--', start);
+            kept.push(l.slice(from, start));
+            from = end + 3;
+            start = l.indexOf('<!--', from);
         }
-        if (start >= 0 && i < lastEnd) { l = l.slice(0, start); open = true; }
+        if (start >= 0 && i < lastEnd) { kept.push(l.slice(from, start)); open = true; } else kept.push(l.slice(from));
+        l = kept.join('');
         if (!(began && l.trim() === '')) out.push(l);
     });
     return out.join('\n');

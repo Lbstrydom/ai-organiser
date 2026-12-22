@@ -109,15 +109,17 @@ const REVIEW_SOURCE_CHARS = 120_000;
 /** The most points a summary's reviewer may give. */
 const MAX_SUMMARY_FINDINGS = 5;
 
-/** The reviewer's prompt for an outline that summarises. */
-function buildSummaryCriticPrompt(storyboard: ConsultantStoryboard, inferential: readonly ClaimCheck[], catalog: readonly EvidenceSpan[], outputLanguage?: string): string {
+/** The reviewer's prompt for an outline that summarises. `sourced`: every number to verify came with its source text. */
+function buildSummaryCriticPrompt(storyboard: ConsultantStoryboard, inferential: readonly ClaimCheck[], catalog: readonly EvidenceSpan[], outputLanguage?: string): { prompt: string; sourced: boolean } {
     const langLine = outputLanguage && outputLanguage !== 'en' ? `\nWrite all messages in ${neutralise(outputLanguage)}.` : '';
+    let sourced = true;
     const slides = storyboard.slides.map((s, i) => `${i + 1}. id=${s.id} — ${neutralise(s.action_title)}${checklistDetail(s)}`).join('\n');
     const whole = catalog.reduce((n, s) => n + s.text.length, 0) <= REVIEW_SOURCE_CHARS;
     // Without the source at hand, a claim comes with the text it cites, as long as there is room
     let room = REVIEW_SOURCE_CHARS;
     const citedText = (c: ClaimCheck): string => {
         const text = neutralise(JSON.stringify(buildGroundingAuditPayload(c, catalog).cited_spans));
+        if (!whole && text.length > room) sourced = false;
         if (whole || text.length > room) return `cited spans: ${c.citedSpanIds.map(neutralise).join(', ')}`;
         room -= text.length;
         return `cited_sources=${text}`;
@@ -128,7 +130,7 @@ function buildSummaryCriticPrompt(storyboard: ConsultantStoryboard, inferential:
         : `(too long to give in full; its sections)\n${[...new Set(catalog.map((s) => s.section ?? ''))].filter(Boolean).map((s) => `- ${neutralise(s)}`).join('\n')}`;
     const missing = leftOutOf(catalog, storyboard).map((l) => (l.points ? `${l.name} (${l.points.missing} of ${l.points.of} points)` : l.name));
 
-    return `You are an INDEPENDENT reviewer. A colleague wrote a slide outline that SUMMARISES the source below for readers who were not there. Compare the outline with the source.${langLine}
+    const prompt = `You are an INDEPENDENT reviewer. A colleague wrote a slide outline that SUMMARISES the source below for readers who were not there. Compare the outline with the source.${langLine}
 
 <rules_the_outline_was_given>
 ${SUMMARY_RULES}
@@ -164,6 +166,7 @@ Return ONLY a JSON array (no prose, no markdown fences):
 [{"slideId":"<slide id or null>","dimension":"grounding|${SUMMARY_FAULT_KINDS.join('|')}","severity":"blocker|major|minor","message":"<one or two short sentences: what is wrong and what to change>"}]
 Return [] when the outline is sound.
 </output_format>`;
+    return { prompt, sourced };
 }
 
 /** The anchor each argument-fault kind must carry; an answer without it is dropped. */
@@ -214,7 +217,7 @@ export function buildStoryboardJudge(
         // deck is too small to have MECE/laddering structure.
         const summary = options.kind === 'summarise';
         if (!summary && grounding.inferential.length === 0 && storyboard.slides.length < 2) return { findings: [] };
-        const prompt = summary ? buildSummaryCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage) : buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage, options.criticChecklist === true);
+        const { prompt, sourced } = summary ? buildSummaryCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage) : { sourced: true, prompt: buildCriticPrompt(storyboard, grounding.inferential, catalog, options.outputLanguage, options.criticChecklist === true) };
         try {
             const r = await summarizeText(context, prompt, {
                 signal: options.signal,
@@ -234,7 +237,7 @@ export function buildStoryboardJudge(
             const reply = tryExtractJson(r.content);
             const reviewed = Array.isArray(reply) && (reply.length === 0 || findings.length > 0);
             if (!Array.isArray(reply) || (summary && !reviewed)) options.onFailure?.();
-            if (!options.getGeneratorFidelity && !options.onIndependence) return { findings, reviewed };
+            if (!options.getGeneratorFidelity && !options.onIndependence) return { findings, reviewed: reviewed && sourced };
             // The identity getter and the notice hook are auxiliary: a throw in either must not
             // discard findings the critic already produced.
             let independence: Independence = 'unknown';
@@ -248,7 +251,7 @@ export function buildStoryboardJudge(
             } catch (e) {
                 logger.warn('Presentation', `critic independence notice failed: ${e instanceof Error ? e.message : String(e)}`);
             }
-            return { findings: findings.map((f) => ({ ...f, criticIndependence: independence })), reviewed };
+            return { findings: findings.map((f) => ({ ...f, criticIndependence: independence })), reviewed: reviewed && sourced };
         } catch (e) {
             logger.warn('Presentation', `independent critic failed, using deterministic audit only: ${e instanceof Error ? e.message : String(e)}`);
             if (!options.signal?.aborted) options.onFailure?.();

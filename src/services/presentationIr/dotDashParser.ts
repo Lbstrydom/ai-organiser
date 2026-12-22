@@ -135,5 +135,5 @@ export function markdownToStoryboard(md: string, options: ParseOptions = {}): Re
         const f = parsed.error.issues[0];
         return err(`storyline: edited content is invalid — ${f.path.join('.')}: ${f.message}`);
     }
-    return ok({ storyboard: parsed.data, comments, kind: thesisM?.[0].includes('**In one line:**') ? 'summarise' : 'persuade' });
+    return ok({ storyboard: parsed.data, comments, kind: /^>\s*\*\*In one line:/.test(thesisM?.[0] ?? '') ? 'summarise' : 'persuade' });
 }

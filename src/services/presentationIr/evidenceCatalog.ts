@@ -72,7 +72,13 @@ function blocksOf(content: string): Block[] {
     };
     lines.forEach((line, i) => {
         const h = headingOf(i);
-        if (line === NO_SECTION) { flush(); path = []; return; }
+        if (line === NO_SECTION) {
+            flush();
+            if (heads.length > 0) blocks.push({ section: section(), text: heads.join('\n') });
+            heads = [];
+            path = [];
+            return;
+        }
         if (h && h[2]) {
             flush();
             // A heading with nothing under it, followed by one that is not below it, is still said

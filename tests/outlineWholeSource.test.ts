@@ -58,6 +58,16 @@ describe('outlineSourceText', () => {
         expect(spans.find((s) => s.text.includes('Repair'))?.section).toBe('Roof');
         expect(JSON.stringify(spans)).not.toContain('\\f');
     });
+    it('keeps a callout without text apart from what follows it', () => {
+        const spans = buildSourceCatalog([{ ref: 'a', content: outlineSourceText('Introduction\n\n> [!note]- Roof\n\nThe ferry service ends in January') }]).spans;
+        expect(spans.map((s) => s.text)).toEqual(['Introduction', 'Roof', 'The ferry service ends in January']);
+    });
+    it('removes every comment of a line', () => {
+        expect(outlineSourceText('a<!--1--> b<!--2--> c <!-- open')).toBe('a b c <!-- open');
+        const began = Date.now();
+        expect(outlineSourceText('x<!--c-->'.repeat(20_000))).toHaveLength(20_000);
+        expect(Date.now() - began).toBeLessThan(1000);
+    });
     it('stays quick on a line full of comment openings that never close', () => {
         const began = Date.now();
         outlineSourceText('<!-- unfinished '.repeat(20_000));
