@@ -58,6 +58,42 @@ export function resolveEndpoint(provider: AdapterType, plugin: AIOrganiserPlugin
 // getAzureApiKey moved to ./azure/azureKey to break the apiKeyHelpers ↔
 // resolveAzureCapability module cycle. Re-exported below for existing importers.
 
+/** What a service for one provider needs besides its model. */
+export interface ProviderConnection {
+    apiKey: string;
+    endpoint: string;
+    azureClaudeAuthHeader?: 'api-key' | 'bearer';
+}
+
+/**
+ * The connection of one provider the caller NAMED: its own key (SecretStorage first, then the
+ * plain-text settings) and its endpoint. Null when it is not set up. Azure goes through the Azure key and
+ * endpoint resolvers, so the shared Foundry key, the gateway and the api-version pins all apply, and a
+ * missing endpoint counts as not set up. Another provider's key is never returned. Never throws.
+ */
+export async function resolveProviderConnection(plugin: AIOrganiserPlugin, provider: AdapterType): Promise<ProviderConnection | null> {
+    const settings = plugin.settings;
+    try {
+        if (provider === 'azure-claude' || provider === 'azure-openai') {
+            const endpoint = resolveEndpoint(provider, plugin);
+            const apiKey = endpoint ? (await getAzureApiKey(plugin, provider))?.trim() : '';
+            if (!apiKey) return null;
+            return {
+                apiKey, endpoint,
+                ...(provider === 'azure-claude' ? { azureClaudeAuthHeader: settings.azureClaudeViaOpenAIGateway ? 'api-key' as const : 'bearer' as const } : {}),
+            };
+        }
+        const secrets = plugin.secretStorageService;
+        const stored = secrets.isAvailable() ? await secrets.resolveApiKey({ providerFallback: provider, useMainKeyFallback: false }) : null;
+        const apiKey = (stored || resolvePlainTextKey(settings, provider) || '').trim();
+        if (!apiKey) return null;
+        const own = settings.cloudServiceType === provider ? settings.cloudEndpoint : '';
+        return { apiKey, endpoint: own || resolveEndpoint(provider, plugin) };
+    } catch {
+        return null; // a locked key store reads as "not set up"
+    }
+}
+
 /**
  * Unified specialist provider configuration.
  * All specialist resolvers return this shape (or null).
