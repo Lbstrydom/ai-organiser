@@ -241,7 +241,12 @@ describe('the level the person is at, and a new folder there', () => {
         expect(findTwin('Strategies', level, offer, all)).toEqual({ folder: '3 Reference/Business/Strategy', offer: true });
         expect(findTwin('photography', level, offer, all)).toEqual({ folder: '3 Reference/Photography', offer: true });
         expect(findTwin('Old camera', level, offer, all)).toEqual({ folder: '4 Archive/Old cameras', offer: false });
+        expect(findTwin('Strategi', level, offer, all)).toEqual({ folder: '3 Reference/Business/Strategy', offer: true });
         expect(findTwin('Negotiation', level, offer, all)).toBeNull();
+        // Elsewhere only the same name counts: one letter apart is another subject
+        expect(findTwin('photography ', level, offer, all)).toEqual({ folder: '3 Reference/Photography', offer: true });
+        expect(findTwin('Photogrphy', level, offer, all)).toBeNull();
+        expect(findTwin('Power', level, ['1 Projects/Tower'], ['1 Projects/Tower'])).toBeNull();
     });
 
     it('a new folder named like a folder elsewhere in the vault is filed there instead, for both requests', async () => {

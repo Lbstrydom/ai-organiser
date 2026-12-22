@@ -95,13 +95,13 @@ export function childFolders(targets: readonly string[], parent: string): string
 const nameKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').replace(/s$/, '');
 
 /** An existing sub-folder whose name is the same as `name` or nearly (one edit from 5 letters, two from 8; case, spaces, punctuation and a plural ignored); null when none */
-export function nearSibling(name: string, siblings: readonly string[]): string | null {
+export function nearSibling(name: string, siblings: readonly string[], fuzzy = true): string | null {
     const key = nameKey(name);
     if (key === '') return null;
     const keyed = siblings.map((s) => ({ s, other: nameKey(s.split('/').pop() ?? '') }));
     // The same name wins; otherwise the closest within the allowance, the first of equals in name order.
     const same = keyed.find((k) => k.other === key);
-    if (same) return same.s;
+    if (same || !fuzzy) return same?.s ?? null;
     let best: { s: string; d: number } | null = null;
     for (const { s, other } of keyed) {
         const short = Math.min(key.length, other.length);
@@ -130,15 +130,16 @@ export function withinBudget(folders: readonly string[]): string[] {
 export type Twin = { folder: string; offer: boolean } | null;
 
 /**
- * The folder already there that a proposed new folder name matches, or nearly (`nearSibling`): first among `level` (the folders inside the
- * parent), then among the folders that may be offered, then among every folder of the vault. Never a twin of any of them is made.
+ * The folder already there that a proposed new folder name matches: first among `level` (the folders inside the parent, nearly the same name
+ * counts), then among the folders that may be offered, then among every folder of the vault (the same name only). Never a twin is made.
  */
 export function findTwin(name: string, level: readonly string[], offerable: readonly string[], everywhere: readonly string[]): Twin {
     const here = nearSibling(name, level);
     if (here !== null) return { folder: here, offer: offerable.includes(here) };
-    const elsewhere = nearSibling(name, offerable);
+    // Elsewhere, only the same name counts (case, spacing, punctuation, a plural): a letter apart is another subject ("Power", "Tower").
+    const elsewhere = nearSibling(name, offerable, false);
     if (elsewhere !== null) return { folder: elsewhere, offer: true };
-    const hidden = nearSibling(name, everywhere);
+    const hidden = nearSibling(name, everywhere, false);
     return hidden === null ? null : { folder: hidden, offer: false };
 }
 
