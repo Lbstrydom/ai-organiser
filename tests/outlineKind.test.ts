@@ -6,7 +6,7 @@ describe('outlineKindFor', () => {
         'Summarise this', 'Summarize this note for the board', 'Create an executive-style summary of this meeting', 'Give me a recap of the meeting',
         'Slides with the key points of this note', 'An overview of the attached report', 'Make slides of what was discussed', 'The main takeaways, please',
         'Executive summary presentation of the notes', 'Maak een samenvatting van deze notitie', 'Fasse zusammen: Zusammenfassung der Sitzung', 'Tee yhteenveto kokouksesta',
-        'Résumé de la réunion', 'Summarise this proposal', 'A recap of the committee recommendations', 'Summary of what was recommended', 'Overview of the business case', 'Summarise the meeting, with a summary slide first',
+        'Résumé de la réunion', 'Summarise this proposal', 'A recap of the committee recommendations', 'Summary of what was recommended', 'Overview of the business case', 'Summarise the meeting; do not recommend any action', 'Summarise the meeting, with a summary slide first',
     ])('summarise: %s', (q) => expect(outlineKindFor(q)).toBe('summarise'));
 
     it.each([

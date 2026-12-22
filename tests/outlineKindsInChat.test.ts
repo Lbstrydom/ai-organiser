@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PresentationModeHandler } from '../src/ui/chat/PresentationModeHandler';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
+import { buildDeckFromStoryline } from '../src/services/chat/consultantStoryboardPipeline';
 import { NOTE_LEVELS, TOPIC_LINES } from './helpers/outlineMeetingNote';
 
 vi.stubGlobal('window', globalThis);
@@ -65,6 +66,11 @@ describe('the kind of outline', () => {
         const { early } = await handler.runConsultantStage(run('Summarise this'), []);
         expect(early).toContain('Too long to read whole: only the first part of these was used: the open note.');
     });
+    it('keeps the open note first when it is attached as well', async () => {
+        const { handler, run } = setup('# Boats\n\nThe slipway is closed.');
+        await handler.runConsultantStage(run('Summarise this'), [{ kind: 'note', ref: 'Other.md', content: 'The rota is new.' }, { kind: 'note', ref: 'Boats.md', content: '# Boats\n\nThe slipway is closed.' }]);
+        expect((handler.pendingStoryline?.catalog as Array<{ source_ref: string }>).map((s) => s.source_ref)).toEqual(['active note', 'Other.md']);
+    });
     it('reads a note once when it is open and attached', async () => {
         const { handler, run } = setup('# Boats\n\nThe slipway is closed.');
         await handler.runConsultantStage(run('Summarise this'), [{ kind: 'note', ref: 'Boats.md', content: '# Boats\n\nThe slipway is closed.' }]);
@@ -126,7 +132,20 @@ describe('the switch', () => {
         await handler.runConsultantStage(run('Summarise this'), []);
         handler.sourceService = { resolve: async () => ({ usable: [{ kind: 'web-search', ref: 'ferries', content: '# Ferry news\n\nThe winter line is gone.' }] }) };
         await handler.tryHandleSearchCommand(run('/search winter ferry'));
+        handler.sourceService = { resolve: async () => ({ usable: [{ kind: 'web-search', ref: 'tides', content: 'High water at noon in the inner harbour. '.repeat(60_000) }] }) };
+        expect(JSON.stringify(await handler.tryHandleSearchCommand(run('/search tides')))).toContain('Too long to read whole');
         const ids = (handler.pendingStoryline?.catalog as Array<{ id: string }>).map((s) => s.id);
         expect(new Set(ids).size).toBe(ids.length);
+    });
+});
+
+describe('a summary that was saved as a note', () => {
+    it('is still checked as a summary when the slides are made from it', async () => {
+        const { handler, run } = setup();
+        answer = () => ({ success: true, content: reply('Summary', ['The committee chose oak; the larch goes back']).replace('Summary is told here', 'The board approved the budget; work awaits the council') });
+        await handler.runConsultantStage(run('Summarise this'), []);
+        const md = handler.pendingStoryline?.storylineMarkdown as string;
+        const built = (text: string) => { const r = buildDeckFromStoryline(text, []); if (!r.ok) throw new Error(r.error); return JSON.stringify([...r.value.audit.bySlide]); };
+        expect(built(md)).not.toBe(built(md.replace('**In one line:**', '**Thesis:**')));
     });
 });

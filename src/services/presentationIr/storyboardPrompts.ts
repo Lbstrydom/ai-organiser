@@ -7,7 +7,7 @@
  * aren't in a cited span.
  */
 import type { EvidenceSpan } from './consultantStoryboard';
-import { STORYBOARD_SCHEMA_VERSION } from './consultantStoryboard';
+import { MAX_SLIDES, STORYBOARD_SCHEMA_VERSION } from './consultantStoryboard';
 import { buildVisualSelectionGuide } from './visualSelection';
 import type { OutlineKind } from './outlineKind';
 
@@ -130,7 +130,7 @@ suggested_visual MUST equal visual_data.type. No unknown JSON keys (they are rej
 }
 
 function buildSummaryPrompt(userBrief: string, catalogBlock: string, langLine: string, targetLen: number, options: StoryboardPromptOptions): string {
-    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer when the sources hold less. Go over it, by three at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}
+    return `You prepare a slide outline that SUMMARISES its sources for readers who were not there.${langLine}${targetLen ? `\nAt most ${targetLen} slides; use fewer when the sources hold less. ${targetLen < MAX_SLIDES ? ` Go over it, to ${Math.min(MAX_SLIDES, targetLen + 3)} at most, only when the decisions, open questions and actions do not fit otherwise.` : ''}` : ''}
 
 <task>
 Read ALL of the sources below, to the end, before you write. List for yourself every matter they hold, decide which are the main ones, then write the outline. Output ONE JSON object — a ConsultantStoryboard — and nothing else.

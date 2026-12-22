@@ -652,9 +652,12 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (this.pendingStoryline) {
             const provider = settings.serviceType === 'local' ? 'local' : settings.cloudServiceType;
             // New ids only: the outline's slides cite the ids that are there.
-            const newSpans = gatherOutlineSources(undefined, found, computeSourceBudgetChars(provider, mainCapabilityModel(settings)), nextSpanId(this.pendingStoryline.catalog)).catalog;
-            this.pendingStoryline.catalog = [...this.pendingStoryline.catalog, ...newSpans];
-            return { finalContent: `${header}${findingsBlock}\n${t.slideSearchHintStoryline}` };
+            // Searches share what the sources left of the budget, with a quarter on top so that a full source still leaves room for one.
+            const old = this.pendingStoryline.catalog;
+            const room = computeSourceBudgetChars(provider, mainCapabilityModel(settings)) * 1.25 - old.reduce((n, s) => n + s.text.length, 0);
+            const { catalog: newSpans, cut } = gatherOutlineSources(undefined, found, Math.max(0, Math.floor(room)), nextSpanId(old));
+            this.pendingStoryline.catalog = [...old, ...newSpans];
+            return { finalContent: [`${header}${findingsBlock}`, cutLine(cut, t), t.slideSearchHintStoryline].filter(Boolean).join('\n') };
         }
         this.midConversationSources.push(...found);
         return { finalContent: `${header}${findingsBlock}\n${t.slideSearchHintDeck}` };

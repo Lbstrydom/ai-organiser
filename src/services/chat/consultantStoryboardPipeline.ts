@@ -101,7 +101,7 @@ export function buildDeckFromStoryline(
         const parsed = markdownToStoryboard(storylineMarkdown, parse);
         if (!parsed.ok) return parsed;
         const grounding = selfCheckStoryboard(parsed.value.storyboard, catalog);
-        const audit = auditStoryboard(parsed.value.storyboard, grounding, { outputLanguage, outlineItems: parse.items === true });
+        const audit = auditStoryboard(parsed.value.storyboard, grounding, { outputLanguage, outlineItems: parse.items === true, kind: parsed.value.kind });
         const deck = translateStoryboardToIr(parsed.value.storyboard, catalog, translate);
         if (!deck.ok) return deck;
         return ok({ deck: deck.value, storyboard: parsed.value.storyboard, grounding, audit, comments: parsed.value.comments });

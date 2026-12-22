@@ -78,6 +78,8 @@ function withoutComments(text: string): string {
     const lines = text.split('\n');
     const fenced = fencedLines(lines);
     let open = false;
+    let lastEnd = lines.length - 1;
+    while (lastEnd >= 0 && !lines[lastEnd].includes('-->')) lastEnd--;
     const out: string[] = [];
     lines.forEach((line, i) => {
         if (fenced[i] && !open) { out.push(line); return; }
@@ -91,7 +93,7 @@ function withoutComments(text: string): string {
         }
         l = l.replace(/<!--.*?-->/g, '');
         const start = l.indexOf('<!--');
-        if (start >= 0 && lines.slice(i + 1).some((x) => x.includes('-->'))) { l = l.slice(0, start); open = true; }
+        if (start >= 0 && i < lastEnd) { l = l.slice(0, start); open = true; }
         if (!(began && l.trim() === '')) out.push(l);
     });
     return out.join('\n');

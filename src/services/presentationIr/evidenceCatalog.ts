@@ -94,21 +94,26 @@ export function buildSourceCatalog(sources: readonly CatalogSourceInput[], optio
     const firstId = options.firstId ?? 1;
     const spans: EvidenceSpan[] = [];
     const leftOut: Array<{ ref: string; section: string }> = [];
+    const out = new Set<string>();
     let used = 0;
     let full = false;
     for (const src of sources) {
         if (!src || typeof src.content !== 'string') continue;
         const ref = src.ref || 'source';
         for (const block of blocksOf(src.content)) {
+            let midLine = false;
             for (const chunk of pack(block.text, maxSpanChars, BREAKS)) {
                 const text = chunk.trim();
+                const continues = midLine;
+                midLine = !chunk.endsWith('\n');
                 if (!text) continue;
-                full ||= used + text.length > maxTotalChars && spans.length > 0;
+                full ||= used + text.length > maxTotalChars;
                 if (full) {
-                    if (!leftOut.some((l) => l.ref === ref && l.section === block.section)) leftOut.push({ ref, section: block.section });
+                    const key = `${ref}\u0000${block.section}`;
+                    if (!out.has(key)) { out.add(key); leftOut.push({ ref, section: block.section }); }
                     continue;
                 }
-                spans.push({ id: `e${firstId + spans.length}`, source_ref: ref, text, ...(block.section ? { section: block.section } : {}) });
+                spans.push({ id: `e${firstId + spans.length}`, source_ref: ref, text, ...(block.section ? { section: block.section } : {}), ...(continues ? { continues } : {}) });
                 used += text.length;
             }
         }

@@ -113,8 +113,9 @@ const MAX_SUMMARY_FINDINGS = 5;
 function buildSummaryCriticPrompt(storyboard: ConsultantStoryboard, inferential: readonly ClaimCheck[], catalog: readonly EvidenceSpan[], outputLanguage?: string): string {
     const langLine = outputLanguage && outputLanguage !== 'en' ? `\nWrite all messages in ${neutralise(outputLanguage)}.` : '';
     const slides = storyboard.slides.map((s, i) => `${i + 1}. id=${s.id} — ${neutralise(s.action_title)}${checklistDetail(s)}`).join('\n');
-    const claims = inferential.map((c, i) => `N${i + 1} (slide ${c.slideId}): claim="${neutralise(c.claim)}" | cited spans: ${c.citedSpanIds.map(neutralise).join(', ')}`).join('\n');
     const whole = catalog.reduce((n, s) => n + s.text.length, 0) <= REVIEW_SOURCE_CHARS;
+    // Without the source at hand, a claim comes with the text it cites
+    const claims = inferential.map((c, i) => `N${i + 1} (slide ${c.slideId}): claim="${neutralise(c.claim)}" | ${whole ? `cited spans: ${c.citedSpanIds.map(neutralise).join(', ')}` : `cited_sources=${neutralise(JSON.stringify(buildGroundingAuditPayload(c, catalog).cited_spans))}`}`).join('\n');
     const source = whole
         ? catalog.map((s) => `[${neutralise(s.id)}] ${neutralise(s.text)}`).join('\n')
         : `(too long to give in full; its sections)\n${[...new Set(catalog.map((s) => s.section ?? ''))].filter(Boolean).map((s) => `- ${neutralise(s)}`).join('\n')}`;
@@ -222,6 +223,7 @@ export function buildStoryboardJudge(
                 return { findings: [] };
             }
             const reviewed = Array.isArray(tryExtractJson(r.content));
+            if (!reviewed) options.onFailure?.();
             const findings = parseCriticFindings(r.content, options.criticChecklist === true, summary);
             if (!options.getGeneratorFidelity && !options.onIndependence) return { findings, reviewed };
             // The identity getter and the notice hook are auxiliary: a throw in either must not
@@ -240,6 +242,7 @@ export function buildStoryboardJudge(
             return { findings: findings.map((f) => ({ ...f, criticIndependence: independence })), reviewed };
         } catch (e) {
             logger.warn('Presentation', `independent critic failed, using deterministic audit only: ${e instanceof Error ? e.message : String(e)}`);
+            if (!options.signal?.aborted) options.onFailure?.();
             return { findings: [] };
         }
     };

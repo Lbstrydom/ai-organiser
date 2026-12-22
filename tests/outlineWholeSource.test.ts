@@ -38,6 +38,11 @@ describe('outlineSourceText', () => {
     it('keeps the fields that are not its own', () => {
         expect(outlineSourceText('- Open day [at:: the old harbour] [cost:: 1,200]')).toBe('- Open day at: the old harbour cost: 1,200');
     });
+    it('stays quick on comments that never close', () => {
+        const began = Date.now();
+        expect(outlineSourceText(Array.from({ length: 20_000 }, () => 'a <!-- unfinished').join('\n'))).toContain('unfinished');
+        expect(Date.now() - began).toBeLessThan(3000);
+    });
     it('leaves fenced code alone', () => {
         const code = '```\n<!-- keep --> [due:: x] ^aio-abc123\n```\n';
         expect(outlineSourceText(code)).toBe(code);

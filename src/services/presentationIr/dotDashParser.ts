@@ -15,12 +15,15 @@ import type { ConsultantStoryboard } from './consultantStoryboard';
 import { consultantStoryboardSchema, STORYBOARD_SCHEMA_VERSION } from './consultantStoryboard';
 import { findAndDecodeAnchor, decodeMetaComment } from './dotDashAnchor';
 import { outlineFromMarkdown } from './outlineItems';
+import type { OutlineKind } from './outlineKind';
 
 export interface SlideComment { readonly slideId: string; readonly comment: string; }
 export interface ParsedStoryline {
     readonly storyboard: ConsultantStoryboard;
     /** `<!-- comment: … -->` notes the user left, keyed to the slide they sit in. */
     readonly comments: readonly SlideComment[];
+    /** Read from the label of the first line. */
+    readonly kind: OutlineKind;
 }
 
 const THESIS_RE = /^>\s*\*\*(?:Thesis|In one line):\*\*\s*(.+)$/m;
@@ -132,5 +135,5 @@ export function markdownToStoryboard(md: string, options: ParseOptions = {}): Re
         const f = parsed.error.issues[0];
         return err(`storyline: edited content is invalid — ${f.path.join('.')}: ${f.message}`);
     }
-    return ok({ storyboard: parsed.data, comments });
+    return ok({ storyboard: parsed.data, comments, kind: thesisM?.[0].includes('**In one line:**') ? 'summarise' : 'persuade' });
 }

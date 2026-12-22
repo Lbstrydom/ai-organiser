@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildEvidenceCatalog } from '../src/services/presentationIr/evidenceCatalog';
+import { buildEvidenceCatalog, buildSourceCatalog } from '../src/services/presentationIr/evidenceCatalog';
 
 describe('buildEvidenceCatalog', () => {
     it('splits sources into paragraph spans with short stable ids', () => {
@@ -34,6 +34,11 @@ describe('buildEvidenceCatalog', () => {
         const cat = buildEvidenceCatalog([{ ref: 's', content: 'x'.repeat(2000) }], { maxSpanChars: 100 });
         expect(cat).toHaveLength(20);
         expect(cat.every((s) => s.text.length <= 100)).toBe(true);
+    });
+
+    it('admits nothing over the budget, the first span included, and says so', () => {
+        expect(buildSourceCatalog([{ ref: 's', content: 'x'.repeat(600) }], { maxTotalChars: 100 })).toEqual({ spans: [], leftOut: [{ ref: 's', section: '' }] });
+        expect(buildSourceCatalog([{ ref: 's', content: 'x'.repeat(100) }], { maxTotalChars: 100 }).leftOut).toEqual([]);
     });
 
     it('ignores malformed sources without throwing', () => {

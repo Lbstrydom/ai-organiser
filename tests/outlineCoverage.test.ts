@@ -35,6 +35,11 @@ describe('leftOutOf', () => {
         const without = FULL.map((s) => ({ ...s, lines: s.lines.filter((l) => l !== LAST_ACTION && !/ferry|island/i.test(l)) }));
         expect(leftOutOf(catalog, outline(without))).toContainEqual({ name: 'Actions', points: { missing: 1, of: 9 } });
     });
+    it('counts one long item over several spans as one point', () => {
+        const long = buildEvidenceCatalog([{ ref: 'l', content: `## Works\n- ${'The slipway needs new timber before spring. '.repeat(20)}\n- Paint the boathouse` }]);
+        expect(long.length).toBeGreaterThan(1);
+        expect(leftOutOf(long, outline([{ title: 'The slipway needs new timber', lines: ['Before spring'] }]))).toEqual([{ name: 'Works', points: { missing: 1, of: 2 } }]);
+    });
     it('stays quick on a long source', () => {
         const long = buildEvidenceCatalog([{ ref: 'l', content: Array.from({ length: 6000 }, (_, i) => `${i % 50 ? '' : `## Part ${i}\n`}- Point ${i} about slipway${i % 997} and harbour${i % 499} work`).join('\n') }], { maxTotalChars: 600_000 });
         const began = Date.now();

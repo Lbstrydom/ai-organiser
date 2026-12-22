@@ -68,6 +68,8 @@ export const evidenceSpanSchema = z.object({
     value: z.string().max(120).optional(),
     /** The headings the text stands under in its source (absent in catalogues stored before it existed). */
     section: z.string().max(300).optional(),
+    /** The span starts in the middle of a line that began in the one before it. */
+    continues: z.boolean().optional(),
 }).strict();
 export type EvidenceSpan = z.infer<typeof evidenceSpanSchema>;
 

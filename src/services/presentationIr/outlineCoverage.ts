@@ -20,7 +20,7 @@ const WORDS_USABLE = 0.15;
 const ACTIONS = /^(?:actions?|action items|next steps|asked of you)$/i;
 const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
 
-interface Section { name: string; points: Array<{ words: string[]; spanId: string }> }
+interface Section { name: string; points: Array<{ words: string[]; spanIds: string[] }> }
 
 function sectionsOf(catalog: readonly EvidenceSpan[]): Section[] {
     const byKey = new Map<string, Section>();
@@ -31,8 +31,8 @@ function sectionsOf(catalog: readonly EvidenceSpan[]): Section[] {
         const list = names.findIndex((n) => ACTIONS.test(n));
         const own = list >= 0 ? names.slice(0, list + 1) : names;
         const key = `${span.source_ref}\u0000${own.join(' / ')}`;
-        let s = byKey.get(key);
-        if (!s) { s = { name: own[own.length - 1], points: [] }; byKey.set(key, s); }
+        const s: Section = byKey.get(key) ?? { name: own[own.length - 1], points: [] };
+        byKey.set(key, s);
         // A list gives a point per item with the lines under it; other text is one point. The headings at the top are no point.
         const lines = span.text.split('\n').filter((l) => l.trim() !== '' && !names.includes(l.trim()));
         const points: string[] = [];
@@ -40,10 +40,13 @@ function sectionsOf(catalog: readonly EvidenceSpan[]): Section[] {
             if (LIST_ITEM.test(line) || points.length === 0) points.push(line);
             else points[points.length - 1] += ` ${line}`;
         }
-        for (const p of points) {
+        points.forEach((p, i) => {
             const words = matterWordsOf(p);
-            if (words.length > 0) s.points.push({ words, spanId: span.id });
-        }
+            const last = s.points[s.points.length - 1];
+            // A long line runs on in the next span: still one point
+            if (i === 0 && span.continues && last) { last.words.push(...words); last.spanIds.push(span.id); }
+            else if (words.length > 0) s.points.push({ words, spanIds: [span.id] });
+        });
     }
     return [...byKey.values()].filter((s) => s.points.length > 0);
 }
@@ -71,7 +74,7 @@ export function leftOutOf(catalog: readonly EvidenceSpan[], storyboard: Consulta
     const byWords = all.length === 0 || all.filter(Boolean).length / all.length >= WORDS_USABLE;
     return sections.flatMap((s, i) => {
         // A cited span may hold several points, so a citation speaks for the section, never for one point
-        if (!byWords) return s.points.some((p) => cited.has(p.spanId)) ? [] : [{ name: s.name }];
+        if (!byWords) return s.points.some((p) => p.spanIds.some((id) => cited.has(id))) ? [] : [{ name: s.name }];
         const seen = marks[i];
         const missing = seen.filter((x) => !x).length;
         if (missing === 0) return [];
