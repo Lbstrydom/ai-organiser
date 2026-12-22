@@ -149,6 +149,20 @@ export async function prepareSplit(bytes: Uint8Array, ext: string, durationSec: 
     }
 }
 
+/** The whole recording as one mono 16 kHz MP3 (64 kbps: about 29 MB an hour), its temp files always removed. Needs FFmpeg (`checkSplitCapability`). */
+export async function recodeWhole(bytes: Uint8Array, ext: string, signal: AbortSignal | undefined): Promise<Result<Uint8Array>> {
+    const src = await prepareSplit(bytes, ext, 0, signal);
+    if (!src.ok) return err(src.error);
+    try {
+        const data = getFs()?.readFileSync(src.value.compressedPath);
+        return data && data.byteLength > 0 ? ok(new Uint8Array(data)) : err('plaud-process-split-failed');
+    } catch {
+        return err('plaud-process-split-failed');
+    } finally {
+        disposeSplit(src.value);
+    }
+}
+
 /** Pass 2: one part, cut without re-encoding, and returned as bytes (the file is deleted at once). */
 export async function cutPart(src: SplitSource, index: number, startSec: number, lenSec: number, signal: AbortSignal | undefined): Promise<Result<Uint8Array>> {
     const m = tmpRoot();

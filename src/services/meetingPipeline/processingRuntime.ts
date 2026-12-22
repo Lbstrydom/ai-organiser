@@ -20,7 +20,7 @@ import { assertWritable, isInsideOrEqual, isProtectedPath, normalisePath } from 
 import { getLanguageNameForPrompt } from '../languages';
 import { logger } from '../../utils/logger';
 import { sha256Hex } from '../attachmentDuplicateService';
-import { convertToWav } from '../../utils/audioToWav';
+import { convertToWav, wavBytes } from '../../utils/audioToWav';
 import { transcribeAudioFromData, transcribeAudioWithFullWorkflow, type TranscriptionOptions } from '../audioTranscriptionService';
 import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
 import { createDiarizationProviderFor, resolveDiarizationFor } from '../diarization/diarizationSelection';
@@ -76,11 +76,11 @@ import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxR
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
 import { ProcessingJournalStore } from './processingJournalStore';
-import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, isAudioTooLong, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
+import { DIARIZED_MAX_BYTES, LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, isAudioTooLong, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
 import { sameRecipient } from './meetingConsent';
 import { PHRASE_RULES, resolveSpeechModelRequest, sendsHints } from '../azure/speechModel';
 import type { DiarizationResult } from '../diarization/types';
-import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec } from '../audioSplitService';
+import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec, recodeWhole } from '../audioSplitService';
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
 import { apartSections } from './apartSections';
@@ -167,9 +167,10 @@ const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bufferOf(b));
 const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().encode(t));
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
 
-/** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try without speaker labels. */
 /** A request for a whole recording, or for a part of hours, can take this long */
 const SPEECH_LONG_TIMEOUT_MS = 30 * 60 * 1000;
+/** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try with a copy it can read. */
+const LONG_COPY_FAILED = 'long-copy-failed';
 const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
 /** The speaker service decoded the audio and found nothing to transcribe (Azure Speech answers a silent clip with no phrases). */
 const NO_SPEECH = /\bno-phrases\b/;
@@ -1550,9 +1551,19 @@ export class ProcessingRuntime {
         if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
         const agreed = this.agreedTo('diarization', diarizationRecipient(sel, plugin.settings));
         if (!agreed.ok) return err(agreed.error);
-        const res = await createDiarizationProviderFor(plugin, sel.providerName).transcribeWithDiarization(plugin.app, bufferOf(audio.value), {
-            filename: audioPath.slice(audioPath.lastIndexOf('/') + 1), timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: phraseNames(plugin.settings), maxSpeakers: options.maxSpeakers,
+        const name = audioPath.slice(audioPath.lastIndexOf('/') + 1);
+        const provider = createDiarizationProviderFor(plugin, sel.providerName);
+        const send = (bytes: Uint8Array, filename: string, mimeType?: string): ReturnType<typeof provider.transcribeWithDiarization> => provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), {
+            filename, ...(mimeType ? { mimeType } : {}), timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: phraseNames(plugin.settings), maxSpeakers: options.maxSpeakers,
         });
+        let res = await send(audio.value, name);
+        if (!res.ok && AUDIO_NOT_DECODED.test(String(res.error))) {
+            const copy = await this.readableCopy(audio.value, name, undefined);
+            if (!copy.ok) return err(copy.error);
+            const still = this.agreedTo('diarization', diarizationRecipient(sel, plugin.settings));
+            if (!still.ok) return err(still.error);
+            res = await send(copy.value.bytes, copy.value.name, copy.value.mime);
+        }
         if (!res.ok) return err(String(res.error));
         const { lines } = heardOf(res.value);
         return ok({ durationSec: (res.value.labelled.segments.at(-1)?.endMs ?? 0) / 1000, speakers: distinctSpeakers(lines), lines });
@@ -1593,25 +1604,26 @@ export class ProcessingRuntime {
                 // The service said the recording is longer than one request takes (the duration probe was unavailable or wrong).
                 if (isAudioTooLong(String(res.error))) return err('plaud-process-audio-too-long');
                 if (!AUDIO_NOT_DECODED.test(String(res.error)) || signal.aborted) return err('plaud-process-transcribe-failed');
-                // First choice: re-encode it as WAV (the shell decodes Opus itself) and keep the speaker labels.
-                const wav = await convertToWav(bytes);
+                // First choice: send a copy it can read and keep the speaker labels.
+                const copy = await this.readableCopy(bytes, name, signal);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
-                if (wav.ok) {
+                if (copy.ok) {
                     // The permission is checked again just before this send: the conversion took time and the recipient may have changed.
-                    const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
                     // Chosen anew, so the copy goes to the recipient that is checked here, not to one chosen before the conversion.
                     const now = await resolveDiarizationFor(plugin);
                     if (now.kind !== 'available') return err('plaud-process-consent-stale');
                     const still = this.agreedTo('diarization', diarizationRecipient(now, plugin.settings));
                     if (!still.ok) return err(still.error);
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
-                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers });
+                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(copy.value.bytes), { signal, filename: copy.value.name, mimeType: copy.value.mime, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers });
                     if (again.ok) return ok(heardOf(again.value));
-                    logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
+                    logger.warn('MeetingPipeline', `Speaker transcription of the ${copy.value.mime} copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                     if (isAudioTooLong(String(again.error))) return err('plaud-process-audio-too-long');
-                }
+                    // A long recording without speakers is of little use: a fault of the moment is tried again, never settled for.
+                    if (copy.value.long && !AUDIO_NOT_DECODED.test(String(again.error))) return err('plaud-process-transcribe-failed');
+                } else if (copy.error === LONG_COPY_FAILED) return err('plaud-process-transcribe-failed');
                 const plainRoute: Route | null = bytes.byteLength <= PLAIN_DIRECT_MAX_BYTES ? 'plain' : (Platform.isMobile ? null : 'plain-chunked');
                 if (plainRoute === null) return err('plaud-process-transcribe-failed');
                 const allowed = await this.checkEgress('transcription');
@@ -1624,6 +1636,22 @@ export class ProcessingRuntime {
             logger.warn('MeetingPipeline', 'Transcription failed', e);
             return err('plaud-process-transcribe-failed');
         }
+    }
+
+    /**
+     * A copy of a recording the speaker service could not decode, in a format it can. WAV, by the shell's own codecs; a recording whose WAV
+     * would be over the upload limit (from about 1 h 49 min) is made a compact MP3 by FFmpeg instead, else it would lose its speakers.
+     */
+    private async readableCopy(bytes: Uint8Array, name: string, signal: AbortSignal | undefined): Promise<Result<{ bytes: Uint8Array; name: string; mime: string; long: boolean }>> {
+        const stem = name.replace(/\.[^.]+$/, '');
+        const ext = name.split('.').pop() ?? 'bin';
+        const probed = await probeAudioDurationSec(bytes, ext);
+        if (probed.ok && wavBytes(probed.value) > DIARIZED_MAX_BYTES && (await checkSplitCapability()).ok) {
+            const mp3 = await recodeWhole(bytes, ext, signal);
+            return mp3.ok ? ok({ bytes: mp3.value, name: `${stem}.mp3`, mime: 'audio/mpeg', long: true }) : err(LONG_COPY_FAILED);
+        }
+        const wav = await convertToWav(bytes);
+        return wav.ok ? ok({ bytes: wav.value, name: `${stem}.wav`, mime: 'audio/wav', long: false }) : err(wav.error);
     }
 
     /** The plain lane: one provider call over the bytes, or the vault file with FFmpeg chunking for a large file. */

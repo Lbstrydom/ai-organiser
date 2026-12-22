@@ -6,6 +6,9 @@ import { Result, ok, err } from '../core/result';
 
 export const WAV_SAMPLE_RATE = 16_000;
 
+/** The size of the WAV `convertToWav` makes of this many seconds. Pure. */
+export const wavBytes = (seconds: number): number => 44 + Math.ceil(seconds * WAV_SAMPLE_RATE) * 2;
+
 /** 16-bit little-endian PCM in a 44-byte RIFF header. Samples are clamped to [-1, 1]. Pure. */
 export function encodeWav16(samples: Float32Array, sampleRate: number): Uint8Array {
     const dataBytes = samples.length * 2;
