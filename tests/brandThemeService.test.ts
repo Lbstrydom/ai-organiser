@@ -248,3 +248,32 @@ describe('getDefaultTheme icon CSS', () => {
         expect(theme.css).toContain('stroke=%27currentColor%27');
     });
 });
+
+describe('## House style (plan §7.2)', () => {
+    const load = async (body: string) => {
+        const r = await loadBrandTheme(makeApp(createTFile('x/brand-guidelines.md'), body), SETTINGS);
+        if (!r.ok) throw new Error(r.error);
+        return r.value;
+    };
+
+    it('is absent when the file has no House style section (today\'s theme unchanged)', async () => {
+        const t = await load('## Colors\n');
+        expect(t.houseStyle).toBeUndefined();
+        expect('houseStyle' in t).toBe(false);
+    });
+
+    it('reads tracker, source label, emphasis and status colours', async () => {
+        const t = await load('## House style\n- Tracker: auto\n- Source label: Bron\n- Emphasis colour: #0a7cff\n- Status colours: green #2E7D32, amber #B26A00, red #C62828, gray #757575\n');
+        expect(t.houseStyle).toEqual({
+            tracker: 'auto', sourceLabel: 'Bron', emphasisColor: '#0A7CFF',
+            statusColors: { green: '#2E7D32', amber: '#B26A00', red: '#C62828', grey: '#757575' },
+        });
+        expect(t.warnings).toEqual([]);
+    });
+
+    it('degrades each bad key to its default with a warning', async () => {
+        const t = await load('## House style\n- Tracker: sometimes\n- Emphasis colour: blue\n- Status colours: green #2E7D32, red #C62828\n');
+        expect(t.houseStyle).toEqual({ tracker: 'off' });
+        expect(t.warnings).toHaveLength(3);
+    });
+});

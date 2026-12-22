@@ -77,6 +77,8 @@ const SLOT_SPECS: Readonly<Record<string, Readonly<Record<string, SlotSpec>>>> =
     'line-chart': { label: { widthIn: 2.5, lines: 1, pt: SMALL_PT } },
     waterfall: { label: { widthIn: CONTENT_WIDTH / 12, lines: 2, pt: SMALL_PT } },
     pyramid: { label: { widthIn: CONTENT_WIDTH / 2, lines: 1, pt: BODY_PT } },
+    timeline: { label: { widthIn: 2.4, lines: 3, pt: SMALL_PT, cap: 60 } },
+    tree: { label: { widthIn: 2.6, lines: 3, pt: SMALL_PT, cap: 40 } },
     'process-flow': { title: { widthIn: COLS(8), lines: 2, pt: F.processStepPt(REF_THEME) } },
     table: { label: { widthIn: CONTENT_WIDTH / 4, lines: 2, pt: TABLE_PT } },
     'matrix-2x2': { label: { widthIn: COL_W, lines: 1, pt: TABLE_PT } },
@@ -113,6 +115,14 @@ const SLOT_SPECS: Readonly<Record<string, Readonly<Record<string, SlotSpec>>>> =
         owner: { widthIn: 2.0, lines: 1, pt: CAPTION_PT, cap: 30 },
         date: { widthIn: 1.5, lines: 1, pt: CAPTION_PT, cap: 12 },
     },
+    // ── wave-2 patterns without the timeline and tree blocks (PR 7) ──
+    'before-after': { point: { widthIn: (CONTENT_WIDTH - 1.0) / 2 - 0.6, lines: 3, pt: BODY_PT, cap: 90 } },
+    agenda: { title: { widthIn: CONTENT_WIDTH / 2 - 1.2, lines: 2, pt: BODY_PT, cap: 50 } },
+    quote: {
+        text: { widthIn: CONTENT_WIDTH - 0.85, lines: 4, pt: 24, cap: 240 },
+        attribution: { widthIn: CONTENT_WIDTH - 0.85, lines: 1, pt: BODY_PT, cap: 60 },
+    },
+    'risk-matrix': { label: { widthIn: 3.5, lines: 2, pt: BODY_PT, cap: 40 } },
 };
 
 /**
@@ -152,6 +162,8 @@ const BODY_PROFILE: Readonly<Record<string, { pt: number; density: number; colum
     waterfall: { pt: SMALL_PT, density: 0.25 },
     'line-chart': { pt: SMALL_PT, density: 0.2 },
     pyramid: { pt: BODY_PT, density: 0.2 },
+    timeline: { pt: SMALL_PT, density: 0.2 },
+    tree: { pt: SMALL_PT, density: 0.2 },
     'process-flow': { pt: SMALL_PT, density: 0.3 },
     pattern: { pt: BODY_PT, density: 0.5 },
     heading: { pt: F.headingPt(1), density: 0.1 },

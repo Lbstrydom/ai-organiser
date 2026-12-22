@@ -19,6 +19,10 @@
 
 import { normalisePatternBlock, type PatternBlock } from './patternBlocks';
 import { layoutPattern, patternFonts, PATTERN_MAX_H, type LayoutItem, type PatternColor, type PatternFill, type LayoutShape } from './patternLayout';
+import { normaliseTimelineBlock, timelineTableBlocks, TIMELINE_NOTES } from './timelineBlocks';
+import { layoutTimeline } from './timelineLayout';
+import { normaliseTreeBlock, treeListBlocks } from './treeBlocks';
+import { drawTree, treeColors } from './treeSvg';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { ExportTheme } from '../export/exportTheme';
@@ -378,6 +382,28 @@ function renderPatternHtml(block: PatternBlock, theme: ExportTheme, widthIn: num
     return `<div data-type="pattern-${lay.pattern}" style="position:relative;width:${pxIn(lay.w)}px;height:${pxIn(lay.height)}px;flex-shrink:0;">${items}</div>`;
 }
 
+/** A timeline (plan §7.3) from the shared `timelineLayout` geometry; the table of every milestone when neither lanes nor a label column fit. */
+function renderTimelineHtml(block: Extract<Block, { kind: 'timeline' }>, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number, markers: boolean): string {
+    const n = normaliseTimelineBlock(block);
+    const asBlocks = (bs: LeafBlock[]): string => bs.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn, markers)).join('');
+    if (!n.block) return asBlocks(n.fallback);
+    const d = layoutTimeline(n.block, { w: widthIn, maxH: PATTERN_MAX_H, fonts: patternFonts(theme) });
+    if (d.kind === 'table') return asBlocks(timelineTableBlocks(n.block, TIMELINE_NOTES.noRoom));
+    const { layout } = d;
+    const items = layout.items.map((it) => patternItemHtml(it, theme)).join('');
+    return `<div data-type="timeline" style="position:relative;width:${pxIn(layout.w)}px;height:${pxIn(layout.height)}px;flex-shrink:0;">${items}</div>`;
+}
+
+/** A tree (plan §7.1, O1) as an inline SVG picture; the indented list when it is invalid or does not fit. */
+function renderTreeHtml(block: Extract<Block, { kind: 'tree' }>, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number, markers: boolean): string {
+    const n = normaliseTreeBlock(block);
+    const asBlocks = (bs: LeafBlock[]): string => bs.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn, markers)).join('');
+    if (!n.tree) return asBlocks(n.fallback);
+    const d = drawTree(n.tree, { w: widthIn, maxH: PATTERN_MAX_H, pt: patternFonts(theme).small, fontFamily: cssFont(theme), colors: treeColors(theme) });
+    if (!d) return asBlocks(treeListBlocks(n.tree.nodes, n.tree.edges));
+    return `<div data-type="tree" style="display:flex;justify-content:center;">${d.svg}</div>`;
+}
+
 /** Per-block isolation (audit M6) — a single throwing block is dropped + noticed
  *  instead of sinking the whole slide, matching the PPTX `flowBlocks` contract. */
 function renderBlockSafe(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number = HTML_CONTENT_W_IN, markers = false): string {
@@ -401,6 +427,10 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
     const font = cssFont(theme);
 
     switch (block.kind) {
+        case 'timeline':
+            return renderTimelineHtml(block, slideIndex, theme, notices, widthIn, markers);
+        case 'tree':
+            return renderTreeHtml(block, slideIndex, theme, notices, widthIn, markers);
         case 'pattern': {
             // Its own layout when the content fits at the role-floor type sizes; otherwise the
             // lossless fallback at normal size (split, never shrink — plan §6).

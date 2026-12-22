@@ -23,6 +23,10 @@ import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { BindingOp, BindingState, NumericBinding } from './evidenceGrounding';
 import { LoosePatternBlockSchema, normalisePatternBlock } from './patternBlocks';
+import { LooseTimelineBlockSchema, normaliseTimelineBlock, timelineTableBlocks, coerceTemporalRefs, coerceTextRefs, TIMELINE_NOTES } from './timelineBlocks';
+import { LooseTreeBlockSchema, normaliseTreeBlock, treeListBlocks } from './treeBlocks';
+import type { TemporalRef, TextRef } from './evidenceGrounding';
+import type { PresentationFeaturePolicy } from './featurePolicy';
 
 /** Bumped only on a breaking schema change. */
 export const IR_SCHEMA_VERSION = 1;
@@ -256,7 +260,7 @@ const LEAF_MEMBERS = [
     headingBlock, paragraphBlock, bulletsBlock, statGridBlock, barChartBlock,
     processFlowBlock, tableBlock, imageBlock, svgBlock, calloutBlock,
     captionBlock, customBlock, waterfallBlock, lineChartBlock, pyramidBlock,
-    subheadBlock, LoosePatternBlockSchema,
+    subheadBlock, LoosePatternBlockSchema, LooseTimelineBlockSchema, LooseTreeBlockSchema,
 ] as const;
 
 export const LeafBlockSchema = z.discriminatedUnion('kind', LEAF_MEMBERS);
@@ -334,6 +338,9 @@ export const SlideDeckIrSchema = z.object({
     slides: z.array(SlideIrSchema).min(1).max(MAX_SLIDES),
     /** Numeric binding table (plan §4.1): id -> binding + state. Optional; absent = legacy numbers. */
     bindings: bindingsField,
+    /** Temporal and text evidence references (plan §7.3), cited by timeline milestones. Optional; malformed entries are dropped. */
+    temporalRefs: z.unknown().transform((v): Record<string, TemporalRef> | undefined => coerceTemporalRefs(v)).optional(),
+    textRefs: z.unknown().transform((v): Record<string, TextRef> | undefined => coerceTextRefs(v)).optional(),
 }).strict().superRefine((deck, ctx) => {
     // Deck-size cap enforced at the schema level too (G4) so callers using the
     // schema directly (not just validateDeckIr) get the bound.
@@ -426,6 +433,68 @@ function normalisePatterns(value: unknown): unknown {
     return changed ? { ...deck, slides } : value;
 }
 
+/** Which exhibit blocks the policy lets through (plan §7): both default off. */
+export interface ExhibitGate { timeline: boolean; tree: boolean }
+
+/**
+ * Timeline and tree blocks degrade, never reject (plan §7.3): a block that does not fit its shape
+ * is replaced by its lossless fallback before strict validation, and while the policy member is off
+ * the block is shown as plain blocks (a table of every milestone, an indented list of every node).
+ * A deck without timeline or tree blocks is returned as is, so the off path is byte-identical.
+ * Also returns warnings (a reorder, a degrade) for the caller to log.
+ */
+export function normaliseExhibits(value: unknown, gate: ExhibitGate): { value: unknown; warnings: string[] } {
+    const warnings: string[] = [];
+    if (!value || typeof value !== 'object' || !Array.isArray((value as { slides?: unknown }).slides)) return { value, warnings };
+    const kindOf = (b: unknown): unknown => (b && typeof b === 'object' ? (b as { kind?: unknown }).kind : undefined);
+    const isExhibit = (b: unknown): boolean => kindOf(b) === 'timeline' || kindOf(b) === 'tree';
+    const deckRaw = value as { slides: unknown[]; temporalRefs?: unknown; textRefs?: unknown };
+    const refs = { temporalRefs: coerceTemporalRefs(deckRaw.temporalRefs), textRefs: coerceTextRefs(deckRaw.textRefs) };
+    const fixList = (blocks: unknown): unknown => {
+        if (!Array.isArray(blocks)) return blocks;
+        if (!blocks.some((b) => isExhibit(b) || kindOf(b) === 'two-column')) return blocks;
+        let changed = false;
+        const out: unknown[] = [];
+        for (const b of blocks) {
+            if (kindOf(b) === 'timeline') {
+                const n = normaliseTimelineBlock(b, refs);
+                warnings.push(...n.warnings);
+                if (n.block && gate.timeline) { out.push(n.block); if (n.block !== b) changed = true; }
+                else {
+                    out.push(...(n.block ? timelineTableBlocks(n.block, TIMELINE_NOTES.off) : n.fallback));
+                    changed = true;
+                }
+                continue;
+            }
+            if (kindOf(b) === 'tree') {
+                const n = normaliseTreeBlock(b);
+                warnings.push(...n.warnings);
+                if (n.tree && gate.tree) { out.push(n.tree); if (n.tree !== b) changed = true; }
+                else { out.push(...(n.tree ? treeListBlocks(n.tree.nodes, n.tree.edges) : n.fallback)); changed = true; }
+                continue;
+            }
+            if (kindOf(b) === 'two-column') {
+                const c = b as { left?: unknown; right?: unknown };
+                const left = fixList(c.left);
+                const right = fixList(c.right);
+                if (left !== c.left || right !== c.right) { out.push({ ...c, left, right }); changed = true; continue; }
+            }
+            out.push(b);
+        }
+        return changed ? out : blocks;
+    };
+    let changed = false;
+    const slides = deckRaw.slides.map((s) => {
+        if (!s || typeof s !== 'object') return s;
+        const blocks = (s as { blocks?: unknown }).blocks;
+        const fixed = fixList(blocks);
+        if (fixed === blocks) return s;
+        changed = true;
+        return { ...(s), blocks: fixed };
+    });
+    return { value: changed ? { ...deckRaw, slides } : value, warnings };
+}
+
 // ── Inferred types ───────────────────────────────────────────────────────────
 
 export type LeafBlock = z.infer<typeof LeafBlockSchema>;
@@ -481,7 +550,7 @@ export interface FidelityNotice {
  * `custom.html` (it rasterizes/placeholders). A validated deck is therefore
  * NOT "safe to inject" on its own — render it through the IR renderers.
  */
-export function validateDeckIr(value: unknown): Result<SlideDeckIr> {
+export function validateDeckIr(value: unknown, options: { policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null } = {}): Result<SlideDeckIr> {
     let bytes: number;
     try {
         bytes = utf8Bytes(value);
@@ -491,7 +560,8 @@ export function validateDeckIr(value: unknown): Result<SlideDeckIr> {
     if (bytes > MAX_DECK_BYTES) {
         return err(`deck exceeds ${MAX_DECK_BYTES} byte cap (${bytes})`);
     }
-    const parsed = SlideDeckIrSchema.safeParse(normalisePatterns(value));
+    const exhibits = normaliseExhibits(normalisePatterns(value), { timeline: options.policy?.timeline === true, tree: options.policy?.tree === true });
+    const parsed = SlideDeckIrSchema.safeParse(exhibits.value);
     if (!parsed.success) {
         const first = parsed.error.issues[0];
         const path = first?.path?.join('.') ?? '';

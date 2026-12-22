@@ -16,6 +16,10 @@
 
 import { normalisePatternBlock } from './patternBlocks';
 import { layoutPattern, patternFonts, PATTERN_MAX_H, type PatternColor, type PatternFill, type PatternLayout, type ShapeKind } from './patternLayout';
+import { normaliseTimelineBlock, timelineTableBlocks, TIMELINE_NOTES } from './timelineBlocks';
+import { layoutTimeline } from './timelineLayout';
+import { normaliseTreeBlock, treeListBlocks } from './treeBlocks';
+import { drawTree, treeColors, TREE_WORDS } from './treeSvg';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -37,7 +41,7 @@ import {
 } from './svgAsset';
 import { slideFailureNotice, DEFAULT_PLACEHOLDER_LABEL } from './renderIsolation';
 import { slideFooterLines, DEFAULT_SOURCE_LABEL } from './slideFooter';
-import { sanitizeExportTheme } from './themeSafe';
+import { sanitizeExportTheme, serializeCssFontFamily } from './themeSafe';
 // Type-only — erased at compile, so the pure renderer keeps NO runtime
 // dependency on the Obsidian-bound brand-asset module (plan M6).
 import type { ResolvedBrandAssets } from '../export/brand/brandRenderContext';
@@ -417,6 +421,10 @@ function clampH(natural: number, box: Box, kind: Block['kind'], slideIndex: numb
 async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: number, st: RenderState): Promise<number> {
     const { theme } = st;
     switch (block.kind) {
+        case 'timeline':
+            return renderTimelinePptx(s, block, box, slideIndex, st);
+        case 'tree':
+            return renderTreePptx(s, block, box, slideIndex, st);
         case 'pattern': {
             // Its own native layout when the content fits at the role-floor type sizes; otherwise
             // the lossless fallback at normal size (split, never shrink — plan §6).
@@ -703,7 +711,7 @@ const PRESET: Record<ShapeKind, string> = {
 };
 
 /** Draw a laid-out pattern as native, editable shapes, text boxes and tables (autofit off). */
-function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState): number {
+function drawPattern(s: SlideLike, lay: Pick<PatternLayout, 'items' | 'height'>, box: Box, st: RenderState): number {
     const { theme } = st;
     for (const it of lay.items) {
         const x = box.x + it.x; const y = box.y + it.y;
@@ -751,6 +759,45 @@ function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState
         }
     }
     return lay.height;
+}
+
+/** Render a list of fallback blocks one under the other; the height they used. */
+async function renderBlocksStacked(s: SlideLike, blocks: LeafBlock[], box: Box, slideIndex: number, st: RenderState): Promise<number> {
+    let used = 0;
+    for (const b of blocks) {
+        used += await renderBlock(s, b, { ...box, y: box.y + used }, slideIndex, st) + IR_RENDER_SPEC.geometry.blockGapIn;
+    }
+    return Math.max(0, used - IR_RENDER_SPEC.geometry.blockGapIn);
+}
+
+/** A timeline (plan §7.3): native line, circles and text boxes from the shared `timelineLayout`, so it stays editable. */
+async function renderTimelinePptx(s: SlideLike, block: Extract<Block, { kind: 'timeline' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
+    const n = normaliseTimelineBlock(block);
+    if (!n.block) return renderBlocksStacked(s, n.fallback, box, slideIndex, st);
+    const d = layoutTimeline(n.block, { w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), fonts: patternFonts(st.theme) });
+    if (d.kind === 'table') return renderBlocksStacked(s, timelineTableBlocks(n.block, TIMELINE_NOTES.noRoom), box, slideIndex, st);
+    return drawPattern(s, d.layout, box, st);
+}
+
+/** A tree (plan §7.1, O1): the SVG picture, labelled "(not editable)"; the indented list when it is invalid or does not fit. */
+async function renderTreePptx(s: SlideLike, block: Extract<Block, { kind: 'tree' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
+    const n = normaliseTreeBlock(block);
+    if (!n.tree) return renderBlocksStacked(s, n.fallback, box, slideIndex, st);
+    const list = (): Promise<number> => renderBlocksStacked(s, treeListBlocks(n.tree?.nodes ?? [], n.tree?.edges ?? []), box, slideIndex, st);
+    const d = drawTree(n.tree, {
+        w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), pt: patternFonts(st.theme).small,
+        fontFamily: st.theme.fontStack ?? serializeCssFontFamily(st.theme.fontFace), colors: treeColors(st.theme),
+    });
+    if (!d) return list();
+    let failed = false;
+    const alt = `${d.alt} (${TREE_WORDS.notEditable})`;
+    addSvgImageSafe({ addImage: (o) => s.addImage({ ...o, altText: alt }) }, d.svg, { x: box.x, y: box.y, w: d.w, h: d.h }, () => { failed = true; }, st.svgCache);
+    if (failed) {
+        st.notices.push({ slideIndex, blockKind: 'tree', severity: 'info', description: 'tree picture could not be placed; shown as an indented list.' });
+        return list();
+    }
+    st.notices.push({ slideIndex, blockKind: 'tree', severity: 'info', description: `tree drawn as a picture (${TREE_WORDS.notEditable}) in PowerPoint.` });
+    return d.h;
 }
 
 const TABLE_ROW_H = 0.35;

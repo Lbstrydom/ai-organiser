@@ -16,7 +16,7 @@ import { build } from 'esbuild';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { renderDeckToHtml } from '../../src/services/presentationIr/irToHtml';
-import { WAVE1_PATTERNS, type PatternId } from '../../src/services/presentationIr/patternBlocks';
+import { ALL_PATTERNS, type PatternId } from '../../src/services/presentationIr/patternBlocks';
 import { resolveTheme } from '../../src/services/export/exportTheme';
 import { fixture, deckOf } from '../helpers/patternFixtures';
 
@@ -83,7 +83,7 @@ const cs = (page: Page, selector: string, props: string[], nth = 0) => page.eval
     return Object.fromEntries(props.map((p) => [p, c.getPropertyValue(p)]));
 }, { selector, props, nth });
 
-for (const p of WAVE1_PATTERNS) {
+for (const p of ALL_PATTERNS) {
     test(`${p}: layout longhands survive the sanitizer in Chromium`, async ({ page }) => {
         const { status, dropped } = await mount(page, rawHtml(p));
         const box = `[data-type="pattern-${p}"]`;
@@ -157,6 +157,26 @@ for (const p of WAVE1_PATTERNS) {
                 expect(first?.['vertical-align']).toBe('middle');
             }
             (evidence[p] as Record<string, unknown>).th = th;
+        }
+        if (p === 'before-after') {
+            expect(await page.locator(`${box} svg polygon`).count()).toBe(1);                    // the arrow between the panels
+            expect(await page.locator(`${box} > div[style*="radius"]`).count()).toBeGreaterThanOrEqual(2);   // the two panels
+        }
+        if (p === 'agenda') {
+            expect(await page.locator(`${box} svg`).count()).toBe(5);                            // one numbered mark per section
+            const widths = await page.evaluate((sel) => Array.from(document.querySelectorAll(`${sel} > div`))
+                .filter((e) => getComputedStyle(e).borderTopStyle === 'solid').map((e) => Number.parseFloat(getComputedStyle(e).borderTopWidth)), box);
+            expect(widths).toHaveLength(1);                                                      // only the current row is outlined
+            expect(widths[0]).toBeGreaterThan(2);
+        }
+        if (p === 'quote') {
+            const sizes = await page.evaluate((sel) => Array.from(document.querySelectorAll(`${sel} > div`)).map((e) => Number.parseFloat(getComputedStyle(e).fontSize)), box);
+            expect(Math.max(...sizes)).toBeGreaterThanOrEqual(36);                               // the quote mark and words are display size
+        }
+        if (p === 'risk-matrix') {
+            expect(await page.locator(`${box} svg`).count()).toBeGreaterThanOrEqual(10);         // a chip per risk in the grid and in the legend
+            const tint = await page.evaluate((sel) => Array.from(document.querySelectorAll(`${sel} > div`)).filter((e) => getComputedStyle(e).borderTopWidth === '6px').length, box);
+            expect(tint).toBeGreaterThanOrEqual(1);                                              // the high-high cell's heavier border
         }
         if (p === 'pros-cons') {
             const glyph = await cs(page, `${box} div[style*="font-weight"]`, ['font-weight', 'color', 'display']);

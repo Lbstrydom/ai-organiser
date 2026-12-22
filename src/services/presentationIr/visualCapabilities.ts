@@ -13,6 +13,7 @@ import registryJson from './data/visual-capabilities.json';
 import insightMapJson from './data/insight-relationships.json';
 import { isEligible, type PresentationFeaturePolicy, type PrimitiveGate } from './featurePolicy';
 import { logger } from '../../utils/logger';
+import { isJudgementPattern } from './patternBlocks';
 
 /** What the slide's message is (drives the menu and R9). */
 export type Relationship =
@@ -184,7 +185,13 @@ export function capabilityForPhase1(type: string): VisualCapability | undefined 
 
 /** The entries a policy allows (one eligibility predicate, §2.1). */
 export function eligibleCapabilities(policy: PresentationFeaturePolicy): VisualCapability[] {
-    return VISUAL_CAPABILITIES.filter((c) => isEligible(c.gate, policy));
+    return VISUAL_CAPABILITIES.filter((c) => capabilityEligible(c, policy));
+}
+
+/** One capability under a policy: its own gate, and a judgement pattern also needs `judgementVisuals` not off (§4.3). */
+export function capabilityEligible(cap: VisualCapability, policy: PresentationFeaturePolicy): boolean {
+    if (!isEligible(cap.gate, policy)) return false;
+    return !(cap.patternId && isJudgementPattern(cap.patternId) && !isEligible('judgement', policy));
 }
 
 /** The eligible entries whose relationships include `rel` (registry order). */

@@ -437,3 +437,181 @@ export function checkBinding(binding: NumericBinding | null | undefined, catalog
     if (binding.population && !phraseShown(binding.population, text)) return { state: 'inferential', reason: 'population not confirmed in the cited text' };
     return { state: 'verified' };
 }
+
+// ── Temporal and text references (plan §7.3, audit r2 H1 / r3 H1) ────────────
+// A dated or phased timeline milestone cites a reference kept in the deck's `temporalRefs` /
+// `textRefs` tables, the way a number cites a binding. The verifier is pure: the token must be
+// found at its locator in the cited span and parse to the stated `iso` at the stated precision;
+// a milestone is valid only when its own date/phase agrees with the reference. A failure is
+// `invalid` with a reason, shown and never silently corrected or dropped.
+
+export type TemporalPrecision = 'year' | 'month' | 'day';
+export type RefState = 'verified' | 'invalid';
+
+export interface TemporalRef {
+    readonly spanId: string;
+    /** The date exactly as written in the span. */
+    readonly token: string;
+    readonly locator: { readonly start: number; readonly end: number };
+    readonly precision: TemporalPrecision;
+    /** `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, matching `precision`. */
+    readonly iso: string;
+    readonly state: RefState;
+    readonly reason?: string;
+}
+
+export interface TextRef {
+    readonly spanId: string;
+    readonly text: string;
+    readonly locator: { readonly start: number; readonly end: number };
+    readonly state: RefState;
+    readonly reason?: string;
+}
+
+export interface RefCheck {
+    readonly state: RefState;
+    readonly reason?: string;
+}
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+function monthNumber(word: string): number | null {
+    const w = word.toLowerCase().replace(/\.$/, '');
+    if (w.length < 3) return null;
+    const i = MONTHS.findIndex((m) => m === w || (w.length === 3 && m.startsWith(w)) || (w === 'sept' && m === 'september'));
+    return i < 0 ? null : i + 1;
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+function validDay(y: number, m: number, d: number): boolean {
+    if (m < 1 || m > 12 || d < 1) return false;
+    const t = new Date(Date.UTC(y, m - 1, d));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+/** The precision of an ISO date string (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`), or null when it is none of them. */
+export function isoPrecision(iso: string): TemporalPrecision | null {
+    if (/^\d{4}$/.test(iso)) return 'year';
+    if (/^\d{4}-\d{2}$/.test(iso)) return 'month';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return 'day';
+    return null;
+}
+
+/** Calendar validity of an ISO date at its own precision (month 13 and 30 February are not dates). */
+export function isValidIsoDate(iso: string): boolean {
+    const p = isoPrecision(iso);
+    if (!p) return false;
+    const [y, m, d] = iso.split('-').map(Number);
+    if (y < 1) return false;
+    if (p === 'year') return true;
+    if (p === 'month') return m >= 1 && m <= 12;
+    return validDay(y, m, d);
+}
+
+/**
+ * Parse a date token as written into its canonical ISO form and precision. Accepts ISO forms and
+ * English month names ("March 2025", "12 March 2025", "March 12, 2025"); anything else, or an
+ * impossible calendar date, is null (the reference is then invalid, never guessed).
+ */
+export function parseTemporalToken(token: string): { iso: string; precision: TemporalPrecision } | null {
+    const s = token.trim().replace(/\s+/g, ' ');
+    if (isoPrecision(s)) return isValidIsoDate(s) ? { iso: s, precision: isoPrecision(s) as TemporalPrecision } : null;
+    let m = /^([A-Za-z]{3,9}\.?) (\d{4})$/.exec(s);
+    if (m) {
+        const mo = monthNumber(m[1]);
+        return mo ? { iso: `${m[2]}-${pad2(mo)}`, precision: 'month' } : null;
+    }
+    m = /^(\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]{3,9}\.?),? (\d{4})$/.exec(s);
+    if (m) {
+        const mo = monthNumber(m[2]);
+        return mo && validDay(Number(m[3]), mo, Number(m[1])) ? { iso: `${m[3]}-${pad2(mo)}-${pad2(Number(m[1]))}`, precision: 'day' } : null;
+    }
+    m = /^([A-Za-z]{3,9}\.?) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(s);
+    if (m) {
+        const mo = monthNumber(m[1]);
+        return mo && validDay(Number(m[3]), mo, Number(m[2])) ? { iso: `${m[3]}-${pad2(mo)}-${pad2(Number(m[2]))}`, precision: 'day' } : null;
+    }
+    return null;
+}
+
+function locatorOk(l: { start: number; end: number } | undefined, len: number): l is { start: number; end: number } {
+    return !!l && Number.isInteger(l.start) && Number.isInteger(l.end) && l.start >= 0 && l.end > l.start && l.end <= len;
+}
+
+/** Check one temporal reference against the evidence catalog. */
+export function checkTemporalRef(ref: TemporalRef | null | undefined, catalog: readonly EvidenceSpan[]): RefCheck {
+    if (!ref || typeof ref !== 'object') return { state: 'invalid', reason: 'reference is missing' };
+    const span = catalog.find((s) => s.id === ref.spanId);
+    if (!span) return { state: 'invalid', reason: `span ${String(ref.spanId)} does not resolve` };
+    const text = span.text ?? '';
+    if (!locatorOk(ref.locator, text.length)) return { state: 'invalid', reason: 'locator is outside the span' };
+    if (text.slice(ref.locator.start, ref.locator.end) !== ref.token) return { state: 'invalid', reason: 'token is not at its locator' };
+    const parsed = parseTemporalToken(ref.token);
+    if (!parsed) return { state: 'invalid', reason: `token "${ref.token}" is not a valid calendar date` };
+    if (isoPrecision(ref.iso) !== ref.precision) return { state: 'invalid', reason: 'iso does not match the stated precision' };
+    if (parsed.precision !== ref.precision) return { state: 'invalid', reason: `token has ${parsed.precision} precision, reference says ${ref.precision}` };
+    if (parsed.iso !== ref.iso) return { state: 'invalid', reason: `token parses to ${parsed.iso}, reference says ${ref.iso}` };
+    return { state: 'verified' };
+}
+
+/** Check one text reference: its text must be an exact substring of the span at the locator. */
+export function checkTextRef(ref: TextRef | null | undefined, catalog: readonly EvidenceSpan[]): RefCheck {
+    if (!ref || typeof ref !== 'object') return { state: 'invalid', reason: 'reference is missing' };
+    const span = catalog.find((s) => s.id === ref.spanId);
+    if (!span) return { state: 'invalid', reason: `span ${String(ref.spanId)} does not resolve` };
+    const text = span.text ?? '';
+    if (!locatorOk(ref.locator, text.length)) return { state: 'invalid', reason: 'locator is outside the span' };
+    if (text.slice(ref.locator.start, ref.locator.end) !== ref.text) return { state: 'invalid', reason: 'text is not at its locator' };
+    return { state: 'verified' };
+}
+
+/** Re-verify every reference of a table against the catalog; the state is recomputed, never trusted. */
+export function verifyTemporalRefs<R extends TemporalRef | TextRef>(refs: Readonly<Record<string, R>> | undefined, catalog: readonly EvidenceSpan[]): Record<string, R> | undefined {
+    if (!refs) return undefined;
+    const out: Record<string, R> = {};
+    for (const [id, ref] of Object.entries(refs)) {
+        const c = 'token' in ref ? checkTemporalRef(ref, catalog) : checkTextRef(ref, catalog);
+        const { reason: _drop, ...rest } = ref as R & { reason?: string };
+        void _drop;
+        out[id] = { ...rest, state: c.state, ...(c.reason ? { reason: c.reason } : {}) } as R;
+    }
+    return out;
+}
+
+/** Whitespace-collapsed, trimmed NFC form used to compare a phase with its text reference (case kept). */
+export function normalisePhaseText(s: string): string {
+    return s.normalize('NFC').replace(/\s+/g, ' ').trim();
+}
+
+export interface MilestoneProvenance { readonly kind: 'sourced' | 'planned'; readonly temporalRefId?: string; readonly textRefId?: string }
+
+/**
+ * Milestone-level agreement (audit r3 H1): a sourced dated milestone is valid only when its date
+ * equals the reference's iso at the same precision; a sourced phase milestone only when its phase
+ * equals the reference's text after NFC, trimming and whitespace collapsing. A planned milestone
+ * makes no evidence claim. The result carries the reason, never a corrected value.
+ */
+export function checkMilestone(
+    m: { readonly date?: string; readonly phase?: string; readonly provenance: MilestoneProvenance },
+    temporalRefs: Readonly<Record<string, TemporalRef>> | undefined,
+    textRefs: Readonly<Record<string, TextRef>> | undefined,
+): RefCheck {
+    const p = m.provenance;
+    if (p.kind !== 'sourced') return { state: 'verified' };
+    if (m.date !== undefined) {
+        if (!p.temporalRefId) return { state: 'invalid', reason: 'a dated milestone needs a temporal reference' };
+        const ref = Object.prototype.hasOwnProperty.call(temporalRefs ?? {}, p.temporalRefId) ? temporalRefs?.[p.temporalRefId] : undefined;
+        if (!ref) return { state: 'invalid', reason: `temporal reference ${p.temporalRefId} not found` };
+        if (ref.state !== 'verified') return { state: 'invalid', reason: ref.reason ? `reference not verified: ${ref.reason}` : 'reference not verified' };
+        if (isoPrecision(m.date) !== ref.precision) return { state: 'invalid', reason: `date precision differs from its evidence (${ref.token})` };
+        if (m.date !== ref.iso) return { state: 'invalid', reason: `date ${m.date} differs from its evidence (${ref.token} = ${ref.iso})` };
+        return { state: 'verified' };
+    }
+    if (!p.textRefId) return { state: 'invalid', reason: 'a phase milestone needs a text reference' };
+    const ref = Object.prototype.hasOwnProperty.call(textRefs ?? {}, p.textRefId) ? textRefs?.[p.textRefId] : undefined;
+    if (!ref) return { state: 'invalid', reason: `text reference ${p.textRefId} not found` };
+    if (ref.state !== 'verified') return { state: 'invalid', reason: ref.reason ? `reference not verified: ${ref.reason}` : 'reference not verified' };
+    if (normalisePhaseText(m.phase ?? '') !== normalisePhaseText(ref.text)) return { state: 'invalid', reason: `phase differs from its evidence ("${ref.text}")` };
+    return { state: 'verified' };
+}

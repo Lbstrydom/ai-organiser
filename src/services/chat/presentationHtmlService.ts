@@ -31,6 +31,8 @@ import type { ExportTheme } from '../export/exportTheme';
 import type { SlideDeckIr } from '../presentationIr/slideIr';
 import { renderDeckToHtml } from '../presentationIr/irToHtml';
 import { buildIrSystemPrompt, buildIrRepairPrompt, buildIrRefinePrompt, parseIrFromResponse } from '../presentationIr/irPrompts';
+import { irExhibitVocabulary } from '../presentationIr/timelineBlocks';
+import type { PresentationFeaturePolicy } from '../presentationIr/featurePolicy';
 import type { PatternId } from '../presentationIr/patternBlocks';
 import { storyboardMaxTokens } from '../presentationIr/storyboardService';
 
@@ -52,6 +54,8 @@ export interface GenerateIrOptions {
     onRetryStatus?: (seconds: number) => void;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
+    policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
 
 /**
@@ -66,7 +70,7 @@ export async function generateDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
     // When the user attached sources (notes / web-search / folders), thread
     // their resolved content + audience + length through the richer creation
     // prompt; otherwise fall back to the basic note-content prompt.
@@ -101,7 +105,7 @@ export async function generateDeckIr(
             return err(first.error || 'IR generation: LLM returned empty response');
         }
 
-        const parsed = parseIrFromResponse(first.content);
+        const parsed = parseIrFromResponse(first.content, options.policy);
         if (parsed.ok) return parsed;
 
         // One repair retry with the validation error fed back.
@@ -117,7 +121,7 @@ export async function generateDeckIr(
         });
         if (options.signal?.aborted) return err('Aborted');
         if (!retry.success || !retry.content) return err(parsed.error);
-        return parseIrFromResponse(retry.content);
+        return parseIrFromResponse(retry.content, options.policy);
     } catch (e) {
         const msg = e instanceof Error ? e.message : 'Unknown error';
         logger.error('Presentation', `IR generation failed: ${msg}`);
@@ -170,6 +174,8 @@ export interface RefineIrOptions {
     extraSources?: ReadonlyArray<{ ref: string; content: string }>;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
+    policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
 
 /**
@@ -183,7 +189,7 @@ export async function refineDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
     const userPrompt = buildIrRefinePrompt(options.currentDeck, options.userRequest, options.extraSources);
 
     // Whole-deck refine regenerates EVERY slide as one JSON response, so the output
@@ -206,7 +212,7 @@ export async function refineDeckIr(
             return err(first.error || 'IR refine: LLM returned empty response');
         }
 
-        const parsed = parseIrFromResponse(first.content);
+        const parsed = parseIrFromResponse(first.content, options.policy);
         if (parsed.ok) return parsed;
 
         if (options.signal?.aborted) return err('Aborted');
@@ -221,7 +227,7 @@ export async function refineDeckIr(
         });
         if (options.signal?.aborted) return err('Aborted');
         if (!retry.success || !retry.content) return err(parsed.error);
-        return parseIrFromResponse(retry.content);
+        return parseIrFromResponse(retry.content, options.policy);
     } catch (e) {
         const msg = e instanceof Error ? e.message : 'Unknown error';
         logger.error('Presentation', `IR refine failed: ${msg}`);

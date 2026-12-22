@@ -10,9 +10,8 @@
 import type { StoryboardSlide, VisualData } from './consultantStoryboard';
 import type { Block } from './slideIr';
 import type { PresentationFeaturePolicy } from './featurePolicy';
-import { isEligible } from './featurePolicy';
 import type { ItemKind, SlideItem } from './designerItems';
-import { VISUAL_CAPABILITIES, capabilityForPhase1 } from './visualCapabilities';
+import { VISUAL_CAPABILITIES, capabilityEligible, capabilityForPhase1 } from './visualCapabilities';
 import type { VisualCapability } from './visualCapabilities';
 
 export interface MenuSlot {
@@ -104,7 +103,7 @@ export function buildSlideMenu(slide: StoryboardSlide, items: readonly SlideItem
     const own = capabilityForPhase1(slide.visual_data.type);
     const ranked: { entry: MenuEntry; score: number; order: number }[] = [];
     VISUAL_CAPABILITIES.forEach((cap, order) => {
-        if (!isEligible(cap.gate, policy)) return;
+        if (!capabilityEligible(cap, policy)) return;
         const entry = cap.patternId ? (patternEntryBuilder ? patternEntryBuilder(cap, slide, items) : null) : visualEntry(cap, slide, items);
         if (entry) ranked.push({ entry, score: relationshipOverlap(cap, own), order });
     });

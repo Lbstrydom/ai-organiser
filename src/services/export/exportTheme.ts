@@ -51,6 +51,15 @@ export interface ExportTheme {
     minFont?: ExportMinFont;
     /** Safe-area zones (brand exports only; absent → current layout). */
     safeArea?: ExportSafeArea;
+    /** Brand house style (plan §7.2; brand exports only; absent → today's output). Hex without `#`. */
+    houseStyle?: ExportHouseStyle;
+}
+
+export interface ExportHouseStyle {
+    tracker: 'on' | 'off' | 'auto';
+    sourceLabel?: string;
+    emphasisColor?: string;
+    statusColors?: { green: string; amber: string; red: string; grey: string };
 }
 
 export const COLOR_SCHEMES: Record<string, Omit<ExportTheme, 'fontFace' | 'fontSize'>> = {

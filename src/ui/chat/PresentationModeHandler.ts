@@ -691,6 +691,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                         sources,
                         signal: r.abort.signal,
                         patterns: irPatternVocabulary(this.featurePolicy(r.ctx, 'direct')),
+                        policy: this.featurePolicy(r.ctx, 'direct'),
                         // D6: a 429 backoff surfaces as a status line in the thinking sink.
                         onRetryStatus: (seconds) => this.run.setThinking(
                             r.ctx.plugin.t.llmGateway.statusRateLimited.replace('{seconds}', String(seconds)),
@@ -1303,6 +1304,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             outputLanguage: ctx.plugin.settings.summaryLanguage,
             signal: abort.signal,
             patterns: irPatternVocabulary(this.deck.featurePolicy),
+            policy: this.deck.featurePolicy,
         });
         if (abort.signal.aborted || superseded()) return ok(undefined);
         if (!refined.ok) {
@@ -1347,6 +1349,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
                 signal: r.abort.signal,
                 patterns: irPatternVocabulary(this.deck.featurePolicy),
+            policy: this.deck.featurePolicy,
                 // Mid-conversation `/search` research, if any, grounds this edit.
                 extraSources: this.midConversationSources.length > 0 ? this.midConversationSources : undefined,
             });
@@ -1450,6 +1453,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
                 signal: r.abort.signal,
                 patterns: irPatternVocabulary(this.deck.featurePolicy),
+            policy: this.deck.featurePolicy,
             });
             if (r.abort.signal.aborted) return { finalContent: t.generationCancelled };
             if (!refined.ok) {
@@ -2000,7 +2004,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         // (deckIr null → IR refine/polish guard out gracefully, and PPTX export
         // falls through to the dom-to-pptx path on the restored HTML).
         const rawIr = (data as { deckIr?: unknown } | null)?.deckIr;
-        const validated = rawIr != null ? validateDeckIr(rawIr) : null;
+        const validated = rawIr != null ? validateDeckIr(rawIr, { policy: this.deck.featurePolicy }) : null;
         this.deck.deckIr = validated?.ok ? validated.value : null;
         this.deck.versions = session.versions.slice(0, MAX_VERSIONS);
         this.deck.versionIndex = this.deck.versions.length - 1;
@@ -2399,6 +2403,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                     outputLanguage: ctx.plugin.settings.summaryLanguage,
                     signal,
                     patterns: irPatternVocabulary(this.deck.featurePolicy),
+            policy: this.deck.featurePolicy,
                 });
                 if (!refined.ok) {
                     const code = parseRefineErrorCode(refined.error) ?? 'unexpected-exception';
