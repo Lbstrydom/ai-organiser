@@ -318,10 +318,20 @@ export class FileNoteModal extends Modal {
         if (!r.ok && !this.busy) detail = await this.refusalNamed(file, r.error);
         if (this.closed || seq !== this.aiSeq || this.browseAt !== level) return;
         this.ai = this.busy ? { state: 'idle' } : r.ok ? { state: 'done', result: r.value, level } : { state: 'failed', error: r.error, detail };
-        // Someone typing a folder name while the AI was thinking stays in the box
-        this.focusAfter = activeDocument.activeElement?.classList.contains('ai-organiser-filing-new-name') ? { kind: 'name' } : { kind: 'ask' };
+        this.focusAfter = this.focusAfterAnswer();
         this.redrawBrowse?.();
         this.syncAi();
+    }
+
+    /**
+     * Where focus belongs once an answer redraws the browser: back in the name box if the person is typing there, to Ask AI if focus was in
+     * the browser or nowhere, and left alone anywhere else (the search box, a filing button).
+     */
+    private focusAfterAnswer(): { kind: 'ask' } | { kind: 'name' } | null {
+        const active = activeDocument.activeElement;
+        if (active === null || active === activeDocument.body) return { kind: 'ask' };
+        if (active.classList.contains('ai-organiser-filing-new-name')) return { kind: 'name' };
+        return active.closest('.ai-organiser-filing-browser') ? { kind: 'ask' } : null;
     }
 
     /** The excluded folder or tag that stopped the note, said only where it is safe (never a word or a property value) */
@@ -477,8 +487,8 @@ export class FileNoteModal extends Modal {
         const line = box.createDiv({ cls: 'ai-organiser-filing-new-here-line' });
         const name = line.createEl('input', { type: 'text', cls: 'ai-organiser-filing-new-name', attr: { placeholder: t.newFolderName, 'aria-label': t.newFolderName } });
         // An AI proposal only fills the box, for the person to edit or ignore; nothing is created until Create and file here
-        const own = this.typedNames.get(at) ?? '';
-        name.value = own !== '' ? own : proposal ? proposal.typed.slice(proposal.typed.lastIndexOf('/') + 1) : '';
+        // An emptied box is the person's choice too: it stays empty
+        name.value = this.typedNames.get(at) ?? (proposal ? proposal.typed.slice(proposal.typed.lastIndexOf('/') + 1) : '');
         if (proposal) {
             box.createDiv({ text: proposal.why ? t.aiPrefilled.replace('{why}', () => proposal.why) : t.aiPick, cls: 'setting-item-description' });
         }

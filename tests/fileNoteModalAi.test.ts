@@ -237,6 +237,23 @@ describe('Ask AI on: the browse area is the one place to look', () => {
         expect(document.activeElement).toBe(box());
     });
 
+    it('an emptied name box stays empty, and focus elsewhere in the window is left there', async () => {
+        let answer!: (v: unknown) => void;
+        ask.mockReturnValue(new Promise((r) => { answer = r; }));
+        const { el } = openOn();
+        into(el, '3 Reference/Markets');
+        askButton(el).click();
+        const box = () => el.querySelector('input[aria-label="Name of the new folder"]') as HTMLInputElement;
+        box().value = '';
+        box().dispatchEvent(new Event('input'));
+        const search = el.querySelector('input[aria-label="Other folder"]') as HTMLInputElement;
+        search.focus();
+        answer({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/Markets/Sites', typed: '3 Reference/Markets/Sites', why: 'Places' } } });
+        await vi.waitFor(() => expect(el.textContent).toContain('AI suggests this new folder'));
+        expect(box().value).toBe('');
+        expect(document.activeElement).toBe(search);
+    });
+
     it('at the top there is no New folder box to prefill, and a new-folder answer shows nothing', async () => {
         ask.mockResolvedValue({ ok: true, value: { picks: [], newFolder: { path: '3 Reference/New', typed: '3 Reference/New', why: 'x' } } });
         const { el } = openOn();
