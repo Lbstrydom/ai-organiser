@@ -6,7 +6,7 @@ import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
 import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
-import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine, sectionEnd } from './meetingNoteFormat';
+import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, hasStoredBrief, plainLine, sectionEnd } from './meetingNoteFormat';
 import { oneAtATimeByKey } from '../../utils/smallHelpers';
 import { isRecord } from '../../utils/typeGuards';
 import { logger } from '../../utils/logger';
@@ -72,7 +72,7 @@ function rebuildBottom(note: string, at: BottomSection, bullets: readonly string
  * written, when the brief is missing or not a valid stored brief, or the block is not whole or holds other than one Bottom line.
  */
 export function finalizeBrief(note: string, brief: unknown, myNames: readonly string[]): Result<string> {
-    if (layoutOf(note) !== 'brief') return ok(note);
+    if (!hasStoredBrief(layoutOf(note))) return ok(note);
     const at = bottomSection(note);
     if (at === 'none') return ok(note);
     if (!isStoredExecBrief(brief) || at === 'invalid') return err('plaud-process-render-invalid');
@@ -158,7 +158,7 @@ export type BottomKept = 'edited' | 'unchecked';
  * Never refuses: the action change itself is always written. Not a brief note, or no brief glance block: returned as it is.
  */
 export function refreshYourMove(note: string, store: ExecBriefStoreV1 | null, myNames: readonly string[]): { text: string; kept?: BottomKept } {
-    if (layoutOf(note) !== 'brief') return { text: note };
+    if (!hasStoredBrief(layoutOf(note))) return { text: note };
     const at = bottomSection(note);
     if (at === 'none') return { text: note };
     if (at === 'invalid') return { text: note, kept: 'unchecked' };
@@ -179,7 +179,7 @@ const writeIdAt = (at: BottomSection): string | undefined => /\bwrite=([^\s>]+)/
 
 /** The write id a brief note's glance block carries: which stored brief rendered it. Undefined for any other note or a block that is not whole. */
 export function glanceWriteId(note: string): string | undefined {
-    if (layoutOf(note) !== 'brief') return undefined;
+    if (!hasStoredBrief(layoutOf(note))) return undefined;
     const at = bottomSection(note);
     return at === 'none' || at === 'invalid' ? undefined : writeIdAt(at);
 }
@@ -189,6 +189,6 @@ export function glanceWriteId(note: string): string | undefined {
  * line as it is, `kept: 'unchecked'`, exactly as no brief for the note's write would; anything else goes to `refreshYourMove`.
  */
 export function refreshFromStore(note: string, store: Result<ExecBriefStoreV1 | null>, myNames: readonly string[]): { text: string; kept?: BottomKept } {
-    if (!store.ok) return layoutOf(note) === 'brief' && bottomSection(note) !== 'none' ? { text: note, kept: 'unchecked' } : { text: note };
+    if (!store.ok) return hasStoredBrief(layoutOf(note)) && bottomSection(note) !== 'none' ? { text: note, kept: 'unchecked' } : { text: note };
     return refreshYourMove(note, store.value, myNames);
 }

@@ -48,7 +48,7 @@ import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetCh
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { removePropertyText } from '../../utils/frontmatterBlock';
-import { dueFor, fencedLines, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
+import { dueFor, fencedLines, hasStoredBrief, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
@@ -922,8 +922,8 @@ export class ProcessingRuntime {
         // so the note is not turned classic behind the person's back. With the layout turned off and the conversion possible, the target
         // is classic and the remake turns the note back.
         const readingOff = !meetingFunctionsOn(this.plugin.settings);
-        if (plan.target === 'brief' && readingOff) return err('meeting-brief-needs-reading');
-        if (plan.current === 'brief' && this.plugin.settings.meetingExecLayout === true && !settingOn) return err('meeting-brief-needs-reading');
+        if (hasStoredBrief(plan.target) && readingOff) return err('meeting-brief-needs-reading');
+        if (hasStoredBrief(plan.current) && this.plugin.settings.meetingExecLayout === true && !settingOn) return err('meeting-brief-needs-reading');
         if (plan.refused) logger.debug('MeetingPipeline', `The note keeps its layout (${plan.refused})`);
         // Starting fresh: the note as it is now is kept before anything is made, so it can be found again; without that copy nothing is made.
         if (how.fresh === true) {
@@ -997,7 +997,7 @@ export class ProcessingRuntime {
                 // As below: the new lines are what the app wrote now, so a later remake can tell whether the person touched them.
                 await keepWrittenLines(this.recordPorts(), entry.meetingId, opts.writeId, linesAsWritten(swapNamed.committed, made.value.actions, this.plugin.settings.meetingMyNames));
             }
-            if (done.ok && wrote.layout.brief && plan.target === 'brief') await this.keepBrief(entry.meetingId, opts.writeId, wrote.layout.brief);
+            if (done.ok && wrote.layout.brief && hasStoredBrief(plan.target)) await this.keepBrief(entry.meetingId, opts.writeId, wrote.layout.brief);
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
             if (done.ok) await this.writeAgendaCheck(notePath, made.value, signal);
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (this.generatedWith?.meetingId === entry.meetingId ? this.generatedWith.digest : ''), ...(layout.parts ? { parts: layout.parts } : {}) } : null;
@@ -1034,7 +1034,7 @@ export class ProcessingRuntime {
             await keepWrittenLines(this.recordPorts(), entry.meetingId, opts.writeId, linesAsWritten(committed, made.value.actions, myNames));
         }
         // The brief this remake rendered, kept for the write id its glance block now carries
-        if (edited.ok && wrote.layout.brief && plan.target === 'brief') await this.keepBrief(entry.meetingId, opts.writeId, wrote.layout.brief);
+        if (edited.ok && wrote.layout.brief && hasStoredBrief(plan.target)) await this.keepBrief(entry.meetingId, opts.writeId, wrote.layout.brief);
         if (edited.ok) await this.writeAgendaCheck(notePath, made.value, signal);
         return edited.ok ? ok({ newActions }) : err(edited.error);
     }
@@ -1083,7 +1083,7 @@ export class ProcessingRuntime {
         // A brief note's Bottom line is made again from its brief, so the brief it was written with must be on file, and gets the names too
         let brief: ExecBriefV1 | undefined;
         let store: Result<ExecBriefStoreV1 | null> | undefined;
-        if (layoutOf(text.value) === 'brief') {
+        if (hasStoredBrief(layoutOf(text.value))) {
             const read = await this.briefStore(entry.meetingId);
             const stored = read.ok && read.value !== null && wroteWith !== undefined ? read.value.briefs.find((b) => b.writeId === wroteWith) : undefined;
             brief = stored ? renamedBrief(stored.brief, renames) ?? undefined : undefined;
@@ -1932,7 +1932,7 @@ export class ProcessingRuntime {
      * when it is on file, is a hint: the kind and words of a line it rendered, and what the talk was (`heard`). Not a brief note: none.
      */
     private async priorOf(meetingId: string, note: string): Promise<Prior> {
-        if (layoutOf(note) !== 'brief') return { matters: [] };
+        if (!hasStoredBrief(layoutOf(note))) return { matters: [] };
         const writeId = glanceWriteId(note);
         const store = writeId === undefined ? null : await this.briefStore(meetingId);
         const stored = store?.ok && store.value !== null ? store.value.briefs.find((b) => b.writeId === writeId) : undefined;
@@ -2018,7 +2018,7 @@ export class ProcessingRuntime {
             const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath, snapshot)) ?? 'unreadable' : null;
             // The earlier matters the remake would carry, as the note shows them now: a person's change to Decided or Still open makes it anew
             // Under the same condition as the making (`generate`: a remake, to a brief note, with the functions and a note read)
-            const prior = target === 'brief' && functions && noteText !== null ? (await this.priorOf(entry.meetingId, noteText)).matters : [];
+            const prior = target !== undefined && hasStoredBrief(target) && functions && noteText !== null ? (await this.priorOf(entry.meetingId, noteText)).matters : [];
             // And the other lines a remake of the same talk keeps: a hand edit there makes it anew too
             const shown = target === 'brief' && functions && noteText !== null && layoutOf(noteText) === 'brief' ? shownLinesOf(noteText) : [];
             return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts, prior, shown);
@@ -2130,7 +2130,7 @@ export class ProcessingRuntime {
         const shownAgenda = agendaInCheck ? [] : agenda;
         let forCheck: AgendaForCheck | undefined;
         // A remake of a brief note accounts for the matters the note it replaces showed (`priorMatters.ts`).
-        const prior: Prior = again && !fresh && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
+        const prior: Prior = again && !fresh && hasStoredBrief(layout) && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
         if (onlyNew) prior.onlyNew = true;
         const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
         const words = documents.length > 0 ? wordsOf(documents) : [];
@@ -2155,7 +2155,7 @@ export class ProcessingRuntime {
         // notes when there are any (a note without them keeps the hash it always had). Names are not part of it, and neither are documents or
         // the agenda: they change what is read beside the talk, not what was said, so a note keeps its lines when they are added or removed.
         const talk = lines.map((l) => [l.at, l.text]);
-        const heard = layout === 'brief' && functions ? await hashText(JSON.stringify(notes.length > 0 ? { talk, documents: [], notes } : talk)) : undefined;
+        const heard = hasStoredBrief(layout) && functions ? await hashText(JSON.stringify(notes.length > 0 ? { talk, documents: [], notes } : talk)) : undefined;
         // A brief made while the documents still counted has them in its hash: with the same documents now, the talk is the same
         if (documents.length > 0 && heard !== undefined && prior.heard === await hashText(JSON.stringify({ talk, documents: [words, documentKeys(documents)], notes }))) prior.heard = heard;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
@@ -2228,7 +2228,7 @@ export class ProcessingRuntime {
                     if (settled && content.json.metadata?.style === 'standard') {
                         const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(cited.length > 0 ? { documents: { docs: cited, lines: ls } } : {}) } : undefined);
                         // The brief is made from the same checked reading; the request that read it is the same either way.
-                        const brief = layout === 'brief' && functions && lean.parts ? { ...briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames), ...(heard !== undefined ? { heard } : {}) } : undefined;
+                        const brief = hasStoredBrief(layout) && functions && lean.parts ? { ...briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames), ...(heard !== undefined ? { heard } : {}) } : undefined;
                         if (brief) this.readingUnused.add(entry.meetingId);
                         return ok({ actions, markdown: lean.render(new Set()), lean, ...(brief ? { brief } : {}) });
                     }

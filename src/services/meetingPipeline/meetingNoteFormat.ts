@@ -27,6 +27,8 @@ export { ACTIONS_HEADING, NEXT_STEPS_HEADING };
 export const LAYOUT_KEY = 'aio-layout';
 /** The layout a meeting note is written in. Every note written before the brief layout existed is classic. */
 export type Layout = 'classic' | 'brief';
+/** A layout drawn from a stored brief: every one but the classic. Its glance marker and property name it. */
+export const hasStoredBrief = (layout: Layout): layout is Exclude<Layout, 'classic'> => layout !== 'classic';
 
 /**
  * The opening line of the glance block of one write. A brief render names its layout BEFORE `write=`, so the line still starts with
