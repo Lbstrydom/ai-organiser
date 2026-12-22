@@ -390,18 +390,23 @@ export class FileNoteModal extends Modal {
         this.keepingFocus(host, () => {
             host.empty();
             if (this.ai.state !== 'done') return;
-            const { picks, newFolder } = this.ai.result;
+            const { picks, newFolder, elsewhere } = this.ai.result;
             const fresh = this.ai.kind === 'new';
             if (picks.length === 0 && !newFolder) { host.createDiv({ text: fresh ? t.aiNoNew : t.aiNone, cls: 'setting-item-description' }); return; }
             host.createDiv({ text: t.aiSuggested, cls: 'setting-item-description' });
             const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
             nameContainer(list, t.aiSuggested);
             for (const p of picks) {
-                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${(fresh ? t.aiAlreadyHere : t.aiWhy).replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', () => p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
+                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${(p.how === 'exists' ? t.aiAlreadyHere : t.aiWhy).replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', () => p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
             }
             if (newFolder) {
                 const title = t.aiNewFolder.replace('{folder}', () => newFolder.path);
                 this.suggestionRow(list, title, newFolder.why ? t.aiWhy.replace('{why}', () => newFolder.why) : newFolder.path, t.createAndFile, t.createAndFileIn.replace('{folder}', () => newFolder.path), newFolder.path, () => { void this.moveTo(file, newFolder.path, newFolder.typed); });
+                // A folder of the same name elsewhere is a second choice, after the new folder, with its whole path
+                if (elsewhere) {
+                    const where = elsewhere.folder;
+                    this.suggestionRow(list, (elsewhere.project ? t.aiElsewhereProject : t.aiElsewhere).replace('{folder}', () => where), where, t.fileHere, t.fileHereIn.replace('{folder}', () => where), where, () => { void this.moveTo(file, where); });
+                }
             }
         }, () => this.aiButton);
     }
