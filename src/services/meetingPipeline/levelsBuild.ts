@@ -13,6 +13,7 @@ import { plainWordsOf } from './heldTalk';
 import { secondsOf } from './meetingFunctions';
 import { cleanTitle, dueFor, isMyName, isNobody, ownerHeading, plainLine, type MeetingAction } from './meetingNoteFormat';
 import { holdersOf } from './priorMatters';
+import { isTranslated } from './talkLanguage';
 import { hasTimeWord, talkOf, type Talk } from './talkSupport';
 import type { TranscriptLine } from './transcriptFile';
 
@@ -26,6 +27,8 @@ export interface LevelsSource {
 }
 
 export interface LevelsInput {
+    /** The output-language setting the note is written in; absent or empty: English */
+    noteLanguage?: string;
     input: BriefInput;
     source: LevelsSource;
     actions: readonly MeetingAction[];
@@ -94,7 +97,19 @@ function kindOfMeeting(said: unknown, x: LevelsInput): LevelsV1['kind'] {
     return decided >= 2 || taken >= 3 ? 'levels' : 'info';
 }
 
-interface Grounding { talk: Talk; dropped: number }
+/** `named`: a person or group the talk holds. Names are the same in a translation, so it is checked either way. */
+interface Grounding { talk: Talk; named: Talk['wordsSaid']; dropped: number }
+
+/**
+ * A sentence is held against the talk by its time, its numbers and its words. In a note set to another language than the talk, its
+ * words cannot be compared: only times, numbers, names and quotes are checked there, and an invented sentence with none of them can
+ * stand. Which case it is comes from the talk and the setting, never from how many sentences fail.
+ */
+function groundingOf(x: LevelsInput): Grounding {
+    const talk = talkOf(x.lines, x.day ? Number(x.day.slice(0, 4)) : undefined);
+    const named: Talk['wordsSaid'] = (...of) => talk.wordsSaid(...of);
+    return { talk: isTranslated(x.lines, x.noteLanguage ?? '') ? { ...talk, wordsSaid: () => true } : talk, named, dropped: 0 };
+}
 
 /** The topics, each bullet at a line of the talk with numbers and words that were said there, and none that says a line shown above */
 function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding): Topic[] {
@@ -107,9 +122,6 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         title: clean(t.title, LEVELS_BOUNDS.title), at: g.talk.place(t.at),
         bullets: list(t.bullets, most).map((b) => ({ lead: clean(b.lead, LEVELS_BOUNDS.lead).replace(/:$/, ''), text: clean(b.text, LEVELS_BOUNDS.text), at: g.talk.place(b.at) })),
     })).filter((t) => t.title !== '');
-    const all = read.flatMap((t) => t.bullets).filter((b) => b.text !== '' && b.at !== null);
-    // A note in another language than the talk fails the word test as a whole, which says nothing about its bullets
-    const words = all.filter((b) => !g.talk.wordsSaid(b.text, b.at!)).length * 2 <= all.length;
     const out: Topic[] = [];
     for (const t of read) {
         const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const s = secondsOf(a ?? undefined); return s === null ? [] : [s]; });
@@ -119,7 +131,7 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         if (start !== null && x.source.briefParts.some((p) => p.spans.some(([from, to]) => start >= from && start <= to))) continue;
         const bullets: Topic['bullets'] = [];
         for (const b of t.bullets) {
-            const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && (!words || g.talk.wordsSaid(b.text, b.at));
+            const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && g.talk.wordsSaid(b.text, b.at);
             if (!good) { g.dropped++; continue; }
             if (shown.some((s) => tellsMatter(b.text, s))) continue;
             const lead = b.lead !== '' && plainWordsOf(b.lead).some((w) => names.has(w)) ? b.lead : '';
@@ -158,7 +170,7 @@ function changesOf(raw: unknown, brief: ExecBriefV1, g: Grounding): Change[] {
         let from = clean(c.from, LEVELS_BOUNDS.title);
         if (from !== '' && !(g.talk.numbersSaid(from, at, undefined, BOUNDS.fixedBySeconds) && g.talk.saidAt(plainWordsOf(from).filter((w) => w.length > 2), at))) from = '';
         let who = clean(c.who, LEVELS_BOUNDS.title);
-        if (who !== '' && !/^every(?:one|body)$/i.test(who) && !g.talk.wordsSaid(who, at)) who = '';
+        if (who !== '' && !/^every(?:one|body)$/i.test(who) && !g.named(who, at)) who = '';
         const free = (id: string): boolean => decided.some((l) => l.id === id) && !out.some((o) => o.id === id);
         const said = str(c.id);
         const id = free(said) ? said : decided[holdersOf(text, decided.map((l) => l.text)).find((i) => free(decided[i].id ?? '')) ?? -1]?.id ?? `C${++next}`;
@@ -210,7 +222,7 @@ function asksOf(raw: unknown, x: LevelsInput, g: Grounding): { actions: MeetingA
         // The day as the quote itself says it: another time word there vouches for nothing
         const spoken = ` ${plainWordsOf(quote).join(' ')} `;
         const due = hasTimeWord(quote) && spoken.includes(` ${plainWordsOf(by).join(' ')} `) ? dueFor(by, x.day) : undefined;
-        if (by !== '' && !due && g.talk.wordsSaid(by, at)) text = `${text} (by ${by})`;
+        if (by !== '' && !due && g.talk.numbersSaid(by, at) && g.talk.wordsSaid(by, at)) text = `${text} (by ${by})`;
         texts.push(text);
         const who = str(a.who);
         if (!isMyName(who, reader) && isMyName(who, speakers)) said.push({ label: ownerHeading(who, reader), text });
@@ -253,7 +265,7 @@ const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p
  */
 export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | null): Result<LevelsMade> {
     const kind = kindOfMeeting(reply?.kind, x);
-    const g: Grounding = { talk: talkOf(x.lines, x.day ? Number(x.day.slice(0, 4)) : undefined), dropped: 0 };
+    const g = groundingOf(x);
     const asks = kind === 'info' ? asksOf(reply?.asks, x, g) : { actions: [], said: [], texts: [] };
     const unsure = new Set(x.source.unsure);
     const kept = x.actions.map((a, i) => ({ a, id: x.source.actionIds[i] ?? '' }))
@@ -287,7 +299,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
             const term = clean(t.term, LEVELS_BOUNDS.lead);
             const text = clean(t.text, LEVELS_BOUNDS.text);
             const at = g.talk.place(t.at);
-            const explained = term !== '' && text !== '' && at !== null && g.talk.saidAt(plainWordsOf(term), at) && g.talk.wordsSaid(text, at, undefined, BOUNDS.fixedBySeconds);
+            const explained = term !== '' && text !== '' && at !== null && g.talk.saidAt(plainWordsOf(term), at) && g.talk.numbersSaid(text, at) && g.talk.wordsSaid(text, at, undefined, BOUNDS.fixedBySeconds);
             if (explained) return [{ term, text, at }];
             g.dropped++;
             return [];
@@ -305,16 +317,19 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         });
     }
 
-    // Told by a topic, a row needs no second line under "Also said"; an action is never taken for told
+    // Told by a topic or as something new, a row needs no second line under "Also said"; an action is never taken for told
     const briefed = briefTopics(x.source.briefParts);
     const actionIds = new Set(x.source.actionIds);
     // A part told in brief always has its callout; the topics give way to it at the bound
     levels.topics = [...topics.slice(0, Math.max(0, LEVELS_BOUNDS.topics - briefed.length)), ...briefed].slice(0, LEVELS_BOUNDS.topics);
     const toldBy = levels.topics.filter((t) => !briefed.includes(t)).flatMap((t) => t.bullets.map((b) => b.text));
     const calledOut = levels.topics.filter((t) => briefed.includes(t));
+    const changed = levels.changes ?? [];
+    const changedIds = new Set(changed.map((c) => c.id));
+    const told = toldBy.concat(changed.map((c) => c.text));
     levels.also = [
         ...levels.also.filter((l) => (l.id !== undefined && actionIds.has(l.id))
-            || (holdersOf(l.text, toldBy).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
+            || (!(l.id !== undefined && changedIds.has(l.id)) && holdersOf(l.text, told).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
         ...asks.said,
     ];
     const next = nextDay(reply?.next_meeting, x, g.talk);

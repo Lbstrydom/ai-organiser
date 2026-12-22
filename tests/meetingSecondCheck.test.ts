@@ -105,8 +105,7 @@ describe('the reply', () => {
 describe('in the minutes service', () => {
     const TEXT = LINES.map((l) => `[0${Math.floor(l.at / 60)}:${String(l.at % 60).padStart(2, '0')}] ${l.speaker}: ${l.text}`).join('\n');
     const REPLY = JSON.stringify({ fix: [], missed: [missed({})] });
-    const run = async (check: () => { success: boolean; content?: string; error?: string }, over: Partial<WholeMinutesRequest> = {}) => {
-        const labels: string[] = [];
+    const run = async (check: () => { success: boolean; content?: string; error?: string }, over: Partial<WholeMinutesRequest> = {}, allowed?: () => boolean, labels: string[] = []) => {
         const kept: SettledMinutes[] = [];
         let failures = 0;
         const plugin = {
@@ -117,13 +116,26 @@ describe('in the minutes service', () => {
         const result = await new MinutesService(plugin).generateMinutesContent({
             metadata: { title: 'Garden', date: '2026-03-04', startTime: '', endTime: '', timezone: '', meetingContext: 'internal', outputAudience: 'internal', confidentialityLevel: 'internal', chair: '', location: '', agenda: [], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '' },
             participantsRaw: 'Anna\nBen', transcript: TEXT, outputFolder: '',
-        }, { notify: () => undefined, whole: {
+        }, { notify: () => undefined, ...(allowed ? { allowed: async () => (allowed() ? { ok: true as const, value: undefined } : { ok: false as const, error: 'consent' }) } : {}), whole: {
             lines: LINES, meaning: true, thinking: 'low', levels: true, onCheckFailed: () => { failures++; },
             record: { take: async () => null, keep: async (_i, s) => { kept.push(s); } }, ...over,
         } });
         return { labels, kept, failures, settled: result.settled! };
     };
 
+    it('asks whether it may send before each call, and sends nothing once it may not', async () => {
+        let asked = 0;
+        const reply = () => ({ success: true, content: REPLY });
+        const both = await run(reply, {}, () => { asked++; return true; });
+        expect([asked, both.labels]).toEqual([2, ['minutes-whole', 'minutes-check']]);
+        let first = true;
+        const once: string[] = [];
+        await expect(run(reply, {}, () => { const now = first; first = false; return now; }, once)).rejects.toThrow('consent');
+        expect(once).toEqual(['minutes-whole']);
+        const none: string[] = [];
+        await expect(run(reply, {}, () => false, none)).rejects.toThrow('consent');
+        expect(none).toEqual([]);
+    });
     it('asks once more after the reading and keeps both, the checked one last', async () => {
         const r = await run(() => ({ success: true, content: REPLY }));
         expect(r.labels).toEqual(['minutes-whole', 'minutes-check']);

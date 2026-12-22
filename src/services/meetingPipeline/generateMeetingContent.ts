@@ -40,6 +40,8 @@ export interface GenerateMeetingPorts {
     levelsKind?: 'levels' | 'info';
     /** The day of the meeting, YYYY-MM-DD */
     meetingDay?: string;
+    /** The output-language setting, for the check of the levels layout */
+    noteLanguage?: string;
     /** The deterministic spoken-task cues over the transcript text, merged into a voice note's actions */
     spokenTasks(text: string): string[];
     language: string;
@@ -305,7 +307,7 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
             const source = minutes.value.levels ?? { actionIds: [], unsure: [], briefParts: [] };
             const made = await levelsBrief({
                 input, source, actions: minutes.value.actions, lines,
-                ...(p.levelsKind ? { kind: p.levelsKind } : {}), ...(p.meetingDay ? { day: p.meetingDay } : {}),
+                ...(p.levelsKind ? { kind: p.levelsKind } : {}), ...(p.meetingDay ? { day: p.meetingDay } : {}), ...(p.noteLanguage ? { noteLanguage: p.noteLanguage } : {}),
             }, p, signal);
             if (!made.ok) return err(made.error);
             const { brief, actions, title } = made.value;

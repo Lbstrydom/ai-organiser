@@ -2193,6 +2193,8 @@ export class ProcessingRuntime {
                 return r.success && r.content ? ok({ text: r.content, truncated: r.truncated === true }) : err('plaud-process-generate-failed');
             },
             minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; brief?: BriefInput; levels?: LevelsSource }>> => {
+                // Set when a send inside the minutes was refused: the person is told that, not that the model failed
+                let refused: string | null = null;
                 try {
                     const allowed = await this.checkEgress('llm');
                     if (!allowed.ok) return err(allowed.error);
@@ -2209,6 +2211,11 @@ export class ProcessingRuntime {
                         participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '', abortSignal: sig,
                     }, {
                         notify: (m) => logger.debug('MeetingPipeline', m),
+                        allowed: async () => {
+                            const answer = await this.checkEgress('llm');
+                            if (!answer.ok) refused = answer.error;
+                            return answer;
+                        },
                         ...(records ? {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
@@ -2269,26 +2276,33 @@ export class ProcessingRuntime {
                     return ok({ actions, markdown: apart === '' ? markdown : `${markdown.trimEnd()}\n\n${apart}` });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'Minutes generation failed', e);
-                    return err('plaud-process-generate-failed');
+                    return err(refused ?? 'plaud-process-generate-failed');
                 }
             },
             spokenTasks: (text: string) => spokenTasks(text).map((t) => t.text),
             ...(isLevels(layout) ? {
                 meetingDay: this.recordedOf(entry),
+                noteLanguage: plugin.settings.summaryLanguage,
                 ...(noteKind ? { levelsKind: noteKind } : {}),
                 topics: async (system: string, user: string, transcriptChars: number, sig: AbortSignal): Promise<Result<Record<string, unknown>>> => {
-                    const allowed = await this.checkEgress('llm');
-                    if (!allowed.ok) return err(allowed.error);
                     const { serviceType, cloudServiceType, cloudModel } = plugin.settings;
+                    // Asked before every attempt: a reply that ran out of room is asked again, and the consent may have gone meanwhile
+                    let refused: string | null = null;
                     const started = Date.now();
                     const read = await readWhole({
                         system, user, transcriptChars, firstRoom: TOPICS_ROOM,
                         model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
-                        call: (prompt, options) => summarizeText(pluginContext(plugin), prompt, options),
+                        call: async (prompt, options) => {
+                            const allowed = await this.checkEgress('llm');
+                            if (allowed.ok) return summarizeText(pluginContext(plugin), prompt, options);
+                            refused = allowed.error;
+                            return { success: false, error: allowed.error };
+                        },
                         decode: (answer) => (answer.length > TOPICS_MAX_CHARS ? 'unreadable' : decodeWholeJson(answer)),
                         thinking: 'low', label: 'meeting-topics', budgetMs: TOPICS_MS, signal: sig,
                     });
                     logger.debug('MeetingPipeline', `The topics call took ${Math.round((Date.now() - started) / 1000)} s`);
+                    if (refused) return err(refused);
                     if (read.ok) return ok(read.value);
                     if (read.error === 'cancelled') return err('plaud-cancelled');
                     return err(read.error === 'provider' || read.error === 'timeout' ? 'plaud-process-generate-failed' : read.error);

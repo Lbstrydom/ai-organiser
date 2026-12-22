@@ -87,8 +87,8 @@ describe('the setting', () => {
         expect(execLayoutOn({ ...all, minutesStyle: 'smart-brevity' })).toBe(false);
     });
     it('has a sentence-case name and a description in the settings', () => {
-        expect(en.meetingPipeline.execLayoutName).toBe('Brief layout for meeting notes');
-        expect(en.meetingPipeline.execLayoutDesc).toContain('Needs Read the whole meeting at once and Minutes by what the meeting did.');
+        expect(en.meetingPipeline.layoutBrief).toBe('Brief');
+        expect(en.meetingPipeline.layoutChoiceDesc).toContain('Brief and Short page need Read the whole meeting at once and Minutes by what the meeting did.');
     });
 });
 

@@ -83,6 +83,22 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('a meeting note in levels', () => {
+    it('asks again for the topics only while the consent still holds', async () => {
+        const c = make(ON);
+        await seedMeeting(c, 1, LINES);
+        const usual = ai.answer;
+        // The first reply ran out of room, which would be asked again; meanwhile the person withdraws the consent
+        ai.answer = (p, o) => {
+            if (o?.stablePrefix !== LEVELS_HEAD) return usual(p, o);
+            c.plugin.settings.plaudAutoProcessConsent = null;
+            return { success: true, content: '{', truncated: true };
+        };
+        const r = new ProcessingRuntime(c.plugin, ports());
+        await r.start(); await rest(r);
+        r.stop();
+        expect(ai.calls.filter((x) => x.options?.stablePrefix === LEVELS_HEAD)).toHaveLength(1);
+        expect(c.journal().rec1.stage).not.toBe('written');
+    });
     it('is written with its sections and topics', async () => {
         const { c, r } = await written();
         r.stop();
