@@ -122,20 +122,45 @@ describe('a remake of the same talk keeps the rest of the note', () => {
         expect(section(note(out.brief, 'w2'), BOTTOM)).toEqual(['- The hall is kept for the concert']);
     });
 
-    it('makes the Bottom line again when the person edited it (only the bullets its brief rendered are kept), or its brief is not on file', () => {
+    it('keeps a Bottom line the person edited, and keeps it with no stored brief, while Decided and Still open are as they were', () => {
         const b1 = firstBrief();
-        const edited = note(b1).replace('- The concert stays in the church hall', '- My own summary');
-        expect(keepShownLines(secondBrief(), edited, b1).bottom).toBe('remade');
-        const out = keepShownLines(secondBrief(), note(b1), null);
-        expect(out.bottom).toBe('remade');
+        const edited = note(b1).replace('- The concert stays in the church hall', '- My own summary of the concert plans');
+        const out = keepShownLines(secondBrief(), edited, b1);
+        expect(out.bottom).toBe('kept');
+        expect(section(note(out.brief, 'w2'), BOTTOM)).toEqual(['- My own summary of the concert plans']);
+        expect(isExecBrief(out.brief)).toBe(true);
+        const lost = keepShownLines(secondBrief(), note(b1), null);
+        expect(lost.bottom).toBe('kept');
+        expect(section(note(lost.brief, 'w2'), BOTTOM)).toEqual(['- The concert stays in the church hall']);
         // Without the brief the lines are kept all the same
-        expect(section(note(out.brief, 'w2'), WORTH).slice(0, 4)).toEqual(section(note(b1), WORTH));
+        expect(section(note(lost.brief, 'w2'), WORTH).slice(0, 4)).toEqual(section(note(b1), WORTH));
     });
 
-    it('a follow-up at the same time is the same follow-up, though reworded', () => {
+    it('a matter the note gives as an action in Next steps is not added again as a follow-up', () => {
         const b1 = firstBrief();
-        const n2 = note(keepShownLines(secondBrief(), note(b1), b1).brief, 'w2');
+        const n1 = note(b1).replace('No actions.', '### Louis\n\n- [ ] Print the raffle tickets on the parish printer [due:: 2027-01-08] ^aio-k3m9qz');
+        const n2 = note(keepShownLines(secondBrief(), n1, b1).brief, 'w2');
+        expect(section(n2, SMALL)).toEqual(section(n1, SMALL));
+    });
+
+    it('a line under a kept line that the person took out stays out, before and while the remake runs', () => {
+        const rows: Row[] = FIRST.map((r) => r);
+        const b1 = brief(input(rows, { later: [{ about: 'T1', text: 'The board meets on this in January.', day: '2026-12-18' }] }), reply({ worth: ['W1'] }));
+        const n1 = note(b1);
+        const child = section(n1, WORTH).length > 0 ? /\n {2}- (Added[^\n]*January\.)\n/.exec(n1)?.[1] : undefined;
+        expect(child).toBeDefined();
+        const without = n1.replace(`\n  - ${child}`, '');
+        expect(withoutTakenOutShown(b1, n1, without).sections.worth.find((l) => l.id === 'T1')?.under).toBeUndefined();
+        const again = keepShownLines(secondBrief([...SECOND, { id: 'T9', kind: 'told', text: 'The board meets on this in January.', at: '06:30' }]), without, b1);
+        expect(note(again.brief, 'w2')).not.toContain('January');
+    });
+
+    it('a follow-up at the same time is the same follow-up, though reworded, however many rows stand there', () => {
+        const b1 = firstBrief();
+        const twice = secondBrief([...SECOND, { id: 'S3', kind: 'small', text: 'Check the parish office paperwork for the hall.', at: '04:00' }]);
+        const n2 = note(keepShownLines(twice, note(b1), b1).brief, 'w2');
         expect(n2).not.toContain('- Ask the treasurer for the hall invoice. (04:00)');
+        expect(n2).not.toContain('paperwork');
     });
 
     it('says each matter once across the sections: a new row the note shows elsewhere is not added', () => {

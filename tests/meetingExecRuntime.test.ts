@@ -365,7 +365,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         expect(note(c)).toContain(example);
     });
 
-    it('a remake renders the Bottom line from its own brief again, over a hand edit, and keeps that brief for the new write', async () => {
+    it('a remake of the same talk keeps a hand-edited Bottom line (owner decision 2026-12-22), and keeps that brief for the new write', async () => {
         const { c, r, path } = await written();
         const edited = note(c).replace(/\r\n/g, '\n').replace('- The hall stays free on the day\n', '- My own words\n');
         // The edit is in the Bottom line, where a write that moves actions would leave it alone
@@ -375,13 +375,13 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         r.stop();
         expect(again.ok).toBe(true);
         const remade = note(c);
-        expect(bottom(remade)).not.toContain('My own words');
+        expect(bottom(remade)).toContain('- My own words\n');
         const writeId = /aio:meeting-glance layout=brief write=(\S+)/.exec(remade)![1];
         const store = storeOf(await r.briefStore(c.journal().rec1.meetingId));
         expect(store.briefs[0].writeId).toBe(writeId);
         expect(store.briefs).toHaveLength(2);
         // Exactly the stored bullets and the app's own line, nothing else
-        expect(store.briefs[0].brief.bottom.map((b) => b.text)).toEqual(['The hall stays free on the day']);
-        expect(bottom(remade)).toBe('\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n');
+        expect(store.briefs[0].brief.bottom.map((b) => b.text)).toEqual(['My own words']);
+        expect(bottom(remade)).toBe('\n- My own words\n- Your move: 2 actions, the first due 18 Dec\n');
     });
 });

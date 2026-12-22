@@ -211,6 +211,8 @@ export class ProcessingRuntime {
     private readonly readingUnused = new Set<string>();
     /** The last text that was made but not written because its actions had changed */
     private unwritten: { key: string; content: NoteContent; until: number; inputs: string; parts?: RemakeLayout['parts'] } | null = null;
+    /** The briefs a remake of the same talk made with the note's own lines kept (`withShown`): only theirs lose a line taken out meanwhile */
+    private readonly keptShown = new WeakSet<ExecBriefV1>();
     /** Digest of what the last generation read besides the transcript: the person's notes, agenda, documents and the settings it follows */
     private generatedWith: { meetingId: string; digest: string } | null = null;
     /** The parts the last generation reconciled against the note's kept ones, for the remake to write back; only with Full or brief by part */
@@ -875,12 +877,14 @@ export class ProcessingRuntime {
         // The parts belong to the content they were made with: a retry of kept content writes back the same ones
         const parts = reuse && keep ? keep.parts : this.partsFor(entry.meetingId);
         const layout: RemakeLayout = { plan, settingOn, ...(made.value.kind === 'meeting' && made.value.layout === 'brief' ? { brief: made.value.brief } : {}), ...(parts ? { parts } : {}) };
-        // At the moment of writing: a line of Decided, Still open, Worth knowing, Also discussed or Smaller follow-ups the person took out
-        // while the remake ran is not written back
+        // At the moment of writing: a line of Decided or Still open the person took out while the remake ran is not written back, nor, when
+        // the remake kept them from the note, one of Worth knowing, Also discussed or Smaller follow-ups
         const baselineText = text.value;
         let wrote: { rendered: string; layout: RemakeLayout } = { rendered, layout };
         const renderFor = (current: string): { rendered: string; layout: RemakeLayout } => {
-            const brief = layout.brief ? withoutTakenOutShown(withoutTakenOut(layout.brief, baselineText, current), baselineText, current) : undefined;
+            const decidedKept = layout.brief ? withoutTakenOut(layout.brief, baselineText, current) : undefined;
+            // The other sections only where the remake kept them from the note (the same talk): elsewhere the new reading's lines are its own
+            const brief = decidedKept && layout.brief && this.keptShown.has(layout.brief) ? withoutTakenOutShown(decidedKept, baselineText, current) : decidedKept;
             wrote = brief === undefined || brief === layout.brief || made.value.kind !== 'meeting' || made.value.layout !== 'brief'
                 ? { rendered, layout }
                 : { rendered: renderRemake({ ...made.value, brief }, plan, opts), layout: { ...layout, brief } };
@@ -1782,12 +1786,14 @@ export class ProcessingRuntime {
      * The rest of the note of the same talk, kept as the note shows it (`keepShownLines`): Worth knowing, Also discussed, Smaller follow-ups,
      * and the Bottom line while Decided and Still open are as they were. Changed talk, or no brief note being remade: the brief as made.
      */
-    private withShown(content: NoteContent, prior: Prior, heard: string | undefined): NoteContent {
-        if (content.kind !== 'meeting' || content.layout !== 'brief' || prior.note === undefined || talkChangedOf(prior, heard)) return content;
+    private withShown(content: NoteContent, prior: Prior, heard: string | undefined): Result<NoteContent> {
+        if (content.kind !== 'meeting' || content.layout !== 'brief' || prior.note === undefined || talkChangedOf(prior, heard)) return ok(content);
         const out = keepShownLines(content.brief, prior.note, prior.brief ?? null);
-        if (out.refused) logger.warn('MeetingPipeline', `The remake could not keep the note's other lines (${out.refused}); the new reading's stand`);
-        else logger.debug('MeetingPipeline', `The remake kept the note's lines: Worth knowing ${out.counts.worth.kept} kept, ${out.counts.worth.added} added; Also discussed ${out.counts.also.kept} kept, ${out.counts.also.added} added; Smaller follow-ups ${out.counts.small.kept} kept, ${out.counts.small.added} added; Bottom line ${out.bottom}`);
-        return out.brief === content.brief ? content : { ...content, brief: out.brief };
+        // Never the new reading in their place: lines the reader has seen are not lost without a word. Start fresh makes a new take.
+        if (out.refused) { logger.warn('MeetingPipeline', `The remake could not keep the note's other lines (${out.refused})`); return err('meeting-remake-keep-failed'); }
+        logger.debug('MeetingPipeline', `The remake kept the note's lines: Worth knowing ${out.counts.worth.kept} kept, ${out.counts.worth.added} added; Also discussed ${out.counts.also.kept} kept, ${out.counts.also.added} added; Smaller follow-ups ${out.counts.small.kept} kept, ${out.counts.small.added} added; Bottom line ${out.bottom}`);
+        this.keptShown.add(out.brief);
+        return ok({ ...content, brief: out.brief });
     }
 
     /**
@@ -2091,7 +2097,9 @@ export class ProcessingRuntime {
         if (made.ok) this.readingUnused.delete(entry.meetingId);
         if (made.ok && records) await records.done(entry.meetingId);
         if (!made.ok || made.value.kind !== 'meeting') return made;
-        return ok({ ...this.withShown(made.value, prior, heard), ...(used !== undefined ? { added: used } : {}), ...(forCheck ? { agendaCheck: forCheck } : {}) });
+        const shown = this.withShown(made.value, prior, heard);
+        if (!shown.ok) return shown;
+        return ok({ ...shown.value, ...(used !== undefined ? { added: used } : {}), ...(forCheck ? { agendaCheck: forCheck } : {}) });
     }
 }
 
