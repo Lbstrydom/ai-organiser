@@ -15,7 +15,7 @@ import { TFile } from 'obsidian';
 import type { ModalContext } from '../ChatModeHandler';
 import type { ExportTheme } from '../../../services/export/exportTheme';
 // Single shared brand-folder resolver + guidelines filename (audit M4/M9/M10).
-import { getBrandFolder, BRAND_GUIDELINES_FILE, brandFontsSignature, getBrandFonts } from '../../../services/export/brand/brandAssets';
+import { getBrandFolder, findBrandFile, brandFontsSignature, getBrandFonts } from '../../../services/export/brand/brandAssets';
 
 export class PresentationThemeResolver {
     private cache: { sig: string; theme: ExportTheme } | null = null;
@@ -38,14 +38,12 @@ export class PresentationThemeResolver {
         const folderPath = getBrandFolder(s);
         // Defensive: some call paths (and tests) provide a stub `app` without a
         // vault — only the brand path needs it, and only when brandEnabled.
-        const folderFile = ctx.app?.vault?.getAbstractFileByPath
-            ? ctx.app.vault.getAbstractFileByPath(`${folderPath}/${BRAND_GUIDELINES_FILE}`)
-            : null;
-        const brandMtime = folderFile instanceof TFile ? folderFile.stat.mtime : 0;
+        const brandFile = typeof ctx.app?.vault?.getAbstractFileByPath === 'function' ? findBrandFile(ctx.app, s) : null;
+        const brandStamp = brandFile ? `${brandFile.path}:${brandFile.stat?.mtime ?? 0}` : '';
         // Embedded-font fingerprint busts the memo when a brand font is added/edited.
         const fontsSig = (brandEnabled && ctx.app?.vault) ? brandFontsSignature(ctx.app, s) : '';
         const sig = [
-            String(brandEnabled), folderPath, String(brandMtime), fontsSig,
+            String(brandEnabled), folderPath, brandStamp, fontsSig,
             s.exportColorScheme, s.exportPrimaryColor, s.exportAccentColor,
             s.exportFontFace, String(s.exportFontSize),
             String(s.exportMinFontBody), String(s.exportMinFontCaption), String(s.exportMinFontTable),

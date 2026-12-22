@@ -635,6 +635,7 @@ export interface Translations {
             statusHeading: string;
             statusChecking: string;
             statusNotConfigured: string;
+            statusEarlierPlace: string;
             statusPartial: string;
             statusOk: string;
             statusInvalid: string;

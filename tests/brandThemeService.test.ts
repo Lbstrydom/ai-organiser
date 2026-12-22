@@ -60,7 +60,7 @@ describe('loadBrandTheme — Result with distinct failure modes', () => {
     it('err when the path is a folder', async () => {
         const r = await loadBrandTheme(makeApp(createTFolder('x')), SETTINGS);
         expect(r.ok).toBe(false);
-        if (!r.ok) expect(r.error).toContain('not a file');
+        if (!r.ok) expect(r.error).toContain('not found');
     });
     it('err when the read throws', async () => {
         const r = await loadBrandTheme(makeApp(createTFile('x/brand-guidelines.md'), '', true), SETTINGS);

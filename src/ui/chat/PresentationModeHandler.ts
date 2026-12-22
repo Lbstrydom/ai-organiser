@@ -99,6 +99,7 @@ import type { ProjectConfig } from '../../services/chat/projectService';
 import { registerPresentationTarget, unregisterPresentationTarget } from './presentation/presentationCommandRegistry';
 import { PresentationThemeResolver } from './presentation/presentationThemeResolver';
 import { PresentationExporter } from './presentation/presentationExporter';
+import { brandGuidelinesPath } from '../../services/export/brand/brandAssets';
 import { resolveBrandRenderContext, type ResolvedBrandAssets } from '../../services/export/brand/brandRenderContext';
 import { collectDeckIconConcepts } from '../../services/presentationIr/deckIconConcepts';
 import { EditScopeController } from './presentation/editScopeController';
@@ -2629,9 +2630,8 @@ export class PresentationModeHandler implements ChatModeHandler {
             checkbox.disabled = true;
             label.createEl('span', { text: ' On-brand' });
 
-            const configFolder = ctx.plugin.settings.configFolderPath || 'Config';
             const hint = toggle.createEl('div', { cls: 'ai-organiser-pres-brand-hint' });
-            hint.textContent = `Create ${ctx.plugin.settings.pluginFolder}/${configFolder}/brand-guidelines.md to enable`;
+            hint.textContent = `Create ${brandGuidelinesPath(ctx.plugin.settings)} to enable`;
         }
     }
 

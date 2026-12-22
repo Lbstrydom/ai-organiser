@@ -669,6 +669,7 @@ export const en: Translations = {
             statusHeading: "Detected",
             statusChecking: "Checking…",
             statusNotConfigured: "No brand folder configured — the public example brand is used.",
+            statusEarlierPlace: "Using {path}. Move it to {folder} to keep your brand in one folder.",
             statusPartial: "Brand guidelines found; logo or icons are missing.",
             statusOk: "Brand configured and ready.",
             statusInvalid: "Brand guidelines could not be read.",

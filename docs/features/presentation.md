@@ -295,6 +295,8 @@ Makes presentation (PPTX) + DOCX exports on-brand and **template-ready**: a vaul
 ### Vault brand pack (config, never in repo)
 `<vault>/<brandFolderPath>/` (default `999_Brand`): `brand-guidelines.md` (required — `## Colors`/`## Typography` incl. `Font fallback` + `Min {body,caption,table,footer} pt` + `Body pt`/`## Layout` zones in inches/`## Composition Rules`), optional `logo-light/dark.(png|svg)`, optional `icons/<concept>.svg` (+ optional `icons/index.json`). Read via the vault API (must be inside the vault; works on mobile; Obsidian-Sync-distributable). Corporate brand assets are **gitignored** (`docs/plans/brand/`, `docs/plans/999_Brand/`); public ships only the generic mechanism + neutral defaults.
 
+**One lookup** (`findBrandFile` in `brandAssets.ts`): the On-brand switch, the slides, the preview, the export and the settings status all read the file in the brand folder. A file in an earlier place (`presentationBrandGuidelinesPath`, then the plugin's config folder) is used only while the brand folder has none, and the settings status says so. Do not build a brand path anywhere else.
+
 ### Core components
 - `src/services/chat/brandThemeService.ts` — parses `brand-guidelines.md` → `BrandTheme` (colours, font, `fontFallback`, `bodyFontPt`, `minFont`, `layout`, `warnings`); degrade-to-default per section; `loadBrandTheme` returns `Result<BrandTheme>`. (`extractSection` reads full multi-line sections.)
 - `src/services/export/brand/brandExportTheme.ts` — **pure** `toExportTheme(brand)` + `getSafeArea(brand)`; colours via `safeHex`, `firstFontFamily` (strips CSS quotes), `fontSize` = nominal `Body pt` clamped ≥ `minFont.body`.
