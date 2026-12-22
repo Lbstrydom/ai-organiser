@@ -33,6 +33,12 @@ export function stringLeaves(value: unknown, out: string[] = []): string[] {
     return out;
 }
 
+/** A literal string made safe to place inside a regular expression. */
+export const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The folder part of a vault path ('' for a file at the vault root). */
+export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
 /** The name of a note from its path: no folder, no `.md`. */
 export const noteNameOf = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 

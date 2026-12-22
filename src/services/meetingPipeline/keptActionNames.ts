@@ -10,6 +10,7 @@
 import { actionsSection, moveActions, parseMeetingActions, type ActionLine } from './meetingActions';
 import { ownerHeading } from './meetingNoteFormat';
 import { isGenericSpeaker } from './speakerLabels';
+import { escapeRegExp } from '../../utils/smallHelpers';
 
 /** An action of the record whose heading or words changed: what its fingerprint is made from, before and after. */
 export interface Renamed { blockId: string; before: Pick<ActionLine, 'text' | 'due' | 'heading' | 'ownerKind'>; after: Pick<ActionLine, 'text' | 'due' | 'heading' | 'ownerKind'> }
@@ -19,7 +20,6 @@ export interface KeptNames { text: string; headings: number; lines: number; rena
 // Bounded spans, so a long run of brackets cannot make the scan quadratic
 const FIXED = /\[[^\]\n]{0,300}::[^\]\n]{0,300}\]|\([\w -]+::[^)\n]*\)|!?\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|(?:^|[ \t])\^[\w-]+/g;
 const ACTION = /^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/s;
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The generic labels that have a name now: label to name, the first usable name per label. */
 export function namedLabels(labels: ReadonlyArray<{ label: string; name: string }>): Map<string, string> {
     const named = new Map<string, string>();
@@ -33,7 +33,7 @@ export function namedLabels(labels: ReadonlyArray<{ label: string; name: string 
 /** The words of one action with every whole-word label named, outside fields and links. Exact label: Speaker 1 is not Speaker 10. */
 export function relabelText(text: string, named: ReadonlyMap<string, string>): string {
     if (named.size === 0) return text;
-    const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${[...named.keys()].sort((a, b) => b.length - a.length).map(escape).join('|')})(?![\\p{L}\\p{N}_])`, 'gu');
+    const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${[...named.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'gu');
     let out = '';
     let at = 0;
     const words = (part: string): void => { out += part.replace(re, (x) => named.get(x) ?? x); };
