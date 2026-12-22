@@ -32,6 +32,8 @@ export function resolveStoryboardModelOverride(params: {
     speedTier: ModelTier;
     /** The model the main service runs, when known. */
     mainModel?: string;
+    /** Opt-in Azure models the person has chosen. */
+    chosenModels?: readonly string[];
 }): string {
     if (params.roleOverride) return params.roleOverride;   // explicit role override wins over the pill
     if (!params.isMainContext) return '';                  // cross-provider role keeps its baked model
@@ -41,5 +43,6 @@ export function resolveStoryboardModelOverride(params: {
         tier: params.speedTier,
         availableIds: computeAvailableModelIds(params.adapterType),
         mainModel: params.mainModel,
+        chosenModels: params.chosenModels,
     });
 }

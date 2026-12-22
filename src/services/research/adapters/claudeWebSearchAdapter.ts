@@ -84,11 +84,11 @@ const WS_RATE_LIMIT_MARKER = WEB_SEARCH_RATE_LIMITED_MARKER;
  *  so the two paths can't drift. Passthrough for already-concrete ids.
  *  Azure resolves against the Azure catalog only: the direct list, live cache
  *  included, names models a tenant has no deployment for. */
-function resolveLatestSonnetSentinel(requested: string, azure: boolean): string {
+function resolveLatestSonnetSentinel(requested: string, azure: boolean, chosen?: readonly string[]): string {
     if (!requested.startsWith('latest-')) return requested;
     const live = azure ? null : getCachedModels('claude');
     const staticIds = azure
-        ? getAzureAutoClaudeIds()
+        ? getAzureAutoClaudeIds(chosen)
         : Object.keys(PROVIDER_MODELS.claude || {}).filter(id => !id.startsWith('latest-'));
     const availableIds = live && live.length > 0 ? live.map(m => m.id) : staticIds;
     return resolveLatestModel('claude', requested, availableIds) ?? requested;
@@ -129,6 +129,8 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
              * `Authorization: Bearer` auth instead of direct Anthropic + `x-api-key`.
              */
             azureEndpointBase?: string;
+            /** Opt-in Azure models the person chose; a `latest-*` name may then reach them. */
+            azureChosenModels?: readonly string[];
             /** Auth header to use when `azureEndpointBase` is set. Native Foundry
              *  passthrough uses 'bearer' (default); a gateway/API-management front-end
              *  that only recognizes the OpenAI-style key on this route needs 'api-key'
@@ -152,7 +154,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
 
     /** The concrete resolved Claude model this adapter sends (mirrors buildRequestParts). */
     private get resolvedModel(): string {
-        return resolveLatestSonnetSentinel(this.options.model || 'latest-sonnet', this.isAzure);
+        return resolveLatestSonnetSentinel(this.options.model || 'latest-sonnet', this.isAzure, this.options.azureChosenModels);
     }
 
     /** The shared azure-claude pacer bucket key (azure-throttle-coverage) — built via

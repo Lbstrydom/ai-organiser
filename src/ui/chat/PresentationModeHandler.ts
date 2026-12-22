@@ -70,6 +70,7 @@ import type { StoryboardJudge, StructuralAuditResult } from '../../services/chat
 import { resolveSlideRole } from '../../services/presentationIr/slideRoles';
 import { CloudLLMService } from '../../services/cloudService';
 import { resolveStoryboardModelOverride } from './presentation/speedPillModel';
+import { chosenAzureClaudeIds } from '../../core/modelCatalog';
 import { resolveProviderConnection } from '../../services/apiKeyHelpers';
 import type { AdapterType } from '../../services/adapters';
 import { ResearchSearchService } from '../../services/research/researchSearchService';
@@ -1066,6 +1067,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             adapterType: s.cloudServiceType,
             speedTier: this.creationConfig.speedTier,
             mainModel: mainCapabilityModel(s),
+            chosenModels: chosenAzureClaudeIds(s),
         });
     }
 
