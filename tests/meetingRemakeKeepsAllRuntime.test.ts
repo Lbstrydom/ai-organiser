@@ -121,6 +121,37 @@ describe('a remake of a brief note', () => {
         expect(actionsOf(note(c))[0]).toContain('Get hedge plants delivered');
     });
 
+    it('after a document was added says no matter twice, adds a new one, and leaves the Bottom line as the person has it', async () => {
+        const c = make({ ...ON, meetingDocuments: true, meetingReadWhole: true });
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        const r = new ProcessingRuntime(c.plugin, { ...ports(), documentRead: async () => ok(pictureDocument('hedge plants 40 pieces from the nursery')) });
+        await r.start(); await rest(r);
+        const mine = '- The garden it is, and I am glad';
+        const figures = '- Plant sales stand at 414M against a 450M forecast';
+        c.files.set('Transcripts/Board (fedcba).md', 'x');
+        c.files.set(path, note(c).replace('---\n', '---\naio-documents: ["[[Transcripts/Board (fedcba).md]]"]\n')
+            .replace('- The hall stays free on the day', mine).replace('- The party is in the garden', '- The summer garden party is held in the garden beside the shed').replace(`- ${NURSERY}`, `- ${NURSERY}\n${figures}`));
+        const second = structuredClone(SECOND) as any;
+        second.decisions = [
+            { ...second.decisions[0], text: 'The summer party is held in the garden beside the shed, with 40 guests and Robin at the grill' },
+            { ...second.decisions[0], text: 'Anna orders the hedge plants from the nursery by Friday' },
+            { ...second.decisions[0], text: 'The compost heap moves behind the greenhouse in spring' },
+        ];
+        second.notable_points = [{ id: 'N1', text: 'Plant sales are at 414 million against a 450 million forecast' }];
+        answers = { found: second, brief: brief(['N1'], 'The garden is the place for the party') };
+        expect((await r.regenerate(path, undefined, { keepActions: true })).ok).toBe(true);
+        r.stop();
+        const again = note(c);
+        expect(bottomOf(again)).toEqual([mine]);
+        const decided = (/## Decided\r?\n([\s\S]*?)\r?\n(?:## |<!--)/.exec(again)?.[1] ?? '').split(/\r?\n/).filter((l) => l.startsWith('- '));
+        expect(decided).toHaveLength(2);
+        expect(decided).toContain('- The summer garden party is held in the garden beside the shed');
+        expect(decided.join()).toContain('The compost heap moves behind the greenhouse');
+        expect(again).toContain(figures);
+        expect(again).not.toContain('414 million');
+    });
+
     it('of a note whose brief was made while documents still counted as the talk keeps its lines too', async () => {
         const c = make({ ...ON, meetingDocuments: true, meetingReadWhole: true });
         await seedMeeting(c, 1, LINES);

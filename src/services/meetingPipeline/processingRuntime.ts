@@ -10,7 +10,7 @@ import type { ReadDocument } from './meetingDocs/documentTypes';
 import { isAgendaForCheck, keepSettledBefore, listedBefore, meetingAgendaPoints, reflectedLines, type AgendaForCheck, type AgendaRead, type AgendaSource } from './meetingDocs/agendaCheck';
 import { partLinesOf } from './meetingDocs/documentBlock';
 import { carryForward, priorMattersOf, withoutTakenOut, type PriorMatter } from './priorMatters';
-import { keepShownLines, shownLinesOf, withoutTakenOutShown } from './remakeKeep';
+import { keepShownLines, otherLinesOf, shownLinesOf, withoutTakenOutShown } from './remakeKeep';
 import { execLayoutOn, meetingFunctionsOn } from './meetingFunctions';
 import { getModelOutputLimit } from '../tokenLimits';
 import type AIOrganiserPlugin from '../../main';
@@ -888,7 +888,8 @@ export class ProcessingRuntime {
      * `how.reuse`: the remake only changes which parts are told in full, so the meeting's last reading serves again when nothing else changed.
      * `how.fresh`: the person starts fresh: the note's earlier lines are not carried (`priorMatters.ts`), and nothing the earlier version's
      * Agenda check counted as settled is kept so; the note as it was is kept first, in the plugin folder (`keepCopyBeforeFresh`).
-     * `how.keepActions`: documents were added to a finished note, which is no reason to replace its actions: the list stays, touched or not.
+     * `how.keepActions`: documents were added to a finished note, which is no reason to replace its actions: the list stays, touched or not,
+     * the Bottom line stays, and only a matter the note does not have is added.
      * Saved speaker names and spellings are still put right in it, as in every remake that keeps its actions.
      */
     async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true } = {}): Promise<Result<Rewritten>> {
@@ -951,7 +952,7 @@ export class ProcessingRuntime {
         const reuse = how.fresh !== true && sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
         this.partsMade.delete(entry.meetingId);
         const fresh = how.fresh === true;
-        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh, how.keepActions === true);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -1874,7 +1875,7 @@ export class ProcessingRuntime {
      */
     private withShown(content: NoteContent, prior: Prior, heard: string | undefined): Result<NoteContent> {
         if (content.kind !== 'meeting' || content.layout !== 'brief' || prior.note === undefined || talkChangedOf(prior, heard)) return ok(content);
-        const out = keepShownLines(content.brief, prior.note, prior.brief ?? null);
+        const out = keepShownLines(content.brief, prior.note, prior.brief ?? null, prior.onlyNew === true);
         // Never the new reading in their place: lines the reader has seen are not lost without a word. Start fresh makes a new take.
         if (out.refused) { logger.warn('MeetingPipeline', `The remake could not keep the note's other lines (${out.refused})`); return err('meeting-remake-keep-failed'); }
         logger.debug('MeetingPipeline', `The remake kept the note's lines: Worth knowing ${out.counts.worth.kept} kept, ${out.counts.worth.added} added; Also discussed ${out.counts.also.kept} kept, ${out.counts.also.added} added; Smaller follow-ups ${out.counts.small.kept} kept, ${out.counts.small.added} added; Bottom line ${out.bottom}`);
@@ -1889,8 +1890,8 @@ export class ProcessingRuntime {
      * hold whole are dropped (`carryForward`).
      */
     private withPrior(settled: SettledMinutes | undefined, prior: Prior, lines: readonly TranscriptLine[], heard: string | undefined, agenda: readonly string[]): SettledMinutes | undefined {
-        if (!settled || prior.matters.length === 0) return settled;
-        const out = carryForward(settled, prior.matters, lines, { talkChanged: talkChangedOf(prior, heard), agenda });
+        if (!settled || (prior.matters.length === 0 && !prior.onlyNew)) return settled;
+        const out = carryForward(settled, prior.matters, lines, { talkChanged: talkChangedOf(prior, heard), agenda, ...(prior.onlyNew && prior.note !== undefined ? { onlyNew: otherLinesOf(prior.note) } : {}) });
         if (out.carried.length > 0 || out.dropped.length > 0) logger.debug('MeetingPipeline', `The remake kept ${out.carried.length} earlier line(s) as written (${out.replaced} reading row(s) told the same matter again); ${out.dropped.length} the changed talk does not hold were dropped`);
         return out.settled;
     }
@@ -2033,7 +2034,7 @@ export class ProcessingRuntime {
      * `target`: the layout a remake decided for the note (plan D6). Absent for a note written for the first time: then the brief layout
      * when it is wanted and the note as read has no Next steps heading of the person's own, else the classic one from the same reading.
      */
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string, fresh = false): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string, fresh = false, onlyNew = false): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
         const present = answered ?? [];
@@ -2057,6 +2058,7 @@ export class ProcessingRuntime {
         let forCheck: AgendaForCheck | undefined;
         // A remake of a brief note accounts for the matters the note it replaces showed (`priorMatters.ts`).
         const prior: Prior = again && !fresh && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
+        if (onlyNew) prior.onlyNew = true;
         const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
         const words = documents.length > 0 ? wordsOf(documents) : [];
         // A picture's own file gives names and figures only: no pointer, figure check or Documents line comes from it.
@@ -2143,8 +2145,9 @@ export class ProcessingRuntime {
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
+                    // (with a document added, the rows left out of the note as said already count too)
                     // What became of each agenda point, from the checked reading, in every minutes style: the Agenda check is the agenda's place in all of them
-                    const points = agendaSource && settled ? meetingAgendaPoints(agenda, minutesRows(settled), settled.agendaSaid) : [];
+                    const points = agendaSource && settled ? meetingAgendaPoints(agenda, prior.onlyNew && content.settled ? [...minutesRows(settled), ...minutesRows(content.settled)] : minutesRows(settled), settled.agendaSaid) : [];
                     // A remake keeps settled what the note's earlier check of this very agenda (its id is the file's checksum) counted as settled
                     const before = again && agendaSource && noteText !== null && !fresh ? partLinesOf(noteText, agendaSource.partId ?? agendaSource.sha256.slice(0, 12)) : null;
                     forCheck = agendaSource && settled ? { source: agendaSource, points: before === null ? points : keepSettledBefore(points, listedBefore(before), reflectedLines(noteText ?? '', ['## Still open'], false)) } : undefined;
@@ -2217,9 +2220,10 @@ const meetingIdOf = (note: string | null): string | undefined => (note === null 
 
 /**
  * What a remake knows of the brief note it replaces: the matters of Decided and Still open; when the note is a brief note, its text and the
- * brief its glance block was rendered from (null when not on file); and the talk that brief was made from (`heard`).
+ * brief its glance block was rendered from (null when not on file); and the talk that brief was made from (`heard`). `onlyNew`: a document was
+ * added and nothing else, so only a matter the note does not have becomes a line.
  */
-interface Prior { matters: PriorMatter[]; note?: string; brief?: ExecBriefV1 | null; heard?: string }
+interface Prior { matters: PriorMatter[]; note?: string; brief?: ExecBriefV1 | null; heard?: string; onlyNew?: true }
 
 /** The talk changed since the note was made: its brief kept what it heard and that is not what was heard now. Unknown: not changed. */
 const talkChangedOf = (prior: Prior, heard: string | undefined): boolean => prior.heard !== undefined && heard !== undefined && prior.heard !== heard;
