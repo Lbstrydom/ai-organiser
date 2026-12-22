@@ -123,7 +123,7 @@ describe('a list that is refused', () => {
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
 const SNAP: SplitSnapshot = { recipient: { provider: 'azure-speech', host: 'r.example', deployment: '' }, model: 'default', locale: null, maxSpeakers: 4, timestamps: 'word', phrasesSha256: 'h', phraseRules: 1 };
-const PLAN = planSplit(14400, diarizedLimit('default'));
+const PLAN = planSplit(14400, diarizedLimit('default'), 50 * 60, 60);
 const entryWith = (over: object = {}): JournalEntry => ({
     plaudId: 'p1', meetingId: ID, kind: 'meeting', kindSource: 'guessed', notePath: 'Inbox/m.md', audioPath: 'a.mp3', audioSha256: 'x', stage: 'transcribing', attempts: 0, at: '2026-01-01T00:00:00.000Z',
     split: { ...newSplitRecord('op', 'x', 14400, PLAN, SNAP), ...over },

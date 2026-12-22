@@ -9,6 +9,8 @@ import type { SplitSource } from '../src/services/audioSplitService';
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
 const SNAP: SplitRecord['snapshot'] = { recipient: { provider: 'azure-speech', host: 'r.cognitiveservices.azure.com', deployment: '' }, model: 'default', locale: null, maxSpeakers: 4, timestamps: 'segment', phrasesSha256: null };
+/** A plan as it was stored before the limit was raised: 50-minute parts, 60 s overlap. It is finished as it was planned. */
+const oldPlan = (durationSec: number) => planSplit(durationSec, { maxSec: 3 * 3600, maxBytes: 200 * 1024 * 1024 }, 50 * 60, 60);
 const baseEntry = (over: Partial<JournalEntry> = {}): JournalEntry => ({
     plaudId: 'p1', meetingId: ID, kind: 'meeting', kindSource: 'guessed', notePath: 'Inbox/m.md', audioPath: 'a.mp3', audioSha256: 'x', stage: 'transcribing', attempts: 0, at: '2026-01-01T00:00:00.000Z', ...over,
 });
@@ -19,9 +21,9 @@ describe('planSplit', () => {
         expect(planSplit(1800, lim).partCount).toBe(1);
     });
     it('even parts, each overlapping the next, covering the whole recording', () => {
-        for (const dur of [3100, 12000, 14400, 21600]) {
+        for (const dur of [18_000, 19_000, 21_600, 40_000]) {
             const p = planSplit(dur, lim);
-            expect(p.partSec).toBeLessThanOrEqual(lim.maxSec * 0.95);
+            expect(p.partSec).toBeLessThanOrEqual(lim.maxSec - 300);
             expect(p.startsSec[0]).toBe(0);
             expect(p.startsSec[p.partCount - 1] + p.partSec).toBeGreaterThanOrEqual(dur);
             for (let i = 1; i < p.partCount; i++) expect(p.startsSec[i - 1] + p.partSec - p.startsSec[i]).toBe(SPLIT_OVERLAP_SEC);
@@ -29,20 +31,19 @@ describe('planSplit', () => {
             expect(dur - p.startsSec[p.partCount - 1]).toBeGreaterThan(p.partSec / 2);
         }
     });
-    it('the MAI diarized limit is shorter and drives smaller parts', () => {
-        expect(diarizedLimit('mai-transcribe').maxSec).toBeLessThanOrEqual(lim.maxSec); // measured: both models took 240 min
-        expect(planSplit(14400, diarizedLimit('mai-transcribe')).partSec).toBeLessThanOrEqual(3000);
+    it('both models have the documented 5 hours', () => {
+        expect([lim.maxSec, diarizedLimit('mai-transcribe').maxSec]).toEqual([18_000, 18_000]);
     });
-    it('the margin applies only where splitting exists', () => {
-        expect(exceedsLimit(10500, lim, true)).toBe(true);
-        expect(exceedsLimit(10500, lim, false)).toBe(false);
-        expect(exceedsLimit(10900, lim, false)).toBe(true);
-        expect(minBytesForLimit(lim)).toBe(10_800_000);
+    it('the headroom applies only where splitting exists', () => {
+        expect(exceedsLimit(17_800, lim, true)).toBe(true);
+        expect(exceedsLimit(17_800, lim, false)).toBe(false);
+        expect(exceedsLimit(18_100, lim, false)).toBe(true);
+        expect(minBytesForLimit(lim)).toBe(18_000_000);
     });
 });
 
 describe('journal split record', () => {
-    const rec = newSplitRecord('op', 'x', 14400, planSplit(14400, diarizedLimit('default')), SNAP);
+    const rec = newSplitRecord('op', 'x', 14400, oldPlan(14400), SNAP);
     it('round-trips', () => {
         const j = decodeJournal({ v: 1, entries: { p1: baseEntry({ split: { ...rec, done: { '0': { sha256: 'h', model: 'default' } } } }) } });
         expect(j.status).toBe('ok');
@@ -58,7 +59,7 @@ describe('journal split record', () => {
 });
 
 function harness(over: Partial<LongPorts> = {}, entryIn?: JournalEntry) {
-    const plan = planSplit(14400, diarizedLimit('default'));
+    const plan = oldPlan(14400);
     const entry = entryIn ?? baseEntry({ split: newSplitRecord('op', 'x', 14400, plan, SNAP) });
     const saved: JournalEntry[] = [];
     const store = new Map<string, PartResult>();
@@ -158,13 +159,13 @@ describe('transcribeInParts', () => {
 });
 
 describe('transcribeRecording admission', () => {
-    const bytes = new Uint8Array(12_000_000);
+    const bytes = new Uint8Array(20_000_000);
     function ports(longOver: Partial<LongRecordingPorts> = {}, withLong = true): { p: TranscribePorts; calls: string[]; saved: JournalEntry[] } {
         const calls: string[] = [];
         const saved: JournalEntry[] = [];
         const long: LongRecordingPorts = {
             model: () => 'default',
-            probeDuration: async () => ok(14000),
+            probeDuration: async () => ok(21_000),
             canSplit: async () => ok(undefined),
             makeSnapshot: async () => SNAP,
             snapshotAllowed: async () => ok(undefined),
@@ -233,7 +234,7 @@ describe('transcribeRecording admission', () => {
         expect(h.calls).toContain('whole');
     });
     it('a resume with a stored split uses it and checks its consent, never the whole route', async () => {
-        const plan = planSplit(14000, diarizedLimit('default'));
+        const plan = oldPlan(14000);
         const e = baseEntry({ stage: 'failed', split: newSplitRecord('op0', 'x', 14000, plan, SNAP) });
         const h = ports({ snapshotAllowed: async () => err('plaud-process-consent-stale') });
         expect(await run(h.p, e)).toEqual(err('plaud-process-consent-stale'));
@@ -255,7 +256,7 @@ describe('transcript meta', () => {
 
 describe('audit fixes', () => {
     it('a limit-length recording is too long when no splitter exists (the service takes shorter audio only)', () => {
-        expect(exceedsLimit(10800, diarizedLimit('default'), false)).toBe(true);
+        expect(exceedsLimit(18_000, diarizedLimit('default'), false)).toBe(true);
     });
     it('a plan that does not cover the recording is corrupt', () => {
         const rec = newSplitRecord('op', 'x', 14000, planSplit(14000, diarizedLimit('default')), SNAP);

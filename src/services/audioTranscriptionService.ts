@@ -923,7 +923,8 @@ export async function fastTranscribeRequest(
             logAzureRateLimitHeaders(info, 'azure-speech-stt');
             const retriable = last.status === 429 || (last.status >= 500 && last.status < 600);
             if (!retriable || attempt >= SPEECH_MAX_RETRIES - 1) {
-                return err(`http-${last.status}: ${(last.text ?? '').slice(0, 200)}`);
+                // Long enough to keep the inner error code (the length refusal is read from it).
+                return err(`http-${last.status}: ${(last.text ?? '').slice(0, 500)}`);
             }
             await abortableSleep(computeAzureBackoffMs(info, attempt), controller.signal);
         }

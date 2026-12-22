@@ -76,7 +76,7 @@ import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxR
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
 import { ProcessingJournalStore } from './processingJournalStore';
-import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
+import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, isAudioTooLong, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
 import { sameRecipient } from './meetingConsent';
 import { PHRASE_RULES, resolveSpeechModelRequest, sendsHints } from '../azure/speechModel';
 import type { DiarizationResult } from '../diarization/types';
@@ -167,7 +167,8 @@ const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().enc
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
 
 /** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try without speaker labels. */
-const AUDIO_TOO_LONG = /AudioLengthLimitExceeded|http-413/i;
+/** A request for a whole recording, or for a part of hours, can take this long */
+const SPEECH_LONG_TIMEOUT_MS = 30 * 60 * 1000;
 const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
 /** The speaker service decoded the audio and found nothing to transcribe (Azure Speech answers a silent clip with no phrases). */
 const NO_SPEECH = /\bno-phrases\b/;
@@ -1447,7 +1448,7 @@ export class ProcessingRuntime {
                     if (!agreed.ok) return err(agreed.error);
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names,
+                    const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: names,
                         withoutPhrases: bare, onPhrasesRefused: refused });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
@@ -1539,7 +1540,7 @@ export class ProcessingRuntime {
                 if (!agreed.ok) return err(agreed.error);
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
-                const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: name, phraseNames: spelling });
+                const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: name, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling });
                 if (res.ok) return ok(heardOf(res.value));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
@@ -1547,7 +1548,7 @@ export class ProcessingRuntime {
                 // A recording the speaker service cannot decode (Plaud's Opus audio, for one) is still transcribed, without speaker labels:
                 // a meeting without names is far better than no meeting. The plain provider is a separate consent recipient, so it is checked first.
                 // The service said the recording is longer than one request takes (the duration probe was unavailable or wrong).
-                if (AUDIO_TOO_LONG.test(String(res.error))) return err('plaud-process-audio-too-long');
+                if (isAudioTooLong(String(res.error))) return err('plaud-process-audio-too-long');
                 if (!AUDIO_NOT_DECODED.test(String(res.error)) || signal.aborted) return err('plaud-process-transcribe-failed');
                 // First choice: re-encode it as WAV (the shell decodes Opus itself) and keep the speaker labels.
                 const wav = await convertToWav(bytes);
@@ -1561,7 +1562,7 @@ export class ProcessingRuntime {
                     const still = this.agreedTo('diarization', diarizationRecipient(now, plugin.settings));
                     if (!still.ok) return err(still.error);
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
-                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
+                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling });
                     if (again.ok) return ok(heardOf(again.value));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
