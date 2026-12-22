@@ -413,6 +413,20 @@ describe('new names alone are never a new reading', () => {
         expect(under(note(c), 'Anna Holm')).toEqual(['Send the figures', 'Order the lunch', 'Call the hotel']);
     });
 
+    it('a summary block taken out while the change waits: nothing is written in its place', async () => {
+        const { c, r } = await finished('names');
+        const real = c.plugin.app.vault.process.bind(c.plugin.app.vault);
+        c.plugin.app.vault.process = (async (f: never, fn: never) => {
+            const path = (f as { path: string }).path;
+            if (path === pathOf(c)) c.files.set(path, note(c).replace(/<!-- aio:meeting-glance[\s\S]*?<!-- \/aio:meeting-glance -->\n?/, ''));
+            return real(f, fn);
+        }) as never;
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(false);
+        expect(note(c)).not.toContain('aio:meeting-glance');
+        expect(note(c)).not.toContain('Anna Holm');
+    });
+
     it('someone there whom the summary never names: the meeting is read again', async () => {
         const { c, r } = await finished('names');
         const calls = model.calls.prompts.length;

@@ -201,16 +201,43 @@ export interface CarryOptions { talkChanged?: boolean; agenda?: readonly string[
 const DATE_WORD = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|q[1-4]|h[12])$/;
 /** Capitalised words that are no name: a pronoun, and a sentence's first word after a colon */
 const NO_NAME: ReadonlySet<string> = new Set(['i']);
+/** Words that open a sentence and are never a name, whatever the talk says */
+const SMALL_WORD = /^(?:the|a|an|this|that|these|those|it|its|we|they|he|she|you|our|their|there|here|if|when|while|after|before|once|all|each|every|no|not|any|some|both|either|neither|one|two|three|only|also|then|so|and|but|or)$/i;
 
-/** Names in a text: an acronym or a word with a capital that does not open a sentence ("EU-level" names "eu"), lower case */
-function namesIn(text: string): string[] {
+/**
+ * The names the talk says, lower case: a word it says with a capital inside a sentence and never in lower case ("we signed with Acme"). An
+ * imperative or any other word that only opens sentences is none.
+ */
+export function talkNamesOf(lines: readonly { text: string }[]): Set<string> {
+    const capital = new Set<string>();
+    const lower = new Set<string>();
+    for (const l of lines) {
+        for (const sentence of l.text.split(/[.!?:;]\s+/)) {
+            (sentence.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).forEach((w, i) => {
+                for (const part of w.split(/[-'’]/)) {
+                    if (part === '') continue;
+                    if (!/\p{Lu}/u.test(part)) lower.add(part);
+                    else if (i > 0 && /^\p{Lu}/u.test(part)) capital.add(part.toLowerCase());
+                }
+            });
+        }
+    }
+    return new Set([...capital].filter((w) => !lower.has(w)));
+}
+
+/**
+ * Names in a text: an acronym or a word with a capital that does not open a sentence ("EU-level" names "eu"), lower case. A sentence's
+ * first word is a name too when the talk names it (`talkNames`: "Acme approved…" after "we signed with Acme"); without the talk it is not.
+ */
+function namesIn(text: string, talkNames?: ReadonlySet<string>): string[] {
     const out: string[] = [];
     for (const sentence of text.split(/[.!?:;]\s+|\(|\)/)) {
         const tokens = sentence.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [];
         tokens.forEach((t, i) => {
             for (const part of t.split(/[-'’]/)) {
                 const acronym = /^\p{Lu}[\p{Lu}\p{N}]+$/u.test(part);
-                if (part.length >= 2 && (acronym || (i > 0 && /^\p{Lu}/u.test(part))) && !NO_NAME.has(part.toLowerCase())) out.push(part.toLowerCase());
+                const first = i === 0 && talkNames !== undefined && talkNames.has(part.toLowerCase()) && !SMALL_WORD.test(part);
+                if (part.length >= 2 && (acronym || ((i > 0 || first) && /^\p{Lu}/u.test(part))) && !NO_NAME.has(part.toLowerCase())) out.push(part.toLowerCase());
             }
         });
     }
@@ -222,11 +249,12 @@ const clausesOf = (text: string): string[] => text.split(/;|,\s+(?:and|but|while
 
 /**
  * Whether `row`, a row of the new reading that tells the matter of the kept lines `lines`, says something they do not: a number (with a
- * unit that agrees) none of them has, a month or a day they do not name, a name none of them has, or a clause of at least three words of
- * substance none of which stands in any line the note showed (`shown`). Such a row is shown as its own line beside the kept one: a matter
- * twice is the cheaper mistake, a detail lost without a word is not. Anything else is the same matter in other words, and only the kept line stays.
+ * unit that agrees) none of them has, a month or a day they do not name, a name none of them has (`talkNames`: the names the talk says, so a
+ * name that opens the row counts too), or a clause of at least three words of substance, two thirds of which stand in no line the note
+ * showed (`shown`). Such a row is shown as its own line beside the kept one: a matter twice is the cheaper mistake, a detail lost without a
+ * word is not. Anything else is the same matter in other words, and only the kept line stays.
  */
-export function addsDetail(row: string, lines: readonly string[], shown: readonly string[]): boolean {
+export function addsDetail(row: string, lines: readonly string[], shown: readonly string[], talkNames?: ReadonlySet<string>): boolean {
     const own = lines.join(' ; ');
     const theirs = numbersWithUnits(own);
     // "one" with no unit is an article more often than a figure ("each member gives one prize")
@@ -234,11 +262,14 @@ export function addsDetail(row: string, lines: readonly string[], shown: readonl
     const words = plainWordsOf(own);
     const has = (w: string): boolean => words.some((x) => x === w || sameWord(x, w));
     if (plainWordsOf(row).some((w) => DATE_WORD.test(w) && !has(w))) return true;
-    if (namesIn(row).some((n) => !has(n))) return true;
+    if (namesIn(row, talkNames).some((n) => !has(n))) return true;
     const known = shown.flatMap(matterWordsOf);
     return clausesOf(row).some((c) => {
         const mine = matterWordsOf(c).filter((w) => !/^\d/.test(w));
-        return mine.length >= 3 && !mine.some((w) => known.some((x) => sameWord(x, w)));
+        // "available" stands in "unavailable": a word and its negation are one word of the matter
+        const bare = (w: string): string => w.replace(/^(?:un|non|in)(?=\p{L}{4})/u, '');
+        const fresh = mine.filter((w) => !known.some((x) => sameWord(x, w) || sameWord(bare(x), bare(w))));
+        return mine.length >= 3 && fresh.length * 3 >= mine.length * 2;
     });
 }
 
@@ -293,9 +324,10 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
     // rows after it (`Q2`, `R3`, …) and what is keyed by them stay as they are.
     let replaced = 0;
     const shown = prior.map((m) => m.text);
+    const talkNames = talkNamesOf(lines);
     for (const [i, kept] of told) {
         const r = rows[i];
-        if (addsDetail(r.text, kept, shown)) continue;
+        if (addsDetail(r.text, kept, shown, talkNames)) continue;
         replaced++;
         removeRow(r, json, apart, decisionTimes, riskTimes);
     }

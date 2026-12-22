@@ -853,7 +853,8 @@ export class ProcessingRuntime {
         // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
         // document or setting makes the text stale, however soon the person tries again.
         const keep = this.unwritten;
-        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
+        // Start fresh never takes a text made before (nor its parts): it is made anew from the recording
+        const reuse = how.fresh !== true && sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
         this.partsMade.delete(entry.meetingId);
         // Starting fresh: the note as it is now is kept before anything is made, so it can be found again; without that copy nothing is made.
         if (how.fresh === true) {
@@ -861,7 +862,7 @@ export class ProcessingRuntime {
             if (!copied.ok) return err(copied.error);
         }
         const fresh = how.fresh === true;
-        const made = reuse && keep && !fresh ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -968,7 +969,7 @@ export class ProcessingRuntime {
             if (!planned.ok || planned.value.plan.do === 'correct' || (planned.value.plan.do === 'rewrite' && planned.value.plan.reason !== 'names')) return null;
             used = planned.value.used;
         }
-        const renames = renamesOf(writtenNames(answer.labels, names.knownActions(entry.meetingId).filed), answer.labels);
+        const renames = renamesOf(writtenNames(answer.labels, names.knownActions(entry.meetingId).filed), answer.labels, answer.present);
         if (renames === null) return null;
         const writeId = crypto.randomUUID();
         const rendered = renamedNote(text.value, renames, writeId);
@@ -987,8 +988,11 @@ export class ProcessingRuntime {
             store = ok(withStoredBrief(read.value, entry.meetingId, writeId, brief));
         }
         const done = await this.regenerateNamed(names, answer, entry.meetingId, {
-            notePath, baseline: text.value, writeId, rendered, newActions: 0, heard: parsed.lines, request, addedCounts: () => null, fixes: [],
-            renderFor: (current) => ({ rendered: renamedNote(current, renames, writeId) ?? rendered }), ...(store ? { store } : {}),
+            notePath, baseline: text.value, writeId, rendered, newActions: 0, heard: parsed.lines, request, fixes: [],
+            // An added call transcript changed while the edit waited: the names alone may not be all that changed
+            addedCounts: () => (this.added.counts(entry.meetingId, addedFile.value?.sha256) ? null : ANSWER_CHANGED),
+            // The note as it is at the write; one whose glance block is gone gets nothing (no owned block replaced: refused as changed)
+            renderFor: (current) => ({ rendered: renamedNote(current, renames, writeId) ?? '' }), ...(store ? { store } : {}),
         });
         if (done.ok && brief) await this.keepBrief(entry.meetingId, writeId, brief);
         if (done.ok && used !== undefined) await this.noteMade(entry, used, answer);

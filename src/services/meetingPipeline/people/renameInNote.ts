@@ -23,12 +23,16 @@ export function writtenNames(labels: readonly { label: string }[], filed: FiledN
 
 const firstWord = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
 
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wordIn = (word: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escape(word)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(name);
+
 /**
  * What changes, from the names the note was written with to the names now, by speaker label. A full name that changes its first word changes
- * that first word alone too ("Anna" for "Anna Berg"), when no other speaker had that first word. Null when it cannot be said which new name
- * an old one is: two speakers had one name and now have two.
+ * that first word alone too ("Anna" for "Anna Berg"), when no other person of the meeting (a speaker before or now, or one present: `present`)
+ * has that word in their name. Null when it cannot be said which new name an old one is: two speakers had one name, or an old name is part of
+ * another person's name ("Kim" and "Kim Ash"), so a line about the other one would change too.
  */
-export function renamesOf(before: readonly { label: string; name: string }[], after: readonly { label: string; name: string }[]): Rename[] | null {
+export function renamesOf(before: readonly { label: string; name: string }[], after: readonly { label: string; name: string }[], present: readonly string[] = []): Rename[] | null {
     const out: Rename[] = [];
     for (const { label, name } of after) {
         const from = (before.find((b) => b.label === label)?.name ?? label).trim();
@@ -40,17 +44,18 @@ export function renamesOf(before: readonly { label: string; name: string }[], af
         if (before.filter((b) => b.name.trim() === from).length > 1) return null;
         if (!same) out.push({ from, to });
     }
+    const others = (r: Rename): string[] => [...before.map((b) => b.name), ...after.map((a) => a.name), ...present].map((n) => n.trim()).filter((n) => n !== r.from && n !== r.to && n !== '');
+    if (out.some((r) => others(r).some((n) => wordIn(r.from, n)))) return null;
     const firsts: Rename[] = [];
     for (const r of out) {
         const [f, t] = [firstWord(r.from), firstWord(r.to)];
         if (isGenericSpeaker(r.from) || f === r.from || f === t || f.length < 2 || out.some((o) => o.from === f)) continue;
-        if (before.filter((b) => firstWord(b.name) === f).length > 1 || after.some((a) => firstWord(a.name) === f && a.name.trim() !== r.from)) continue;
+        if (others(r).some((n) => wordIn(f, n))) continue;
         firsts.push({ from: f, to: t });
     }
     return [...out, ...firsts];
 }
 
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Every old name as a whole word replaced by its new one, all at once (two speakers who swap names swap) */
 export function renameText(text: string, renames: readonly Rename[]): string {

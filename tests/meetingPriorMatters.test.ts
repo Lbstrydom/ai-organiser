@@ -100,10 +100,14 @@ describe('a remake that passed over earlier matters', () => {
         expect(carryForward(fresh, [SHORT], LINES).carried).toEqual([SHORT]);
         const told = reading({ risks: [{ text: 'Storm damage to the rented marquee is possible on arrival.' }] });
         expect(carryForward(told, [SHORT], LINES, { talkChanged: true })).toEqual({ settled: told, carried: [], dropped: [], replaced: 0 });
-        // The same talk: the line stays as the note says it, in place of the row that says it whole
-        const same = carryForward(told, [SHORT], LINES);
+        // The same talk: the line stays as the note says it; a row that says it whole goes, one that says more stays beside it
+        const whole = reading({ risks: [{ text: 'Storm damage is possible.' }] });
+        const same = carryForward(whole, [SHORT], LINES);
         expect(same).toMatchObject({ carried: [SHORT], replaced: 1 });
-        expect(minutesRows(same.settled).filter((r) => r.kind === 'risk').map((r) => r.text)).toEqual([SHORT.text]);
+        expect(minutesRows(same.settled).filter((r) => r.kind === 'risk' && r.text !== '').map((r) => r.text)).toEqual([SHORT.text]);
+        const more = carryForward(told, [SHORT], LINES);
+        expect(more).toMatchObject({ carried: [SHORT], replaced: 0 });
+        expect(minutesRows(more.settled).filter((r) => r.kind === 'risk').map((r) => r.text)).toEqual(['Storm damage to the rented marquee is possible on arrival.', SHORT.text]);
     });
 
     it('with the talk unchanged, keeps every line the new reading passed over, even one the talk does not hold word for word', () => {

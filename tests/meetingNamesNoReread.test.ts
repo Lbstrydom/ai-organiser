@@ -42,6 +42,10 @@ describe('the names a note was written with', () => {
         ]);
         // The same first name: "Kim" alone may be the new name, so it is not changed
         expect(renamesOf(before, [{ label: 'Speaker 1', name: 'Kim Berg' }])).toEqual([{ from: 'Kim Ash', to: 'Kim Berg' }]);
+        // One old name is part of another person's: a line about "Kim Ash" would change too
+        expect(renamesOf([{ label: 'Speaker 1', name: 'Kim' }, { label: 'Speaker 2', name: 'Kim Ash' }], [{ label: 'Speaker 1', name: 'Joy' }, { label: 'Speaker 2', name: 'Kim Ash' }])).toBeNull();
+        // Someone present (who never spoke) shares the first name: only the full name changes
+        expect(renamesOf(before, [{ label: 'Speaker 1', name: 'Joy Reed' }], ['Kim Dale'])).toEqual([{ from: 'Kim Ash', to: 'Joy Reed' }]);
         // Two speakers had one name: which line is whose cannot be told
         expect(renamesOf([{ label: 'Speaker 1', name: 'Kim Ash' }, { label: 'Speaker 2', name: 'Kim Ash' }], [{ label: 'Speaker 1', name: 'Joy Reed' }])).toBeNull();
     });

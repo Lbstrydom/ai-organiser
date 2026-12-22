@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { minutesRows } from '../src/services/meetingPipeline/leanMinutes';
-import { addsDetail, carryForward, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
+import { addsDetail, talkNamesOf, carryForward, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
 import { figureSaid } from '../src/services/meetingPipeline/execBrief';
 import { keepSettledBefore, listedBefore, meetingAgendaPoints } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
 import { assemblePart, partLinesOf } from '../src/services/meetingPipeline/meetingDocs/documentBlock';
@@ -95,6 +95,15 @@ describe('what counts as a detail the kept line lacks', () => {
     ])('%s', (_what, row) => expect(addsDetail(row, kept, kept)).toBe(true));
     it('the same matter in other words is no detail', () => {
         expect(addsDetail('The marquee goes somewhere other than the north lawn.', kept, kept)).toBe(false);
+    });
+    it('a name that opens the row counts when the talk names it; a word that only opens sentences does not', () => {
+        const names = talkNamesOf([{ text: 'We asked Hilltop about the marquee and the lawn.' }, { text: 'Check the lawn first.' }]);
+        expect(addsDetail('Hilltop will not place the marquee on the north lawn.', kept, kept, names)).toBe(true);
+        expect(addsDetail('Check that the marquee is not placed on the north lawn.', kept, kept, names)).toBe(false);
+        expect(addsDetail('Hilltop will not place the marquee on the north lawn.', kept, kept)).toBe(false);
+    });
+    it('a clause most of whose words are new counts, though one of them stands in the kept line', () => {
+        expect(addsDetail('The marquee will not be placed on the north lawn; the lawn drainage needs a council permit.', kept, kept)).toBe(true);
     });
 });
 
