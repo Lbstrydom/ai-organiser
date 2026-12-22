@@ -7,6 +7,7 @@ import { getOpenAIChatEndpoint, getClaudeMessagesEndpoint, isAzureMode } from '.
 import { getAzureApiKey } from './azure/azureKey';
 import { resolveAzureCapability, capabilityChoice } from './azure/resolveAzureCapability';
 import { assertAllowed } from './azure/audioProviderPolicy';
+import { logger } from '../utils/logger';
 import type { ResolvedTranscriptionConfig } from './audioTranscriptionService';
 
 // Re-export for existing importers (main.ts, pdfTranslationService, providerProfile,
@@ -90,7 +91,9 @@ export async function resolveProviderConnection(plugin: AIOrganiserPlugin, provi
         const own = settings.cloudServiceType === provider ? settings.cloudEndpoint : '';
         return { apiKey, endpoint: own || resolveEndpoint(provider, plugin) };
     } catch {
-        return null; // a locked key store reads as "not set up"
+        // Reads as "not set up", but leaves a trace. No error text: it could carry the endpoint or key.
+        logger.warn('LLM', `The key or endpoint lookup failed for provider ${provider}`);
+        return null;
     }
 }
 

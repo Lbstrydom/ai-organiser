@@ -12,6 +12,8 @@ import { PresentationModeHandler } from '../src/ui/chat/PresentationModeHandler'
 import { SecretStorageService } from '../src/services/secretStorageService';
 import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../src/core/secretIds';
 import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
+import { resolveProviderConnection } from '../src/services/apiKeyHelpers';
+import { logger } from '../src/utils/logger';
 import { summarizeText, type LLMFacadeContext } from '../src/services/llmFacade';
 import { en } from '../src/i18n/en';
 import { formatGuidance } from '../src/core/friendlyErrors';
@@ -33,9 +35,12 @@ interface Inner {
     featurePolicy(ctx: unknown, mode: string): unknown;
 }
 
+/** Every secret id looked up, in order. */
+const read: string[] = [];
+
 function setup(over: Partial<AIOrganiserSettings>, secrets: Record<string, string>) {
     const settings = { ...structuredClone(DEFAULT_SETTINGS), ...AZURE_CLAUDE, ...over } as AIOrganiserSettings;
-    const app = { secretStorage: { getSecret: (id: string) => secrets[id] ?? null, setSecret: () => undefined } };
+    const app = { secretStorage: { getSecret: (id: string) => { read.push(id); return secrets[id] ?? null; }, setSecret: () => undefined } };
     const plugin = { app, settings, t: en } as Record<string, unknown>;
     plugin.secretStorageService = new SecretStorageService(app as never, plugin as never);
     const llmCtx = { llmService: { summarizeText: vi.fn(async () => ({ success: false, error: 'main model' })) }, settings };
@@ -59,6 +64,7 @@ vi.stubGlobal('window', globalThis);
 beforeEach(() => {
     vi.mocked(requestUrl).mockReset();
     clearMockNotices();
+    read.length = 0;
     sent = []; status = 200; reported = 'gpt-6';
     vi.mocked(requestUrl).mockImplementation(((req: { url: string; headers: Record<string, string>; body: string }) => {
         sent.push({ url: req.url, headers: req.headers, body: JSON.parse(req.body) as { model?: string } });
@@ -116,19 +122,19 @@ describe('routing settings are honoured', () => {
     it('deployment-based routing, api-version pin and the dedicated gateway key', async () => {
         const { handler, run } = setup({
             azureRoutingMode: 'deployment-based', azureDeployments: { chat: 'chat-dep' }, azureApiVersionOverride: { chat: '2030-01-01' },
-            azureOpenAIEndpoint: 'https://gw.azure-api.net/foundry',
+            azureOpenAIEndpoint: 'https://example-apim.azure-api.net/foundry',
         }, only({ [PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY]: FOUNDRY, [PLUGIN_SECRET_IDS.AZURE_OPENAI]: 'test-gateway-value' }));
         await (await handler.buildCritic(run, []))(BOARD);
-        expect(sent[0].url).toBe('https://gw.azure-api.net/foundry/openai/deployments/chat-dep/chat/completions?api-version=2030-01-01');
+        expect(sent[0].url).toBe('https://example-apim.azure-api.net/foundry/openai/deployments/chat-dep/chat/completions?api-version=2030-01-01');
         expect(sent[0].headers['api-key']).toBe('test-gateway-value');
     });
 
     it('Claude through the gateway sends the gateway key in its own header', async () => {
         reported = 'claude-opus-5-6';
-        const { handler, run } = setup({ cloudServiceType: 'azure-openai', cloudModel: 'gpt-main', azureClaudeViaOpenAIGateway: true, azureAIEndpoint: '', azureOpenAIEndpoint: 'https://gw.azure-api.net/foundry' },
+        const { handler, run } = setup({ cloudServiceType: 'azure-openai', cloudModel: 'gpt-main', azureClaudeViaOpenAIGateway: true, azureAIEndpoint: '', azureOpenAIEndpoint: 'https://example-apim.azure-api.net/foundry' },
             only({ [PLUGIN_SECRET_IDS.AZURE_OPENAI]: 'test-gateway-value' }));
         await (await handler.buildCritic(run, []))(BOARD);
-        expect(sent[0].url).toBe('https://gw.azure-api.net/foundry/anthropic/v1/messages');
+        expect(sent[0].url).toBe('https://example-apim.azure-api.net/foundry/anthropic/v1/messages');
         expect(sent[0].headers['api-key']).toBe('test-gateway-value');
         expect(sent[0].headers.Authorization).toBeUndefined();
     });
@@ -171,6 +177,8 @@ describe('it really cannot run', () => {
         expect(sent).toEqual([]);
         expect(llmCtx.llmService.summarizeText).toHaveBeenCalledTimes(1);
         expect(mockNotices).toEqual([text('reviewer-no-other-model')]);
+        expect(read).not.toContain(STANDARD_SECRET_IDS.OPENAI);
+        expect(read).not.toContain(STANDARD_SECRET_IDS.ANTHROPIC);
         expect(String(mockNotices[0])).not.toMatch(/critic|you chose/i);
     });
 
@@ -190,11 +198,24 @@ describe('it really cannot run', () => {
     });
 });
 
+describe('the key lookup itself fails', () => {
+    it('reads as not set up, with a warning that carries no error text', async () => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const { run } = setup({}, only());
+        const plugin = { ...run.ctx.fullPlugin, secretStorageService: { isAvailable: () => { throw new Error('secret detail'); } } };
+        expect(await resolveProviderConnection(plugin as never, 'azure-openai')).toBeNull();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(warn.mock.calls)).not.toMatch(/secret detail|res\.openai/);
+        warn.mockRestore();
+    });
+});
+
 describe('framework off, all roles on Main: unchanged', () => {
     it('runs on the main context and reads no secret for another provider', async () => {
         const { handler, run, llmCtx } = setup({ presentationDesignerFramework: false }, only());
         const role = await handler.resolveRoleRun(run, 'structural_critic');
         expect(role).toEqual({ context: llmCtx, modelOverride: '' });
+        expect(new Set(read)).toEqual(new Set([PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY]));
     });
 
     it('a failed review stays silent, as before', async () => {
