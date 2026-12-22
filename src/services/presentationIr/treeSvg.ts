@@ -56,6 +56,8 @@ const U = 144;                  // SVG units per inch (the HTML canvas density)
 const COL_GAP = 0.45;
 const V_GAP = 0.14;
 const PAD = 0.1;
+/** The least horizontal space between two levels that still leaves a visible connector. */
+const MIN_LEVEL_GAP = 0.12;
 const MAX_NODE_W = 2.8;
 const MAX_LINES = 3;
 const CHAR_EM = 0.55;
@@ -127,6 +129,8 @@ export function drawTree(tree: TreeBlock, env: TreeSvgEnv): TreeDrawing | null {
         const disc = Math.max(0.34, lineH * 1.2);
         const nodeW = numbered ? disc : Math.min(MAX_NODE_W, (treeW - (levels - 1) * COL_GAP) / levels);
         if (nodeW < (numbered ? disc : 1.0)) return null;
+        // Horizontal fit (both modes): every level's column plus the gaps between them must sit inside the tree area.
+        if (treeW - 2 * PAD - levels * nodeW < (levels - 1) * MIN_LEVEL_GAP - 1e-9) return null;
         let nodeLines = 1;
         const wrapped = new Map<string, string[]>();
         if (!numbered) {
@@ -152,7 +156,11 @@ export function drawTree(tree: TreeBlock, env: TreeSvgEnv): TreeDrawing | null {
             const p = placed.get(id) as Placed;
             const ks = kids.get(id) ?? [];
             if (ks.length === 0) p.y = slotY(p.leafSlot);
-            else { const a = centre(ks[0]); const b = centre(ks[ks.length - 1]); p.y = (a + b) / 2 - 0; }
+            else {
+                // Every child subtree is positioned (not only the first and last), then the parent sits between the first and last.
+                const tops = ks.map((k) => centre(k));
+                p.y = (tops[0] + tops[tops.length - 1]) / 2;
+            }
             return p.y;
         };
         // `centre` returns the node's top y; parents sit midway between first and last child tops.

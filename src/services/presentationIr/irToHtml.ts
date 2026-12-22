@@ -415,6 +415,7 @@ function renderTimelineHtml(block: Extract<Block, { kind: 'timeline' }>, slideIn
     const n = normaliseTimelineBlock(block);
     const asBlocks = (bs: LeafBlock[]): string => bs.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn, markers)).join('');
     if (!n.block) return asBlocks(n.fallback);
+    // Intentionally the full PATTERN_MAX_H: HTML flows, so there is no footer line to measure against (PPTX clamps to its absolute footer, which can only make it fall back sooner).
     const d = layoutTimeline(n.block, { w: widthIn, maxH: PATTERN_MAX_H, fonts: patternFonts(theme) });
     if (d.kind === 'table') return asBlocks(timelineTableBlocks(n.block, TIMELINE_NOTES.noRoom));
     const { layout } = d;

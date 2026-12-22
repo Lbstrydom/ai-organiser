@@ -23,7 +23,8 @@ import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { BindingOp, BindingState, NumericBinding } from './evidenceGrounding';
 import { LoosePatternBlockSchema, normalisePatternBlock } from './patternBlocks';
-import { LooseTimelineBlockSchema, normaliseTimelineBlock, timelineTableBlocks, coerceTemporalRefs, coerceTextRefs, TIMELINE_NOTES } from './timelineBlocks';
+import { LooseTimelineBlockSchema, normaliseTimelineBlock, timelineTableBlocks, coerceTemporalRefs, coerceTextRefs, resolveDeckRefs, TIMELINE_NOTES } from './timelineBlocks';
+import type { EvidenceSpan } from './consultantStoryboard';
 import { LooseTreeBlockSchema, normaliseTreeBlock, treeListBlocks } from './treeBlocks';
 import type { TemporalRef, TextRef } from './evidenceGrounding';
 import type { PresentationFeaturePolicy } from './featurePolicy';
@@ -443,13 +444,14 @@ export interface ExhibitGate { timeline: boolean; tree: boolean }
  * A deck without timeline or tree blocks is returned as is, so the off path is byte-identical.
  * Also returns warnings (a reorder, a degrade) for the caller to log.
  */
-export function normaliseExhibits(value: unknown, gate: ExhibitGate): { value: unknown; warnings: string[] } {
+export function normaliseExhibits(value: unknown, gate: ExhibitGate, evidence?: readonly EvidenceSpan[]): { value: unknown; warnings: string[] } {
     const warnings: string[] = [];
     if (!value || typeof value !== 'object' || !Array.isArray((value as { slides?: unknown }).slides)) return { value, warnings };
     const kindOf = (b: unknown): unknown => (b && typeof b === 'object' ? (b as { kind?: unknown }).kind : undefined);
     const isExhibit = (b: unknown): boolean => kindOf(b) === 'timeline' || kindOf(b) === 'tree';
     const deckRaw = value as { slides: unknown[]; temporalRefs?: unknown; textRefs?: unknown };
-    const refs = { temporalRefs: coerceTemporalRefs(deckRaw.temporalRefs), textRefs: coerceTextRefs(deckRaw.textRefs) };
+    // A stored `verified` state is a claim: the references are re-verified against the evidence, or counted unverified without it.
+    const refs = resolveDeckRefs(deckRaw, evidence);
     const fixList = (blocks: unknown): unknown => {
         if (!Array.isArray(blocks)) return blocks;
         if (!blocks.some((b) => isExhibit(b) || kindOf(b) === 'two-column')) return blocks;
@@ -550,7 +552,7 @@ export interface FidelityNotice {
  * `custom.html` (it rasterizes/placeholders). A validated deck is therefore
  * NOT "safe to inject" on its own — render it through the IR renderers.
  */
-export function validateDeckIr(value: unknown, options: { policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null } = {}): Result<SlideDeckIr> {
+export function validateDeckIr(value: unknown, options: { policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null; evidence?: readonly EvidenceSpan[] } = {}): Result<SlideDeckIr> {
     let bytes: number;
     try {
         bytes = utf8Bytes(value);
@@ -560,7 +562,7 @@ export function validateDeckIr(value: unknown, options: { policy?: Pick<Presenta
     if (bytes > MAX_DECK_BYTES) {
         return err(`deck exceeds ${MAX_DECK_BYTES} byte cap (${bytes})`);
     }
-    const exhibits = normaliseExhibits(normalisePatterns(value), { timeline: options.policy?.timeline === true, tree: options.policy?.tree === true });
+    const exhibits = normaliseExhibits(normalisePatterns(value), { timeline: options.policy?.timeline === true, tree: options.policy?.tree === true }, options.evidence);
     const parsed = SlideDeckIrSchema.safeParse(exhibits.value);
     if (!parsed.success) {
         const first = parsed.error.issues[0];

@@ -393,7 +393,7 @@ export function patternFallback(b: PatternBlock): LeafBlock[] {
             return [{ kind: 'table', headers: [b.header ? t(b.header.before) : 'Before', b.header ? t(b.header.after) : 'After'], rows }];
         }
         case 'agenda':
-            return [{ kind: 'bullets', items: b.sections.map((s) => t(s.title)), ordered: true }];
+            return [{ kind: 'bullets', items: b.sections.map((s) => (s.current ? `${t(s.title)} (current)` : t(s.title))), ordered: true }];
         case 'quote':
             return b.quotes.map((q) => ({ kind: 'callout' as const, text: `\u201C${t(q.text)}\u201D`, ...(q.attribution ? { cite: t(q.attribution) } : {}) }));
         case 'risk-matrix':
@@ -447,14 +447,20 @@ export function groundQuoteBlock(
     block: PatternOf<'quote'>,
     sources: readonly string[] | ((quote: PatternOf<'quote'>['quotes'][number]) => readonly string[]),
 ): (PatternBlock | LeafBlock)[] {
-    const kept: PatternOf<'quote'>['quotes'] = [];
+    // Document order is kept: a run of verified quotes is one quote block, flushed before a degraded paragraph.
+    let run: PatternOf<'quote'>['quotes'] = [];
     const out: (PatternBlock | LeafBlock)[] = [];
+    const flush = (): void => {
+        if (run.length > 0) out.push({ ...block, quotes: run });
+        run = [];
+    };
     for (const q of block.quotes) {
         const exact = verbatimQuote(q.text.text, typeof sources === 'function' ? sources(q) : sources);
-        if (exact !== null) kept.push({ ...q, text: { ...q.text, text: exact } });
-        else out.push({ kind: 'paragraph', text: q.text.text });
+        if (exact !== null) run.push({ ...q, text: { ...q.text, text: exact } });
+        else { flush(); out.push({ kind: 'paragraph', text: q.text.text }); }
     }
-    return kept.length > 0 ? [{ ...block, quotes: kept }, ...out] : out;
+    flush();
+    return out;
 }
 
 /**

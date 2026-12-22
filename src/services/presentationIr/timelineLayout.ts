@@ -60,6 +60,11 @@ const AXIS_H = 0.035;
 const LINE_H = 1.25;
 
 const lineH = (pt: number): number => (pt * LINE_H) / 72;
+/** Height of a (bold) date or phase heading wrapped in `w`: a long phase name takes several lines (audit r1 H2/M12). */
+const headingH = (s: string, w: number, pt: number): number => {
+    const perLine = Math.max(4, Math.floor((w * 0.9) / ((pt * 0.58) / 72)));
+    return Math.max(1, Math.ceil(s.length / perLine)) * lineH(pt) + 0.04;
+};
 const textH = (s: string, w: number, pt: number): number => estimateTextHeight(s, Math.max(0.5, w * 0.9), pt);
 
 interface Group {
@@ -142,8 +147,8 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
     const pad = Math.min(0.25, env.w / 10);
     const groups = groupMilestones(b, Math.max(0, env.w - 2 * pad), pad);
 
-    const dateH = lineH(pt) + 0.04;
-    const heights = groups.map((g) => dateH + g.ms.reduce((acc, m) => acc + textH(labelLine(m, mixed), labelW, pt), 0));
+    const dateHs = groups.map((g) => headingH(g.when, labelW, pt));
+    const heights = groups.map((g, i) => dateHs[i] + g.ms.reduce((acc, m) => acc + textH(labelLine(m, mixed), labelW, pt), 0));
     const slot = Math.max(...heights);
     const noteText = noteLine(b);
     const noteH = noteText ? textH(noteText, env.w, pt) + 0.1 : 0;
@@ -197,11 +202,11 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
         if (p.side === 'above') {
             const slotBottom = axisY - rMax - EDGE - (p.lane - 1) * (slot + LANE_GAP);
             items.push(rect(p.g.x - LEADER_W / 2, slotBottom, LEADER_W, axisY - slotBottom, 'primary'));
-            drawLabel(items, p, slotBottom - gh, labelW, pt, mixed, dateH, gh);
+            drawLabel(items, p, slotBottom - gh, labelW, pt, mixed, dateHs[p.g.n - 1], gh);
         } else {
             const slotTop = axisY + rMax + EDGE + (p.lane - 1) * (slot + LANE_GAP);
             items.push(rect(p.g.x - LEADER_W / 2, axisY, LEADER_W, slotTop - axisY, 'primary'));
-            drawLabel(items, p, slotTop, labelW, pt, mixed, dateH, gh);
+            drawLabel(items, p, slotTop, labelW, pt, mixed, dateHs[p.g.n - 1], gh);
         }
     }
     for (const g of groups) {

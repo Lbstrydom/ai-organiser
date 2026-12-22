@@ -271,6 +271,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const label = this.getPhaseMessage(phase);
         if (label) this.run.setThinking(label);   // no-op when no op owns the sink
         this.editScope.render();
+        this.refreshVersionNav();   // the version buttons follow the run lock
     }
 
     /** After an aborted op, leave the deck in a STABLE phase so the side-panel
@@ -337,7 +338,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         // Stash the latest ctx + register the lock-release flush so a brand
         // re-render queued mid-generation drains once the deck is free (F7).
         this.lastCtx = ctx;
-        this.run.onRelease(() => this.flushPendingBrandRerender());
+        this.run.onRelease(() => { this.refreshVersionNav(); this.flushPendingBrandRerender(); });
         // Register as the active target for global commands (e.g. the
         // slide-picker command bound to Mod+Shift+S). The registry tracks all
         // live handlers + unregisters cleanly on dispose (no dangling pointer).
@@ -1470,6 +1471,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                 return { finalContent: t.slideEditFailed.replace('{error}', refined.error) };
             }
             const exportTheme = await this.themeResolver.resolve(r.ctx, this.brandEnabled);
+            // Clear or dispose during the theme await force-releases this run: re-check before committing.
+            if (r.abort.signal.aborted || !this.run.owns(r.abort)) return { finalContent: t.generationCancelled };
             const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
             const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(r.ctx, exportTheme));
             if (!built.ok) {
@@ -2455,6 +2458,8 @@ export class PresentationModeHandler implements ChatModeHandler {
     // ── Version History ─────────────────────────────────────────────────────
 
     private restoreVersion(index: number): void {
+        // A running mutation computed its result from the current deck: restoring now would be overwritten by it.
+        if (this.run.isLocked()) return;
         if (index < 0 || index >= this.deck.versions.length) return;
         const version = this.deck.versions[index];
         this.slideFindings = [];
@@ -2489,7 +2494,8 @@ export class PresentationModeHandler implements ChatModeHandler {
         const nav = container.createEl('div', { cls: 'ai-organiser-pres-version-nav' });
 
         const prevBtn = nav.createEl('button', { cls: 'ai-organiser-pres-version-btn', text: '◄ prev' });
-        prevBtn.disabled = this.deck.versionIndex <= 0;
+        const busy = this.run.isLocked();
+        prevBtn.disabled = busy || this.deck.versionIndex <= 0;
         prevBtn.addEventListener('click', () => this.restoreVersion(this.deck.versionIndex - 1));
 
         nav.createEl('span', {
@@ -2498,7 +2504,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         });
 
         const nextBtn = nav.createEl('button', { cls: 'ai-organiser-pres-version-btn', text: 'Next ►' });
-        nextBtn.disabled = this.deck.versionIndex >= this.deck.versions.length - 1;
+        nextBtn.disabled = busy || this.deck.versionIndex >= this.deck.versions.length - 1;
         nextBtn.addEventListener('click', () => this.restoreVersion(this.deck.versionIndex + 1));
     }
 

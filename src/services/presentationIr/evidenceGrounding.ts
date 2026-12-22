@@ -520,17 +520,20 @@ export function parseTemporalToken(token: string): { iso: string; precision: Tem
     let m = /^([A-Za-z]{3,9}\.?) (\d{4})$/.exec(s);
     if (m) {
         const mo = monthNumber(m[1]);
-        return mo ? { iso: `${m[2]}-${pad2(mo)}`, precision: 'month' } : null;
+        const iso = mo ? `${m[2]}-${pad2(mo)}` : '';
+        return mo && isValidIsoDate(iso) ? { iso, precision: 'month' } : null;
     }
     m = /^(\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]{3,9}\.?),? (\d{4})$/.exec(s);
     if (m) {
         const mo = monthNumber(m[2]);
-        return mo && validDay(Number(m[3]), mo, Number(m[1])) ? { iso: `${m[3]}-${pad2(mo)}-${pad2(Number(m[1]))}`, precision: 'day' } : null;
+        const iso = mo ? `${m[3]}-${pad2(mo)}-${pad2(Number(m[1]))}` : '';
+        return mo && isValidIsoDate(iso) ? { iso, precision: 'day' } : null;
     }
     m = /^([A-Za-z]{3,9}\.?) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(s);
     if (m) {
         const mo = monthNumber(m[1]);
-        return mo && validDay(Number(m[3]), mo, Number(m[2])) ? { iso: `${m[3]}-${pad2(mo)}-${pad2(Number(m[2]))}`, precision: 'day' } : null;
+        const iso = mo ? `${m[3]}-${pad2(mo)}-${pad2(Number(m[2]))}` : '';
+        return mo && isValidIsoDate(iso) ? { iso, precision: 'day' } : null;
     }
     return null;
 }
@@ -571,6 +574,11 @@ export function verifyTemporalRefs<R extends TemporalRef | TextRef>(refs: Readon
     if (!refs) return undefined;
     const out: Record<string, R> = {};
     for (const [id, ref] of Object.entries(refs)) {
+        if (!ref || typeof ref !== 'object' || Array.isArray(ref)) {
+            // A malformed entry (null, a primitive) keeps its id as an invalid placeholder; it never throws.
+            out[id] = { spanId: '', token: '', text: '', locator: { start: 0, end: 1 }, precision: 'year', iso: '', state: 'invalid', reason: 'reference is malformed' } as unknown as R;
+            continue;
+        }
         const c = 'token' in ref ? checkTemporalRef(ref, catalog) : checkTextRef(ref, catalog);
         const { reason: _drop, ...rest } = ref as R & { reason?: string };
         void _drop;
@@ -598,7 +606,8 @@ export function checkMilestone(
     textRefs: Readonly<Record<string, TextRef>> | undefined,
 ): RefCheck {
     const p = m.provenance;
-    if (p.kind !== 'sourced') return { state: 'verified' };
+    if (p.kind === 'planned') return { state: 'verified' };
+    if (p.kind !== 'sourced') return { state: 'invalid', reason: 'unknown provenance kind' };
     if (m.date !== undefined) {
         if (!p.temporalRefId) return { state: 'invalid', reason: 'a dated milestone needs a temporal reference' };
         const ref = Object.prototype.hasOwnProperty.call(temporalRefs ?? {}, p.temporalRefId) ? temporalRefs?.[p.temporalRefId] : undefined;

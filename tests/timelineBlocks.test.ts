@@ -82,7 +82,7 @@ describe('timeline normalisation (degrade, never reject)', () => {
 
     it('stray keys and bad status are dropped, missing provenance is planned, and the result is idempotent', () => {
         const raw = { kind: 'timeline', scale: 'dates', junk: 1, milestones: [
-            { label: 'A', date: '2025', status: 'weird', provenance: { kind: 'what' }, extra: true },
+            { label: 'A', date: '2025', status: 'weird', extra: true },
             { label: 'B', date: '2026', status: 'done' },
         ] };
         const n = normaliseTimelineBlock(raw);
@@ -222,7 +222,7 @@ describe('through validateDeckIr (policy gate and annotation)', () => {
         d2: { spanId: 'e1', token: 'March 2026', locator: at('March 2026'), precision: 'month', iso: '2026-03', state: 'verified' },
     };
     it('member on: the timeline is kept, the milestone whose date disagrees with its evidence is marked, not corrected', () => {
-        const r = validateDeckIr(deckOf(block, { temporalRefs: refs }), { policy: { timeline: true, tree: false } });
+        const r = validateDeckIr(deckOf(block, { temporalRefs: refs }), { policy: { timeline: true, tree: false }, evidence: catalog });
         expect(r.ok).toBe(true);
         if (!r.ok) return;
         const tl = blocksOf(r.value)[0] as unknown as TimelineBlock;
@@ -234,8 +234,8 @@ describe('through validateDeckIr (policy gate and annotation)', () => {
     });
     it('a client-supplied invalid mark is recomputed, not trusted', () => {
         const forged = { ...block, milestones: block.milestones.map((m) => ({ ...m, invalid: 'forged' })) };
-        const r = validateDeckIr(deckOf(forged, { temporalRefs: { ...refs, d2: { ...refs.d2, precision: 'day', iso: '2026-03-01', token: '2026-03-01', locator: { start: 0, end: 10 } } } }), { policy: { timeline: true, tree: false } });
-        // d2's token is not at its locator in a catalog-free check, but the stored state wins here: verified
+        const r = validateDeckIr(deckOf(forged, { temporalRefs: { ...refs, d2: { ...refs.d2, precision: 'day', iso: '2026-03-01', token: '2026-03-01', locator: { start: 0, end: 10 } } } }), { policy: { timeline: true, tree: false }, evidence: catalog });
+        // d2's token is not at its locator in the catalog: it is recomputed invalid, whatever its stored state says
         const tl = blocksOf((r as { value: SlideDeckIr }).value)[0] as unknown as TimelineBlock;
         expect(tl.milestones.every((m) => m.invalid !== 'forged')).toBe(true);
     });

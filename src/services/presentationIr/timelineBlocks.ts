@@ -12,9 +12,11 @@
 import { z } from 'zod';
 import type { LeafBlock } from './slideIr';
 import {
-    checkMilestone, isValidIsoDate, isoPrecision, parseTemporalToken,
+    checkMilestone, isValidIsoDate, isoPrecision, parseTemporalToken, verifyTemporalRefs,
     type MilestoneProvenance, type TemporalRef, type TextRef,
 } from './evidenceGrounding';
+import type { EvidenceSpan } from './consultantStoryboard';
+import { logger } from '../../utils/logger';
 
 export const MAX_TIMELINE_MILESTONES = 12;
 export const MIN_TIMELINE_MILESTONES = 2;
@@ -80,11 +82,15 @@ function refId(v: unknown): string | undefined {
 }
 
 function coerceProvenance(v: unknown): MilestoneProvenance {
-    if (v && typeof v === 'object' && !Array.isArray(v) && (v as { kind?: unknown }).kind === 'sourced') {
-        const o = v as { temporalRefId?: unknown; textRefId?: unknown };
-        const t = refId(o.temporalRefId);
-        const x = refId(o.textRefId);
-        return { kind: 'sourced', ...(t ? { temporalRefId: t } : {}), ...(x ? { textRefId: x } : {}) };
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const o = v as { kind?: unknown; temporalRefId?: unknown; textRefId?: unknown };
+        // Only an explicit or absent 'planned' is exempt from evidence; an unknown kind is
+        // treated as sourced without a reference, so it shows as unverified (audit r1 M17).
+        if (o.kind !== undefined && o.kind !== 'planned') {
+            const t = refId(o.temporalRefId);
+            const x = refId(o.textRefId);
+            return { kind: 'sourced', ...(t ? { temporalRefId: t } : {}), ...(x ? { textRefId: x } : {}) };
+        }
     }
     return { kind: 'planned' };
 }
@@ -178,9 +184,18 @@ export function normaliseTimelineBlock(block: unknown, refs?: TimelineRefs): Nor
 
     if (parsed.length === 0) return { block: null, fallback: [], warnings: [...warnings, 'a timeline without milestones was dropped'] };
     if (parsed.length < MIN_TIMELINE_MILESTONES) {
-        const only = parsed[0];
+        // Lossless: the evidence check still runs, and status, provenance and any unverified mark are kept (audit r1 H1).
+        let only = parsed[0] as TimelineMilestone;
+        if (refs) {
+            const canonical = only.date !== undefined ? parseTemporalToken(only.date) : null;
+            const c = checkMilestone(canonical ? { ...only, date: canonical.iso } : only, refs.temporalRefs, refs.textRefs);
+            const { invalid: _old, ...rest } = only;
+            void _old;
+            only = c.state === 'invalid' ? { ...rest, invalid: c.reason ?? 'not verified' } : rest;
+        }
+        const tags = [...(only.status ? [timelineStatusWord(only.status)] : []), ...(only.provenance.kind === 'sourced' || only.invalid ? [provenanceWord(only)] : [])];
         warnings.push('a one-milestone timeline became a paragraph');
-        return { block: null, fallback: [{ kind: 'paragraph', text: clip(milestoneLine(only as TimelineMilestone)) }], warnings };
+        return { block: null, fallback: [{ kind: 'paragraph', text: clip(tags.length ? `${milestoneLine(only)} (${tags.join('; ')})` : milestoneLine(only)) }], warnings };
     }
 
     // Which scale? Dates only when every milestone has a date that parses; otherwise phases.
@@ -233,43 +248,79 @@ function coerceLocator(v: unknown): { start: number; end: number } | null {
         ? { start, end } : null;
 }
 
-function refEntries(v: unknown): Array<[string, Record<string, unknown>]> {
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return [];
-    return Object.entries(v as Record<string, unknown>)
-        .filter(([id, r]) => id.length > 0 && id.length <= MAX_REF_ID && id !== '__proto__' && !!r && typeof r === 'object' && !Array.isArray(r))
-        .slice(0, MAX_DECK_REFS) as Array<[string, Record<string, unknown>]>;
+/** Scan bound for a reference table: bounds work on a hostile object without silently hiding valid entries behind junk. */
+const MAX_REF_SCAN = 5_000;
+
+/**
+ * Walk a reference table and keep the first `MAX_DECK_REFS` entries that `build` accepts, so
+ * malformed entries never push valid ones out of the cap (audit r1 M5). The walk is bounded, and
+ * an overflow is logged, never silent.
+ */
+function coerceRefs<R>(v: unknown, build: (r: Record<string, unknown>) => R | null): Record<string, R> | undefined {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    const src = v as Record<string, unknown>;
+    const out: Record<string, R> = {};
+    let kept = 0;
+    let scanned = 0;
+    for (const id in src) {
+        if (!Object.prototype.hasOwnProperty.call(src, id)) continue;
+        if (++scanned > MAX_REF_SCAN) { logger.warn('Timeline', `reference table scan stopped at ${MAX_REF_SCAN} entries`); break; }
+        const r = src[id];
+        if (id.length === 0 || id.length > MAX_REF_ID || id === '__proto__' || !r || typeof r !== 'object' || Array.isArray(r)) continue;
+        const built = build(r as Record<string, unknown>);
+        if (!built) continue;
+        if (kept >= MAX_DECK_REFS) { logger.warn('Timeline', `reference table capped at ${MAX_DECK_REFS} valid entries; the rest were not kept`); break; }
+        out[id] = built;
+        kept++;
+    }
+    return kept > 0 ? out : undefined;
 }
 
 /** Keep only well-formed temporal references; an unknown or missing state is `invalid` (fail closed). */
 export function coerceTemporalRefs(v: unknown): Record<string, TemporalRef> | undefined {
-    const out: Record<string, TemporalRef> = {};
-    for (const [id, r] of refEntries(v)) {
+    return coerceRefs<TemporalRef>(v, (r) => {
         const loc = coerceLocator(r.locator);
-        if (typeof r.spanId !== 'string' || r.spanId.length === 0 || r.spanId.length > MAX_SPAN_ID) continue;
-        if (typeof r.token !== 'string' || r.token.length === 0 || r.token.length > 64) continue;
-        if (!loc || typeof r.iso !== 'string' || !PRECISIONS.includes(r.precision as string)) continue;
+        if (typeof r.spanId !== 'string' || r.spanId.length === 0 || r.spanId.length > MAX_SPAN_ID) return null;
+        if (typeof r.token !== 'string' || r.token.length === 0 || r.token.length > 64) return null;
+        if (!loc || typeof r.iso !== 'string' || !PRECISIONS.includes(r.precision as string)) return null;
         const state = r.state === 'verified' ? 'verified' : 'invalid';
-        out[id] = {
+        return {
             spanId: r.spanId, token: r.token, locator: loc, precision: r.precision as TemporalRef['precision'], iso: r.iso, state,
             ...(typeof r.reason === 'string' ? { reason: r.reason.slice(0, 200) } : {}),
         };
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
+    });
 }
 
 export function coerceTextRefs(v: unknown): Record<string, TextRef> | undefined {
-    const out: Record<string, TextRef> = {};
-    for (const [id, r] of refEntries(v)) {
+    return coerceRefs<TextRef>(v, (r) => {
         const loc = coerceLocator(r.locator);
-        if (typeof r.spanId !== 'string' || r.spanId.length === 0 || r.spanId.length > MAX_SPAN_ID) continue;
-        if (typeof r.text !== 'string' || r.text.length === 0 || r.text.length > MAX_TEXT || !loc) continue;
+        if (typeof r.spanId !== 'string' || r.spanId.length === 0 || r.spanId.length > MAX_SPAN_ID) return null;
+        if (typeof r.text !== 'string' || r.text.length === 0 || r.text.length > MAX_TEXT || !loc) return null;
         const state = r.state === 'verified' ? 'verified' : 'invalid';
-        out[id] = {
+        return {
             spanId: r.spanId, text: r.text, locator: loc, state,
             ...(typeof r.reason === 'string' ? { reason: r.reason.slice(0, 200) } : {}),
         };
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
+    });
+}
+
+const NOT_CHECKED = 'evidence was not available to verify it';
+
+function markUnverified<R extends TemporalRef | TextRef>(refs: Record<string, R> | undefined): Record<string, R> | undefined {
+    if (!refs) return undefined;
+    return Object.fromEntries(Object.entries(refs).map(([id, r]) => [id, { ...r, state: 'invalid', reason: NOT_CHECKED } as R]));
+}
+
+/**
+ * The references a milestone is checked against (audit r1 M19). A stored `state: 'verified'` is a
+ * claim, never proof: with the evidence catalog the state is recomputed by the verifiers; without
+ * it every reference counts as unverified, so a forged or stale reference cannot clear a mark.
+ */
+export function resolveDeckRefs(raw: { temporalRefs?: unknown; textRefs?: unknown }, evidence?: readonly EvidenceSpan[]): TimelineRefs {
+    const t = coerceTemporalRefs(raw.temporalRefs);
+    const x = coerceTextRefs(raw.textRefs);
+    if (evidence) return { temporalRefs: verifyTemporalRefs(t, evidence), textRefs: verifyTemporalRefs(x, evidence) };
+    return { temporalRefs: markUnverified(t), textRefs: markUnverified(x) };
 }
 
 // ── Vocabulary offered to the IR model (plan §2.5): only while the policy member is on ──
