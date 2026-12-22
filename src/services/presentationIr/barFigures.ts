@@ -14,6 +14,8 @@ export interface BarChartLike { bars: readonly BarLike[]; unit?: string; axisLab
 /** A unit longer than this is not repeated on every bar: it stands in the axis label. */
 const MAX_UNIT_ON_BAR = 16;
 const PERCENT_RE = /^(?:%|percent|per cent|pct)$/i;
+/** Least width (inches) kept for the bars when the figures stand beside them. */
+export const MIN_TRACK_IN = 0.4;
 /** Bold digits and letters, deliberately generous. */
 const FIGURE_CHAR_EM = 0.6;
 
@@ -124,8 +126,9 @@ const wordOf = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
  * A bar chart as the schema wants it. Bars with real figures get their `pct` computed here, whatever the model wrote.
  * When the figures cannot share one scale (one is missing, is not one number, has another unit, or some are below zero) the chart becomes
  * a table of the figures as written: a wrong bar is worse than no bar. A saved chart with only `pct` is returned as is.
+ * The source stands under that table as its own block, or in the table's caption when the slide is at its block limit.
  */
-export function normaliseBarChart(block: Record<string, unknown>): unknown[] {
+export function normaliseBarChart(block: Record<string, unknown>, roomForSource = true): unknown[] {
     const bars = block.bars;
     if (!Array.isArray(bars) || !bars.every(isRecord)) return [block];
     const { unit: rawUnit, ...rest } = block;
@@ -150,13 +153,15 @@ export function normaliseBarChart(block: Record<string, unknown>): unknown[] {
     const cells = bars.map((b) => (stated(b) && (typeof b.value === 'number' || typeof b.value === 'string') ? String(b.value) : '—'));
     const bindings = Object.fromEntries(bars.flatMap((b, i) => (typeof b.bindingId === 'string' ? [[`${i},1`, b.bindingId]] : [])));
     const axis = wordOf(block.axisLabel);
+    const source = wordOf(block.source);
+    const caption = roomForSource ? wordOf(block.caption) : [wordOf(block.caption), source].filter(Boolean).join(' · ');
     const header = axis ? (unit && !axis.toLowerCase().includes(unit.toLowerCase()) ? `${axis} (${unit})` : axis) : unit ? `Value (${unit})` : 'Value';
     return [
         {
             kind: 'table', headers: ['Item', header], rows: bars.map((b, i) => [b.label, cells[i]]),
-            ...(wordOf(block.caption) ? { caption: block.caption } : {}),
+            ...(caption ? { caption } : {}),
             ...(Object.keys(bindings).length > 0 ? { cellBindings: bindings } : {}),
         },
-        ...(wordOf(block.source) ? [{ kind: 'caption', text: block.source }] : []),
+        ...(source && roomForSource ? [{ kind: 'caption', text: source }] : []),
     ];
 }

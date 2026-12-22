@@ -30,7 +30,7 @@ import type { ExportTheme } from '../export/exportTheme';
 import { sanitizeSvgMarkup, stripDangerousHtml } from '../../utils/svgSanitize';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
-import { barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
+import { MIN_TRACK_IN, barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
 import { IR_RENDER_SPEC, PX_PER_IN, ptToPx, inToPx } from './irRenderSpec';
 import { SLIDE_W, SLIDE_H, COL_GAP, CONTENT_WIDTH, TRACKER_Y, TRACKER_H, splitColumns } from './irLayout';
 import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
@@ -537,7 +537,7 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
                     // A figure too wide for a short bar: every figure of the chart stands beside its bar, in the text colour.
                     return `<div style="display:flex;align-items:center;gap:24px;">`
                         + `<div style="width:280px;font-size:${ptToPx(IR_RENDER_SPEC.font.barLabelPt(theme))}px;font-weight:600;color:${primary};text-align:right;line-height:1.25;">${esc(bar.label)}</div>`
-                        + `<div style="flex:1;background:#eef0f2;border-radius:8px;height:56px;"><div style="width:${figures.lengths[i] * 100}%;background:${fill};height:100%;border-radius:8px;"></div></div>`
+                        + `<div style="flex:1;min-width:${inToPx(MIN_TRACK_IN)}px;background:#eef0f2;border-radius:8px;height:56px;"><div style="width:${figures.lengths[i] * 100}%;background:${fill};height:100%;border-radius:8px;"></div></div>`
                         + `<div style="width:${inToPx(figureWidthIn(figures.texts, figurePt))}px;font-size:${ptToPx(figurePt)}px;font-weight:700;color:${body};">${esc(figures.texts[i])}</div></div>`;
                 }
                 const figure = figures ? esc(figures.texts[i]) : `${bar.pct}%`;

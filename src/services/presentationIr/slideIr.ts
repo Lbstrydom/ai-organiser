@@ -409,6 +409,7 @@ function normaliseBlocks(value: unknown): unknown {
         if (!Array.isArray(blocks)) return blocks;
         if (!blocks.some((b) => isPattern(b) || (b && typeof b === 'object' && ['two-column', 'bar-chart'].includes((b as { kind?: unknown }).kind as string)))) return blocks;
         let changed = false;
+        let room = MAX_BLOCKS_PER_SLIDE - blocks.length;
         const out: unknown[] = [];
         for (const b of blocks) {
             if (isPattern(b)) {
@@ -419,7 +420,8 @@ function normaliseBlocks(value: unknown): unknown {
                 continue;
             }
             if (b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'bar-chart') {
-                const charts = normaliseBarChart(b as Record<string, unknown>);
+                const charts = normaliseBarChart(b as Record<string, unknown>, room > 0);
+                room -= charts.length - 1;
                 out.push(...charts);
                 if (charts.length !== 1 || charts[0] !== b) changed = true;
                 continue;

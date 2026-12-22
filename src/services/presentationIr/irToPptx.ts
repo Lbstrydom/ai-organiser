@@ -35,7 +35,7 @@ import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyle
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
 import { reflowFloorPt } from './typeScale';
-import { barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
+import { MIN_TRACK_IN, barAxisLabel, barFigures, figuresFitInside, figureWidthIn } from './barFigures';
 import { MIN_SPARE_IN, bodyGrowth, grownPt, grownTheme, wordsFit } from './bodyGrowth';
 import { IR_RENDER_SPEC } from './irRenderSpec';
 import { fontFloor } from './fontFloor';
@@ -910,9 +910,6 @@ async function renderColumn(s: SlideLike, blocks: LeafBlock[], box: Box, slideIn
         failed: (k, e) => `column block "${k}" failed: ${e}`,
     });
 }
-
-/** Least width (inches) kept for the bars themselves. */
-const MIN_TRACK_IN = 0.4;
 
 function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' }>, box: Box, slideIndex: number, st: RenderState): number {
     const { theme } = st;

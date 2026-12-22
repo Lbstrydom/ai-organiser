@@ -86,7 +86,7 @@ describe('a bar chart shows its real figures', () => {
         const deck = read({ ...CUPS, bars: [{ label: 'A', value: 3 }, { label: 'B', value: 390 }] });
         expect((await pptx(deck)).charts[0].opts).toMatchObject({ dataLabelPosition: 'outEnd', dataLabelColor: '222222' });
         const html = renderDeckToHtml(deck, theme);
-        expect(html.ok && html.value.html).toMatch(/color:#222222;">3 thousand</);
+        expect(html.ok && html.value.html).toMatch(/flex:1;min-width:\d+px;.*color:#222222;">3 thousand</);
     });
 });
 
@@ -166,6 +166,13 @@ describe('a malformed chart degrades', () => {
         const story = visualDataToBlock({ type: 'bar', unit: '%', items: [{ label: 'A', value: 5, evidence_span_id: 'e1' }, { label: 'B', value: -3, evidence_span_id: 'e1' }] });
         expect(read(story).slides[0].blocks[0]).toMatchObject({ kind: 'table' });
         expect(normaliseBarChart(chart([{ label: 'A', value: -5 }, { label: 'B', value: -3 }]))[0]).toMatchObject({ kind: 'bar-chart' });
+    });
+    it('keeps a slide that is already at its block limit', () => {
+        const broken = { kind: 'bar-chart', bars: [{ label: 'A', value: '1 to 2' }], source: 'Ledger' };
+        const fill = (n: number) => Array.from({ length: n }, () => ({ kind: 'paragraph', text: 'x' }));
+        expect(read(...fill(11), broken).slides[0].blocks.at(-1)).toMatchObject({ kind: 'table', caption: 'Ledger' });
+        expect(read(...fill(9), broken, broken).slides[0].blocks).toHaveLength(12);
+        expect(read(...fill(9), { ...broken, caption: 'Cost' }, broken).slides[0].blocks.at(-1)).toMatchObject({ kind: 'table', caption: 'Ledger' });
     });
     it('keeps a unit that has a digit in it', () => {
         expect(normaliseBarChart(chart([{ label: 'A', value: '40 m2' }, { label: 'B', value: '60 tCO2' }]))[0]).toMatchObject({ kind: 'table' });
