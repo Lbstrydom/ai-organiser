@@ -15,20 +15,34 @@
  * The number of legal lanes comes from the rectangle (`maxH`) and the measured label height at the
  * role font. A label box is centred on its marker then clamped inside the rectangle (the marker
  * never moves); a placement is accepted only when the box and its leader collide with nothing.
+ *
+ * Display text is only the deck's own words (labels, dates, phases) and fixed legend words. Status
+ * is a typed field drawn deliberately: the marker shape (axis mode, explained by a legend) or a
+ * status word in its own text box (label column). Provenance, the unverified reason, the spacing
+ * note and any degrade note are `notes` for the renderer's notices, never slide text; an unverified
+ * milestone keeps a visual mark (a small diamond), not words. Every text item passes the shared
+ * display-text guard (`displayText.ts`), which rejects a registered annotation.
  */
 
 import { estimateTextHeight } from './irLayout';
 import { PATTERN_MAX_H, type LayoutItem, type LayoutRect, type LayoutShape, type LayoutText, type PatternFonts } from './patternLayout';
-import { timelineStatusWord, datePosition, type TimelineBlock, type TimelineMilestone, type TimelineStatus } from './timelineBlocks';
+import { timelineStatusWord, datePosition, unverifiedNote, TIMELINE_NOTES, type TimelineBlock, type TimelineMilestone, type TimelineStatus } from './timelineBlocks';
+import { assertDisplayItems, registerInternalText } from './displayText';
 
 export { PATTERN_MAX_H as TIMELINE_MAX_H };
 
-/** Fixed English notes drawn under a timeline. */
+/** Fixed English notes about a timeline: notices for the deck's checks, never drawn on the slide. */
 export const TIMELINE_LAYOUT_WORDS = {
     evenlySpaced: 'Phases are evenly spaced; there is no time scale.',
     proposed: 'proposed',
     unverified: 'unverified',
 } as const;
+/** The proposed-milestones notice opens with this phrase. */
+const PROPOSED_NOTE = 'Proposed, with no source in the input:';
+registerInternalText('timeline', [
+    TIMELINE_LAYOUT_WORDS.evenlySpaced, PROPOSED_NOTE,
+    `(${TIMELINE_LAYOUT_WORDS.proposed})`, `— ${TIMELINE_LAYOUT_WORDS.unverified}:`,
+]);
 
 export interface TimelineEnv {
     /** Width and maximum height of the rectangle the timeline may use (inches). */
@@ -44,9 +58,10 @@ export interface TimelineLayout {
     items: LayoutItem[];
 }
 
+/** `notes`: the timeline's internal annotations, for the renderer to add as notices (same in both renderers). */
 export type TimelineDrawing =
-    | { kind: 'drawn'; layout: TimelineLayout }
-    | { kind: 'table' };
+    | { kind: 'drawn'; layout: TimelineLayout; notes: string[] }
+    | { kind: 'table'; notes: string[] };
 
 const MAX_LANES = 3;
 const R = 0.09;                 // marker radius
@@ -75,15 +90,6 @@ interface Group {
     ms: TimelineMilestone[];
 }
 
-/** One line of a label: the milestone's text with its status and provenance, in words (never colour alone). */
-function labelLine(m: TimelineMilestone, mixed: boolean): string {
-    const bits: string[] = [m.label];
-    if (m.status) bits.push(`(${timelineStatusWord(m.status).toLowerCase()})`);
-    if (mixed && m.provenance.kind === 'planned') bits.push(`(${TIMELINE_LAYOUT_WORDS.proposed})`);
-    if (m.invalid) bits.push(`— ${TIMELINE_LAYOUT_WORDS.unverified}: ${m.invalid}`);
-    return bits.join(' ');
-}
-
 function groupMilestones(b: TimelineBlock, usable: number, pad: number): Group[] {
     const whenOf = (m: TimelineMilestone): string => (b.scale === 'dates' ? m.date : m.phase) ?? m.date ?? m.phase ?? '';
     const groups: Group[] = [];
@@ -107,29 +113,63 @@ function groupMilestones(b: TimelineBlock, usable: number, pad: number): Group[]
     return groups;
 }
 
-function markerOf(g: Group): { shape: LayoutShape['shape']; color: LayoutShape['color']; r: number } {
-    if (g.ms.some((m) => m.invalid)) return { shape: 'diamond', color: 'neg', r: R * 1.1 };
-    const s: TimelineStatus | undefined = g.ms[0].status;
+function statusMarker(s: TimelineStatus | undefined): { shape: LayoutShape['shape']; color: LayoutShape['color']; r: number } {
     if (s === 'planned') return { shape: 'ring', color: 'primary', r: R };
     if (s === 'current') return { shape: 'circle', color: 'accent', r: R * 1.4 };
     return { shape: 'circle', color: 'primary', r: R };
 }
+const markerOf = (g: Group): { shape: LayoutShape['shape']; color: LayoutShape['color']; r: number } => statusMarker(g.ms[0].status);
+const UNVERIFIED_R = R * 0.75;
+/** The unverified mark: a small diamond on the marker's upper right (a mark, never words). */
+const unverifiedMark = (cx: number, cy: number, r: number): LayoutShape =>
+    ({ k: 'shape', shape: 'diamond', x: cx + r * 0.7 - UNVERIFIED_R, y: cy - r * 0.7 - UNVERIFIED_R * 1.2, w: UNVERIFIED_R * 2, h: UNVERIFIED_R * 2, color: 'neg', status: true });
 
 const rect = (x: number, y: number, w: number, h: number, fill: LayoutRect['fill']): LayoutRect => ({ k: 'rect', x, y, w, h, fill, line: null, lineW: 1, radius: 0 });
 const textItem = (x: number, y: number, w: number, h: number, lines: string[], pt: number, o: Partial<LayoutText> = {}): LayoutText =>
     ({ k: 'text', x, y, w, h, lines, pt, color: 'body', align: 'center', valign: 'top', ...o });
 
-function noteLine(b: TimelineBlock): string | undefined {
-    const parts = [b.note, b.scale === 'phases' ? TIMELINE_LAYOUT_WORDS.evenlySpaced : undefined].filter((x): x is string => !!x);
-    return parts.length > 0 ? parts.join(' ') : undefined;
+/**
+ * The timeline's internal annotations, in a fixed order: its own note (a degrade such as "dates not
+ * parsed"), the phases spacing note, the proposed milestones of a mixed timeline, and each
+ * unverified milestone with its reason. Notices, never slide text.
+ */
+export function timelineNotes(b: TimelineBlock): string[] {
+    const out: string[] = [];
+    if (b.note) out.push(b.note);
+    if (b.scale === 'phases') out.push(TIMELINE_LAYOUT_WORDS.evenlySpaced);
+    const mixed = b.milestones.some((m) => m.provenance.kind === 'sourced') && b.milestones.some((m) => m.provenance.kind === 'planned');
+    if (mixed) out.push(`${PROPOSED_NOTE} ${b.milestones.filter((m) => m.provenance.kind === 'planned').map((m) => `"${m.label}"`).join(', ')}.`);
+    for (const m of b.milestones) if (m.invalid) out.push(unverifiedNote(m));
+    return out;
 }
 
 /** The timeline's drawing, or `{ kind: 'table' }` when neither lanes nor a label column fit. */
 export function layoutTimeline(b: TimelineBlock, env: TimelineEnv): TimelineDrawing {
-    const axis = layoutAxis(b, env);
-    if (axis) return { kind: 'drawn', layout: axis };
-    const column = layoutColumn(b, env);
-    return column ? { kind: 'drawn', layout: column } : { kind: 'table' };
+    const notes = timelineNotes(b);
+    const layout = layoutAxis(b, env) ?? layoutColumn(b, env);
+    if (!layout) return { kind: 'table', notes: [...notes, TIMELINE_NOTES.noRoom] };
+    assertDisplayItems(layout.items);
+    return { kind: 'drawn', layout, notes };
+}
+
+// ── Status: a typed field, drawn as a marker shape (+ legend) or as its own word ──
+
+const STATUS_ORDER: readonly TimelineStatus[] = ['done', 'current', 'planned'];
+
+/** The statuses a timeline uses, in legend order. */
+function statusesOf(b: TimelineBlock): TimelineStatus[] {
+    return STATUS_ORDER.filter((s) => b.milestones.some((m) => m.status === s));
+}
+
+/**
+ * Axis mode explains status by marker shape alone, so every group must carry one status and either
+ * every milestone has a status or none has (a marker cannot say "no status"). Otherwise the label
+ * column, which prints each milestone's status word, is used.
+ */
+function statusDrawableOnAxis(b: TimelineBlock, groups: readonly Group[]): boolean {
+    const withStatus = b.milestones.filter((m) => m.status).length;
+    if (withStatus !== 0 && withStatus !== b.milestones.length) return false;
+    return groups.every((g) => g.ms.every((m) => m.status === g.ms[0].status));
 }
 
 // ── 1. Axis mode: labels in staggered lanes ──────────────────────────────────
@@ -140,12 +180,12 @@ const overlaps = (a: Interval, b: Interval): boolean => a[0] < b[1] && b[0] < a[
 
 function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
     const pt = env.fonts.small;
-    const mixed = b.milestones.some((m) => m.provenance.kind === 'sourced') && b.milestones.some((m) => m.provenance.kind === 'planned');
     const n = b.milestones.length;
     const labelW = Math.min(MAX_LABEL_W, Math.max(MIN_LABEL_W, env.w / Math.min(n, 5)));
     if (labelW > env.w) return null;
     const pad = Math.min(0.25, env.w / 10);
     const groups = groupMilestones(b, Math.max(0, env.w - 2 * pad), pad);
+    if (!statusDrawableOnAxis(b, groups)) return null;
 
     // Markers must stay distinguishable on the true scale: overlapping ones fall to the next mode (audit r2 M2/M15).
     const byX = [...groups].sort((a, c) => a.x - c.x);
@@ -154,11 +194,11 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
     }
 
     const dateHs = groups.map((g) => headingH(g.when, labelW, pt));
-    const heights = groups.map((g, i) => dateHs[i] + g.ms.reduce((acc, m) => acc + textH(labelLine(m, mixed), labelW, pt), 0));
+    const heights = groups.map((g, i) => dateHs[i] + g.ms.reduce((acc, m) => acc + textH(m.label, labelW, pt), 0));
     const slot = Math.max(...heights);
-    const noteText = noteLine(b);
-    const noteH = noteText ? textH(noteText, env.w, pt) + 0.1 : 0;
-    const half = (env.maxH - noteH) / 2 - R * 1.4 - EDGE;
+    const statuses = statusesOf(b);
+    const legendH = statuses.length > 0 ? lineH(pt) + 0.15 : 0;
+    const half = (env.maxH - legendH) / 2 - R * 1.4 - EDGE;
     const lanes = Math.min(MAX_LANES, Math.floor((half + LANE_GAP) / (slot + LANE_GAP)));
     if (lanes < 1) return null;
 
@@ -198,7 +238,7 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
     const rMax = R * 1.4;
     const axisY = aboveH + rMax + 0.05;
     const bodyH = axisY + rMax + belowH + 0.05;
-    const height = bodyH + noteH;
+    const height = bodyH + legendH;
     if (height > env.maxH + 1e-6) return null;
 
     const items: LayoutItem[] = [rect(0.04, axisY - AXIS_H / 2, env.w - 0.08, AXIS_H, 'primary')];
@@ -208,31 +248,45 @@ function layoutAxis(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
         if (p.side === 'above') {
             const slotBottom = axisY - rMax - EDGE - (p.lane - 1) * (slot + LANE_GAP);
             items.push(rect(p.g.x - LEADER_W / 2, slotBottom, LEADER_W, axisY - slotBottom, 'primary'));
-            drawLabel(items, p, slotBottom - gh, labelW, pt, mixed, dateHs[p.g.n - 1], gh);
+            drawLabel(items, p, slotBottom - gh, labelW, pt, dateHs[p.g.n - 1], gh);
         } else {
             const slotTop = axisY + rMax + EDGE + (p.lane - 1) * (slot + LANE_GAP);
             items.push(rect(p.g.x - LEADER_W / 2, axisY, LEADER_W, slotTop - axisY, 'primary'));
-            drawLabel(items, p, slotTop, labelW, pt, mixed, dateHs[p.g.n - 1], gh);
+            drawLabel(items, p, slotTop, labelW, pt, dateHs[p.g.n - 1], gh);
         }
     }
     for (const g of groups) {
         const mk = markerOf(g);
         items.push({ k: 'shape', shape: mk.shape, x: g.x - mk.r, y: axisY - mk.r, w: mk.r * 2, h: mk.r * 2, color: mk.color });
+        if (g.ms.some((m) => m.invalid)) items.push(unverifiedMark(g.x, axisY, mk.r));
     }
-    if (noteText) items.push(textItem(0, bodyH + 0.05, env.w, noteH - 0.1, [noteText], pt, { align: 'left' }));
+    if (legendH > 0) drawLegend(items, statuses, bodyH + 0.1, pt);
     return { mode: 'axis', w: env.w, height, items };
 }
 
-function drawLabel(items: LayoutItem[], p: Placed, y: number, labelW: number, pt: number, mixed: boolean, dateH: number, gh: number): void {
+function drawLabel(items: LayoutItem[], p: Placed, y: number, labelW: number, pt: number, dateH: number, gh: number): void {
     items.push(textItem(p.x0, y, labelW, dateH, [p.g.when], pt, { bold: true, color: 'primary' }));
-    items.push(textItem(p.x0, y + dateH, labelW, Math.max(0.05, gh - dateH), p.g.ms.map((m) => labelLine(m, mixed)), pt));
+    items.push(textItem(p.x0, y + dateH, labelW, Math.max(0.05, gh - dateH), p.g.ms.map((m) => m.label), pt));
+}
+
+/** The legend under the axis: each status's marker followed by its fixed word, left to right. */
+function drawLegend(items: LayoutItem[], statuses: readonly TimelineStatus[], y: number, pt: number): void {
+    const h = lineH(pt);
+    let x = 0.04;
+    for (const s of statuses) {
+        const mk = statusMarker(s);
+        items.push({ k: 'shape', shape: mk.shape, x: x + R * 1.4 - mk.r, y: y + h / 2 - mk.r, w: mk.r * 2, h: mk.r * 2, color: mk.color });
+        const word = timelineStatusWord(s);
+        const w = word.length * (pt * 0.62) / 72 + 0.1;
+        items.push(textItem(x + R * 2.8 + 0.06, y, w, h, [word], pt, { align: 'left', valign: 'middle' }));
+        x += R * 2.8 + 0.06 + w + 0.25;
+    }
 }
 
 // ── 2. Label column: numbered markers, labels listed beside the axis ─────────
 
 function layoutColumn(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null {
     const pt = env.fonts.small;
-    const mixed = b.milestones.some((m) => m.provenance.kind === 'sourced') && b.milestones.some((m) => m.provenance.kind === 'planned');
     const dia = Math.max(0.3, lineH(pt) * 1.15);
     const axisW = Math.max(2.0, env.w * 0.45);
     const gap = 0.3;
@@ -242,28 +296,32 @@ function layoutColumn(b: TimelineBlock, env: TimelineEnv): TimelineLayout | null
     // Numbered markers must not overlap each other on the (true) scale.
     for (let i = 1; i < groups.length; i++) if (groups[i].x - groups[i - 1].x < dia + 0.04) return null;
 
-    const rows: Array<{ n: number; text: string }> = [];
-    for (const g of groups) for (const m of g.ms) rows.push({ n: g.n, text: `${g.n}. ${g.when} — ${labelLine(m, mixed)}` });
-    const rowHs = rows.map((r) => textH(r.text, colW, pt) + 0.06);
+    // Status is its own word in its own box at the row's right; the label never carries it.
+    const anyStatus = b.milestones.some((m) => m.status);
+    const statusW = anyStatus ? Math.max(...STATUS_ORDER.map((st) => timelineStatusWord(st).length)) * (pt * 0.62) / 72 + 0.1 : 0;
+    const labelW = colW - (anyStatus ? statusW + 0.1 : 0);
+    const rows: Array<{ n: number; text: string; status?: TimelineStatus }> = [];
+    for (const g of groups) for (const m of g.ms) rows.push({ n: g.n, text: `${g.n}. ${g.when} — ${m.label}`, ...(m.status ? { status: m.status } : {}) });
+    const rowHs = rows.map((r) => textH(r.text, labelW, pt) + 0.06);
     const colH = rowHs.reduce((a, c) => a + c, 0);
-    const noteText = noteLine(b);
-    const noteH = noteText ? textH(noteText, env.w, pt) + 0.1 : 0;
     const bodyH = Math.max(colH, dia + 0.2);
-    const height = bodyH + noteH;
+    const height = bodyH;
     if (height > env.maxH + 1e-6) return null;
 
     const axisY = bodyH / 2;
     const items: LayoutItem[] = [rect(0.04, axisY - AXIS_H / 2, axisW - 0.08, AXIS_H, 'primary')];
     for (const g of groups) {
         const mk = markerOf(g);
-        items.push({ k: 'shape', shape: mk.shape === 'ring' || mk.shape === 'diamond' ? 'circle' : mk.shape, x: g.x - dia / 2, y: axisY - dia / 2, w: dia, h: dia, color: mk.color === 'neg' ? 'neg' : mk.color });
+        // A numbered disc (white digits need a filled disc); an unverified group keeps its small diamond mark.
+        items.push({ k: 'shape', shape: 'circle', x: g.x - dia / 2, y: axisY - dia / 2, w: dia, h: dia, color: mk.color });
         items.push(textItem(g.x - dia / 2, axisY - dia / 2, dia, dia, [String(g.n)], pt, { bold: true, color: 'white', valign: 'middle' }));
+        if (g.ms.some((m) => m.invalid)) items.push(unverifiedMark(g.x, axisY, dia / 2));
     }
     let y = (bodyH - colH) / 2;
     rows.forEach((r, i) => {
-        items.push(textItem(axisW + gap, y, colW, rowHs[i], [r.text], pt, { align: 'left' }));
+        items.push(textItem(axisW + gap, y, labelW, rowHs[i], [r.text], pt, { align: 'left' }));
+        if (r.status) items.push(textItem(env.w - statusW, y, statusW, rowHs[i], [timelineStatusWord(r.status)], pt, { align: 'left', bold: true, color: 'primary' }));
         y += rowHs[i];
     });
-    if (noteText) items.push(textItem(0, bodyH + 0.05, env.w, noteH - 0.1, [noteText], pt, { align: 'left' }));
     return { mode: 'column', w: env.w, height, items };
 }

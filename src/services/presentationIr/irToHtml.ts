@@ -18,11 +18,12 @@
  */
 
 import { normalisePatternBlock, type PatternBlock } from './patternBlocks';
-import { layoutPattern, patternFonts, PATTERN_MAX_H, type LayoutItem, type PatternColor, type PatternFill, type LayoutShape } from './patternLayout';
-import { normaliseTimelineBlock, timelineTableBlocks, TIMELINE_NOTES } from './timelineBlocks';
+import { layoutPattern, patternFallbackNote, type LayoutItem, type LayoutLine, type PatternColor, type PatternFill, type LayoutShape } from './patternLayout';
+import { normaliseTimelineBlock, timelineTableBlocks } from './timelineBlocks';
 import { layoutTimeline } from './timelineLayout';
 import { normaliseTreeBlock, treeListBlocks } from './treeBlocks';
-import { drawTree, treeColors } from './treeSvg';
+import { layoutTree, TREE_NOTES } from './treeSvg';
+import { exhibitEnv, exhibitSlot, HTML_CONTENT_W_IN, HTML_COLUMN_W_IN, HTML_SIDE_PAD_PX } from './exhibitEnv';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { ExportTheme } from '../export/exportTheme';
@@ -128,7 +129,7 @@ export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts:
 /** User-visible placeholder section for a slide that failed to build (D1). */
 function placeholderSection(index: number, theme: ExportTheme, label: string, markerId?: string): string {
     const body = hx(theme.bodyColor);
-    return slideOpen(index, `background:#ffffff;color:${body};font-family:${cssFont(theme)};display:flex;align-items:center;justify-content:center;padding:90px 110px;`, markerId)
+    return slideOpen(index, `background:#ffffff;color:${body};font-family:${cssFont(theme)};display:flex;align-items:center;justify-content:center;padding:90px ${HTML_SIDE_PAD_PX}px;`, markerId)
         + `<div style="border:2px dashed ${body}66;border-radius:16px;padding:60px;font-size:32px;font-style:italic;color:${body};opacity:0.7;text-align:center;max-width:60%;">${esc(label)}</div>`
         + '</section>';
 }
@@ -166,7 +167,7 @@ function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices:
         const titleColor = slide.background ? hx(contrastTextColor(slide.background)) : hx(theme.primaryColor);
         const bodyColor = slide.background ? hx(contrastTextColor(slide.background)) : hx(theme.bodyColor);
         parts.push(slideOpen(index,
-            `background:${bg};color:${bodyColor};font-family:${font};display:flex;flex-direction:column;padding:90px 110px;`, markId));
+            `background:${bg};color:${bodyColor};font-family:${font};display:flex;flex-direction:column;padding:90px ${HTML_SIDE_PAD_PX}px;`, markId));
         if (strip) parts.push(trackerHtml(strip, theme, bodyColor, markers));
         if (slide.title) {
             parts.push(`<h1${roleAttr(markers, 'title')} style="font-size:${ptToPx(IR_RENDER_SPEC.font.slideTitlePt)}px;font-weight:800;color:${titleColor};line-height:1.15;margin:0;">${esc(slide.title)}</h1>`);
@@ -318,8 +319,6 @@ function renderPyramidHtml(block: Extract<Block, { kind: 'pyramid' }>, theme: Ex
 
 // ── Pattern blocks (plan §6.1): drawn from the shared `patternLayout` geometry ──
 
-/** Content width (inches) of a content slide in the preview: the canvas minus its 110 px side padding. */
-const HTML_CONTENT_W_IN = (SLIDE_W - 220) / PX_PER_IN;
 
 const PATTERN_TONE: Record<'pos' | 'neg' | 'warn' | 'grey' | 'rule' | 'neutral', string> = {
     pos: '#2E7D32', neg: '#C62828', warn: '#B26A00', grey: '#757575', rule: '#CBD5E1', neutral: '#F1F5F9',
@@ -371,6 +370,22 @@ function patternShapeHtml(sh: LayoutShape, theme: ExportTheme): string {
     return `<svg viewBox="0 0 ${W} ${H}" style="${absBox(sh.x, sh.y, sh.w, sh.h)}">${body}</svg>`;
 }
 
+/**
+ * A connector as an inline SVG polyline in its own absolutely positioned box (no script, no href;
+ * `polyline`, `points`, `stroke*` and `fill` are on the sanitizer's SVG allowlist). The box is
+ * padded by the stroke so a horizontal or vertical segment is never clipped to zero size.
+ */
+function patternLineHtml(it: LayoutLine, theme: ExportTheme): string {
+    const sw = ptToPx(it.lineW);
+    const xs = it.points.map((p) => p[0]); const ys = it.points.map((p) => p[1]);
+    const x0 = Math.min(...xs); const y0 = Math.min(...ys);
+    const pad = sw;
+    const W = Math.round((Math.max(...xs) - x0) * PX_PER_IN + 2 * pad); const H = Math.round((Math.max(...ys) - y0) * PX_PER_IN + 2 * pad);
+    const pts = it.points.map(([x, y]) => `${Math.round((x - x0) * PX_PER_IN + pad)},${Math.round((y - y0) * PX_PER_IN + pad)}`).join(' ');
+    const box = `position:absolute;left:${pxIn(x0) - pad}px;top:${pxIn(y0) - pad}px;width:${W}px;height:${H}px;`;
+    return `<svg viewBox="0 0 ${W} ${H}" style="${box}"><polyline points="${pts}" fill="none" stroke="${patternColor(it.color, theme)}" stroke-width="${sw}" stroke-linejoin="miter"></polyline></svg>`;
+}
+
 function patternItemHtml(it: LayoutItem, theme: ExportTheme): string {
     switch (it.k) {
         case 'rect': {
@@ -391,6 +406,8 @@ function patternItemHtml(it: LayoutItem, theme: ExportTheme): string {
         }
         case 'shape':
             return patternShapeHtml(it, theme);
+        case 'line':
+            return patternLineHtml(it, theme);
         case 'table': {
             const px = ptToPx(it.pt);
             const pad = `padding:${pxIn(0.08)}px ${pxIn(0.12)}px;`;
@@ -402,35 +419,44 @@ function patternItemHtml(it: LayoutItem, theme: ExportTheme): string {
     }
 }
 
+/** One fixed-size positioned box of laid-out items (patterns, timelines, trees share the painter). */
+function exhibitBoxHtml(type: string, lay: { w: number; height: number; items: LayoutItem[] }, theme: ExportTheme): string {
+    const items = lay.items.map((it) => patternItemHtml(it, theme)).join('');
+    return `<div data-type="${type}" style="position:relative;width:${pxIn(lay.w)}px;height:${pxIn(lay.height)}px;flex-shrink:0;">${items}</div>`;
+}
+
+/** Exhibit notes become notices (never slide text); the same notes as the PPTX renderer. */
+function pushExhibitNotes(notices: FidelityNotice[], slideIndex: number, kind: Block['kind'], notes: readonly string[]): void {
+    for (const description of notes) notices.push({ slideIndex, blockKind: kind, severity: 'info', description });
+}
+
 /** A pattern as one fixed-size positioned box, or null when its content does not fit at the floor sizes. */
 function renderPatternHtml(block: PatternBlock, theme: ExportTheme, widthIn: number): string | null {
-    const lay = layoutPattern(block, { w: widthIn, maxH: PATTERN_MAX_H, fonts: patternFonts(theme) });
-    if (!lay) return null;
-    const items = lay.items.map((it) => patternItemHtml(it, theme)).join('');
-    return `<div data-type="pattern-${lay.pattern}" style="position:relative;width:${pxIn(lay.w)}px;height:${pxIn(lay.height)}px;flex-shrink:0;">${items}</div>`;
+    // The shared exhibit rectangle (exhibitEnv): the same fit decision as the PPTX export.
+    const lay = layoutPattern(block, exhibitEnv(theme, exhibitSlot(widthIn, HTML_CONTENT_W_IN)));
+    return lay ? exhibitBoxHtml(`pattern-${lay.pattern}`, lay, theme) : null;
 }
 
 /** A timeline (plan §7.3) from the shared `timelineLayout` geometry; the table of every milestone when neither lanes nor a label column fit. */
 function renderTimelineHtml(block: Extract<Block, { kind: 'timeline' }>, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number, markers: boolean): string {
     const n = normaliseTimelineBlock(block);
     const asBlocks = (bs: LeafBlock[]): string => bs.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn, markers)).join('');
-    if (!n.block) return asBlocks(n.fallback);
-    // Intentionally the full PATTERN_MAX_H: HTML flows, so there is no footer line to measure against (PPTX clamps to its absolute footer, which can only make it fall back sooner).
-    const d = layoutTimeline(n.block, { w: widthIn, maxH: PATTERN_MAX_H, fonts: patternFonts(theme) });
-    if (d.kind === 'table') return asBlocks(timelineTableBlocks(n.block, TIMELINE_NOTES.noRoom));
-    const { layout } = d;
-    const items = layout.items.map((it) => patternItemHtml(it, theme)).join('');
-    return `<div data-type="timeline" style="position:relative;width:${pxIn(layout.w)}px;height:${pxIn(layout.height)}px;flex-shrink:0;">${items}</div>`;
+    if (!n.block) { pushExhibitNotes(notices, slideIndex, 'timeline', n.warnings); return asBlocks(n.fallback); }
+    const d = layoutTimeline(n.block, exhibitEnv(theme, exhibitSlot(widthIn, HTML_CONTENT_W_IN)));
+    pushExhibitNotes(notices, slideIndex, 'timeline', d.notes);
+    if (d.kind === 'table') return asBlocks(timelineTableBlocks(n.block));
+    return exhibitBoxHtml('timeline', d.layout, theme);
 }
 
-/** A tree (plan §7.1, O1) as an inline SVG picture; the indented list when it is invalid or does not fit. */
+/** A tree (plan §7.1, O1) from the shared `treeSvg` geometry: boxes, text and polyline connectors; the indented list when it is invalid or does not fit. */
 function renderTreeHtml(block: Extract<Block, { kind: 'tree' }>, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number, markers: boolean): string {
     const n = normaliseTreeBlock(block);
     const asBlocks = (bs: LeafBlock[]): string => bs.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn, markers)).join('');
-    if (!n.tree) return asBlocks(n.fallback);
-    const d = drawTree(n.tree, { w: widthIn, maxH: PATTERN_MAX_H, pt: patternFonts(theme).small, fontFamily: cssFont(theme), colors: treeColors(theme) });
-    if (!d) return asBlocks(treeListBlocks(n.tree.nodes, n.tree.edges));
-    return `<div data-type="tree" style="display:flex;justify-content:center;">${d.svg}</div>`;
+    if (!n.tree) { pushExhibitNotes(notices, slideIndex, 'tree', n.warnings); return asBlocks(n.fallback); }
+    const d = layoutTree(n.tree, exhibitEnv(theme, exhibitSlot(widthIn, HTML_CONTENT_W_IN)));
+    if (!d) { pushExhibitNotes(notices, slideIndex, 'tree', [TREE_NOTES.noRoom]); return asBlocks(treeListBlocks(n.tree.nodes, n.tree.edges)); }
+    if (d.mode === 'numbered') pushExhibitNotes(notices, slideIndex, 'tree', [TREE_NOTES.numbered]);
+    return exhibitBoxHtml('tree', d, theme);
 }
 
 /** Per-block isolation (audit M6) — a single throwing block is dropped + noticed
@@ -466,6 +492,7 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
             const norm = normalisePatternBlock(block);
             const drawn = norm.pattern ? renderPatternHtml(norm.pattern, theme, widthIn) : null;
             if (drawn !== null) return drawn;
+            if (norm.pattern) pushExhibitNotes(notices, slideIndex, 'pattern', [patternFallbackNote(norm.pattern.pattern)]);
             return norm.fallback.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn, markers)).join('');
         }
         case 'heading': {
@@ -555,7 +582,7 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
             return `<div style="display:flex;justify-content:center;max-height:${inToPx(CONTENT_WIDTH * IR_RENDER_SPEC.geometry.media.svgAspect)}px;">${clean}</div>`;
         }
         case 'two-column': {
-            const colW = (HTML_CONTENT_W_IN - COL_GAP) / 2;
+            const colW = HTML_COLUMN_W_IN;
             const col = (blocks: LeafBlock[]): string =>
                 `<div class="ir-col" style="flex:1;display:flex;flex-direction:column;gap:${inToPx(IR_RENDER_SPEC.geometry.colSubGapIn)}px;min-width:0;">${blocks.map(b => renderBlockSafe(b, slideIndex, theme, notices, colW, markers)).join('')}</div>`;
             return `<div class="ir-cols" style="display:flex;gap:${inToPx(COL_GAP)}px;flex:1;min-height:0;">${col(block.left)}${col(block.right)}</div>`;

@@ -52,14 +52,16 @@ describe('timeline normalisation (degrade, never reject)', () => {
         expect(n.block?.milestones.map((m) => m.label)).toEqual(['Pilot', 'Rollout', 'Review']);   // order given
     });
 
-    it('more than 12 milestones becomes a table of all of them with the note', () => {
+    // Changed with the display-text fix: the degrade note is a warning (a notice), never a table caption.
+    it('more than 12 milestones becomes a table of all of them, with the note as a warning', () => {
         const many = Array.from({ length: 14 }, (_, i) => ms(`Step ${i + 1}`, `2025-${String((i % 12) + 1).padStart(2, '0')}`));
         const n = normaliseTimelineBlock({ kind: 'timeline', scale: 'dates', milestones: many });
         expect(n.block).toBeNull();
-        const table = n.fallback[0] as unknown as { kind: string; rows: string[][]; caption: string; headers: string[] };
+        const table = n.fallback[0] as unknown as { kind: string; rows: string[][]; caption?: string; headers: string[] };
         expect(table.kind).toBe('table');
         expect(table.rows).toHaveLength(14);
-        expect(table.caption).toContain('too many milestones');
+        expect(table.caption).toBeUndefined();
+        expect(n.warnings.join(' ')).toContain('too many milestones');
         expect(table.headers).toEqual(['Milestone', 'Date', 'Status', 'Provenance']);
         expect(MAX_TIMELINE_MILESTONES).toBe(12);
     });

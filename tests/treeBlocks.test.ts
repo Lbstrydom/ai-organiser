@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { normaliseTreeBlock, treeListBlocks, treeTexts, indentedLine, MAX_TREE_NODES, type TreeBlock } from '../src/services/presentationIr/treeBlocks';
-import { drawTree, treeAlt, treeColors, wrapLabel, type TreeSvgEnv } from '../src/services/presentationIr/treeSvg';
+import { layoutTree, simplifyPolyline, treeFits, wrapLabel, TREE_NOTES } from '../src/services/presentationIr/treeSvg';
+import type { LayoutItem, PatternEnv } from '../src/services/presentationIr/patternLayout';
+import { DisplayTextLeak } from '../src/services/presentationIr/displayText';
 import { validateDeckIr, type SlideDeckIr } from '../src/services/presentationIr/slideIr';
 
 const n = (id: string, label = `Node ${id}`, role = 'leaf') => ({ id, label, role });
@@ -115,53 +117,72 @@ describe('tree through validateDeckIr (policy gate)', () => {
     });
 });
 
-describe('tree drawing (SVG picture, node+edge vocabulary behind it)', () => {
-    const env = (o: Partial<TreeSvgEnv> = {}): TreeSvgEnv => ({
-        w: 11.8, maxH: 5.2, pt: 11, fontFamily: "'Inter', sans-serif",
-        colors: treeColors({ primaryColor: '1B2A4A', accentColor: 'C9A227', bodyColor: '333333' }), ...o,
-    });
+// Changed with the structural fix: the tree is no longer an SVG picture but flat layout items
+// (boxes, text, line connectors) both renderers paint, so these tests read the items, not an SVG string.
+describe('tree layout (shared items, node+edge vocabulary behind it)', () => {
+    const env = (o: Partial<PatternEnv> = {}): PatternEnv => ({ w: 11.8, maxH: 5.2, fonts: { body: 14, sub: 16, small: 11, table: 12 }, ...o });
     const T = normaliseTreeBlock(GOOD).tree as TreeBlock;
+    const texts = (items: LayoutItem[]): string[] => items.flatMap((i) => (i.k === 'text' ? i.lines : []));
+    const inside = (it: LayoutItem, w: number, h: number): boolean => {
+        if (it.k === 'line') return it.points.every(([x, y]) => x >= -1e-9 && x <= w + 1e-9 && y >= -1e-9 && y <= h + 1e-9);
+        if (it.k === 'table') return true;
+        return it.x >= -1e-9 && it.x + it.w <= w + 1e-9 && it.y >= -1e-9 && it.y + it.h <= h + 1e-9;
+    };
 
-    it('draws every label, one connector per edge, inside the rectangle; no script or link', () => {
-        const d = drawTree(T, env());
-        expect(d).not.toBeNull();
-        const svg = (d as { svg: string }).svg;
-        for (const node of T.nodes) expect(svg).toContain(node.label);
-        expect((svg.match(/<path /g) ?? []).length).toBe(T.edges.length);
-        expect(svg).not.toMatch(/<script|href|onload|foreignObject/i);
-        expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ')).toBe(true);
-        expect((d as { h: number }).h).toBeLessThanOrEqual(5.2);
-        expect((d as { numbered: boolean }).numbered).toBe(false);
+    it('lays out every label in its own box, one orthogonal connector per edge, inside the rectangle', () => {
+        const d = layoutTree(T, env());
+        expect(d?.mode).toBe('labelled');
+        const items = (d as { items: LayoutItem[] }).items;
+        for (const node of T.nodes) expect(texts(items).join(' ')).toContain(node.label);
+        const lines = items.filter((i) => i.k === 'line');
+        expect(lines).toHaveLength(T.edges.length);
+        for (const l of lines) if (l.k === 'line') for (let i = 1; i < l.points.length; i++) {
+            const [a, b] = [l.points[i - 1], l.points[i]];
+            expect(a[0] === b[0] || a[1] === b[1]).toBe(true);
+        }
+        expect(items.filter((i) => i.k === 'rect')).toHaveLength(T.nodes.length);
+        expect((d as { height: number }).height).toBeLessThanOrEqual(5.2);
+        for (const it of items) expect(inside(it, 11.8, (d as { height: number }).height), JSON.stringify(it)).toBe(true);
     });
 
     it('is deterministic', () => {
-        expect(drawTree(T, env())?.svg).toBe(drawTree(T, env())?.svg);
+        expect(JSON.stringify(layoutTree(T, env()))).toBe(JSON.stringify(layoutTree(T, env())));
     });
 
-    it('escapes label text', () => {
+    it('keeps label text as data (escaping is the painter\'s job)', () => {
         const t = normaliseTreeBlock(tree([n('r', 'R&D <b>"x"'), n('a', "A'B")], [e('r', 'a')])).tree as TreeBlock;
-        const svg = drawTree(t, env())?.svg ?? '';
-        expect(svg).toContain('R&amp;D &lt;b&gt;&quot;x&quot;');
-        expect(svg).not.toContain('<b>');
+        expect(texts(layoutTree(t, env())?.items ?? [])).toContain('R&D <b>"x"');
     });
 
     it('dense labels become numbered nodes with a label column beside the tree', () => {
         const long = 'A very long node label that cannot fit a box of three lines at the node font size at all really';
         const t = normaliseTreeBlock(tree([n('r', long), n('a', long + ' two'), n('b', long + ' three')], [e('r', 'a'), e('r', 'b')])).tree as TreeBlock;
-        const d = drawTree(t, env({ w: 8 }));
-        expect(d?.numbered).toBe(true);
-        expect(d?.svg).toContain('1. ');
-        expect(d?.svg).toContain('three');
+        const d = layoutTree(t, env({ w: 8 }));
+        expect(d?.mode).toBe('numbered');
+        const all = texts(d?.items ?? []).join(' ');
+        expect(all).toContain('1. ');
+        expect(all).toContain('three');
+        expect(treeFits(t)).toBe(false);
     });
 
     it('does not fit the rectangle -> null (the caller shows the indented list)', () => {
         const nodes = [n('r', 'Root'), ...Array.from({ length: 12 }, (_, i) => n(`k${i}`, `Leaf ${i}`))];
         const t = normaliseTreeBlock(tree(nodes, nodes.slice(1).map((x) => e('r', x.id)))).tree as TreeBlock;
-        expect(drawTree(t, env({ maxH: 1.5 }))).toBeNull();
+        expect(layoutTree(t, env({ maxH: 1.5 }))).toBeNull();
     });
 
-    it('the text alternative is the outline in reading order', () => {
-        expect(treeAlt(T)).toBe('Tree diagram: Margin gap; > Price; >> List price; >> Discounts; > Volume; > Mix');
+    it('treeFits: true iff the tree lays out labelled at the reference rectangle', () => {
+        expect(treeFits(T)).toBe(true);
+    });
+
+    it('simplifyPolyline drops repeated and collinear points (a level edge is one segment)', () => {
+        expect(simplifyPolyline([[0, 1], [0.5, 1], [0.5, 1], [1, 1]])).toEqual([[0, 1], [1, 1]]);
+        expect(simplifyPolyline([[0, 0], [1, 0], [1, 2], [2, 2]])).toEqual([[0, 0], [1, 0], [1, 2], [2, 2]]);
+    });
+
+    it('a forced leak of an internal note into a label is rejected by the display-text guard', () => {
+        const t = normaliseTreeBlock(tree([n('r', 'Root'), n('a', `Costs. ${TREE_NOTES.noRoom}`)], [e('r', 'a')])).tree as TreeBlock;
+        expect(() => layoutTree(t, env())).toThrow(DisplayTextLeak);
     });
 
     it('wrapLabel splits words and over-long words', () => {

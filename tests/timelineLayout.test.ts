@@ -3,6 +3,7 @@ import { layoutTimeline, TIMELINE_LAYOUT_WORDS, type TimelineLayout, type Timeli
 import { normaliseTimelineBlock, type TimelineBlock } from '../src/services/presentationIr/timelineBlocks';
 import { patternFonts, PATTERN_MAX_H, type LayoutItem, type LayoutShape, type LayoutText } from '../src/services/presentationIr/patternLayout';
 import { resolveTheme } from '../src/services/export/exportTheme';
+import { DisplayTextLeak } from '../src/services/presentationIr/displayText';
 
 const theme = resolveTheme('navy-gold', '', '', 'Inter', 14);
 const fonts = patternFonts(theme);
@@ -68,7 +69,10 @@ describe('one true time scale', () => {
         const xs = shapes(l).map(cx);
         const gaps = xs.slice(1).map((x, i) => x - xs[i]);
         for (const g of gaps) expect(g).toBeCloseTo(gaps[0], 6);
-        expect(texts(l).some((t) => t.lines.join().includes(TIMELINE_LAYOUT_WORDS.evenlySpaced))).toBe(true);
+        // Changed with the display-text fix: the spacing note is a notice for the deck's checks, not slide text.
+        const d = run(tl(['Discover', 'Design', 'Deliver', 'Review'], undefined, 'phases'));
+        expect(d.notes).toContain(TIMELINE_LAYOUT_WORDS.evenlySpaced);
+        expect(texts(l).some((t) => t.lines.join().includes(TIMELINE_LAYOUT_WORDS.evenlySpaced))).toBe(false);
     });
 });
 
@@ -153,20 +157,49 @@ describe('labels: lanes, clamping, fallbacks', () => {
     });
 });
 
-describe('what a label says (words, not colour alone)', () => {
-    it('status and provenance are printed; an unverified milestone is marked with its reason and a distinct shape', () => {
-        const n = normaliseTimelineBlock({
-            kind: 'timeline', scale: 'dates', milestones: [
-                { label: 'Pilot', date: '2025-03', status: 'done', provenance: { kind: 'sourced', temporalRefId: 'x' } },
-                { label: 'Launch', date: '2025-09', status: 'planned', provenance: P },
-                { label: 'Review', date: '2026-01', status: 'current', provenance: P, invalid: 'date differs from its evidence' },
-            ],
-        });
-        const l = drawn(run(n.block as TimelineBlock));
-        const all = texts(l).flatMap((t) => t.lines).join(' | ');
-        expect(all).toContain('Pilot (done)');
-        expect(all).toContain('Launch (planned) (proposed)');
-        expect(all).toContain('unverified: date differs from its evidence');
-        expect(new Set(shapes(l).map((s) => `${s.shape}/${s.color}`)).size).toBe(3);
+// Changed with the display-text fix: status is a typed field drawn deliberately (marker shape plus
+// a legend word, or its own word in the label column), and provenance and the unverified reason are
+// notes for the renderer's notices; a label is only the milestone's own words.
+describe('what a timeline says (status in its own item, reviewer notes as notices)', () => {
+    const MIXED = () => normaliseTimelineBlock({
+        kind: 'timeline', scale: 'dates', milestones: [
+            { label: 'Pilot', date: '2025-03', status: 'done', provenance: { kind: 'sourced', temporalRefId: 'x' } },
+            { label: 'Launch', date: '2025-09', status: 'planned', provenance: P },
+            { label: 'Review', date: '2026-01', status: 'current', provenance: P, invalid: 'date differs from its evidence' },
+        ],
+    }).block as TimelineBlock;
+
+    it('labels carry only their own words; status is a legend word next to its marker shape', () => {
+        const d = run(MIXED());
+        const l = drawn(d);
+        const all = texts(l).flatMap((t) => t.lines);
+        expect(all).toContain('Pilot');
+        expect(all).toContain('Launch');
+        expect(all.join(' | ')).not.toMatch(/\((done|planned|current|proposed)\)|unverified/i);
+        for (const w of ['Done', 'Current', 'Planned']) expect(all).toContain(w);
+        // Three status shapes on the axis, the same three in the legend, plus the unverified diamond mark.
+        expect(new Set(shapes(l).map((s) => `${s.shape}/${s.color}`))).toEqual(new Set(['circle/primary', 'ring/primary', 'circle/accent', 'diamond/neg']));
+    });
+
+    it('provenance and the unverified reason are notes (for notices), never text', () => {
+        const d = run(MIXED());
+        expect(d.notes.some((n) => n.startsWith('Proposed') && n.includes('"Launch"'))).toBe(true);
+        expect(d.notes).toContain('Milestone "Review" is unverified: date differs from its evidence');
+    });
+
+    it('a group mixing statuses falls to the label column, which prints each status as its own word', () => {
+        const b = normaliseTimelineBlock({ kind: 'timeline', scale: 'dates', milestones: [
+            { label: 'Alpha', date: '2025-03', status: 'done', provenance: P }, { label: 'Beta', date: '2025-03', status: 'planned', provenance: P }, { label: 'Gamma', date: '2025-09', status: 'current', provenance: P },
+        ] }).block as TimelineBlock;
+        const l = drawn(run(b));
+        expect(l.mode).toBe('column');
+        const t = texts(l);
+        expect(t.some((x) => x.lines[0] === 'Planned' && x.bold)).toBe(true);
+        expect(t.some((x) => x.lines[0].endsWith('Beta'))).toBe(true);
+    });
+
+    it('a forced leak into a label is rejected by the display-text guard', () => {
+        const b = tl(['2025-01', '2025-06'], (i) => (i === 0 ? 'Kickoff — unverified: no source' : 'Close'));
+        expect(() => run(b)).toThrow(DisplayTextLeak);
     });
 });

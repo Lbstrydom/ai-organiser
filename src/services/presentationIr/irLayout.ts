@@ -24,6 +24,15 @@ export const CONTENT_HEIGHT = FOOTER_Y - CONTENT_TOP;        // 5.8
 
 export interface Box { x: number; y: number; w: number; h: number }
 
+/**
+ * Content width (inches) of a PPTX slide under a brand safe area: the canvas less both side margins,
+ * and the logo reserve when the slide carries the master logo. No safe area: `CONTENT_WIDTH`.
+ */
+export function safeContentWidth(sa: { sideMarginIn: number; logoReserveIn: number } | undefined, carriesLogo: boolean): number {
+    if (!sa) return CONTENT_WIDTH;
+    return Math.max(0.5, CANVAS.w - 2 * sa.sideMarginIn - (carriesLogo ? sa.logoReserveIn : 0));
+}
+
 /** Left/right column boxes for a two-column slide. */
 export function splitColumns(): { left: { x: number; w: number }; right: { x: number; w: number } } {
     const w = (CONTENT_WIDTH - COL_GAP) / 2;

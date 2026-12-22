@@ -23,7 +23,7 @@ import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { BindingOp, BindingState, NumericBinding } from './evidenceGrounding';
 import { LoosePatternBlockSchema, normalisePatternBlock } from './patternBlocks';
-import { LooseTimelineBlockSchema, normaliseTimelineBlock, timelineTableBlocks, coerceTemporalRefs, coerceTextRefs, resolveDeckRefs, TIMELINE_NOTES } from './timelineBlocks';
+import { LooseTimelineBlockSchema, normaliseTimelineBlock, timelineTableBlocks, coerceTemporalRefs, coerceTextRefs, resolveDeckRefs } from './timelineBlocks';
 import type { EvidenceSpan } from './consultantStoryboard';
 import { LooseTreeBlockSchema, normaliseTreeBlock, treeListBlocks } from './treeBlocks';
 import type { TemporalRef, TextRef } from './evidenceGrounding';
@@ -463,7 +463,7 @@ export function normaliseExhibits(value: unknown, gate: ExhibitGate, evidence?: 
                 warnings.push(...n.warnings);
                 if (n.block && gate.timeline) { out.push(n.block); if (n.block !== b) changed = true; }
                 else {
-                    out.push(...(n.block ? timelineTableBlocks(n.block, TIMELINE_NOTES.off) : n.fallback));
+                    out.push(...(n.block ? timelineTableBlocks(n.block) : n.fallback));
                     changed = true;
                 }
                 continue;
