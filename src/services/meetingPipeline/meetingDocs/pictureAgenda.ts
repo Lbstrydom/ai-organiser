@@ -49,7 +49,7 @@ function topicWords(text: string): string {
 
 const noTopic = (words: string): boolean => !hasWords(words) || NOT_A_TOPIC.test(words) || LABEL.test(words) || SIGN_OFF.test(words);
 
-interface Found { topic: string; subs: string[]; numbered: boolean; timed: boolean; figure: boolean }
+interface Found { topic: string; subs: string[]; numbered: boolean; timed: boolean; figure: boolean; no: number; subNo: number }
 
 export function pictureAgenda(text: string): PictureAgenda {
     const lines = text.split(/\r\n?|\n/).map((l) => l.replace(LIST_MARK, '').trim()).filter((l) => l !== '');
@@ -70,7 +70,7 @@ export function pictureAgenda(text: string): PictureAgenda {
             // A row that is no topic (lunch, closing) takes no points under it either
             if (noTopic(words)) { under = undefined; continue; }
             if (numbered && /\d\.\d/.test(cells[0]) && under) { under.subs.push(words); continue; }
-            under = { topic: words, subs: [], numbered, timed, figure: cells.some((c) => FIGURE.test(c)) };
+            under = { topic: words, subs: [], numbered, timed, figure: cells.some((c) => FIGURE.test(c)), no: numbered ? Number.parseInt(cells[0], 10) : 0, subNo: 0 };
             found.push(under);
             continue;
         }
@@ -81,8 +81,11 @@ export function pictureAgenda(text: string): PictureAgenda {
         if (!number && !timed) continue;
         const words = topicWords(rest);
         if (noTopic(words) || DATE.test(words)) continue;
-        if (number && (table || number[1].includes('.')) && under) { under.subs.push(words); continue; }
-        under = { topic: words, subs: [], numbered: number !== null, timed, figure: FIGURE.test(line) };
+        const no = number ? Number.parseInt(number[1], 10) : 0;
+        // Below a table, a numbered line is a point under the row above, unless it carries on the table's own numbering.
+        const carriesOn = under !== undefined && no === under.no + 1 && no !== under.subNo + 1;
+        if (number && under && (number[1].includes('.') || (table && !carriesOn))) { under.subs.push(words); under.subNo = no; continue; }
+        under = { topic: words, subs: [], numbered: number !== null, timed, figure: FIGURE.test(line), no, subNo: 0 };
         found.push(under);
     }
     const figures = found.filter((f) => f.figure).length;
@@ -99,9 +102,13 @@ function textLines(lines: readonly string[]): string[] {
     return lines.filter((l, i) => !l.includes('|') && hasWords(l) && !SIGN_OFF.test(l) && !GREETING.test(l) && !LABEL.test(l) && !DATE.test(l) && !SIGN_OFF.test(lines[i - 1] ?? ''));
 }
 
-/** An agenda without numbers or times, which the person says is one: its lines, without the title. */
+/** A line that says what the whole page is, so it is no topic of it. */
+const HEADING = /\b(?:agenda|meeting|workshop|offsite|programme|program)\b/i;
+
+/** An agenda without numbers or times, which the person says is one: its lines. A first line that may be a topic is kept. */
 function plainTopics(lines: readonly string[]): string[] {
-    const title = titleOf(lines);
+    const first = titleOf(lines);
+    const title = HEADING.test(first) ? first : '';
     return textLines(lines).map(topicWords).filter((w) => !noTopic(w) && w !== title && !/^agenda$/i.test(w));
 }
 

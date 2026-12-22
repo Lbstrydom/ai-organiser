@@ -1254,8 +1254,9 @@ function withNames(note: string, agenda: string | null | undefined, documents: r
     // A list that is wrong is the person's to fix: it is never rewritten, so no file they named is dropped.
     if (list === 'invalid') return documents.length > 0 ? err('meeting-documents-list-invalid') : ok(next);
     const before = list === 'none' ? [] : list;
-    // A file that is made the agenda now is no longer listed as a document from before.
-    const combined = [...new Set([...before.filter((p) => p !== agenda), ...documents])];
+    // The file that is the agenda once this edit is made, newly or from before, is not listed as a document, however it came.
+    const isAgendaNow = agendaPathOf(next);
+    const combined = [...new Set([...before, ...documents])].filter((p) => p !== isAgendaNow);
     if (combined.length > MAX_MEETING_DOCUMENTS) return err('meeting-documents-too-many');
     if (combined.join('\n') === before.join('\n')) return ok(next);
     next = combined.length === 0 ? withoutProperty(next, DOCUMENTS_KEY) : withDocumentPaths(next, combined);

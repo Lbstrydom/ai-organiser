@@ -99,6 +99,18 @@ describe('the text of a picture looked at as an agenda', () => {
         const timed = pictureAgenda('09:00 Welcome and roof\n09.30 - 10.00 Budget\n10:00-10:30 Summer fair\n12:00 Lunch');
         expect([timed.looks, timed.topics.map((t) => t.topic)]).toEqual([true, ['Welcome and roof', 'Budget', 'Summer fair']]);
     });
+    it('keeps every topic of an unnumbered agenda, with or without a heading', () => {
+        const topics = (text: string): string[] => pictureAgenda(text).topics.map((x) => x.topic);
+        expect(topics('Agenda\nCider press repair\nSpring planting\nInsurance renewal')).toEqual(['Cider press repair', 'Spring planting', 'Insurance renewal']);
+        expect(topics('Cider press repair\nSpring planting\nInsurance renewal')).toEqual(['Cider press repair', 'Spring planting', 'Insurance renewal']);
+        expect(topics('Orchard meeting\nCider press repair\nSpring planting')).toEqual(['Cider press repair', 'Spring planting']);
+    });
+    it('keeps the numbering of a table going in a list below it, apart from the points under a row', () => {
+        const got = pictureAgenda('Agenda\n1 | Press repair | Kim | 09:00-09:15\n2 | Spring planting | Robin | 09:15-09:30\n3. Volunteer days\n4. Insurance');
+        expect(got.topics.map((x) => x.topic)).toEqual(['Press repair', 'Spring planting', 'Volunteer days', 'Insurance']);
+        const under = pictureAgenda('Agenda\n1 | Press repair | Kim | 09:00-09:15\n1. Order parts\n2. Book the fitter\n2 | Insurance | Alex | 09:15-09:30');
+        expect(under.topics.map((x) => [x.topic, x.subs])).toEqual([['Press repair', ['Order parts', 'Book the fitter']], ['Insurance', []]]);
+    });
     it('does not take a numbered table of targets, a few numbered lines or plain text for an agenda', () => {
         expect(pictureAgenda(TARGETS).looks).toBe(false);
         expect(pictureAgenda(`Topics\n${TARGETS}`).looks).toBe(false);
