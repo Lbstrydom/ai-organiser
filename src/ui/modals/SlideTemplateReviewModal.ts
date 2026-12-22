@@ -7,6 +7,7 @@ import { ButtonComponent, FuzzySuggestModal, Modal, Notice, Setting, setIcon, ty
 import type AIOrganiserPlugin from '../../main';
 import type { Result } from '../../core/result';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { nameContainer } from '../utils/domUtils';
 import { bindLayoutAs, compatibleLayouts } from '../../services/slideTemplate/templateDeriver';
 import { isTemplatePath, type ScannedTemplate } from '../../services/slideTemplate/templateProfileService';
 import {
@@ -72,7 +73,8 @@ export class SlideTemplateReviewModal extends Modal {
         }
         el.createDiv({ text: inspection.logo ? this.t.summaryLogo : this.t.summaryNoLogo });
         if (!theme) return;
-        const swatches = el.createDiv({ cls: 'ai-organiser-template-swatches', attr: { role: 'group', 'aria-label': this.t.coloursLabel } });
+        const swatches = el.createDiv({ cls: 'ai-organiser-template-swatches', attr: { role: 'group' } });
+        nameContainer(swatches, this.t.coloursLabel);
         for (const slot of THEME_COLOR_SLOTS) {
             const hex = theme.colors[slot];
             if (!hex) continue;

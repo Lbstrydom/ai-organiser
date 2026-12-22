@@ -97,9 +97,13 @@ describe('Match template layouts window', () => {
         const chips = Array.from(el.querySelectorAll(".ai-organiser-template-swatch-chip")) as HTMLElement[];
         expect(chips.length).toBeGreaterThan(0);
         expect(chips[0].style.getPropertyValue('--ai-organiser-swatch')).toMatch(/^#[0-9A-F]{6}$/i);
-        expect(el.querySelector('.ai-organiser-template-swatches')?.getAttribute('aria-label')).toBe(t.coloursLabel);
-        // A named element needs a role: a generic div may not carry aria-label.
-        expect(el.querySelector('.ai-organiser-template-swatches')?.getAttribute('role')).toBe('group');
+        // A group is named by aria-labelledby (nameContainer), never aria-label: Obsidian draws a hint box over an aria-label container.
+        const group = el.querySelector('.ai-organiser-template-swatches') as HTMLElement;
+        expect(group.getAttribute('role')).toBe('group');
+        expect(group.hasAttribute('aria-label')).toBe(false);
+        const nameId = group.getAttribute('aria-labelledby') as string;
+        expect(nameId).toBeTruthy();
+        expect(el.querySelector(`#${nameId}`)?.textContent).toBe(t.coloursLabel);
     });
 
     it('confirms the chosen layouts and closes once the save succeeded', async () => {
