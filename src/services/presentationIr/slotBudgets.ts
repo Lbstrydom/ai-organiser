@@ -140,6 +140,15 @@ const SLOT_SPECS: Readonly<Record<string, Readonly<Record<string, SlotSpec>>>> =
  * primitive has no text slots (image, svg, custom) or the slot is unknown. With no slot
  * name, the primitive's primary (first) slot.
  */
+/**
+ * The step-title budget of a process of `steps` steps: the 8-step (worst-case) budget, widened as
+ * the steps get fewer and so wider. A step's title is its own words, never a generic "Step n".
+ */
+export function processTitleMax(steps: number): number {
+    const at8 = budgetFor('process-flow', 'title') ?? 32;
+    return Math.floor((at8 * 8) / Math.max(2, Math.min(8, steps)));
+}
+
 export function budgetFor(primitiveId: string, slot?: string): number | undefined {
     const slots = SLOT_SPECS[primitiveId];
     if (!slots) return undefined;

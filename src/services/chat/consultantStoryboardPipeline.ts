@@ -30,6 +30,7 @@ import type { GenerateStoryboardOptions, TranslateOptions } from '../presentatio
 import type { StorylineComment } from '../presentationIr/storyboardPrompts';
 import { storyboardToMarkdown } from '../presentationIr/dotDashSerializer';
 import { markdownToStoryboard } from '../presentationIr/dotDashParser';
+import type { ParseOptions } from '../presentationIr/dotDashParser';
 import type { StructuralAuditResult, StoryboardJudge } from './consultantAuditService';
 import { auditStoryboard, auditStoryboardWithJudge } from './consultantAuditService';
 
@@ -94,9 +95,10 @@ export function buildDeckFromStoryline(
     catalog: readonly EvidenceSpan[],
     outputLanguage?: string,
     translate: TranslateOptions = {},
+    parse: ParseOptions = {},
 ): Result<DeckFromStorylineResult> {
     try { // Gemini-gate: SYNC export honours the Result boundary (parse/ground/audit/translate can throw).
-        const parsed = markdownToStoryboard(storylineMarkdown);
+        const parsed = markdownToStoryboard(storylineMarkdown, parse);
         if (!parsed.ok) return parsed;
         const grounding = selfCheckStoryboard(parsed.value.storyboard, catalog);
         const audit = auditStoryboard(parsed.value.storyboard, grounding, { outputLanguage });

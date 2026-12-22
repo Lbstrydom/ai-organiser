@@ -15,6 +15,7 @@ import type { ConsultantStoryboard, StoryboardSlide } from './consultantStoryboa
 import type { StructuralFinding } from './structuralAuditTypes';
 import { DECK_LEVEL_KEY } from './structuralAuditTypes';
 import { encodeAnchor, encodeMetaComment, SLIDE_ANCHOR } from './dotDashAnchor';
+import { outlineToMarkdownLines } from './outlineItems';
 
 function slideAnchor(slide: StoryboardSlide): string {
     // Compact machine state — id/role/visual + the full visual_data + evidence ids.
@@ -86,7 +87,10 @@ export function storyboardToMarkdown(storyboard: ConsultantStoryboard, options: 
         out.push(`## ${oneLine(slide.action_title)}`);
         out.push(slideAnchor(slide));
         out.push('');
-        out.push(`- ${oneLine(slide.core_message)}`);
+        // Under the content contract every item is its own line, nested by indentation;
+        // without items the slide's message is one line, as before.
+        if (slide.points?.length) out.push(...outlineToMarkdownLines(slide.points));
+        else out.push(`- ${oneLine(slide.core_message)}`);
         out.push(`> visual: ${slide.suggested_visual}`);
         out.push('');
     }

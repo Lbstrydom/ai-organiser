@@ -4,6 +4,7 @@
  * no ids, counters or dates); the slides and their menus follow the cache marker.
  * "Told, then not trusted": every rule stated here is one code enforces on the answer.
  */
+import { itemDisplayText } from './outlineItems';
 import type { StoryboardSlide } from './consultantStoryboard';
 import type { SlideItem } from './designerItems';
 import type { MenuEntry } from './designerMenu';
@@ -69,7 +70,10 @@ function menuLine(m: MenuEntry): string {
 export function buildDesignerBody(slides: readonly BodySlide[]): string {
     const parts = slides.map(({ slide, items, menu, notes }) => {
         const findings = notes && notes.length > 0 ? `\n<findings>\n${notes.map((n) => `  - ${neutralise(n)}`).join('\n')}\n</findings>` : '';
-        const itemLines = items.map((i) => `  - ${i.itemId} (${i.kind}): ${neutralise(i.text)}`).join('\n');
+        // A line under the content contract says what it is (step, figure, …) and where it sits in a tree.
+        const itemLines = items.map((i) => (i.role
+            ? `  ${'  '.repeat(i.depth ?? 0)}- ${i.itemId} (${i.role}${i.status ? `, ${i.status}` : ''}): ${neutralise(itemDisplayText({ kind: i.role, text: i.role === 'figure' ? (i.label ?? i.text) : i.text, value: i.value, when: i.when, owner: i.owner, detail: i.detail }))}`
+            : `  - ${i.itemId} (${i.kind}): ${neutralise(i.text)}`)).join('\n');
         return `<slide id="${neutralise(slide.id)}" outline_visual="${slide.visual_data.type}">
 <title>${neutralise(slide.action_title)}</title>
 <items>

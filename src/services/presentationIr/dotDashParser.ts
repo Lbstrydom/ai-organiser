@@ -14,6 +14,7 @@ import { ok, err } from '../../core/result';
 import type { ConsultantStoryboard } from './consultantStoryboard';
 import { consultantStoryboardSchema, STORYBOARD_SCHEMA_VERSION } from './consultantStoryboard';
 import { findAndDecodeAnchor, decodeMetaComment } from './dotDashAnchor';
+import { outlineFromMarkdown } from './outlineItems';
 
 export interface SlideComment { readonly slideId: string; readonly comment: string; }
 export interface ParsedStoryline {
@@ -31,7 +32,15 @@ function splitSections(md: string): string[] {
     return parts.slice(1); // drop the pre-header block
 }
 
-export function markdownToStoryboard(md: string): Result<ParsedStoryline> {
+export interface ParseOptions {
+    /**
+     * Read every `- ` line as an item (the outline content contract, `outlineItems.ts`), nested by
+     * indentation. Off, the lines are joined into one message, exactly as before.
+     */
+    readonly items?: boolean;
+}
+
+export function markdownToStoryboard(md: string, options: ParseOptions = {}): Result<ParsedStoryline> {
     if (typeof md !== 'string' || md.trim().length === 0) return err('storyline: empty document');
     const thesisM = md.match(THESIS_RE);
     const thesis = thesisM ? thesisM[1].trim() : '';
@@ -96,7 +105,9 @@ export function markdownToStoryboard(md: string): Result<ParsedStoryline> {
             if (c) comments.push({ slideId: id, comment: c });
         }
 
-        slides.push({ id, role, action_title: title, core_message, evidence_span_ids, suggested_visual, visual_data });
+        // Under the contract the lines ARE the slide's content; the schema derives the message from them.
+        const points = options.items ? outlineFromMarkdown(body) : [];
+        slides.push({ id, role, action_title: title, core_message, evidence_span_ids, suggested_visual, visual_data, ...(points.length ? { points } : {}) });
     }
 
     // Restore the LLM's section groupings (renderer-gate MEDIUM); omit when absent so

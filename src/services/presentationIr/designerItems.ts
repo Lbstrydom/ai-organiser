@@ -11,6 +11,8 @@
  * Pure module.
  */
 import type { StoryboardSlide, VisualData } from './consultantStoryboard';
+import { itemDisplayText, outlineItems } from './outlineItems';
+import type { OutlineItemKind, OutlineStatus } from './outlineItems';
 
 export type ItemKind = 'sentence' | 'row';
 
@@ -25,6 +27,27 @@ export interface SlideItem {
     readonly value?: string;
     /** Evidence ids the item cites (rows carry their own; sentences inherit the slide's). */
     readonly evidenceIds: readonly string[];
+    /**
+     * Set only for an item read from an outline line (the content contract): what the line is.
+     * Absent, the item is a sentence of the message or a row of the visual, as before.
+     */
+    readonly role?: OutlineItemKind;
+    readonly depth?: number;
+    readonly parentId?: string;
+    readonly owner?: string;
+    readonly when?: string;
+    readonly detail?: string;
+    readonly status?: OutlineStatus;
+}
+
+/** True when the slide's items were read from outline lines (the content contract). */
+export function isTyped(items: readonly SlideItem[]): boolean {
+    return items.some((i) => i.role !== undefined);
+}
+
+/** The items of one kind of line. */
+export function linesOf(items: readonly SlideItem[], role: OutlineItemKind): SlideItem[] {
+    return items.filter((i) => i.role === role);
 }
 
 /** Split a core message into sentences, keeping abbreviations and decimals intact. */
@@ -88,8 +111,29 @@ function rowItems(slideId: string, v: VisualData): SlideItem[] {
     }
 }
 
-/** Every item of a slide, sentences first then visual rows. */
+/**
+ * Every item of a slide: its outline lines (under the content contract) or the sentences of its
+ * message, then its visual rows. A figure line is a row (a label and a value), every other line a
+ * sentence whose text is the line's own words, with its kind and fields alongside.
+ */
 export function slideItems(slide: StoryboardSlide): SlideItem[] {
+    if (slide.points?.length) {
+        const lines: SlideItem[] = outlineItems(slide.id, slide.points).map((it) => ({
+            itemId: it.id,
+            kind: it.kind === 'figure' ? 'row' : 'sentence',
+            text: it.kind === 'figure' ? itemDisplayText(it) : it.text,
+            ...(it.kind === 'figure' ? { label: it.text, value: it.value } : {}),
+            evidenceIds: slide.evidence_span_ids,
+            role: it.kind,
+            depth: it.depth,
+            ...(it.parentId ? { parentId: it.parentId } : {}),
+            ...(it.owner ? { owner: it.owner } : {}),
+            ...(it.when ? { when: it.when } : {}),
+            ...(it.detail ? { detail: it.detail } : {}),
+            ...(it.status ? { status: it.status } : {}),
+        }));
+        return [...lines, ...rowItems(slide.id, slide.visual_data)];
+    }
     const sentences: SlideItem[] = splitSentences(slide.core_message).map((text, n) => ({
         itemId: `${slide.id}.s${n + 1}`, kind: 'sentence', text, evidenceIds: slide.evidence_span_ids,
     }));

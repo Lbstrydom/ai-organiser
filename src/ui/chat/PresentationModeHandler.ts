@@ -12,7 +12,10 @@
  *                any → empty (discard / clear)
  */
 
-import { runRenderChecks, type RenderFinding, type RenderRule } from '../../services/presentationIr/renderChecks';
+import { checkDeckLayout } from '../../services/presentationIr/renderCheckHost';
+import type { RenderCheckResult } from '../../services/presentationIr/renderChecks';
+import { layoutCheckReport } from '../../services/presentationIr/layoutCheckReport';
+import { PREVIEW_HIDDEN_CLASS } from '../components/SlideIframePreview';
 import { getPresentationOutputFullPath } from '../../core/settings';
 import { Notice, Platform, TFile } from 'obsidian';
 import type { Translations } from '../../i18n/types';
@@ -76,7 +79,7 @@ import { PresentationSourceService, DEFAULT_CREATION_CONFIG } from '../../servic
 import { CreationSourceController } from '../../services/chat/creationSourceController';
 import { computeSourceBudgetChars } from '../../services/chat/presentationSourceBudget';
 import { parseSearchCommand } from '../../services/chat/searchCommand';
-import type { CreationConfig, PromptSource, QualityFinding, QualityFindingCategory } from '../../services/chat/presentationTypes';
+import type { CreationConfig, PromptSource, QualityFinding } from '../../services/chat/presentationTypes';
 import { runFastScan, deduplicateFindings } from '../../services/chat/presentationQualityService';
 import { sanitizePresentation } from '../../services/chat/presentationSanitizer';
 import { LongRunningOpController } from '../../services/longRunningOp/progressController';
@@ -901,6 +904,16 @@ export class PresentationModeHandler implements ChatModeHandler {
         return kept.value.deck;
     }
 
+    /**
+     * The outline content contract (typed lines, one per item) is on exactly when the designer is:
+     * the lines exist to feed it. Off, the outline prompt, note and parse are as before. No side effect.
+     */
+    private outlineContract(ctx: ModalContext): { outlineItems?: true } {
+        const s = ctx.fullPlugin.settings;
+        const policy = resolvePolicy({ framework: s.presentationDesignerFramework === true, overrides: s.presentationDesignerOverrides }, { planMode: 'storyline' }).policy;
+        return policy.designerPass ? { outlineItems: true } : {};
+    }
+
     /** The slide designer framework's policy for a build on `planMode` (all off while the switch is off). */
     private featurePolicy(ctx: ModalContext, planMode: PlanMode): PresentationFeaturePolicy {
         const s = ctx.fullPlugin.settings;
@@ -1050,6 +1063,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         }
         const stage = await runStoryboardStage(gen.context, r.effectiveQuery, catalog, {
             outputLanguage: settings.summaryLanguage,
+            ...this.outlineContract(r.ctx),
             targetLength: cappedLength,
             signal: r.abort.signal,
             intro: t.outlineNoteIntro,
@@ -1088,6 +1102,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const kept = await repairStoryline(value.storyboard, value.audit.findings, policy, async (sb, request, comments) => {
             const rv = await reviseStoryboard(gen.context, sb, request, comments, catalog, {
                 outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
+                ...this.outlineContract(r.ctx),
                 signal: r.abort.signal,
                 intro: r.ctx.plugin.t.modals.unifiedChat.outlineNoteIntro,
                 modelOverride: this.resolveStoryboardModel(r, gen),
@@ -1125,7 +1140,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const normalise = (s: string): string => s.replace(/\r\n/g, '\n').trimEnd();
         const ours = [pending.storylineMarkdown, pending.savedNoteMarkdown ?? pending.storylineMarkdown].map(normalise);
         if (ours.includes(normalise(current))) return ok({});
-        const parsed = markdownToStoryboard(current);
+        const parsed = markdownToStoryboard(current, { items: this.outlineContract(ctx).outlineItems === true });
         if (!parsed.ok) {
             return err(ctx.plugin.t.modals.unifiedChat.outlineNoteUnreadable.replace('{name}', name).replace('{error}', parsed.error));
         }
@@ -1174,6 +1189,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const judge = await this.buildCritic(r, pending.catalog);
         const revised = await reviseStoryboard(gen.context, pending.storyboard, request, [], pending.catalog, {
             outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
+            ...this.outlineContract(r.ctx),
             intro: t.outlineNoteIntro,
             signal: r.abort.signal,
             modelOverride: this.resolveStoryboardModel(r, gen),
@@ -2688,7 +2704,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                 const catalog = this.pendingStoryline?.savedNotePath === file.path ? this.pendingStoryline.catalog : outlineCatalogueFor(file.path);
                 const policy = this.featurePolicy(ctx, 'storyline');
                 const built = buildDeckFromStoryline(md, catalog, ctx.plugin.settings.summaryLanguage,
-                    policy.judgementVisuals === 'always' ? {} : { judgementVisuals: policy.judgementVisuals });
+                    policy.judgementVisuals === 'always' ? {} : { judgementVisuals: policy.judgementVisuals },
+                    { items: policy.designerPass });
                 if (!built.ok) { new Notice(t.storylineParseFailed.replace('{error}', built.error)); return; }
                 // With the designer on, the outline read from the note is designed like any other build.
                 const designed = policy.designerPass
@@ -2847,58 +2864,49 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (shown.length > 0) this.deck.qualityResult = { ...this.deck.qualityResult, findings: [...this.deck.qualityResult.findings, ...shown] };
         const policy = this.deck.featurePolicy ?? this.lastRenderPolicy;
         if (policy?.renderChecks) void this.runRenderChecksWhenReady(policy, findings, auditViolationCount);
+        else if (policy?.slideChecks === 'shown' && this.lastCtx) {
+            // Slide checks are shown but layout is not measured: say so, never an empty "all fine".
+            this.deck.qualityResult = { ...this.deck.qualityResult, layoutStatus: this.lastCtx.plugin.t.modals.unifiedChat.layoutChecksOff };
+        }
     }
 
     /**
-     * Code-measured render checks (plan §5) once fonts and images of THIS revision are ready.
-     * Advisory unless `renderChecksScored`; a newer render or a changed result discards the run.
+     * Code-measured render checks (plan §5) on EVERY slide, once fonts and images of THIS revision
+     * are ready. The preview hides all but one slide, so the slides are measured in an off-screen
+     * copy (`checkDeckLayout`), whichever slide is on screen. Advisory unless `renderChecksScored`;
+     * a newer render discards the run. Always leaves a status line: never a silent pass.
      */
     private async runRenderChecksWhenReady(policy: PresentationFeaturePolicy, structure: QualityFinding[], auditViolationCount: number): Promise<void> {
+        const text = this.lastCtx?.plugin.t.modals.unifiedChat;
+        if (!text) { logger.debug('Presentation', 'render checks skipped: no modal context'); return; }
         // Freshness is the preview revision and the deck HTML, not the result object: the fast
         // scan may legitimately replace that object while we wait (audit C r1 M3).
         const html = this.deck.html;
         const startRevision = this.canvas.renderRevision;
         const superseded = (): boolean => this.deck.html !== html || this.canvas.renderRevision !== startRevision || !this.deck.qualityResult;
-        const notMeasured: QualityFinding[] = [{ category: 'structure', severity: 'LOW', issue: 'Layout checks could not measure this preview.', suggestion: 'Reopen the preview once fonts and images have loaded to check the layout.' }];
-        let render: QualityFinding[];
+        let report: ReturnType<typeof layoutCheckReport>;
         try {
             const { ready } = await this.canvas.whenReady();
             if (superseded()) return;
             const doc = ready ? this.canvas.getIframeDocument() : null;
-            const result = doc ? runRenderChecks({ doc }) : null;
-            if (!result || result.outcome === 'unavailable') {
-                // Never a silent pass: say the layout was not measured (audit C r1 M8).
-                render = notMeasured;
-            } else {
-                render = toQualityFindings(result.findings, policy.titleRules);
-            }
+            const hostDoc = doc?.defaultView?.frameElement?.ownerDocument ?? null;
+            const result = doc && hostDoc
+                ? await checkDeckLayout({ sourceDoc: doc, hostDoc, revealClass: PREVIEW_HIDDEN_CLASS })
+                : err<RenderCheckResult>('layout-failed');
+            if (!result.ok) logger.debug('Presentation', `render checks did not run: ${result.error}`);
+            report = layoutCheckReport(result, text, policy.titleRules);
         } catch (e) {
             logger.debug('Presentation', `render checks failed: ${e instanceof Error ? e.message : String(e)}`);
-            render = notMeasured;
+            report = layoutCheckReport(err('layout-failed'), text, policy.titleRules);
         }
         const current = this.deck.qualityResult;
-        if (superseded() || !current || render.length === 0) return;
+        if (superseded() || !current) return;
+        const render = report.findings;
         const others = current.findings.slice(structure.length);
         this.deck.qualityResult = policy.renderChecksScored
-            ? { ...computeQualityScore([...structure, ...render], auditViolationCount), findings: [...structure, ...render, ...others] }
-            : { ...current, findings: [...current.findings, ...render] };
+            ? { ...computeQualityScore([...structure, ...render], auditViolationCount), findings: [...structure, ...render, ...others], layoutStatus: report.status }
+            : { ...current, findings: [...current.findings, ...render], layoutStatus: report.status };
         this.canvas.setQuality(this.deck.qualityResult);
     }
 
-}
-
-const RENDER_CATEGORY: Record<RenderRule, QualityFindingCategory> = {
-    'render-overflow': 'overflow', 'render-clipped': 'overflow', 'title-too-long': 'typography', 'source-hidden': 'structure',
-    'font-below-minimum': 'typography', 'block-collision': 'spacing', 'reading-order': 'alignment',
-};
-
-/** Render findings as quality findings; with `titleRules` the two-row title rule is enforced (HIGH, §3 R4). */
-function toQualityFindings(findings: readonly RenderFinding[], titleRules: boolean): QualityFinding[] {
-    return findings.map((f) => ({
-        slideIndex: f.slideIndex,
-        category: RENDER_CATEGORY[f.rule] ?? 'structure',
-        issue: f.issue,
-        suggestion: f.suggestion,
-        severity: f.rule === 'title-too-long' && titleRules ? 'HIGH' : f.severity,
-    }));
 }
