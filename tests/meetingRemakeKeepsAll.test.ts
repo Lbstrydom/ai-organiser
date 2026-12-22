@@ -144,6 +144,14 @@ describe('a remake of the same talk keeps the rest of the note', () => {
         expect(n2).toContain('Ingrid swaps in for March only');
     });
 
+    it('a line with no words a brief can hold is left out, never a reason to drop the others', () => {
+        const b1 = firstBrief();
+        const n1 = note(b1).replace(`- ${TEA} (03:20)`, `- ${TEA} (03:20)\n- <!-- a comment of the person -->`);
+        const out = keepShownLines(secondBrief(), n1, b1);
+        expect(out.refused).toBeUndefined();
+        expect(section(note(out.brief, 'w2'), ALSO)).toEqual(section(note(b1), ALSO));
+    });
+
     it('a matter the note gives as an action in Next steps is not added again as a follow-up', () => {
         const b1 = firstBrief();
         const n1 = note(b1).replace('No actions.', '### Louis\n\n- [ ] Print the raffle tickets on the parish printer [due:: 2027-01-08] ^aio-k3m9qz');

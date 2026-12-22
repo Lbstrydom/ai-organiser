@@ -582,8 +582,9 @@ style; guided is read as standard). A long meeting is told part by part, and the
     the time of a kept one is that one, however many rows of the reading stand at that time. A kept line of the same matter takes the row's id, so a Bottom line bullet keyed by it still finds it; other kept lines get
     `K` ids after every id the brief places.
   - **Limits**: Worth knowing keeps `WORTH_KNOWING_MAX` (and the figure and item caps of the stored validator); kept lines first, then
-    additions; what has no room goes to Also discussed, as the builder does. Words a stored line may not hold (a block id, a comment marker,
-    past 4000 characters) are made storable for that line alone. A result the stored validator still refuses is never written, and neither
+    additions; what has no room goes to Also discussed, as the builder does (a line the person added by hand past the limit too: its words
+    stay, one section down). Words a stored line may not hold (a block id, an HTML comment, which the note does not show, past 4000
+    characters) are made storable for that line alone, and a line left with no words is left out. A result the stored validator still refuses is never written, and neither
     is the new reading in its place: the remake stops with `meeting-remake-keep-failed` (guidance: Start fresh), before the reading counts
     as used, so the next remake takes it again (`readingUnused`).
   - **The Bottom line** is kept as the note shows it ("Your move" aside, which the write makes again) while Decided and Still open show the

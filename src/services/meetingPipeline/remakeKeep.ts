@@ -77,7 +77,10 @@ export interface KeptShown {
     counts: Record<Kept, KeptCount>;
     /** The Bottom line the note showed was kept, or the new reading's stands */
     bottom: 'kept' | 'remade';
-    /** Why nothing was kept, when the result would not have been a valid brief */
+    /**
+     * Why the lines could not be kept: the result would not have been a valid brief. Then `brief` is the new reading's as made, and the
+     * caller must not write it in the note's place (the runtime stops the remake with `meeting-remake-keep-failed`).
+     */
     refused?: string;
 }
 
@@ -121,8 +124,8 @@ function keptLine(part: Kept, b: SectionBullet<Part>, hints: readonly Line[]): L
     return { id: '', text: storableAsIs(words), ...(at !== undefined ? { at } : {}), ...(under.length > 0 ? { under } : {}) };
 }
 
-/** The words as written when a stored line may hold them, else as `storable` makes them */
-const storableAsIs = (text: string): string => (text.length <= BRIEF_BOUNDS.line && !/<!--|-->|\^aio-/.test(text) ? text : storable(text));
+/** The words as written when a stored line may hold them, else as `storable` makes them, an HTML comment (which the note does not show) left out */
+const storableAsIs = (text: string): string => (text.length <= BRIEF_BOUNDS.line && !/<!--|-->|\^aio-/.test(text) ? text : storable(text.replace(/<!--[\s\S]*?-->/g, ' ')));
 
 /** Every id the brief places, the Bottom line's aside */
 const idsOf = (b: ExecBriefV1): string[] => [b.sections.decided, b.sections.open, b.sections.worth, b.detail.alsoDiscussed, b.detail.dropped, b.detail.small]
@@ -156,10 +159,18 @@ export function keepShownLines(made: ExecBriefV1, note: string, before: ExecBrie
         .flatMap((p) => linesOf(before, p).flatMap((l) => [shownAs(p, l), ...underOf(l)])).concat(before.detail.dropped.flatMap((l) => [bullet(l, true).slice(2), ...underOf(l)]))
         .filter((t) => !shownText.has(t));
 
+    // A line with no words a brief can hold (only a comment, say) has nothing to keep; under lines likewise
+    const worded = (l: Line): Line => {
+        const under = (l.under ?? []).filter((u) => u.text !== '');
+        const bare: Line = { ...l };
+        delete bare.under;
+        return under.length > 0 ? { ...bare, under } : bare;
+    };
+    const keptOf = (p: Kept, hints: readonly Line[]): Line[] => of(p).map((b) => worded(keptLine(p, b, hints))).filter((l) => l.text !== '' || l.label !== undefined);
     const kept: Record<Kept, Line[]> = {
-        worth: of('worth').map((b) => keptLine('worth', b, before?.sections.worth ?? [])),
-        also: of('also').map((b) => keptLine('also', b, before?.detail.alsoDiscussed ?? [])),
-        small: of('small').map((b) => keptLine('small', b, before?.detail.small ?? [])),
+        worth: keptOf('worth', before?.sections.worth ?? []),
+        also: keptOf('also', before?.detail.alsoDiscussed ?? []),
+        small: keptOf('small', before?.detail.small ?? []),
     };
     const additions: Record<Kept, Line[]> = { worth: [], also: [], small: [] };
     const addedSays: string[] = [];

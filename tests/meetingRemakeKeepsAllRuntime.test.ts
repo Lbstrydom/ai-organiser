@@ -12,6 +12,11 @@ vi.mock('../src/services/llmFacade', () => ({
 }));
 vi.mock('../src/services/speakerNames/speakerNameSuggester', async () => (await import('./helpers/meetingNamesWorld')).suggesterMock);
 vi.mock('../src/ui/modals/ReviewEditsModal', async () => (await import('./helpers/meetingNamesWorld')).reviewMock);
+const keep = vi.hoisted(() => ({ refuse: false }));
+vi.mock('../src/services/meetingPipeline/remakeKeep', async (orig) => {
+    const real = await orig<typeof import('../src/services/meetingPipeline/remakeKeep')>();
+    return { ...real, keepShownLines: (...a: Parameters<typeof real.keepShownLines>) => (keep.refuse ? { ...real.keepShownLines(...a), brief: a[0], refused: 'not a valid brief' } : real.keepShownLines(...a)) };
+});
 vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
     const { WHO } = await import('./helpers/meetingNamesWorld');
     return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: null, llm: WHO }) };
@@ -65,6 +70,7 @@ async function written(): Promise<{ c: Computer; r: ProcessingRuntime; path: str
 beforeEach(() => {
     resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] });
     ai.calls = [];
+    keep.refuse = false;
     answers = { found: FIRST, brief: brief(['N1'], 'The hall stays free on the day') };
     ai.answer = (p, o) => (isWhole(o) ? reply(answers.found) : p.startsWith(MEETING_BRIEF_HEAD) ? reply(answers.brief) : o?.timeoutMs === 120_000 ? reply(SECTIONS) : reply(TODAY));
     model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'q', atMs: 0 }]);
@@ -99,5 +105,15 @@ describe('a remake of a brief note', () => {
         const again = note(c);
         expect(worthOf(again)).toEqual(['- Plants can be picked up at the nursery on Saturday', '- The compost heap is moving behind the shed']);
         expect(bottomOf(again)).toEqual(['- The garden is the place for the party']);
+    });
+
+    it('that cannot keep the note\'s lines writes nothing, never the new reading in their place', async () => {
+        const { c, r, path } = await written();
+        const first = note(c);
+        answers = { found: SECOND, brief: brief(['N1', 'N2'], 'The garden is the place for the party') };
+        keep.refuse = true;
+        expect(await r.regenerate(path)).toEqual({ ok: false, error: 'meeting-remake-keep-failed' });
+        r.stop();
+        expect(note(c)).toBe(first);
     });
 });
