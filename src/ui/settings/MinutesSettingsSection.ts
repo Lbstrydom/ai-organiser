@@ -5,6 +5,8 @@ import { BaseSettingSection } from './BaseSettingSection';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { addFolderPicker } from './components/FolderSuggest';
 import type { MinutesStyle } from '../../core/constants';
+import { isFeatureEnabled } from '../../services/featureService';
+import { renderMeetingNoteLayout } from './meetingNoteLayoutSetting';
 
 export class MinutesSettingsSection extends BaseSettingSection {
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
@@ -61,6 +63,9 @@ export class MinutesSettingsSection extends BaseSettingSection {
                     this.plugin.settings.minutesStyle = value as MinutesStyle;
                     void this.plugin.saveSettings();
                 }));
+
+        // Notes made from imported recordings: only where that is on
+        if (isFeatureEnabled(this.plugin.settings, 'plaud-import')) renderMeetingNoteLayout(this.containerEl, this.plugin);
 
         new Setting(this.containerEl)
             .setName(t.settings.minutes?.obsidianTasks || 'Obsidian tasks format')

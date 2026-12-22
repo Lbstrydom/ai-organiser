@@ -305,16 +305,19 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         });
     }
 
-    // Told by a topic, a row needs no second line under "Also said"; an action is never taken for told
+    // Told by a topic or as something new, a row needs no second line under "Also said"; an action is never taken for told
     const briefed = briefTopics(x.source.briefParts);
     const actionIds = new Set(x.source.actionIds);
     // A part told in brief always has its callout; the topics give way to it at the bound
     levels.topics = [...topics.slice(0, Math.max(0, LEVELS_BOUNDS.topics - briefed.length)), ...briefed].slice(0, LEVELS_BOUNDS.topics);
     const toldBy = levels.topics.filter((t) => !briefed.includes(t)).flatMap((t) => t.bullets.map((b) => b.text));
     const calledOut = levels.topics.filter((t) => briefed.includes(t));
+    const changed = levels.changes ?? [];
+    const changedIds = new Set(changed.map((c) => c.id));
+    const told = toldBy.concat(changed.map((c) => c.text));
     levels.also = [
         ...levels.also.filter((l) => (l.id !== undefined && actionIds.has(l.id))
-            || (holdersOf(l.text, toldBy).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
+            || (!(l.id !== undefined && changedIds.has(l.id)) && holdersOf(l.text, told).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
         ...asks.said,
     ];
     const next = nextDay(reply?.next_meeting, x, g.talk);

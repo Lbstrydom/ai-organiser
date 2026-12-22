@@ -296,6 +296,8 @@ export interface WholeRecord {
 /** What the generation core needs from its caller: where progress messages go. The foreground path shows them; a background one logs. */
 export interface MinutesContentHooks {
     notify: (message: string, durationMs?: number) => void;
+    /** Asked before every send of the meeting's words: a consent that no longer holds stops the generation, nothing more is sent. */
+    allowed?: () => Promise<Result<void>>;
     /** The caller already pre-processed (and saved) the transcript: this is the clean text, so it is not pre-processed again. */
     preprocessedTranscript?: string;
     /** Absent: the minutes are made as they always were */
@@ -321,7 +323,7 @@ export class MinutesService {
      * Set only on the view that makes one meeting: no call runs past a cancel or, when the meeting asked to be read whole, past `end`.
      * Never on the service itself.
      */
-    private bounds: { end?: number; signal?: AbortSignal } | null = null;
+    private bounds: { end?: number; signal?: AbortSignal; allowed?: () => Promise<Result<void>> } | null = null;
 
     constructor(plugin: AIOrganiserPlugin) {
         this.plugin = plugin;
@@ -415,7 +417,7 @@ export class MinutesService {
      * `notify` that logs, so no notice appears for work the person did not start.
      */
     async generateMinutesContent(input: MinutesGenerationInput, hooks: MinutesContentHooks): Promise<MinutesContent> {
-        if (!hooks.whole && !input.abortSignal) {
+        if (!hooks.whole && !input.abortSignal && !hooks.allowed) {
             this.notify = hooks.notify;
             return this.makeMinutesContent(input, hooks);
         }
@@ -423,7 +425,7 @@ export class MinutesService {
         const own = Object.create(this) as MinutesService;
         own.notify = hooks.notify;
         const signal = hooks.whole?.signal ?? input.abortSignal;
-        own.bounds = { ...(hooks.whole ? { end: Date.now() + WHOLE_MINUTES_MS } : {}), ...(signal ? { signal } : {}) };
+        own.bounds = { ...(hooks.whole ? { end: Date.now() + WHOLE_MINUTES_MS } : {}), ...(signal ? { signal } : {}), ...(hooks.allowed ? { allowed: hooks.allowed } : {}) };
         return own.makeMinutesContent(input, hooks);
     }
 
@@ -434,6 +436,7 @@ export class MinutesService {
         // Overwrites both transcriptText and input.transcript so all downstream paths
         // (single-call, chunked) use the labelled version.
         if (this.plugin.settings.enableSpeakerLabelling && transcriptText.trim().length > 0) {
+            await this.stopIfNotAllowed();
             try {
                 this.notify(this.plugin.t.settings.minutes?.speakerLabelling || 'Labelling speakers...', 2000);
                 const participants = this.parseParticipants(input.participantsRaw).map(p => p.name);
@@ -662,7 +665,7 @@ export class MinutesService {
             transcriptChars,
             ...(whole.parts ? { extraRoom: partsRoom(transcriptChars) } : {}),
             model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
-            call: (prompt, options) => withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options)),
+            call: (prompt, options) => this.send(prompt, options),
             decode: decodeMinutes,
             thinking: whole.thinking,
             label: 'minutes-whole',
@@ -710,7 +713,7 @@ export class MinutesService {
             transcriptChars: transcript.length,
             firstRoom: CHECK_ROOM,
             model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
-            call: (text, options) => withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), text, options)),
+            call: (text, options) => this.send(text, options),
             decode: (answer) => {
                 const d = decodeWholeJson(answer);
                 if (typeof d === 'string') return d;
@@ -725,6 +728,8 @@ export class MinutesService {
         logger.debug('Minutes', `The second check took ${Math.round((Date.now() - started) / 1000)} s`);
         if (!read.ok) {
             if (read.error === 'cancelled') throw this.cancelled();
+            // Refused for consent is not a check that failed: the whole generation stops.
+            await this.stopIfNotAllowed();
             return failed(read.error);
         }
         const checked = applyCheck(first, read.value, whole.lines, {
@@ -737,6 +742,17 @@ export class MinutesService {
         this.stopIfCancelled();
         await whole.record?.keep(recordInput, checked);
         return checked;
+    }
+
+    private async stopIfNotAllowed(): Promise<void> {
+        const answer = await this.bounds?.allowed?.();
+        if (answer && !answer.ok) throw new Error(answer.error);
+    }
+
+    /** Every send of the meeting's words goes through here, so none leaves once it may not. */
+    private async send(prompt: string, options?: SummarizeOptions): ReturnType<typeof summarizeText> {
+        await this.stopIfNotAllowed();
+        return withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options));
     }
 
     private cancelled(): Error {
@@ -1365,7 +1381,7 @@ export class MinutesService {
     private async callLLM(prompt: string, options?: SummarizeOptions): Promise<string> {
         const startTime = Date.now();
         logger.debug('Minutes', `LLM call — maxTokens: ${options?.maxTokens ?? 'default'}, thinking: ${options?.disableThinking ? 'off' : 'on'}, prompt: ${prompt.length} chars`);
-        const response = await withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, this.bounded(options)));
+        const response = await this.send(prompt, this.bounded(options));
         logger.debug('Minutes', `LLM response — ${Date.now() - startTime}ms, content: ${response.content?.length ?? 0} chars, success: ${response.success}`);
         if (!response.success || !response.content) {
             throw new Error(response.error || 'Failed to generate minutes');
@@ -1393,7 +1409,7 @@ export class MinutesService {
 
             const startTime = Date.now();
             const retryOptions = { ...options, maxTokens: currentBudget };
-            const retry = await withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, this.bounded(retryOptions)));
+            const retry = await this.send(prompt, this.bounded(retryOptions));
 
             logger.debug('Minutes', `Truncation retry ${attempt} — ${Date.now() - startTime}ms, maxTokens: ${currentBudget}, success: ${retry.success}, content: ${retry.content?.length ?? 0} chars`);
 

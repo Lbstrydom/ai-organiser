@@ -20,7 +20,7 @@ vi.mock('obsidian', async (orig) => {
         addToggle(cb: (t: unknown) => void): this { cb(control(() => this.name, true)); return this; }
         addText(cb: (t: unknown) => void): this { cb(control(() => this.name, false)); return this; }
         addTextArea(cb: (t: unknown) => void): this { cb(control(() => this.name, false)); return this; }
-        addDropdown(cb: (t: unknown) => void): this { cb(control(() => this.name, false)); return this; }
+        addDropdown(cb: (t: unknown) => void): this { cb(control(() => this.name, true)); return this; }
         addButton(cb: (t: unknown) => void): this { cb(control(() => this.name, false)); return this; }
         addExtraButton(cb: (t: unknown) => void): this { cb(control(() => this.name, false)); return this; }
     }
@@ -39,7 +39,7 @@ import { planWrite } from '../src/services/meetingPipeline/meetingNoteWriter';
 import { isNoteContent } from '../src/services/meetingPipeline/processingRuntime';
 import { planLayout } from '../src/services/meetingPipeline/remakeActions';
 import type { Result } from '../src/core/result';
-import { PlaudImportSettingsSection } from '../src/ui/settings/PlaudImportSettingsSection';
+import { renderMeetingNoteLayout } from '../src/ui/settings/meetingNoteLayoutSetting';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { minutesSection } from './trials/legacyMinutes';
 
@@ -175,27 +175,27 @@ describe('a brief on file with more than five lines of Worth knowing (252 C4)', 
 describe('the layout setting says when it has no effect (251 C9)', () => {
     afterEach(() => { document.body.replaceChildren(); drawn.toggles.clear(); });
     const mp = en.meetingPipeline;
-    const draw = (over: Partial<AIOrganiserSettings>): HTMLElement => {
+    const settingsOf = (over: Partial<AIOrganiserSettings>): AIOrganiserSettings => ({ ...DEFAULT_SETTINGS, ...over });
+    const draw = (settings: AIOrganiserSettings): HTMLElement => {
         installObsidianDomShims();
-        const settings = { ...DEFAULT_SETTINGS, ...over };
-        const plugin = { settings, t: en, saveSettings: async () => undefined, app: { vault: { configDir: '.obsidian', getAbstractFileByPath: () => null } } };
         const el = document.createElement('div');
-        new PlaudImportSettingsSection(plugin as never, el, {} as never).display();
+        renderMeetingNoteLayout(el, { settings, t: en, saveSettings: async () => undefined } as never);
         return el;
     };
     const says = (el: HTMLElement): string | undefined => Array.from(el.querySelectorAll('p')).map((p) => p.textContent ?? '').find((x) => x.startsWith('This has no effect yet'));
-    it('names the settings it still needs, follows the toggles, and is quiet when the layout is off or works', async () => {
-        const el = draw({ meetingExecLayout: true });
+    it('one choice writes the two switches, and names the settings a layout still needs', async () => {
+        const settings = settingsOf({});
+        const el = draw(settings);
+        expect(says(el)).toBeUndefined();
+        const choose = drawn.toggles.get(mp.layoutChoiceName) as unknown as (v: string) => Promise<void>;
+        await choose('brief');
+        expect([settings.meetingExecLayout, settings.meetingLevelsLayout]).toEqual([true, false]);
         expect(says(el)).toBe(`This has no effect yet. It needs: ${mp.readWholeName}, ${mp.functionsName}.`);
-        await drawn.toggles.get(mp.readWholeName)!(true);
-        expect(says(el)).toBe(`This has no effect yet. It needs: ${mp.functionsName}.`);
-        await drawn.toggles.get(mp.functionsName)!(true);
+        await choose('levels');
+        expect([settings.meetingExecLayout, settings.meetingLevelsLayout]).toEqual([false, true]);
+        await choose('classic');
+        expect([settings.meetingExecLayout, settings.meetingLevelsLayout]).toEqual([false, false]);
         expect(says(el)).toBeUndefined();
-        await drawn.toggles.get(mp.readWholeName)!(false);
-        expect(says(el)).toContain(mp.readWholeName);
-        await drawn.toggles.get(mp.execLayoutName)!(false);
-        expect(says(el)).toBeUndefined();
-        expect(says(draw({ meetingExecLayout: true, meetingReadWhole: true, meetingNoteFunctions: true, minutesStyle: 'detailed' }))).toBe(`This has no effect yet. It needs: ${mp.execLayoutNeedsStyle}.`);
-        expect(says(draw({}))).toBeUndefined();
+        expect(says(draw(settingsOf({ meetingExecLayout: true, meetingReadWhole: true, meetingNoteFunctions: true, minutesStyle: 'detailed' })))).toBe(`This has no effect yet. It needs: ${mp.execLayoutNeedsStyle}.`);
     });
 });

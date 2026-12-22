@@ -109,6 +109,13 @@ describe('an information meeting', () => {
         expect(open.brief.sections.open.map((l) => l.id)).toEqual(['Q1']);
         expect(open.brief.levels!.questions).toBeUndefined();
     });
+    it('a row told under "What is new or changing" is not said again under "Also said"', () => {
+        const change = { what: 'The nursery quoted 450 euros for forty plants', at: '2:00' };
+        expect(made({ kind: 'information' }, info).brief.levels!.also.map((l) => l.id)).toContain('P1');
+        const told = made({ kind: 'information', changes: [change] }, info);
+        expect(told.brief.levels!.changes).toHaveLength(1);
+        expect(told.brief.levels!.also.map((l) => l.id)).not.toContain('P1');
+    });
     it('renders with no list of decisions, no owner gaps and no empty section', () => {
         const got = made({ kind: 'information', changes: [{ what: 'The hedge is planted in spring', from: 'spring', at: '1:00', id: 'D1' }], terms: [{ term: 'nursery', text: 'Where the forty plants are quoted.', at: '2:00' }] }, info);
         const md = renderLevelsBody({ layout: 'info', brief: got.brief, actions: got.actions }, { writeId: 'w1', myNames: ['Anna Berg'] });

@@ -2193,6 +2193,8 @@ export class ProcessingRuntime {
                 return r.success && r.content ? ok({ text: r.content, truncated: r.truncated === true }) : err('plaud-process-generate-failed');
             },
             minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; brief?: BriefInput; levels?: LevelsSource }>> => {
+                // Set when a send inside the minutes was refused: the person is told that, not that the model failed
+                let refused: string | null = null;
                 try {
                     const allowed = await this.checkEgress('llm');
                     if (!allowed.ok) return err(allowed.error);
@@ -2209,6 +2211,11 @@ export class ProcessingRuntime {
                         participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '', abortSignal: sig,
                     }, {
                         notify: (m) => logger.debug('MeetingPipeline', m),
+                        allowed: async () => {
+                            const answer = await this.checkEgress('llm');
+                            if (!answer.ok) refused = answer.error;
+                            return answer;
+                        },
                         ...(records ? {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
@@ -2269,7 +2276,7 @@ export class ProcessingRuntime {
                     return ok({ actions, markdown: apart === '' ? markdown : `${markdown.trimEnd()}\n\n${apart}` });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'Minutes generation failed', e);
-                    return err('plaud-process-generate-failed');
+                    return err(refused ?? 'plaud-process-generate-failed');
                 }
             },
             spokenTasks: (text: string) => spokenTasks(text).map((t) => t.text),
