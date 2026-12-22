@@ -112,6 +112,12 @@ describe('lists written other ways', () => {
         expect(parseInvite('Required: Anna Berg, Bo Lund; Optional: Dora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
         expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional: Dora Falk, Eva Holm')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk', 'Eva Holm']);
     });
+    it('reads a labelled list as separate people even with role lines or headers around it', () => {
+        expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional\nDora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
+    });
+    it('reads every one of several bare addresses on a line', () => {
+        expect(parseInvite('To: anna.berg@example.com, bo.lund@example.com')).toEqual(['Anna Berg', 'Bo Lund']);
+    });
     it('ignores a title before the surname, and a hyphen in another order', () => {
         expect(sameFullName('Dr. Berg, Anna', 'Anna Berg')).toBe(true);
         expect(sameFullName('Anne-Marie Dubois-Holm', 'Dubois Holm Anne Marie')).toBe(true);

@@ -79,6 +79,9 @@ function splitCommas(piece: string, surnameFirst: boolean): string[] {
     if ((piece.match(/>/g)?.length ?? 0) > 1) return piece.match(/[^>]*>|[^>]+$/g) ?? [piece];
     const bare = piece.replace(ADDRESS, ' ').replace(/\([^()]*\)/g, ' ');
     const parts = bare.split(',').map((p) => p.trim()).filter((p) => p !== '');
+    // `a.b@x, c.d@x`: every part is its own address.
+    const written = piece.split(',').filter((p) => p.trim() !== '');
+    if (written.length > 1 && written.every((p) => p.includes('@'))) return written;
     if (parts.length < 2) return [piece];
     const [left, right] = parts.map((p) => p.split(/\s+/).length);
     const oneReversed = parts.length === 2 && (surnameFirst || left === 1 || right === 1 || PARTICLE.test(parts[0]));
@@ -119,7 +122,8 @@ export function readInvite(text: string): InviteText {
         for (const column of columns) {
             const piece = column.replace(LABEL, ' ').trim();
             if (piece === '' || NOT_A_NAME.test(piece)) continue;
-            for (const entry of splitCommas(withoutInitials(piece), surnameFirst || piece.includes('@'))) {
+            // What the rest of the list does says nothing about a labelled line: `Required: A B, C D` is two people.
+            for (const entry of splitCommas(withoutInitials(piece), (surnameFirst && !LABEL.test(column)) || piece.includes('@'))) {
                 const name = oneName(entry.replace(LABEL, ' '));
                 if (name === null) continue;
                 const response = own ?? section;
