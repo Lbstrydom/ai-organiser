@@ -10,6 +10,7 @@ import { notPeopleFile } from '../../core/peopleFiles';
 import { followNoteMove } from './followMove';
 import { refreshActionButtons } from '../../ui/meetingActionsButton';
 import { noteRenamed } from './renameLog';
+import { NAMES_LINK_ACTION } from '../meetingPipeline/namesWaitingBlock';
 import { NOTE_LINK_ACTION, parseNoteLink, resolveNoteLink } from './noteLink';
 
 export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
@@ -29,6 +30,19 @@ export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
         // The note itself, never a link text: opening a path that is not there would create a note.
         const found = vault.getAbstractFileByPath(target.path);
         if (found instanceof TFile) void workspace.getLeaf().openFile(found); else new Notice(t.noteLinkMissing, 8000);
+    });
+}
+
+/**
+ * The link in the "Name the speakers" line of a recording that waits (`obsidian://ai-organiser-name-speakers?vault=…&file=…`): opens the
+ * naming window for that one note. It only opens a window; a path the names service does not know as a meeting opens nothing.
+ */
+export function registerNamesLinkHandler(plugin: AIOrganiserPlugin): void {
+    plugin.registerObsidianProtocolHandler(NAMES_LINK_ACTION, (params) => {
+        if (!plaudImportActive(plugin.settings) || !plugin.settings.meetingNamesFirst) return;
+        const file = typeof params.file === 'string' ? plugin.app.vault.getAbstractFileByPath(params.file) : null;
+        if (!(file instanceof TFile) || plugin.plaudImport?.names.meetingOf(file.path) == null) { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); return; }
+        void import('../../commands/plaudImportCommands').then((m) => { m.nameMeetingSpeakers(plugin, file); }).catch(() => { new Notice(plugin.t.meetingPipeline.noteLinkMissing, 8000); });
     });
 }
 

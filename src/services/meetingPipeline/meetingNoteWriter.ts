@@ -16,6 +16,7 @@ import { finalizeBrief } from './execBriefFinish';
 import { lintBrief } from './execBriefRender';
 import { putDocuments, takeDocuments } from './meetingDocs/documentBlock';
 import { putTaskLists, takeTaskLists } from './meetingDocs/taskBlock';
+import { stripNamesWaiting } from './namesWaitingBlock';
 
 export const MEETING_CSS_CLASS = 'ai-organiser-meeting';
 
@@ -55,7 +56,8 @@ function linesOutsideCode(text: string): string[] {
 export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId' | 'kind'>, content: NoteContent, opts: WriteOptions): WritePlan {
     const { fm, body: whole } = frontmatterOf(current);
     // With documents on, a block added before the summary was written is set aside: the note is judged without it and gets it back.
-    const { rest, block } = opts.documents ? takeDocuments(whole) : { rest: whole, block: '' };
+    // The "Name the speakers" line of a recording that waited is not the person's text: it goes, and the summary is written without it.
+    const { rest, block } = opts.documents ? takeDocuments(stripNamesWaiting(whole)) : { rest: stripNamesWaiting(whole), block: '' };
     const { rest: body, block: lists } = opts.taskLists ? takeTaskLists(rest) : { rest, block: '' };
     const withBlocks = (note: string): string => putTaskLists(putDocuments(note, block), lists);
     const id = /^["']?aio-meeting-id["']?[ \t]*:[ \t]*["']?([^\s"']+)["']?[ \t]*$/m.exec(fm)?.[1];

@@ -142,6 +142,8 @@ export interface JournalEntry {
     source?: TranscriptSource;
     /** Set only on a recording from the meeting inbox folder (see `InboxOrigin`) */
     inbox?: InboxOrigin;
+    /** Set only while a meeting waits for names: its note carries the "Name the speakers" line (written once; see `namesWaitingBlock.ts`) */
+    namesLine?: true;
 }
 
 export interface ProcessingJournal {
@@ -243,6 +245,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(renameIntent ? { renameIntent } : {}),
         ...(source ? { source } : {}),
         ...(inbox ? { inbox } : {}),
+        ...(raw.namesLine === true ? { namesLine: true as const } : {}),
     };
 }
 
@@ -265,6 +268,7 @@ export function decodeJournal(raw: unknown): DecodedJournal {
 export function advance(entry: JournalEntry, stage: Stage, now: Date, patch: Partial<JournalEntry> = {}): JournalEntry {
     const next: JournalEntry = { ...entry, ...patch, stage, at: now.toISOString() };
     if (stage !== 'failed') { delete next.failedStage; delete next.code; }
+    if (stage !== 'kept-out') delete next.namesLine;
     return next;
 }
 

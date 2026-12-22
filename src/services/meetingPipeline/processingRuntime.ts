@@ -33,6 +33,7 @@ import { pathExclusion } from '../captureInbox/capturePolicy';
 import { spokenTasks } from '../captureInbox/spokenTasks';
 import { suggestSpeakerNames } from '../speakerNames/speakerNameSuggester';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
+import { hasNamesWaiting, putNamesWaiting, renderNamesWaiting, stripNamesWaiting } from './namesWaitingBlock';
 import { createPlaudVaultPort, type PlaudVaultPort } from '../plaudImport/plaudWriter';
 import { displayTitle } from '../plaudImport/plaudParse';
 import { parseDurationSec } from '../plaudImport/plaudTypes';
@@ -285,6 +286,7 @@ export class ProcessingRuntime {
         }
         await this.settleInbox();
         await this.finishInterruptedReleases();
+        await this.settleNamesLines();
         await this.settleRenames();
         await clearOldWork(this.recordPorts(), this.noteState());
         this.started = true;
@@ -475,7 +477,55 @@ export class ProcessingRuntime {
     retry(plaudId: string): Promise<Result<void>> { return this.queue.retry(plaudId); }
     restartTranscription(plaudId: string): Promise<Result<void>> { return this.queue.restartTranscription(plaudId); }
     /** A held meeting was answered */
-    release(plaudId: string): Promise<Result<void>> { return this.queue.release(plaudId); }
+    async release(plaudId: string): Promise<Result<void>> {
+        const held = this.store.get().entries[plaudId];
+        const r = await this.queue.release(plaudId);
+        // Answered: the line that asked for the names goes (a failed edit is left for the write of the summary, which removes it too).
+        if (r.ok && held) await this.removeNamesLine(held);
+        return r;
+    }
+
+    /** One owned line on a note that waits for names, with a link that opens the naming window for it. With the setting off, never written. */
+    private async showNamesLine(entry: JournalEntry): Promise<void> {
+        try {
+            if (!this.plugin.settings.meetingNamesFirst || !this.notePathAllowed(entry.notePath)) return;
+            const text = await this.vault.readText(entry.notePath);
+            if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== entry.meetingId) return;
+            if (!hasNamesWaiting(text.value)) {
+                const block = renderNamesWaiting(this.plugin.app.vault.getName(), entry.notePath);
+                const done = await applyNoteEdit(this.plugin, {
+                    kind: 'composite', filePath: entry.notePath, baseline: text.value,
+                    recompute: (current) => {
+                        if (isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
+                        const put = putNamesWaiting(current, block);
+                        return put.ok ? ok({ content: put.value }) : err(put.error);
+                    },
+                }, { review: false });
+                if (!done.ok) { logger.warn('MeetingPipeline', `Could not add the names line to ${entry.notePath} (${done.error})`); return; }
+            }
+            const now = this.store.get().entries[entry.plaudId];
+            if (now && isWaitingForNames(now) && !now.namesLine) await this.transcribePorts().saveEntry({ ...now, namesLine: true });
+        } catch (e) { logger.warn('MeetingPipeline', 'The names line could not be written', e); }
+    }
+
+    private async removeNamesLine(entry: JournalEntry): Promise<void> {
+        try {
+            if (!this.notePathAllowed(entry.notePath)) return;
+            const text = await this.vault.readText(entry.notePath);
+            if (!text.ok || text.value === null || !hasNamesWaiting(text.value)) return;
+            const done = await applyNoteEdit(this.plugin, {
+                kind: 'composite', filePath: entry.notePath, baseline: text.value,
+                recompute: (current) => (isMeetingNote(current)?.meetingId === entry.meetingId ? ok({ content: stripNamesWaiting(current) }) : err('plaud-process-note-changed')),
+            }, { review: false });
+            if (!done.ok) logger.warn('MeetingPipeline', `Could not remove the names line from ${entry.notePath} (${done.error})`);
+        } catch (e) { logger.warn('MeetingPipeline', 'The names line could not be removed', e); }
+    }
+
+    /** At start: a meeting that already waits gets its line once (the flag in its entry), here or when it began to wait. */
+    private async settleNamesLines(): Promise<void> {
+        if (!this.plugin.settings.meetingNamesFirst || !this.deps.ownsImport()) return;
+        for (const e of this.entries()) if (isWaitingForNames(e) && !e.namesLine) await this.showNamesLine(e);
+    }
     /** A held meeting whose note is gone: nothing is left to write to, so it is let go like a recording handed elsewhere. */
     async dropHeld(plaudId: string): Promise<Result<void>> {
         const e = this.store.get().entries[plaudId];
@@ -1621,7 +1671,7 @@ export class ProcessingRuntime {
             transcribe: (entry, signal) => (entry.source ? Promise.resolve(err('meeting-transcript-import-interrupted')) : transcribeRecording(entry, tp(), signal)),
             transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, meetingGuardPolicy(plugin)) === null,
             nameSpeakers: (lines, signal) => this.nameSpeakers(lines, signal),
-            ...(this.deps.names ? { names: (entry, lines) => this.deps.names!().decide(entry, lines), held: (entry) => this.deps.names!().holdStarted(entry) } : {}),
+            ...(this.deps.names ? { names: (entry, lines) => this.deps.names!().decide(entry, lines), held: (entry) => { this.deps.names!().holdStarted(entry); void this.showNamesLine(entry); } } : {}),
             discardParts: Platform.isMobile ? undefined : (entry) => this.longPorts().discardParts(entry),
             egressAllowed: () => this.checkEgress('llm'),
             readTranscript: async (entry) => {
@@ -2140,7 +2190,7 @@ const usedOf = (c: NoteContent): string | undefined => (c.kind === 'meeting' ? c
 
 /** Remove the pipeline's keys from the OPENING frontmatter block only: the person's own text, fenced examples included, is never touched. Each property goes whole, a block list under it included. */
 function stripClaim(current: string): string {
-    return CLAIM_KEYS.reduce((text, key) => removePropertyText(text, key), current);
+    return stripNamesWaiting(CLAIM_KEYS.reduce((text, key) => removePropertyText(text, key), current));
 }
 
 const CLAIM_KEYS = ['aio-meeting-id', 'aio-note-type', 'aio-actions'] as const;
