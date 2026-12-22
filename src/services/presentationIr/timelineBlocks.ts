@@ -17,6 +17,7 @@ import {
 } from './evidenceGrounding';
 import type { EvidenceSpan } from './consultantStoryboard';
 import { logger } from '../../utils/logger';
+import { registerInternalText } from './displayText';
 
 export const MAX_TIMELINE_MILESTONES = 12;
 export const MIN_TIMELINE_MILESTONES = 2;
@@ -27,13 +28,19 @@ const MAX_REF_ID = 64;
 export const TIMELINE_STATUSES = ['done', 'current', 'planned'] as const;
 export type TimelineStatus = typeof TIMELINE_STATUSES[number];
 
-/** Fixed English notes printed with a degraded timeline (not model text). */
+/**
+ * Fixed English notes about a degraded timeline (not model text). They are notices for the deck's
+ * checks, never slide text: registered as internal annotations, so a leak onto a slide is rejected.
+ */
 export const TIMELINE_NOTES = {
     datesNotParsed: 'Dates not parsed: shown as phases, in the order given.',
     tooMany: 'Shown as a table: too many milestones.',
     noRoom: 'Shown as a table: the labels do not fit the timeline.',
     off: 'Shown as a table.',
 } as const;
+/** The provenance word of a milestone whose evidence does not agree with it (a typed table value). */
+export const UNVERIFIED_WORD = 'unverified';
+registerInternalText('timeline', [...Object.values(TIMELINE_NOTES), `(${UNVERIFIED_WORD}:`]);
 
 export interface TimelineMilestone {
     label: string;
@@ -74,12 +81,6 @@ export interface NormalisedTimeline {
     warnings: string[];
 }
 
-/** Clip the label part first so the trailing annotations (status, provenance, unverified mark) always survive within MAX_TEXT (audit r2 H2). */
-const clipTagged = (head: string, tail: string): string => {
-    const room = MAX_TEXT - tail.length;
-    const h = head.length > room ? `${head.slice(0, Math.max(0, room - 1)).trimEnd()}…` : head;
-    return clip(h + tail);
-};
 const clip = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1).trimEnd()}…` : s);
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim().length > 0 ? clip(v.trim()) : undefined);
 
@@ -124,25 +125,26 @@ export function timelineTexts(b: TimelineBlock): string[] {
     return [...b.milestones.flatMap((m) => [m.label, ...(m.date ? [m.date] : []), ...(m.phase ? [m.phase] : [])]), ...(b.note ? [b.note] : [])];
 }
 
-function provenanceWord(m: TimelineMilestone): string {
-    const base = m.provenance.kind === 'sourced' ? 'Sourced' : 'Planned';
-    return m.invalid ? `${base} (unverified: ${m.invalid})` : base;
+/** The reviewer's finding for a milestone whose evidence does not agree with it (a notice, never slide text). */
+export function unverifiedNote(m: Pick<TimelineMilestone, 'label' | 'invalid'>): string {
+    return `Milestone "${m.label}" is ${UNVERIFIED_WORD}: ${m.invalid ?? ''}`;
 }
 
 const STATUS_WORD: Record<TimelineStatus, string> = { done: 'Done', current: 'Current', planned: 'Planned' };
 export const timelineStatusWord = (s: TimelineStatus | undefined): string => (s ? STATUS_WORD[s] : '—');
 
 /**
- * A timeline as a full table of every milestone (label, date or phase, status, provenance),
- * in pages of at most 200 rows; the note rides on each table as its caption. Lossless.
+ * A timeline as a full table of every milestone (label, date or phase, status), in pages of at
+ * most 200 rows. Status is its own typed column; provenance is reviewer metadata, never slide text.
+ * Why it is a table (and any unverified reason) is a notice for the caller, never a caption.
  */
-export function timelineTableBlocks(b: TimelineBlock, note?: string): LeafBlock[] {
-    const headers = ['Milestone', b.scale === 'dates' ? 'Date' : 'Phase', 'Status', 'Provenance'];
-    const rows = b.milestones.map((m) => [m.label, (b.scale === 'dates' ? m.date : m.phase) ?? m.date ?? m.phase ?? '—', timelineStatusWord(m.status), provenanceWord(m)]);
-    const caption = clip(note ?? b.note ?? TIMELINE_NOTES.off);
+export function timelineTableBlocks(b: TimelineBlock): LeafBlock[] {
+    // Status is display content; provenance and verification are reviewer notes (timelineNotes), never a column.
+    const headers = ['Milestone', b.scale === 'dates' ? 'Date' : 'Phase', 'Status'];
+    const rows = b.milestones.map((m) => [m.label, (b.scale === 'dates' ? m.date : m.phase) ?? m.date ?? m.phase ?? '—', timelineStatusWord(m.status)]);
     const out: LeafBlock[] = [];
     for (let i = 0; i < rows.length; i += MAX_ROWS_PER_TABLE) {
-        out.push({ kind: 'table', headers, rows: rows.slice(i, i + MAX_ROWS_PER_TABLE), caption });
+        out.push({ kind: 'table', headers, rows: rows.slice(i, i + MAX_ROWS_PER_TABLE) });
     }
     return out;
 }
@@ -201,9 +203,15 @@ export function normaliseTimelineBlock(block: unknown, refs?: TimelineRefs): Nor
             void _old;
             only = c.state === 'invalid' ? { ...rest, invalid: c.reason ?? 'not verified' } : rest;
         }
-        const tags = [...(only.status ? [timelineStatusWord(only.status)] : []), ...(only.provenance.kind === 'sourced' || only.invalid ? [provenanceWord(only)] : [])];
+        if (only.invalid) warnings.push(unverifiedNote(only));
+        // Status and provenance are typed: a milestone that carries either keeps them as table columns, never words appended to its label.
+        if (only.status || only.provenance.kind === 'sourced' || only.invalid) {
+            warnings.push('a one-milestone timeline became a one-row table');
+            const one: TimelineBlock = { kind: 'timeline', scale: only.date !== undefined ? 'dates' : 'phases', milestones: [only] };
+            return { block: null, fallback: timelineTableBlocks(one), warnings };
+        }
         warnings.push('a one-milestone timeline became a paragraph');
-        return { block: null, fallback: [{ kind: 'paragraph', text: clipTagged(milestoneLine(only), tags.length ? ` (${tags.join('; ')})` : '') }], warnings };
+        return { block: null, fallback: [{ kind: 'paragraph', text: clip(milestoneLine(only)) }], warnings };
     }
 
     // Which scale? Dates only when every milestone has a date that parses; otherwise phases.
@@ -237,8 +245,9 @@ export function normaliseTimelineBlock(block: unknown, refs?: TimelineRefs): Nor
     if (refs) strict = resolveTimeline(strict, refs);
 
     if (milestones.length > MAX_TIMELINE_MILESTONES) {
-        warnings.push('more than 12 milestones: shown as a table');
-        return { block: null, fallback: timelineTableBlocks(strict, [TIMELINE_NOTES.tooMany, ...(extraNote ? [extraNote] : [])].join(' ')), warnings };
+        warnings.push(TIMELINE_NOTES.tooMany);
+        for (const m of strict.milestones) if (m.invalid) warnings.push(unverifiedNote(m));
+        return { block: null, fallback: timelineTableBlocks(strict), warnings };
     }
     return { block: strict, fallback: timelineTableBlocks(strict), warnings };
 }

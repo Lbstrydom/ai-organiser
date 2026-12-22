@@ -64,26 +64,26 @@ describe('buildIrRefinePrompt', () => {
 
 describe('parseIrFromResponse', () => {
     it('parses a bare JSON object', () => {
-        const r = parseIrFromResponse(validDeck);
+        const r = parseIrFromResponse(validDeck, null);
         expect(r.ok).toBe(true);
     });
     it('parses JSON inside a ```json code fence', () => {
-        const r = parseIrFromResponse('Here you go:\n```json\n' + validDeck + '\n```');
+        const r = parseIrFromResponse('Here you go:\n```json\n' + validDeck + '\n```', null);
         expect(r.ok).toBe(true);
     });
     it('parses JSON with surrounding prose', () => {
-        const r = parseIrFromResponse('Sure! ' + validDeck + ' Done.');
+        const r = parseIrFromResponse('Sure! ' + validDeck + ' Done.', null);
         expect(r.ok).toBe(true);
     });
     it('errors on non-JSON', () => {
-        expect(parseIrFromResponse('not json at all').ok).toBe(false);
+        expect(parseIrFromResponse('not json at all', null).ok).toBe(false);
     });
     it('errors on empty', () => {
-        expect(parseIrFromResponse('   ').ok).toBe(false);
+        expect(parseIrFromResponse('   ', null).ok).toBe(false);
     });
     it('errors on structurally-invalid IR (caught by Zod)', () => {
         const bad = JSON.stringify({ schemaVersion: IR_SCHEMA_VERSION, slides: [{ id: 'x', type: 'content', blocks: [{ kind: 'nope' }] }] });
-        expect(parseIrFromResponse(bad).ok).toBe(false);
+        expect(parseIrFromResponse(bad, null).ok).toBe(false);
     });
 });
 

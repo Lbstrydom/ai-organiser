@@ -54,7 +54,7 @@ export interface SelectiveRefineInput {
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
     /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
-    policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
+    policy: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
 
 /** Encode a typed code as the colon-prefix of the canonical Result error. */
@@ -292,7 +292,9 @@ function validateAndSplice(
     // check. Every unselected slide goes back EXACTLY as it was, and the deck-level references stay as
     // they were: the splice contract is byte-identical for what was not selected.
     const validated = deckCheck.value;
-    if (validated.slides.length !== originals.length) return ok(validated);
+    // All or nothing: validation may degrade the candidate (a slide cap), so a count that is not the
+    // spliced count means something unselected may be gone. Fail closed; never return a shortened deck.
+    if (validated.slides.length !== newSlides.length) return errCode('invalid-deck-after-splice', `validation changed the slide count from ${newSlides.length} to ${validated.slides.length}`);
     const { temporalRefs: _t, textRefs: _x, ...rest } = validated;
     void _t; void _x;
     const { temporalRefs, textRefs } = options.currentDeck;

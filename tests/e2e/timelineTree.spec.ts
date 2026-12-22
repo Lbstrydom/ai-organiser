@@ -135,45 +135,85 @@ for (const [name, block] of CASES) {
     });
 }
 
-test('timeline with a phase scale and an unparsable date shows its note in Chromium', async ({ page }) => {
+// Changed with the display-text fix: the "dates not parsed" and spacing notes are notices, not slide text.
+test('timeline with a phase scale and an unparsable date: labels drawn, no internal note on the slide', async ({ page }) => {
     const bad = { kind: 'timeline', scale: 'dates', milestones: [{ label: 'One', date: 'Q3-ish' }, { label: 'Two', date: '2026' }, { label: 'Three', date: 'later' }] };
     const { dropped } = await mount(page, rawHtml(bad));
     expect(dropped.filter((d) => !PRE_EXISTING_DROPS.has(d))).toEqual([]);
-    await expect(page.locator('[data-type="timeline"]')).toContainText('Dates not parsed');
     await expect(page.locator('[data-type="timeline"]')).toContainText('Q3-ish');
+    await expect(page.locator('[data-type="timeline"]')).not.toContainText('Dates not parsed');
+    await expect(page.locator('[data-type="timeline"]')).not.toContainText('evenly spaced');
     await page.locator('[data-slide]').first().screenshot({ path: resolve(OUT, 'timeline-phases-note.png') });
 });
 
-test('tree: the SVG survives the sanitizer and renders every node inside its viewBox', async ({ page }) => {
+test('timeline status is drawn as markers and a legend; no status tag, provenance word or unverified reason in the text', async ({ page }) => {
+    const mixed = { kind: 'timeline', scale: 'dates', milestones: [
+        { label: 'Survey', date: '2025-01', status: 'done', provenance: { kind: 'sourced' } },
+        { label: 'Pilot berth', date: '2025-06', status: 'current', provenance: P },
+        { label: 'Rollout', date: '2026-03', status: 'planned', provenance: P },
+    ] };
+    const { dropped } = await mount(page, rawHtml(mixed));
+    expect(dropped.filter((d) => !PRE_EXISTING_DROPS.has(d))).toEqual([]);
+    const text = await page.locator('[data-type="timeline"]').innerText();
+    expect(text).not.toMatch(/\((done|planned|current|proposed)\)|unverified|evenly spaced/i);
+    for (const w of ['Survey', 'Pilot berth', 'Rollout', 'Done', 'Current', 'Planned']) expect(text).toContain(w);
+    await page.locator('[data-slide]').first().screenshot({ path: resolve(OUT, 'timeline-status-legend.png') });
+});
+
+// Changed with the structural fix: the tree is the shared layout items (positioned boxes and text,
+// one SVG polyline per connector), the geometry PowerPoint draws natively; no SVG picture.
+test('tree: boxes, labels and polyline connectors survive the sanitizer; every label sits inside its box; connectors join the boxes', async ({ page }) => {
     const { status, dropped } = await mount(page, rawHtml(TREE));
     expect(dropped.filter((d) => !PRE_EXISTING_DROPS.has(d)), `status=${status}`).toEqual([]);
-    const sel = '[data-type="tree"] svg';
+    const sel = '[data-type="tree"]';
     await expect(page.locator(sel)).toHaveCount(1);
     const info = await page.evaluate((s) => {
-        const svg = document.querySelector(s) as unknown as SVGSVGElement;
-        const vb = svg.viewBox.baseVal;
-        const rr = svg.getBoundingClientRect();
-        const rects = Array.from(svg.querySelectorAll('rect')).map((r) => { const b = (r as unknown as SVGGraphicsElement).getBBox(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
-        const texts = Array.from(svg.querySelectorAll('text')).map((t) => { const b = (t as unknown as SVGGraphicsElement).getBBox(); return { text: t.textContent ?? '', x: b.x, y: b.y, w: b.width, h: b.height, fs: getComputedStyle(t).fontSize }; });
-        return { vb: { w: vb.width, h: vb.height }, px: { w: rr.width, h: rr.height }, rects, texts, paths: svg.querySelectorAll('path').length, title: svg.querySelector('title')?.textContent ?? '' };
+        const root = document.querySelector(s) as HTMLElement;
+        const rr = root.getBoundingClientRect();
+        const rel = (r: DOMRect) => ({ x0: r.left - rr.left, y0: r.top - rr.top, x1: r.right - rr.left, y1: r.bottom - rr.top });
+        const kids = Array.from(root.children) as HTMLElement[];
+        const boxes = kids.filter((k) => k.tagName === 'DIV' && (k.textContent ?? '').trim() === '' && getComputedStyle(k).borderTopWidth !== '0px')
+            .map((k) => ({ ...rel(k.getBoundingClientRect()), bg: getComputedStyle(k).backgroundColor, radius: getComputedStyle(k).borderTopLeftRadius }));
+        const labels = kids.filter((k) => k.tagName === 'DIV' && (k.textContent ?? '').trim() !== '').map((k) => {
+            const inner = k.firstElementChild as HTMLElement;
+            return { text: (k.textContent ?? '').trim(), ...rel(inner.getBoundingClientRect()), fs: getComputedStyle(k).fontSize, overflow: k.scrollHeight > k.clientHeight + 2 || k.scrollWidth > k.clientWidth + 2 };
+        });
+        const polys = Array.from(root.querySelectorAll('svg polyline')).map((pl) => {
+            const svg = (pl as unknown as SVGElement).ownerSVGElement as SVGSVGElement;
+            const sr = svg.getBoundingClientRect();
+            const pts = (pl.getAttribute('points') ?? '').split(' ').map((p) => p.split(',').map(Number));
+            return { pts: pts.map(([x, y]) => [x + sr.left - rr.left, y + sr.top - rr.top]), stroke: getComputedStyle(pl).stroke, w: (pl as unknown as SVGGraphicsElement).getBBox().width, h: (pl as unknown as SVGGraphicsElement).getBBox().height };
+        });
+        const positions = kids.map((k) => getComputedStyle(k).position);
+        return { box: { w: rr.width, h: rr.height, position: getComputedStyle(root).position }, boxes, labels, polys, positions };
     }, sel);
-    expect(info.px.w).toBeGreaterThan(500);
-    expect(info.px.h).toBeGreaterThan(100);
-    expect(info.paths).toBe(5);
-    expect(info.rects).toHaveLength(6);
-    expect(info.texts.map((t) => t.text).sort()).toEqual(['Berth delays R&D', 'Crane downtime', 'Pilot availability', 'Spare parts', 'Staffing', 'Tide windows'].sort());
-    for (const r of info.rects) {
-        expect(r.x).toBeGreaterThanOrEqual(0); expect(r.y).toBeGreaterThanOrEqual(0);
-        expect(r.x + r.w).toBeLessThanOrEqual(info.vb.w + 0.5); expect(r.y + r.h).toBeLessThanOrEqual(info.vb.h + 0.5);
+    expect(info.box.position).toBe('relative');
+    expect(info.box.w).toBeGreaterThan(500);
+    expect(info.box.h).toBeGreaterThan(100);
+    for (const p of info.positions) expect(p).toBe('absolute');
+    expect(info.boxes).toHaveLength(6);
+    for (const b of info.boxes) expect(Number.parseFloat(b.radius)).toBeGreaterThan(0);
+    expect(info.labels.map((l) => l.text).sort()).toEqual(['Berth delays R&D', 'Crane downtime', 'Pilot availability', 'Spare parts', 'Staffing', 'Tide windows'].sort());
+    // Every label's rendered text sits inside its own node box, at ≥ 10 pt (20 px on the 144 px/in canvas), not cut.
+    for (const l of info.labels) {
+        const home = info.boxes.find((b) => l.x0 >= b.x0 - 1 && l.x1 <= b.x1 + 1 && l.y0 >= b.y0 - 1 && l.y1 <= b.y1 + 1);
+        expect(home, `label "${l.text}" sits inside a node`).toBeDefined();
+        expect(Number.parseFloat(l.fs)).toBeGreaterThanOrEqual(20);
+        expect(l.overflow, l.text).toBe(false);
     }
-    // Each label fits inside its own node box (no text running out of a node).
-    for (const t of info.texts) {
-        const home = info.rects.find((r) => t.x >= r.x - 1 && t.x + t.w <= r.x + r.w + 1 && t.y >= r.y - 1 && t.y + t.h <= r.y + r.h + 1);
-        expect(home, `label "${t.text}" sits inside a node`).toBeDefined();
+    // Five connectors, each orthogonal, starting on a box's right edge and ending on another's left edge.
+    expect(info.polys).toHaveLength(5);
+    for (const p of info.polys) {
+        expect(p.stroke).not.toBe('none');
+        for (let i = 1; i < p.pts.length; i++) {
+            const [a, b] = [p.pts[i - 1], p.pts[i]];
+            expect(Math.abs(a[0] - b[0]) < 1.5 || Math.abs(a[1] - b[1]) < 1.5).toBe(true);
+        }
+        const [s0, e0] = [p.pts[0], p.pts[p.pts.length - 1]];
+        expect(info.boxes.some((b) => Math.abs(b.x1 - s0[0]) < 3 && s0[1] > b.y0 && s0[1] < b.y1), 'starts on a right edge').toBe(true);
+        expect(info.boxes.some((b) => Math.abs(b.x0 - e0[0]) < 3 && e0[1] > b.y0 && e0[1] < b.y1), 'ends on a left edge').toBe(true);
     }
-    for (const t of info.texts) expect(Number.parseFloat(t.fs)).toBeGreaterThanOrEqual(20);   // ≥ 10 pt on the 144 px/in canvas
-    expect(info.title).toContain('Tree diagram');
-    evidence.tree = { sanitizerStatus: status, droppedPropertiesDeckWide: dropped, viewBox: info.vb, rendered: info.px, nodes: info.rects.length, connectors: info.paths };
+    evidence.tree = { sanitizerStatus: status, droppedPropertiesDeckWide: dropped, box: info.box, nodes: info.boxes.length, connectors: info.polys.length };
     await page.locator('[data-slide]').first().screenshot({ path: resolve(OUT, 'tree.png') });
 });
 
@@ -182,8 +222,9 @@ test('tree with dense labels renders numbered nodes and a label column in Chromi
     const dense = { kind: 'tree', type: 'org', nodes: [{ id: 'r', label: long, role: 'root' }, { id: 'a', label: `${long} two`, role: 'leaf' }, { id: 'b', label: `${long} three`, role: 'leaf' }],
         edges: [{ from: 'a', to: 'r', kind: 'reports-to' }, { from: 'b', to: 'r', kind: 'reports-to' }] };
     await mount(page, rawHtml(dense));
-    const t = await page.evaluate(() => Array.from(document.querySelectorAll('[data-type="tree"] svg text')).map((e) => e.textContent ?? ''));
+    const t = await page.evaluate(() => Array.from(document.querySelectorAll('[data-type="tree"] > div')).map((e) => (e.textContent ?? '').trim()).filter(Boolean));
     expect(t.filter((x) => /^\d$/.test(x))).toEqual(['1', '2', '3']);
     expect(t.some((x) => x.startsWith('1. '))).toBe(true);
+    expect(await page.locator('[data-type="tree"] svg polyline').count()).toBe(2);
     await page.locator('[data-slide]').first().screenshot({ path: resolve(OUT, 'tree-numbered.png') });
 });

@@ -10,6 +10,8 @@
  * injected LLM judge seam — never baked in (so the deterministic core is pure +
  * unit-testable, and the independent cross-family critic plugs in at Cluster D).
  */
+import { outlineItems } from '../presentationIr/outlineItems';
+import { visualRestatesLines } from '../presentationIr/outlineBlocks';
 import type { ConsultantStoryboard, StoryboardSlide } from '../presentationIr/consultantStoryboard';
 import type { GroundingReport } from '../presentationIr/evidenceGrounding';
 import type { StructuralDimension, Severity, StructuralFinding, StructuralAuditResult } from '../presentationIr/structuralAuditTypes';
@@ -22,6 +24,9 @@ export type { StructuralDimension, Severity, StructuralFinding, StructuralAuditR
 export interface AuditStoryboardOptions {
     /** Output language; the English-only title heuristics are skipped for others (audit M23). */
     outputLanguage?: string;
+    /** The outline content contract is on: stat cards and a process take their content from typed
+     *  lines, so a slide asking for one without them is a finding. Off = today's audit, unchanged. */
+    outlineItems?: boolean;
 }
 
 // Common action verbs / verb-ish tokens — a light heuristic (M6: a FLAG, not a gate).
@@ -98,6 +103,24 @@ export function auditStoryboard(storyboard: ConsultantStoryboard, grounding: Gro
             if (/;|(\band\b.*\band\b)/i.test(slide.action_title)) {
                 findings.push({ slideId: slide.id, dimension: 'one-message', severity: 'minor', message: `Title may carry more than one message: "${slide.action_title}".` });
             }
+        }
+        // Content contract: a visual is never lost or left empty without a word in the outline check.
+        if (slide.visual_dropped) {
+            findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_dropped} chart had no usable data, so it was left out. Add its figures or choose another visual.` });
+        }
+        if (slide.points?.length) {
+            if (visualRestatesLines(slide.visual_data, outlineItems(slide.id, slide.points))) {
+                findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: `The ${slide.visual_data.type} seems to repeat this slide's lines, so the slide would say it twice. Keep one: remove the lines or the ${slide.visual_data.type}.` });
+            }
+        }
+        // Stat cards and a process carry no data of their own: their content is the slide's typed lines.
+        // With none (or no lines at all) the slide would silently become a paragraph, so it is a finding.
+        const kinds = new Set(outlineItems(slide.id, slide.points).map((i) => i.kind));
+        if (options.outlineItems && slide.visual_data.type === 'stat-grid' && !kinds.has('figure')) {
+            findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'Stat cards were asked for, but no line starts with "Figure:". Add them, or the slide shows its text only.' });
+        }
+        if (options.outlineItems && slide.visual_data.type === 'process-flow' && !kinds.has('step')) {
+            findings.push({ slideId: slide.id, dimension: 'chart-appropriateness', severity: 'minor', message: 'A process was asked for, but no line starts with "Step:". Add them, or the slide shows its text only.' });
         }
         // Chart appropriateness is language-agnostic.
         const isChart = ['bar', 'line', 'waterfall', '2x2', 'harvey'].includes(slide.visual_data.type);

@@ -101,6 +101,8 @@ export interface QualityResult {
     auditScore: number;
     totalScore: number;
     findings: QualityFinding[];
+    /** What the layout checks measured, in one sentence (absent when they are not in use). */
+    layoutStatus?: string;
 }
 
 // ── Reliability Classification (Phase 3) ───────────────────────────────────

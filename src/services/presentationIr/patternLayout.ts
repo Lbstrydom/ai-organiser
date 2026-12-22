@@ -19,6 +19,7 @@ import type { ExportTheme } from '../export/exportTheme';
 import { directionGlyph, statusLabel, riskLevelLabel, RISK_LEVELS, type PatternBlock, type StatusWord, type Direction } from './patternBlocks';
 import { IR_RENDER_SPEC } from './irRenderSpec';
 import { estimateTextHeight } from './irLayout';
+import { assertDisplayItems, registerInternalText } from './displayText';
 
 // ── Shared vocabulary ────────────────────────────────────────────────────────
 
@@ -41,7 +42,12 @@ export interface LayoutTable {
     k: 'table'; x: number; y: number; w: number; colW: number[]; rowH: number[];
     headers: string[]; rows: string[][]; pt: number; boldFirstCol: boolean;
 }
-export type LayoutItem = LayoutRect | LayoutText | LayoutShape | LayoutTable;
+/**
+ * A connector: an open polyline (an orthogonal elbow for a tree), inches relative to the block.
+ * HTML paints it as an inline SVG polyline, PPTX as one native line shape per segment.
+ */
+export interface LayoutLine { k: 'line'; points: Array<[number, number]>; color: PatternColor; /** Stroke width (pt). */ lineW: number }
+export type LayoutItem = LayoutRect | LayoutText | LayoutShape | LayoutTable | LayoutLine;
 
 export interface PatternLayout { pattern: PatternBlock['pattern']; w: number; height: number; items: LayoutItem[] }
 
@@ -49,8 +55,9 @@ export interface PatternFonts { body: number; sub: number; small: number; table:
 
 export interface PatternEnv { w: number; maxH: number; fonts: PatternFonts }
 
-/** Nominal vertical budget (inches) for a pattern on a content slide. Both renderers use it, so
- *  the fit decision is the same in preview and export; PPTX also clips to the space left. */
+/** Vertical budget (inches) for a pattern, timeline or tree on a content slide. Both renderers decide
+ *  with it through `exhibitEnv`, so the fit decision is the same in preview and export; content above
+ *  the exhibit never changes the decision (an exhibit that then runs past the footer is a finding). */
 export const PATTERN_MAX_H = 5.2;
 
 /** Fonts for a pattern, all read from the shared spec so brand minimum fonts apply identically. */
@@ -62,6 +69,11 @@ export function patternFonts(theme: ExportTheme): PatternFonts {
         table: IR_RENDER_SPEC.font.tablePt(theme),
     };
 }
+
+/** Why a pattern was shown as its plain fallback blocks: a notice in both renderers, never slide text. */
+const PATTERN_FALLBACK_PHRASE = 'shown as plain blocks: its content does not fit at the minimum type size';
+export const patternFallbackNote = (pattern: string): string => `Pattern "${pattern}" ${PATTERN_FALLBACK_PHRASE}.`;
+registerInternalText('pattern', [PATTERN_FALLBACK_PHRASE]);
 
 /** Fixed English words printed by a pattern (the review bot's sentence case; not model text). */
 export const PATTERN_WORDS = {
@@ -124,6 +136,12 @@ function done(pattern: PatternBlock['pattern'], env: PatternEnv, items: LayoutIt
 
 /** The pattern's drawing items, or null when it does not fit at the role-floor type sizes. */
 export function layoutPattern(block: PatternBlock, env: PatternEnv): PatternLayout | null {
+    const lay = layoutPatternItems(block, env);
+    if (lay) assertDisplayItems(lay.items);
+    return lay;
+}
+
+function layoutPatternItems(block: PatternBlock, env: PatternEnv): PatternLayout | null {
     switch (block.pattern) {
         case 'key-figure': return keyFigure(block, env);
         case 'kpi-row': return kpiRow(block, env);

@@ -92,7 +92,7 @@ describe('renderDeckToHtml', () => {
                 ],
             }],
         };
-        expect(validateDeckIr(deck).ok).toBe(true);
+        expect(validateDeckIr(deck, { policy: null }).ok).toBe(true);
         const r = renderDeckToHtml(deck, theme);
         if (!r.ok) throw new Error('expected ok');
         // Vector SVGs, never raw emoji passthrough.
@@ -148,7 +148,7 @@ describe('renderDeckToHtml', () => {
                 { id: 'c1', type: 'closing', title: 'Dark closing', background: '101020', blocks: [] },
             ],
         };
-        expect(validateDeckIr(deck).ok).toBe(true);
+        expect(validateDeckIr(deck, { policy: null }).ok).toBe(true);
         const r = renderDeckToHtml(deck, theme);
         if (!r.ok) throw new Error('expected ok');
         // White background present and the title text is dark (not white) for contrast.
@@ -177,7 +177,7 @@ describe('renderDeckToHtml', () => {
             }],
         };
         // Validates (svg markup + custom html are allowed at the schema level).
-        expect(validateDeckIr(malicious).ok).toBe(true);
+        expect(validateDeckIr(malicious, { policy: null }).ok).toBe(true);
         const r = renderDeckToHtml(malicious, theme);
         if (!r.ok) throw new Error('expected ok');
         // The renderer output is safe-by-default (defense-in-depth), BEFORE the

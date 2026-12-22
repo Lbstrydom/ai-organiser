@@ -15,6 +15,7 @@ import type { ConsultantStoryboard, StoryboardSlide } from './consultantStoryboa
 import type { StructuralFinding } from './structuralAuditTypes';
 import { DECK_LEVEL_KEY } from './structuralAuditTypes';
 import { encodeAnchor, encodeMetaComment, SLIDE_ANCHOR } from './dotDashAnchor';
+import { outlineToMarkdownLines, singleLine } from './outlineItems';
 
 function slideAnchor(slide: StoryboardSlide): string {
     // Compact machine state — id/role/visual + the full visual_data + evidence ids.
@@ -26,6 +27,8 @@ function slideAnchor(slide: StoryboardSlide): string {
         suggested_visual: slide.suggested_visual,
         evidence_span_ids: slide.evidence_span_ids,
         visual_data: slide.visual_data,
+        // Content contract only: the visual that was asked for and could not be drawn, so the finding survives a reload.
+        ...(slide.visual_dropped ? { visual_dropped: slide.visual_dropped } : {}),
     });
 }
 
@@ -35,13 +38,8 @@ function slideAnchor(slide: StoryboardSlide): string {
  * machine state rides the base64 anchor, so the human prose lines must stay single-line.
  */
 function oneLine(s: string): string {
-    return s
-        .replace(/\s*\n+\s*/g, ' ')
-        // Defang HTML-comment tokens (audit H5) so a human field can't forge a
-        // hidden `<!-- aio-slide … -->` anchor that the parser would trust.
-        .replace(/<!--/g, '< !--')
-        .replace(/-->/g, '-- >')
-        .trim();
+    // Defang HTML-comment tokens (audit H5) so a human field can't forge a hidden anchor.
+    return singleLine(s);
 }
 
 /** The italic line under the thesis when the caller gives none (the saved note's wording). */
@@ -86,7 +84,10 @@ export function storyboardToMarkdown(storyboard: ConsultantStoryboard, options: 
         out.push(`## ${oneLine(slide.action_title)}`);
         out.push(slideAnchor(slide));
         out.push('');
-        out.push(`- ${oneLine(slide.core_message)}`);
+        // Under the content contract every item is its own line, nested by indentation;
+        // without items the slide's message is one line, as before.
+        if (slide.points?.length) out.push(...outlineToMarkdownLines(slide.points));
+        else out.push(`- ${oneLine(slide.core_message)}`);
         out.push(`> visual: ${slide.suggested_visual}`);
         out.push('');
     }

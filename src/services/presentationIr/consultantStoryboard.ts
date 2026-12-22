@@ -18,6 +18,8 @@ import { z } from 'zod';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import { tryExtractJson } from '../../utils/responseParser';
+import { normaliseOutline, outlineMessage } from './outlineItems';
+import type { OutlineLine } from './outlineItems';
 
 export const STORYBOARD_SCHEMA_VERSION = 1;
 
@@ -32,7 +34,11 @@ const MAX_SERIES_POINTS = 30;
  *  a hard `.max()` killed the ENTIRE generation (live 2026-06-08, `slides.N.core_message:
  *  Too big`). Truncation degrades one field gracefully instead. */
 function boundedText(max: number) {
-    return z.string().min(1).transform((s) => {
+    return z.string().min(1).transform((s) => truncateAtWord(s, max));
+}
+
+function truncateAtWord(s: string, max: number): string {
+    {
         if (s.length <= max) return s;
         let cut = s.slice(0, max).replace(/\s+\S*$/, '').trimEnd();
         if (!cut) cut = s.slice(0, max).trimEnd();
@@ -42,7 +48,7 @@ function boundedText(max: number) {
             if ((cut.split(marker).length - 1) % 2 === 1) cut += marker;
         }
         return cut + '…';
-    });
+    }
 }
 const text = boundedText(MAX_TEXT);
 const prose = boundedText(MAX_PROSE);
@@ -145,7 +151,29 @@ export const suggestedVisualSchema = z.enum([
 export type SuggestedVisual = z.infer<typeof suggestedVisualSchema>;
 
 // ── Storyboard slide + deck ──────────────────────────────────────────────────
-export const storyboardSlideSchema = z.object({
+/**
+ * The slide's items, one per line (outline content contract, `outlineItems.ts`). Present only when
+ * the outline was written under the contract (the designer is on); absent, the slide is exactly
+ * as before. Normalised, never rejected: lines are bounded, too-deep nesting is kept one level up.
+ */
+const pointsField = z.unknown().transform((v): OutlineLine[] => normaliseOutline(v).lines).optional();
+
+/** With items, the core message is DERIVED from them (one display line per item), so the two can never disagree. */
+function withDerivedMessage(v: unknown): unknown {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+    const o = v as Record<string, unknown>;
+    if (!Array.isArray(o.points) || o.points.length === 0) return v;
+    const out: Record<string, unknown> = { ...o };
+    // Under the content contract a visual the data cannot carry is NOT dropped silently: the slide
+    // records what was asked for, and the outline check says so (consultantAuditService).
+    const vd = o.visual_data as { type?: unknown } | undefined;
+    if (vd && typeof vd.type === 'string' && !visualDataSchema.safeParse(vd).success) out.visual_dropped = vd.type.slice(0, 20);
+    // A placeholder that passes the field's check; the transform replaces it from the items.
+    if (!(typeof o.core_message === 'string' && o.core_message.trim())) out.core_message = '…';
+    return out;
+}
+
+const storyboardSlideObject = z.object({
     id: z.string().min(1).max(80),
     role: slideRoleSchema,
     /** The so-what. Verb-bearing; quantified WHERE the data supports it; NOT a label. */
@@ -161,6 +189,9 @@ export const storyboardSlideSchema = z.object({
     // chart. This is the belt-and-braces that ends the per-constraint whack-a-mole:
     // we no longer chase each new visual schema rule the LLM occasionally violates.
     visual_data: visualDataSchema.catch({ type: 'bullets' as const }),
+    points: pointsField,
+    /** Content contract only: the visual the model asked for whose data could not be used (shown in the outline check). */
+    visual_dropped: z.string().max(20).optional(),
 }).strict().transform((s) => {
     // COERCE ragged table/harvey rows to the declared column count instead of
     // HARD-FAILING the whole storyboard (was a rejecting superRefine — too strict).
@@ -189,9 +220,14 @@ export const storyboardSlideSchema = z.object({
     // of HARD-FAILING a mismatch (was a rejecting .refine) — the data type is
     // authoritative; the label just follows. The translator reads visual_data.type.
     s.suggested_visual = s.visual_data.type;
+    if (s.points !== undefined) {
+        if (s.points.length === 0) delete s.points;
+        else s.core_message = truncateAtWord(outlineMessage(s.points, s.id), MAX_PROSE);
+    }
     return s;
 });
-export type StoryboardSlide = z.infer<typeof storyboardSlideSchema>;
+export const storyboardSlideSchema = z.preprocess(withDerivedMessage, storyboardSlideObject);
+export type StoryboardSlide = z.infer<typeof storyboardSlideObject>;
 
 export const consultantStoryboardSchema = z.object({
     schemaVersion: z.literal(STORYBOARD_SCHEMA_VERSION).default(STORYBOARD_SCHEMA_VERSION),

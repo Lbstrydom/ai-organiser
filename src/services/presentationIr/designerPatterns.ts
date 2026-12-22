@@ -13,11 +13,14 @@
  */
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
+import { logger } from '../../utils/logger';
 import type { StoryboardSlide } from './consultantStoryboard';
 import type { Block } from './slideIr';
 import type { SlideItem } from './designerItems';
 import { numberTokens, tableOf } from './designerItems';
 import { buildExhibit, exhibitShape, isExhibitPattern } from './designerExhibits';
+import { isTyped } from './designerItems';
+import { buildTypedPattern, itemsForPattern, typedExhibit, typedPatternEntry, visualRows } from './designerTyped';
 import type { MenuEntry, MenuSlot } from './designerMenu';
 import { registerPatternEntryBuilder } from './designerMenu';
 import type { VisualCapability } from './visualCapabilities';
@@ -40,6 +43,8 @@ export interface PatternAcceptance {
     readonly block: Block;
     /** True when the block is built from the slide's sentences, so the paragraph is replaced. */
     readonly consumesSentences: boolean;
+    /** On a slide under the content contract: the items the block is built from (the rest stay on the slide). */
+    readonly itemIds?: readonly string[];
 }
 
 // ── Item views ──────────────────────────────────────────────────────────────
@@ -209,6 +214,40 @@ export function recommendedOption(names: readonly string[], title: string): numb
 
 /** The menu entry for a pattern registry entry, or null when this slide's items do not fit it. */
 export function buildPatternEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
+    if (isTyped(items)) return typedEntry(cap, slide, items);
+    return untypedEntry(cap, slide, items);
+}
+
+/**
+ * Content contract: a pattern is offered from the KIND of the slide's lines (designerTyped), a
+ * table pattern only from the outline's table rows. The entry names the items it uses.
+ */
+function typedEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
+    const id = cap.patternId;
+    if (!id) return null;
+    if (isExhibitPattern(id)) {
+        const fromLines = typedExhibit(id, items);
+        if (fromLines) {
+            return {
+                id: cap.id, kind: 'pattern', irKind: cap.irKind, patternId: id, itemKind: fromLines.pool[0]?.kind ?? 'sentence',
+                minItems: fromLines.pool.length, maxItems: fromLines.pool.length, maxLabelChars: cap.capacity.maxLabelChars,
+                use: cap.pickWhen ?? cap.intendedUse, ...(cap.neverReadAs ? { never: cap.neverReadAs } : {}), slots: [],
+                itemIds: fromLines.pool.map((i) => i.itemId),
+            };
+        }
+        const rows = visualRows(items);
+        const entry = untypedEntry(cap, slide, rows);
+        return entry ? { ...entry, itemIds: rows.map((r) => r.itemId) } : null;
+    }
+    const typed = typedPatternEntry(cap, slide, items);
+    if (typed) return typed;
+    const view = itemsForPattern(id, slide, items);
+    if (!view || view.typed) return null;
+    const entry = untypedEntry(cap, slide, view.items);
+    return entry && view.items.length ? { ...entry, itemIds: view.items.map((i) => i.itemId) } : null;
+}
+
+function untypedEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
     if (cap.patternId && isExhibitPattern(cap.patternId)) {
         // Wave-2 shapes of the timeline and tree blocks (PR 7): built whole from the outline's table.
         const ex = exhibitShape(cap.patternId, slide, items);
@@ -436,15 +475,47 @@ export function acceptPatternAnswer(
     slide?: StoryboardSlide,
 ): Result<PatternAcceptance> {
     try {
+        if (slide && entry.itemIds) return acceptTyped(answer, entry, items, numbers, slide);
         if (slide && entry.patternId && isExhibitPattern(entry.patternId)) return buildExhibit(entry.patternId, answer.slots ?? {}, slide, items);
         if (!slide || !entry.patternId || !isPatternId(entry.patternId)) return err('pattern-unknown');
         const slots = answer.slots ?? {};
         const known = new Set((entry.slots ?? []).map((s) => s.name));
         if (Object.keys(slots).some((k) => !known.has(k))) return err('unknown-slot');
         return build(entry.patternId, slots, slide, items, numbers);
-    } catch {
+    } catch (e) {
+        // An unexpected throw is a defect, not a refusal: it is logged with its context, then refused.
+        logger.error('Presentation', `designer pattern ${entry.patternId ?? entry.id} on slide ${slide?.id ?? '?'} threw: ${e instanceof Error ? e.message : String(e)}`);
         return err('pattern-error');
     }
+}
+
+/**
+ * A pattern answer on a slide under the content contract: built only from the entry's own items
+ * (`entry.itemIds`), which the acceptance names so the slide keeps every other line.
+ */
+function acceptTyped(answer: DesignerPatternAnswer, entry: MenuEntry, items: readonly SlideItem[], numbers: ReadonlySet<string>, slide: StoryboardSlide): Result<PatternAcceptance> {
+    const ids = entry.itemIds ?? [];
+    const pool = ids.map((id) => items.find((i) => i.itemId === id)).filter((i): i is SlideItem => !!i);
+    if (pool.length !== ids.length || !entry.patternId) return err('pattern-shape');
+    const slots = answer.slots ?? {};
+    const tag = (r: Result<PatternAcceptance>): Result<PatternAcceptance> => (r.ok ? ok({ ...r.value, itemIds: ids }) : r);
+    if (isExhibitPattern(entry.patternId)) {
+        if (Object.keys(slots).length > 0) return err('unknown-slot');
+        const fromLines = typedExhibit(entry.patternId, items);
+        if (fromLines && fromLines.pool.map((i) => i.itemId).join() === ids.join()) return tag(ok({ block: fromLines.block, consumesSentences: false }));
+        return tag(buildExhibit(entry.patternId, {}, slide, pool));
+    }
+    if (!isPatternId(entry.patternId)) return err('pattern-unknown');
+    const known = new Set((entry.slots ?? []).map((s) => s.name));
+    if (Object.keys(slots).some((k) => !known.has(k))) return err('unknown-slot');
+    const typed = buildTypedPattern(entry.patternId, slots, slide, pool);
+    if (typed) {
+        if (!typed.ok) return typed;
+        return tag(finish(typed.value as unknown as PatternBlock, true));
+    }
+    // A KPI change may be read from the slide's plain points; the tiles are only the entry's own run of figures.
+    const buildItems = entry.patternId === 'kpi-row' ? items.filter((i) => pool.includes(i) || i.role === 'point') : pool;
+    return tag(build(entry.patternId, slots, slide, buildItems, numbers));
 }
 
 function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardSlide, items: readonly SlideItem[], numbers: ReadonlySet<string>): Result<PatternAcceptance> {

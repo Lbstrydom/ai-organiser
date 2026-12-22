@@ -3010,6 +3010,15 @@ export interface Translations {
             storylineParseFailed: string;
             storylineRebuiltFromSavedNote: string;
             buildFromStorylineFailed: string;
+            // Slide layout checks: the status line and the deck-wide note when slides were not measured.
+            layoutCheckedClean: string;
+            layoutCheckedFound: string;
+            layoutCheckedPartial: string;
+            layoutChecksOff: string;
+            layoutChecksTimeout: string;
+            layoutChecksFailed: string;
+            layoutNotMeasuredIssue: string;
+            layoutNotMeasuredSuggestion: string;
             // Research extend-card copy (Phase 3 port of soft/hard budget UX) —
             // reuses the generic extend-card DOM but with research-specific
             // framing.

@@ -36,7 +36,7 @@ function jsonResponse(slices: Array<{ slideIndex: number; slide: unknown }>): LL
 describe('refineDeckIrSelective — pre-LLM validation', () => {
     it('empty-selections → err, no LLM call', async () => {
         const { ctx, fn } = makeCtx(async () => jsonResponse([]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections: [] });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections: [] });
         expect(res.ok).toBe(false);
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('empty-selections');
         expect(fn).not.toHaveBeenCalled();
@@ -44,7 +44,7 @@ describe('refineDeckIrSelective — pre-LLM validation', () => {
 
     it('duplicate-selection-index → err, no LLM call', async () => {
         const { ctx, fn } = makeCtx(async () => jsonResponse([]));
-        const res = await refineDeckIrSelective(ctx, {
+        const res = await refineDeckIrSelective(ctx, { policy: null,
             currentDeck: coffeeDeckIr,
             selections: [{ slideIndex: 1, instruction: 'a' }, { slideIndex: 1, instruction: 'b' }],
         });
@@ -54,7 +54,7 @@ describe('refineDeckIrSelective — pre-LLM validation', () => {
 
     it('selection-out-of-range → err, no LLM call', async () => {
         const { ctx, fn } = makeCtx(async () => jsonResponse([]));
-        const res = await refineDeckIrSelective(ctx, {
+        const res = await refineDeckIrSelective(ctx, { policy: null,
             currentDeck: coffeeDeckIr,
             selections: [{ slideIndex: 99, instruction: 'a' }],
         });
@@ -73,7 +73,7 @@ describe('refineDeckIrSelective — pre-LLM validation', () => {
                 notes: 'y'.repeat(4000),
             })),
         } as unknown as SlideDeckIr;
-        const res = await refineDeckIrSelective(ctx, {
+        const res = await refineDeckIrSelective(ctx, { policy: null,
             currentDeck: largeDeck,
             selections: [{ slideIndex: 0, instruction: 'a' }],
         });
@@ -85,7 +85,7 @@ describe('refineDeckIrSelective — pre-LLM validation', () => {
         const { ctx, fn } = makeCtx(async () => jsonResponse([]));
         const controller = new AbortController();
         controller.abort();
-        const res = await refineDeckIrSelective(ctx, {
+        const res = await refineDeckIrSelective(ctx, { policy: null,
             currentDeck: coffeeDeckIr,
             selections: [{ slideIndex: 1, instruction: 'a' }],
             signal: controller.signal,
@@ -102,7 +102,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
         const r1 = { ...contentSlide(coffeeDeckIr.slides[1].id, 'Polished slide two') };
         const r3 = { ...contentSlide(coffeeDeckIr.slides[3].id, 'Polished slide four') };
         const { ctx, fn } = makeCtx(async () => jsonResponse([{ slideIndex: 1, slide: r1 }, { slideIndex: 3, slide: r3 }]));
-        await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         // The output budget must now be set (was unset → 8192 default → big selections truncated).
         const opts = fn.mock.calls[0][1] as { maxTokens?: number };
         expect(typeof opts.maxTokens).toBe('number');
@@ -116,7 +116,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             { slideIndex: 1, slide: r1 },
             { slideIndex: 3, slide: r3 },
         ]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(res.ok).toBe(true);
         if (!res.ok) return;
         // Unselected slides deep-equal the input.
@@ -138,7 +138,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             success: true,
             content: JSON.stringify({ slices: [{ slideIndex: 1, slides: [a, b] }] }),
         }));
-        const res = await refineDeckIrSelective(ctx, {
+        const res = await refineDeckIrSelective(ctx, { policy: null,
             currentDeck: coffeeDeckIr,
             selections: [{ slideIndex: 1, instruction: 'split this overloaded slide' }],
         });
@@ -162,7 +162,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             success: true,
             content: JSON.stringify({ slices: [{ slideIndex: 1, slides: many }] }),
         }));
-        const res = await refineDeckIrSelective(ctx, {
+        const res = await refineDeckIrSelective(ctx, { policy: null,
             currentDeck: coffeeDeckIr,
             selections: [{ slideIndex: 1, instruction: 'x' }],
         });
@@ -172,7 +172,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
     it('force-preserves the original slide.id even when the LLM changes it', async () => {
         const r1 = contentSlide('hallucinated-id', 'Polished');
         const { ctx } = makeCtx(async () => jsonResponse([{ slideIndex: 1, slide: r1 }]));
-        const res = await refineDeckIrSelective(ctx, {
+        const res = await refineDeckIrSelective(ctx, { policy: null,
             currentDeck: coffeeDeckIr,
             selections: [{ slideIndex: 1, instruction: 'x' }],
         });
@@ -187,13 +187,13 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             { slideIndex: 3, slide: contentSlide('s4', 'b') },
             { slideIndex: 4, slide: contentSlide('s5', 'c') },
         ]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('shape-mismatch');
     });
 
     it('shape-mismatch (missing) → err', async () => {
         const { ctx } = makeCtx(async () => jsonResponse([{ slideIndex: 1, slide: contentSlide('s2', 'a') }]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('shape-mismatch');
     });
 
@@ -202,7 +202,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             { slideIndex: 1, slide: contentSlide('s2', 'a') },
             { slideIndex: 1, slide: contentSlide('s2', 'b') },
         ]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('duplicate-returned-index');
     });
 
@@ -211,13 +211,13 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             { slideIndex: 2, slide: contentSlide('s3', 'a') },
             { slideIndex: 4, slide: contentSlide('s5', 'b') },
         ]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('index-set-mismatch');
     });
 
     it('malformed-json → err', async () => {
         const { ctx } = makeCtx(async () => ({ success: true, content: '<not json>' }));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('malformed-json');
     });
 
@@ -226,7 +226,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             { slideIndex: 1, slide: { type: 'content' } }, // no id, no blocks
             { slideIndex: 3, slide: contentSlide('s4', 'ok') },
         ]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('invalid-slide-schema');
     });
 
@@ -237,13 +237,13 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             { slideIndex: 1, slide: badTitle },
             { slideIndex: 3, slide: contentSlide('s4', 'ok') },
         ]));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('invalid-deck-after-splice');
     });
 
     it('llm-call-failed → err when service returns unsuccessful', async () => {
         const { ctx } = makeCtx(async () => ({ success: false, error: 'boom' }));
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('llm-call-failed');
     });
 
@@ -266,7 +266,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             llmService: { summarizeText: fn } as never,
             settings: { serviceType: 'cloud', cloudServiceType: 'claude' },
         };
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(res.ok).toBe(true);
         expect(fn).toHaveBeenCalledTimes(2); // original + one repair
     });
@@ -278,7 +278,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
             llmService: { summarizeText: fn } as never,
             settings: { serviceType: 'cloud', cloudServiceType: 'claude' },
         };
-        const res = await refineDeckIrSelective(ctx, { currentDeck: coffeeDeckIr, selections });
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: coffeeDeckIr, selections });
         expect(!res.ok && parseRefineErrorCode(res.error)).toBe('shape-mismatch');
         expect(fn).toHaveBeenCalledTimes(2); // original + exactly one repair, no more
     });
@@ -287,7 +287,7 @@ describe('refineDeckIrSelective — post-LLM validation + splice', () => {
         let resolveStub: (v: LLMCallResult) => void = () => {};
         const { ctx } = makeCtx(() => new Promise<LLMCallResult>(r => { resolveStub = r; }));
         const controller = new AbortController();
-        const p = refineDeckIrSelective(ctx, {
+        const p = refineDeckIrSelective(ctx, { policy: null,
             currentDeck: coffeeDeckIr,
             selections: [{ slideIndex: 1, instruction: 'x' }],
             signal: controller.signal,
@@ -343,5 +343,15 @@ describe('buildSelectivePrompt', () => {
         expect(prompt).toMatch(/SPLIT .* rather than delete/i);   // split over delete
         // The default (no-instruction) line no longer leads with bare "concision".
         expect(prompt).toMatch(/WITHOUT dropping substance/i);
+    });
+});
+
+describe('refineDeckIrSelective — all or nothing at the slide cap (remediation final gate)', () => {
+    it('a split that would push a full deck past the cap fails closed (validation rejects; the count guard is the backstop if it ever degrades instead)', async () => {
+        const full = { schemaVersion: IR_SCHEMA_VERSION, slides: Array.from({ length: 60 }, (_, i) => contentSlide(`s${i}`, `Slide ${i}`)) } as unknown as SlideDeckIr;
+        const { ctx } = makeCtx(async () => ({ success: true, content: JSON.stringify({ slices: [{ slideIndex: 0, slides: [contentSlide('x', 'A'), contentSlide('y', 'B')] }] }) }));
+        const res = await refineDeckIrSelective(ctx, { policy: null, currentDeck: full, selections: [{ slideIndex: 0, instruction: 'split' }] });
+        expect(res.ok).toBe(false);
+        expect(!res.ok && parseRefineErrorCode(res.error)).toBe('invalid-deck-after-splice');
     });
 });

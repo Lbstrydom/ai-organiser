@@ -48,6 +48,8 @@ export interface RenderCheckResult {
     findings: RenderFinding[];
     /** Ids of slides that could not be (fully) measured; they are never reported as a pass. */
     unmeasured?: string[];
+    /** Number of marked slides found (absent when there were none). */
+    slideCount?: number;
 }
 
 interface Box { l: number; t: number; r: number; b: number }
@@ -293,8 +295,9 @@ export function runRenderChecks(ctx: RenderCheckContext): RenderCheckResult {
                 unmeasured.push(slideId);
             }
         });
-        if (unmeasured.length === slides.length && findings.length === 0) return { outcome: 'unavailable', findings, unmeasured };
-        return { outcome: unmeasured.length > 0 ? 'partial' : 'complete', findings, ...(unmeasured.length > 0 ? { unmeasured } : {}) };
+        const slideCount = slides.length;
+        if (unmeasured.length === slides.length && findings.length === 0) return { outcome: 'unavailable', findings, unmeasured, slideCount };
+        return { outcome: unmeasured.length > 0 ? 'partial' : 'complete', findings, ...(unmeasured.length > 0 ? { unmeasured } : {}), slideCount };
     } catch {
         return { outcome: 'unavailable', findings: [] };
     }

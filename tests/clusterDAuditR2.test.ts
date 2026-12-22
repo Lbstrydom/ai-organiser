@@ -53,14 +53,16 @@ describe('H1/M14: selective refine keeps unselected slides byte-identical', () =
 });
 
 describe('H2: a long single-milestone label keeps status and provenance', () => {
-    it('the annotations survive the clip, with the unverified mark', () => {
+    // Changed with the display-text fix: status and provenance are typed table columns, so a long
+    // label can no longer squeeze them out; the reviewer's reason is a warning.
+    it('status survives as its own column whatever the label length; provenance is a warning', () => {
         const n = normaliseTimelineBlock({ kind: 'timeline', scale: 'dates', milestones: [
             { label: 'L'.repeat(2048), date: '2025', status: 'done', provenance: { kind: 'sourced', temporalRefId: 'missing' } },
         ] }, { temporalRefs: {}, textRefs: {} });
-        const text = (n.fallback[0] as { text: string }).text;
-        expect(text.length).toBeLessThanOrEqual(2048);
-        expect(text).toContain('Done');
-        expect(text).toContain('Sourced (unverified: temporal reference missing not found)');
+        const row = (n.fallback[0] as { rows: string[][] }).rows[0];
+        expect(row[0].length).toBeLessThanOrEqual(2048);
+        expect(row.slice(2)).toEqual(['Done']);
+        expect(n.warnings.join(' ')).toContain('unverified: temporal reference missing not found');
     });
 });
 

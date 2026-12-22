@@ -1,59 +1,45 @@
 /**
- * Tree drawing (plan §7.1, owner decision O1): a deterministic layered SVG of a validated
- * `TreeBlock`, root on the left, one column per level, parents centred on their children, elbow
- * connectors. A picture first: the HTML preview embeds the SVG, the PPTX export places it as an
- * image labelled "(not editable)". The layout sits behind the node+edge vocabulary of
- * `treeBlocks.ts`, so a Mermaid, elkjs or native-shape engine can replace it later.
+ * Tree layout (plan §7.1, owner decision O1): ONE pure geometry module both renderers draw from.
+ * A validated `TreeBlock` becomes a flat list of drawing items in the `patternLayout` vocabulary
+ * (rectangles, text boxes, preset shapes, and `line` connectors), in INCHES relative to the block's
+ * own origin: root on the left, one column per level, parents centred on their children, orthogonal
+ * elbow connectors. `irToHtml` paints the items as absolutely positioned elements (connectors as an
+ * inline SVG polyline), `irToPptx` as NATIVE, editable PowerPoint shapes, text boxes and line
+ * shapes. There is no picture and no second layout: the preview and the export show the same tree.
  *
- * Why not Mermaid now: Mermaid renders asynchronously and needs a DOM, while both IR renderers are
- * synchronous string/shape builders; a self-contained layered layout keeps them pure and the output
- * byte-stable. Everything drawn comes from the tree's own labels (escaped); no script, no href.
+ * (The file keeps its historical name, `treeSvg`, because the designer imports `treeFits` from it;
+ * it no longer draws an SVG string.)
  *
- * Dense labels: when a node's label cannot sit in its box at the role font in at most three lines,
- * the nodes become numbered discs and the labels are listed in a column beside the tree.
- * When even that does not fit the rectangle the caller shows the indented list (lossless).
+ * Modes, in order, never a silent loss:
+ *   1. labelled: every label in its own box, at most three lines at the role font;
+ *   2. numbered: when a label is too dense, the nodes become numbered discs and the labels are
+ *      listed in a column beside the tree (a notice says so);
+ *   3. null: the caller shows the indented list of every node (lossless), with a notice.
  *
  * Pure module: no Obsidian, no DOM.
  */
 
 import { treeChildren, type TreeBlock } from './treeBlocks';
+import { resolveTheme } from '../export/exportTheme';
+import { type LayoutItem, type LayoutLine, type PatternEnv } from './patternLayout';
+import { exhibitEnv } from './exhibitEnv';
+import { assertDisplayItems, registerInternalText } from './displayText';
 
-export const TREE_WORDS = {
-    notEditable: 'not editable',
-    picture: 'Tree diagram',
+/** Fixed English notes about how a tree was drawn: notices for the deck's checks, never slide text. */
+export const TREE_NOTES = {
+    numbered: 'Tree labels are too long for their boxes: the nodes are numbered and the labels listed beside them.',
+    noRoom: 'Tree shown as an indented list: it does not fit the slide even with numbered nodes.',
 } as const;
+registerInternalText('tree', Object.values(TREE_NOTES));
 
-export interface TreeColors {
-    primary: string;   // '#RRGGBB'
-    accent: string;
-    body: string;
-    line: string;
-    white: string;
-}
-
-export interface TreeSvgEnv {
-    /** Width and maximum height of the rectangle (inches). */
+export interface TreeLayout {
+    mode: 'labelled' | 'numbered';
     w: number;
-    maxH: number;
-    /** Node text size (pt), already clamped to the brand floor. */
-    pt: number;
-    /** CSS font stack, already sanitised and single-quoted (`'Inter', sans-serif`). */
-    fontFamily: string;
-    colors: TreeColors;
+    height: number;
+    items: LayoutItem[];
 }
 
-export interface TreeDrawing {
-    svg: string;
-    /** Size in inches. */
-    w: number;
-    h: number;
-    numbered: boolean;
-    /** Text alternative: the outline, in reading order. */
-    alt: string;
-}
-
-const U = 144;                  // SVG units per inch (the HTML canvas density)
-const COL_GAP = 0.45;
+const LEVEL_GAP = 0.45;
 const V_GAP = 0.14;
 const PAD = 0.1;
 /** The least horizontal space between two levels that still leaves a visible connector. */
@@ -62,9 +48,8 @@ const MAX_NODE_W = 2.8;
 const MAX_LINES = 3;
 const CHAR_EM = 0.55;
 const LINE_H = 1.25;
-
-const xml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const r2 = (n: number): string => (Math.round(n * 100) / 100).toString();
+const RADIUS = 12 / 144;
+const STROKE_PT = 1.5;
 
 /** Greedy word wrap by an average character width; a word longer than a line is split. */
 export function wrapLabel(label: string, widthIn: number, pt: number): string[] {
@@ -86,23 +71,32 @@ export function wrapLabel(label: string, widthIn: number, pt: number): string[] 
     return lines.length > 0 ? lines : [''];
 }
 
-interface Placed { id: string; label: string; depth: number; leafSlot: number; y: number; n: number }
-
-/** Outline text in reading order: the text alternative of the picture. */
-export function treeAlt(tree: TreeBlock): string {
-    const { root, kids } = treeChildren(tree);
-    const byId = new Map(tree.nodes.map((n) => [n.id, n]));
-    const parts: string[] = [];
-    const visit = (id: string, depth: number): void => {
-        parts.push(`${depth === 0 ? '' : `${'>'.repeat(depth)} `}${(byId.get(id) as { label: string }).label}`);
-        for (const k of kids.get(id) ?? []) visit(k, depth + 1);
-    };
-    visit(root, 0);
-    return `${TREE_WORDS.picture}: ${parts.join('; ')}`;
+/** An orthogonal polyline without repeated or collinear interior points (a straight edge is one segment). */
+export function simplifyPolyline(points: ReadonlyArray<[number, number]>): Array<[number, number]> {
+    const eq = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;
+    const out: Array<[number, number]> = [];
+    for (const p of points) {
+        const last = out[out.length - 1];
+        if (last && eq(last[0], p[0]) && eq(last[1], p[1])) continue;
+        if (out.length >= 2) {
+            const a = out[out.length - 2]; const b = out[out.length - 1];
+            if ((eq(a[0], b[0]) && eq(b[0], p[0])) || (eq(a[1], b[1]) && eq(b[1], p[1]))) { out[out.length - 1] = [p[0], p[1]]; continue; }
+        }
+        out.push([p[0], p[1]]);
+    }
+    return out;
 }
 
-/** The tree as an SVG picture, or null when it does not fit the rectangle at the role font. */
-export function drawTree(tree: TreeBlock, env: TreeSvgEnv): TreeDrawing | null {
+interface Placed { id: string; label: string; depth: number; leafSlot: number; y: number; n: number }
+
+/** The tree's drawing items, or null when it does not fit the rectangle even with numbered nodes. */
+export function layoutTree(tree: TreeBlock, env: PatternEnv): TreeLayout | null {
+    const lay = layoutTreeItems(tree, env);
+    if (lay) assertDisplayItems(lay.items);
+    return lay;
+}
+
+function layoutTreeItems(tree: TreeBlock, env: PatternEnv): TreeLayout | null {
     const { root, kids } = treeChildren(tree);
     const byId = new Map(tree.nodes.map((n) => [n.id, n]));
     const placed = new Map<string, Placed>();
@@ -117,17 +111,17 @@ export function drawTree(tree: TreeBlock, env: TreeSvgEnv): TreeDrawing | null {
     };
     walk(root, 0);
     const levels = Math.max(...[...placed.values()].map((p) => p.depth)) + 1;
-    const lineH = (env.pt * LINE_H) / 72;
+    const pt = env.fonts.small;
+    const lineH = (pt * LINE_H) / 72;
 
-    // Try labelled nodes first; numbered nodes with a label column when a label is too dense.
-    const labelled = layout(false);
-    return labelled ?? layout(true);
+    // Labelled nodes first; numbered nodes with a label column when a label is too dense.
+    return layout(false) ?? layout(true);
 
-    function layout(numbered: boolean): TreeDrawing | null {
+    function layout(numbered: boolean): TreeLayout | null {
         const colW = numbered ? Math.max(1.6, env.w * 0.36) : 0;
-        const treeW = env.w - (numbered ? colW + COL_GAP : 0);
+        const treeW = env.w - (numbered ? colW + LEVEL_GAP : 0);
         const disc = Math.max(0.34, lineH * 1.2);
-        const nodeW = numbered ? disc : Math.min(MAX_NODE_W, (treeW - (levels - 1) * COL_GAP) / levels);
+        const nodeW = numbered ? disc : Math.min(MAX_NODE_W, (treeW - (levels - 1) * LEVEL_GAP) / levels);
         if (nodeW < (numbered ? disc : 1.0)) return null;
         // Horizontal fit (both modes): every level's column plus the gaps between them must sit inside the tree area.
         if (treeW - 2 * PAD - levels * nodeW < (levels - 1) * MIN_LEVEL_GAP - 1e-9) return null;
@@ -135,8 +129,8 @@ export function drawTree(tree: TreeBlock, env: TreeSvgEnv): TreeDrawing | null {
         const wrapped = new Map<string, string[]>();
         if (!numbered) {
             for (const p of placed.values()) {
-                const ls = wrapLabel(p.label, nodeW - 0.2, env.pt);
-                if (ls.length > MAX_LINES) return null;     // dense: caller retries numbered
+                const ls = wrapLabel(p.label, nodeW - 0.2, pt);
+                if (ls.length > MAX_LINES) return null;     // dense: retry numbered
                 wrapped.set(p.id, ls);
                 nodeLines = Math.max(nodeLines, ls.length);
             }
@@ -145,76 +139,70 @@ export function drawTree(tree: TreeBlock, env: TreeSvgEnv): TreeDrawing | null {
         const leaves = slot;
         const bodyH = leaves * nodeH + (leaves - 1) * V_GAP + 2 * PAD;
         // Label column rows (numbered mode).
-        const rows = numbered ? [...placed.values()].map((p) => ({ p, lines: wrapLabel(`${p.n}. ${p.label}`, colW - 0.1, env.pt) })) : [];
-        const colH = rows.reduce((a, r) => a + r.lines.length * lineH + 0.08, 0) + 2 * PAD;
+        const rows = numbered ? [...placed.values()].map((p) => ({ p, lines: wrapLabel(`${p.n}. ${p.label}`, colW - 0.1, pt) })) : [];
+        const rowH = (r: { lines: string[] }): number => r.lines.length * lineH + 0.08;
+        const colH = rows.reduce((a, r) => a + rowH(r), 0) + 2 * PAD;
         const height = Math.max(bodyH, colH);
         if (height > env.maxH + 1e-6) return null;
 
-        // Positions: leaves on the slot grid, parents at the centre of their first and last child.
+        // Positions: leaves on the slot grid, parents midway between their first and last child.
         const slotY = (s: number): number => PAD + (height - bodyH) / 2 + s * (nodeH + V_GAP);
         const centre = (id: string): number => {
             const p = placed.get(id) as Placed;
             const ks = kids.get(id) ?? [];
             if (ks.length === 0) p.y = slotY(p.leafSlot);
             else {
-                // Every child subtree is positioned (not only the first and last), then the parent sits between the first and last.
                 const tops = ks.map((k) => centre(k));
                 p.y = (tops[0] + tops[tops.length - 1]) / 2;
             }
             return p.y;
         };
-        // `centre` returns the node's top y; parents sit midway between first and last child tops.
         centre(root);
         const x = (depth: number): number => PAD + depth * (nodeW + (treeW - 2 * PAD - levels * nodeW) / Math.max(1, levels - 1));
-        const fam = xml(env.fontFamily);
-        const c = env.colors;
-        const parts: string[] = [];
+        const items: LayoutItem[] = [];
         // Connectors first, under the nodes.
         for (const p of placed.values()) {
             for (const k of kids.get(p.id) ?? []) {
                 const ch = placed.get(k) as Placed;
-                const x1 = (x(p.depth) + nodeW) * U; const y1 = (p.y + nodeH / 2) * U;
-                const x2 = x(ch.depth) * U; const y2 = (ch.y + nodeH / 2) * U;
+                const x1 = x(p.depth) + nodeW; const y1 = p.y + nodeH / 2;
+                const x2 = x(ch.depth); const y2 = ch.y + nodeH / 2;
                 const xm = (x1 + x2) / 2;
-                parts.push(`<path d="M${r2(x1)} ${r2(y1)} L${r2(xm)} ${r2(y1)} L${r2(xm)} ${r2(y2)} L${r2(x2)} ${r2(y2)}" fill="none" stroke="${c.line}" stroke-width="3"></path>`);
+                const line: LayoutLine = { k: 'line', points: simplifyPolyline([[x1, y1], [xm, y1], [xm, y2], [x2, y2]]), color: 'body', lineW: STROKE_PT };
+                items.push(line);
             }
         }
-        const fs = r2(env.pt * 2);
         for (const p of placed.values()) {
             const role = p.depth === 0 ? 'root' : (kids.get(p.id)?.length ?? 0) > 0 ? 'branch' : 'leaf';
-            const fill = role === 'root' ? c.primary : c.white;
-            const stroke = role === 'leaf' ? c.line : c.primary;
-            const ink = role === 'root' ? c.white : c.body;
-            const px = x(p.depth) * U; const py = p.y * U; const pw = nodeW * U; const ph = nodeH * U;
+            const px = x(p.depth); const py = p.y;
+            const ink = role === 'root' ? 'white' : 'body';
             if (numbered) {
-                parts.push(`<circle cx="${r2(px + pw / 2)}" cy="${r2(py + ph / 2)}" r="${r2(pw / 2)}" fill="${fill}" stroke="${stroke}" stroke-width="3"></circle>`);
-                parts.push(`<text x="${r2(px + pw / 2)}" y="${r2(py + ph / 2)}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" font-family="${fam}" fill="${ink}">${p.n}</text>`);
+                items.push({ k: 'shape', shape: role === 'root' ? 'circle' : 'ring', x: px, y: py, w: nodeW, h: nodeH, color: role === 'leaf' ? 'body' : 'primary' });
+                items.push({ k: 'text', x: px, y: py, w: nodeW, h: nodeH, lines: [String(p.n)], pt, bold: true, color: ink, align: 'center', valign: 'middle' });
             } else {
-                parts.push(`<rect x="${r2(px)}" y="${r2(py)}" width="${r2(pw)}" height="${r2(ph)}" rx="12" ry="12" fill="${fill}" stroke="${stroke}" stroke-width="3"></rect>`);
-                const ls = wrapped.get(p.id) as string[];
-                const top = py + ph / 2 - (ls.length * lineH * U) / 2;
-                const tspans = ls.map((l, i) => `<tspan x="${r2(px + pw / 2)}" y="${r2(top + (i + 0.5) * lineH * U)}">${xml(l)}</tspan>`).join('');
-                parts.push(`<text text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="${role === 'leaf' ? 400 : 700}" font-family="${fam}" fill="${ink}">${tspans}</text>`);
+                items.push({ k: 'rect', x: px, y: py, w: nodeW, h: nodeH, fill: role === 'root' ? 'primary' : 'white', line: role === 'leaf' ? 'body' : 'primary', lineW: STROKE_PT, radius: RADIUS });
+                items.push({ k: 'text', x: px + 0.05, y: py, w: nodeW - 0.1, h: nodeH, lines: wrapped.get(p.id) as string[], pt, bold: role !== 'leaf', color: ink, align: 'center', valign: 'middle' });
             }
         }
         if (numbered) {
-            let y = PAD + (height - colH) / 2 + PAD;
-            const cx = (treeW + COL_GAP) * U;
+            let y = (height - colH) / 2 + PAD;
             for (const r of rows) {
-                const tspans = r.lines.map((l, i) => `<tspan x="${r2(cx)}" y="${r2((y + (i + 0.5) * lineH) * U)}">${xml(l)}</tspan>`).join('');
-                parts.push(`<text text-anchor="start" dominant-baseline="central" font-size="${fs}" font-family="${fam}" fill="${c.body}">${tspans}</text>`);
-                y += r.lines.length * lineH + 0.08;
+                items.push({ k: 'text', x: treeW + LEVEL_GAP, y, w: colW, h: rowH(r) - 0.04, lines: r.lines, pt, color: 'body', align: 'left', valign: 'top' });
+                y += rowH(r);
             }
         }
-        const W = Math.round(env.w * U); const H = Math.round(height * U);
-        const alt = treeAlt(tree);
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><title>${xml(alt)}</title>${parts.join('')}</svg>`;
-        return { svg, w: env.w, h: height, numbered, alt };
+        return { mode: numbered ? 'numbered' : 'labelled', w: env.w, height, items };
     }
 }
 
-/** The tree palette from an export theme (hex without `#` in, `#RRGGBB` out): one home for both renderers. */
-export function treeColors(theme: { primaryColor: string; accentColor: string; bodyColor: string }): TreeColors {
-    const h = (x: string): string => `#${x.replace('#', '')}`;
-    return { primary: h(theme.primaryColor), accent: h(theme.accentColor), body: h(theme.bodyColor), line: '#8A94A6', white: '#FFFFFF' };
+/** The reference environment a designed tree must fit: the full-width exhibit rectangle of the default theme. */
+const FIT_ENV: PatternEnv = exhibitEnv(resolveTheme('navy-gold', '', '', 'Calibri', 16), 'full');
+
+/**
+ * True when the tree draws whole with every label in its own box (no numbered discs, no list) at the
+ * reference size, the same rectangle both renderers lay a full-width tree out in. The designer offers
+ * a tree only when this holds; it never shrinks one to fit.
+ */
+export function treeFits(tree: TreeBlock): boolean {
+    const d = layoutTree(tree, FIT_ENV);
+    return d !== null && d.mode === 'labelled';
 }

@@ -6,8 +6,9 @@
  * and the lossless fallback: an indented list of every node. A tree that fails validation or is
  * over capacity is never rejected and never loses a node.
  *
- * The drawing (`treeSvg.ts`) is a picture first (a deterministic SVG), behind this vocabulary so
- * the layout engine can be swapped (Mermaid, elkjs or native shapes) without touching the schema.
+ * The drawing (`treeSvg.ts`) is one shared layout of native items (boxes, text, line connectors)
+ * that both renderers paint, behind this vocabulary so the layout engine can be swapped without
+ * touching the schema.
  */
 
 import { z } from 'zod';

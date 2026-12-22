@@ -12,7 +12,8 @@ import {
 import { layoutTimeline, type TimelineLayout } from '../src/services/presentationIr/timelineLayout';
 import { patternFonts, PATTERN_MAX_H, type LayoutText } from '../src/services/presentationIr/patternLayout';
 import { normaliseTreeBlock, treeListBlocks, type TreeBlock } from '../src/services/presentationIr/treeBlocks';
-import { drawTree, treeColors, type TreeSvgEnv } from '../src/services/presentationIr/treeSvg';
+import { layoutTree } from '../src/services/presentationIr/treeSvg';
+import type { PatternEnv, LayoutItem } from '../src/services/presentationIr/patternLayout';
 import { groundQuoteBlock, patternFallback, type PatternBlock } from '../src/services/presentationIr/patternBlocks';
 import { validateDeckIr } from '../src/services/presentationIr/slideIr';
 import { resolveTheme } from '../src/services/export/exportTheme';
@@ -30,28 +31,35 @@ describe('H1: a single milestone keeps its evidence check, status and provenance
         kind: 'timeline', scale: 'dates',
         milestones: [{ label: 'Pilot opens', date: '2025-03-12', status: 'done', provenance: { kind: 'sourced', temporalRefId: 'missing' }, ...extra }],
     });
-    it('missing evidence is marked unverified in the paragraph, with the status', () => {
+    // Changed with the display-text fix: a single milestone that carries a status or a provenance
+    // becomes a one-row table whose Status and Provenance are typed columns; the reviewer's reason is a
+    // warning (a notice), never words appended to the label.
+    const row = (n: { fallback: unknown[] }) => (n.fallback[0] as { kind: string; rows: string[][] });
+    // Changed in remediation audit round 3: provenance and verification are reviewer notes (warnings), never a
+    // column on the slide; status is the one typed annotation column.
+    it('missing evidence: the status is a column, the unverified reason is a warning and never on the slide', () => {
         const n = normaliseTimelineBlock(one(), { temporalRefs: {}, textRefs: {} });
-        const text = (n.fallback[0] as { text: string }).text;
-        expect(text).toContain('Pilot opens');
-        expect(text).toContain('Done');
-        expect(text).toContain('Sourced (unverified: temporal reference missing not found)');
+        expect(row(n).kind).toBe('table');
+        expect(row(n).rows[0]).toEqual(['Pilot opens', '2025-03-12', 'Done']);
+        expect(JSON.stringify(n.fallback)).not.toContain('unverified');
+        expect(n.warnings).toContain('Milestone "Pilot opens" is unverified: temporal reference missing not found');
     });
     it('mismatching evidence is reported, a matching one is not', () => {
         const ref: TemporalRef = { spanId: 'e1', token: '12 March 2025', locator: LOC, precision: 'day', iso: '2025-03-12', state: 'verified' };
         const good = normaliseTimelineBlock(one({ provenance: { kind: 'sourced', temporalRefId: 'd1' } }), { temporalRefs: { d1: ref } });
-        expect((good.fallback[0] as { text: string }).text).not.toContain('unverified');
+        expect(JSON.stringify(good.fallback)).not.toContain('unverified');
         const bad = normaliseTimelineBlock(one({ date: '2025-03-13', provenance: { kind: 'sourced', temporalRefId: 'd1' } }), { temporalRefs: { d1: ref } });
-        expect((bad.fallback[0] as { text: string }).text).toContain('unverified');
+        expect(bad.warnings.join(' ')).toContain('unverified');
+        expect(good.warnings.join(' ')).not.toContain('unverified');
     });
-    it('through validateDeckIr the feature on and off give the same lossless paragraph', () => {
+    it('through validateDeckIr the feature on and off give the same lossless one-row table', () => {
         for (const policy of [{ timeline: true, tree: false }, { timeline: false, tree: false }]) {
             const r = validateDeckIr(deckOf(one()), { policy });
             expect(r.ok).toBe(true);
             if (!r.ok) continue;
-            const b = r.value.slides[0].blocks[0] as unknown as { kind: string; text: string };
-            expect(b.kind).toBe('paragraph');
-            expect(b.text).toMatch(/Done.*unverified/);
+            const b = r.value.slides[0].blocks[0] as unknown as { kind: string; rows: string[][] };
+            expect(b.kind).toBe('table');
+            expect(b.rows[0].slice(2)).toEqual(['Done']);
         }
     });
     it('a plain planned milestone stays byte-identical', () => {
@@ -83,19 +91,18 @@ describe('H2/M12: a wrapped date or phase heading is measured', () => {
     });
 });
 
+// Updated with the structural fix: the tree is layout items (inches), not an SVG string.
+const treeEnv = (o: { w?: number; maxH?: number; pt?: number } = {}): PatternEnv => ({ w: o.w ?? 11.8, maxH: o.maxH ?? 5.2, fonts: { body: 14, sub: 16, small: o.pt ?? 11, table: 12 } });
+const rectsOf = (items: LayoutItem[]) => items.flatMap((i) => (i.k === 'rect' || i.k === 'shape' ? [{ x: i.x, y: i.y, w: i.w, h: i.h }] : []));
+
 describe('H3/M13: every child of a tree is positioned', () => {
-    const env = (o: Partial<TreeSvgEnv> = {}): TreeSvgEnv => ({
-        w: 11.8, maxH: 5.2, pt: 11, fontFamily: "'Inter', sans-serif",
-        colors: treeColors({ primaryColor: '1B2A4A', accentColor: 'C9A227', bodyColor: '333333' }), ...o,
-    });
-    const rects = (svg: string) => [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map((m) => ({ x: +m[1], y: +m[2], w: +m[3], h: +m[4] }));
     it('three branches with a middle branch holding descendants: all placed, none overlapping', () => {
         const nodes = ['r:Margin gap', 'a:Alpha', 'b:Bravo', 'c:Charlie', 'b1:Bravo one', 'b2:Bravo two', 'b3:Bravo three'].map((s) => { const [id, label] = s.split(':'); return { id, label, role: 'leaf' }; });
         const e = (from: string, to: string) => ({ from, to, kind: 'decomposes' });
         const t = normaliseTreeBlock({ kind: 'tree', type: 'issue', nodes, edges: [e('r', 'a'), e('r', 'b'), e('r', 'c'), e('b', 'b1'), e('b', 'b2'), e('b', 'b3')] }).tree as TreeBlock;
-        const d = drawTree(t, env());
+        const d = layoutTree(t, treeEnv());
         expect(d).not.toBeNull();
-        const rs = rects((d as { svg: string }).svg);
+        const rs = rectsOf((d as { items: LayoutItem[] }).items);
         expect(rs).toHaveLength(7);
         // No node is left stacked at the top edge: every node has its own vertical slot within its column.
         const byX = new Map<number, Array<{ y: number; h: number }>>();
@@ -110,24 +117,21 @@ describe('H3/M13: every child of a tree is positioned', () => {
 });
 
 describe('H6/M21: numbered tree mode checks horizontal fit', () => {
-    const env = (o: Partial<TreeSvgEnv>): TreeSvgEnv => ({
-        w: 11.8, maxH: 5, pt: 14, fontFamily: "'Inter', sans-serif",
-        colors: treeColors({ primaryColor: '1B2A4A', accentColor: 'C9A227', bodyColor: '333333' }), ...o,
-    });
+    const env = (o: { w?: number; maxH?: number }): PatternEnv => treeEnv({ maxH: 5, pt: 14, ...o });
     const two = normaliseTreeBlock({ kind: 'tree', type: 'issue', nodes: [{ id: 'r', label: 'Root', role: 'root' }, { id: 'a', label: 'Child', role: 'leaf' }], edges: [{ from: 'r', to: 'a', kind: 'decomposes' }] }).tree as TreeBlock;
     it('a narrow slot declines (lossless list) instead of drawing at a negative x', () => {
-        expect(drawTree(two, env({ w: 1.8 }))).toBeNull();
+        expect(layoutTree(two, env({ w: 1.8 }))).toBeNull();
         const long = 'A very long node label that cannot fit a box of three lines at the node font size at all really';
         const dense = normaliseTreeBlock({ kind: 'tree', type: 'issue', nodes: [{ id: 'r', label: long, role: 'root' }, { id: 'a', label: `${long} two`, role: 'leaf' }], edges: [{ from: 'r', to: 'a', kind: 'decomposes' }] }).tree as TreeBlock;
-        expect(drawTree(dense, env({ w: 2.5, maxH: 9 }))).toBeNull();
+        expect(layoutTree(dense, env({ w: 2.5, maxH: 9 }))).toBeNull();
     });
     it('whatever is drawn stays inside its rectangle', () => {
         for (const w of [3, 4, 5, 6, 8]) {
-            const d = drawTree(two, env({ w }));
+            const d = layoutTree(two, env({ w }));
             if (!d) continue;
-            const xs = [...d.svg.matchAll(/ (?:x|cx)="(-?[\d.]+)"/g)].map((m) => +m[1]);
-            expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
-            expect(Math.max(...xs)).toBeLessThanOrEqual(w * 144 + 1e-6);
+            const rs = rectsOf(d.items);
+            expect(Math.min(...rs.map((r) => r.x))).toBeGreaterThanOrEqual(0);
+            expect(Math.max(...rs.map((r) => r.x + r.w))).toBeLessThanOrEqual(w + 1e-6);
         }
     });
 });

@@ -13,6 +13,10 @@ import type { DomFix, QualityResult, ReliabilityTier } from '../../services/chat
 import { SLIDE_WIDTH, SLIDE_HEIGHT, DECK_CLASSES } from '../../services/chat/presentationConstants';
 import { nameContainer } from '../utils/domUtils';
 
+/** Class the preview puts on every slide that is not on screen (`display:none`). The layout
+ *  checks remove it in their off-screen copy so every slide is measured. */
+export const PREVIEW_HIDDEN_CLASS = 'pres-nav-hidden';
+
 // ── CSS Sanitisation for DOM Fixes ──────────────────────────────────────────
 
 /** Sanitize a CSS selector from LLM output (M13 fix — prevent CSS injection). */
@@ -569,7 +573,7 @@ export class SlideIframePreview {
         this.ensureNavigationStyles(doc);
         const slides = doc.querySelectorAll(`.${DECK_CLASSES.slide}`);
         slides.forEach((slide, i) => {
-            slide.classList.toggle('pres-nav-hidden', i !== this.currentSlideIndex);
+            slide.classList.toggle(PREVIEW_HIDDEN_CLASS, i !== this.currentSlideIndex);
         });
     }
 
@@ -578,7 +582,7 @@ export class SlideIframePreview {
     private ensureNavigationStyles(doc: Document): void {
         if (this.navStylesInjected) return;
         const style = doc.createElement('style');
-        style.textContent = '.pres-nav-hidden { display: none !important; }';
+        style.textContent = `.${PREVIEW_HIDDEN_CLASS} { display: none !important; }`;
         doc.head?.appendChild(style);
         this.navStylesInjected = true;
     }
@@ -727,6 +731,13 @@ export class SlideIframePreview {
         badge.className = `ai-organiser-pres-quality-badge ${cls}`;
         badge.textContent = `Quality: ${score}/100`;
         container.appendChild(badge);
+        if (this.qualityResult.layoutStatus) {
+            const status = badge.ownerDocument.createElement('div');
+            status.className = 'ai-organiser-pres-layout-status';
+            status.setAttribute('role', 'status');
+            status.textContent = this.qualityResult.layoutStatus;
+            container.appendChild(status);
+        }
     }
 
     // ── Reliability Badge ────────────────────────────────────────────────────

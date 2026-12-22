@@ -24,12 +24,30 @@ export const CONTENT_HEIGHT = FOOTER_Y - CONTENT_TOP;        // 5.8
 
 export interface Box { x: number; y: number; w: number; h: number }
 
-/** Left/right column boxes for a two-column slide. */
-export function splitColumns(): { left: { x: number; w: number }; right: { x: number; w: number } } {
-    const w = (CONTENT_WIDTH - COL_GAP) / 2;
+/**
+ * Content width (inches) of a PPTX slide under a brand safe area: the canvas less both side margins,
+ * and the logo reserve when the slide carries the master logo. No safe area: `CONTENT_WIDTH`.
+ */
+export function safeContentWidth(sa: { sideMarginIn: number; logoReserveIn: number } | undefined, carriesLogo: boolean): number {
+    if (!sa) return CONTENT_WIDTH;
+    return Math.max(0.5, CANVAS.w - 2 * sa.sideMarginIn - (carriesLogo ? sa.logoReserveIn : 0));
+}
+
+/** The unbranded content rectangle of a slide (x and width, inches). */
+export const DEFAULT_CONTENT_AREA: { readonly x: number; readonly w: number } = { x: MARGIN, w: CONTENT_WIDTH };
+
+/**
+ * Left/right column boxes of a two-column slide, split from the content rectangle `area` (default:
+ * the unbranded zone). The ONE column split: the PPTX renderer passes the slide's (brand safe-area)
+ * content box, the preview its own content width, and the exhibit fit decision (`exhibitWidth`) the
+ * safe content width, so a side margin or logo reserve narrows and shifts the columns exactly as it
+ * does a full-width block (audit M5/M8/M13).
+ */
+export function splitColumns(area: { x: number; w: number } = DEFAULT_CONTENT_AREA): { left: { x: number; w: number }; right: { x: number; w: number } } {
+    const w = Math.max(0, (area.w - COL_GAP) / 2);
     return {
-        left: { x: MARGIN, w },
-        right: { x: MARGIN + w + COL_GAP, w },
+        left: { x: area.x, w },
+        right: { x: area.x + w + COL_GAP, w },
     };
 }
 

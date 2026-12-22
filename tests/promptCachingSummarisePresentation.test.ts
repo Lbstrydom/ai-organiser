@@ -178,7 +178,7 @@ describe('presentation refine / polish send the IR system prompt as the cacheabl
 
     for (const lang of IR_LANGUAGES) {
         it(`refineDeckIr (${lang ?? 'no language'}): prefix = system prompt; joined text equals the pre-rollout prompt`, async () => {
-            const res = await refineDeckIr(context(JSON.stringify(coffeeDeckIr)), {
+            const res = await refineDeckIr(context(JSON.stringify(coffeeDeckIr)), { policy: null,
                 currentDeck: coffeeDeckIr, userRequest: IR_REFINE_REQUESTS[0], outputLanguage: lang,
             });
             expect(res.ok).toBe(true);
@@ -189,7 +189,7 @@ describe('presentation refine / polish send the IR system prompt as the cacheabl
         });
 
         it(`refineDeckIrSelective (${lang ?? 'no language'}): prefix = system prompt; joined text equals the pre-rollout prompt`, async () => {
-            await refineDeckIrSelective(context('not a deck'), {
+            await refineDeckIrSelective(context('not a deck'), { policy: null,
                 currentDeck: coffeeDeckIr, selections: IR_SELECTIONS, outputLanguage: lang,
             });
             expect(calls[0].options?.stablePrefix).toBe(buildIrSystemPrompt({ outputLanguage: lang }));
@@ -203,7 +203,7 @@ describe('presentation refine / polish send the IR system prompt as the cacheabl
         const valid = JSON.stringify({ slices: IR_SELECTIONS.map(sel => slice(sel.slideIndex)) });
 
         it('an unparseable reply is repaired exactly once; both calls share prefix + label; the final result is an error', async () => {
-            const res = await refineDeckIrSelective(context('not a deck'), {
+            const res = await refineDeckIrSelective(context('not a deck'), { policy: null,
                 currentDeck: coffeeDeckIr, selections: IR_SELECTIONS, outputLanguage: 'French',
             });
             expect(calls).toHaveLength(2);
@@ -215,7 +215,7 @@ describe('presentation refine / polish send the IR system prompt as the cacheabl
         });
 
         it('invalid then valid: succeeds on the repair call and leaves unselected slides untouched', async () => {
-            const res = await refineDeckIrSelective(context(['not a deck', valid]), {
+            const res = await refineDeckIrSelective(context(['not a deck', valid]), { policy: null,
                 currentDeck: coffeeDeckIr, selections: IR_SELECTIONS,
             });
             expect(calls).toHaveLength(2);
@@ -229,15 +229,15 @@ describe('presentation refine / polish send the IR system prompt as the cacheabl
         });
 
         it('a valid first reply needs no repair', async () => {
-            const res = await refineDeckIrSelective(context(valid), { currentDeck: coffeeDeckIr, selections: IR_SELECTIONS });
+            const res = await refineDeckIrSelective(context(valid), { policy: null, currentDeck: coffeeDeckIr, selections: IR_SELECTIONS });
             expect(calls).toHaveLength(1);
             expect(res.ok).toBe(true);
         });
     });
 
     it('refine and polish share one prefix for the same language (one cache entry)', async () => {
-        await refineDeckIr(context(JSON.stringify(coffeeDeckIr)), { currentDeck: coffeeDeckIr, userRequest: 'x', outputLanguage: 'French' });
-        await refineDeckIrSelective(context('not a deck'), { currentDeck: coffeeDeckIr, selections: IR_SELECTIONS, outputLanguage: 'French' });
+        await refineDeckIr(context(JSON.stringify(coffeeDeckIr)), { policy: null, currentDeck: coffeeDeckIr, userRequest: 'x', outputLanguage: 'French' });
+        await refineDeckIrSelective(context('not a deck'), { policy: null, currentDeck: coffeeDeckIr, selections: IR_SELECTIONS, outputLanguage: 'French' });
         expect(calls[0].options?.stablePrefix).toBeTruthy();
         expect(calls[0].options?.stablePrefix).toBe(calls[calls.length - 1].options?.stablePrefix);
     });

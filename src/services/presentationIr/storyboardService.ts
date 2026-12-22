@@ -22,6 +22,8 @@ import type { StorylineComment } from './storyboardPrompts';
 import { getModelOutputLimit } from '../tokenLimits';
 import type { Fidelity } from '../types';
 import type { JudgementVisualsMode } from './featurePolicy';
+import { outlineItems } from './outlineItems';
+import { outlineBlocks } from './outlineBlocks';
 
 export interface GenerateStoryboardOptions {
     outputLanguage?: string;
@@ -34,6 +36,8 @@ export interface GenerateStoryboardOptions {
     /** Called with the `fidelity` of each SUCCESSFUL generation call, so the independent critic can be
      *  compared against what actually produced the storyboard (llm-option-fidelity D3). */
     onFidelity?: (fidelity: Fidelity) => void;
+    /** The outline content contract: slides carry typed `points` lines (on when the designer is on). */
+    outlineItems?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 180_000;
@@ -189,6 +193,7 @@ export async function generateStoryboard(
     const systemPrompt = buildStoryboardPrompt(userBrief, catalog, {
         outputLanguage: options.outputLanguage,
         targetLength: options.targetLength,
+        ...(options.outlineItems ? { outlineItems: true } : {}),
     });
     return runStoryboardLLM(context, systemPrompt, toCallOpts('presentation-storyboard', options));
 }
@@ -207,6 +212,7 @@ export async function generateRevisedStoryboard(
 ): Promise<Result<ConsultantStoryboard>> {
     const systemPrompt = buildStoryboardRevisionPrompt(JSON.stringify(current), request, comments, catalog, {
         outputLanguage: options.outputLanguage,
+        ...(options.outlineItems ? { outlineItems: true } : {}),
     });
     return runStoryboardLLM(context, systemPrompt, toCallOpts('presentation-storyboard-revise', options));
 }
@@ -434,8 +440,11 @@ function visualBlockFor(v: VisualData, catalog: readonly EvidenceSpan[], options
 
 function slideToIr(slide: StoryboardSlide, catalog: readonly EvidenceSpan[], options: TranslateOptions = {}): SlideIr {
     const blocks: Block[] = [];
-    // Supporting line first (Gestalt: title carries the message, body supports).
-    if (slide.core_message && slide.core_message !== slide.action_title) {
+    if (slide.points?.length) {
+        // Content contract: the slide's items in their plain layout (steps a process, figures cards, a list).
+        blocks.push(...outlineBlocks(outlineItems(slide.id, slide.points)));
+    } else if (slide.core_message && slide.core_message !== slide.action_title) {
+        // Supporting line first (Gestalt: title carries the message, body supports).
         blocks.push({ kind: 'paragraph', text: slide.core_message });
     }
     const visual = visualBlockFor(slide.visual_data, catalog, options);
@@ -460,7 +469,8 @@ export function translateStoryboardToIr(storyboard: ConsultantStoryboard, catalo
     const titleSlide: SlideIr = { id: titleId, type: 'title', title: storyboard.thesis, blocks: [] };
     const content = storyboard.slides.map((sl) => slideToIr(sl, catalog, options));
     const deck: SlideDeckIr = { schemaVersion: IR_SCHEMA_VERSION, slides: [titleSlide, ...content] };
-    return validateDeckIr(deck);
+    // The translator never builds a timeline or tree: exhibits are the designer's.
+    return validateDeckIr(deck, { policy: null });
 }
 
 export { ok, err };

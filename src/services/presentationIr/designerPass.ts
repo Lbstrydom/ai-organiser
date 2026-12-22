@@ -28,6 +28,8 @@ import { buildSlideMenu, buildEntryBlock } from './designerMenu';
 import { buildDesignerStablePrefix, buildDesignerBody, buildDesignerRepairBody } from './designerPrompts';
 import type { DesignerPatternAnswer, PatternAcceptance } from './designerPatterns';
 import { acceptPatternAnswer, groundDesignedPattern } from './designerPatterns';
+import { outlineItems, outlineMessage } from './outlineItems';
+import { outlineBlocks } from './outlineBlocks';
 
 /** At most this many slides per designer call (§2.3, audit r1 M5). */
 export const MAX_SLIDES_PER_BATCH = 8;
@@ -269,10 +271,22 @@ function continuationId(parent: string, used: Set<string>): string {
 }
 
 /** The two storyboard halves of an accepted split (titles and texts come only from the parent). */
-function splitSlide(slide: StoryboardSlide, items: readonly SlideItem[], afterItemId: string, used: Set<string>): [StoryboardSlide, StoryboardSlide] {
+export function splitSlide(slide: StoryboardSlide, items: readonly SlideItem[], afterItemId: string, used: Set<string>): [StoryboardSlide, StoryboardSlide] {
     const pivot = items.find((i) => i.itemId === afterItemId)!;
     const sentences = items.filter((i) => i.kind === 'sentence');
     const second = { ...slide, id: continuationId(slide.id, used), action_title: `${slide.action_title} (continued)` };
+    if (pivot.role !== undefined && slide.points?.length) {
+        // Content contract: split between top-level lines, after the line holding the pivot; its subtree stays whole.
+        const all = outlineItems(slide.id, slide.points);
+        let top = all.findIndex((i) => i.id === pivot.itemId);
+        while (top > 0 && all[top].depth > 0) top--;
+        const cut = all.slice(0, top + 1).filter((i) => i.depth === 0).length;
+        const firstLines = slide.points.slice(0, cut);
+        const secondLines = slide.points.slice(cut);
+        const firstSlide: StoryboardSlide = { ...slide, points: firstLines, core_message: outlineMessage(firstLines, slide.id) };
+        const secondSlide: StoryboardSlide = { ...second, points: secondLines, core_message: outlineMessage(secondLines, second.id), visual_data: { type: 'none' }, suggested_visual: 'none' };
+        return secondLines.length ? [firstSlide, secondSlide] : [slide, { ...second, points: undefined, core_message: slide.action_title, visual_data: { type: 'none' }, suggested_visual: 'none' }];
+    }
     if (pivot.kind === 'sentence') {
         const cut = sentences.findIndex((i) => i.itemId === afterItemId) + 1;
         return [
@@ -289,6 +303,24 @@ function splitSlide(slide: StoryboardSlide, items: readonly SlideItem[], afterIt
         // The continuation repeats no prose: its message is the parent's title restated as context.
         { ...second, core_message: slide.action_title, visual_data: isEmptyVisual(secondVisual) ? { type: 'none' } : secondVisual },
     ];
+}
+
+/**
+ * A slide under the content contract, recomposed around its designed block: the lines before the
+ * first line the block uses, the block, the lines after it (each in their plain layout), then the
+ * outline's own visual unless the block was built from its rows. Every line is shown exactly once.
+ */
+function composeTyped(irSlide: SlideIr, slide: StoryboardSlide, designed: Block | readonly Block[], used: ReadonlySet<string>): SlideIr {
+    const added: readonly Block[] = Array.isArray(designed) ? designed : [designed as Block];
+    const lines = outlineItems(slide.id, slide.points);
+    const bodyCount = outlineBlocks(lines).length;
+    const firstUsed = lines.findIndex((l) => used.has(l.id));
+    const left = lines.filter((l) => !used.has(l.id));
+    const before = firstUsed < 0 ? left : left.filter((l) => lines.indexOf(l) < firstUsed);
+    const after = firstUsed < 0 ? [] : left.filter((l) => lines.indexOf(l) > firstUsed);
+    const rowsUsed = [...used].some((id) => !lines.some((l) => l.id === id));
+    const visual = rowsUsed ? [] : irSlide.blocks.slice(bodyCount);
+    return { ...irSlide, blocks: [...outlineBlocks(before), ...added, ...outlineBlocks(after), ...visual] };
 }
 
 /** Replace the outline visual of an IR slide with a designed block; sentence-built blocks replace the paragraph too. */
@@ -320,12 +352,13 @@ export function designedStoryboardToIr(
     plans: readonly SlidePlan[],
     decisions: ReadonlyMap<string, SlideDecision>,
     catalog: readonly EvidenceSpan[],
+    policy: PresentationFeaturePolicy,
     translate: TranslateOptions = {},
 ): Result<SlideDeckIr> {
     const used = new Set(storyboard.slides.map((s) => s.id));
     const expanded: StoryboardSlide[] = [];
     const continuationParent = new Map<string, string>();
-    const blockFor = new Map<string, { block: Block | readonly Block[]; consumesSentences: boolean }>();
+    const blockFor = new Map<string, { block: Block | readonly Block[]; consumesSentences: boolean; itemIds?: readonly string[]; slide: StoryboardSlide }>();
     let hasPattern = false;
     for (const p of plans) {
         const d = decisions.get(p.slide.id) ?? { kind: 'keep' };
@@ -338,10 +371,10 @@ export function designedStoryboardToIr(
         expanded.push(p.slide);
         if (d.kind === 'visual') {
             const built = buildEntryBlock(d.entry, p.slide, p.items, { exhibitHeader: d.exhibitHeader, unitPeriod: d.unitPeriod });
-            if (built) blockFor.set(p.slide.id, { block: built, consumesSentences: d.entry.itemKind === 'sentence' });
+            if (built) blockFor.set(p.slide.id, { block: built, consumesSentences: d.entry.itemKind === 'sentence', itemIds: d.entry.itemIds, slide: p.slide });
         } else if (d.kind === 'pattern') {
             // Quotes and judgement placements are checked against the catalog, as the translator does for 2x2 and Harvey.
-            blockFor.set(p.slide.id, { block: groundDesignedPattern(d.accepted.block, catalog, translate.judgementVisuals ?? 'always'), consumesSentences: d.accepted.consumesSentences });
+            blockFor.set(p.slide.id, { block: groundDesignedPattern(d.accepted.block, catalog, translate.judgementVisuals ?? 'always'), consumesSentences: d.accepted.consumesSentences, itemIds: d.accepted.itemIds, slide: p.slide });
             // A timeline or tree block built by a wave-2 pattern is not a pattern block: the schema version stays.
             if ((d.accepted.block as { kind?: string }).kind === 'pattern') hasPattern = true;
         }
@@ -351,6 +384,7 @@ export function designedStoryboardToIr(
     const slides = base.value.slides.map((s) => {
         const designed = s.storyboard_slide_id ? blockFor.get(s.storyboard_slide_id) : undefined;
         if (!designed || s.id !== s.storyboard_slide_id) return s;
+        if (designed.itemIds && designed.slide.points?.length) return composeTyped(s, designed.slide, designed.block, new Set(designed.itemIds));
         return applyDesignedBlock(s, designed.block, designed.consumesSentences);
     });
     // Split halves point back to their parent (debt C4), from the record made at the split,
@@ -360,7 +394,8 @@ export function designedStoryboardToIr(
         return parent ? { ...s, storyboard_slide_id: parent } : s;
     });
     const deck: SlideDeckIr = { ...base.value, slides: withParents, ...(hasPattern ? { schemaVersion: IR_SCHEMA_VERSION_PATTERNS } : {}) };
-    return validateDeckIr(deck);
+    // Validated with the policy that offered the exhibits, or every timeline and tree degrades.
+    return validateDeckIr(deck, { policy, evidence: catalog });
 }
 
 // ── The pass ────────────────────────────────────────────────────────────────
@@ -461,10 +496,17 @@ export async function runDesignerPass(
                 }
             }
         }
-        const deck = designedStoryboardToIr(storyboard, plans, decisions, catalog, opts.translate);
+        const deck = designedStoryboardToIr(storyboard, plans, decisions, catalog, policy, opts.translate);
         if (!deck.ok) return err(`designer: ${deck.error}`);
         const splits = [...decisions].filter(([, d]) => d.kind === 'split').map(([id]) => id);
         logger.debug('Presentation', `designer pass: batches=${batchPlan.batches.length} accepted=${accepted.length} refused=${refused.length} skipped=${skipped.length} calls=${opts.budget.spent}`);
+        // Which slide got what, and why a refusal or skip happened (codes only, never slide text).
+        const detail = [
+            ...accepted.map((a) => `${a.slideId}=${a.choice}`),
+            ...refused.map((r) => `${r.slideId}!${r.reason}`),
+            ...skipped.map((s) => `${s.slideId}-${s.reason}`),
+        ];
+        if (detail.length) logger.debug('Presentation', `designer pass detail: ${detail.join(' ')}`);
         return ok({ deck: deck.value, outcome: { accepted, refused, skipped, splits, findings } });
     } catch (e) {
         logger.warn('Presentation', `designer pass failed: ${e instanceof Error ? e.message : String(e)}`);

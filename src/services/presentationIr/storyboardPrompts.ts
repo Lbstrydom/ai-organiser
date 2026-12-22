@@ -13,7 +13,27 @@ import { buildVisualSelectionGuide } from './visualSelection';
 export interface StoryboardPromptOptions {
     outputLanguage?: string;
     targetLength?: number;
+    /**
+     * The outline content contract (`outlineItems.ts`): each slide's support is a list of typed
+     * lines in `points`, not a paragraph. Off (absent), the prompt is exactly as before.
+     */
+    outlineItems?: boolean;
 }
+
+/** The content contract, as the model is told it. One home: the draft and the revision prompts both use it. */
+export const OUTLINE_ITEMS_RULES = `- SUPPORT AS ITEMS, not a paragraph. Give each slide "points": one item per line, each line one fact, step or action (never two joined). Start a line with a prefix when it is one of these kinds; a plain line is a point:
+  "Figure: <number> — <what it measures>"            e.g. "Figure: 70% — of depots run over capacity"
+  "Step: <step> — <optional detail>"                 e.g. "Step: Map the depots — two weeks"
+  "Milestone: <when> — <what> [planned|current|done]" e.g. "Milestone: Mar 2027 — Pilot the northern depot [planned]"
+  "Owner: <who> — <action>"   (or "Action: <action>" when no owner is stated)
+  "Risk: <risk> — <optional mitigation>"
+  "Option: <name> — <what it means>"
+  "Pro: <argument for>" / "Con: <argument against>"
+  An owner is its own line ("Owner: Procurement — Shortlist carriers"), never "…, owner X" inside another line. The lines ARE the slide's content: visual_data adds data the lines do not hold (a series, a matrix, a ranked chart) and never restates them; with only lines, use "visual_data":{"type":"bullets"}.
+  Use a prefix ONLY when the line truly is that kind, and keep each slide to one kind where you can (a slide of steps, a slide of figures, a slide of actions); one plain point may introduce them. A caveat or condition is a point, never an Action. Nest a line under another ({"text":...,"children":[...]}) only for a real breakdown (a question into drivers into causes, a team into who reports to whom): at most 3 levels and 12 lines. 2 to 6 lines per slide; each line under ~90 characters.
+- Do not write core_message: it is derived from the points.`;
+
+const POINTS_EXAMPLE = `"points":[{"text":"Figure: 70% — of depots run over capacity"},{"text":"Step: Map the depots — two weeks"}]`;
 
 /**
  * Break XML-ish envelope markers in untrusted content (audit H6/M20). A user
@@ -72,7 +92,7 @@ ${neutralise(userBrief)}
 - BRIEF AUTHORITY: the deck is about whatever the <user_brief> above asks for. Use the <evidence_catalog> to GROUND the storyline with real facts/numbers where they fit the brief. If the catalog's subject differs from the brief, FOLLOW THE BRIEF — never substitute the catalog's subject — and write the storyline qualitatively where the catalog has no relevant facts.
 - ACTION TITLES, not labels. The title states the implication ("EMEA drove 60% of Q3 growth"), is verb-bearing, and is quantified ONLY where a cited span supports the number. Never "Revenue by Region". Keep it to ONE punchy line (≤ ~16 words) — it must fit a slide's title area; the supporting detail goes in core_message, not the title.
 - One message per slide. Slides ladder up to the deck thesis (pyramid principle). Roles: context | problem | insight | recommendation | proof.
-- core_message is a TIGHT 2–3 sentence supporting paragraph (aim for under ~800 characters); the action_title carries the so-what, the core_message backs it — do not write an essay.
+${options.outlineItems ? OUTLINE_ITEMS_RULES : '- core_message is a TIGHT 2–3 sentence supporting paragraph (aim for under ~800 characters); the action_title carries the so-what, the core_message backs it — do not write an essay.'}
 - GROUNDING: every number in a title or visual_data MUST trace to a cited evidence_span_id from the catalog below. If the data isn't in the catalog, do NOT invent it — use a qualitative so-what instead.
 - ${VISUAL_GUIDE}
 </requirements>
@@ -83,7 +103,7 @@ ${catalogBlock}
 
 <output_format>
 Return ONLY this JSON (no prose, no markdown fences):
-{"schemaVersion":${STORYBOARD_SCHEMA_VERSION},"thesis":"...","slides":[{"id":"s1","role":"insight","action_title":"...","core_message":"...","evidence_span_ids":["e1"],"suggested_visual":"bar","visual_data":{"type":"bar","items":[{"label":"...","value":0,"evidence_span_id":"e1"}]}}]}
+{"schemaVersion":${STORYBOARD_SCHEMA_VERSION},"thesis":"...","slides":[{"id":"s1","role":"insight","action_title":"...",${options.outlineItems ? POINTS_EXAMPLE : '"core_message":"..."'},"evidence_span_ids":["e1"],"suggested_visual":"bar","visual_data":{"type":"bar","items":[{"label":"...","value":0,"evidence_span_id":"e1"}]}}]}
 suggested_visual MUST equal visual_data.type. No unknown JSON keys (they are rejected).
 </output_format>`;
 }
@@ -131,7 +151,7 @@ ${neutralise(request) || '(see reviewer comments)'}${commentLines}
 </requested_changes>
 
 <requirements>
-- Action titles state the SO-WHAT (not labels); one message per slide; slides ladder to the thesis.
+- Action titles state the SO-WHAT (not labels); one message per slide; slides ladder to the thesis.${options.outlineItems ? `\n${OUTLINE_ITEMS_RULES}\n- Keep "points" on every slide (edit its lines); never fold them back into a paragraph.` : ''}
 - GROUNDING: every number in a title or visual_data MUST cite an evidence_span_id from the catalog. Do NOT invent numbers — use a qualitative so-what if the data isn't cited.
 - ${VISUAL_GUIDE}
 </requirements>

@@ -15,11 +15,12 @@
  */
 
 import { normalisePatternBlock } from './patternBlocks';
-import { layoutPattern, patternFonts, PATTERN_MAX_H, type PatternColor, type PatternFill, type PatternLayout, type ShapeKind } from './patternLayout';
-import { normaliseTimelineBlock, timelineTableBlocks, TIMELINE_NOTES } from './timelineBlocks';
+import { layoutPattern, patternFallbackNote, type LayoutItem, type LayoutLine, type PatternColor, type PatternFill, type ShapeKind } from './patternLayout';
+import { normaliseTimelineBlock, timelineTableBlocks } from './timelineBlocks';
 import { layoutTimeline } from './timelineLayout';
 import { normaliseTreeBlock, treeListBlocks } from './treeBlocks';
-import { drawTree, treeColors, TREE_WORDS } from './treeSvg';
+import { layoutTree, TREE_NOTES } from './treeSvg';
+import { exhibitEnv, exhibitSlot, exhibitOverrunNotice } from './exhibitEnv';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -27,7 +28,7 @@ import type { ExportTheme } from '../export/exportTheme';
 import { sanitizeSvgMarkup } from '../../utils/svgSanitize';
 import {
     CANVAS, MARGIN, CONTENT_TOP, CONTENT_WIDTH, FOOTER_Y,
-    splitColumns, gridColumns, estimateTextHeight, tableColumnWidths, TRACKER_Y, TRACKER_H, TRACKER_BOTTOM,
+    splitColumns, gridColumns, estimateTextHeight, tableColumnWidths, TRACKER_Y, TRACKER_H, TRACKER_BOTTOM, safeContentWidth,
 } from './irLayout';
 import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
 import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyleRender';
@@ -43,7 +44,7 @@ import {
 } from './svgAsset';
 import { slideFailureNotice, DEFAULT_PLACEHOLDER_LABEL } from './renderIsolation';
 import { slideFooterLines, DEFAULT_SOURCE_LABEL } from './slideFooter';
-import { sanitizeExportTheme, serializeCssFontFamily } from './themeSafe';
+import { sanitizeExportTheme } from './themeSafe';
 // Type-only — erased at compile, so the pure renderer keeps NO runtime
 // dependency on the Obsidian-bound brand-asset module (plan M6).
 import type { ResolvedBrandAssets } from '../export/brand/brandRenderContext';
@@ -125,6 +126,8 @@ interface RenderState {
      *  clip against this instead of the module `FOOTER_Y` constant. Reset per
      *  slide; defaults to the module constant when no safe-area is set. */
     footerY: number;
+    /** Content width of the CURRENT slide (safe-area aware): a narrower box is a column (exhibit slot). */
+    contentW: number;
     /** Pre-resolved brand icon assets (absent → Lucide only). */
     brandAssets?: ResolvedBrandAssets;
     /** Whether the CURRENT slide's background is dark — selects the icon variant
@@ -201,11 +204,8 @@ const DEFAULT_GEOMETRY: SlideGeometry = { left: MARGIN, top: CONTENT_TOP, width:
 function geometryFor(theme: ExportTheme, slideType: SlideIr['type']): SlideGeometry {
     const sa = theme.safeArea;
     if (!sa) return DEFAULT_GEOMETRY;
-    const left = sa.sideMarginIn;
     const carriesLogo = slideType === 'content' || slideType === 'title';
-    const rightInset = carriesLogo ? sa.logoReserveIn : 0;
-    const width = Math.max(0.5, CANVAS.w - left - sa.sideMarginIn - rightInset);
-    return { left, top: sa.contentTopIn, width, footerY: sa.footerBandIn };
+    return { left: sa.sideMarginIn, top: sa.contentTopIn, width: safeContentWidth(sa, carriesLogo), footerY: sa.footerBandIn };
 }
 
 export async function renderDeckToPptx(
@@ -220,7 +220,7 @@ export async function renderDeckToPptx(
     // D2 — validate the theme ONCE at the boundary (config-sourced, not Zod).
     const safeTheme = withStatusColors(sanitizeExportTheme(theme, f =>
         notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` })), opts.statusColors);
-    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? safeTheme.houseStyle?.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow', strips: trackerStrips(deck, opts.tracker ?? 'off') };
+    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? safeTheme.houseStyle?.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, contentW: CONTENT_WIDTH, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow', strips: trackerStrips(deck, opts.tracker ?? 'off') };
 
     let pres: PptxLike;
     try {
@@ -321,6 +321,7 @@ async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: Rend
     // The tracker band sits above the title; the content zone never starts inside it.
     const geom = strip ? { ...baseGeom, top: Math.max(baseGeom.top, TRACKER_BOTTOM) } : baseGeom;
     st.footerY = geom.footerY;
+    st.contentW = geom.width;
     // Slide background darkness drives the brand-icon variant (dark bg → light
     // icon). Content slides are white unless a per-slide background overrides it;
     // title/section/closing carry a dark brand bg. Mirrors IR_RENDER_SPEC.
@@ -459,8 +460,10 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
             // the lossless fallback at normal size (split, never shrink — plan §6).
             const norm = normalisePatternBlock(block);
             if (norm.pattern) {
-                const lay = layoutPattern(norm.pattern, { w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), fonts: patternFonts(theme) });
-                if (lay) return drawPattern(s, lay, box, st);
+                // The shared exhibit rectangle (exhibitEnv): the same fit decision as the preview.
+                const lay = layoutPattern(norm.pattern, exhibitEnv(theme, exhibitSlot(box.w, st.contentW)));
+                if (lay) return drawExhibit(s, 'pattern', lay, box, slideIndex, st);
+                pushExhibitNotes(st, slideIndex, 'pattern', [patternFallbackNote(norm.pattern.pattern)]);
             }
             let used = 0;
             for (const b of norm.fallback) {
@@ -618,12 +621,9 @@ async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: num
         case 'svg':
             return renderSvg(s, block, box, slideIndex, st);
         case 'two-column': {
-            // TODO(brand): splitColumns() uses absolute MARGIN-based x, so a
-            // two-column slide does not shift with the safe-area side margin /
-            // logo reserve. Single-column + grid paths (which derive x from
-            // box.x) already honour the safe area; column math is left for a
-            // follow-up to avoid reworking the shared layout helper here.
-            const { left, right } = splitColumns();
+            // The columns split THIS box (the slide's brand safe-area content rectangle), the same
+            // split `exhibitWidth` decides column fit with, so nothing lands in a margin or the logo reserve.
+            const { left, right } = splitColumns(box);
             await renderColumn(s, block.left, { x: left.x, y: box.y, w: left.w }, slideIndex, st);
             await renderColumn(s, block.right, { x: right.x, y: box.y, w: right.w }, slideIndex, st);
             return st.footerY - box.y;     // columns consume the remaining zone
@@ -739,10 +739,47 @@ const PRESET: Record<ShapeKind, string> = {
     chevron: 'chevron', arrow: 'rightArrow', circle: 'ellipse', triangle: 'triangle', diamond: 'diamond', square: 'rect', ring: 'ellipse',
 };
 
-/** Draw a laid-out pattern as native, editable shapes, text boxes and tables (autofit off). */
-function drawPattern(s: SlideLike, lay: Pick<PatternLayout, 'items' | 'height'>, box: Box, st: RenderState): number {
+/**
+ * A connector as native line shapes, one per segment. A line's box is the segment's bounding box;
+ * `flipH`/`flipV` keep its direction (a horizontal or vertical segment has zero height or width and
+ * needs no flip). Zero-length segments are skipped.
+ */
+function drawLine(s: SlideLike, it: LayoutLine, ox: number, oy: number, theme: ExportTheme): void {
+    const color = patternColor(it.color, theme);
+    for (let i = 1; i < it.points.length; i++) {
+        const [x1, y1] = it.points[i - 1]; const [x2, y2] = it.points[i];
+        const dx = x2 - x1; const dy = y2 - y1;
+        if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) continue;
+        const w = Math.abs(dx) < 1e-6 ? 0 : Math.abs(dx);
+        const h = Math.abs(dy) < 1e-6 ? 0 : Math.abs(dy);
+        s.addShape('line', {
+            x: ox + Math.min(x1, x2), y: oy + Math.min(y1, y2), w, h,
+            ...(w > 0 && dx < 0 ? { flipH: true } : {}), ...(h > 0 && dy < 0 ? { flipV: true } : {}),
+            line: { color, width: it.lineW },
+        });
+    }
+}
+
+/** Exhibit notes become notices (never slide text); the same notes as the HTML renderer. */
+function pushExhibitNotes(st: RenderState, slideIndex: number, kind: Block['kind'], notes: readonly string[]): void {
+    for (const description of notes) st.notices.push({ slideIndex, blockKind: kind, severity: 'info', description });
+}
+
+/**
+ * Draw an exhibit's shared geometry at its box. It is never re-decided against the space left on
+ * the slide: when it runs past the footer that is a substantive finding, not a format change.
+ */
+function drawExhibit(s: SlideLike, kind: Block['kind'], lay: { items: LayoutItem[]; height: number }, box: Box, slideIndex: number, st: RenderState): number {
+    const over = exhibitOverrunNotice(kind, lay.height, st.footerY - box.y);
+    if (over) st.notices.push({ slideIndex, blockKind: kind, severity: 'substantive', description: over });
+    return drawPattern(s, lay, box, st);
+}
+
+/** Draw laid-out items as native, editable shapes, text boxes, lines and tables (autofit off). */
+function drawPattern(s: SlideLike, lay: { items: LayoutItem[]; height: number }, box: Box, st: RenderState): number {
     const { theme } = st;
     for (const it of lay.items) {
+        if (it.k === 'line') { drawLine(s, it, box.x, box.y, theme); continue; }
         const x = box.x + it.x; const y = box.y + it.y;
         switch (it.k) {
             case 'rect': {
@@ -802,31 +839,24 @@ async function renderBlocksStacked(s: SlideLike, blocks: LeafBlock[], box: Box, 
 /** A timeline (plan §7.3): native line, circles and text boxes from the shared `timelineLayout`, so it stays editable. */
 async function renderTimelinePptx(s: SlideLike, block: Extract<Block, { kind: 'timeline' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
     const n = normaliseTimelineBlock(block);
-    if (!n.block) return renderBlocksStacked(s, n.fallback, box, slideIndex, st);
-    const d = layoutTimeline(n.block, { w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), fonts: patternFonts(st.theme) });
-    if (d.kind === 'table') return renderBlocksStacked(s, timelineTableBlocks(n.block, TIMELINE_NOTES.noRoom), box, slideIndex, st);
-    return drawPattern(s, d.layout, box, st);
+    if (!n.block) { pushExhibitNotes(st, slideIndex, 'timeline', n.warnings); return renderBlocksStacked(s, n.fallback, box, slideIndex, st); }
+    const d = layoutTimeline(n.block, exhibitEnv(st.theme, exhibitSlot(box.w, st.contentW)));
+    pushExhibitNotes(st, slideIndex, 'timeline', d.notes);
+    if (d.kind === 'table') return renderBlocksStacked(s, timelineTableBlocks(n.block), box, slideIndex, st);
+    return drawExhibit(s, 'timeline', d.layout, box, slideIndex, st);
 }
 
-/** A tree (plan §7.1, O1): the SVG picture, labelled "(not editable)"; the indented list when it is invalid or does not fit. */
+/** A tree (plan §7.1, O1): native boxes, text boxes and line connectors from the shared `treeSvg` geometry; the indented list when it is invalid or does not fit. */
 async function renderTreePptx(s: SlideLike, block: Extract<Block, { kind: 'tree' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
     const n = normaliseTreeBlock(block);
-    if (!n.tree) return renderBlocksStacked(s, n.fallback, box, slideIndex, st);
-    const list = (): Promise<number> => renderBlocksStacked(s, treeListBlocks(n.tree?.nodes ?? [], n.tree?.edges ?? []), box, slideIndex, st);
-    const d = drawTree(n.tree, {
-        w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), pt: patternFonts(st.theme).small,
-        fontFamily: st.theme.fontStack ?? serializeCssFontFamily(st.theme.fontFace), colors: treeColors(st.theme),
-    });
-    if (!d) return list();
-    let failed = false;
-    const alt = `${d.alt} (${TREE_WORDS.notEditable})`;
-    addSvgImageSafe({ addImage: (o) => s.addImage({ ...o, altText: alt }) }, d.svg, { x: box.x, y: box.y, w: d.w, h: d.h }, () => { failed = true; }, st.svgCache);
-    if (failed) {
-        st.notices.push({ slideIndex, blockKind: 'tree', severity: 'info', description: 'tree picture could not be placed; shown as an indented list.' });
-        return list();
+    if (!n.tree) { pushExhibitNotes(st, slideIndex, 'tree', n.warnings); return renderBlocksStacked(s, n.fallback, box, slideIndex, st); }
+    const d = layoutTree(n.tree, exhibitEnv(st.theme, exhibitSlot(box.w, st.contentW)));
+    if (!d) {
+        pushExhibitNotes(st, slideIndex, 'tree', [TREE_NOTES.noRoom]);
+        return renderBlocksStacked(s, treeListBlocks(n.tree.nodes, n.tree.edges), box, slideIndex, st);
     }
-    st.notices.push({ slideIndex, blockKind: 'tree', severity: 'info', description: `tree drawn as a picture (${TREE_WORDS.notEditable}) in PowerPoint.` });
-    return d.h;
+    if (d.mode === 'numbered') pushExhibitNotes(st, slideIndex, 'tree', [TREE_NOTES.numbered]);
+    return drawExhibit(s, 'tree', d, box, slideIndex, st);
 }
 
 const TABLE_ROW_H = 0.35;

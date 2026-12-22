@@ -13,6 +13,9 @@ import type { PresentationFeaturePolicy } from './featurePolicy';
 import type { ItemKind, SlideItem } from './designerItems';
 import { VISUAL_CAPABILITIES, capabilityEligible, capabilityForPhase1 } from './visualCapabilities';
 import type { VisualCapability } from './visualCapabilities';
+import { isTyped } from './designerItems';
+import { processTitleMax } from './slotBudgets';
+import { buildTypedVisual, typedVisualEntry, visualRows } from './designerTyped';
 
 export interface MenuSlot {
     readonly name: string;
@@ -37,15 +40,20 @@ export interface MenuEntry {
     readonly use: string;
     readonly never?: string;
     readonly slots?: readonly MenuSlot[];
+    /**
+     * The items the entry is built from, on a slide written under the content contract: the
+     * slide is recomposed from what is left. Absent on an untyped slide (the old whole-slide rules).
+     */
+    readonly itemIds?: readonly string[];
 }
 
 /** IR kinds code can build from a slide's SENTENCES (the core message). */
 const SENTENCE_KINDS: ReadonlySet<string> = new Set(['bullets', 'process-flow']);
 /** IR kinds code can build from a slide's visual ROWS. */
 const ROW_KINDS: ReadonlySet<string> = new Set(['table', 'stat-grid']);
-/** A process built from sentences shows "Step n" as its title (fixed vocabulary) and the sentence as the
- *  step's detail, so the sentence must fit the detail line rather than the short title. */
-const PROCESS_DETAIL_MAX = 120;
+/** A process built from sentences shows each sentence as its step's title (never a generic "Step n"),
+ *  so every sentence must fit the step title box; a longer one keeps the slide out of a process. */
+
 /** The IR table's column limit. */
 const TABLE_MAX_COLUMNS = 8;
 /** Outline visuals whose rows carry a value (a stat card needs one). */
@@ -70,6 +78,18 @@ function relationshipOverlap(a: VisualCapability, own: VisualCapability | undefi
 }
 
 function visualEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
+    if (isTyped(items)) {
+        // Content contract: steps and figures are offered by their kind; a table only from the outline's own rows.
+        if (cap.irKind === 'process-flow' || cap.irKind === 'stat-grid') return typedVisualEntry(cap, items);
+        if (cap.irKind !== 'table') return null;
+        const rows = visualRows(items);
+        const entry = untypedVisualEntry(cap, slide, rows);
+        return entry ? { ...entry, itemIds: rows.map((r) => r.itemId) } : null;
+    }
+    return untypedVisualEntry(cap, slide, items);
+}
+
+function untypedVisualEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
     const itemKind: ItemKind | null = SENTENCE_KINDS.has(cap.irKind) ? 'sentence' : ROW_KINDS.has(cap.irKind) ? 'row' : null;
     if (!itemKind) return null;
     if (cap.irKind === ownIrKind(slide.visual_data.type)) return null;
@@ -82,7 +102,7 @@ function visualEntry(cap: VisualCapability, slide: StoryboardSlide, items: reado
     const pool = items.filter((i) => i.kind === itemKind);
     if (pool.length < cap.capacity.minItems || pool.length > cap.capacity.maxItems) return null;
     // Labels are the items' own text, so every item must fit the entry's label budget.
-    const maxChars = cap.irKind === 'process-flow' ? PROCESS_DETAIL_MAX : cap.capacity.maxLabelChars;
+    const maxChars = cap.irKind === 'process-flow' ? processTitleMax(pool.length) : cap.capacity.maxLabelChars;
     if (pool.some((i) => (i.label ?? i.text).length > maxChars)) return null;
     return {
         id: cap.id,
@@ -98,12 +118,29 @@ function visualEntry(cap: VisualCapability, slide: StoryboardSlide, items: reado
 }
 
 /** The menu of one slide, ranked: entries sharing the outline visual's relationships first. Deterministic. */
+/**
+ * IR kinds irToPptx draws as native shapes, text, tables or charts. An allowlist, so a new kind is
+ * never offered until its native painter exists (a test pins this list against the PPTX renderer).
+ */
+export const PPTX_NATIVE_KINDS: ReadonlySet<string> = new Set([
+    'heading', 'paragraph', 'subhead', 'caption', 'bullets', 'callout', 'stat-grid', 'bar-chart', 'process-flow',
+    'table', 'waterfall', 'line-chart', 'pyramid', 'pattern', 'timeline', 'tree', 'two-column',
+]);
+
+/**
+ * Export capability is part of selection: the designer is offered only what PowerPoint draws
+ * natively (editable shapes, text, tables, charts), so no designed exhibit becomes a picture.
+ */
+export function drawnNativelyInPptx(cap: VisualCapability): boolean {
+    return PPTX_NATIVE_KINDS.has(cap.irKind);
+}
+
 export function buildSlideMenu(slide: StoryboardSlide, items: readonly SlideItem[], policy: PresentationFeaturePolicy): MenuEntry[] {
     if (!policy.designerPass) return [];
     const own = capabilityForPhase1(slide.visual_data.type);
     const ranked: { entry: MenuEntry; score: number; order: number }[] = [];
     VISUAL_CAPABILITIES.forEach((cap, order) => {
-        if (!capabilityEligible(cap, policy)) return;
+        if (!capabilityEligible(cap, policy) || !drawnNativelyInPptx(cap)) return;
         const entry = cap.patternId ? (patternEntryBuilder ? patternEntryBuilder(cap, slide, items) : null) : visualEntry(cap, slide, items);
         if (entry) ranked.push({ entry, score: relationshipOverlap(cap, own), order });
     });
@@ -138,13 +175,14 @@ export interface EntryText {
 
 /** The IR block of an accepted visual entry, built only from the slide's own items. Null = not buildable (keep). */
 export function buildEntryBlock(entry: MenuEntry, slide: StoryboardSlide, items: readonly SlideItem[], text: EntryText = {}): Block | null {
+    if (entry.itemIds && entry.irKind !== 'table') return buildTypedVisual(entry, items);
     const sentences = items.filter((i) => i.kind === 'sentence').map((i) => i.text);
     const rows = items.filter((i) => i.kind === 'row');
     switch (entry.irKind) {
         case 'bullets':
             return sentences.length ? { kind: 'bullets', items: sentences.slice(0, 12) } : null;
         case 'process-flow':
-            return sentences.length >= 2 ? { kind: 'process-flow', steps: sentences.slice(0, 8).map((s, n) => ({ title: `Step ${n + 1}`, sub: s })) } : null;
+            return sentences.length >= 2 ? { kind: 'process-flow', steps: sentences.slice(0, 8).map((s) => ({ title: s })) } : null;
         case 'stat-grid': {
             const cards = rows.filter((r) => r.value && r.label).slice(0, 6).map((r) => ({ value: r.value!, label: r.label! }));
             return cards.length ? { kind: 'stat-grid', cards } : null;
