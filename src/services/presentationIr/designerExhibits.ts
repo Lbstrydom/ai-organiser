@@ -163,9 +163,8 @@ export function exhibitShape(id: ExhibitPatternId, slide: StoryboardSlide, items
     return block ? { itemKind: 'row', count: items.filter((i) => i.kind === 'row').length, slots: [], block } : null;
 }
 
-/** An accepted answer for an exhibit pattern: the built block; a designer slot is refused (there are none). */
-export function buildExhibit(id: ExhibitPatternId, slots: Record<string, unknown>, slide: StoryboardSlide, items: readonly SlideItem[]): Result<{ block: Block; consumesSentences: boolean }> {
-    if (Object.keys(slots).length > 0) return err('unknown-slot');
+/** An accepted answer for an exhibit pattern: the built block (it has no slots, so the answer is only the choice). */
+export function buildExhibit(id: ExhibitPatternId, slide: StoryboardSlide, items: readonly SlideItem[]): Result<{ block: Block; consumesSentences: boolean }> {
     const block = blockFor(id, slide, items);
     return block ? ok({ block, consumesSentences: false }) : err('pattern-shape');
 }

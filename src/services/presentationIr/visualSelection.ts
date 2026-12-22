@@ -105,6 +105,16 @@ function buildRegistryGuide(stage: Stage, policy: PresentationFeaturePolicy): st
     return sections.join('\n');
 }
 
+/**
+ * The designer's guidance. It names no visual: the designer chooses only from each slide's own
+ * menu, and a list of other names here is an invitation to answer with one that is not on it.
+ */
+export function buildDesignerGuide(policy: PresentationFeaturePolicy): string {
+    if (!policy.capabilityGuide) return TABLE_VS_CHART;
+    const rules = promptLinesFor('designer');
+    return rules.length > 0 ? `${TABLE_VS_CHART}\nConsulting rules:\n${rules.map((l) => `  - ${l}`).join('\n')}` : TABLE_VS_CHART;
+}
+
 /** The guidance block for one stage (today's text unless the policy turns the registry guide on). */
 export function buildVisualSelectionGuide(stage: Stage, policy?: PresentationFeaturePolicy): string {
     if (!policy || !policy.capabilityGuide) return buildLegacyGuide(stage);

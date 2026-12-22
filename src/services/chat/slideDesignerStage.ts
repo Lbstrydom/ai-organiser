@@ -69,7 +69,7 @@ export function checkStoryline(storyboard: ConsultantStoryboard, policy: Present
 export function checkStorylineWithPasses(storyboard: ConsultantStoryboard, policy: PresentationFeaturePolicy): { findings: Finding[]; passes: PassVerdict[] } {
     if (policy.slideChecks === 'off') return { findings: [], passes: [] };
     try {
-        const r = runStoryboardChecks(storyboard, { budgetFor: storyboardBudget });
+        const r = runStoryboardChecks(storyboard, { budgetFor: storyboardBudget, outlineItems: policy.designerPass });
         const findings = [...r.findings];
         if (policy.execSummaryCheck) findings.push(...runExecSummaryCheck(storyboard).findings);
         return { findings, passes: [...r.passes] };

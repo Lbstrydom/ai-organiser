@@ -20,6 +20,7 @@ import { NUMERIC_RE, normaliseNumeric } from './evidenceGrounding';
 import thresholdsJson from './data/slide-check-thresholds.json';
 import genericTitlesJson from './data/generic-titles.json';
 import { splitSentences } from './designerItems';
+import { missingLinesFor, outlineItems } from './outlineItems';
 
 export { splitSentences };
 
@@ -720,6 +721,8 @@ function irView(slide: SlideIr): ViewSlide<SlideIr> {
 export interface SlideCheckOptions<S> {
     /** Character budget of a slide's layout (§2.4); return undefined when unknown (FILL-* skip). */
     readonly budgetFor?: (slide: S) => number | undefined;
+    /** The outline is written under the content contract, so a visual drawn from lines needs those lines. */
+    readonly outlineItems?: boolean;
 }
 
 export interface SlideCheckResult {
@@ -1046,6 +1049,15 @@ function checkBodyMulti(slide: StoryboardSlide, c: Collector): void {
     else c.pass('BODY-MULTI', { slideId: slide.id, path: 'core_message' });
 }
 
+// ── VISUAL-NO-LINES (storyboard under the content contract) ─────────────────
+
+/** A requested exhibit whose content the outline never wrote: the slide would silently be text. */
+function checkVisualLines(slide: StoryboardSlide, c: Collector): void {
+    const missing = missingLinesFor(slide.visual_data.type, outlineItems(slide.id, slide.points));
+    if (missing) c.fail('VISUAL-NO-LINES', slide.id, { slideId: slide.id, path: 'points' }, `A ${slide.visual_data.type} was asked for, but no line starts with ${missing}. Write one such line per item the sources state; if they state none, use "bullets".`);
+    else c.pass('VISUAL-NO-LINES', { slideId: slide.id, path: 'points' });
+}
+
 // ── Public entry points ──────────────────────────────────────────────────────
 
 /**
@@ -1058,6 +1070,7 @@ export function runStoryboardChecks(storyboard: ConsultantStoryboard, opts?: Sli
         const result = runChecks(views, 'storyboard', 'storyline', opts);
         const c = new Collector('storyline', 'storyboard');
         storyboard.slides.forEach((s) => checkBodyMulti(s, c));
+        if (opts?.outlineItems) storyboard.slides.forEach((s) => checkVisualLines(s, c));
         return { findings: [...result.findings, ...c.findings], passes: [...result.passes, ...c.passes] };
     } catch (e) {
         logger.debug('Presentation', `slide-checks-skipped (storyboard): ${e instanceof Error ? e.message : String(e)}`);

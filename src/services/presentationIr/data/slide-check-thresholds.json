@@ -13,6 +13,7 @@
     "BODY-RESTATE": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "cut-to-so-what" },
     "BODY-MULTI": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "split" },
     "PROCESS-AS-TEXT": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "use-process-or-timeline" },
+    "VISUAL-NO-LINES": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "add-typed-lines" },
     "FILL-LOW": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "enrich" },
     "FILL-HIGH": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "split" },
     "DIVERSITY-LOW": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "vary-exhibit" },

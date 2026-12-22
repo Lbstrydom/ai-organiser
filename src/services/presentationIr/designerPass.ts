@@ -24,7 +24,7 @@ import { boundDetail } from './findings';
 import type { SlideItem } from './designerItems';
 import { slideItems, numberTokens } from './designerItems';
 import type { MenuEntry } from './designerMenu';
-import { buildSlideMenu, buildEntryBlock } from './designerMenu';
+import { buildSlideMenu, buildEntryBlock, entryNamed } from './designerMenu';
 import { buildDesignerStablePrefix, buildDesignerBody, buildDesignerRepairBody } from './designerPrompts';
 import type { DesignerPatternAnswer, PatternAcceptance } from './designerPatterns';
 import { acceptPatternAnswer, groundDesignedPattern } from './designerPatterns';
@@ -165,7 +165,8 @@ export function parseDesignerAnswers(raw: string): Result<DesignerAnswer[]> {
             }
             case 'pattern': {
                 const entryId = str(r.entryId);
-                if (entryId && r.slots && typeof r.slots === 'object') out.push({ slideId, outcome: 'pattern', entryId, slots: r.slots as Record<string, unknown> });
+                // No slots is a whole answer for an entry that lists none; one that needs them refuses it with a reason.
+                if (entryId) out.push({ slideId, outcome: 'pattern', entryId, slots: r.slots && typeof r.slots === 'object' ? r.slots as Record<string, unknown> : {} });
                 break;
             }
             default: break;
@@ -204,13 +205,6 @@ function textAllowed(text: string | undefined, max: number, numbers: Set<string>
 export function acceptAnswer(answer: DesignerAnswer | undefined, plan: SlidePlan): AcceptResult {
     if (!answer || answer.outcome === 'keep') return { decision: { kind: 'keep' } };
     const numbers = slideNumbers(plan.slide, plan.items);
-    if (answer.outcome === 'visual') {
-        const entry = plan.menu.find((m) => m.id === answer.entryId && m.kind === 'visual');
-        if (!entry) return { decision: { kind: 'keep' }, refused: 'off-menu' };
-        const bad = textAllowed(answer.exhibitHeader, MAX_HEADER, numbers) ?? textAllowed(answer.unitPeriod, MAX_UNIT_PERIOD, numbers);
-        if (bad) return { decision: { kind: 'keep' }, refused: bad };
-        return { decision: { kind: 'visual', entry, ...(answer.exhibitHeader ? { exhibitHeader: answer.exhibitHeader } : {}), ...(answer.unitPeriod ? { unitPeriod: answer.unitPeriod } : {}) } };
-    }
     if (answer.outcome === 'split') {
         const idx = plan.items.findIndex((i) => i.itemId === answer.splitAfterItemRef);
         if (idx < 0) return { decision: { kind: 'keep' }, refused: 'foreign-item' };
@@ -226,14 +220,18 @@ export function acceptAnswer(answer: DesignerAnswer | undefined, plan: SlidePlan
         if (fits) return { decision: { kind: 'keep' }, refused: 'split-not-needed' };
         return { decision: { kind: 'split', afterItemId: answer.splitAfterItemRef } };
     }
-    if (answer.outcome === 'pattern') {
-        const entry = plan.menu.find((m) => m.id === answer.entryId && m.kind === 'pattern');
-        if (!entry) return { decision: { kind: 'keep' }, refused: 'off-menu' };
-        const res = acceptPatternAnswer(answer, entry, plan.items, numbers, plan.slide);
-        if (!res.ok) return { decision: { kind: 'keep' }, refused: res.error };
-        return { decision: { kind: 'pattern', entry, accepted: res.value } };
+    // The menu says what an entry is; whether the answer called it a visual or a pattern changes nothing.
+    const entry = entryNamed(plan.menu, answer.entryId);
+    if (!entry) return { decision: { kind: 'keep' }, refused: 'off-menu' };
+    if (entry.kind === 'pattern') {
+        const slots = answer.outcome === 'pattern' ? answer.slots : {};
+        const res = acceptPatternAnswer({ slideId: answer.slideId, outcome: 'pattern', entryId: entry.id, slots }, entry, plan.items, plan.slide);
+        return res.ok ? { decision: { kind: 'pattern', entry, accepted: res.value } } : { decision: { kind: 'keep' }, refused: res.error };
     }
-    return { decision: { kind: 'keep' } };
+    const { exhibitHeader, unitPeriod } = answer.outcome === 'visual' ? answer : { exhibitHeader: undefined, unitPeriod: undefined };
+    const bad = textAllowed(exhibitHeader, MAX_HEADER, numbers) ?? textAllowed(unitPeriod, MAX_UNIT_PERIOD, numbers);
+    if (bad) return { decision: { kind: 'keep' }, refused: bad };
+    return { decision: { kind: 'visual', entry, ...(exhibitHeader ? { exhibitHeader } : {}), ...(unitPeriod ? { unitPeriod } : {}) } };
 }
 
 // ── From decisions to IR ────────────────────────────────────────────────────

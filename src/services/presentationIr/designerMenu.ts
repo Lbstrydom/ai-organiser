@@ -78,6 +78,8 @@ function relationshipOverlap(a: VisualCapability, own: VisualCapability | undefi
 }
 
 function visualEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
+    // A styled table (2x2, Harvey balls) needs placements or ratings no item states: code would only draw a plain table.
+    if (cap.irStyle) return null;
     if (isTyped(items)) {
         // Content contract: steps and figures are offered by their kind; a table only from the outline's own rows.
         if (cap.irKind === 'process-flow' || cap.irKind === 'stat-grid') return typedVisualEntry(cap, items);
@@ -115,6 +117,17 @@ function untypedVisualEntry(cap: VisualCapability, slide: StoryboardSlide, items
         use: cap.pickWhen ?? cap.intendedUse,
         ...(cap.neverReadAs ? { never: cap.neverReadAs } : {}),
     };
+}
+
+/**
+ * The entry an answer names: by id, else by the block or pattern name when exactly one entry on
+ * this slide's menu is that ("timeline" for the roadmap). Never an entry that is not on the menu.
+ */
+export function entryNamed(menu: readonly MenuEntry[], name: string): MenuEntry | undefined {
+    const byId = menu.find((m) => m.id === name);
+    if (byId || name === 'pattern') return byId;
+    const same = menu.filter((m) => m.irKind === name || m.patternId === name);
+    return same.length === 1 ? same[0] : undefined;
 }
 
 /** The menu of one slide, ranked: entries sharing the outline visual's relationships first. Deterministic. */
