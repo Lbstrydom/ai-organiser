@@ -210,9 +210,13 @@ describe('placeFile', () => {
 		const stopHalfway = async ({ made = {}, there = {} }: Ids) => {
 			const root = fs.realpathSync(mount);
 			const ctl = new AbortController();
-			const fstat = (fd: number, opts: { bigint: true }, cb: (e: Error | null, s?: fs.BigIntStats) => void) => fs.fstat(fd, opts, (e, s) => (made === null ? cb(new Error('no id')) : cb(e, Object.assign(s, made))));
+			const open = async (p: string, flags: string) => {
+				const handle = await fs.promises.open(p, flags);
+				const stat = handle.stat.bind(handle);
+				return Object.assign(handle, { stat: async (opts: { bigint: true }) => { if (made === null) throw new Error('no id'); return Object.assign(await stat(opts), made); } });
+			};
 			const lstat = async (p: string, opts?: { bigint: true }) => (opts ? Object.assign(await fs.promises.lstat(p, opts), there) : fs.promises.lstat(p));
-			const faked = { ...deps, fs: { ...fs, fstat, promises: { ...fs.promises, lstat } } } as unknown as NodeDeps;
+			const faked = { ...deps, fs: { ...fs, promises: { ...fs.promises, open, lstat } } } as unknown as NodeDeps;
 			const res = await placeFile(faked, root, src, 'Big.pdf', expectedOf(data), { signal: ctl.signal, onProgress: () => ctl.abort() });
 			expect(res).toEqual({ ok: false, error: 'cancelled' });
 			return fs.readdirSync(root);
@@ -233,6 +237,42 @@ describe('placeFile', () => {
 		const replaced = { ...deps, fs: { ...fs, promises: { ...fs.promises, lstat } } } as unknown as NodeDeps;
 		expect(await placeFile(replaced, root, src, 'Big.pdf', { sha256: sha('different'), size: data.length })).toEqual({ ok: false, error: 'file-changed' });
 		expect(fs.readdirSync(root)).toEqual(['Big.pdf']);
+	});
+
+	describe('a failed copy and what it leaves in the folder', () => {
+		/** The id of the new file is read late, so the file has been closed by then unless the copy reads it first. */
+		const lateIdentity = (): NodeDeps => {
+			const wait = () => new Promise((r) => setTimeout(r, 50));
+			const fstat = (fd: number, opts: { bigint: true }, cb: (e: Error | null, s?: fs.BigIntStats) => void) => void wait().then(() => fs.fstat(fd, opts, cb));
+			const open = async (p: string, flags: string) => {
+				const handle = await fs.promises.open(p, flags);
+				const stat = handle.stat.bind(handle);
+				return Object.assign(handle, { stat: async (opts: { bigint: true }) => { await wait(); return stat(opts); } });
+			};
+			return { ...deps, fs: { ...fs, fstat, promises: { ...fs.promises, open } } } as unknown as NodeDeps;
+		};
+		const gone = () => path.join(vault, 'ghost.pdf');
+
+		it('leaves no empty file when the source cannot be read, however late the new file is identified', async () => {
+			const root = fs.realpathSync(mount);
+			expect(await placeFile(lateIdentity(), root, gone(), 'Ghost.pdf', { sha256: sha('x'), size: 1 })).toEqual({ ok: false, error: 'copy-failed' });
+			expect(fs.readdirSync(root)).toEqual([]);
+			// trying again, with the source back, gets the wanted name
+			fs.writeFileSync(gone(), 'x');
+			expect(await placeFile(deps, root, gone(), 'Ghost.pdf', { sha256: sha('x'), size: 1 })).toMatchObject({ ok: true, value: { destName: 'Ghost.pdf' } });
+		});
+
+		it.each([
+			['added to', (p: string) => fs.appendFileSync(p, 'theirs')],
+			['rewritten at the same length', (p: string) => { const fd = fs.openSync(p, 'r+'); fs.writeSync(fd, 'theirs'); fs.closeSync(fd); }],
+			['emptied', (p: string) => fs.truncateSync(p)],
+		])('keeps a partial copy that another program has %s', async (_how, change) => {
+			const root = fs.realpathSync(mount);
+			const ctl = new AbortController();
+			const res = await placeFile(deps, root, src, 'Big.pdf', expectedOf(data), { signal: ctl.signal, onProgress: () => { change(path.join(root, 'Big.pdf')); ctl.abort(); } });
+			expect(res).toEqual({ ok: false, error: 'cancelled' });
+			expect(fs.readdirSync(root)).toEqual(['Big.pdf']);
+		});
 	});
 
 	it('refuses an unsafe name before writing anything', async () => {
