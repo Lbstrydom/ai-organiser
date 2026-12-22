@@ -90,6 +90,28 @@ export interface BrandTheme {
     layout: BrandLayout;
     /** Non-fatal parse diagnostics (degrade-to-default, clamp, etc.). */
     warnings: string[];
+    /** The optional `## House style` section (plan §7.2); absent when the file has none. */
+    houseStyle?: BrandHouseStyle;
+}
+
+/** Status mark colours (hex with `#`); a status is always a shape plus a label, never a fill (§6). */
+export interface BrandStatusColors {
+    green: string;
+    amber: string;
+    red: string;
+    grey: string;
+}
+
+/** House-style keys (plan §7.2); every key degrades to its default with a warning. */
+export interface BrandHouseStyle {
+    /** `Tracker: on | off | auto` (default off; auto = at least 2 sections and 8 slides). */
+    tracker: 'on' | 'off' | 'auto';
+    /** `Source label: <text>`: the word before a slide's sources. */
+    sourceLabel?: string;
+    /** `Emphasis colour: #RRGGBB` (default: the brand accent). */
+    emphasisColor?: string;
+    /** `Status colours: green #…, amber #…, red #…, grey #…` (default: neutral marks). */
+    statusColors?: BrandStatusColors;
 }
 
 export interface BrandRule {
@@ -339,6 +361,7 @@ function parseBrandFile(content: string): BrandTheme {
     const typographySection = extractSection(content, 'Typography');
     const rulesSection = extractSection(content, 'Composition Rules');
     const layoutSection = extractSection(content, 'Layout');
+    const houseSection = extractSection(content, 'House style');
 
     const warnings: string[] = [];
     const colors = parseColors(colorsSection);
@@ -361,7 +384,46 @@ function parseBrandFile(content: string): BrandTheme {
         minFont,
         layout,
         warnings,
+        ...(houseSection ? { houseStyle: parseHouseStyle(houseSection, warnings) } : {}),
     };
+}
+
+const HEX_RE = /^#?([0-9a-f]{6})$/i;
+const MAX_SOURCE_LABEL = 40;
+
+function parseHouseStyle(section: string, warnings: string[]): BrandHouseStyle {
+    const out: BrandHouseStyle = { tracker: 'off' };
+    const tracker = readBulletValue(section, 'Tracker')?.toLowerCase();
+    if (tracker === 'on' || tracker === 'off' || tracker === 'auto') out.tracker = tracker;
+    else if (tracker) warnings.push(`Tracker: "${tracker}" is not on, off or auto — using off`);
+
+    const label = readBulletValue(section, 'Source label');
+    if (label) {
+        const clean = label.replace(/[<>]/g, '').trim();
+        if (clean && clean.length <= MAX_SOURCE_LABEL) out.sourceLabel = clean;
+        else warnings.push(`Source label: "${label}" is empty or longer than ${MAX_SOURCE_LABEL} characters — using the default`);
+    }
+
+    const emphasis = readBulletValue(section, 'Emphasis colour') ?? readBulletValue(section, 'Emphasis color');
+    if (emphasis) {
+        const m = HEX_RE.exec(emphasis);
+        if (m) out.emphasisColor = `#${m[1].toUpperCase()}`;
+        else warnings.push(`Emphasis colour: "${emphasis}" is not a #RRGGBB colour — using the accent`);
+    }
+
+    const status = readBulletValue(section, 'Status colours') ?? readBulletValue(section, 'Status colors');
+    if (status) {
+        const found: Partial<BrandStatusColors> = {};
+        for (const part of status.split(/[,;]/)) {
+            const m = /^\s*(green|amber|red|grey|gray)\s*[:=]?\s*#?([0-9a-f]{6})\s*$/i.exec(part);
+            if (!m) continue;
+            const key = (m[1].toLowerCase() === 'gray' ? 'grey' : m[1].toLowerCase()) as keyof BrandStatusColors;
+            found[key] = `#${m[2].toUpperCase()}`;
+        }
+        if (found.green && found.amber && found.red && found.grey) out.statusColors = found as BrandStatusColors;
+        else warnings.push('Status colours: need green, amber, red and grey as #RRGGBB — using neutral marks');
+    }
+    return out;
 }
 
 // ── Typography extras + Layout parsing (degrade-to-default per key) ──────────

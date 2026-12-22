@@ -89,5 +89,18 @@ export function toExportTheme(brand: BrandTheme): ExportTheme {
             footer: brand.minFont.footer,
         },
         safeArea: getSafeArea(brand),
+        ...(brand.houseStyle ? { houseStyle: toExportHouseStyle(brand.houseStyle) } : {}),
+    };
+}
+
+const bare = (hex: string): string => hex.replace('#', '');
+
+/** House style for the renderers; colours already validated by the brand parser. */
+function toExportHouseStyle(h: NonNullable<BrandTheme['houseStyle']>): NonNullable<ExportTheme['houseStyle']> {
+    return {
+        tracker: h.tracker,
+        ...(h.sourceLabel ? { sourceLabel: h.sourceLabel } : {}),
+        ...(h.emphasisColor ? { emphasisColor: bare(h.emphasisColor) } : {}),
+        ...(h.statusColors ? { statusColors: { green: bare(h.statusColors.green), amber: bare(h.statusColors.amber), red: bare(h.statusColors.red), grey: bare(h.statusColors.grey) } } : {}),
     };
 }

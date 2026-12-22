@@ -11,12 +11,19 @@ import { z } from 'zod';
 import type { LeafBlock } from './slideIr';
 import type { PresentationFeaturePolicy } from './featurePolicy';
 
-/** Wave 1 (PR 3). Wave 2 joins in PR 7. */
+/** Wave 1 (PR 3). */
 export const WAVE1_PATTERNS = [
     'key-figure', 'kpi-row', 'chevron-process', 'from-to', 'status-cards',
     'comparison-columns', 'options-recommendation', 'pros-cons', 'next-steps',
 ] as const;
-export type PatternId = typeof WAVE1_PATTERNS[number];
+/** Wave 2 (PR 7), the four that need no timeline or tree block. */
+export const WAVE2_PATTERNS = ['before-after', 'agenda', 'quote', 'risk-matrix'] as const;
+export const ALL_PATTERNS = [...WAVE1_PATTERNS, ...WAVE2_PATTERNS] as const;
+export type PatternId = typeof ALL_PATTERNS[number];
+
+/** Three-step scale of a risk's likelihood and impact (§6.1 row 14). */
+export const RISK_LEVELS = ['low', 'medium', 'high'] as const;
+export type RiskLevel = typeof RISK_LEVELS[number];
 
 /** Closed status vocabulary (§2.3); a card with no accepted status shows no mark. */
 export const STATUS_WORDS = ['on-track', 'at-risk', 'off-track', 'done', 'not-started'] as const;
@@ -93,8 +100,34 @@ const nextSteps = z.object({
     steps: z.array(z.object({ action: pt, owner: pt.optional(), date: pt.optional() }).strict()).min(2).max(7),
 }).strict();
 
+const beforeAfter = z.object({
+    kind, pattern: z.literal('before-after'),
+    header: z.object({ before: pt, after: pt }).strict().optional(),
+    before: z.array(pt).min(1).max(5),
+    after: z.array(pt).min(1).max(5),
+}).strict();
+
+const agenda = z.object({
+    kind, pattern: z.literal('agenda'),
+    sections: z.array(z.object({ title: pt, current: z.boolean().optional() }).strict()).min(3).max(8),
+}).strict();
+
+/** A quote is at most 240 characters (§6.1 row 13). */
+const MAX_QUOTE = 240;
+const quoteText = PatternTextSchema.extend({ text: z.string().min(1).max(MAX_QUOTE) });
+const quote = z.object({
+    kind, pattern: z.literal('quote'),
+    quotes: z.array(z.object({ text: quoteText, attribution: pt.optional() }).strict()).min(1).max(2),
+}).strict();
+
+const riskMatrix = z.object({
+    kind, pattern: z.literal('risk-matrix'),
+    risks: z.array(z.object({ label: pt, likelihood: z.enum(RISK_LEVELS), impact: z.enum(RISK_LEVELS) }).strict()).min(2).max(8),
+}).strict();
+
 export const PatternBlockSchema = z.discriminatedUnion('pattern', [
     keyFigure, kpiRow, chevronProcess, fromTo, statusCards, comparisonColumns, optionsRecommendation, prosCons, nextSteps,
+    beforeAfter, agenda, quote, riskMatrix,
 ]);
 export type PatternBlock = z.infer<typeof PatternBlockSchema>;
 export type PatternOf<P extends PatternId> = Extract<PatternBlock, { pattern: P }>;
@@ -119,14 +152,19 @@ export const LoosePatternBlockSchema = z.object({
     subject: z.unknown().optional(),
     pros: z.unknown().optional(),
     cons: z.unknown().optional(),
+    before: z.unknown().optional(),
+    after: z.unknown().optional(),
+    sections: z.unknown().optional(),
+    quotes: z.unknown().optional(),
+    risks: z.unknown().optional(),
 }).strict();
 
 export function isPatternId(v: unknown): v is PatternId {
-    return typeof v === 'string' && (WAVE1_PATTERNS as readonly string[]).includes(v);
+    return typeof v === 'string' && (ALL_PATTERNS as readonly string[]).includes(v);
 }
 
 /** Keys whose string value is a closed-vocabulary word or an id, never a PatternText. */
-const NON_TEXT_KEYS = new Set(['kind', 'pattern', 'status', 'direction', 'bindingId', 'itemId', 'text']);
+const NON_TEXT_KEYS = new Set(['kind', 'pattern', 'status', 'direction', 'likelihood', 'impact', 'bindingId', 'itemId', 'text']);
 
 /**
  * The IR model may write a pattern's texts as plain strings (the direct-path vocabulary,
@@ -154,6 +192,12 @@ export function parsePatternBlock(block: unknown): PatternBlock | null {
 
 /** Shape rules a schema cannot say: one recommendation at most (extra marks go, the first stays, §2.5). */
 function tidy(b: PatternBlock): PatternBlock {
+    // One current agenda item at most: extra marks go, the first stays.
+    if (b.pattern === 'agenda') {
+        const cur = b.sections.findIndex((x) => x.current);
+        if (cur < 0 || b.sections.every((x, i) => i === cur || !x.current)) return b;
+        return { ...b, sections: b.sections.map((x, i) => (i === cur || !x.current ? x : { title: x.title })) };
+    }
     if (b.pattern !== 'options-recommendation') return b;
     const first = b.options.findIndex((o) => o.recommended);
     if (first < 0 || b.options.every((o, i) => i === first || !o.recommended)) return b;
@@ -175,15 +219,30 @@ const PATTERN_PROMPT_LINES: Record<PatternId, string> = {
     'options-recommendation': '{ "kind": "pattern", "pattern": "options-recommendation", "options": [ { "name": string, "points": string[], "recommended"?: true } ], "rationale"?: string }   // 2–4 options, 1–3 points each, exactly ONE recommended',
     'pros-cons': '{ "kind": "pattern", "pattern": "pros-cons", "subject"?: string, "pros": string[], "cons": string[] }   // one option; 1–5 points per side',
     'next-steps': '{ "kind": "pattern", "pattern": "next-steps", "steps": [ { "action": string, "owner"?: string, "date"?: string } ] }   // 2–7 actions; owner and date only when the input states them',
+    'before-after': '{ "kind": "pattern", "pattern": "before-after", "header"?: { "before": string, "after": string }, "before": string[], "after": string[] }   // two panels describing the state before and after; 1–5 points each',
+    'agenda': '{ "kind": "pattern", "pattern": "agenda", "sections": [ { "title": string, "current"?: true } ] }   // 3–8 numbered sections; at most one current',
+    'quote': '{ "kind": "pattern", "pattern": "quote", "quotes": [ { "text": string, "attribution"?: string } ] }   // 1–2 verbatim quotes, each copied exactly from the input; ≤ 240 characters',
+    'risk-matrix': '{ "kind": "pattern", "pattern": "risk-matrix", "risks": [ { "label": string, "likelihood": "low"|"medium"|"high", "impact": "low"|"medium"|"high" } ] }   // 2–8 risks the input rates',
 };
 
+/** Patterns whose placements are judgements: they honour the `judgementVisuals` member (§4.3). */
+export function isJudgementPattern(id: string): boolean { return id === 'risk-matrix'; }
+
 /**
- * The patterns the IR model may write on generate, refine and polish (§2.5): every built
- * pattern while the policy's `patterns` member is on, none otherwise. Wave 1 needs no
- * storyboard state, so both paths get all of it; wave 2 narrows this per path (PR 7).
+ * The patterns the direct path may write (§2.5): the ones that need no storyboard state.
+ * `quote` needs a cited span, `risk-matrix` is grounded-only and `agenda` is built by code
+ * from storyboard sections, so none of them is offered there.
+ */
+const DIRECT_EXTRA: readonly PatternId[] = ['before-after'];
+export const DIRECT_PATTERNS: readonly PatternId[] = [...WAVE1_PATTERNS, ...DIRECT_EXTRA];
+
+/**
+ * The patterns the IR model may write on generate, refine and polish (§2.5): every pattern that
+ * needs no storyboard state (`DIRECT_PATTERNS`) while the policy's `patterns` member is on,
+ * none otherwise.
  */
 export function irPatternVocabulary(policy: PresentationFeaturePolicy | null | undefined): readonly PatternId[] {
-    return policy?.patterns ? WAVE1_PATTERNS : [];
+    return policy?.patterns ? DIRECT_PATTERNS : [];
 }
 
 export function patternPromptLines(patterns: readonly PatternId[]): string[] {
@@ -204,6 +263,10 @@ export function patternTexts(b: PatternBlock): PatternText[] {
         case 'options-recommendation': return [...b.options.flatMap((o) => [o.name, ...o.points]), ...(b.rationale ? [b.rationale] : [])];
         case 'pros-cons': return [...(b.subject ? [b.subject] : []), ...b.pros, ...b.cons];
         case 'next-steps': return b.steps.flatMap((s) => [s.action, ...(s.owner ? [s.owner] : []), ...(s.date ? [s.date] : [])]);
+        case 'before-after': return [...(b.header ? [b.header.before, b.header.after] : []), ...b.before, ...b.after];
+        case 'agenda': return b.sections.map((s) => s.title);
+        case 'quote': return b.quotes.flatMap((q) => [q.text, ...(q.attribution ? [q.attribution] : [])]);
+        case 'risk-matrix': return b.risks.map((r) => r.label);
     }
 }
 
@@ -242,6 +305,10 @@ function entryLine(e: unknown): string[] {
     const parts = looseTexts(o);
     if (typeof o.status === 'string' && (STATUS_WORDS as readonly string[]).includes(o.status)) parts.push(statusLabel(o.status as StatusWord));
     if (o.recommended === true) parts.push('recommended');
+    // A risk's placement and the current agenda section are facts too.
+    if (typeof o.likelihood === 'string' && (RISK_LEVELS as readonly string[]).includes(o.likelihood)) parts.push(`likelihood ${o.likelihood}`);
+    if (typeof o.impact === 'string' && (RISK_LEVELS as readonly string[]).includes(o.impact)) parts.push(`impact ${o.impact}`);
+    if (o.current === true) parts.push('current');
     // A KPI's direction is a fact too (audit B-r5 H2).
     if (o.direction === 'up' || o.direction === 'down' || o.direction === 'flat') parts.push(o.direction);
     return fitLine(parts);
@@ -250,7 +317,7 @@ function entryLine(e: unknown): string[] {
 export function looseTexts(block: unknown): string[] {
     const out: string[] = [];
     const walk = (v: unknown, key?: string): void => {
-        if (typeof v === 'string') { if (key !== 'kind' && key !== 'pattern' && key !== 'direction' && key !== 'status' && key !== 'itemId' && key !== 'bindingId') out.push(v); return; }
+        if (typeof v === 'string') { if (key !== 'kind' && key !== 'pattern' && key !== 'direction' && key !== 'status' && key !== 'likelihood' && key !== 'impact' && key !== 'itemId' && key !== 'bindingId') out.push(v); return; }
         if (Array.isArray(v)) { v.forEach((x) => walk(x)); return; }
         if (v && typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) { if (k !== 'evidenceIds') walk(x, k); }
     };
@@ -267,6 +334,9 @@ export function statusLabel(s: StatusWord): string { return STATUS_LABEL[s]; }
 
 const DIRECTION_GLYPH: Record<Direction, string> = { up: '▲', down: '▼', flat: '▶' };
 export function directionGlyph(d: Direction): string { return DIRECTION_GLYPH[d]; }
+
+const LEVEL_LABEL: Record<RiskLevel, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+export function riskLevelLabel(l: RiskLevel): string { return LEVEL_LABEL[l]; }
 
 const t = (p: PatternText): string => p.text;
 const MAX_TABLE_COLUMNS = 8;
@@ -316,6 +386,18 @@ export function patternFallback(b: PatternBlock): LeafBlock[] {
         }
         case 'next-steps':
             return [{ kind: 'bullets', items: b.steps.map((s) => [t(s.action), s.owner ? t(s.owner) : '', s.date ? t(s.date) : ''].filter(Boolean).join(' — ')) }];
+        case 'before-after': {
+            // The from-to table, paired by position; the shorter side shows a dash.
+            const n = Math.max(b.before.length, b.after.length);
+            const rows = Array.from({ length: n }, (_, i) => [b.before[i] ? t(b.before[i]) : '—', b.after[i] ? t(b.after[i]) : '—']);
+            return [{ kind: 'table', headers: [b.header ? t(b.header.before) : 'Before', b.header ? t(b.header.after) : 'After'], rows }];
+        }
+        case 'agenda':
+            return [{ kind: 'bullets', items: b.sections.map((s) => (s.current ? `${t(s.title)} (current)` : t(s.title))), ordered: true }];
+        case 'quote':
+            return b.quotes.map((q) => ({ kind: 'callout' as const, text: `\u201C${t(q.text)}\u201D`, ...(q.attribution ? { cite: t(q.attribution) } : {}) }));
+        case 'risk-matrix':
+            return [{ kind: 'table', headers: ['Risk', 'Likelihood', 'Impact'], rows: b.risks.map((r) => [t(r.label), riskLevelLabel(r.likelihood), riskLevelLabel(r.impact)]) }];
     }
 }
 
@@ -332,4 +414,75 @@ export function normalisePatternBlock(block: unknown): { pattern: PatternBlock |
     // Lossless (audit B-r1 H3/H14): every line is kept, in bullet lists of at most 12.
     for (let i = 0; i < lines.length; i += LOOSE_LINES_PER_LIST) fallback.push({ kind: 'bullets', items: lines.slice(i, i + LOOSE_LINES_PER_LIST) });
     return { pattern: null, fallback };
+}
+
+// ── Grounding of quotes and judgement placements (§6.1 rows 13, 14) ─────────
+
+const QUOTE_MARKS: readonly [string, string][] = [['"', '"'], ['\u201C', '\u201D'], ['\u2018', '\u2019'], ["'", "'"]];
+
+/** The text without ONE enclosing pair of quotation marks (the pairs verbatimQuote tolerates); inner punctuation is kept. */
+export function stripEnclosingQuotes(text: string): string {
+    const trimmed = text.trim();
+    for (const [open, close] of QUOTE_MARKS) {
+        if (trimmed.length > 2 && trimmed.startsWith(open) && trimmed.endsWith(close)) {
+            const inner = trimmed.slice(open.length, trimmed.length - close.length).trim();
+            if (inner.length > 0) return inner;
+        }
+    }
+    return text;
+}
+
+/**
+ * The quote as it appears in a source: the text, trimmed of surrounding whitespace (and of one
+ * pair of enclosing quotation marks), when it is an EXACT substring of one of `sources`. Any other
+ * edit (a changed word, collapsed inner spacing, different case) returns null, so nothing altered
+ * is ever shown as someone's words.
+ */
+export function verbatimQuote(text: string, sources: readonly string[]): string | null {
+    const trimmed = text.trim();
+    const candidates = [trimmed];
+    for (const [open, close] of QUOTE_MARKS) {
+        if (trimmed.length > 2 && trimmed.startsWith(open) && trimmed.endsWith(close)) candidates.push(trimmed.slice(open.length, trimmed.length - close.length).trim());
+    }
+    for (const c of candidates) {
+        if (c.length > 0 && sources.some((s) => s.includes(c))) return c;
+    }
+    return null;
+}
+
+/**
+ * A quote block checked against the texts of its cited sources: every verbatim quote stays a quote
+ * (its text trimmed to the source's own), every other one degrades to a plain paragraph with no
+ * quotation marks and no attribution (never shown as a quote, plan §6.1 row 13).
+ */
+export function groundQuoteBlock(
+    block: PatternOf<'quote'>,
+    sources: readonly string[] | ((quote: PatternOf<'quote'>['quotes'][number]) => readonly string[]),
+): (PatternBlock | LeafBlock)[] {
+    // Document order is kept: a run of verified quotes is one quote block, flushed before a degraded paragraph.
+    let run: PatternOf<'quote'>['quotes'] = [];
+    const out: (PatternBlock | LeafBlock)[] = [];
+    const flush = (): void => {
+        if (run.length > 0) out.push({ ...block, quotes: run });
+        run = [];
+    };
+    for (const q of block.quotes) {
+        const exact = verbatimQuote(q.text.text, typeof sources === 'function' ? sources(q) : sources);
+        if (exact !== null) run.push({ ...q, text: { ...q.text, text: exact } });
+        else { flush(); out.push({ kind: 'paragraph', text: stripEnclosingQuotes(q.text.text) }); }
+    }
+    flush();
+    return out;
+}
+
+/**
+ * A judgement pattern under the `judgementVisuals` member, as the 2x2 and Harvey are (§4.3):
+ * 'always' keeps it, 'off' never draws it, 'grounded-only' draws it only when every placement cites
+ * at least one evidence span and every cited span resolves in `knownEvidenceIds`. Otherwise the
+ * table of the same items takes its place. Other patterns pass through.
+ */
+export function groundJudgementBlock(block: PatternBlock, knownEvidenceIds: ReadonlySet<string>, mode: 'always' | 'grounded-only' | 'off'): PatternBlock | LeafBlock {
+    if (!isJudgementPattern(block.pattern) || mode === 'always') return block;
+    if (mode === 'grounded-only' && patternTexts(block).every((x) => (x.evidenceIds?.length ?? 0) > 0 && x.evidenceIds!.every((id) => knownEvidenceIds.has(id)))) return block;
+    return patternFallback(block)[0];
 }

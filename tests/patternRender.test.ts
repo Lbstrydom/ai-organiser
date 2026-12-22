@@ -9,7 +9,7 @@ import { sanitizePresentation } from '../src/services/chat/presentationSanitizer
 import { resolveTheme, type ExportTheme } from '../src/services/export/exportTheme';
 import { validateDeckIr, type SlideDeckIr } from '../src/services/presentationIr/slideIr';
 import {
-    WAVE1_PATTERNS, parsePatternBlock, patternTexts, type PatternBlock, type PatternId,
+    ALL_PATTERNS, parsePatternBlock, patternTexts, type PatternBlock, type PatternId,
 } from '../src/services/presentationIr/patternBlocks';
 import { layoutPattern, patternFonts, PATTERN_MAX_H } from '../src/services/presentationIr/patternLayout';
 import { ptToPx } from '../src/services/presentationIr/irRenderSpec';
@@ -32,6 +32,8 @@ function htmlOf(deck: SlideDeckIr, th: ExportTheme = theme): string {
 const esc = (x: string): string => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const fontPx = (html: string): number[] => [...html.matchAll(/font-size:(\d+)px/g)].map((m) => Number(m[1]));
 const isNative = (html: string, p: PatternId): boolean => html.includes(`data-type="pattern-${p}"`);
+/** A quote's schema caps it (240 characters) below what its slot holds, so its "overfull" case still fits natively. */
+const fitsNatively = (p: PatternId, v: string): boolean => (v !== 'overfull' || p === 'quote') && !(p === 'chevron-process' && v === 'long');
 
 // ── PPTX capture stub ────────────────────────────────────────────────────────
 
@@ -69,7 +71,7 @@ const shapes = (calls: Call[]): string[] => calls.filter((c) => c.method === 'ad
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe('pattern blocks render natively (HTML)', () => {
-    for (const p of WAVE1_PATTERNS) {
+    for (const p of ALL_PATTERNS) {
         for (const v of VARIANTS) {
             it(`${p} / ${v}: every text present and escaped; never below the type floor`, () => {
                 const block = fixture(p, v);
@@ -84,7 +86,7 @@ describe('pattern blocks render natively (HTML)', () => {
                 const sizes = fontPx(patternBits.replace(/<h1[^>]*>.*?<\/h1>/, ''));
                 expect(Math.min(...sizes)).toBeGreaterThanOrEqual(floor);
                 // Overfull content falls back; so do chevron labels too long for two lines.
-                const expectNative = v !== 'overfull' && !(p === 'chevron-process' && v === 'long');
+                const expectNative = fitsNatively(p, v);
                 expect(isNative(html, p)).toBe(expectNative);
             });
 
@@ -97,7 +99,7 @@ describe('pattern blocks render natively (HTML)', () => {
                 host.innerHTML = san.html;
                 const textContent = host.textContent ?? '';
                 for (const t of patternTexts(b)) expect(textContent, t.text).toContain(t.text);
-                if (v !== 'overfull' && !(p === 'chevron-process' && v === 'long')) expect(host.querySelector(`[data-type="pattern-${p}"]`)).not.toBeNull();
+                if (fitsNatively(p, v)) expect(host.querySelector(`[data-type="pattern-${p}"]`)).not.toBeNull();
             });
         }
     }
@@ -143,7 +145,7 @@ describe('pattern blocks render natively (HTML)', () => {
 
     it('a brand minimum font raises pattern type; nothing renders below it', () => {
         const brand = { ...theme, minFont: { body: 14, caption: 14, table: 14, footer: 14 } } as ExportTheme;
-        for (const p of WAVE1_PATTERNS) {
+        for (const p of ALL_PATTERNS) {
             const html = htmlOf(deckOf(fixture(p, 'typical')), brand);
             const sizes = fontPx(html.slice(html.indexOf('data-type="pattern-')).split('</div></div>')[0] ?? '');
             expect(sizes.length).toBeGreaterThan(0);
@@ -152,7 +154,7 @@ describe('pattern blocks render natively (HTML)', () => {
     });
 
     it('a pattern deck validates, and a deck with no pattern block renders byte-identical to before', () => {
-        for (const p of WAVE1_PATTERNS) expect(validateDeckIr(deckOf(fixture(p, 'typical'))).ok, p).toBe(true);
+        for (const p of ALL_PATTERNS) expect(validateDeckIr(deckOf(fixture(p, 'typical'))).ok, p).toBe(true);
         const html = htmlOf(coffeeDeckIr);
         expect(createHash('sha256').update(html).digest('hex')).toBe('252d6195773763bfd644b94527da5f02925109cfd0d625e23a3af1a00815ad7b');
         expect(html.length).toBe(15774);   // pinned under jsdom (node env renders icons differently); equal to HEAD before the pattern renderers
@@ -160,13 +162,15 @@ describe('pattern blocks render natively (HTML)', () => {
 });
 
 describe('pattern layout contract', () => {
-    for (const p of WAVE1_PATTERNS) {
+    for (const p of ALL_PATTERNS) {
         it(`${p}: typical fits the budget, overfull returns null (split, never shrink)`, () => {
             const env = { w: 11.8, maxH: PATTERN_MAX_H, fonts: patternFonts(theme) };
             const typical = layoutPattern(strict(fixture(p, 'typical')), env);
             expect(typical).not.toBeNull();
             expect(typical!.height).toBeLessThanOrEqual(PATTERN_MAX_H);
-            expect(layoutPattern(strict(fixture(p, 'overfull')), env)).toBeNull();
+            // Overfull returns null (split, never shrink); a quote cannot overflow, its schema stops short of the slot.
+            if (p === 'quote') expect(layoutPattern(strict(fixture(p, 'overfull')), env)).not.toBeNull();
+            else expect(layoutPattern(strict(fixture(p, 'overfull')), env)).toBeNull();
             // Every drawn text item is at or above the smallest role floor.
             const floor = Math.min(env.fonts.small, env.fonts.table, env.fonts.body);
             for (const it of typical!.items) if (it.k === 'text' || it.k === 'table') expect(it.pt).toBeGreaterThanOrEqual(floor);
@@ -175,7 +179,7 @@ describe('pattern layout contract', () => {
 });
 
 describe('pattern blocks render natively (PPTX)', () => {
-    for (const p of WAVE1_PATTERNS) {
+    for (const p of ALL_PATTERNS) {
         for (const v of VARIANTS) {
             it(`${p} / ${v}: renders, places every text, editable native objects`, async () => {
                 const block = fixture(p, v);
@@ -194,9 +198,10 @@ describe('pattern blocks render natively (PPTX)', () => {
                 const floor = Math.min(f.small, f.table, f.body);
                 for (const c of calls) if (c.method === 'addText') expect((c.args[1] as { fontSize: number }).fontSize).toBeGreaterThanOrEqual(floor);
                 const kinds = shapes(calls);
-                if (v === 'overfull' || (p === 'chevron-process' && v === 'long')) return;
+                if (!fitsNatively(p, v)) return;
                 if (p === 'chevron-process') expect(kinds.filter((k) => k === 'chevron').length).toBe((b as { steps: unknown[] }).steps.length);
-                if (p === 'from-to') expect(kinds).toContain('rightArrow');
+                if (p === 'from-to' || p === 'before-after') expect(kinds).toContain('rightArrow');
+                if (p === 'agenda' || p === 'risk-matrix') expect(kinds).toContain('ellipse');
                 if (p === 'kpi-row' || p === 'status-cards' || p === 'options-recommendation') expect(kinds).toContain('roundRect');
                 if (p === 'comparison-columns' || p === 'next-steps') expect(calls.some((c) => c.method === 'addTable')).toBe(true);
             });

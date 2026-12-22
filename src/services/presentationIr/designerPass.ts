@@ -27,7 +27,7 @@ import type { MenuEntry } from './designerMenu';
 import { buildSlideMenu, buildEntryBlock } from './designerMenu';
 import { buildDesignerStablePrefix, buildDesignerBody, buildDesignerRepairBody } from './designerPrompts';
 import type { DesignerPatternAnswer, PatternAcceptance } from './designerPatterns';
-import { acceptPatternAnswer } from './designerPatterns';
+import { acceptPatternAnswer, groundDesignedPattern } from './designerPatterns';
 
 /** At most this many slides per designer call (§2.3, audit r1 M5). */
 export const MAX_SLIDES_PER_BATCH = 8;
@@ -292,12 +292,13 @@ function splitSlide(slide: StoryboardSlide, items: readonly SlideItem[], afterIt
 }
 
 /** Replace the outline visual of an IR slide with a designed block; sentence-built blocks replace the paragraph too. */
-function applyDesignedBlock(irSlide: SlideIr, block: Block, consumesSentences: boolean): SlideIr {
+function applyDesignedBlock(irSlide: SlideIr, designed: Block | readonly Block[], consumesSentences: boolean): SlideIr {
+    const added: readonly Block[] = Array.isArray(designed) ? designed : [designed as Block];
     const blocks = irSlide.blocks.filter((b, i) => !(consumesSentences && i === 0 && b.kind === 'paragraph'));
     // The translator emits [paragraph?, visual?]; the visual is the last non-paragraph block.
     const visualIdx = blocks.findIndex((b) => b.kind !== 'paragraph');
-    if (visualIdx >= 0) blocks.splice(visualIdx, 1, block);
-    else blocks.push(block);
+    if (visualIdx >= 0) blocks.splice(visualIdx, 1, ...added);
+    else blocks.push(...added);
     return { ...irSlide, blocks };
 }
 
@@ -324,7 +325,7 @@ export function designedStoryboardToIr(
     const used = new Set(storyboard.slides.map((s) => s.id));
     const expanded: StoryboardSlide[] = [];
     const continuationParent = new Map<string, string>();
-    const blockFor = new Map<string, { block: Block; consumesSentences: boolean }>();
+    const blockFor = new Map<string, { block: Block | readonly Block[]; consumesSentences: boolean }>();
     let hasPattern = false;
     for (const p of plans) {
         const d = decisions.get(p.slide.id) ?? { kind: 'keep' };
@@ -339,8 +340,10 @@ export function designedStoryboardToIr(
             const built = buildEntryBlock(d.entry, p.slide, p.items, { exhibitHeader: d.exhibitHeader, unitPeriod: d.unitPeriod });
             if (built) blockFor.set(p.slide.id, { block: built, consumesSentences: d.entry.itemKind === 'sentence' });
         } else if (d.kind === 'pattern') {
-            blockFor.set(p.slide.id, { block: d.accepted.block, consumesSentences: d.accepted.consumesSentences });
-            hasPattern = true;
+            // Quotes and judgement placements are checked against the catalog, as the translator does for 2x2 and Harvey.
+            blockFor.set(p.slide.id, { block: groundDesignedPattern(d.accepted.block, catalog, translate.judgementVisuals ?? 'always'), consumesSentences: d.accepted.consumesSentences });
+            // A timeline or tree block built by a wave-2 pattern is not a pattern block: the schema version stays.
+            if ((d.accepted.block as { kind?: string }).kind === 'pattern') hasPattern = true;
         }
     }
     const base = translateStoryboardToIr({ ...storyboard, slides: expanded }, catalog, translate);

@@ -16,6 +16,10 @@
 
 import { normalisePatternBlock } from './patternBlocks';
 import { layoutPattern, patternFonts, PATTERN_MAX_H, type PatternColor, type PatternFill, type PatternLayout, type ShapeKind } from './patternLayout';
+import { normaliseTimelineBlock, timelineTableBlocks, TIMELINE_NOTES } from './timelineBlocks';
+import { layoutTimeline } from './timelineLayout';
+import { normaliseTreeBlock, treeListBlocks } from './treeBlocks';
+import { drawTree, treeColors, TREE_WORDS } from './treeSvg';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -23,8 +27,10 @@ import type { ExportTheme } from '../export/exportTheme';
 import { sanitizeSvgMarkup } from '../../utils/svgSanitize';
 import {
     CANVAS, MARGIN, CONTENT_TOP, CONTENT_WIDTH, FOOTER_Y,
-    splitColumns, gridColumns, estimateTextHeight, tableColumnWidths,
+    splitColumns, gridColumns, estimateTextHeight, tableColumnWidths, TRACKER_Y, TRACKER_H, TRACKER_BOTTOM,
 } from './irLayout';
+import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
+import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyleRender';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
 import { reflowFloorPt } from './typeScale';
@@ -37,7 +43,7 @@ import {
 } from './svgAsset';
 import { slideFailureNotice, DEFAULT_PLACEHOLDER_LABEL } from './renderIsolation';
 import { slideFooterLines, DEFAULT_SOURCE_LABEL } from './slideFooter';
-import { sanitizeExportTheme } from './themeSafe';
+import { sanitizeExportTheme, serializeCssFontFamily } from './themeSafe';
 // Type-only — erased at compile, so the pure renderer keeps NO runtime
 // dependency on the Obsidian-bound brand-asset module (plan M6).
 import type { ResolvedBrandAssets } from '../export/brand/brandRenderContext';
@@ -84,6 +90,10 @@ export interface RenderPptxOptions {
     /** Plan §5.2. 'reflow': no shrink-to-fit, no silent row truncation (rows continue on a
      *  continuation slide), text at or above its role floor. Absent/'legacy' → today's output. */
     overflowPolicy?: 'legacy' | 'reflow';
+    /** Section tracker (plan §7.2 R14), already resolved by the caller (`trackerMode`). Absent/'off': no strip. */
+    tracker?: TrackerMode;
+    /** Status-mark colours (plan §7.2): recolour ONLY the status marks of a status-cards pattern. Absent: today's tones. */
+    statusColors?: StatusColors;
     // NOTE(brand): a centred-logo draw on closing slides is deferred. The inert
     // `drawLogo?: boolean` option was removed (audit M14 — no shipped no-op flag);
     // logos still RESOLVE via `brandAssets.logoLightPng/logoDarkPng` for future
@@ -122,6 +132,8 @@ interface RenderState {
     slideBgDark: boolean;
     /** Overflow policy for this export (plan §5.2). */
     reflow: boolean;
+    /** Tracker strip per content slide index (empty when off). */
+    strips: Map<number, TrackerStrip>;
     /** Blocks that did not fit the current slide under reflow: rendered on a continuation slide. */
     continuation?: Block[];
 }
@@ -206,9 +218,9 @@ export async function renderDeckToPptx(
 
     const notices: FidelityNotice[] = [];
     // D2 — validate the theme ONCE at the boundary (config-sourced, not Zod).
-    const safeTheme = sanitizeExportTheme(theme, f =>
-        notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` }));
-    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow' };
+    const safeTheme = withStatusColors(sanitizeExportTheme(theme, f =>
+        notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` })), opts.statusColors);
+    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? safeTheme.houseStyle?.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow', strips: trackerStrips(deck, opts.tracker ?? 'off') };
 
     let pres: PptxLike;
     try {
@@ -304,7 +316,10 @@ interface Box { x: number; y: number; w: number }
 async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: RenderState): Promise<void> {
     const { theme } = st;
     // Safe-area geometry for this archetype (no-op when theme.safeArea absent).
-    const geom = geometryFor(theme, slide.type);
+    const baseGeom = geometryFor(theme, slide.type);
+    const strip = slide.type === 'content' ? st.strips.get(index) : undefined;
+    // The tracker band sits above the title; the content zone never starts inside it.
+    const geom = strip ? { ...baseGeom, top: Math.max(baseGeom.top, TRACKER_BOTTOM) } : baseGeom;
     st.footerY = geom.footerY;
     // Slide background darkness drives the brand-icon variant (dark bg → light
     // icon). Content slides are white unless a per-slide background overrides it;
@@ -348,6 +363,7 @@ async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: Rend
     // Content slide: title + accent UNDERLINE (motif shared with HTML — #2) + blocks.
     // (The old full-width top bar was a PPTX-only motif that diverged from the
     // preview; both now draw a short underline beneath the title.)
+    if (strip) drawTracker(s, strip, geom, st);
     if (slide.title) {
         s.addText(slide.title, { x: geom.left, y: 0.35, w: geom.width, h: 0.6, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.slideTitlePt, bold: true, color: hx(theme.primaryColor) });
         const u = IR_RENDER_SPEC.accentUnderline;
@@ -375,6 +391,23 @@ async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: Rend
     }
     await flowBlocks(s, slide.blocks, { x: geom.left, y: geom.top, w: geom.width }, index, st);
     if (slide.notes) s.addNotes(slide.notes);
+}
+
+/** The section tracker (plan §7.2 R14): one text cell per section, the slide's own bold with an accent underline. */
+function drawTracker(s: SlideLike, strip: TrackerStrip, geom: SlideGeometry, st: RenderState): void {
+    const { theme } = st;
+    const gap = 0.12;
+    const cw = (geom.width - gap * (strip.sections.length - 1)) / strip.sections.length;
+    const pt = IR_RENDER_SPEC.font.footerLinePt(theme);
+    strip.sections.forEach((name, i) => {
+        const on = i === strip.current;
+        const x = geom.left + i * (cw + gap);
+        // Under reflow no text shrinks to fit (audit r2 M5): the name is cut with an ellipsis by code, at the role size, as the HTML cell clips it.
+        const maxChars = Math.max(1, Math.floor(cw / ((pt * 0.6) / 72)));
+        const label = st.reflow && name.length > maxChars ? `${name.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…` : name;
+        s.addText(label, { x, y: TRACKER_Y, w: cw, h: TRACKER_H - 0.04, margin: 0, fontFace: theme.fontFace, fontSize: pt, bold: on, color: on ? hx(theme.primaryColor) : hx(theme.bodyColor), ...(on ? {} : { transparency: 40 }), valign: 'middle', ...(st.reflow ? {} : { fit: 'shrink' as const }) });
+        s.addShape('rect', { x, y: TRACKER_Y + TRACKER_H - 0.03, w: cw, h: 0.03, fill: { color: on ? hx(theme.accentColor) : 'E2E8F0' }, line: { width: 0 } });
+    });
 }
 
 /** Render the user-visible placeholder card for a slide that failed to build
@@ -417,6 +450,10 @@ function clampH(natural: number, box: Box, kind: Block['kind'], slideIndex: numb
 async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: number, st: RenderState): Promise<number> {
     const { theme } = st;
     switch (block.kind) {
+        case 'timeline':
+            return renderTimelinePptx(s, block, box, slideIndex, st);
+        case 'tree':
+            return renderTreePptx(s, block, box, slideIndex, st);
         case 'pattern': {
             // Its own native layout when the content fits at the role-floor type sizes; otherwise
             // the lossless fallback at normal size (split, never shrink — plan §6).
@@ -703,7 +740,7 @@ const PRESET: Record<ShapeKind, string> = {
 };
 
 /** Draw a laid-out pattern as native, editable shapes, text boxes and tables (autofit off). */
-function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState): number {
+function drawPattern(s: SlideLike, lay: Pick<PatternLayout, 'items' | 'height'>, box: Box, st: RenderState): number {
     const { theme } = st;
     for (const it of lay.items) {
         const x = box.x + it.x; const y = box.y + it.y;
@@ -718,7 +755,7 @@ function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState
                 break;
             }
             case 'shape': {
-                const c = patternColor(it.color, theme);
+                const c = (it.status ? statusMarkHex(it.color, theme) : undefined) ?? patternColor(it.color, theme);
                 s.addShape(PRESET[it.shape], {
                     x, y, w: it.w, h: it.h,
                     ...(it.shape === 'chevron' && it.depth ? { rectRadius: it.depth } : {}),
@@ -751,6 +788,45 @@ function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState
         }
     }
     return lay.height;
+}
+
+/** Render a list of fallback blocks one under the other; the height they used. */
+async function renderBlocksStacked(s: SlideLike, blocks: LeafBlock[], box: Box, slideIndex: number, st: RenderState): Promise<number> {
+    let used = 0;
+    for (const b of blocks) {
+        used += await renderBlock(s, b, { ...box, y: box.y + used }, slideIndex, st) + IR_RENDER_SPEC.geometry.blockGapIn;
+    }
+    return Math.max(0, used - IR_RENDER_SPEC.geometry.blockGapIn);
+}
+
+/** A timeline (plan §7.3): native line, circles and text boxes from the shared `timelineLayout`, so it stays editable. */
+async function renderTimelinePptx(s: SlideLike, block: Extract<Block, { kind: 'timeline' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
+    const n = normaliseTimelineBlock(block);
+    if (!n.block) return renderBlocksStacked(s, n.fallback, box, slideIndex, st);
+    const d = layoutTimeline(n.block, { w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), fonts: patternFonts(st.theme) });
+    if (d.kind === 'table') return renderBlocksStacked(s, timelineTableBlocks(n.block, TIMELINE_NOTES.noRoom), box, slideIndex, st);
+    return drawPattern(s, d.layout, box, st);
+}
+
+/** A tree (plan §7.1, O1): the SVG picture, labelled "(not editable)"; the indented list when it is invalid or does not fit. */
+async function renderTreePptx(s: SlideLike, block: Extract<Block, { kind: 'tree' }>, box: Box, slideIndex: number, st: RenderState): Promise<number> {
+    const n = normaliseTreeBlock(block);
+    if (!n.tree) return renderBlocksStacked(s, n.fallback, box, slideIndex, st);
+    const list = (): Promise<number> => renderBlocksStacked(s, treeListBlocks(n.tree?.nodes ?? [], n.tree?.edges ?? []), box, slideIndex, st);
+    const d = drawTree(n.tree, {
+        w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), pt: patternFonts(st.theme).small,
+        fontFamily: st.theme.fontStack ?? serializeCssFontFamily(st.theme.fontFace), colors: treeColors(st.theme),
+    });
+    if (!d) return list();
+    let failed = false;
+    const alt = `${d.alt} (${TREE_WORDS.notEditable})`;
+    addSvgImageSafe({ addImage: (o) => s.addImage({ ...o, altText: alt }) }, d.svg, { x: box.x, y: box.y, w: d.w, h: d.h }, () => { failed = true; }, st.svgCache);
+    if (failed) {
+        st.notices.push({ slideIndex, blockKind: 'tree', severity: 'info', description: 'tree picture could not be placed; shown as an indented list.' });
+        return list();
+    }
+    st.notices.push({ slideIndex, blockKind: 'tree', severity: 'info', description: `tree drawn as a picture (${TREE_WORDS.notEditable}) in PowerPoint.` });
+    return d.h;
 }
 
 const TABLE_ROW_H = 0.35;

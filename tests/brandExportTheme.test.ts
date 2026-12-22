@@ -122,3 +122,14 @@ describe('composeFontStack (M1 — fontStack leads with the embedded primary)', 
         expect(t.fontStack).toContain("'Noto Sans'");
     });
 });
+
+describe('house style reaches the export theme (plan §7.2)', () => {
+    it('is copied without the # and absent when the brand has none', async () => {
+        const { toExportTheme } = await import('../src/services/export/brand/brandExportTheme');
+        const { getDefaultTheme } = await import('../src/services/chat/brandThemeService');
+        const base = getDefaultTheme();
+        expect('houseStyle' in toExportTheme(base)).toBe(false);
+        const t = toExportTheme({ ...base, houseStyle: { tracker: 'on', emphasisColor: '#0A7CFF', statusColors: { green: '#2E7D32', amber: '#B26A00', red: '#C62828', grey: '#757575' } } });
+        expect(t.houseStyle).toEqual({ tracker: 'on', emphasisColor: '0A7CFF', statusColors: { green: '2E7D32', amber: 'B26A00', red: 'C62828', grey: '757575' } });
+    });
+});

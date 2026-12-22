@@ -29,8 +29,10 @@ import { tryExtractJson } from '../../utils/responseParser';
 import { logger } from '../../utils/logger';
 import type { ExportTheme } from '../export/exportTheme';
 import type { SlideDeckIr } from '../presentationIr/slideIr';
-import { renderDeckToHtml } from '../presentationIr/irToHtml';
+import { renderDeckToHtml, type RenderHtmlOptions } from '../presentationIr/irToHtml';
 import { buildIrSystemPrompt, buildIrRepairPrompt, buildIrRefinePrompt, parseIrFromResponse } from '../presentationIr/irPrompts';
+import { irExhibitVocabulary } from '../presentationIr/timelineBlocks';
+import type { PresentationFeaturePolicy } from '../presentationIr/featurePolicy';
 import type { PatternId } from '../presentationIr/patternBlocks';
 import { storyboardMaxTokens } from '../presentationIr/storyboardService';
 
@@ -52,6 +54,8 @@ export interface GenerateIrOptions {
     onRetryStatus?: (seconds: number) => void;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
+    policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
 
 /**
@@ -66,7 +70,7 @@ export async function generateDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
     // When the user attached sources (notes / web-search / folders), thread
     // their resolved content + audience + length through the richer creation
     // prompt; otherwise fall back to the basic note-content prompt.
@@ -101,7 +105,7 @@ export async function generateDeckIr(
             return err(first.error || 'IR generation: LLM returned empty response');
         }
 
-        const parsed = parseIrFromResponse(first.content);
+        const parsed = parseIrFromResponse(first.content, options.policy);
         if (parsed.ok) return parsed;
 
         // One repair retry with the validation error fed back.
@@ -117,13 +121,16 @@ export async function generateDeckIr(
         });
         if (options.signal?.aborted) return err('Aborted');
         if (!retry.success || !retry.content) return err(parsed.error);
-        return parseIrFromResponse(retry.content);
+        return parseIrFromResponse(retry.content, options.policy);
     } catch (e) {
         const msg = e instanceof Error ? e.message : 'Unknown error';
         logger.error('Presentation', `IR generation failed: ${msg}`);
         return err(`IR generation: ${msg}`);
     }
 }
+
+/** The render options a caller may add to the deck HTML build (all absent → today's output). */
+export type DeckHtmlOptions = Pick<RenderHtmlOptions, 'markers' | 'tracker' | 'statusColors'>;
 
 /**
  * Deterministically render a deck IR to the self-contained preview HTML, then
@@ -136,10 +143,16 @@ export function buildHtmlFromDeckIr(
     brandCss: string,
     language?: string,
     placeholderLabel?: string,
-    /** `data-aio-*` markers for the render checks (§5.1); absent/false → today's bytes. */
-    markers?: boolean,
+    /** Render options beyond the label: `markers` (§5.1 render-check markers), `tracker` and `statusColors`
+     *  (§7.2 house style). All absent/off → today's bytes. */
+    options?: DeckHtmlOptions,
 ): Result<string> {
-    const rendered = renderDeckToHtml(deck, exportTheme, markers ? { placeholderLabel, markers } : { placeholderLabel });
+    const extra: DeckHtmlOptions = {
+        ...(options?.markers ? { markers: true } : {}),
+        ...(options?.tracker && options.tracker !== 'off' ? { tracker: options.tracker } : {}),
+        ...(options?.statusColors ? { statusColors: options.statusColors } : {}),
+    };
+    const rendered = renderDeckToHtml(deck, exportTheme, { placeholderLabel, ...extra });
     if (!rendered.ok) return rendered;
 
     // Surface per-slide isolation notices — don't silently drop them (Gemini /
@@ -170,6 +183,8 @@ export interface RefineIrOptions {
     extraSources?: ReadonlyArray<{ ref: string; content: string }>;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
+    policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
 
 /**
@@ -183,7 +198,7 @@ export async function refineDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
     const userPrompt = buildIrRefinePrompt(options.currentDeck, options.userRequest, options.extraSources);
 
     // Whole-deck refine regenerates EVERY slide as one JSON response, so the output
@@ -206,7 +221,7 @@ export async function refineDeckIr(
             return err(first.error || 'IR refine: LLM returned empty response');
         }
 
-        const parsed = parseIrFromResponse(first.content);
+        const parsed = parseIrFromResponse(first.content, options.policy);
         if (parsed.ok) return parsed;
 
         if (options.signal?.aborted) return err('Aborted');
@@ -221,7 +236,7 @@ export async function refineDeckIr(
         });
         if (options.signal?.aborted) return err('Aborted');
         if (!retry.success || !retry.content) return err(parsed.error);
-        return parseIrFromResponse(retry.content);
+        return parseIrFromResponse(retry.content, options.policy);
     } catch (e) {
         const msg = e instanceof Error ? e.message : 'Unknown error';
         logger.error('Presentation', `IR refine failed: ${msg}`);

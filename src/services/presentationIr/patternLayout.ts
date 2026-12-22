@@ -16,7 +16,7 @@
  */
 
 import type { ExportTheme } from '../export/exportTheme';
-import { directionGlyph, statusLabel, type PatternBlock, type StatusWord, type Direction } from './patternBlocks';
+import { directionGlyph, statusLabel, riskLevelLabel, RISK_LEVELS, type PatternBlock, type StatusWord, type Direction } from './patternBlocks';
 import { IR_RENDER_SPEC } from './irRenderSpec';
 import { estimateTextHeight } from './irLayout';
 
@@ -36,7 +36,7 @@ export interface LayoutText {
     pt: number; bold?: boolean; align: 'left' | 'center'; valign: 'top' | 'middle';
     color: PatternColor; /** Tabular figures where the renderer supports them. */ numeric?: boolean;
 }
-export interface LayoutShape { k: 'shape'; shape: ShapeKind; x: number; y: number; w: number; h: number; color: PatternColor; /** Chevron point depth / nothing else. */ depth?: number }
+export interface LayoutShape { k: 'shape'; shape: ShapeKind; x: number; y: number; w: number; h: number; color: PatternColor; /** Chevron point depth / nothing else. */ depth?: number; /** A status mark (the only shape a brand's status colours may recolour). */ status?: true }
 export interface LayoutTable {
     k: 'table'; x: number; y: number; w: number; colW: number[]; rowH: number[];
     headers: string[]; rows: string[][]; pt: number; boldFirstCol: boolean;
@@ -68,6 +68,7 @@ export const PATTERN_WORDS = {
     recommended: 'Recommended', pros: 'Pros', cons: 'Cons',
     action: 'Action', owner: 'Owner', date: 'Date', none: '—',
     up: 'Up', down: 'Down', flat: 'Flat',
+    before: 'Before', after: 'After', current: 'Current', likelihood: 'Likelihood', impact: 'Impact',
 } as const;
 const DIRECTION_WORD: Record<Direction, string> = { up: PATTERN_WORDS.up, down: PATTERN_WORDS.down, flat: PATTERN_WORDS.flat };
 
@@ -133,6 +134,10 @@ export function layoutPattern(block: PatternBlock, env: PatternEnv): PatternLayo
         case 'options-recommendation': return optionsRecommendation(block, env);
         case 'pros-cons': return prosCons(block, env);
         case 'next-steps': return nextSteps(block, env);
+        case 'before-after': return beforeAfter(block, env);
+        case 'agenda': return agenda(block, env);
+        case 'quote': return quotePattern(block, env);
+        case 'risk-matrix': return riskMatrix(block, env);
     }
 }
 
@@ -257,7 +262,7 @@ function statusCards(b: Of<'status-cards'>, env: PatternEnv): PatternLayout | nu
         let cy = y + PAD;
         if (c.status) {
             const m = statusMark(c.status);
-            items.push({ k: 'shape', shape: m.shape, x: x + PAD, y: cy + 0.03, w: 0.2, h: 0.2, color: m.color });
+            items.push({ k: 'shape', shape: m.shape, x: x + PAD, y: cy + 0.03, w: 0.2, h: 0.2, color: m.color, status: true });
             const sh = statusH(c) - 0.04;
             items.push(text(x + PAD + 0.3, cy, inner - 0.3, sh, [statusLabel(c.status)], fonts.small, 'body', { bold: true, valign: 'middle' }));
             cy += sh + 0.04;
@@ -369,4 +374,159 @@ function nextSteps(b: Of<'next-steps'>, env: PatternEnv): PatternLayout | null {
     const headers = [PATTERN_WORDS.action, ...(hasOwner ? [PATTERN_WORDS.owner] : []), ...(hasDate ? [PATTERN_WORDS.date] : [])];
     const rows = b.steps.map((s) => [s.action.text, ...(hasOwner ? [s.owner?.text ?? PATTERN_WORDS.none] : []), ...(hasDate ? [s.date?.text ?? PATTERN_WORDS.none] : [])]);
     return tableLayout('next-steps', env, headers, rows, colW, false);
+}
+
+function beforeAfter(b: Of<'before-after'>, env: PatternEnv): PatternLayout | null {
+    const { w, fonts } = env;
+    const arrowW = 0.6; const side = 0.15;
+    const cw = (w - arrowW - 2 * side) / 2; const inner = cw - 2 * PAD; const bulletW = inner - 0.25;
+    const toX = cw + arrowW + 2 * side;
+    // The fixed "Before" / "After" words are always printed; a stated header names the state beside them.
+    const tagH = Math.max(0.26, textH(PATTERN_WORDS.after, inner, fonts.small) + 0.04);
+    const headH = b.header ? Math.max(textH(b.header.before.text, inner, fonts.sub), textH(b.header.after.text, inner, fonts.sub)) + 0.06 : 0;
+    const pointsH = (pts: readonly { text: string }[]): number => pts.reduce((a, p) => a + textH(p.text, bulletW, fonts.body) + 0.04, 0);
+    const bodyH = Math.max(pointsH(b.before), pointsH(b.after));
+    const h = PAD + tagH + headH + bodyH + PAD;
+    const items: LayoutItem[] = [];
+    const panel = (x: number, tag: string, head: string | undefined, pts: readonly { text: string }[], fill: PatternFill, line: PatternColor | null, tone: PatternColor): void => {
+        items.push(rect(x, 0, cw, h, fill, line, line ? 1 : 0, RADIUS));
+        let y = PAD;
+        items.push(text(x + PAD, y, inner, tagH, [tag], fonts.small, tone, { bold: true, valign: 'middle' }));
+        y += tagH;
+        if (head) {
+            items.push(text(x + PAD, y, inner, headH - 0.06, [head], fonts.sub, 'primary', { bold: true }));
+            y += headH;
+        }
+        items.push(text(x + PAD, y, inner, pointsH(pts), pts.map((p) => p.text), fonts.body, 'body', { bullets: true }));
+    };
+    panel(0, PATTERN_WORDS.before, b.header?.before.text, b.before, 'neutral', null, 'body');
+    panel(toX, PATTERN_WORDS.after, b.header?.after.text, b.after, 'tint', 'accent', 'primary');
+    items.push({ k: 'shape', shape: 'arrow', x: cw + side + (arrowW - 0.45) / 2, y: (h - 0.28) / 2, w: 0.45, h: 0.28, color: 'accent' });
+    return done('before-after', env, items, h);
+}
+
+function agenda(b: Of<'agenda'>, env: PatternEnv): PatternLayout | null {
+    const { w, fonts } = env;
+    const n = b.sections.length;
+    const cols = n > 5 ? 2 : 1;
+    const perCol = Math.ceil(n / cols);
+    const cw = (w - GAP * (cols - 1)) / cols;
+    const d = Math.max(0.38, lineH(fonts.small) + 0.1);
+    const tagW = 1.0;
+    const rowGap = 0.1;
+    const rowH = (s: typeof b.sections[number]): number => {
+        const titleW = cw - 3 * PAD - d - (s.current ? tagW : 0);
+        return Math.max(0.55, textH(s.title.text, titleW, fonts.body) + 0.16, s.current ? textH(PATTERN_WORDS.current, tagW, fonts.small) + 0.1 : 0);
+    };
+    const items: LayoutItem[] = [];
+    const colHeights: number[] = [];
+    for (let c = 0; c < cols; c++) {
+        let y = 0;
+        b.sections.slice(c * perCol, (c + 1) * perCol).forEach((s, k) => {
+            const i = c * perCol + k;
+            const h = rowH(s);
+            const x = c * (cw + GAP);
+            const titleW = cw - 3 * PAD - d - (s.current ? tagW : 0);
+            if (s.current) items.push(rect(x, y, cw, h, 'tint', 'accent', 2, RADIUS));
+            items.push({ k: 'shape', shape: 'circle', x: x + PAD, y: y + (h - d) / 2, w: d, h: d, color: s.current ? 'accent' : 'primary' });
+            items.push(text(x + PAD, y + (h - d) / 2, d, d, [String(i + 1)], fonts.small, s.current ? 'onAccent' : 'white', { bold: true, align: 'center', valign: 'middle', numeric: true }));
+            items.push(text(x + 2 * PAD + d, y, titleW, h, [s.title.text], fonts.body, s.current ? 'primary' : 'body', { bold: !!s.current, valign: 'middle' }));
+            if (s.current) items.push(text(x + cw - PAD - tagW, y, tagW, h, [PATTERN_WORDS.current], fonts.small, 'primary', { bold: true, valign: 'middle' }));
+            y += h + rowGap;
+        });
+        colHeights.push(y - rowGap);
+    }
+    return done('agenda', env, items, Math.max(...colHeights));
+}
+
+/** Quote type sizes, largest first; every one stays above the body floor (a brand's floor lifts the list). */
+const QUOTE_SIZES = [28, 24, 20] as const;
+
+function quotePattern(b: Of<'quote'>, env: PatternEnv): PatternLayout | null {
+    const { w, fonts } = env;
+    const gutter = 0.85; const tw = w - gutter;
+    const GLYPH_PT = 54;
+    for (const sz of QUOTE_SIZES) {
+        if (sz < fonts.body) continue;
+        const items: LayoutItem[] = [];
+        let y = 0;
+        b.quotes.forEach((q, i) => {
+            const qh = textH(q.text.text, tw, sz);
+            const attr = q.attribution ? `\u2014 ${q.attribution.text}` : '';
+            const ah = attr ? textH(attr, tw, fonts.body) : 0;
+            const blockH = Math.max(0.8, qh + (attr ? 0.1 + ah : 0));
+            items.push(text(0, y, gutter - 0.1, 0.8, ['\u201C'], GLYPH_PT, 'accent', { bold: true }));
+            items.push(text(gutter, y, tw, qh, [q.text.text], sz, 'primary', { bold: true }));
+            if (attr) items.push(text(gutter, y + qh + 0.1, tw, ah, [attr], fonts.body, 'body'));
+            y += blockH + (i < b.quotes.length - 1 ? 0.35 : 0);
+        });
+        if (y <= env.maxH + 1e-6) return done('quote', env, items, y);
+    }
+    return null;
+}
+
+function riskMatrix(b: Of<'risk-matrix'>, env: PatternEnv): PatternLayout | null {
+    const { w, fonts } = env;
+    const gridW = Math.min(w * 0.5, 5.6); const headW = 1.15; const cg = 0.06;
+    const cwid = (gridW - headW - 2 * cg) / 3;
+    const legendW = w - gridW - GAP;
+    if (legendW < 2.5) return null;
+    const d = Math.max(0.34, lineH(fonts.small) + 0.1);
+    const perRow = Math.floor((cwid - 0.08) / (d + 0.06));
+    if (perRow < 1) return null;
+    const level = (l: typeof RISK_LEVELS[number]): number => RISK_LEVELS.indexOf(l);
+    // Row 0 is the highest likelihood; column 0 the lowest impact.
+    const cell = (r: number, c: number): number[] => b.risks.flatMap((x, i) => (level(x.likelihood) === 2 - r && level(x.impact) === c ? [i] : []));
+    const words = RISK_LEVELS.map((l) => riskLevelLabel(l));
+    if (words.some((x) => textH(x, headW, fonts.small) > lineH(fonts.small) + 0.1)) return null;
+    const titleH = textH(PATTERN_WORDS.likelihood, gridW, fonts.small) + 0.04;
+    const rowHs = [0, 1, 2].map((r) => Math.max(0.9, ...[0, 1, 2].map((c) => Math.ceil(cell(r, c).length / perRow) * (d + 0.06) + 0.1)));
+    const hdrH = lineH(fonts.small) + 0.1;
+    const impH = textH(PATTERN_WORDS.impact, gridW, fonts.small) + 0.04;
+    const items: LayoutItem[] = [];
+    items.push(text(0, 0, gridW, titleH, [PATTERN_WORDS.likelihood], fonts.small, 'body', { bold: true }));
+    let y = titleH;
+    for (let r = 0; r < 3; r++) {
+        items.push(text(0, y, headW - 0.08, rowHs[r], [words[2 - r]], fonts.small, 'body', { valign: 'middle' }));
+        for (let c = 0; c < 3; c++) {
+            const x = headW + c * (cwid + cg);
+            const score = (2 - r) + c;
+            items.push(rect(x, y, cwid, rowHs[r], score >= 3 ? 'tint' : score === 2 ? 'neutral' : 'white', score === 4 ? 'accent' : 'rule', score === 4 ? 3 : 1, 0.04));
+            cell(r, c).forEach((idx, k) => {
+                const cx = x + 0.04 + (k % perRow) * (d + 0.06); const cy = y + 0.05 + Math.floor(k / perRow) * (d + 0.06);
+                items.push({ k: 'shape', shape: 'circle', x: cx, y: cy, w: d, h: d, color: 'primary' });
+                items.push(text(cx, cy, d, d, [String(idx + 1)], fonts.small, 'white', { bold: true, align: 'center', valign: 'middle', numeric: true }));
+            });
+        }
+        y += rowHs[r] + cg;
+    }
+    for (let c = 0; c < 3; c++) {
+        items.push(text(headW + c * (cwid + cg), y, cwid, hdrH, [words[c]], fonts.small, 'body', { align: 'center', valign: 'middle' }));
+    }
+    y += hdrH;
+    items.push(text(headW, y, 3 * cwid + 2 * cg, impH, [PATTERN_WORDS.impact], fonts.small, 'body', { bold: true, align: 'center' }));
+    y += impH;
+    // The legend: number, label, and the rating in words, so the grid cell is never the only signal.
+    // Beyond five risks it runs in two columns, so eight still fit above the floor.
+    const lcols = b.risks.length > 5 ? 2 : 1;
+    const lcw = (legendW - (lcols - 1) * GAP) / lcols; const lw = lcw - d - 0.12;
+    const perLcol = Math.ceil(b.risks.length / lcols);
+    let legendH = 0;
+    for (let c = 0; c < lcols; c++) {
+        const lx = gridW + GAP + c * (lcw + GAP);
+        let ly = 0;
+        b.risks.slice(c * perLcol, (c + 1) * perLcol).forEach((x, k) => {
+            const i = c * perLcol + k;
+            const rating = `${PATTERN_WORDS.likelihood} ${riskLevelLabel(x.likelihood)} \u00B7 ${PATTERN_WORDS.impact} ${riskLevelLabel(x.impact)}`;
+            const lh = textH(x.label.text, lw, fonts.body); const rh = textH(rating, lw, fonts.small);
+            const eh = Math.max(d, lh + rh);
+            items.push({ k: 'shape', shape: 'circle', x: lx, y: ly + 0.02, w: d, h: d, color: 'primary' });
+            items.push(text(lx, ly + 0.02, d, d, [String(i + 1)], fonts.small, 'white', { bold: true, align: 'center', valign: 'middle', numeric: true }));
+            items.push(text(lx + d + 0.12, ly, lw, lh, [x.label.text], fonts.body, 'primary', { bold: true }));
+            items.push(text(lx + d + 0.12, ly + lh, lw, rh, [rating], fonts.small, 'body'));
+            ly += eh + 0.1;
+        });
+        legendH = Math.max(legendH, ly - 0.1);
+    }
+    return done('risk-matrix', env, items, Math.max(y, legendH));
 }

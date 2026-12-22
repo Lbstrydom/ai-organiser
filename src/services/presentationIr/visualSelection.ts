@@ -63,6 +63,7 @@ function nameIn(entry: VisualCapability, stage: Stage): string {
 function listedEntries(stage: Stage, policy: PresentationFeaturePolicy): VisualCapability[] {
     return eligibleCapabilities(policy).filter((c) =>
         c.irKind !== 'pattern'
+        && !c.patternId
         && c.relationships.some((r) => r !== 'text')
         && (stage === 'ir' || c.phase1Type !== undefined));
 }

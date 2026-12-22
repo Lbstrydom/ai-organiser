@@ -74,6 +74,26 @@ export function fixture(p: PatternId, v: Variant): Raw {
                 ...(v === 'min' ? {} : { owner: T(`Owner ${i + 1}`), date: T(`2027-0${(i % 9) + 1}-15`) }),
             })) };
         }
+        case 'before-after': {
+            const n = v === 'min' ? 1 : v === 'max' || v === 'overfull' ? 5 : 3;
+            return { ...k, ...(v === 'min' ? {} : { header: { before: s('Old way', 0, v === 'long'), after: s('New way', 0, v === 'long') } }),
+                before: many(n, (i) => s('Before', i, long)), after: many(v === 'typical' ? 2 : n, (i) => s('After', i, long)) };
+        }
+        case 'agenda': {
+            const n = v === 'min' ? 3 : v === 'max' || v === 'overfull' ? 8 : 5;
+            return { ...k, sections: many(n, (i) => ({ title: s('Section', i, long), ...(i === 1 ? { current: true } : {}) })) };
+        }
+        case 'quote': {
+            // A quote is capped at 240 characters by its schema, below what the slot holds: "overfull" is the fullest content.
+            const n = v === 'min' ? 1 : 2;
+            const body = (i: number): string => (v === 'overfull' ? LONG(`Said${i}`, 240) : v === 'long' ? LONG(`Said${i}`, 160) : `Said ${i + 1} R&D <x> in two days`);
+            return { ...k, quotes: many(n, (i) => ({ text: T(body(i)), ...(v === 'min' ? {} : { attribution: T(v === 'overfull' ? LONG(`Person${i}`, 60) : `Person ${i + 1}, Customer`) }) })) };
+        }
+        case 'risk-matrix': {
+            const n = v === 'min' ? 2 : v === 'max' || v === 'overfull' ? 8 : 5;
+            const lv = ['low', 'medium', 'high'] as const;
+            return { ...k, risks: many(n, (i) => ({ label: v === 'overfull' ? T(LONG(`Risk${i}`, 400)) : s('Risk', i, v === 'long'), likelihood: lv[i % 3], impact: lv[(i * 2 + 1) % 3] })) };
+        }
     }
 }
 

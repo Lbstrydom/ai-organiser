@@ -16,14 +16,17 @@ import { ok, err } from '../../core/result';
 import type { StoryboardSlide } from './consultantStoryboard';
 import type { Block } from './slideIr';
 import type { SlideItem } from './designerItems';
-import { numberTokens } from './designerItems';
+import { numberTokens, tableOf } from './designerItems';
+import { buildExhibit, exhibitShape, isExhibitPattern } from './designerExhibits';
 import type { MenuEntry, MenuSlot } from './designerMenu';
 import { registerPatternEntryBuilder } from './designerMenu';
 import type { VisualCapability } from './visualCapabilities';
 import { budgetFor } from './slotBudgets';
 import { contentWords } from './slideDefects';
 import type { Direction, PatternBlock, PatternId, PatternText, StatusWord } from './patternBlocks';
-import { DIRECTIONS, STATUS_WORDS, isPatternId, parsePatternBlock } from './patternBlocks';
+import { DIRECTIONS, RISK_LEVELS, STATUS_WORDS, groundJudgementBlock, groundQuoteBlock, isPatternId, parsePatternBlock, verbatimQuote } from './patternBlocks';
+import type { RiskLevel } from './patternBlocks';
+import type { EvidenceSpan } from './consultantStoryboard';
 import synonymsJson from './data/status-synonyms.json';
 
 export interface DesignerPatternAnswer {
@@ -50,12 +53,6 @@ const rowsOf = (items: readonly SlideItem[]): SlideItem[] => items.filter((i) =>
 
 /** Outline visuals with no payload: a sentence pattern replaces nothing but the paragraph. */
 const PROSE_VISUALS: ReadonlySet<string> = new Set(['bullets', 'stat-grid', 'process-flow', 'none']);
-
-function tableOf(slide: StoryboardSlide): { columns: string[]; rows: string[][] } | null {
-    const v = slide.visual_data;
-    if (v.type !== 'table') return null;
-    return { columns: v.columns, rows: v.rows.map((r) => r.cells.map((c) => c.value ?? c.text)) };
-}
 
 const isNumeric = (s: string): boolean => /^[\s$€£~≈<>+-]*\d[\d,.]*\s*(?:%|[kmbt]n?|bn|x)?\s*$/i.test(s);
 
@@ -108,6 +105,9 @@ interface Shape {
     readonly count: number;
 }
 
+const QUOTED = /["\u201C][^"\u201C\u201D]{3,}["\u201D]/;
+const RISKY = /\brisks?\b/i;
+
 /** The shape a pattern takes on this slide, or null when the slide's items do not fit it. */
 function shapeFor(id: PatternId, slide: StoryboardSlide, items: readonly SlideItem[]): Shape | null {
     const s = sentencesOf(items);
@@ -159,6 +159,24 @@ function shapeFor(id: PatternId, slide: StoryboardSlide, items: readonly SlideIt
         case 'next-steps':
             if (!prose || slide.role !== 'recommendation' || s.length < 2 || s.length > 7) return null;
             return { itemKind: 'sentence', count: s.length, slots: [slot('steps', s.length, s.length, cap('next-steps', 'action'), 'sentence')] };
+        case 'before-after':
+            if (!prose || s.length < 2 || s.length > 10) return null;
+            return { itemKind: 'sentence', count: s.length, slots: [slot('before', 1, 5, cap('before-after', 'point'), 'sentence'), slot('after', 1, 5, cap('before-after', 'point'), 'sentence')] };
+        case 'agenda':
+            // Built by code from the deck's sections (§6.1 row 12): the slide's own items never form one.
+            return null;
+        case 'quote': {
+            // A person's words: one or two sentences, at least one carrying a quotation. The pattern keeps only quoted words.
+            if (!prose || s.length < 1 || s.length > 2 || !s.some((x) => QUOTED.test(x.text))) return null;
+            if (s.some((x) => x.text.length > cap('quote', 'text'))) return null;
+            return { itemKind: 'sentence', count: s.length, slots: [slot('quotes', s.length, s.length, cap('quote', 'text'), 'sentence')] };
+        }
+        case 'risk-matrix': {
+            if (!prose || s.length < 2 || s.length > 8) return null;
+            // A risk assessment: the title or a sentence says so.
+            if (![slide.action_title, ...s.map((x) => x.text)].some((x) => RISKY.test(x))) return null;
+            return { itemKind: 'sentence', count: s.length, slots: [slot('risks', s.length, s.length, cap('risk-matrix', 'label'), 'sentence')] };
+        }
     }
 }
 
@@ -191,6 +209,16 @@ export function recommendedOption(names: readonly string[], title: string): numb
 
 /** The menu entry for a pattern registry entry, or null when this slide's items do not fit it. */
 export function buildPatternEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
+    if (cap.patternId && isExhibitPattern(cap.patternId)) {
+        // Wave-2 shapes of the timeline and tree blocks (PR 7): built whole from the outline's table.
+        const ex = exhibitShape(cap.patternId, slide, items);
+        if (!ex) return null;
+        return {
+            id: cap.id, kind: 'pattern', irKind: cap.irKind, patternId: cap.patternId, itemKind: ex.itemKind,
+            minItems: ex.count, maxItems: ex.count, maxLabelChars: cap.capacity.maxLabelChars,
+            use: cap.pickWhen ?? cap.intendedUse, ...(cap.neverReadAs ? { never: cap.neverReadAs } : {}), slots: ex.slots,
+        };
+    }
     if (!cap.patternId || !isPatternId(cap.patternId)) return null;
     const shape = shapeFor(cap.patternId, slide, items);
     if (!shape) return null;
@@ -264,6 +292,9 @@ interface SlotEntry {
     readonly status?: string;
     readonly delta?: string;
     readonly direction?: string;
+    readonly attribution?: string;
+    readonly likelihood?: string;
+    readonly impact?: string;
 }
 
 function readSlot(slots: Record<string, unknown>, name: string): SlotEntry[] | null {
@@ -276,7 +307,7 @@ function readSlot(slots: Record<string, unknown>, name: string): SlotEntry[] | n
         const o = e as Record<string, unknown>;
         if (typeof o.itemRef !== 'string') return null;
         const str = (k: string): string | undefined => (typeof o[k] === 'string' && (o[k]).trim() ? (o[k]).trim() : undefined);
-        out.push({ itemRef: o.itemRef, label: str('label'), status: str('status'), delta: str('delta'), direction: str('direction') });
+        out.push({ itemRef: o.itemRef, label: str('label'), status: str('status'), delta: str('delta'), direction: str('direction'), attribution: str('attribution'), likelihood: str('likelihood'), impact: str('impact') });
     }
     return out;
 }
@@ -336,6 +367,67 @@ function finish(block: PatternBlock, consumesSentences: boolean): Result<Pattern
     return parsed ? ok({ block: parsed as unknown as Block, consumesSentences }) : err('pattern-shape');
 }
 
+const isRiskLevel = (v: string | undefined): v is RiskLevel => v !== undefined && (RISK_LEVELS as readonly string[]).includes(v);
+
+/**
+ * Two ordered lists of the slide's sentences (pros and cons, before and after): every sentence
+ * is used once, each list keeps the outline's order, and a text over the point budget is refused.
+ */
+function twoSides(first: SlotEntry[] | string, second: SlotEntry[] | string, s: readonly SlideItem[], max: number): Result<[PatternText[], PatternText[]]> {
+    if (typeof first === 'string') return err(first);
+    if (typeof second === 'string') return err(second);
+    const refs = [...first, ...second].map((e) => e.itemRef);
+    if (refs.some((ref) => !s.some((i) => i.itemId === ref))) return err('foreign-item');
+    if (new Set(refs).size !== refs.length) return err('duplicate-item');
+    if (refs.length !== s.length) return err('missing-item');
+    const side = (entries: readonly SlotEntry[]): Result<PatternText[]> => {
+        const order = entries.map((e) => s.findIndex((i) => i.itemId === e.itemRef));
+        if (order.some((v, j) => j > 0 && v < order[j - 1])) return err('reordered');
+        const out: PatternText[] = [];
+        for (const e of entries) {
+            const item = s.find((i) => i.itemId === e.itemRef)!;
+            const lab = labelled(item, e, max);
+            if (!lab.ok) return lab;
+            out.push(lab.value.shortened ? txt(item) : lab.value.label);
+        }
+        return ok(out);
+    };
+    const a = side(first);
+    if (!a.ok) return a;
+    const b = side(second);
+    if (!b.ok) return b;
+    return ok([a.value, b.value]);
+}
+
+/**
+ * The agenda of a deck, built by code from its sections (§6.1 row 12; the model never writes it).
+ * Null when there are fewer than three sections, more than eight, or one is empty or over the title budget.
+ */
+export function buildAgendaBlock(sectionLabels: readonly string[], currentIndex?: number): PatternBlock | null {
+    const titles = sectionLabels.map((x) => x.trim());
+    if (titles.length < 3 || titles.length > 8 || titles.some((x) => x.length === 0 || x.length > cap('agenda', 'title'))) return null;
+    return parsePatternBlock({
+        kind: 'pattern', pattern: 'agenda',
+        sections: titles.map((title, i) => ({ title: { text: title }, ...(i === currentIndex ? { current: true } : {}) })),
+    });
+}
+
+/**
+ * Checks an accepted pattern against the deck's evidence catalog, as the translator does for the 2x2
+ * and Harvey: a `quote` stays a quote only where its words are an exact substring of a span it cites
+ * (else a plain paragraph); a `risk-matrix` follows `judgementVisuals` (every placement cites a span
+ * that resolves, else the table of the risks). Any other block passes through unchanged.
+ */
+export function groundDesignedPattern(block: Block, catalog: readonly EvidenceSpan[], mode: 'always' | 'grounded-only' | 'off' = 'always'): Block[] {
+    const parsed = parsePatternBlock(block);
+    if (!parsed) return [block];
+    const spans = new Map(catalog.map((c) => [c.id, c.text] as const));
+    if (parsed.pattern === 'quote') {
+        return groundQuoteBlock(parsed, (q) => (q.text.evidenceIds ?? []).flatMap((id) => (spans.has(id) ? [spans.get(id)!] : []))) as unknown as Block[];
+    }
+    return [groundJudgementBlock(parsed, new Set(spans.keys()), mode) as unknown as Block];
+}
+
 export function acceptPatternAnswer(
     answer: DesignerPatternAnswer,
     entry: MenuEntry,
@@ -344,6 +436,7 @@ export function acceptPatternAnswer(
     slide?: StoryboardSlide,
 ): Result<PatternAcceptance> {
     try {
+        if (slide && entry.patternId && isExhibitPattern(entry.patternId)) return buildExhibit(entry.patternId, answer.slots ?? {}, slide, items);
         if (!slide || !entry.patternId || !isPatternId(entry.patternId)) return err('pattern-unknown');
         const slots = answer.slots ?? {};
         const known = new Set((entry.slots ?? []).map((s) => s.name));
@@ -465,31 +558,14 @@ function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardS
             }, false);
         }
         case 'pros-cons': {
-            const pros = read('pros');
-            const cons = read('cons');
-            if (typeof pros === 'string') return err(pros);
-            if (typeof cons === 'string') return err(cons);
-            const refs = [...pros, ...cons].map((e) => e.itemRef);
-            if (refs.some((ref) => !s.some((i) => i.itemId === ref))) return err('foreign-item');
-            if (new Set(refs).size !== refs.length) return err('duplicate-item');
-            if (refs.length !== s.length) return err('missing-item');
-            const side = (entries: readonly SlotEntry[]): Result<PatternText[]> => {
-                const order = entries.map((e) => s.findIndex((i) => i.itemId === e.itemRef));
-                if (order.some((v, j) => j > 0 && v < order[j - 1])) return err('reordered');
-                const out: PatternText[] = [];
-                for (const e of entries) {
-                    const item = s.find((i) => i.itemId === e.itemRef)!;
-                    const lab = labelled(item, e, cap('pros-cons', 'point'));
-                    if (!lab.ok) return lab;
-                    out.push(lab.value.shortened ? txt(item) : lab.value.label);
-                }
-                return ok(out);
-            };
-            const p = side(pros);
-            if (!p.ok) return p;
-            const c = side(cons);
-            if (!c.ok) return c;
-            return finish({ kind: 'pattern', pattern: 'pros-cons', pros: p.value, cons: c.value }, true);
+            const sides = twoSides(read('pros'), read('cons'), s, cap('pros-cons', 'point'));
+            if (!sides.ok) return sides;
+            return finish({ kind: 'pattern', pattern: 'pros-cons', pros: sides.value[0], cons: sides.value[1] }, true);
+        }
+        case 'before-after': {
+            const sides = twoSides(read('before'), read('after'), s, cap('before-after', 'point'));
+            if (!sides.ok) return sides;
+            return finish({ kind: 'pattern', pattern: 'before-after', before: sides.value[0], after: sides.value[1] }, true);
         }
         case 'next-steps': {
             const steps = read('steps');
@@ -505,6 +581,42 @@ function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardS
                 out.push({ action: txt(s[k]) });
             }
             return finish({ kind: 'pattern', pattern: 'next-steps', steps: out }, true);
+        }
+        case 'agenda': return err('built-by-code');
+        case 'quote': {
+            const entries = read('quotes');
+            if (typeof entries === 'string') return err(entries);
+            const aligned = alignToPool(entries, s);
+            if (typeof aligned === 'string') return err(aligned);
+            const out: PatternOf<'quote'>['quotes'] = [];
+            for (let k = 0; k < s.length; k++) {
+                const e = aligned[k];
+                if (!e) return err('missing-item');
+                // The quoted words are an exact substring of the item (trimmed whitespace only); an altered quote is never shown as one.
+                const exact = verbatimQuote(e.label ?? s[k].text, [s[k].text]);
+                if (exact === null) return err('not-verbatim');
+                if (exact.length > cap('quote', 'text')) return err('over-budget');
+                // An attribution is the item's own words too.
+                if (e.attribution !== undefined && (e.attribution.length > cap('quote', 'attribution') || !s[k].text.includes(e.attribution))) return err('new-wording');
+                out.push({ text: txt(s[k], exact), ...(e.attribution ? { attribution: txt(s[k], e.attribution) } : {}) });
+            }
+            return finish({ kind: 'pattern', pattern: 'quote', quotes: out }, true);
+        }
+        case 'risk-matrix': {
+            const entries = read('risks');
+            if (typeof entries === 'string') return err(entries);
+            const aligned = alignToPool(entries, s);
+            if (typeof aligned === 'string') return err(aligned);
+            const out: PatternOf<'risk-matrix'>['risks'] = [];
+            for (let k = 0; k < s.length; k++) {
+                const e = aligned[k];
+                if (!e) return err('missing-item');
+                if (!isRiskLevel(e.likelihood) || !isRiskLevel(e.impact)) return err('bad-level');
+                const lab = labelled(s[k], e, cap('risk-matrix', 'label'));
+                if (!lab.ok) return lab;
+                out.push({ label: lab.value.label, likelihood: e.likelihood, impact: e.impact });
+            }
+            return finish({ kind: 'pattern', pattern: 'risk-matrix', risks: out }, true);
         }
     }
 }

@@ -850,6 +850,270 @@
       "pickWhen": "the closing slide lists what happens next",
       "neverReadAs": "commitments not made in the source",
       "ifItDoesNotFit": "split the slide, or use bullets"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "one to five points describing the state before",
+        "one to five points describing the state after"
+      ],
+      "forbiddenInterpretations": [
+        "a point moved to the other side",
+        "a cause between the two states"
+      ],
+      "irKind": "pattern",
+      "id": "before-after",
+      "patternId": "before-after",
+      "intendedUse": "two panels that describe a state before and the state after a change",
+      "relationships": [
+        "structure",
+        "sequence"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 10,
+        "maxLabelChars": 90
+      },
+      "fallback": "table",
+      "pickWhen": "the message is a change that is easiest to read as the whole state before beside the whole state after",
+      "neverReadAs": "a causal chain",
+      "ifItDoesNotFit": "split the slide, or use a from-to table"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "the deck's own sections, built by code"
+      ],
+      "forbiddenInterpretations": [
+        "a section the storyline does not have"
+      ],
+      "irKind": "pattern",
+      "id": "agenda",
+      "patternId": "agenda",
+      "intendedUse": "a numbered list of the deck's sections with the current one highlighted",
+      "relationships": [
+        "sequence",
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 3,
+        "maxItems": 8,
+        "maxLabelChars": 50
+      },
+      "fallback": "bullets",
+      "pickWhen": "the deck has three or more sections and a reader needs the road map (built by code, never written by the model)",
+      "neverReadAs": "a ranking",
+      "ifItDoesNotFit": "use a numbered list"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "one or two sentences that hold a person's own words in quotation marks"
+      ],
+      "forbiddenInterpretations": [
+        "words that are not a verbatim part of a cited source",
+        "an attribution the source does not state"
+      ],
+      "irKind": "pattern",
+      "id": "quote",
+      "patternId": "quote",
+      "intendedUse": "one or two verbatim quotations shown large",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 2,
+        "maxLabelChars": 240
+      },
+      "fallback": "callout",
+      "pickWhen": "the evidence is a person's own words (an interview, a customer comment)",
+      "neverReadAs": "a paraphrase",
+      "ifItDoesNotFit": "show the words as a plain paragraph"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "two to eight risks",
+        "a likelihood and an impact per risk from low, medium or high",
+        "an evidence id per placement"
+      ],
+      "forbiddenInterpretations": [
+        "a placement not backed by a cited span",
+        "a score read as a measurement"
+      ],
+      "irKind": "pattern",
+      "id": "risk-matrix",
+      "patternId": "risk-matrix",
+      "intendedUse": "risks placed on a three by three grid of likelihood and impact",
+      "relationships": [
+        "rating",
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 8,
+        "maxLabelChars": 40
+      },
+      "fallback": "table",
+      "pickWhen": "the slide is a risk assessment and each risk is rated for likelihood and impact",
+      "neverReadAs": "a measured probability",
+      "ifItDoesNotFit": "show a table of the risks and their ratings"
+    },
+    {
+      "gate": "timeline",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "two to twelve milestones",
+        "a date or phase per milestone, as the evidence states it",
+        "a planned or sourced mark per milestone"
+      ],
+      "forbiddenInterpretations": [
+        "a date the evidence does not state",
+        "evenly spaced phases read as durations",
+        "a plan read as a recorded fact"
+      ],
+      "id": "timeline",
+      "irKind": "timeline",
+      "intendedUse": "dated or phased milestones on one line, with progress status kept apart from where each date comes from",
+      "relationships": [
+        "time-series",
+        "sequence"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 12,
+        "maxLabelChars": 40
+      },
+      "fallback": "table",
+      "pickWhen": "the message is when things happen or in what phase order, and the dates or phases are stated in the input",
+      "neverReadAs": "a schedule commitment unless the milestone is sourced",
+      "ifItDoesNotFit": "show a table of every milestone with its date or phase, status and provenance"
+    },
+    {
+      "gate": "tree",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "one root",
+        "at most 15 nodes in at most three levels below the root",
+        "a parent for every other node"
+      ],
+      "forbiddenInterpretations": [
+        "a node count read as importance",
+        "a reporting line invented from a layout"
+      ],
+      "id": "tree",
+      "irKind": "tree",
+      "intendedUse": "an issue tree, an organisation or a workstream breakdown as nodes and edges",
+      "relationships": [
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 15,
+        "maxLabelChars": 40
+      },
+      "fallback": "bullets",
+      "pickWhen": "the message is how one thing breaks down into parts, or who reports to whom",
+      "neverReadAs": "a sequence or a ranking",
+      "ifItDoesNotFit": "show an indented list of every node"
+    },
+    {
+      "gate": "timeline",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "two to twelve phases or dated milestones the input states, one per table row or one \"phase: milestone\" sentence"
+      ],
+      "forbiddenInterpretations": [
+        "a date the evidence does not state",
+        "a plan read as a recorded fact"
+      ],
+      "irKind": "timeline",
+      "id": "roadmap",
+      "patternId": "roadmap",
+      "intendedUse": "the phased or dated milestones of a plan, drawn as the timeline block with every milestone marked planned",
+      "relationships": [
+        "time-series",
+        "sequence"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 12,
+        "maxLabelChars": 60
+      },
+      "fallback": "table",
+      "pickWhen": "the slide is a plan whose phases or dates are stated in its table rows or its \"phase: milestone\" sentences",
+      "neverReadAs": "a committed schedule",
+      "ifItDoesNotFit": "keep the outline visual, or show a table of every milestone with its date or phase"
+    },
+    {
+      "gate": "tree",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a table whose first column holds one root and whose further columns break it down, one path per row",
+        "at most 15 nodes in at most three levels below the root"
+      ],
+      "forbiddenInterpretations": [
+        "a node count read as importance",
+        "a sub-question the input does not state"
+      ],
+      "irKind": "tree",
+      "id": "issue-tree",
+      "patternId": "issue-tree",
+      "intendedUse": "a question decomposed into sub-questions, drawn as the tree block (type issue)",
+      "relationships": [
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 15,
+        "maxLabelChars": 50
+      },
+      "fallback": "bullets",
+      "pickWhen": "the slide breaks one question into sub-questions, one path per table row",
+      "neverReadAs": "a sequence or a ranking",
+      "ifItDoesNotFit": "keep the outline visual, or show an indented list of every node"
+    },
+    {
+      "gate": "tree",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a table of named people or roles with a \"reports to\" column the input states",
+        "exactly one person who reports to no one"
+      ],
+      "forbiddenInterpretations": [
+        "a reporting line the input does not state",
+        "a person or role the input does not name"
+      ],
+      "irKind": "tree",
+      "id": "team-org",
+      "patternId": "team-org",
+      "intendedUse": "named roles and the reporting lines the input states, drawn as the tree block (type org)",
+      "relationships": [
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 12,
+        "maxLabelChars": 40
+      },
+      "fallback": "table",
+      "pickWhen": "the slide states who reports to whom, in a table with a reports-to column",
+      "neverReadAs": "a ranking of people",
+      "ifItDoesNotFit": "keep the outline visual, or show the table as it is"
     }
   ]
 }

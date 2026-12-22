@@ -16,7 +16,7 @@ function neutralise(s: string): string {
 }
 
 /** How a pattern answer is filled (only while patterns are on, so the prefix is unchanged otherwise). */
-const PATTERN_RULES = `- A pattern answer fills each listed slot with entries {"itemRef": "<item id>"} for the slot's items, in the outline's order. Optional fields, each checked by code: "label" (a shorter label, as above), "status" (on a status card: one of on-track, at-risk, off-track, done, not-started, only when the item states it), "delta" and "direction" (on every KPI tile: a change the slide states, as written, and up, down or flat). For options-recommendation, the slot "recommended" holds the one option the title recommends. For pros-cons, every sentence goes once into "pros" or "cons".
+const PATTERN_RULES = `- A pattern answer fills each listed slot with entries {"itemRef": "<item id>"} for the slot's items, in the outline's order. Optional fields, each checked by code: "label" (a shorter label, as above), "status" (on a status card: one of on-track, at-risk, off-track, done, not-started, only when the item states it), "delta" and "direction" (on every KPI tile: a change the slide states, as written, and up, down or flat). For options-recommendation, the slot "recommended" holds the one option the title recommends. For pros-cons, every sentence goes once into "pros" or "cons"; for before-after, once into "before" or "after". For a quote, "label" holds the quoted words copied exactly from the item and "attribution" a name or role copied from it. For a risk matrix, each entry carries "likelihood" and "impact", each one of low, medium, high.
 `;
 
 /** Repair rounds only: how to read a slide's <findings> (only while deck repair is on). */

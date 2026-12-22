@@ -10,6 +10,8 @@
  * (pptxgenjs convention).
  */
 
+import { safeHex } from '../presentationIr/themeSafe';
+
 // ── Export Theme ─────────────────────────────────────────────────────────────
 
 /** Per-role minimum font floor (points). Optional on ExportTheme — present only
@@ -51,6 +53,15 @@ export interface ExportTheme {
     minFont?: ExportMinFont;
     /** Safe-area zones (brand exports only; absent → current layout). */
     safeArea?: ExportSafeArea;
+    /** Brand house style (plan §7.2; brand exports only; absent → today's output). Hex without `#`. */
+    houseStyle?: ExportHouseStyle;
+}
+
+export interface ExportHouseStyle {
+    tracker: 'on' | 'off' | 'auto';
+    sourceLabel?: string;
+    emphasisColor?: string;
+    statusColors?: { green: string; amber: string; red: string; grey: string };
 }
 
 export const COLOR_SCHEMES: Record<string, Omit<ExportTheme, 'fontFace' | 'fontSize'>> = {
@@ -112,10 +123,11 @@ export function resolveTheme(
 ): ExportTheme {
     const minFont = resolveMinFont(minFontBody, minFontCaption, minFontTable);
     if (scheme === 'custom') {
-        const p = primaryColor || '1A3A5C';
+        // A malformed colour degrades to the default palette colour before any derived colour is computed.
+        const p = safeHex((primaryColor ?? '').trim(), '1A3A5C').hex;
         return {
             primaryColor: p,
-            accentColor: accentColor || 'F5C842',
+            accentColor: safeHex((accentColor ?? '').trim(), 'F5C842').hex,
             sectionBg: darkenHex(p, 0.10),
             bodyColor: lightenHex(p, 0.20),
             fontFace,
@@ -123,6 +135,7 @@ export function resolveTheme(
             minFont,
         };
     }
-    const preset = COLOR_SCHEMES[scheme] ?? COLOR_SCHEMES['navy-gold'];
+    // Own keys only: 'toString', 'constructor' and '__proto__' are not palettes.
+    const preset = Object.prototype.hasOwnProperty.call(COLOR_SCHEMES, scheme) ? COLOR_SCHEMES[scheme] : COLOR_SCHEMES['navy-gold'];
     return { ...preset, fontFace, fontSize, minFont };
 }

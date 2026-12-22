@@ -14,6 +14,10 @@ export const MARGIN = 0.5;
 export const CONTENT_TOP = 1.3;     // below the title/branded zone
 export const FOOTER_Y = 7.1;        // reserved footer band start
 export const COL_GAP = 0.3;
+/** Section tracker band (plan §7.2 R14): a strip in the top margin, above the title, so no block runs under it. */
+export const TRACKER_Y = 0.08;
+export const TRACKER_H = 0.24;
+export const TRACKER_BOTTOM = TRACKER_Y + TRACKER_H + 0.04;
 
 export const CONTENT_WIDTH = CANVAS.w - 2 * MARGIN;          // 12.33
 export const CONTENT_HEIGHT = FOOTER_Y - CONTENT_TOP;        // 5.8

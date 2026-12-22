@@ -24,6 +24,8 @@ import { isContentTooLarge } from '../tokenLimits';
 import { tryExtractJson } from '../../utils/responseParser';
 import { summarizeText, getServiceType, type LLMFacadeContext, type LLMCallResult } from '../llmFacade';
 import { buildIrSystemPrompt } from '../presentationIr/irPrompts';
+import { irExhibitVocabulary } from '../presentationIr/timelineBlocks';
+import type { PresentationFeaturePolicy } from '../presentationIr/featurePolicy';
 import type { PatternId } from '../presentationIr/patternBlocks';
 import { storyboardMaxTokens } from '../presentationIr/storyboardService';
 import { REFINEMENT_HARD_BUDGET_MS } from './presentationConstants';
@@ -51,6 +53,8 @@ export interface SelectiveRefineInput {
     signal?: AbortSignal;
     /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
     patterns?: readonly PatternId[];
+    /** Timeline and tree blocks the model may write and that survive validation (plan §7); absent = both off. */
+    policy?: Pick<PresentationFeaturePolicy, 'timeline' | 'tree'> | null;
 }
 
 /** Encode a typed code as the colon-prefix of the canonical Result error. */
@@ -96,7 +100,7 @@ export async function refineDeckIrSelective(
         // Assemble the exact prompt first so the budget guard measures the FULL
         // payload that goes on the wire — system prompt + scaffolding + minified
         // deck + selections — not just the deck (audit M1, gemini-gate r3 F2/F3).
-        const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
+        const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}), ...(irExhibitVocabulary(options.policy).length ? { exhibits: irExhibitVocabulary(options.policy) } : {}) });
         const userPrompt = buildSelectivePrompt(options.currentDeck, options.selections, options.deckWideFindings ?? []);
         const fullPrompt = `${systemPrompt}\n\n${userPrompt}`;
 
@@ -264,10 +268,13 @@ function validateAndSplice(
     // slide.id (stable editor/version refs); extras get fresh unique ids.
     const usedIds = new Set(options.currentDeck.slides.map(s => s.id));
     const newSlides: SlideIr[] = [];
+    /** The original object for an unselected slide, null for a replacement (audit r2 H1/M14). */
+    const originals: Array<SlideIr | null> = [];
     options.currentDeck.slides.forEach((slide, i) => {
         const repl = replacementByIndex.get(i);
-        if (!repl) { newSlides.push(slide); return; }
+        if (!repl) { newSlides.push(slide); originals.push(slide); return; }
         repl.forEach((rs, k) => {
+            originals.push(null);
             if (k === 0) {
                 newSlides.push({ ...rs, id: slide.id });
             } else {
@@ -279,9 +286,22 @@ function validateAndSplice(
     });
 
     const candidate: SlideDeckIr = { ...options.currentDeck, slides: newSlides };
-    const deckCheck = validateDeckIr(candidate);
+    const deckCheck = validateDeckIr(candidate, { policy: options.policy });
     if (!deckCheck.ok) return errCode('invalid-deck-after-splice', deckCheck.error);
-    return ok(deckCheck.value);
+    // Validation runs without the evidence catalog, so it may re-annotate slides it was only asked to
+    // check. Every unselected slide goes back EXACTLY as it was, and the deck-level references stay as
+    // they were: the splice contract is byte-identical for what was not selected.
+    const validated = deckCheck.value;
+    if (validated.slides.length !== originals.length) return ok(validated);
+    const { temporalRefs: _t, textRefs: _x, ...rest } = validated;
+    void _t; void _x;
+    const { temporalRefs, textRefs } = options.currentDeck;
+    return ok({
+        ...rest,
+        slides: validated.slides.map((vs, i) => originals[i] ?? vs),
+        ...(temporalRefs !== undefined ? { temporalRefs } : {}),
+        ...(textRefs !== undefined ? { textRefs } : {}),
+    } as SlideDeckIr);
 }
 
 /** Post-LLM failures that a single corrective re-ask can plausibly fix (shape /
