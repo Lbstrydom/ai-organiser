@@ -23,3 +23,13 @@ describe('the language of a talk', () => {
         expect(isTranslated(talk('Hmm.'), 'de')).toBe(false);
     });
 });
+
+describe('the rules of the levels calls for what long meetings lose', () => {
+    it('are in the heads, which are the same on every call', async () => {
+        const { CHECK_HEAD } = await import('../src/services/prompts/meetingCheckPrompts');
+        const { LEVELS_HEAD } = await import('../src/services/prompts/meetingLevelsPrompts');
+        expect(CHECK_HEAD).toContain('Read how each matter ended');
+        expect(CHECK_HEAD).toContain('an offer with a condition that others took up');
+        expect(LEVELS_HEAD).toContain('Every date, figure, change and announcement');
+    });
+});
