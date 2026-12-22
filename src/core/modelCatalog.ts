@@ -23,10 +23,13 @@ interface CatalogEntry {
 	capabilities: ModelCapabilities;
 	/** Still resolvable (aliases, capability lookup) but no longer offered as a settings preset. */
 	superseded?: boolean;
+	/** Used only when the person picks it: never by a `latest-*` name or a speed setting,
+	 *  because a tenant may have no such deployment, or the model keeps data. */
+	optIn?: boolean;
 }
 
 /** Catalog version — incremented when models are added/removed/renamed */
-export const CATALOG_VERSION = '2026-11-28';
+export const CATALOG_VERSION = '2026-12-22';
 
 /**
  * Model ID aliases for migration (old → new).
@@ -89,6 +92,21 @@ export const MODEL_CATALOG: CatalogEntry[] = [
 		id: 'claude-opus-5-5' as ModelId,
 		name: 'Claude Opus 5.5',
 		provider: 'azure-claude',
+		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 1024 },
+	},
+	{
+		id: 'claude-sonnet-5-6' as ModelId,
+		name: 'Claude Sonnet 5.6',
+		provider: 'azure-claude',
+		optIn: true,
+		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 1024 },
+	},
+	{
+		id: 'claude-opus-5-6' as ModelId,
+		// A Covered Model, hosted by Anthropic only: docs/features/azure-and-llm.md.
+		name: 'Claude Opus 5.6 (keeps data at least 30 days)',
+		provider: 'azure-claude',
+		optIn: true,
 		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 1024 },
 	},
 	{
@@ -260,6 +278,11 @@ export function getAzureClaudeModels(): Array<{ id: string; name: string }> {
 	return azureClaudeNewestFirst().map(toPreset);
 }
 
+/** The ids a `latest-*` name may resolve to on Azure: opt-in entries are left out. */
+export function getAzureAutoClaudeIds(): string[] {
+	return azureClaudeNewestFirst().filter(m => !m.optIn).map(m => m.id as string);
+}
+
 const toPreset = (m: CatalogEntry): { id: string; name: string } => ({ id: m.id as string, name: m.name });
 
 /** Newest version first; Sonnet, then Opus, then Haiku within a version. */
@@ -290,7 +313,7 @@ export function getModelDisplayName(modelId: string): string {
  *  edit, picked up here automatically. */
 function azureClaudeOpusIdsNewestFirst(): string[] {
 	return MODEL_CATALOG
-		.filter(m => m.provider === 'azure-claude')
+		.filter(m => m.provider === 'azure-claude' && !m.optIn)
 		.map(m => ({ id: m.id as string, parts: parseClaudeModel(m.id) }))
 		.filter((x): x is { id: string; parts: ClaudeModelParts } => x.parts?.tier === 'opus')
 		.sort((a, b) => a.parts.major !== b.parts.major
@@ -322,9 +345,14 @@ export function resolveDepthModel(args: {
 	adapterType: string;
 	tier: 'fast' | 'quality';
 	availableIds: string[];
+	/** The model the main service runs, when known. */
+	mainModel?: string;
 }): string {
-	const { adapterType, tier, availableIds } = args;
+	const { adapterType, tier, availableIds, mainModel } = args;
 	if (tier === 'fast') return '';
+	// A chosen opt-in Opus is already the strongest; do not swap it for an older one.
+	const main = CATALOG_MAP.get(mainModel ?? '');
+	if (main?.optIn && parseClaudeModel(main.id)?.tier === 'opus') return '';
 	if (adapterType === 'claude') return 'latest-opus';
 	if (adapterType === 'azure-claude') {
 		const opusNewestFirst = azureClaudeOpusIdsNewestFirst();
