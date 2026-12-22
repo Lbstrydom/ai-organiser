@@ -374,6 +374,7 @@ export const GUIDANCE_CODES = [
     'meeting-agenda-changed',
     'meeting-agenda-not-shown',
     'meeting-fresh-copy-failed',
+    'meeting-remake-keep-failed',
     'meeting-agenda-too-long',
     'meeting-documents-unreadable',
     'meeting-documents-too-many',
