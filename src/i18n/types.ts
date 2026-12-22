@@ -5335,11 +5335,25 @@ export interface Translations {
         speakerNotes: string;
         hiddenSlides: string;
         replaceEarlier: string;
+        whatIsThis: string;
+        asDocument: string;
         sends: string;
+        sendsText: string;
+        sendsPictures: string;
+        sendsTranscript: string;
+        listTwo: string;
+        listMore: string;
+        longMeeting: string;
+        details: string;
+        requestCount: string;
+        transcriptCount: string;
         sendTo: string;
         cancel: string;
         readingPictures: string;
         comparing: string;
+        comparingAgenda: string;
+        countOf: string;
+        partOf: string;
         withoutPictures: string;
         comparedLine: string;
         noLinks: string;
@@ -5378,7 +5392,6 @@ export interface Translations {
         pasteMore: string;
         pasteReading: string;
         pastedNotSaved: string;
-        sendsPictures: string;
         sheetCount: string;
         rowCount: string;
         rowsNotRead: string;
@@ -5391,8 +5404,6 @@ export interface Translations {
         hiddenColumnCount: string;
         leftOut: string;
         rowsKeptOut: string;
-        sendsRows: string;
-        alsoRows: string;
         rowMark: string;
         headingsFound: string;
         mergesNotRead: string;
@@ -5407,7 +5418,8 @@ export interface Translations {
         settingDesc: string;
         /** A team's shared task list, never "task list" alone: the person's own actions are something else. */
         tasks: {
-            isList: string;
+            asList: string;
+            asListHelp: string;
             ownActions: string;
             beforeMeeting: string;
             olderTalk: string;
@@ -5432,8 +5444,11 @@ export interface Translations {
             sendsNames: string;
             sendsPicture: string;
             requests: string;
+            transcriptCount: string;
             actionCount: string;
+            readingPictures: string;
             comparing: string;
+            checking: string;
             approve: string;
             foundSoFar: string;
             goOn: string;

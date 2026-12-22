@@ -35,7 +35,7 @@ import { plainLine } from '../meetingNoteFormat';
 import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type Rows, type TaskPart, type Tool } from './taskBlock';
 import { CUT_OFF, MAX_REQUESTS_EVER, spokenPassages, type NoteAction, type Spoken } from './taskCompare';
 import { eligible, guessColumns, isDone, looksLikePlanner, rowsFromSheet, wordsOfRow, type ListChoice, type ListColumns, type TaskList, type TaskRow } from './taskList';
-import { planLists, TaskListRun, type ListPlan, type ListRequest, type ListSource } from './taskListRun';
+import { planLists, TaskListRun, type ListPlan, type ListRequest, type ListSource, type ListStep } from './taskListRun';
 import { withAnswers, type ActionResult, type Answer, type ListResult, type TaskResult } from './taskVerdict';
 
 export interface DocumentsPorts {
@@ -144,12 +144,17 @@ export interface Preview {
     /** All requests of the run, and how often the transcript goes out. */
     requests: number;
     transcriptSends: number;
+    /** The same requests by step; they add up to `requests`. */
+    steps: { pictures: number; compare: number; agenda: number };
+    /** In how many parts the transcript is compared with the files; above 1 the meeting is a long one. */
+    talkParts: number;
     /** The shared task lists of the press, apart from the documents. */
     lists?: ListPlan & { files: ListPreview[]; actions: number };
 }
 /** Opaque: the service keeps the one that is valid. */
 export interface ComparisonRun { readonly preview: Preview }
-export interface Progress { done: number; total: number }
+/** `step`: for shared task lists, which of their steps is running and how far it is. */
+export interface Progress { done: number; total: number; step?: ListStep }
 /** A pasted picture, held in memory. */
 export interface Pasted { name: string; bytes: Uint8Array }
 /** A file to name with the meeting, and the id of its earlier documents part, if there is one. */
@@ -369,11 +374,16 @@ export class MeetingDocumentsService {
             for (let i = 0; i < f.doc.pictures.length; i += perRequest) batches.push({ file, pictures: f.doc.pictures.slice(i, i + perRequest) });
         }
         const recipient = this.d.recipient();
+        const agendas = files.filter((f) => f.agenda).length;
+        // The parts of the talk are the same objects for every file; an agenda takes the whole talk in one.
+        const talkParts = Math.max(new Set(plan.value.requests.map((r) => r.passages)).size, Math.min(agendas, 1));
         const preview: Preview = {
             recipient,
             files: files.map((f, i) => ({ name: f.picked.name, places: f.doc.counts.total, compared: plan.value.compared[i], pictures: f.doc.pictures.length, rows: rowsOf(f.doc), keptOut: f.keptOut, ...(f.agenda ? { agenda: true as const } : {}) })),
-            requests: batches.length + plan.value.requests.length + files.filter((f) => f.agenda).length,
-            transcriptSends: plan.value.requests.length + files.filter((f) => f.agenda).length,
+            requests: batches.length + plan.value.requests.length + agendas,
+            transcriptSends: plan.value.requests.length + agendas,
+            steps: { pictures: batches.length, compare: plan.value.requests.length, agenda: agendas },
+            talkParts,
         };
         if (chosen.length === all.length || !note.lists) return ok({ preview, files, plan: plan.value, passages, batches, recipient });
         const lists = this.listSources(all);
@@ -619,6 +629,8 @@ export class MeetingDocumentsService {
                 const file = run.files[request.file];
                 // Nothing to compare (a screenshot without readable text): the transcript is not sent for it.
                 if (file.doc.kind === 'image' && file.texts.size === 0) { run.answers.set(i, []); continue; }
+                // Said before each request, so the window names the one that is running, also after one that was skipped.
+                onProgress({ done: run.pictureBatches.length + run.answers.size, total: run.handle.preview.requests });
                 const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), request.parts ? Math.min(ROW_LINK_ANSWER_TOKENS, this.d.outputLimit()) : LINK_ANSWER_TOKENS, signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                 // A cut-off list of links may look valid and still be missing some.
@@ -634,6 +646,7 @@ export class MeetingDocumentsService {
                 const may = await this.maySend(run);
                 if (!may.ok) return may;
                 if (signal.aborted) return err('meeting-docs-cancelled');
+                onProgress({ done: run.pictureBatches.length + run.answers.size + run.agendas.size, total: run.handle.preview.requests });
                 const answer = await this.d.askText(agendaPrompt(run.passages, file.doc), Math.min(AGENDA_ANSWER_TOKENS, this.d.outputLimit()), signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                 if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');

@@ -12,7 +12,7 @@ import { MAX_REQUESTS_PER_RUN } from '../../services/meetingPipeline/meetingDocs
 import { MAX_PASTED_PICTURE_BYTES, parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
     Chosen, ComparisonRun, DocumentPick, FoundLink, FoundLinks, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
-    Named,
+    Named, Progress,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
@@ -20,6 +20,7 @@ import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 import { drawListOptions, drawListResult, ListChoices, type PanelTools } from '../components/TaskListPanel';
+import type { ListStep } from '../../services/meetingPipeline/meetingDocs/taskListRun';
 import { nameContainer } from '../utils/domUtils';
 import { pad2 } from '../../utils/smallHelpers';
 
@@ -113,6 +114,8 @@ export class MeetingDocumentsModal extends Modal {
     private running: AbortController | null = null;
     private run: ComparisonRun | null = null;
     private progress = { done: 0, total: 0 };
+    private listStep: ListStep = { kind: 'find', done: 0, total: 0 };
+    private detailsOpen = false;
     private links: FoundLink[] = [];
     private agendas: NonNullable<FoundLinks['agendas']> = [];
     private agendasOff = new Set<number>();
@@ -429,7 +432,8 @@ export class MeetingDocumentsModal extends Modal {
     private async readPictures(): Promise<void> {
         const run = this.run;
         if (!run) return;
-        this.phase = 'pictures';
+        // With no picture to read, the window goes straight to the step that has requests.
+        this.phase = run.preview.steps.pictures > 0 ? 'pictures' : 'comparing';
         this.render();
         const stop = new AbortController();
         this.running = stop;
@@ -472,8 +476,11 @@ export class MeetingDocumentsModal extends Modal {
         if (!run) return;
         this.phase = 'lists';
         this.error = null;
-        const { first, checks } = run.preview.lists ?? { first: 0, checks: 0 };
-        if (!approve) this.progress = { done: 0, total: first + checks };
+        const lists = run.preview.lists;
+        if (!approve && lists) {
+            const pictures = lists.files.filter((f) => f.picture).length;
+            this.listStep = pictures > 0 ? { kind: 'picture', done: 0, total: pictures } : { kind: 'find', done: 0, total: lists.first };
+        }
         this.render();
         const stop = new AbortController();
         this.running = stop;
@@ -490,8 +497,9 @@ export class MeetingDocumentsModal extends Modal {
         this.render();
     }
 
-    private show(progress: { done: number; total: number }): void {
+    private show(progress: Progress): void {
         this.progress = progress;
+        if (progress.step) this.listStep = progress.step;
         this.render();
     }
 
@@ -569,14 +577,35 @@ export class MeetingDocumentsModal extends Modal {
 
     /** What a screen reader hears about the step. */
     private status(): string {
-        const counted = ` ${this.progress.done} / ${this.progress.total}`;
-        if (this.phase === 'pictures') return this.t.readingPictures + counted;
-        if (this.phase === 'comparing') return this.t.comparing + counted;
-        if (this.phase === 'lists') return this.t.tasks.comparing + counted;
+        if (this.phase === 'pictures' || this.phase === 'comparing' || this.phase === 'lists') return this.stepText();
         if (this.phase === 'lists-approve') return plural(this.t.tasks.approve, this.more.extra);
         if (this.phase === 'found') return [...(this.hasDocuments() ? [this.links.length === 0 ? this.t.noLinks : plural(this.t.linksFound, this.links.length)] : []), ...this.listCounts()].join(' ');
         if (this.phase === 'done') return this.doneText();
         return this.reading ? this.t.reading : '';
+    }
+
+    /** The running step with its own count: a total of the whole run beside one step's name reads as that many files. */
+    private stepText(): string {
+        const t = this.t;
+        const line = (text: string, done: number, total: number, form = t.countOf): string =>
+            (total > 1 ? `${text} ${form.replace('{at}', String(Math.min(Math.max(done, 0) + 1, total))).replace('{total}', String(total))}` : text);
+        if (this.phase === 'lists') {
+            const { kind, done, total } = this.listStep;
+            if (kind === 'picture') return line(plural(t.tasks.readingPictures, total), done, total);
+            return kind === 'find' ? line(t.tasks.comparing, done, total, t.partOf) : line(t.tasks.checking, done, total);
+        }
+        const preview = this.run?.preview;
+        if (!preview) return '';
+        const { pictures, compare, agenda } = preview.steps;
+        const done = this.progress.done;
+        if (this.phase === 'pictures') {
+            const count = preview.files.reduce((n, f) => n + f.pictures, 0);
+            // One request can read several pictures: then it is parts that are counted.
+            return line(plural(t.readingPictures, count), done, pictures, pictures === count ? t.countOf : t.partOf);
+        }
+        const compared = done - pictures;
+        if (agenda > 0 && compared >= compare) return line(t.comparingAgenda, compared - compare, agenda);
+        return line(t.comparing, compared, compare, t.partOf);
     }
 
     private hasDocuments(): boolean { return this.run?.preview.files.some((f) => !f.agenda) ?? false; }
@@ -763,7 +792,7 @@ export class MeetingDocumentsModal extends Modal {
     private drawAsList(box: HTMLElement, opened: Opened, row: Row, picked: PickedDocument, key: string): boolean {
         const list = row.list;
         if (!list || !opened.lists) return false;
-        this.checkbox(box, this.t.tasks.isList, `list-${key}`, list.on, (on) => { list.on = on; this.render(); });
+        this.drawWhatIsThis(box, row, list, key);
         if (!list.on) return false;
         if (picked.doc.kind === 'image') {
             if (!opened.pictures) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-docs-picture-needs-vision') });
@@ -776,6 +805,29 @@ export class MeetingDocumentsModal extends Modal {
         }
         this.drawReplace(box, opened, row, picked, key);
         return true;
+    }
+
+    /** One choice per file that could be either: a document, or the team's list whose tasks are compared one by one. */
+    private drawWhatIsThis(box: HTMLElement, row: Row, list: NonNullable<Row['list']>, key: string): void {
+        const t = this.t;
+        const set = box.createEl('fieldset', { cls: 'ai-organiser-meeting-docs-what' });
+        const legend = set.createEl('legend', { text: t.whatIsThis });
+        legend.createSpan({ cls: 'ai-organiser-visually-hidden', text: ` ${row.name}` });
+        const at = this.rows.indexOf(row);
+        const radio = (label: string, control: string, on: boolean): HTMLInputElement => {
+            const wrap = set.createEl('label', { cls: 'ai-organiser-meeting-docs-check' });
+            const input = wrap.createEl('input', { attr: { type: 'radio', name: `ai-organiser-what-${at}`, 'data-ctl': `what-${control}-${key}` } });
+            input.checked = list.on === on;
+            wrap.createSpan({ text: label });
+            this.parts.push(listen(input, 'change', () => { list.on = on; this.render(); }));
+            return input;
+        };
+        radio(t.asDocument, 'document', false);
+        const asList = radio(t.tasks.asList, 'list', true);
+        if (!list.on) return;
+        const help = `ai-organiser-meeting-docs-what-help-${at}`;
+        asList.setAttribute('aria-describedby', help);
+        set.createEl('p', { cls: 'setting-item-description', text: t.tasks.asListHelp, attr: { id: help } });
     }
 
     private drawReplace(el: HTMLElement, opened: Opened, row: Row, picked: PickedDocument, key: string): void {
@@ -824,22 +876,7 @@ export class MeetingDocumentsModal extends Modal {
             // A list that cannot be read as it is chosen says so itself, above.
             else if (!chosen.some((c) => { const facts = c.list ? this.service.listFacts(c.picked, c.list) : null; return facts !== null && !facts.ok && facts.error === got.error; })) el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(got.error), attr: { role: 'alert' } }), buttons);
         }
-        if (preview) {
-            const pages = this.documents().map((c, i) => (c.picked.doc.kind === 'image' || c.picked.doc.kind === 'xlsx' ? 0 : preview?.files[i]?.compared ?? 0));
-            const places = pages.reduce((n, p) => n + p, 0);
-            const pictures = preview.files.reduce((n, f) => n + f.pictures, 0);
-            const rows = preview.files.reduce((n, f) => n + f.rows, 0);
-            const keptOut = preview.files.reduce((n, f) => n + f.keptOut, 0);
-            const template = places > 0 ? t.sends : pictures > 0 || rows === 0 ? t.sendsPictures : t.sendsRows;
-            const text = template
-                .replace('{places}', plural(t.placeTotal, places)).replace('{pictures}', plural(t.pictureCount, pictures))
-                .replace('{rows}', plural(t.rowCount, rows))
-                .replace('{times}', String(preview.transcriptSends)).replace('{requests}', String(preview.requests));
-            const also = rows > 0 && template !== t.sendsRows ? ` ${t.alsoRows.replace('{rows}', plural(t.rowCount, rows))}` : '';
-            if (preview.files.length > 0) el.insertBefore(el.createEl('p', { text: text + also }), buttons);
-            for (const line of listLines(t, preview)) el.insertBefore(el.createEl('p', { text: line }), buttons);
-            if (keptOut > 0) el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: plural(t.rowsKeptOut, keptOut) }), buttons);
-        }
+        if (preview) this.drawSendText(el, buttons, preview);
         const recipient = preview?.recipient ?? opened.recipient;
         const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
         // Only an agenda that is read with the meeting: nothing is sent now.
@@ -850,11 +887,37 @@ export class MeetingDocumentsModal extends Modal {
         this.button(buttons, t.cancel, 'close', () => this.close());
     }
 
+    /**
+     * What leaves the computer, in plain words and naming every kind of thing sent: this is what the person agrees to by pressing
+     * Send. The exact counts are folded under Details.
+     */
+    private drawSendText(el: HTMLElement, buttons: HTMLElement, preview: Preview): void {
+        const t = this.t;
+        const say = (text: string, cls?: string): void => { el.insertBefore(el.createEl('p', { text, ...(cls ? { cls } : {}) }), buttons); };
+        if (preview.files.length > 0) say(sendsLine(t, preview, this.documents()));
+        const lists = listLines(t, preview);
+        for (const line of lists.sends) say(line);
+        if (preview.talkParts > 1 || (preview.lists?.talkParts ?? 0) > 1) say(t.longMeeting);
+        const keptOut = preview.files.reduce((n, f) => n + f.keptOut, 0);
+        if (keptOut > 0) say(plural(t.rowsKeptOut, keptOut), 'ai-organiser-plaud-warning');
+        if (lists.keptOut > 0) say(plural(t.tasks.keptOut, lists.keptOut), 'ai-organiser-plaud-warning');
+        const details = el.createEl('details');
+        details.open = this.detailsOpen;
+        details.createEl('summary', { text: t.details, attr: { 'data-ctl': 'send-details' } });
+        if (preview.files.length > 0) {
+            details.createEl('p', { cls: 'setting-item-description', text: t.requestCount.replace('{count}', String(preview.requests)) });
+            details.createEl('p', { cls: 'setting-item-description', text: plural(t.transcriptCount, preview.transcriptSends) });
+        }
+        for (const line of lists.details) details.createEl('p', { cls: 'setting-item-description', text: line });
+        this.parts.push(listen(details, 'toggle', () => { this.detailsOpen = details.open; }));
+        el.insertBefore(details, buttons);
+    }
+
     private drawWorking(el: HTMLElement): void {
         const t = this.t;
         const failed = this.phase === 'pictures-failed' || this.phase === 'find-failed' || this.phase === 'lists-failed' || this.phase === 'lists-approve';
         if (!failed) {
-            el.createEl('p', { text: `${this.phase === 'pictures' ? t.readingPictures : this.phase === 'lists' ? t.tasks.comparing : t.comparing} ${this.progress.done} / ${this.progress.total}` });
+            el.createEl('p', { text: this.stepText() });
         }
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         if (this.phase === 'pictures-failed') {
@@ -946,18 +1009,40 @@ export class MeetingDocumentsModal extends Modal {
     }
 }
 
-/** What leaves the computer for the shared task lists of a press. */
-function listLines(t: AIOrganiserPlugin['t']['meetingDocs'], preview: Preview): string[] {
+/** The documents part of a press, as one sentence. */
+function sendsLine(t: AIOrganiserPlugin['t']['meetingDocs'], preview: Preview, documents: readonly Chosen[]): string {
+    const places = documents.reduce((n, c, i) => n + (c.picked.doc.kind === 'image' || c.picked.doc.kind === 'xlsx' ? 0 : preview.files[i]?.compared ?? 0), 0);
+    const pictures = preview.files.reduce((n, f) => n + f.pictures, 0);
+    const rows = preview.files.reduce((n, f) => n + f.rows, 0);
+    const text = [...(places > 0 ? [plural(t.placeTotal, places)] : []), ...(rows > 0 ? [plural(t.rowCount, rows)] : [])];
+    const things = [
+        ...(text.length > 0 ? [t.sendsText.replace('{what}', () => inWords(t, text))] : []),
+        ...(pictures > 0 ? [plural(t.pictureCount, pictures), plural(t.sendsPictures, pictures)] : []),
+        t.sendsTranscript,
+    ];
+    return t.sends.replace('{things}', () => inWords(t, things));
+}
+
+function inWords(t: AIOrganiserPlugin['t']['meetingDocs'], items: readonly string[]): string {
+    if (items.length < 2) return items[0] ?? '';
+    const first = items.slice(0, -1).join(', ');
+    const last = items[items.length - 1];
+    return (items.length === 2 ? t.listTwo : t.listMore).replace('{first}', () => first).replace('{last}', () => last);
+}
+
+/** What leaves the computer for the shared task lists of a press, the counts for Details, and the tasks held back. */
+function listLines(t: AIOrganiserPlugin['t']['meetingDocs'], preview: Preview): { sends: string[]; details: string[]; keptOut: number } {
     const lists = preview.lists;
-    if (!lists) return [];
+    if (!lists) return { sends: [], details: [], keptOut: 0 };
     const read = lists.files.filter((f) => !f.picture);
     const sum = (of: 'compared' | 'all' | 'keptOut'): number => read.reduce((n, f) => n + f[of], 0);
     const fill = (text: string): string => text.replace('{tasks}', plural(t.tasks.taskCount, sum('compared'))).replace('{all}', plural(t.tasks.taskCount, sum('all')))
-        .replace('{actions}', plural(t.tasks.actionCount, lists.actions)).replace('{times}', String(lists.talkSends));
-    return [
-        ...(read.length > 0 ? [fill(sum('compared') > 0 ? t.tasks.sends : t.tasks.sendsNames)] : []), ...(read.length < lists.files.length ? [fill(t.tasks.sendsPicture)] : []),
-        t.tasks.requests.replace('{first}', String(lists.first)).replace('{checks}', String(lists.checks)), ...(sum('keptOut') > 0 ? [plural(t.tasks.keptOut, sum('keptOut'))] : []),
-    ];
+        .replace('{actions}', plural(t.tasks.actionCount, lists.actions));
+    return {
+        sends: [...(read.length > 0 ? [fill(sum('compared') > 0 ? t.tasks.sends : t.tasks.sendsNames)] : []), ...(read.length < lists.files.length ? [fill(t.tasks.sendsPicture)] : [])],
+        details: [t.tasks.requests.replace('{first}', String(lists.first)).replace('{checks}', String(lists.checks)), ...(sum('compared') > 0 ? [plural(t.tasks.transcriptCount, lists.talkSends)] : [])],
+        keptOut: sum('keptOut'),
+    };
 }
 
 /** The one way in: the command, the right-click item and the names window. */

@@ -105,7 +105,7 @@ describe('the documents window', () => {
         expect(checkbox(/^Read pictures/).checked).toBe(true);
         checkbox(/^Read pictures/).click();
         expect(checkbox(/^Read pictures/).checked).toBe(false);
-        expect(text()).toContain('1 slide or page, 0 pictures');
+        expect(text()).toContain('Sends the text of 1 slide or page and the transcript to your AI provider.');
         button(/^Send to /).click();
         await flush(40);
         expect([w.state.pictures, w.state.texts.length]).toEqual([0, 1]);

@@ -122,6 +122,12 @@ Setting `meetingDocuments`, default off, desktop only. **Add documents to this m
 into the note only the extracts that were spoken about and that the person ticked. Code: `meetingPipeline/meetingDocs/`,
 window `ui/modals/MeetingDocumentsModal.ts`.
 
+**What the window says** (`tests/meetingDocWording.test.ts`). The line before Send is the consent text: one sentence that names every kind of
+thing sent (file text, sheet rows, pictures, the text read from them, the transcript; for a shared task list also task names, the note's open
+actions and speaker names), with "This is a long meeting, so it may take a few minutes." when the transcript goes in parts. The request
+count and how often the transcript goes out are folded under **Details**. Progress counts one step at a time, each with its own total
+(reading pictures, comparing, the agenda; for a list: its picture, comparing, checking), never the run's total beside one step's name.
+
 Invariants:
 
 - **The summary never sees a document.** The comparison sends document text and transcript passages and gets back pairs of ids only;
@@ -223,7 +229,8 @@ while the setting is off.
 
 Setting `meetingTaskList`, default off, shown under `meetingDocuments` and working only together with it (`meetingTaskListOn` in
 `plaudGate.ts`). In **Add documents to this meeting** an Excel export or a screenshot of a team's list (Microsoft Planner or another
-tool) can be ticked as a shared task list. Every open task is then compared with the talk, and the note gets a block that says what to
+tool) can be taken as a shared task list: each such file asks **What is this?**, "Agenda, slides or document" (chosen, except for a
+file that looks like a Planner export) or "Our team's to-do list (Planner or Excel)". Every open task is then compared with the talk, and the note gets a block that says what to
 change in that tool. The plugin never changes the tool. Code: `meetingDocs/task*.ts`, `ui/components/TaskListPanel.ts`,
 `prompts/meetingTaskPrompts.ts`.
 
@@ -253,7 +260,7 @@ Invariants:
 - **The block is owned** (`aio:meeting-tasks`, engine `ownedBlock.ts`, shared with the documents block), stands after the documents
   block, and stays in the note when the setting is turned off.
 - **Off is byte-identical; on without a ticked list, so are the requests and the note** (`tests/meetingTaskOffPath.test.ts`, recorded
-  before the feature; the window then has one more box for each list or picture).
+  before the feature; the window then asks what each spreadsheet or picture is).
 
 `looksLikePlanner` needs the headings Task ID, Task Name, Bucket Name and Progress. They are **an assumption: no real export has been
 seen**. When they differ, the person chooses the columns, and the note says "the shared list" instead of "Planner".
