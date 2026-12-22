@@ -42,7 +42,7 @@ describe('claudeMinCacheableTokens', () => {
         ['a non-Claude id', 'gpt-5.6-terra'],
         ['an undocumented minor version', 'claude-sonnet-4-7'],
         ['a future generation', 'claude-opus-6'],
-        ['a future minor of a known generation', 'claude-opus-5-6'],
+        ['a future minor of a known generation', 'claude-opus-5-9'],
         ['an unresolved latest-* sentinel', 'latest-sonnet'],
         ['a legacy 3.x id that has no documented minimum', 'claude-3-7-sonnet-20250219'],
         ['the haiku 3.5 -latest alias', 'claude-3-5-haiku-latest'],
