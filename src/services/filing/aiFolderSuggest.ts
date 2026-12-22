@@ -177,10 +177,10 @@ export function matchName(name: string, parent: string, ctx: NameContext): NameM
     return { here: null, elsewhere: sameNameElsewhere(name, parent, ctx) };
 }
 
-/** The PARA root a folder is in (the deepest that holds it), or null */
-function paraRootOf(folder: string, roots: readonly ParaRoot[]): string | null {
-    let best: string | null = null;
-    for (const r of roots) if (isInsideOrEqual(folder, r.path) && (best === null || r.path.length > best.length)) best = r.path;
+/** The PARA root a folder is in: the deepest that holds it, whatever the order of the setting; null when none */
+function paraRootOf(folder: string, roots: readonly ParaRoot[]): ParaRoot | null {
+    let best: ParaRoot | null = null;
+    for (const r of roots) if (isInsideOrEqual(folder, r.path) && (best === null || r.path.length > best.path.length)) best = r;
     return best;
 }
 
@@ -194,9 +194,9 @@ export function sameNameElsewhere(name: string, parent: string, ctx: NameContext
     const same = ctx.everywhere.filter((f) => folderOf(f) !== parent && sameName(bare, bareName(leafOf(f))));
     if (same.length !== 1 || !ctx.offerable.includes(same[0])) return null;
     const folder = same[0];
-    if (ctx.roots.some((r) => r.kind === 'projects' && folderOf(folder) === r.path)) return { folder, project: true };
-    const root = paraRootOf(folder, ctx.roots);
-    if (root === null || root !== paraRootOf(parent, ctx.roots)) return null;
+    if (projectOf(folder, ctx.roots) === folder) return { folder, project: true };
+    const root = paraRootOf(folder, ctx.roots)?.path ?? null;
+    if (root === null || root !== (paraRootOf(parent, ctx.roots)?.path ?? null)) return null;
     return commonWord(name, folder, ctx.paths()) ? null : { folder, project: false };
 }
 
@@ -222,13 +222,11 @@ export function commonWord(name: string, folder: string, paths: readonly string[
     return false;
 }
 
-/** The project a folder is in: the folder directly inside a projects root that holds it, or null */
+/** The project a folder is in: the folder directly inside the deepest root that holds it, when that root is a projects root; else null */
 export function projectOf(folder: string, roots: readonly ParaRoot[]): string | null {
-    for (const r of roots) {
-        if (r.kind !== 'projects' || folder === r.path || !isInsideOrEqual(folder, r.path)) continue;
-        return `${r.path}/${folder.slice(r.path.length + 1).split('/')[0]}`;
-    }
-    return null;
+    const r = paraRootOf(folder, roots);
+    if (r === null || r.kind !== 'projects' || folder === r.path) return null;
+    return `${r.path}/${folder.slice(r.path.length + 1).split('/')[0]}`;
 }
 
 /** Every file and folder path of the vault but hidden ones (.obsidian, .trash): those are not where notes live */

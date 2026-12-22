@@ -283,6 +283,11 @@ describe('the level the person is at, and a new folder there', () => {
         expect(projectOf('1 Projects/Bridge', roots)).toBe('1 Projects/Bridge');
         expect(projectOf('1 Projects', roots)).toBeNull();
         expect(projectOf('2 Areas/Infra', roots)).toBeNull();
+        // Nested roots: the deepest wins, whatever the order of the setting
+        const outer = { path: '1 Projects', kind: 'projects' as const };
+        const inner = { path: '1 Projects/Client', kind: 'projects' as const };
+        for (const order of [[outer, inner], [inner, outer]]) expect(projectOf('1 Projects/Client/Bridge/Docs', order)).toBe('1 Projects/Client/Bridge');
+        expect(projectOf('1 Projects/Shared/Notes', [{ path: '1 Projects/Shared', kind: 'reference' as const }, outer])).toBeNull();
     });
 
     it('a new folder is made at the chosen level even when another place has the name; a distinctive one is offered beside it', async () => {
