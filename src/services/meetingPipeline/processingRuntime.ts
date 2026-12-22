@@ -1008,6 +1008,8 @@ export class ProcessingRuntime {
         const write = (stillUntouched: (current: string) => boolean): Promise<Result<unknown>> => applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline,
             recompute: (current) => {
+                // Another meeting's note may stand here by now
+                if (isMeetingNote(current)?.meetingId !== entry.meetingId) return err('plaud-process-note-changed');
                 const late = addedCounts();
                 if (late !== null) return err(late);
                 // Everything that made the list untouched is checked again at the moment of writing, not only the section's words.

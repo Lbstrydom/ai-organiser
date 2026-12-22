@@ -28,7 +28,7 @@ vi.mock('../src/services/diarization/diarizationSelection', async (orig) => ({
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import { wavBytes } from '../src/utils/audioToWav';
 
-interface Inner { transcribeProvider(route: string, bytes: Uint8Array, entry: unknown, signal: AbortSignal): Promise<{ ok: boolean; error?: string }> }
+interface Inner { transcribeProvider(route: string, bytes: Uint8Array, entry: unknown, signal: AbortSignal): Promise<{ ok: boolean; error?: string; value?: { lines: unknown[] } }> }
 const plain = vi.fn(async () => ({ ok: true, value: { lines: [{ at: 0, text: 'No speakers' }] } }));
 const run = (): ReturnType<Inner['transcribeProvider']> => {
     const r = Object.create(ProcessingRuntime.prototype) as Inner & Record<string, unknown>;
@@ -48,7 +48,7 @@ describe('a recording the speaker service cannot decode', () => {
     it('of nearly five hours goes whole as an MP3 copy, with its speaker limit, and never without speakers', async () => {
         split.sec = 4.83 * HOURS;
         expect(wavBytes(split.sec)).toBeGreaterThan(500_000_000);
-        expect((await run()).ok).toBe(true);
+        expect((await run()).value?.lines).toMatchObject([{ at: 0, text: 'Hello', speaker: 'Speaker 1' }]);
         expect(sent.calls[1]).toMatchObject({ filename: 'Garden day.mp3', mimeType: 'audio/mpeg', maxSpeakers: 10 });
         expect(plain).not.toHaveBeenCalled();
     });
