@@ -342,7 +342,8 @@ export function designedStoryboardToIr(
         } else if (d.kind === 'pattern') {
             // Quotes and judgement placements are checked against the catalog, as the translator does for 2x2 and Harvey.
             blockFor.set(p.slide.id, { block: groundDesignedPattern(d.accepted.block, catalog, translate.judgementVisuals ?? 'always'), consumesSentences: d.accepted.consumesSentences });
-            hasPattern = true;
+            // A timeline or tree block built by a wave-2 pattern is not a pattern block: the schema version stays.
+            if ((d.accepted.block as { kind?: string }).kind === 'pattern') hasPattern = true;
         }
     }
     const base = translateStoryboardToIr({ ...storyboard, slides: expanded }, catalog, translate);

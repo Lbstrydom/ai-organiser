@@ -123,6 +123,16 @@ const SLOT_SPECS: Readonly<Record<string, Readonly<Record<string, SlotSpec>>>> =
         attribution: { widthIn: CONTENT_WIDTH - 0.85, lines: 1, pt: BODY_PT, cap: 60 },
     },
     'risk-matrix': { label: { widthIn: 3.5, lines: 2, pt: BODY_PT, cap: 40 } },
+    // ── wave-2 patterns built on the timeline and tree blocks (PR 7) ──
+    roadmap: {
+        label: { widthIn: 2.4, lines: 3, pt: SMALL_PT, cap: 60 },
+        when: { widthIn: 2.4, lines: 1, pt: SMALL_PT, cap: 24 },
+    },
+    'issue-tree': { node: { widthIn: 2.6, lines: 3, pt: SMALL_PT, cap: 50 } },
+    'team-org': {
+        name: { widthIn: 2.6, lines: 2, pt: SMALL_PT, cap: 40 },
+        role: { widthIn: 2.6, lines: 2, pt: SMALL_PT, cap: 40 },
+    },
 };
 
 /**

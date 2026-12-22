@@ -27,8 +27,10 @@ import type { ExportTheme } from '../export/exportTheme';
 import { sanitizeSvgMarkup } from '../../utils/svgSanitize';
 import {
     CANVAS, MARGIN, CONTENT_TOP, CONTENT_WIDTH, FOOTER_Y,
-    splitColumns, gridColumns, estimateTextHeight, tableColumnWidths,
+    splitColumns, gridColumns, estimateTextHeight, tableColumnWidths, TRACKER_Y, TRACKER_H, TRACKER_BOTTOM,
 } from './irLayout';
+import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
+import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyleRender';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
 import { reflowFloorPt } from './typeScale';
@@ -88,6 +90,10 @@ export interface RenderPptxOptions {
     /** Plan §5.2. 'reflow': no shrink-to-fit, no silent row truncation (rows continue on a
      *  continuation slide), text at or above its role floor. Absent/'legacy' → today's output. */
     overflowPolicy?: 'legacy' | 'reflow';
+    /** Section tracker (plan §7.2 R14), already resolved by the caller (`trackerMode`). Absent/'off': no strip. */
+    tracker?: TrackerMode;
+    /** Status-mark colours (plan §7.2): recolour ONLY the status marks of a status-cards pattern. Absent: today's tones. */
+    statusColors?: StatusColors;
     // NOTE(brand): a centred-logo draw on closing slides is deferred. The inert
     // `drawLogo?: boolean` option was removed (audit M14 — no shipped no-op flag);
     // logos still RESOLVE via `brandAssets.logoLightPng/logoDarkPng` for future
@@ -126,6 +132,8 @@ interface RenderState {
     slideBgDark: boolean;
     /** Overflow policy for this export (plan §5.2). */
     reflow: boolean;
+    /** Tracker strip per content slide index (empty when off). */
+    strips: Map<number, TrackerStrip>;
     /** Blocks that did not fit the current slide under reflow: rendered on a continuation slide. */
     continuation?: Block[];
 }
@@ -210,9 +218,9 @@ export async function renderDeckToPptx(
 
     const notices: FidelityNotice[] = [];
     // D2 — validate the theme ONCE at the boundary (config-sourced, not Zod).
-    const safeTheme = sanitizeExportTheme(theme, f =>
-        notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` }));
-    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow' };
+    const safeTheme = withStatusColors(sanitizeExportTheme(theme, f =>
+        notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` })), opts.statusColors);
+    const state: RenderState = { barStyle: opts.barChartStyle ?? 'native', theme: safeTheme, rasterize: opts.rasterize, notices, downgrades: [], svgCache: createSvgAssetCache(), placeholderLabel: opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL, sourceLabel: opts.sourceLabel ?? safeTheme.houseStyle?.sourceLabel ?? DEFAULT_SOURCE_LABEL, footerY: FOOTER_Y, brandAssets: opts.brandAssets, slideBgDark: false, reflow: opts.overflowPolicy === 'reflow', strips: trackerStrips(deck, opts.tracker ?? 'off') };
 
     let pres: PptxLike;
     try {
@@ -308,7 +316,10 @@ interface Box { x: number; y: number; w: number }
 async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: RenderState): Promise<void> {
     const { theme } = st;
     // Safe-area geometry for this archetype (no-op when theme.safeArea absent).
-    const geom = geometryFor(theme, slide.type);
+    const baseGeom = geometryFor(theme, slide.type);
+    const strip = slide.type === 'content' ? st.strips.get(index) : undefined;
+    // The tracker band sits above the title; the content zone never starts inside it.
+    const geom = strip ? { ...baseGeom, top: Math.max(baseGeom.top, TRACKER_BOTTOM) } : baseGeom;
     st.footerY = geom.footerY;
     // Slide background darkness drives the brand-icon variant (dark bg → light
     // icon). Content slides are white unless a per-slide background overrides it;
@@ -352,6 +363,7 @@ async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: Rend
     // Content slide: title + accent UNDERLINE (motif shared with HTML — #2) + blocks.
     // (The old full-width top bar was a PPTX-only motif that diverged from the
     // preview; both now draw a short underline beneath the title.)
+    if (strip) drawTracker(s, strip, geom, st);
     if (slide.title) {
         s.addText(slide.title, { x: geom.left, y: 0.35, w: geom.width, h: 0.6, fontFace: theme.fontFace, fontSize: IR_RENDER_SPEC.font.slideTitlePt, bold: true, color: hx(theme.primaryColor) });
         const u = IR_RENDER_SPEC.accentUnderline;
@@ -379,6 +391,20 @@ async function renderSlide(s: SlideLike, slide: SlideIr, index: number, st: Rend
     }
     await flowBlocks(s, slide.blocks, { x: geom.left, y: geom.top, w: geom.width }, index, st);
     if (slide.notes) s.addNotes(slide.notes);
+}
+
+/** The section tracker (plan §7.2 R14): one text cell per section, the slide's own bold with an accent underline. */
+function drawTracker(s: SlideLike, strip: TrackerStrip, geom: SlideGeometry, st: RenderState): void {
+    const { theme } = st;
+    const gap = 0.12;
+    const cw = (geom.width - gap * (strip.sections.length - 1)) / strip.sections.length;
+    const pt = IR_RENDER_SPEC.font.footerLinePt(theme);
+    strip.sections.forEach((name, i) => {
+        const on = i === strip.current;
+        const x = geom.left + i * (cw + gap);
+        s.addText(name, { x, y: TRACKER_Y, w: cw, h: TRACKER_H - 0.04, margin: 0, fontFace: theme.fontFace, fontSize: pt, bold: on, color: on ? hx(theme.primaryColor) : hx(theme.bodyColor), ...(on ? {} : { transparency: 40 }), valign: 'middle', fit: 'shrink' });
+        s.addShape('rect', { x, y: TRACKER_Y + TRACKER_H - 0.03, w: cw, h: 0.03, fill: { color: on ? hx(theme.accentColor) : 'E2E8F0' }, line: { width: 0 } });
+    });
 }
 
 /** Render the user-visible placeholder card for a slide that failed to build
@@ -726,7 +752,7 @@ function drawPattern(s: SlideLike, lay: Pick<PatternLayout, 'items' | 'height'>,
                 break;
             }
             case 'shape': {
-                const c = patternColor(it.color, theme);
+                const c = (it.status ? statusMarkHex(it.color, theme) : undefined) ?? patternColor(it.color, theme);
                 s.addShape(PRESET[it.shape], {
                     x, y, w: it.w, h: it.h,
                     ...(it.shape === 'chevron' && it.depth ? { rectRadius: it.depth } : {}),

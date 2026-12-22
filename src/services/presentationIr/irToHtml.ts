@@ -30,7 +30,9 @@ import { sanitizeSvgMarkup, stripDangerousHtml } from '../../utils/svgSanitize';
 import type { Block, FidelityNotice, LeafBlock, SlideDeckIr, SlideIr } from './slideIr';
 import { contrastTextColor, stripBulletPrefix } from './slideIr';
 import { IR_RENDER_SPEC, PX_PER_IN, ptToPx, inToPx } from './irRenderSpec';
-import { SLIDE_W, SLIDE_H, COL_GAP, CONTENT_WIDTH } from './irLayout';
+import { SLIDE_W, SLIDE_H, COL_GAP, CONTENT_WIDTH, TRACKER_Y, TRACKER_H } from './irLayout';
+import { trackerStrips, type TrackerMode, type TrackerStrip } from './tracker';
+import { withStatusColors, statusMarkHex, type StatusColors } from './houseStyleRender';
 import { resolvePresentationIcon } from './iconRegistry';
 import { renderIconSvgMarkup } from './svgAsset';
 import { slideFailureNotice, DEFAULT_PLACEHOLDER_LABEL } from './renderIsolation';
@@ -47,6 +49,10 @@ export interface RenderHtmlOptions {
      *  footnote | chart-label) so the code-measured render checks never guess from CSS classes.
      *  Default off: the HTML is byte-identical to a render without the option. */
     markers?: boolean;
+    /** Section tracker (plan §7.2 R14), already resolved by the caller (`trackerMode`). Absent/'off': no strip. */
+    tracker?: TrackerMode;
+    /** Status-mark colours (plan §7.2): recolour ONLY the status marks of a status-cards pattern. Absent: today's tones. */
+    statusColors?: StatusColors;
 }
 
 /** Attribute text for a role marker; empty when markers are off (byte-identical output). */
@@ -82,15 +88,17 @@ export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts:
     // renderers must agree on what a renderable deck is).
     if (!deck || !Array.isArray(deck.slides) || deck.slides.length === 0) return err('empty-deck');
     const placeholderLabel = opts.placeholderLabel ?? DEFAULT_PLACEHOLDER_LABEL;
-    const sourceLabel = opts.sourceLabel ?? DEFAULT_SOURCE_LABEL;
     const markers = opts.markers === true;
     try {
         const notices: FidelityNotice[] = [];
         // D2 — validate the theme ONCE at the boundary; every downstream colour/
         // font interpolation then uses already-safe values (the theme is config-
         // sourced, not Zod-validated).
-        const theme = sanitizeExportTheme(rawTheme, f =>
-            notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` }));
+        const theme = withStatusColors(sanitizeExportTheme(rawTheme, f =>
+            notices.push({ slideIndex: 0, blockKind: 'paragraph', severity: 'info', description: `theme.${f} invalid; using fallback` })), opts.statusColors);
+        // Label order: the caller's (localised) word, then the brand's house style, then the default.
+        const sourceLabel = opts.sourceLabel ?? theme.houseStyle?.sourceLabel ?? DEFAULT_SOURCE_LABEL;
+        const strips = trackerStrips(deck, opts.tracker ?? 'off');
         // D1 — per-slide isolation: one bad slide degrades to a placeholder
         // section + a notice instead of failing the WHOLE deck (parity with the
         // PPTX per-slide isolation).
@@ -98,7 +106,7 @@ export function renderDeckToHtml(deck: SlideDeckIr, rawTheme: ExportTheme, opts:
         const sections = deck.slides
             .map((slide, i) => {
                 try {
-                    const html = renderSlide(slide, i, theme, notices, sourceLabel, markers);
+                    const html = renderSlide(slide, i, theme, notices, sourceLabel, markers, strips.get(i));
                     builtCount++;
                     return html;
                 } catch (e) {
@@ -134,7 +142,7 @@ function slideOpen(index: number, inlineExtra: string, markerId?: string): strin
     return `<section data-slide data-slide-index="${index}"${mark} class="slide" style="${base}${inlineExtra}">`;
 }
 
-function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices: FidelityNotice[], sourceLabel: string, markers = false): string {
+function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices: FidelityNotice[], sourceLabel: string, markers = false, strip?: TrackerStrip): string {
     const font = cssFont(theme);
     const parts: string[] = [];
     const markId = markers ? slide.id : undefined;
@@ -159,6 +167,7 @@ function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices:
         const bodyColor = slide.background ? hx(contrastTextColor(slide.background)) : hx(theme.bodyColor);
         parts.push(slideOpen(index,
             `background:${bg};color:${bodyColor};font-family:${font};display:flex;flex-direction:column;padding:90px 110px;`, markId));
+        if (strip) parts.push(trackerHtml(strip, theme, bodyColor, markers));
         if (slide.title) {
             parts.push(`<h1${roleAttr(markers, 'title')} style="font-size:${ptToPx(IR_RENDER_SPEC.font.slideTitlePt)}px;font-weight:800;color:${titleColor};line-height:1.15;margin:0;">${esc(slide.title)}</h1>`);
             const u = IR_RENDER_SPEC.accentUnderline;   // #2 — same motif/geometry as PPTX
@@ -180,6 +189,24 @@ function renderSlide(slide: SlideIr, index: number, theme: ExportTheme, notices:
     if (slide.notes) parts.push(`<aside class="speaker-notes" style="display:none;">${esc(slide.notes)}</aside>`);
     parts.push('</section>');
     return parts.join('\n');
+}
+
+/**
+ * The section tracker (plan §7.2 R14): one cell per section, the slide's own in the primary colour
+ * with an accent underline, the others muted. Absolutely placed in the top margin band (above the
+ * title) so it never takes room from the content zone; longhands the sanitizer already allows.
+ */
+function trackerHtml(strip: TrackerStrip, theme: ExportTheme, bodyColor: string, markers: boolean): string {
+    const h = pxIn(TRACKER_H);
+    const px = ptToPx(IR_RENDER_SPEC.font.footerLinePt(theme));
+    const cells = strip.sections.map((name, i) => {
+        const on = i === strip.current;
+        const type = on
+            ? `color:${hx(theme.primaryColor)};font-weight:700;border-bottom:3px solid ${hx(theme.accentColor)};`
+            : `color:${bodyColor};opacity:0.6;border-bottom:3px solid #E2E8F0;`;
+        return `<div style="flex:1;min-width:0;overflow:hidden;white-space:nowrap;box-sizing:border-box;height:${h}px;line-height:${h - 6}px;font-size:${px}px;${type}">${esc(name)}</div>`;
+    }).join('');
+    return `<div${roleAttr(markers, 'tracker')} data-type="tracker" style="position:absolute;left:110px;right:110px;top:${pxIn(TRACKER_Y)}px;height:${h}px;display:flex;gap:16px;overflow:hidden;">${cells}</div>`;
 }
 
 /** Footnotes + the source line, printed under the content (one line each). Same
@@ -327,7 +354,8 @@ const absBox = (x: number, y: number, w: number, h: number): string =>
 /** A preset shape as inline SVG (polygon/circle/rect only — the sanitizer's SVG allowlist; no clip-path). */
 function patternShapeHtml(sh: LayoutShape, theme: ExportTheme): string {
     const W = pxIn(sh.w); const H = pxIn(sh.h);
-    const c = patternColor(sh.color, theme);
+    const statusHex = sh.status ? statusMarkHex(sh.color, theme) : undefined;
+    const c = statusHex ? `#${statusHex}` : patternColor(sh.color, theme);
     const poly = (pts: Array<[number, number]>): string =>
         `<polygon points="${pts.map(([x, y]) => `${x},${y}`).join(' ')}" fill="${c}"></polygon>`;
     let body: string;

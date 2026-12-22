@@ -16,7 +16,8 @@ import { ok, err } from '../../core/result';
 import type { StoryboardSlide } from './consultantStoryboard';
 import type { Block } from './slideIr';
 import type { SlideItem } from './designerItems';
-import { numberTokens } from './designerItems';
+import { numberTokens, tableOf } from './designerItems';
+import { buildExhibit, exhibitShape, isExhibitPattern } from './designerExhibits';
 import type { MenuEntry, MenuSlot } from './designerMenu';
 import { registerPatternEntryBuilder } from './designerMenu';
 import type { VisualCapability } from './visualCapabilities';
@@ -52,12 +53,6 @@ const rowsOf = (items: readonly SlideItem[]): SlideItem[] => items.filter((i) =>
 
 /** Outline visuals with no payload: a sentence pattern replaces nothing but the paragraph. */
 const PROSE_VISUALS: ReadonlySet<string> = new Set(['bullets', 'stat-grid', 'process-flow', 'none']);
-
-function tableOf(slide: StoryboardSlide): { columns: string[]; rows: string[][] } | null {
-    const v = slide.visual_data;
-    if (v.type !== 'table') return null;
-    return { columns: v.columns, rows: v.rows.map((r) => r.cells.map((c) => c.value ?? c.text)) };
-}
 
 const isNumeric = (s: string): boolean => /^[\s$€£~≈<>+-]*\d[\d,.]*\s*(?:%|[kmbt]n?|bn|x)?\s*$/i.test(s);
 
@@ -214,6 +209,16 @@ export function recommendedOption(names: readonly string[], title: string): numb
 
 /** The menu entry for a pattern registry entry, or null when this slide's items do not fit it. */
 export function buildPatternEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
+    if (cap.patternId && isExhibitPattern(cap.patternId)) {
+        // Wave-2 shapes of the timeline and tree blocks (PR 7): built whole from the outline's table.
+        const ex = exhibitShape(cap.patternId, slide, items);
+        if (!ex) return null;
+        return {
+            id: cap.id, kind: 'pattern', irKind: cap.irKind, patternId: cap.patternId, itemKind: ex.itemKind,
+            minItems: ex.count, maxItems: ex.count, maxLabelChars: cap.capacity.maxLabelChars,
+            use: cap.pickWhen ?? cap.intendedUse, ...(cap.neverReadAs ? { never: cap.neverReadAs } : {}), slots: ex.slots,
+        };
+    }
     if (!cap.patternId || !isPatternId(cap.patternId)) return null;
     const shape = shapeFor(cap.patternId, slide, items);
     if (!shape) return null;
@@ -431,6 +436,7 @@ export function acceptPatternAnswer(
     slide?: StoryboardSlide,
 ): Result<PatternAcceptance> {
     try {
+        if (slide && entry.patternId && isExhibitPattern(entry.patternId)) return buildExhibit(entry.patternId, answer.slots ?? {}, slide, items);
         if (!slide || !entry.patternId || !isPatternId(entry.patternId)) return err('pattern-unknown');
         const slots = answer.slots ?? {};
         const known = new Set((entry.slots ?? []).map((s) => s.name));

@@ -14,6 +14,8 @@ import { getPresentationOutputFullPath } from '../../../core/settings';
 import type { ModalContext } from '../ChatModeHandler';
 import type { ExportTheme } from '../../../services/export/exportTheme';
 import type { SlideDeckIr } from '../../../services/presentationIr/slideIr';
+import type { TrackerMode } from '../../../services/presentationIr/tracker';
+import type { StatusColors } from '../../../services/presentationIr/houseStyleRender';
 import type { ResolvedBrandAssets } from '../../../services/export/brand/brandRenderContext';
 import { extractDeckTitle } from '../../../services/prompts/presentationChatPrompts';
 import { logger } from '../../../utils/logger';
@@ -38,9 +40,12 @@ export class PresentationExporter {
         brandAssets?: ResolvedBrandAssets;
         /** Plan §5.2; absent → 'legacy' (today's output). */
         overflowPolicy?: 'legacy' | 'reflow';
+        /** Plan §7.2 house style; absent → no strip / today's status tones. */
+        tracker?: TrackerMode;
+        statusColors?: StatusColors;
     }): Promise<void> {
         const fileName = sanitizeFileName(extractDeckTitle(opts.html)) + '.pptx';
-        const richBuffer = await this.tryRichPptx(opts.deckIr, opts.theme, opts.ctx, opts.brandAssets, opts.overflowPolicy);
+        const richBuffer = await this.tryRichPptx(opts.deckIr, opts.theme, opts.ctx, opts.brandAssets, opts.overflowPolicy, opts.tracker, opts.statusColors);
         if (richBuffer) {
             this.downloadBuffer(richBuffer, fileName);
             return;
@@ -62,6 +67,8 @@ export class PresentationExporter {
         deckIr: SlideDeckIr | null, theme: ExportTheme, ctx: ModalContext,
         brandAssets?: ResolvedBrandAssets,
         overflowPolicy?: 'legacy' | 'reflow',
+        tracker?: TrackerMode,
+        statusColors?: StatusColors,
     ): Promise<ArrayBuffer | null> {
         if (!deckIr) return null;
         try {
@@ -70,6 +77,8 @@ export class PresentationExporter {
                 placeholderLabel: ctx.plugin.t.progress.presentation.slideRenderFailed,
                 ...(brandAssets ? { brandAssets } : {}),
                 ...(overflowPolicy === 'reflow' ? { overflowPolicy } : {}),
+                ...(tracker ? { tracker } : {}),
+                ...(statusColors ? { statusColors } : {}),
             });
             if (result.ok) return result.value.buffer;
             logger.warn('Presentation', `IR PPTX render failed: ${result.error}`);

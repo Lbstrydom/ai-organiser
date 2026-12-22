@@ -36,7 +36,7 @@ export interface LayoutText {
     pt: number; bold?: boolean; align: 'left' | 'center'; valign: 'top' | 'middle';
     color: PatternColor; /** Tabular figures where the renderer supports them. */ numeric?: boolean;
 }
-export interface LayoutShape { k: 'shape'; shape: ShapeKind; x: number; y: number; w: number; h: number; color: PatternColor; /** Chevron point depth / nothing else. */ depth?: number }
+export interface LayoutShape { k: 'shape'; shape: ShapeKind; x: number; y: number; w: number; h: number; color: PatternColor; /** Chevron point depth / nothing else. */ depth?: number; /** A status mark (the only shape a brand's status colours may recolour). */ status?: true }
 export interface LayoutTable {
     k: 'table'; x: number; y: number; w: number; colW: number[]; rowH: number[];
     headers: string[]; rows: string[][]; pt: number; boldFirstCol: boolean;
@@ -262,7 +262,7 @@ function statusCards(b: Of<'status-cards'>, env: PatternEnv): PatternLayout | nu
         let cy = y + PAD;
         if (c.status) {
             const m = statusMark(c.status);
-            items.push({ k: 'shape', shape: m.shape, x: x + PAD, y: cy + 0.03, w: 0.2, h: 0.2, color: m.color });
+            items.push({ k: 'shape', shape: m.shape, x: x + PAD, y: cy + 0.03, w: 0.2, h: 0.2, color: m.color, status: true });
             const sh = statusH(c) - 0.04;
             items.push(text(x + PAD + 0.3, cy, inner - 0.3, sh, [statusLabel(c.status)], fonts.small, 'body', { bold: true, valign: 'middle' }));
             cy += sh + 0.04;

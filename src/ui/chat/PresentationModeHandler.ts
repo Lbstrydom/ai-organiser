@@ -29,7 +29,9 @@ import {
     MAX_VERSIONS, extractSlideInfo, runStructureChecks, computeQualityScore,
     migratePresentationSession, classifyReliability,
 } from '../../services/chat/presentationTypes';
-import { runBrandAudit, generateDeckIr, refineDeckIr, buildHtmlFromDeckIr } from '../../services/chat/presentationHtmlService';
+import { runBrandAudit, generateDeckIr, refineDeckIr, buildHtmlFromDeckIr, type DeckHtmlOptions } from '../../services/chat/presentationHtmlService';
+import type { ExportTheme } from '../../services/export/exportTheme';
+import { houseStyleOptions } from '../../services/presentationIr/houseStyleRender';
 import type { SlideDeckIr } from '../../services/presentationIr/slideIr';
 import { validateDeckIr } from '../../services/presentationIr/slideIr';
 import type { Result } from '../../core/result';
@@ -714,7 +716,7 @@ export class PresentationModeHandler implements ChatModeHandler {
 
             const built = buildHtmlFromDeckIr(
                 irResult.value, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage,
-                r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(r.ctx),
+                r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(r.ctx, exportTheme),
             );
             if (!built.ok) {
                 logger.error('Presentation', `[IR-gen] IR→HTML render failed: ${built.error}`);
@@ -918,9 +920,14 @@ export class PresentationModeHandler implements ChatModeHandler {
     /** The policy the last preview was rendered with when the deck has none of its own. */
     private lastRenderPolicy: PresentationFeaturePolicy | null = null;
 
-    /** Render-check markers ride the preview HTML only with `renderChecks` on (§2.1: all-off is byte-identical). */
-    private renderMarkers(ctx: ModalContext): boolean {
-        return this.renderPolicy(ctx).renderChecks;
+    /**
+     * The preview render options from the resolved policy and theme (§2.1: every off value stays absent, so
+     * all-off is byte-identical). Render-check markers need `renderChecks`; the tracker and the status colours
+     * follow the policy and the brand's house style.
+     */
+    private renderOptions(ctx: ModalContext, exportTheme: ExportTheme): DeckHtmlOptions {
+        const policy = this.renderPolicy(ctx);
+        return { ...(policy.renderChecks ? { markers: true } : {}), ...houseStyleOptions(policy, exportTheme) };
     }
 
     /** The designer's model call: the slide_designer role (default: the outline writer's model), cached prefix. */
@@ -1312,7 +1319,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             return err('polish-failed');
         }
         const polished = this.keepBetter(ctx, this.deck.deckIr, refined.value);
-        const built = buildHtmlFromDeckIr(polished, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx));
+        const built = buildHtmlFromDeckIr(polished, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(ctx, exportTheme));
         if (!built.ok) {
             logger.error('Presentation', `[IR-polish] IR→HTML failed: ${built.error}`);
             return err('polish-failed');
@@ -1361,7 +1368,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 return { finalContent: t.slideRefineFailed.replace('{error}', refined.error) };
             }
             const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
-            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(r.ctx));
+            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(r.ctx, exportTheme));
             if (!built.ok) {
                 logger.error('Presentation', `[IR-refine] IR→HTML failed: ${built.error}`);
                 this.setPhase('error');
@@ -1464,7 +1471,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             }
             const exportTheme = await this.themeResolver.resolve(r.ctx, this.brandEnabled);
             const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
-            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(r.ctx));
+            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(r.ctx, exportTheme));
             if (!built.ok) {
                 this.setPhase('error');
                 this.deck.lastError = built.error;
@@ -2049,8 +2056,10 @@ export class PresentationModeHandler implements ChatModeHandler {
             // icon concepts the deck actually references (plan §5a). The pure IR
             // renderer consumes the pre-resolved PNGs; warnings surface to the log.
             const brandAssets = await this.resolveBrandAssetsForExport(ctx);
-            const overflowPolicy = this.renderPolicy(ctx).overflowPolicy;
-            await this.exporter.exportPptx({ html: this.deck.html, deckIr: this.deck.deckIr, theme, allSlides, ctx, ...(brandAssets ? { brandAssets } : {}), ...(overflowPolicy === 'reflow' ? { overflowPolicy } : {}) });
+            const policy = this.renderPolicy(ctx);
+            const overflowPolicy = policy.overflowPolicy;
+            const { tracker, statusColors } = houseStyleOptions(policy, theme);
+            await this.exporter.exportPptx({ html: this.deck.html, deckIr: this.deck.deckIr, theme, allSlides, ctx, ...(brandAssets ? { brandAssets } : {}), ...(overflowPolicy === 'reflow' ? { overflowPolicy } : {}), ...(tracker ? { tracker } : {}), ...(statusColors ? { statusColors } : {}) });
 
             // Restore single-slide view
             this.canvas.navigateToSlide(this.deck.activeSlideIndex);
@@ -2414,7 +2423,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 }
                 const exportTheme = await this.themeResolver.resolve(ctx, this.brandEnabled);
                 const next = this.keepBetter(ctx, this.deck.deckIr, refined.value);
-                const built = buildHtmlFromDeckIr(next, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx));
+                const built = buildHtmlFromDeckIr(next, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(ctx, exportTheme));
                 if (!built.ok) return err(tSlice.errorByCode['invalid-deck-after-splice']);
                 return ok({ refined: next, html: built.value });
             },
@@ -2605,7 +2614,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             const built = buildHtmlFromDeckIr(
                 this.deck.deckIr, exportTheme, themeCss,
                 ctx.plugin.settings.summaryLanguage,
-                ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx),
+                ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(ctx, exportTheme),
             );
             if (!built.ok) {
                 logger.warn('Presentation', `brand re-render html failed: ${built.error}`);
@@ -2710,7 +2719,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const html = buildHtmlFromDeckIr(
             deckIr, exportTheme, themeCss,
             ctx.plugin.settings.summaryLanguage,
-            ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderMarkers(ctx),
+            ctx.plugin.t.progress.presentation.slideRenderFailed, this.renderOptions(ctx, exportTheme),
         );
         if (!html.ok) { new Notice(t.storylineParseFailed.replace('{error}', html.error)); return false; }
         this.commitNewDeck({ ir: deckIr, builtHtml: html.value, label, renderedBrandEnabled: requestedBrand });

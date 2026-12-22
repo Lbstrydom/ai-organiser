@@ -105,3 +105,10 @@ export function numberTokens(text: string): string[] {
     }
     return out;
 }
+
+/** The outline's table as header and cell texts (a cell's `value` when it has one), or null for any other visual. */
+export function tableOf(slide: StoryboardSlide): { columns: string[]; rows: string[][] } | null {
+    const v = slide.visual_data;
+    if (v.type !== 'table') return null;
+    return { columns: v.columns, rows: v.rows.map((r) => r.cells.map((c) => c.value ?? c.text)) };
+}

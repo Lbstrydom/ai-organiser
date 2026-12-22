@@ -141,7 +141,7 @@ export const BUILT_MEMBERS: ReadonlySet<PolicyMember> = new Set<PolicyMember>([
     // Cluster C (PR 4): built, but off unless overridden, even with the framework on (§2.1 defaults).
     'bindings', 'renderChecks', 'renderChecksScored', 'titleRules', 'numberFormat', 'statusColours', 'overflowPolicy',
     // Cluster D (PR 6): built, but off unless overridden, even with the framework on (§2.1 defaults).
-    'timeline', 'tree',
+    'timeline', 'tree', 'tracker',
 ]);
 
 export type DisableReason =

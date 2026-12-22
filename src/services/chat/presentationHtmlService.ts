@@ -29,7 +29,7 @@ import { tryExtractJson } from '../../utils/responseParser';
 import { logger } from '../../utils/logger';
 import type { ExportTheme } from '../export/exportTheme';
 import type { SlideDeckIr } from '../presentationIr/slideIr';
-import { renderDeckToHtml } from '../presentationIr/irToHtml';
+import { renderDeckToHtml, type RenderHtmlOptions } from '../presentationIr/irToHtml';
 import { buildIrSystemPrompt, buildIrRepairPrompt, buildIrRefinePrompt, parseIrFromResponse } from '../presentationIr/irPrompts';
 import { irExhibitVocabulary } from '../presentationIr/timelineBlocks';
 import type { PresentationFeaturePolicy } from '../presentationIr/featurePolicy';
@@ -129,6 +129,9 @@ export async function generateDeckIr(
     }
 }
 
+/** The render options a caller may add to the deck HTML build (all absent → today's output). */
+export type DeckHtmlOptions = Pick<RenderHtmlOptions, 'markers' | 'tracker' | 'statusColors'>;
+
 /**
  * Deterministically render a deck IR to the self-contained preview HTML, then
  * run the SAME sanitize → wrap → CSP chain the HTML path uses (plan H1 — the
@@ -140,10 +143,16 @@ export function buildHtmlFromDeckIr(
     brandCss: string,
     language?: string,
     placeholderLabel?: string,
-    /** `data-aio-*` markers for the render checks (§5.1); absent/false → today's bytes. */
-    markers?: boolean,
+    /** Render options beyond the label: `markers` (§5.1 render-check markers), `tracker` and `statusColors`
+     *  (§7.2 house style). All absent/off → today's bytes. */
+    options?: DeckHtmlOptions,
 ): Result<string> {
-    const rendered = renderDeckToHtml(deck, exportTheme, markers ? { placeholderLabel, markers } : { placeholderLabel });
+    const extra: DeckHtmlOptions = {
+        ...(options?.markers ? { markers: true } : {}),
+        ...(options?.tracker && options.tracker !== 'off' ? { tracker: options.tracker } : {}),
+        ...(options?.statusColors ? { statusColors: options.statusColors } : {}),
+    };
+    const rendered = renderDeckToHtml(deck, exportTheme, { placeholderLabel, ...extra });
     if (!rendered.ok) return rendered;
 
     // Surface per-slide isolation notices — don't silently drop them (Gemini /

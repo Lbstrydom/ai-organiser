@@ -191,6 +191,8 @@ export function eligibleCapabilities(policy: PresentationFeaturePolicy): VisualC
 /** One capability under a policy: its own gate, and a judgement pattern also needs `judgementVisuals` not off (§4.3). */
 export function capabilityEligible(cap: VisualCapability, policy: PresentationFeaturePolicy): boolean {
     if (!isEligible(cap.gate, policy)) return false;
+    // A pattern built on the timeline or tree block needs BOTH its block's member and `patterns`.
+    if (cap.patternId && !policy.patterns) return false;
     return !(cap.patternId && isJudgementPattern(cap.patternId) && !isEligible('judgement', policy));
 }
 
