@@ -48,6 +48,8 @@ describe('the names a note was written with', () => {
         expect(renamesOf(before, [{ label: 'Speaker 1', name: 'Joy Reed' }], ['Kim Dale'])).toEqual([{ from: 'Kim Ash', to: 'Joy Reed' }]);
         // Somebody present who never spoke keeps the old name: a line about them would change too
         expect(renamesOf(before, [{ label: 'Speaker 1', name: 'Joy Reed' }], ['Kim Ash'])).toBeNull();
+        // A first name that is also a word ("May": due in May) is never changed alone
+        expect(renamesOf([{ label: 'Speaker 1', name: 'May Chen' }], [{ label: 'Speaker 1', name: 'Joy Chen' }])).toEqual([{ from: 'May Chen', to: 'Joy Chen' }]);
         // Two speakers had one name: which line is whose cannot be told
         expect(renamesOf([{ label: 'Speaker 1', name: 'Kim Ash' }, { label: 'Speaker 2', name: 'Kim Ash' }], [{ label: 'Speaker 1', name: 'Joy Reed' }])).toBeNull();
     });

@@ -340,12 +340,13 @@ window lists it unticked. A heading or speaker the person chooses there is never
 **New names alone are never a new reading** (`renameNote` in `processingRuntime.ts`, `people/renameInNote.ts`, 2026-12-22). The summary
 names people only by the names its speakers had when it was written: the newest each label was filed under, else the label itself
 (`writtenNames`). So when a finished note is rewritten for names only (`MeetingNamesService.rewrite` without `summaryToo`), each old name
-becomes the new one as a whole word (`renamesOf`, `renameText`: a full name's first word alone too, when no other speaker shares it; swaps
-swap) in the owned blocks (glance, voice and minutes; marker lines and the person's own text untouched) and in the stored brief of the
+becomes the new one as a whole word (`renamesOf`, `renameText`: a full name's first word alone too, when no other person of the
+meeting has that word and it is no ordinary word, such as a month, "Will" or "Mark"; swaps swap) in the owned blocks (glance, voice and minutes; marker lines and the person's own text untouched) and in the stored brief of the
 note's write (ids, times and `heard` untouched), under a new write id, through the same lock, receipt and action moves as a remake with
 names. No model call. It falls back to the remake as before, and says nothing different, when it cannot be done so: the summary asked for
 again or a changed added transcript (`summaryToo`), an added transcript whose plan is more than `names`, two speakers who had one name
-(`renamesOf` null), no glance block, a brief note whose brief is not on file, or a person named now whom the summary never names
+(`renamesOf` null), an old name that is part of another person's name or the name of somebody present, no glance block, a note
+written again while the change waited, a brief note whose brief is not on file, or a person named now whom the summary never names
 (`namesShown`: someone present who never spoke, or a label it does not mention). Limit: a first name that the minutes use for somebody who
 is not a speaker changes with it.
 

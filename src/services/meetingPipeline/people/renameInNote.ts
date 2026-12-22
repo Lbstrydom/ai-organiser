@@ -21,6 +21,9 @@ export function writtenNames(labels: readonly { label: string }[], filed: FiledN
     });
 }
 
+/** First names that are also words a summary uses (months, days, verbs, nouns): such a first name alone is never changed */
+const WORD_TOO = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|will|mark|bill|grace|rose|hope|faith|joy|sky|art|max|sue|pat|frank|chase|dawn|eve|faye|gene|guy|harmony|ivy|jack|jay|jean|jewel|lily|miles|penny|pearl|ray|rich|robin|sandy|summer|autumn|amber|august|clay|crystal|destiny|dean|drew|earl|ella|ford|glen|hunter|iris|ken|lane|lee|neil|norm|page|reed|rocky|rusty|scott|skip|sterling|taylor|tucker|victor|wade|wolf|young|don|ben|carol|holly|olive|ruby|sage|star|storm|violet|win|bud|cliff|dale|dell|gay|gale|ned|lance|nick|bob|matt)$/i;
+
 const firstWord = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -54,7 +57,9 @@ export function renamesOf(before: readonly { label: string; name: string }[], af
     for (const r of out) {
         const [f, t] = [firstWord(r.from), firstWord(r.to)];
         if (isGenericSpeaker(r.from) || f === r.from || f === t || f.length < 2 || out.some((o) => o.from === f)) continue;
-        // The first name alone is changed only when no other person of the meeting has that word in their name
+        // The first name alone is changed only when no other person of the meeting has that word in their name, and it is no word of its
+        // own ("May", "Will", "Mark"): the minutes may say "due in May" or open a question with "Will"
+        if (WORD_TOO.test(f)) continue;
         if (others(r).some((n) => wordIn(f, n))) continue;
         firsts.push({ from: f, to: t });
     }
