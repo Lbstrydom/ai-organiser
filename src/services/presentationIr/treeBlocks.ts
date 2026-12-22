@@ -166,7 +166,7 @@ export function indentedLine(label: string, depth: number): string {
 /** The indented list of every node: bullets up to 12 lines, else a one-column table (200 rows a page). */
 export function treeListBlocks(nodes: ReadonlyArray<{ id: string; label: string }>, edges: readonly TreeEdge[], omitted = 0): LeafBlock[] {
     const lines = treeOutline(nodes, edges).map((o) => indentedLine(o.label, o.depth));
-    if (omitted > 0 && lines.length > 0) lines.push(`${omitted} more not shown`);
+    if (omitted > 0) lines.push(`${omitted} more not shown`);
     if (lines.length === 0) return [];
     if (lines.length <= MAX_BULLETS) return [{ kind: 'bullets', items: lines }];
     const out: LeafBlock[] = [];
@@ -192,6 +192,8 @@ export function normaliseTreeBlock(block: unknown): NormalisedTree {
         if (raw.omitted > 0) warnings.push(`${raw.omitted} nodes beyond ${MAX_PROCESSED_NODES} were not shown`);
         return { tree: null, fallback: treeListBlocks(raw.nodes, raw.edges, raw.omitted), warnings };
     };
+    // Entries past the read cap were never inspected, so a drawn tree would silently miss them (audit r3 H2).
+    if (raw.omitted > 0) return fallback(`more than ${MAX_PROCESSED_NODES} node entries`);
     if (raw.nodes.length < 2) return fallback('a tree needs at least two nodes');
     if (raw.nodes.length > MAX_TREE_NODES) return fallback(`more than ${MAX_TREE_NODES} nodes`);
     if (raw.duplicate) return fallback('duplicate node ids');

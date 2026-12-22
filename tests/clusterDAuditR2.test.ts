@@ -188,3 +188,30 @@ describe('M13: an unverified quote is not shown as a quote', () => {
         expect(groundQuoteBlock(block('He said "no" twice') as never, ['x'])).toEqual([{ kind: 'paragraph', text: 'He said "no" twice' }]);
     });
 });
+
+describe('Cluster D audit round 3', () => {
+    it('H1: an unknown provenance kind drops its reference ids, so it can never verify', () => {
+        const r = normaliseTimelineBlock({
+            kind: 'timeline', scale: 'dates',
+            milestones: [
+                { label: 'Pilot opens', date: '2025-03-12', provenance: { kind: 'weird', temporalRefId: 'd1' } },
+                { label: 'Rollout', date: '2025-06-01', provenance: { kind: 'planned' } },
+            ],
+        });
+        const first = r.block?.milestones[0];
+        expect(first?.provenance).toEqual({ kind: 'sourced' });
+    });
+
+    it('H2: node entries past the read cap never yield a drawn tree; the omission is shown', () => {
+        const nodes: unknown[] = [{ id: 'a', label: 'Root' }, { id: 'b', label: 'Child' }, ...Array.from({ length: 4998 }, () => null), { id: 'c', label: 'Late' }];
+        const t = normaliseTreeBlock({ kind: 'tree', type: 'issue', nodes, edges: [{ from: 'a', to: 'b', kind: 'decomposes' }] });
+        expect(t.tree).toBeNull();
+        expect(JSON.stringify(t.fallback)).toContain('1 more not shown');
+        expect(t.warnings.join(' ')).toContain('not shown');
+    });
+
+    it('M7: the omission note shows even when no valid node was read', () => {
+        const t = normaliseTreeBlock({ kind: 'tree', type: 'issue', nodes: Array.from({ length: 5003 }, () => null), edges: [] });
+        expect(JSON.stringify(t.fallback)).toContain('3 more not shown');
+    });
+});

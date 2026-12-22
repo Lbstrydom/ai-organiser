@@ -91,12 +91,14 @@ function coerceProvenance(v: unknown): MilestoneProvenance {
     if (v && typeof v === 'object' && !Array.isArray(v)) {
         const o = v as { kind?: unknown; temporalRefId?: unknown; textRefId?: unknown };
         // Only an explicit or absent 'planned' is exempt from evidence; an unknown kind is
-        // treated as sourced without a reference, so it shows as unverified (audit r1 M17).
-        if (o.kind !== undefined && o.kind !== 'planned') {
+        // treated as sourced without a reference, so it shows as unverified (audit r1 M17). An
+        // unknown kind's reference ids are dropped, so they can never verify it (audit r3 H1).
+        if (o.kind === 'sourced') {
             const t = refId(o.temporalRefId);
             const x = refId(o.textRefId);
             return { kind: 'sourced', ...(t ? { temporalRefId: t } : {}), ...(x ? { textRefId: x } : {}) };
         }
+        if (o.kind !== undefined && o.kind !== 'planned') return { kind: 'sourced' };
     }
     return { kind: 'planned' };
 }
