@@ -28,6 +28,7 @@ describe('the same figures, however they are written', () => {
 });
 
 it('a date, a year or a count alone is no figure in common', () => {
+    expect(sameFigures('Plant sales on 18.12.2026 are 450M, up 20%', 'Plant sales on 19.12.2026 are 450M, up 20%')).toBe(false);
     expect(sameFigures('Plant inspection on 18 December 2026', 'Plant order due 18 December 2026')).toBe(false);
     expect(sameFigures('Sorting plants takes 4-5 days', 'Plants sell for 4 or 5 euro')).toBe(false);
     expect(sameFigures('Plant sales in 2027: 450M, up 20%', 'Plant sales in 2026: 450M, up 20%')).toBe(false);

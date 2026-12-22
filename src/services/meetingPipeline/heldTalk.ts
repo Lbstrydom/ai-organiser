@@ -102,7 +102,8 @@ const SCALE: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, m: 1e6,
 const amountsOf = (text: string): Array<{ key: string; sum: boolean }> =>
     [...text.toLowerCase().matchAll(/((?<![\p{L}\d])[-−–]|(?<!\p{L})minus\s+)?([$€£])?(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(%|(?:percent|thousand|million|billion|bn|mn|k|m)\b)?/gu)].map((m) => {
         const n = (m[1] === undefined ? 1 : -1) * Number(m[3].replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.'));
-        const key = m[4] === '%' || m[4] === 'percent' ? `${n}%` : String(n * (SCALE[m[4] ?? ''] ?? 1));
+        // "18.12.2026" is no number: it is itself
+        const key = Number.isNaN(n) ? m[3] : m[4] === '%' || m[4] === 'percent' ? `${n}%` : String(n * (SCALE[m[4] ?? ''] ?? 1));
         return { key, sum: m[2] !== undefined || m[4] !== undefined };
     });
 /**
