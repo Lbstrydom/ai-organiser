@@ -46,6 +46,7 @@ import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, keepNoteCopyIn, par
 import { namesShown, renamedBrief, renamedNote, renamesOf, writtenNames } from './people/renameInNote';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import type { LevelsSource } from './levelsBuild';
+import { keepLevelsBrief, type LevelsKept } from './levelsKeep';
 import { decodeWholeJson, modelRoom, readWhole } from '../minutes/wholeReading';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -70,7 +71,7 @@ import type { Corrected, MeetingNamesService, Rewritten } from './people/meeting
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { actionsForWrite, actionsHeadingFor, layoutGuard, layoutOf, moveActions, parseMeetingActions } from './meetingActions';
-import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
+import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, planSwitch, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
@@ -223,6 +224,8 @@ export class ProcessingRuntime {
     private unwritten: { key: string; content: NoteContent; until: number; inputs: string; parts?: RemakeLayout['parts'] } | null = null;
     /** The briefs a remake of the same talk made with the note's own lines kept (`withShown`): only theirs lose a line taken out meanwhile */
     private readonly keptShown = new WeakSet<ExecBriefV1>();
+    /** Briefs in levels that kept the note's reading layers, with what the note's text keeps of them */
+    private readonly keptLevels = new WeakMap<ExecBriefV1, LevelsKept>();
     /** Digest of what the last generation read besides the transcript: the person's notes, agenda, documents and the settings it follows */
     private generatedWith: { meetingId: string; digest: string } | null = null;
     /** The parts the last generation reconciled against the note's kept ones, for the remake to write back; only with Full or brief by part */
@@ -906,7 +909,7 @@ export class ProcessingRuntime {
      * the Bottom line stays, and only a matter the note does not have is added.
      * Saved speaker names and spellings are still put right in it, as in every remake that keeps its actions.
      */
-    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true } = {}): Promise<Result<Rewritten>> {
+    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; /** The person's own choice of layout for a note in levels */ kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
         // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
         const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
@@ -920,8 +923,10 @@ export class ProcessingRuntime {
         if (!this.notePathAllowed(notePath) || !this.notePathAllowed(entry.transcriptPath)) return err('plaud-process-kept-out');
         // The layout is decided from the note as read, before any model call (plan D6): content, heading and property are written together.
         // A voice note has no brief layout, whatever the setting says: what is generated for it is always classic.
-        const wanted = entry.kind === 'meeting' ? wantedLayout(this.plugin.settings) : 'classic';
-        const plan = planLayout(text.value, wanted);
+        let wanted: Layout = entry.kind === 'meeting' ? wantedLayout(this.plugin.settings) : 'classic';
+        // The person's choice of kind stands only while the layouts in levels are wanted
+        if (how.kind && wanted === 'levels') wanted = how.kind;
+        let plan = how.kind === 'levels' && wanted === 'levels' && layoutOf(text.value) === 'info' ? planSwitch(text.value, 'levels') : planLayout(text.value, wanted);
         if (plan.refused === 'layout-unknown') return err('meeting-note-layout-unclear');
         // A brief note is not remade without the reading a brief is made from (plan D6 1b), and nothing is sent: when the target stays
         // brief (a conversion back to classic refused, an edited heading keeping the note brief), and while the layout is still wanted,
@@ -966,18 +971,22 @@ export class ProcessingRuntime {
         const reuse = how.fresh !== true && sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
         this.partsMade.delete(entry.meetingId);
         const fresh = how.fresh === true;
-        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh, how.keepActions === true);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh, how.keepActions === true, how.kind);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
         const addedCounts = (): string | null => (this.added.counts(entry.meetingId, used) ? null : ANSWER_CHANGED);
         // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
+        // An older note remade into the layouts in levels takes the kind the reading gave it
+        if (plan.target === 'levels' && layoutOfContent(made.value) === 'info') { wanted = 'info'; plan = planLayout(text.value, wanted); }
         if (layoutOfContent(made.value) !== plan.target) return err('plaud-process-note-changed');
         const rendered = renderRemake(made.value, plan, opts);
         // The parts belong to the content they were made with: a retry of kept content writes back the same ones
         const parts = reuse && keep ? keep.parts : this.partsFor(entry.meetingId);
         const layout: RemakeLayout = { plan, wanted, ...(made.value.kind === 'meeting' && made.value.layout !== undefined ? { brief: made.value.brief } : {}), ...(parts ? { parts } : {}) };
+        const levelsKept = layout.brief ? this.keptLevels.get(layout.brief) : undefined;
+        if (levelsKept) layout.keep = levelsKept;
         // At the moment of writing: a line of Decided or Still open the person took out while the remake ran is not written back, nor, when
         // the remake kept them from the note, one of Worth knowing, Also discussed or Smaller follow-ups
         const baselineText = text.value;
@@ -1952,7 +1961,14 @@ export class ProcessingRuntime {
      * The rest of the note of the same talk, kept as the note shows it (`keepShownLines`): Worth knowing, Also discussed, Smaller follow-ups,
      * and the Bottom line while Decided and Still open are as they were. Changed talk, or no brief note being remade: the brief as made.
      */
-    private withShown(content: NoteContent, prior: Prior, heard: string | undefined): Result<NoteContent> {
+    private withShown(content: NoteContent, prior: Prior, heard: string | undefined, meetingId: string): Result<NoteContent> {
+        if (content.kind === 'meeting' && content.layout !== undefined && isLevels(content.layout) && prior.note !== undefined && prior.brief && layoutOf(prior.note) === content.layout && !talkChangedOf(prior, heard)) {
+            const parts = this.partsMade.get(meetingId);
+            const kept: LevelsKept = { prior: prior.brief, changed: parts ? parts.to.filter((p) => parts.from.some((f) => f.title === p.title && f.choice !== p.choice)) : [] };
+            const brief = keepLevelsBrief(content.brief, kept, prior.note);
+            this.keptLevels.set(brief, kept);
+            return ok({ ...content, brief });
+        }
         if (content.kind !== 'meeting' || content.layout !== 'brief' || prior.note === undefined || talkChangedOf(prior, heard)) return ok(content);
         const out = keepShownLines(content.brief, prior.note, prior.brief ?? null, prior.onlyNew === true);
         // Never the new reading in their place: lines the reader has seen are not lost without a word. Start fresh makes a new take.
@@ -2113,7 +2129,7 @@ export class ProcessingRuntime {
      * `target`: the layout a remake decided for the note (plan D6). Absent for a note written for the first time: then the brief layout
      * when it is wanted and the note as read has no Next steps heading of the person's own, else the classic one from the same reading.
      */
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string, fresh = false, onlyNew = false): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string, fresh = false, onlyNew = false, chosen?: 'levels' | 'info'): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
         const present = answered ?? [];
@@ -2167,7 +2183,7 @@ export class ProcessingRuntime {
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         // A remake keeps the note's own kind, and a list the person worked on stays a working meeting's; an older note follows the reading
         const onNote = again && noteText !== null ? layoutOf(noteText) : 'classic';
-        const noteKind = isLevels(onNote) ? onNote : again && keeps ? 'levels' as const : undefined;
+        const noteKind = chosen ?? (isLevels(onNote) ? onNote : again && keeps ? 'levels' as const : undefined);
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
                 // Before each send, not only before the operation: the reading and naming before it took time.
@@ -2301,7 +2317,7 @@ export class ProcessingRuntime {
         }
         const made = await generateMeetingContent(lines, ports, signal);
         // Before the reading counts as used: a remake that cannot keep the note's lines writes nothing, and the next remake takes the reading again
-        const shown = made.ok && made.value.kind === 'meeting' ? this.withShown(made.value, prior, heard) : null;
+        const shown = made.ok && made.value.kind === 'meeting' ? this.withShown(made.value, prior, heard, entry.meetingId) : null;
         if (shown !== null && !shown.ok) return shown;
         if (made.ok) this.readingUnused.delete(entry.meetingId);
         if (made.ok && records) await records.done(entry.meetingId);

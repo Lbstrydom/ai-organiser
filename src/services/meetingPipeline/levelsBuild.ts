@@ -283,7 +283,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
             const text = clean(t.text, LEVELS_BOUNDS.text);
             const at = g.talk.place(t.at);
             const explained = term !== '' && text !== '' && at !== null && g.talk.saidAt(plainWordsOf(term), at) && g.talk.wordsSaid(text, at, undefined, BOUNDS.fixedBySeconds);
-            if (explained) return [{ term, text, at: at! }];
+            if (explained) return [{ term, text, at }];
             g.dropped++;
             return [];
         });

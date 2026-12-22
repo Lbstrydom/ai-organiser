@@ -8,6 +8,7 @@ import { finalizeBrief } from './execBriefFinish';
 import { ACTIONS_GUIDANCE, AWAY_LINE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, NO_ACTIONS, fencedLines, hasStoredBrief, isLevels, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
 import { replaceOwnedBlocks } from './meetingNoteWriter';
 import type { ExecBriefV1 } from './execBrief';
+import { keepLevelsSections, type LevelsKept } from './levelsKeep';
 import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions, unbolded, withoutLevelsMarks } from './meetingActions';
 import { entryOf, partsOf, withParts, type StoredPart } from './meetingParts';
 
@@ -35,7 +36,7 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(note)?.[1] ?? '';
     if (!/^aio-actions:\s*pending\s*$/m.test(fm)) return null;
     const section = sectionOf(note);
-    if (section === null) return null;
+    if (section === null) return layoutOf(note) === 'info' && written.length === 0 ? '' : null;
     const parsed = parseMeetingActions(note, myNames, false);
     if (parsed.duplicateIds.size > 0 || parsed.lines.some((l) => l.ticked || l.blockId === undefined || l.under !== undefined)) return null;
     // The whole section, in order: each heading the record's lines stand under, then those lines. Blank lines, the old guidance line
@@ -66,10 +67,21 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
 export function swapActions(current: string, expected: string, rendered: string, heading: string = actionsHeadingOf(current)): string | null {
     const old = actionsSpan(current, heading);
     const fresh = sectionOf(rendered, heading);
-    if (!old || fresh === null || current.slice(old.start, old.end) !== expected) return null;
+    // An information meeting that asked nothing has no section: it reads as an empty list
+    const info = layoutOf(current) === 'info' || layoutOf(rendered) === 'info';
+    if (!old) return expected === '' && info ? withSection(current, fresh) : null;
+    if (current.slice(old.start, old.end) !== expected) return null;
+    if (fresh === null) return layoutOf(rendered) === 'info' ? current.slice(0, old.start) + current.slice(old.end) : null;
     // The fresh section ends where the rendered body's next block starts; the note's own spacing before its next block stays.
     const tail = /\n*$/.exec(current.slice(old.start, old.end))?.[0] ?? '';
     return current.slice(0, old.start) + fresh.replace(/\n*$/, '') + tail + current.slice(old.end);
+}
+
+/** The note with a new section before its minutes block; unchanged when there is none to put in; null without the block */
+function withSection(current: string, section: string | null): string | null {
+    if (section === null) return current;
+    const at = current.indexOf(`\n${MINUTES_OPEN}`);
+    return at < 0 ? null : `${current.slice(0, at + 1)}${section.replace(/\n*$/, '')}\n\n${current.slice(at + 1)}`;
 }
 
 /** The Actions section without the guidance line older notes carry, only where the app put it: the first text under the heading. */
@@ -109,20 +121,26 @@ function headingLines(lines: readonly string[], text: string): number[] {
  * note's own layout outside fenced code, and no line of the other one. Otherwise the note keeps its layout, and the plan says why. Two
  * layouts with one heading need no rename. A note whose layout is unclear is refused outright.
  */
-export function planLayout(note: string, wanted: Layout): LayoutPlan {
+export function planLayout(note: string, wanted: Layout, switching = false): LayoutPlan {
     const current = layoutOf(note);
     if (!layoutGuard(note).ok) return { current, target: current, edit: null, refused: 'layout-unknown' };
-    if (wanted === current || (current === 'info' && wanted === 'levels')) return { current, target: current, edit: null };
+    if (current === 'info' && wanted === 'levels' && !switching) return { current, target: current, edit: null };
+    if (wanted === current) return { current, target: current, edit: null };
     const from = actionsHeadingFor(current);
     const to = actionsHeadingFor(wanted);
     const lines = note.split(/\r?\n/);
     const own = headingLines(lines, from);
+    // An information note that asked nothing has no heading to rename: the new section is put in by the swap
+    if (own.length === 0 && current === 'info' && parseMeetingActions(note, [], false).lines.length === 0) return { current, target: wanted, edit: null };
     if (own.length === 0) return { current, target: current, edit: null, refused: 'heading-edited' };
     if (own.length > 1 || (from !== to && headingLines(lines, to).length > 0)) return { current, target: current, edit: null, refused: 'heading-twice' };
     if (from === to) return { current, target: wanted, edit: null };
     const first = parseMeetingActions(note, [], false).lines[0];
     return { current, target: wanted, edit: { from, to, firstId: first?.blockId ?? null } };
 }
+
+/** The plan of the person's switch of an information note back to a working meeting */
+export const planSwitch = (note: string, wanted: Layout): LayoutPlan => planLayout(note, wanted, true);
 
 /** The same plan: the content was made for it, so a note that now plans otherwise is written by a new making, never by this one. */
 export const samePlan = (a: LayoutPlan, b: LayoutPlan): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -148,7 +166,8 @@ const actionSet = (note: string, myNames: readonly string[]): string =>
  */
 export function finishLayout(current: string, transformed: string, plan: LayoutPlan, wanted: Layout, myNames: readonly string[], brief?: unknown): Result<string> {
     const changed: Result<string> = err('plaud-process-note-changed');
-    if (!layoutGuard(current).ok || !samePlan(planLayout(current, wanted), plan)) return changed;
+    // A plan that leaves information for levels was the person's switch
+    if (!layoutGuard(current).ok || !samePlan(planLayout(current, wanted, plan.current === 'info' && plan.target === 'levels'), plan)) return changed;
     let out = transformed;
     if (plan.edit) {
         const edit = plan.edit;
@@ -163,8 +182,10 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
         const open = lines.findIndex((l, i) => i > close && !fenced[i] && l.startsWith(MINUTES_OPEN));
         if (close < 0 || open < 0) return changed;
         const at = lines.flatMap((l, i) => (i > close && i < open && !fenced[i] && l.trim() === edit.from ? [i] : []));
-        if (at.length !== 1) return changed;
-        raw[at[0]] = `${edit.to}${raw[at[0]].endsWith('\r') ? '\r' : ''}`;
+        // The swap took the section out: an information meeting that asked nothing
+        const emptied = at.length === 0 && plan.target === 'info' && parseMeetingActions(out, myNames, false).lines.length === 0;
+        if (at.length !== 1 && !emptied) return changed;
+        if (!emptied) raw[at[0]] = `${edit.to}${raw[at[0]].endsWith('\r') ? '\r' : ''}`;
         out = raw.join('\n');
     }
     if (plan.target !== plan.current) {
@@ -183,6 +204,8 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
 /** The layout a remake was made for, the layout wanted (to plan again at the write), and the brief made, for a note drawn from one. */
 export interface RemakeLayout {
     plan: LayoutPlan; wanted: Layout; brief?: ExecBriefV1;
+    /** For a note in levels of the same talk: what the note shows and keeps (`levelsKeep.ts`) */
+    keep?: LevelsKept;
     /** The note's kept parts (`from`, as the remake read them) and the same parts against the new reading (`to`), written back last */
     parts?: { from: readonly StoredPart[]; to: readonly StoredPart[] };
 }
@@ -220,7 +243,7 @@ export const renderRemake = (content: NoteContent, plan: LayoutPlan, opts: Rende
  * then {@link finishRemake}. `plaud-process-note-changed`: the note no longer is what the remake was made for.
  */
 export function remadeNote(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {
-    const blocks = replaceOwnedBlocks(current, rendered);
+    const blocks = replaceOwnedBlocks(current, how.layout.keep ? keepLevelsSections(current, rendered, how.layout.keep) : rendered);
     const next = blocks === null ? null : how.untouched !== null ? swapActions(blocks, how.untouched, rendered) : how.lean ? withoutGuidance(blocks) : blocks;
     return next === null ? err('plaud-process-note-changed') : finishRemake(current, next, how.layout, myNames);
 }
