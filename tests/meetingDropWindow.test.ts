@@ -202,6 +202,15 @@ describe('a page from the sketch pad', () => {
         expect(r.note()).not.toContain('sketch-');
         expect(r.regenerate).toHaveBeenCalledTimes(1);
     });
+    it('beside a document: the document is not lost', async () => {
+        there.files = [PAGE, 'In/costs.txt'];
+        const r = await open({ options: { start: START } });
+        button(en.meetingDocs.addToNote).click();
+        await flush(200);
+        expect(there.usePage).toHaveBeenCalledTimes(1);
+        expect(r.note()).toContain('In/costs.txt');
+        expect(r.regenerate).toHaveBeenCalledTimes(1);
+    });
     it('can be left out, and then nothing is made again', async () => {
         there.files = [PAGE];
         const r = await open({ options: { start: START } });

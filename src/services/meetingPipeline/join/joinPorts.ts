@@ -24,7 +24,9 @@ function linksOf(cache: CachedMetadata | null): FoundLink[] {
 /** Whether the cache was read from this text: its last section ends where the text does. A picture pasted a moment ago is not in it yet. */
 function readFrom(cache: CachedMetadata | null, text: string): boolean {
     const end = cache?.sections?.[cache.sections.length - 1]?.position.end.offset;
-    return end === undefined || (end <= text.length && text.slice(end).trim() === '');
+    // Not read yet, or read while it was empty: only a text without any link can be trusted then
+    if (end === undefined) return !/\[\[|\]\(/.test(text);
+    return end <= text.length && text.slice(end).trim() === '';
 }
 
 function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts {

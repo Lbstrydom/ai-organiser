@@ -146,7 +146,7 @@ function timedFit(f: PlaceholderFile, calls: readonly Call[]): Fit | null {
     // More than a few minutes in another call is time that points there
     const elsewhere = mine.some((c) => c !== best && during(c) > BETWEEN_MS);
     const clear = stamps.filter((at) => clearly(calls, at)).map((at) => callAt(calls, at));
-    const byStamps = clear.length > 0 && clear.every((o) => o === best) && !elsewhere;
+    const byStamps = stamps.length > 0 && clear.length === stamps.length && clear.every((o) => o === best) && !elsewhere;
     const byTime = stamps.length === 0 && during(best) >= MIN && !elsewhere && last !== undefined && (last === best || (changed ?? 0) - best.end <= BETWEEN_MS);
     return { meeting: best.meeting, by, sure: byStamps || byTime, twoCalls: new Set(clear).size > 1 };
 }

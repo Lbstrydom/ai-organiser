@@ -12,12 +12,12 @@ import { meetingFunctionsOn } from '../meetingFunctions';
 import { AGENDA_KEY, DOCUMENTS_KEY, pathListOf } from '../agendaLink';
 import { isMeetingNote } from '../meetingClaim';
 import { meetingGuardPolicy } from '../meetingPolicy';
-import { notesPath } from '../noteChanges/myNotes';
 import { appRanges, OTHER_FILES_KEY, unusedFiles, withOtherFiles, type NoteLink } from './fileStates';
 
 export const LEAVE_OUT_FAILED = 'meeting-files-not-left-out';
 const WIKI = /(!?)\[\[([^\]|#^\n]+)[^\]\n]*\]\]/g;
-const MARKDOWN = /(!?)\[[^\]\n]*\]\(<?([^)>\n]+?)>?(?:\s+"[^"\n]*")?\)/g;
+// A name may have brackets of its own: `Report (1).pdf`
+const MARKDOWN = /(!?)\[[^\]\n]*\]\((?:<([^>\n]+)>|((?:[^()<\n]|\([^()\n]*\))+?))(?:\s+"[^"\n]*")?\)/g;
 
 function linksIn(plugin: AIOrganiserPlugin, whole: string, from: string): NoteLink[] {
     // An example in a code block is no link and no part of the app's
@@ -25,7 +25,7 @@ function linksIn(plugin: AIOrganiserPlugin, whole: string, from: string): NoteLi
     const ranges = appRanges(text);
     const out: NoteLink[] = [];
     for (const m of [...text.matchAll(WIKI), ...text.matchAll(MARKDOWN)]) {
-        let name = m[2].trim();
+        let name = (m[2] ?? m[3]).trim();
         try { name = decodeURIComponent(name); } catch { /* a percent sign of its own */ }
         const path = plugin.app.metadataCache.getFirstLinkpathDest(name, from)?.path;
         if (path !== undefined) out.push({ path, embed: m[1] === '!', inApp: ranges.some(([a, b]) => m.index > a && m.index < b) });
@@ -42,7 +42,10 @@ export async function filesNotUsed(plugin: AIOrganiserPlugin, notePath: string, 
     if (!meeting || !runtime) return [];
     const links = linksIn(plugin, text, notePath);
     const transcript = runtime.names.transcriptPathOf(meeting.meetingId);
-    const mine = transcript === null ? null : app.vault.getAbstractFileByPath(notesPath(transcript));
+    // The store knows where the file is, also after the person moved or renamed it
+    const at = transcript === null ? null : await runtime.processing.myNotes.pathOf({ meetingId: meeting.meetingId, transcriptPath: transcript });
+    if (at !== null && !at.ok) throw new Error(at.error);
+    const mine = at === null ? null : app.vault.getAbstractFileByPath(at.value);
     if (mine instanceof TFile) links.push(...linksIn(plugin, await app.vault.cachedRead(mine), mine.path).map((l) => ({ ...l, inApp: false })));
     // The files the app wrote for pictures and documents of this meeting say what they were read from
     const named = [AGENDA_KEY, DOCUMENTS_KEY].flatMap((k) => { const v = pathListOf(text, k, Infinity); return typeof v === 'string' ? [] : v; });

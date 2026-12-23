@@ -4828,7 +4828,7 @@ export const en: Translations = {
         "meeting-join-not-a-placeholder": { message: "This note cannot be added to a meeting.", nextStep: "It holds parts the app keeps, or is a meeting itself. Copy what you need by hand." },
         "meeting-join-no-meeting": { message: "This meeting has no transcript here yet.", nextStep: "Wait until its recording is transcribed, then add the note again. The note is still in your inbox." },
         "meeting-join-note-changed": { message: "The note was changed meanwhile.", nextStep: "It is still in your inbox. Add it again." },
-        "meeting-join-protected": { message: "The note is in a folder you protected.", nextStep: "Move it out of that folder, then add it again." },
+        "meeting-join-protected": { message: "The note, or a file of the meeting, is in a folder you protected.", nextStep: "Move it out of that folder, then add the note again." },
         "meeting-join-failed": { message: "The note could not be added completely.", nextStep: "It is still in your inbox. Add it again: nothing is added twice." },
         "meeting-join-undo-failed": { message: "This could not be taken back completely.", nextStep: "Look in your inbox and in the trash for the note. Its words are also in your notes for this meeting." },
         "meeting-docs-files-not-listed": { message: "The files in this meeting note could not be listed.", nextStep: "Close this window and open it again before you update the note, so no file is missed." },

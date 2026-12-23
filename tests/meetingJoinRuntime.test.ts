@@ -101,7 +101,7 @@ describe('a remake', () => {
         w.c.files.set(w.entry.notePath, withPending(w.note(), '1'));
         let done = false;
         ai.during = async () => { if (!done) { done = true; w.c.files.set(w.entry.notePath, withPending(w.note(), '2')); w.c.tick(w.entry.notePath); } };
-        await w.r.regenerate(w.entry.notePath, undefined, { keepActions: true });
+        expect((await w.r.regenerate(w.entry.notePath, undefined, { keepActions: true })).ok).toBe(true);
         w.r.stop();
         expect(pendingOf(w.note())).toBe('r2');
     });

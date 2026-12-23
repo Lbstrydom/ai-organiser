@@ -5,6 +5,7 @@
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { logger } from '../../utils/logger';
 import { getCaptureController } from '../../commands/captureInboxCommands';
 import { isInsideOrEqual, normalisePath, resolveProtectedFolders } from '../../core/protectedPaths';
 import { ok } from '../../core/result';
@@ -106,7 +107,8 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
 
     const filingOn = noteFilingOn(s);
     // First of all: a note the rules keep out by its words must not count as held in the lists below.
-    const joinNotes = meetingJoinOn(s) ? await shownPlaceholders(plugin) : null;
+    // Failing to find them must not hide everything else that waits
+    const joinNotes = meetingJoinOn(s) ? await shownPlaceholders(plugin).catch((e: unknown) => { logger.warn('Process', 'Notes made during a meeting could not be listed', e); return null; }) : null;
     const rhythmOn = weeklyRhythmOn(s);
     // Paths another owner already lists: captures still in the queue, the sweep's report, transcripts and recordings.
     const claimed = new Set<string>();

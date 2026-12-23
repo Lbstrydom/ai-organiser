@@ -237,7 +237,8 @@ export class MeetingDocumentsModal extends Modal {
         if (back.ok) {
             this.joined = null;
             this.started = true;
-            this.rows = [];
+            // Files of the vault are listed again where they are still unused; what the person brought in here stands nowhere else
+            this.rows = this.rows.filter((r) => !('vaultPath' in r.pick));
             this.named = null;
             this.remake = null;
             await this.load();
@@ -789,7 +790,7 @@ export class MeetingDocumentsModal extends Modal {
         const pages = await this.addPages(run);
         if (this.closed) return;
         if (!pages.ok) { this.adding = false; this.error = pages.error; this.render(); return; }
-        if (!pages.value) { this.adding = false; await this.finished({ added: 0 }, false); return; }
+        if (!pages.value && !named.agenda && named.documents.length === 0) { this.adding = false; await this.finished({ added: 0 }, false); return; }
         const added = await (named.agenda || named.documents.length > 0 ? this.service.add(run, chosen, replace, lists, agendas, named)
             : agendas.length > 0 ? this.service.add(run, chosen, replace, lists, agendas)
                 : lists.length > 0 ? this.service.add(run, chosen, replace, lists) : this.service.add(run, chosen, replace));

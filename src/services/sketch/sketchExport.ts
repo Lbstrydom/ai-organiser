@@ -14,7 +14,7 @@ import { ensureFolderExists } from '../../utils/minutesUtils';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { SketchDrafts, type SketchPage } from './sketchDraft';
 import { sketchName, strokesIn, withStrokes } from './sketchPage';
-import { drawPage, writtenPart } from './sketchRender';
+import { PAGE_HEIGHT, PAGE_WIDTH, drawPage, writtenPart } from './sketchRender';
 import type { StoredStroke } from './strokeManager';
 
 export const SKETCH_NOT_SAVED = 'sketch-not-saved';
@@ -150,8 +150,11 @@ export class SketchPages {
             const bytes = await this.plugin.app.vault.readBinary(file);
             const strokes = await strokesIn(new Uint8Array(bytes));
             const flat = strokes === null;
+            const background = flat ? await pictureOf(bytes) : null;
+            // Larger than a page: saving would cut it
+            if (background && (background.width > PAGE_WIDTH || background.height > PAGE_HEIGHT)) return err('sketch-not-opened');
             if (flat) this.under.set(start, bytes);
-            return ok({ page: { start, strokes: strokes ?? [], note, picture: file.path, flat, embedded: true }, background: flat ? await pictureOf(bytes) : null });
+            return ok({ page: { start, strokes: strokes ?? [], note, picture: file.path, flat, embedded: true }, background });
         } catch (e) {
             logger.warn('Sketch', 'A page could not be opened', e);
             return err('sketch-not-opened');

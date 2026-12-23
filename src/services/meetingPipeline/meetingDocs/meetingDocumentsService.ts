@@ -5,6 +5,7 @@
  */
 import { err, ok, type Result } from '../../../core/result';
 import { logger } from '../../../utils/logger';
+import { FOR_MEETING_KEY } from '../join/placeholders';
 import { isInsideOrEqual, normalisePath } from '../../../core/protectedPaths';
 import { pathExclusion } from '../../captureInbox/capturePolicy';
 import { exclusionReason, type SweepPolicy } from '../../inboxSweep/sweepGuard';
@@ -1295,7 +1296,7 @@ const agendaDocument = (f: RunFile): ReadDocument => (f.doc.kind === 'image'
     : f.doc);
 
 /** A Markdown file with a property of the app's is one the app keeps: a transcript, a picture's text, a meeting. */
-const ownedByApp = (text: string): boolean => Object.keys(readFrontmatterRecord(text) ?? {}).some((k) => k.startsWith('aio-') && k !== 'aio-later');
+const ownedByApp = (text: string): boolean => Object.keys(readFrontmatterRecord(text) ?? {}).some((k) => k.startsWith('aio-') && k !== 'aio-later' && k !== FOR_MEETING_KEY);
 
 /** The note with a file no longer named with the meeting. A list of documents the person wrote wrongly stays as it is. */
 function unnamed(note: string, path: string): string {

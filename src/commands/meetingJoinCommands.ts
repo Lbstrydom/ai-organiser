@@ -13,9 +13,6 @@ import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
 import { PickActionModal, type PickOption } from '../ui/modals/PickActionModal';
 import { addMenuProvider } from '../ui/pluginMenu';
 
-/** Meetings offered in the list */
-const MEETINGS_SHOWN = 12;
-
 /** Write the person's answer and say it. */
 export async function sayBelongs(plugin: AIOrganiserPlugin, path: string, belongs: boolean): Promise<void> {
     const file = plugin.app.vault.getAbstractFileByPath(path);
@@ -38,7 +35,7 @@ export function chooseMeeting(plugin: AIOrganiserPlugin, path: string): void {
     const likely = readPlaceholders(plugin).suggested.find((p) => p.path === path)?.meetingId;
     const meetings = meetingDocumentsOn(plugin.settings) ? recentMeetings(plugin) : [];
     // The likely one first, then the newest.
-    const order = [...meetings.filter((m) => m.meetingId === likely), ...meetings.filter((m) => m.meetingId !== likely)].slice(0, MEETINGS_SHOWN);
+    const order = [...meetings.filter((m) => m.meetingId === likely), ...meetings.filter((m) => m.meetingId !== likely)];
     if (order.length === 0) { wait.run(); return; }
     new PickActionModal(plugin.app, t.chooseTitle, [
         ...order.map((m): PickOption => ({ label: m.title, desc: m.day, icon: 'users', run: () => openMeetingDocuments(plugin, m.path, { placeholder: path }) })),

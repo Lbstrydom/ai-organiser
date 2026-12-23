@@ -5,7 +5,7 @@
  */
 import { err, ok, type Result } from '../../../core/result';
 import { oneLine } from '../../../utils/smallHelpers';
-import { withFences } from '../../../utils/markdownFences';
+import { FenceTracker, withFences } from '../../../utils/markdownFences';
 import { normText } from '../generateMeetingContent';
 import { checksum } from '../meetingDocs/ownedBlock';
 import { bodyOf, splitFrontmatter } from '../../../utils/frontmatterBlock';
@@ -131,10 +131,13 @@ export interface ArchiveLine { line: string; /** In a joined note's part */ from
 export function archiveLines(body: string): ArchiveLine[] {
     const out: ArchiveLine[] = [];
     let id: string | null = null;
-    for (const { line, code } of withFences(body.split(/\r?\n/))) {
+    // Each note is read on its own: a code block left open in one says nothing about the next
+    let fence = new FenceTracker();
+    for (const line of body.split(/\r?\n/)) {
         const open = OPEN.exec(line.trim())?.[1];
-        if (open !== undefined) { id = open; continue; }
-        if (id !== null && line.trim() === closeLine(id)) { id = null; continue; }
+        if (open !== undefined) { id = open; fence = new FenceTracker(); continue; }
+        if (id !== null && line.trim() === closeLine(id)) { id = null; fence = new FenceTracker(); continue; }
+        const code = fence.next(line);
         out.push({ line: id === null ? line : withoutUnreadable(line), from: id, code: code && id !== null });
     }
     return out;

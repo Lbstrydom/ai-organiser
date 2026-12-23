@@ -112,7 +112,7 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
         keepInvited: (meetingId, rows) => {
             const invite = loadInvite(app, meetingId);
             const had = [...invite.invited, ...invite.pending].map((i) => i.name);
-            const fresh = rows.filter((r) => !had.some((h) => sameFullName(h, r.name)));
+            const fresh = rows.filter((r, i) => !had.some((h) => sameFullName(h, r.name)) && !rows.slice(0, i).some((x) => sameFullName(x.name, r.name)));
             return fresh.length === 0 || saveInvite(app, meetingId, { ...invite, pending: [...invite.pending, ...fresh] }) ? fresh.length : null;
         },
         bringIn: async (name, bytes, notePath) => {

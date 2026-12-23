@@ -80,9 +80,10 @@ export function makeEntry(day: string, raw: string): MyNoteEntry | null {
 
 const entryLine = (e: MyNoteEntry): string => `- ${e.day === '' ? '' : `${e.day}${SEP}`}${e.text} ^${e.id}`;
 
-function readEntry(raw: string): MyNoteEntry | null {
-    const line = raw.trim();
-    if (line === '' || /^#/.test(line)) return null;
+/** `typed`: a line of a note that joined the meeting, where a heading or a line that begins with a tag is the person's words too. */
+function readEntry(raw: string, typed = false): MyNoteEntry | null {
+    const line = typed ? raw.trim().replace(/^#{1,6}\s+/, '') : raw.trim();
+    if (line === '' || (!typed && /^#/.test(line))) return null;
     let body = line.replace(/^[-*+]\s+/, '');
     const id = ID.exec(` ${body}`)?.[1];
     if (id) body = ` ${body}`.replace(ID, '').trim();
@@ -112,7 +113,7 @@ export function parseMyNotes(text: string): MyNotes | null {
     const entries: MyNoteEntry[] = [];
     for (const { line, from, code } of archiveLines(text.slice(fm.end))) {
         if (from !== null && (isEmbedOnly(line) || (!code && typedTask(line) !== null))) continue;
-        const e = readEntry(line);
+        const e = readEntry(line, from !== null);
         if (from !== null && e?.text.replace(/[…\s]/g, '') === '') continue;
         if (!e || seen.has(e.id)) continue;
         seen.add(e.id);

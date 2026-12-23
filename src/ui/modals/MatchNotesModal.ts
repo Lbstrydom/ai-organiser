@@ -207,7 +207,7 @@ export class MatchNotesModal extends Modal {
         if (!done.ok) { r.said = this.say(done.error); return; }
         r.joined = done.value;
         this.order.push(r);
-        const written = await this.look(meetingId);
+        const written = await this.look(meetingId).catch(() => false);
         r.said = joinedSays(this.plugin.t, done.value, written).join(' ');
     }
 

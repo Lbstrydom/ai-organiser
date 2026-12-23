@@ -22,6 +22,8 @@ export interface DayNote {
 }
 export interface MatchDay { notes: DayNote[]; meetings: DayMeeting[]; /** Meetings of the notes' days that no note looks like and none was added to */ without: DayMeeting[] }
 
+/** Words choose only between calls that start about as near as this: a common word must not move a note across the day */
+const CLOSE_MS = 2 * 60 * 60_000;
 const FIRST_MINUTES_SEC = 5 * 60;
 const wordsOf = (text: string): Set<string> => new Set(text.toLocaleLowerCase().match(/\p{L}{4,}/gu) ?? []);
 
@@ -68,9 +70,11 @@ export async function readDay(plugin: AIOrganiserPlugin): Promise<MatchDay> {
         days.add(day);
         let meetingId: string | null = p.meetingId;
         if (p.sure !== true) {
-            const ofDay = meetings.filter((m) => m.day === day);
-            if (!calls.has(day)) calls.set(day, wordsOfCalls(plugin, ofDay).then(wordOwners));
-            meetingId = wordsPointTo(`${p.title}\n${body}`, await calls.get(day)!) ?? meetingId;
+            if (!calls.has(day)) calls.set(day, wordsOfCalls(plugin, meetings.filter((m) => m.day === day)).then(wordOwners));
+            const byWords = wordsPointTo(`${p.title}\n${body}`, await calls.get(day)!);
+            const start = (id: string | null): number | null => meetings.find((m) => m.meetingId === id)?.start ?? null;
+            const [timed, worded] = [start(meetingId), start(byWords)];
+            if (byWords !== null && (timed === null || worded === null || Math.abs(timed - worded) <= CLOSE_MS)) meetingId = byWords;
         }
         notes.push({
             path: p.path, title: p.title, files: embedCount(body), lines, tasks: tasks.length,
