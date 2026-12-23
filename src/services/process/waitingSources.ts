@@ -15,12 +15,14 @@ import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
 import { isUnderWay } from '../meetingPipeline/processingJournal';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
 import { queueCounts } from '../captureInbox/captureQueueModel';
-import { captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, type ProcessAdapter } from './processProjection';
+import { captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, type ProcessAdapter, type ProcessItem } from './processProjection';
 import { collectMeetingNotes, meetingItems, recordingItems } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { backTodayItems, withAgendas } from '../rhythm/backToday';
+import { lastMeetingFor } from '../rhythm/lastTime';
+import { dayString } from '../filing/laterDate';
 import { isPlainInboxNote, scanInbox, type InboxScan, type ScanFile } from '../filing/inboxScan';
 import type { InboxCounts } from './inboxStrip';
 import { isInsideOrEqual as inside } from '../../core/protectedPaths';
@@ -159,7 +161,13 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
             // A capture's id is its note's path: it is listed in Captures, so Back today leaves it there.
             if (i.group === 'captures') taken.add(i.sourceId);
         }
-        groups.push({ group: 'backToday', items: await withAgendas(plugin, backTodayItems(scan.due, taken, Date.now())) });
+        const back = await withAgendas(plugin, backTodayItems(scan.due, taken, Date.now()));
+        // On the day: what is open from the last time of that meeting, or of the meeting this person was last met at.
+        const today = dayString(new Date());
+        const lastTime = (item: ProcessItem, path: string | undefined): ProcessItem => (path !== undefined && lastMeetingFor(plugin, path, today) !== null ? { ...item, lastTime: path } : item);
+        const dueNow = new Set(scan.due.map((d) => d.path));
+        for (const g of groups) if (g.group === 'meetings') g.items = g.items.map((i) => (i.path !== undefined && dueNow.has(i.path) ? lastTime(i, i.path) : i));
+        groups.push({ group: 'backToday', items: back.map((i) => lastTime(i, i.agenda ? i.agenda.lastMet?.path : i.path)) });
     }
     return { groups, ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: toRead, signedOut, inbox };
 }

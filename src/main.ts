@@ -9,6 +9,10 @@ import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
 import { personMeetingsExtension, personMeetingsPostProcessor, refreshMeetingBlocks, type MeetingsBlockDeps } from './ui/personMeetingsBlock';
 import { meetingsOf, onMeetingsChanged } from './services/rhythm/personMeetings';
+import { weeklyRhythmOn } from './services/rhythm/rhythmGate';
+import { mountLastTime } from './ui/components/OpenPointsList';
+import { openPointsExtension, openPointsPostProcessor, refreshOpenPoints, type OpenPointsBlockDeps } from './ui/openPointsBlock';
+import { seriesNoteAt } from './services/rhythm/meetingSeries';
 import { raiseAvailable } from './services/rhythm/raiseChoices';
 import { describeShortDay } from './services/rhythm/bringBackOn';
 import { dayString } from './services/filing/laterDate';
@@ -1459,7 +1463,18 @@ export default class AIOrganiserPlugin extends Plugin {
             open: (path) => { void this.app.workspace.openLinkText(path, ''); },
             text: { lastMet: this.t.rhythm.lastMetLine, all: this.t.rhythm.lastMetAll, more: this.t.rhythm.lastMetMore },
         };
-        this.refreshPersonBlocks = () => refreshMeetingBlocks(this.app, meetingsBlock);
+        // "Open from last time" at the top of a meeting note: drawn, never written, and only while the weekly rhythm is on.
+        const openFolds = new Set<string>();
+        const openPoints: OpenPointsBlockDeps = {
+            active: () => weeklyRhythmOn(this.settings),
+            mount: (host, path, drawn) => mountLastTime(host, this, path, { folds: openFolds, ...(drawn ? { drawn } : {}) }),
+        };
+        this.refreshPersonBlocks = () => {
+            refreshMeetingBlocks(this.app, meetingsBlock);
+            refreshOpenPoints(this.app, openPoints, (path) => seriesNoteAt(this, path) !== null);
+        };
+        this.registerMarkdownPostProcessor(openPointsPostProcessor(openPoints));
+        this.registerEditorExtension([openPointsExtension(openPoints)]);
         this.registerMarkdownPostProcessor(personMeetingsPostProcessor(meetingsBlock));
         this.registerEditorExtension([personMeetingsExtension(meetingsBlock)]);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());

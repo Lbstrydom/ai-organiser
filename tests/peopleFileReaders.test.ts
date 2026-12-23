@@ -48,6 +48,7 @@ const READERS: Record<string, Reader> = {
     'src/services/embedScanService.ts': { count: 2, guarded: true, other: 'compares file names only' },
     'src/services/filing/filingContext.ts': { count: 1, guarded: true },
     'src/services/rhythm/earlierMeetings.ts': { count: 1, why: 'picks meeting notes by `aio-meeting-id` in the metadata cache, and a people file has none' },
+    'src/services/rhythm/meetingSeries.ts': { count: 1, guarded: true },
     'src/services/rhythm/personMeetings.ts': { count: 1, why: 'picks meeting notes by `aio-meeting-id` in the metadata cache, and a people file has none' },
     'src/services/rhythm/personNotes.ts': { count: 1, guarded: true },
     'src/services/rhythm/raiseTopic.ts': { count: 1, why: 'compares note paths to find a name taken in other capitals; reads no text, and a people file is not in the people folder' },

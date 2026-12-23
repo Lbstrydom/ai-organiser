@@ -539,3 +539,12 @@ export class PluginSettingTab {
 /** The editor's state fields Obsidian provides to CodeMirror extensions. */
 export const editorInfoField = StateField.define<{ file: { path: string } | null }>({ create: () => ({ file: null }), update: (v) => v });
 export const editorLivePreviewField = StateField.define<boolean>({ create: () => true, update: (v) => v });
+
+/** What a post-processor adds to a rendered section: loaded with it, unloaded when it leaves the page. */
+export class MarkdownRenderChild {
+    constructor(public containerEl: HTMLElement) {}
+    onload(): void {}
+    onunload(): void {}
+    load(): void { this.onload(); }
+    unload(): void { this.onunload(); }
+}
