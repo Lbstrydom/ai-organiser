@@ -55,7 +55,7 @@ describe('no cap costs content', () => {
 
 describe('a remake that keeps the note\'s topics', () => {
     const prior = build(reply([])).brief;
-    const note = (body: string) => `<!-- aio:meeting-minutes write=x -->\n## Topics\n\n${body}\n<!-- /aio:meeting-minutes -->\n`;
+    const note = (body: string) => `<!-- aio:meeting-minutes -->\n## Topics\n\n${body}\n<!-- /aio:meeting-minutes -->\n`;
     const callout = (lines: string[]) => ['> [!note]- Water in the beds (1:00)', ...lines].join('\n');
     it('adds a reason moved off a line to the topic of the same title, once', () => {
         const kept = { prior, changed: [] };
