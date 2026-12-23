@@ -23,6 +23,7 @@ import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { ProcessingRuntime, type NamesPort } from '../src/services/meetingPipeline/processingRuntime';
 import { isOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
+import { ACTIONS_GUIDANCE } from '../src/services/meetingPipeline/meetingNoteFormat';
 import type { NamedLines } from '../src/services/meetingPipeline/people/namesForMeeting';
 import type { RelabelRequest } from '../src/services/meetingPipeline/people/relabelActions';
 import { CHECK_HEAD } from '../src/services/prompts/meetingCheckPrompts';
@@ -150,7 +151,8 @@ describe('a meeting note in levels', () => {
         r.stop();
         const back = note(c);
         expect(layoutGuard(back)).toEqual({ ok: true, value: 'levels' });
-        expect(back).toMatch(/^## Actions$/m);
+        expect(isOrderTwo(back)).toBe(true);
+        expect(back).not.toMatch(/^## Actions$/m);
         expect(ids(back)).toEqual(ids(before));
         expect(back).toMatch(/- \[x\].*hedge plants/);
     });
@@ -257,5 +259,40 @@ describe('a remake with names, on a note in order two', () => {
         expect(layoutGuard(text)).toEqual({ ok: true, value: 'levels' });
         expect(isOrderTwo(text)).toBe(true);
         expect(ids(text)).toEqual(ids(before));
+    });
+});
+
+describe('a note with reviewed actions, remade with the levels layout', () => {
+    it.each([['a classic note', { meetingSummaryStyle: 'sections', meetingNoteFunctions: true, meetingLevelsLayout: false }], ['a short note', { ...ON, meetingLevelsLayout: false, meetingExecLayout: true }]] as const)('comes out in order two with everything kept: %s', async (_name, first) => {
+        const usual = ai.answer;
+        ai.answer = (p, o) => (p.startsWith(MEETING_BRIEF_HEAD) ? reply({ title: 'Garden party plan', bullets: [{ kind: 'upshot', text: 'The hall stays free on the day', ids: ['D1'] }], worth: ['N1'] }) : usual(p, o));
+        const { c, r, path } = await written({ ...first, meetingMyNames: ['Anna'] } as Partial<AIOrganiserSettings>);
+        const fresh = note(c);
+        expect(fresh).not.toContain('aio-layout: levels');
+        // The person ticks one, rewords one, adds a line of their own under one, and writes a section of their own at the end
+        const edited = `${fresh.replace(/^(## [^\n]*\n\n)(?=### )/m, `$1${ACTIONS_GUIDANCE}\n\n`).replace(/^- \[ \] (.*Order the hedge plants.*)$/m, '- [x] $1').replace('Call the neighbour', 'Call the neighbour on Monday').replace(/^(- \[ \] .*Share the photos.*)$/m, '$1\n    - ask Ben first')}\n## My notes\n\nKeep the pond idea.\n`;
+        expect(edited.match(/- \[x\]|on Monday|ask Ben first/g)).toHaveLength(3);
+        c.files.set(path, edited);
+        expect(edited).toContain(ACTIONS_GUIDANCE);
+        const before = parseMeetingActions(edited, ['Anna'], false).lines;
+        const reviewed = new Set(before.map((l) => l.blockId!));
+        (r as unknown as { deps: { actions: () => unknown } }).deps.actions = () => ({
+            decided: async () => ok(reviewed), rekeyCandidates: () => new Set<string>(), rekeyVerified: async () => new Set<string>(),
+        });
+        c.plugin.settings.meetingLevelsLayout = true;
+        const again = await r.regenerate(path);
+        r.stop();
+        expect(again.ok).toBe(true);
+        const text = note(c);
+        expect(layoutGuard(text)).toEqual({ ok: true, value: 'levels' });
+        expect(isOrderTwo(text)).toBe(true);
+        expect(text).not.toMatch(/^## Actions$/m);
+        expect(text.match(/^## Decided$/gm)).toHaveLength(1);
+        const now = parseMeetingActions(text, ['Anna'], false).lines;
+        const what = (l: typeof before): unknown => l.map((x) => [x.blockId, x.text, x.ticked, x.heading, x.due ?? '']).sort();
+        expect(what(now)).toEqual(what(before));
+        expect(text).not.toContain(ACTIONS_GUIDANCE);
+        expect(text).toContain('    - ask Ben first');
+        expect(text).toContain('## My notes\n\nKeep the pond idea.');
     });
 });

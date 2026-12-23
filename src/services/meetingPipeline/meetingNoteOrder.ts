@@ -9,7 +9,7 @@
  */
 import { ACTIONS_HEADING, MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
 import {
-    DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, NO_ACTIONS, NO_OWNER, fencedLines, layoutEvidence, sectionEnd,
+    DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, ACTIONS_GUIDANCE, NO_ACTIONS, NO_OWNER, fencedLines, layoutEvidence, sectionEnd,
 } from './meetingNoteFormat';
 import { ownerKindOf } from './meetingActions';
 
@@ -47,6 +47,18 @@ export const isOrderTwo = (text: string): boolean => {
     return find(text.split(/\r?\n/), ACTIONS_HEADING) < 0;
 };
 
+/**
+ * The first own name, which the lines in "Your actions" go without: kept in the area, unseen, so that whose they are is read from the
+ * note. The setting may change later, and a line's record (and its Google task) is matched by the name it stood under.
+ */
+const MINE_MARK = /^<!-- aio-own-name (.+) -->$/;
+/** Where it stands: a line of its own, at the margin and outside code. One like it typed under an action is the person's. */
+const markAt = (body: readonly string[]): number => {
+    const fenced = fencedLines(body);
+    return body.findIndex((l, i) => !fenced[i] && MINE_MARK.test(l.trimEnd()));
+};
+export const mineName = (body: readonly string[]): string | null => MINE_MARK.exec(body[markAt(body)]?.trimEnd() ?? '')?.[1] ?? null;
+
 const trimmed = (lines: readonly string[]): string[] => {
     let from = 0;
     let to = lines.length;
@@ -79,10 +91,13 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
     if (new Set(areas.map((a) => a.kind)).size !== areas.length) return text;
     const groups: string[] = [];
     for (const a of areas) {
-        const body = trimmed(lines.slice(a.start + 1, a.end));
+        const held = lines.slice(a.start + 1, a.end);
+        const stored = a.kind === 'mine' ? mineName(held) : null;
+        const at = markAt(held);
+        const body = trimmed(stored === null ? held : held.filter((_, i) => i !== at));
         if (body.length === 0) continue;
         // Lines under no `###` line are nobody's, unless the area itself says whose: none takes the name above it
-        const implied = (a.kind === 'mine' ? ownHeading(myNames) : null) ?? NO_OWNER;
+        const implied = (a.kind === 'mine' ? stored ?? ownHeading(myNames) : null) ?? NO_OWNER;
         if (groups.length > 0) groups.push('');
         if (!OWNER_LINE.test(body[0])) groups.push(`### ${implied}`);
         groups.push(...body);
@@ -108,7 +123,7 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
 interface Group { heading: string | null; lines: string[] }
 
 /** A note in order one brought to order two. A note with no `## Actions` section keeps its parts where they are, the decisions split off. */
-export function toOrderTwo(text: string, myNames: readonly string[]): string {
+export function toOrderTwo(text: string, myNames: readonly string[], from: string = text): string {
     const eol = /\r\n/.test(text) ? '\r\n' : '\n';
     const lines = text.split(/\r?\n/);
     if (actionAreas(lines).length > 0 || find(lines, DECISIONS_OPEN) >= 0) return text;
@@ -138,7 +153,11 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
         lines.splice(after, 0, '', DECISIONS_OPEN, ...inner, DECISIONS_CLOSE);
     }
 
-    const me = ownHeading(myNames).toLowerCase();
+    // The name `from`, the note before the change, kept for "Your actions": whose those lines are does not follow the setting
+    const before2 = from.split(/\r?\n/);
+    const area0 = actionAreas(before2).find((a) => a.kind === 'mine');
+    const stored = area0 ? mineName(before2.slice(area0.start + 1, area0.end)) : null;
+    const me = (stored ?? ownHeading(myNames)).toLowerCase();
     const unnamed = MINE_HEADING.slice(3).toLowerCase();
     const is = (g: Group, name: string): boolean => g.heading !== null && g.heading.trim().toLowerCase() === name;
     const nobody = (g: Group): boolean => is(g, NO_OWNER.toLowerCase()) || is(g, 'unassigned');
@@ -152,10 +171,14 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     // In the order they stand. The first name's lines go without their line only while no other line of the reader's stands above them
     const readers = named.filter((g) => own(g) || also(g));
     const other = readers.findIndex(also);
-    const mine = trimmed(readers.flatMap((g, i) => (own(g) && (other < 0 || i < other) ? bare([g]) : whole([g]))));
+    const unlined = (g: Group, i: number): boolean => own(g) && (other < 0 || i < other);
+    // Kept whenever it is known, whether or not its lines stand without their `###` line this time
+    const name = readers.find((g) => is(g, me))?.heading?.trim() ?? stored;
+    const kept = trimmed(readers.flatMap((g, i) => (unlined(g, i) ? bare([g]) : whole([g]))));
+    const mine = !name || kept.length === 0 ? kept : [`<!-- aio-own-name ${name} -->`, ...kept];
     // A line under no name needs an owner as much as one under "No owner yet"
     const above = fencedLines(groups[0].lines);
-    const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || l.trim() !== NO_ACTIONS));
+    const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || (l.trim() !== NO_ACTIONS && l.trim() !== ACTIONS_GUIDANCE)));
     const unowned = trimmed([...loose, '', ...bare(named.filter(nobody))]);
     const others = trimmed(whole(named.filter((g) => !own(g) && !also(g) && !nobody(g))));
 
@@ -185,5 +208,5 @@ export function inOrderOne(text: string, myNames: readonly string[], change: (on
     if (!isOrderTwo(text)) return change(text);
     const one = toOrderOne(text, myNames);
     const out = change(one);
-    return out === null ? null : out === one ? text : toOrderTwo(out, myNames);
+    return out === null ? null : out === one ? text : toOrderTwo(out, myNames, text);
 }

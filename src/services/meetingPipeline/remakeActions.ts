@@ -261,9 +261,9 @@ export const renderRemake = (content: NoteContent, plan: LayoutPlan, opts: Rende
 export function remadeNote(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {
     const one = toOrderOne(current, myNames);
     const done = remadeInOrderOne(one, rendered, how, myNames);
-    // Order two: a note that has it keeps it, and a list nobody acted on is written in it. A list someone acted on stays where it stands.
-    if (!done.ok || how.layout.plan.target !== 'levels' || !(isOrderTwo(current) || how.untouched !== null)) return done;
-    return ok(done.value === one ? current : toOrderTwo(done.value, myNames));
+    // A remake in levels is in order two, also a list someone acted on: its lines move as they are, with their ticks and ids
+    if (!done.ok || how.layout.plan.target !== 'levels') return done;
+    return ok(done.value === one && isOrderTwo(current) ? current : toOrderTwo(done.value, myNames, current));
 }
 
 function remadeInOrderOne(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {

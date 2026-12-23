@@ -8,6 +8,7 @@ import { MeetingActionsService, STATUS_CHANGED, type DecisionReceipt, type LineS
 import { CANNOT_MOVE, CHANGES_CONFLICT, NOTE_CHANGED, actionText, applyActionChanges, ownerLabel, setDue, subtreeOf, type Expect, type TargetPatch } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
 import { checkChanges, patchOf, type ActionCard, type NewCard } from '../src/services/meetingPipeline/noteChanges/checkChanges';
 import { CHANGES_NO_ID, CHANGES_SAVE_FAILED, CHANGES_TOO_LONG_FOR_MODEL, ID_ATTEMPTS, NoteChangesService, affectedActions, committed, patchEffect, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
+import { isOrderTwo, toOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import { codeOnlyBrief } from '../src/services/meetingPipeline/execBrief';
 import { BRIEF_STORE_UNREADABLE, finalizeBrief, withStoredBrief, type ExecBriefStoreV1 } from '../src/services/meetingPipeline/execBriefFinish';
@@ -957,5 +958,37 @@ describe('a brief note: the Update box makes "Your move" again from the stored b
         const saved = await ownerChange(w);
         expect(saved.ok && saved.value.bottomKept).toBeUndefined();
         expect(w.note.slice(0, w.note.indexOf('## Actions'))).toBe(NOTE.slice(0, NOTE.indexOf('## Actions')));
+    });
+});
+
+describe('a note in order two: an action with another under it, through the service', () => {
+    const TWO = toOrderTwo(NOTE.replace('aio-note-type: meeting', 'aio-note-type: meeting\naio-layout: levels'), MY);
+    const two = (changes: object[], statuses: Record<string, Partial<LineStatus>> = {}): World => { const w = world({ changes, notes: [] }, statuses); w.note = TWO; return w; };
+    const sent = { 'aio-aaaaab': { rev: 1, state: 'sent', final: true, sent: true } } as const;
+    it('cancel is prepared and saved, and takes what is under it', async () => {
+        expect(TWO).toContain('## Your actions');
+        const w = two([{ kind: 'cancel', action: 'aio-aaaaaa' }], sent);
+        const r = await readAll(w);
+        expect(r.action[0].sent).toBe(true);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        expect(plan.value.checks.map((c) => c.blockId)).toEqual(['aio-aaaaaa', 'aio-aaaaab']);
+        const saved = await w.service.save(plan.value);
+        expect(saved.ok && saved.value.pending).toEqual([]);
+        expect(w.note).not.toMatch(/aio-aaaaa[ab]\b/);
+        expect(w.note).toContain('Book the room ^aio-bbbbbb');
+        expect(isOrderTwo(w.note)).toBe(true);
+    });
+    it('a move warns for a sent child, takes it along and checks it', async () => {
+        const w = two([{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], sent);
+        const r = await readAll(w);
+        expect(r.action[0].sent).toBe(true);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        expect(plan.value.checks.map((c) => c.blockId)).toEqual(['aio-aaaaaa', 'aio-aaaaab']);
+        expect((await w.service.save(plan.value)).ok).toBe(true);
+        const others = w.note.slice(w.note.indexOf("## Other people's actions"));
+        expect(others).toContain('Draft the bonus proposal');
+        expect(others).toContain('    - [ ] Ask HR for the numbers ^aio-aaaaab');
     });
 });
