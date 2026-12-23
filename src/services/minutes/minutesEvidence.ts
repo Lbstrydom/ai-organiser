@@ -599,9 +599,9 @@ export const underwayText = (text: string, owner: string, due = ''): string => {
     return `Under way: ${text}${who ? ` (${who})` : ''}`;
 };
 
-type ItemState = ActionState | 'unowned' | 'proposed' | 'underway' | 'withdrawn';
-/** Which state stands when the same item, from the same words, came back with two: taken back wins, a mere idea loses. */
-const STRENGTH: Record<ItemState, number> = { proposed: 0, underway: 1, unowned: 2, agreed: 3, waiting: 4, withdrawn: 5 };
+type ItemState = ActionState | 'unowned' | 'proposed' | 'underway' | 'withdrawn' | 'done';
+/** Which state stands when the same item, from the same words, came back with two: done or taken back wins, a mere idea loses. */
+const STRENGTH: Record<ItemState, number> = { proposed: 0, underway: 1, unowned: 2, agreed: 3, waiting: 4, withdrawn: 5, done: 6 };
 /** A missing or unknown state is null. The item is then listed like an agreed one and named in `unstated`: one too many is seen and struck out, a missed one is not seen. */
 const stateOf = (v: unknown): ItemState | null => {
     const s = str(v).toLowerCase();
@@ -718,6 +718,11 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         // Work already going on is no new task: it is told among the points, unless the owner's own words promise something.
         if (state === 'underway' && ground !== 'promised') {
             json.notable_points.push({ id: `N${json.notable_points.length + 1}`, agenda_item_ref: agendaRef(a.agenda_item_ref), text: underwayText(text, owner, due), confidence: confidence(a.confidence), ...partOf(a) } as MinutesJSON['notable_points'][number]);
+            continue;
+        }
+        // Done while the meeting sat: no task, and not dropped. A small one (a link sent) is housekeeping and is not told at all.
+        if (state === 'done') {
+            if (str(a.weight) !== 'small') json.notable_points.push({ id: `N${json.notable_points.length + 1}`, agenda_item_ref: agendaRef(a.agenda_item_ref), text: `${text.replace(/[.\s]+$/, '')} (done in the meeting)`, confidence: confidence(a.confidence), ...partOf(a) } as MinutesJSON['notable_points'][number]);
             continue;
         }
         if (state === 'withdrawn' || (state === 'proposed' && !promisedIdea)) {

@@ -12,6 +12,11 @@ const NOBODY = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant
 /** Words that name more than one person or a group: those are not one person who can be absent. */
 const GROUP = /(?:^|\s)(?:and|og|und|et|team|teams|group|side|department|dept|all|everyone|both|management|office|board|committee|us|we)(?:\s|$)|[&/,+]/i;
 
+/** The small words a surname may carry. */
+const PARTICLE = /^(?:van|von|de|der|den|da|di|du|le|la|ten|ter|al|bin|el|y)$/;
+/** A person's name is written with capitals; "Project owners" or "the supplier" is a role, and a role cannot have been away. */
+const nameShaped = (owner: string): boolean => owner.split(/\s+/).every((w) => PARTICLE.test(w) || !/^\p{Ll}/u.test(w));
+
 export type Resolved = 'present' | 'absent' | 'unclear';
 
 /**
@@ -70,7 +75,7 @@ export function presentOwners(settled: SettledMinutes, present: readonly string[
             }
             return [a];
         }
-        if (GROUP.test(owner) || resolve(owner, people) !== 'absent' || unproven.has(a.id) || unstated.has(a.id) || !evidence?.at) return [a];
+        if (GROUP.test(owner) || (keepAbsent && !nameShaped(owner)) || resolve(owner, people) !== 'absent' || unproven.has(a.id) || unstated.has(a.id) || !evidence?.at) return [a];
         if (keepAbsent) { away.add(a.id); changed = true; return [a]; }
         moved.add(a.id);
         told.push({ text: withDay(a.text, a.due_date ?? ''), owner, at: evidence.at, ...(typeof a.agenda_item_ref === 'number' && a.agenda_item_ref > 0 ? { agenda: a.agenda_item_ref } : {}) });

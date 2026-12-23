@@ -76,6 +76,9 @@ const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: LEVELS_BOUNDS.text, fi
 const infoCounts = (news: number, open: number): string =>
     [news > 0 ? `${news} new or changing` : '', open > 0 ? countOf(open, 'question not answered', 'questions not answered') : ''].filter((x) => x !== '').join(' · ') || 'Nothing new or open';
 
+/** Nothing records that somebody refused a proposal, so a short page never says it was not agreed */
+const asProposed = (l: Line): Line => (l.label === ITEM_LABEL.proposed ? { ...l, label: 'Proposed' } : l);
+
 /** `asked`: the ids of the actions an information meeting asked of the reader; every other action is a line of "Also said" there. */
 export function codeLevelsBrief(input: BriefInput, kind: LevelsV1['kind'], asked: ReadonlySet<string> = new Set()): Result<ExecBriefV1> {
     const made = codeOnlyBrief(input);
@@ -100,9 +103,9 @@ export function codeLevelsBrief(input: BriefInput, kind: LevelsV1['kind'], asked
     }
     const brief: ExecBriefV1 = {
         ...made.value, bottom,
-        sections: { ...sections, open, worth: [] },
+        sections: { ...sections, open: open.map(asProposed), worth: [] },
         detail: { ...detail, alsoDiscussed: [], small: [], dropped: [] },
-        levels: { kind, topics: [], also },
+        levels: { kind, topics: [], also: also.map(asProposed) },
     };
     return isStoredExecBrief(brief) ? ok(brief) : err('brief-invalid');
 }
@@ -145,6 +148,8 @@ function groundingOf(x: LevelsInput): Grounding {
 function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding, named: Array<{ text: string; ids: string[] }> = []): Topic[] {
     const names = new Set([
         ...x.lines.flatMap((l) => plainWordsOf(`${l.speaker ?? ''} ${l.text}`)),
+        // A name said letter by letter ("A. B. C.") is the name, so its bullet keeps the lead
+        ...x.lines.flatMap((l) => (l.text.match(/(?<![\p{L}\p{N}])\p{L}(?:[\s.-]+\p{L}(?![\p{L}\p{N}]))+/gu) ?? []).flatMap((m) => plainWordsOf(m.replace(/[^\p{L}]/gu, '')))),
         ...[...x.input.header.attendees, ...x.input.reader].flatMap(plainWordsOf),
     ]);
     const most = kind === 'info' ? LEVELS_BOUNDS.bullets : WORKING_BULLETS;

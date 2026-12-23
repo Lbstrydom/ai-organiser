@@ -255,7 +255,7 @@ The transcript is the whole meeting. People leave a subject and come back to it,
 - What was said later counts over what was said earlier: a changed owner, date or decision is recorded in its final form only.
 - One action is one entry, however often it was mentioned.
 - List every agreed action and every decision. There is no maximum.
-${levels ? `- An action needs someone who takes it on, is asked to do it, or agrees to it. Not an action: a wish or a hope ("it would be good if ..."), a worry ("we have to make sure that ..."), a problem only named ("we need to get this into the system"), thinking aloud, a possibility or an example, advice nobody took up, a report of work already being done ("I'm building that now", "we are working on it"), and something done during the meeting itself. Give such an item as state "proposed", "underway" or "withdrawn", or leave it as a notable point.
+${levels ? `- An action needs someone who takes it on, is asked to do it, or agrees to it. Not an action: a wish or a hope ("it would be good if ..."), a worry ("we have to make sure that ..."), a problem only named ("we need to get this into the system"), thinking aloud, a possibility or an example, advice nobody took up, a report of work already being done ("I'm building that now", "we are working on it"), and something done during the meeting itself. Give such an item as state "proposed", "underway" or "done", or leave it as a notable point.
 - Every promise someone makes about their own next step is an action, also a small one said in passing or half way through a long answer ("I'll check who has access", "I'll try that button", "I'll ask finance"). A request to a person who does not refuse is an action too.
 ` : `- Every promise someone makes about their own next step is an action, also a small one said in passing or half way through a long answer ("I'll check who has access", "I'll try that button", "I'll ask finance").
 `}- A promise to stop, pause, wait with or not do something ("I'll stop changing it on Friday") is an action like any other, also when the others agreed to it.
@@ -271,7 +271,7 @@ For every action and every decision give:
 - quote: 6 to 30 words copied exactly from the transcript, in its own language, without the time stamp and the speaker's name. For an action, the words in which someone takes it on or is asked to do it. When that is only a short answer ("I will."): copy that whole sentence and give its own time. Never translate, correct or shorten them.
 - source_timecodes: the time stamp of the line the quote is from, copied whole, with its hour when it has one: ["12:34"] or ["1:12:34"].
 - said_by: the speaker of that line, as the transcript writes it.
-${levels ? `- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (an idea, a wish or a worry that nobody took on or agreed), "underway" (work already being done, reported, with no new promise), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting, or done during it). For a decision "agreed", "proposed" or "withdrawn".` : `- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`}`;
+${levels ? `- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (an idea, a wish or a worry that nobody took on or agreed), "underway" (work already being done, reported, with no new promise), "waiting" (it depends on someone else doing it first), "done" (done during the meeting itself) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".` : `- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`}`;
 
 /** What the meeting did with each matter, so the minutes can follow it. Only in the whole reading, with functions on. */
 export const FUNCTIONS_SECTION = `<<< WHAT THE MEETING DID >>>
@@ -447,9 +447,9 @@ Language: ${outputLanguage}.`;
 }
 
 /** The schema with the fields the evidence needs; with meaning, `understanding` comes first and `actions` last. */
-function evidenceSchema(schema: string, meaning: boolean, functions: boolean): string {
+function evidenceSchema(schema: string, meaning: boolean, functions: boolean, levels: boolean): string {
     const fields = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | withdrawn"\n';
-    const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | unowned | proposed | waiting | withdrawn"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
+    const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | unowned | proposed | waiting | withdrawn' + (levels ? ' | done' : '') + '"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
     const plain = '      "source_timecodes": []\n';
     const at = schema.indexOf('  "actions": [');
     const end = schema.indexOf('  "risks": [');
@@ -695,7 +695,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     { "id": "P1", "text": "", "reason": "" }
   ]${gtdSchemaFragment}
 }`;
-    const evidenceShape = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true, fn) : schemaStandard;
+    const evidenceShape = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true, fn, options.levels === true) : schemaStandard;
     const partsOn = options.evidence === true && options.parts === true;
     const schemaSection = partsOn ? partsSchema(evidenceShape) : evidenceShape;
 
