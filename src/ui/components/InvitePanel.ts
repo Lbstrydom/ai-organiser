@@ -70,8 +70,10 @@ export class InvitePanel {
     private stated = 0;
     /** What the person said about a name: `surname`, `new`, or the id of a kept person */
     private readonly answers = new Map<string, string>();
-    /** A picture read for another meeting, or for a removed picture, is dropped */
+    /** Which picture is on show: what is still being read of an earlier one is dropped */
     private generation = 0;
+    /** Which meeting is on show: names still being saved for an earlier one are dropped. Apart from the picture, so that neither stops the other. */
+    private session = 0;
 
     constructor(private readonly plugin: AIOrganiserPlugin, private readonly names: MeetingNamesService, private readonly host: InviteHost, private readonly port: InvitePicturePort = invitePicturePort(plugin)) {}
 
@@ -80,6 +82,7 @@ export class InvitePanel {
     /** Another meeting, or the window closes: the picture and everything about it is let go. */
     reset(): void {
         this.generation++;
+        this.session++;
         this.dropPicture();
         this.reading = false;
         this.saving = false;
@@ -109,12 +112,13 @@ export class InvitePanel {
         this.stated = Math.max(this.stated, found.stated ?? 0);
         const have = [...invite.pending, ...invite.invited].map((i) => i.name);
         const fresh = found.rows.filter((r) => !have.some((h) => sameFullName(h, r.name)));
-        return fresh.length === 0 ? null : { ...invite, pending: [...invite.pending, ...fresh].slice(0, MAX_INVITED) };
+        // All of them: how many an invite holds is only a question once they are confirmed.
+        return fresh.length === 0 ? null : { ...invite, pending: [...invite.pending, ...fresh] };
     }
 
     private add(found: InviteText): void {
         const next = this.withNames(found);
-        this.problem = found.rows.length === 0 ? this.t.inviteNothing : null;
+        this.problem = found.rows.length === 0 ? this.t.inviteNothing : found.cut ? this.t.inviteCut : null;
         if (next) { this.host.say(plural(this.t.inviteFound, next.pending.length)); this.host.changed(next); } else this.host.redraw();
     }
 
@@ -122,17 +126,18 @@ export class InvitePanel {
     takePicture(data: DataTransfer | null): boolean {
         const file = Array.from(data?.files ?? []).find((f) => INVITE_PICTURE_TYPES[f.type] !== undefined);
         if (!file) return false;
-        const generation = ++this.generation;
+        // Refused before anything else: the picture on show, and what is being read of it, stay.
         if (file.size > MAX_PICTURE_BYTES) { this.problem = this.say('meeting-invite-picture-failed'); this.host.redraw(); return true; }
+        const generation = ++this.generation;
+        this.reading = false;
         void file.arrayBuffer().then((buffer) => {
             if (generation !== this.generation) return;
             this.dropPicture();
             this.picture = { ext: INVITE_PICTURE_TYPES[file.type], bytes: new Uint8Array(buffer), url: URL.createObjectURL(file) };
-            this.reading = false;
             this.problem = null;
             this.host.say(this.t.invitePictureHere);
             this.host.redraw();
-        }, () => { this.problem = this.say('meeting-invite-picture-failed'); this.host.redraw(); });
+        }, () => { if (generation !== this.generation) return; this.problem = this.say('meeting-invite-picture-failed'); this.host.redraw(); });
         return true;
     }
 
@@ -177,14 +182,18 @@ export class InvitePanel {
         if (this.saving) return;
         const rows = this.matches();
         if (rows.some((r) => this.unanswered(r.match, r.name))) return;
-        const generation = this.generation;
+        const session = this.session;
+        // As they were on the button: an answer changed meanwhile counts for nothing, and a name left out meanwhile is left out.
+        const answers = new Map(this.answers);
+        const left = (name: string): boolean => !this.host.invite().pending.some((p) => p.name === name);
         this.saving = true;
         this.problem = null;
         this.host.redraw();
-        const found: Invitee[] = [];
+        const found = new Map<string, Invitee>();
         for (const { name, match, response } of rows) {
-            const answer = this.answers.get(name);
-            const put = (who: Invitee): void => { found.push(response ? { ...who, response } : who); };
+            if (left(name)) continue;
+            const answer = answers.get(name);
+            const put = (who: Invitee): void => { found.set(name, response ? { ...who, response } : who); };
             if (match.kind === 'kept') put({ id: match.person.id, name: match.person.name });
             else if (match.kind === 'question') {
                 const person = match.options.find((p) => p.id === answer);
@@ -193,19 +202,19 @@ export class InvitePanel {
                 // Not answered: the invite keeps its full name, and the kept person keeps theirs.
                 if (answer !== 'surname') { put({ id: match.person.id, name: match.full }); continue; }
                 const renamed = await this.names.renamePerson(match.person.id, match.full);
-                if (generation !== this.generation) return;
+                if (session !== this.session) return;
                 if (!renamed.ok) { this.saving = false; this.problem = this.say(renamed.error); this.host.redraw(); return; }
                 this.host.renamed(match.person.id, match.full);
                 put({ id: match.person.id, name: match.full });
             } else put({ name });
         }
         this.saving = false;
-        this.answers.clear();
+        for (const r of rows) this.answers.delete(r.name);
         const invite = this.host.invite();
         // Names pasted while a surname was being saved are still to check.
         const checked = new Set(rows.map((r) => r.name));
         const key = (i: Invitee): string => i.id ?? sameNameKey(i.name);
-        const all = [...new Map([...invite.invited, ...found].map((i) => [key(i), i])).values()];
+        const all = [...new Map([...invite.invited, ...[...found].filter(([name]) => !left(name)).map(([, who]) => who)].map((i) => [key(i), i])).values()];
         const invited = all.slice(0, MAX_INVITED);
         this.host.say(plural(this.t.inviteCount, invited.length));
         // Past the limit a name stays to check instead of being lost.
@@ -304,6 +313,7 @@ export class InvitePanel {
                 this.host.changed({ ...invite, pending: invite.pending.filter((p) => p.name !== name) });
             });
         });
+        if (this.host.invite().invited.length >= MAX_INVITED) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: plural(t.inviteFull, rows.length).replace('{most}', String(MAX_INVITED)) });
         const open = rows.some((r) => this.unanswered(r.match, r.name));
         if (open) box.createEl('p', { cls: 'setting-item-description', text: t.inviteAnswerFirst });
         const actions = box.createDiv({ cls: 'ai-organiser-names-line' });

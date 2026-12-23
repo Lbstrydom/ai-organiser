@@ -10,7 +10,10 @@
 import { cleanSpeakerName } from '../speakerLabels';
 import { displayName, nameWords, sameFullName } from './personName';
 
+/** The most people one invite holds */
 export const MAX_INVITED = 100;
+/** The most names read from one text */
+const MAX_READ = 500;
 const MAX_TEXT = 40_000;
 
 const ADDRESS = /<?\s*(?:mailto:)?([\p{L}\p{N}._%+'-]+)@[\p{L}\p{N}.-]+\s*>?/giu;
@@ -23,6 +26,8 @@ export interface InviteText {
     rows: InviteRow[];
     /** How many people the headers count; null without headers. */
     stated: number | null;
+    /** The text was longer than what is read, so names may be missing */
+    cut: boolean;
 }
 
 const ANSWERS: ReadonlyArray<[InviteResponse, string]> = [['accepted', 'accepted'], ['tentative', 'tentative(?:ly accepted)?'], ['declined', 'declined'], ['none', "did(?:n['’]?t| not) respond|no response|not responded|none"]];
@@ -113,6 +118,7 @@ export function readInvite(text: string): InviteText {
     const rows: InviteRow[] = [];
     let section: InviteResponse | undefined;
     let stated: number | null = null;
+    let cut = text.length > MAX_TEXT;
     /** The person just read, while only their role lines have followed: an answer on its own line is theirs. */
     let latest: InviteRow | undefined;
     for (const raw of lines) {
@@ -146,12 +152,13 @@ export function readInvite(text: string): InviteText {
                 const had = rows.find((r) => sameFullName(r.name, name));
                 const row: InviteRow = had ?? { name };
                 if (response) row.response ??= response;
-                if (!had && rows.length < MAX_INVITED) rows.push(row);
+                if (!had && rows.length >= MAX_READ) { cut = true; continue; }
+                if (!had) rows.push(row);
                 latest = row;
             }
         }
     }
-    return { rows, stated };
+    return { rows, stated, cut };
 }
 
 /** The names alone. */

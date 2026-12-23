@@ -45,7 +45,10 @@ export function planSearch(sections: readonly SearchableSection[], query: string
     }));
     // Words only scattered over a section's parts count when no section holds them in one place.
     let shown = found.filter((f) => f.own || f.children.length > 0);
-    if (shown.length === 0) shown = found.filter((f) => matchesQuery([...f.section.texts, ...f.section.children.flatMap((c) => c.texts)], query));
+    if (shown.length === 0) {
+        shown = found.filter((f) => matchesQuery([...f.section.texts, ...f.section.children.flatMap((c) => c.texts)], query))
+            .map((f) => ({ ...f, children: f.section.children.filter((c) => words(query).some((w) => matchesQuery(c.texts, w))) }));
+    }
 
     const visible = new Set<string>();
     const open = new Set<string>();

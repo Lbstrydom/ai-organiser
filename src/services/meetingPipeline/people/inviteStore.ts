@@ -53,7 +53,7 @@ function readAll(app: App): Stored | null {
         out[meeting] = {
             at: v.at,
             invited: (Array.isArray(v.invited) ? v.invited : []).flatMap(invitee).slice(0, MAX_INVITED),
-            pending: (Array.isArray(v.pending) ? v.pending : []).flatMap(invitee).map(({ name, response }) => ({ name, ...(response ? { response } : {}) })).slice(0, MAX_INVITED),
+            pending: (Array.isArray(v.pending) ? v.pending : []).flatMap(invitee).map(({ name, response }) => ({ name, ...(response ? { response } : {}) })),
         };
     }
     return out;

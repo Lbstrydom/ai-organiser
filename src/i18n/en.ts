@@ -6319,6 +6319,8 @@ export const en: Translations = {
         responseDeclined: "Declined",
         responseNone: "Did not respond",
         inviteShort: "The invite counts {stated} people and {read} were read. Look for a missing name, unless the rest are rooms or groups.",
+        inviteFull: "An invite holds {most} people. {count} name[s] [is|are] not on it yet. Clear the invite to start with fewer names.",
+        inviteCut: "This list is too long, so only its first part was read. Check the end of it for missing names.",
         declinedOnes: "Declined: {names}. Tick all leaves them out.",
         presentDone: "Done",
         otherComputerWrites: "The summary is written on the computer that imports your recordings.",

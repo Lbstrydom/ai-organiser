@@ -185,6 +185,77 @@ describe('pasting the invite into the naming window', () => {
     });
 });
 
+describe('the invite panel keeps working and keeps every name', () => {
+    /** Anna's surname is being saved until `finish` is called */
+    async function saving(): Promise<{ c: Computer; r: PlaudRuntime; el: HTMLElement; finish: () => Promise<void> }> {
+        const { c, r } = await world(['Anna']);
+        const { contentEl: el } = await show(c, r);
+        paste(control<HTMLElement>(el, 'invite-text'), { text: 'Anna Berg\nBo Lund\nDora Falk' });
+        button(el, 'Add the surname').click();
+        const rename = r.names.renamePerson.bind(r.names);
+        let go = (): void => undefined;
+        const held = new Promise<void>((res) => { go = res; });
+        vi.spyOn(r.names, 'renamePerson').mockImplementation(async (...a) => { await held; return rename(...a); });
+        control(el, 'invite-use').click();
+        return { c, r, el, finish: async () => { go(); await settle(r); } };
+    }
+    const big = (): File => { const f = screenshot(); Object.defineProperty(f, 'size', { value: 21 * 1024 * 1024 }); return f; };
+    const many = (n: number, from = 0): string => Array.from({ length: n }, (_, i) => `Zed${String.fromCharCode(97 + Math.floor((i + from) / 26))} Lind${String.fromCharCode(97 + ((i + from) % 26))}`).join('\n');
+
+    it('a picture pasted while the names are being saved does not stop the saving', async () => {
+        const { c, r, el, finish } = await saving();
+        paste(control<HTMLElement>(el, 'invite-text'), { files: [screenshot()] });
+        await settle(r);
+        await finish();
+        expect(chips(el, 'On the invite')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
+        paste(control<HTMLElement>(el, 'invite-text'), { text: 'Gus Holm' });
+        expect(control<HTMLButtonElement>(el, 'invite-use').disabled).toBe(false);
+        expect(loadInvite(c.plugin.app, idOf(1)).pending).toEqual([{ name: 'Gus Holm' }]);
+    });
+    it('a name left out while the names are being saved stays out', async () => {
+        const { el, finish } = await saving();
+        buttons(el).find((b) => b.getAttribute('aria-label') === 'Leave out Dora Falk')!.click();
+        await finish();
+        expect(chips(el, 'On the invite')).toEqual(['Anna Berg', 'Bo Lund']);
+    });
+    it('a picture that is too large leaves the one being read alone', async () => {
+        const { c, r } = await world(['Anna Berg']);
+        const { contentEl: el } = await show(c, r);
+        paste(control<HTMLElement>(el, 'invite-text'), { files: [screenshot()] });
+        await settle(r);
+        control(el, 'invite-read').click();
+        paste(control<HTMLElement>(el, 'invite-text'), { files: [big()] });
+        await settle(r);
+        expect(loadInvite(c.plugin.app, idOf(1)).pending.map((p) => p.name)).toContain('Dora Falk');
+    });
+    it('names past the limit stay to check, with a reason, also after closing', async () => {
+        const { c, r } = await world(['Anna Berg']);
+        const w = await show(c, r);
+        const el = w.contentEl;
+        paste(control<HTMLElement>(el, 'invite-text'), { text: many(100) });
+        const field = control<HTMLTextAreaElement>(el, 'invite-text');
+        field.value = 'Gus Holm';
+        field.dispatchEvent(new Event('input'));
+        control(el, 'invite-add').click();
+        expect(el.textContent).toContain('Gus Holm');
+        control(el, 'invite-use').click();
+        await settle(r);
+        const kept = loadInvite(c.plugin.app, idOf(1));
+        expect([kept.invited.length, kept.pending]).toEqual([100, [{ name: 'Gus Holm' }]]);
+        expect(el.textContent).toContain('An invite holds 100 people');
+    });
+    it('reads more names than the limit in one paste, and says when a text is too long', async () => {
+        expect(readInvite(many(130)).rows).toHaveLength(130);
+        expect(readInvite(many(130)).cut).toBe(false);
+        expect(readInvite(many(600)).cut).toBe(true);
+        const { c, r } = await world(['Anna Berg']);
+        const { contentEl: el } = await show(c, r);
+        paste(control<HTMLElement>(el, 'invite-text'), { text: many(600) });
+        expect(el.querySelector('[role="alert"]')?.textContent).toContain('too long');
+        expect(loadInvite(c.plugin.app, idOf(1)).pending).toHaveLength(500);
+    });
+});
+
 /** The tracking pane of an invite, as text: counted headers, `Surname, First`, the role under each, initials from the circles. */
 const TRACKING = ['Accepted: 2', 'AB', 'Berg, Anna', 'Organizer', 'BL', 'Lund, Bo', 'Required', 'Tentative: 1', 'DF', 'Falk, Dora', 'Optional', 'Declined: 1', 'GH', 'Holm, Gus', 'Required', "Didn't respond: 3", 'EL', 'Lind, Eva', 'Required', 'CR', 'Ray, Cleo', 'Required'].join('\n');
 

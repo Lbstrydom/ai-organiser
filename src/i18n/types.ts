@@ -5640,6 +5640,8 @@ export interface Translations {
         responseDeclined: string;
         responseNone: string;
         inviteShort: string;
+        inviteFull: string;
+        inviteCut: string;
         declinedOnes: string;
         presentDone: string;
         otherComputerWrites: string;

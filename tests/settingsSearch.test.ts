@@ -49,6 +49,9 @@ describe('settings search: where it goes', () => {
         expect(plan.hidden.size).toBe(0);
         expect(plan.best).toBeNull();
     });
+    it('opens the sub-sections that hold the scattered words', () => {
+        expect([...planSearch(many, 'highlights command').open]).toEqual(['integrations', 'sub-kindle', 'sub-plaud']);
+    });
     it('hides nothing when the section title matches, and prefers a sub-section as best', () => {
         const nested: SearchableSection[] = [
             { id: 'tasks', texts: ['Tasks'], children: [] },
