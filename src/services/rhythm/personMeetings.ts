@@ -68,9 +68,10 @@ export function onMeetingsChanged(plugin: AIOrganiserPlugin, listener: () => voi
     return () => { s.listeners.delete(listener); };
 }
 
-/** The index is dropped now: the people folder changed, or a link was written. */
+/** The index is dropped now: the people folder changed, a link was written, or what is known of the actions changed. Nothing to do when nobody asked for it yet. */
 export function dropMeetingIndex(plugin: AIOrganiserPlugin): void {
-    const s = stateOf(plugin);
+    const s = states.get(plugin);
+    if (!s) return;
     s.index = null;
     for (const l of s.listeners) l();
 }

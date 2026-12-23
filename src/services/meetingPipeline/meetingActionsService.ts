@@ -24,7 +24,9 @@ import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type Pars
 import { namedLabels, relabelText, type Renamed } from './keptActionNames';
 import { ownerHeading } from './meetingNoteFormat';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
-import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { weeklyRhythmOn } from '../rhythm/rhythmGate';
+import { dropMeetingIndex } from '../rhythm/personMeetings';
+import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, rememberRemote, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -38,7 +40,7 @@ export const STATUS_CHANGED = 'meeting-changes-status-changed';
 /** Where an action stands in the record. `sent`: a Google task was made for it, or is on its way. */
 export interface LineStatus { rev: number; state: Revision['state'] | null; final: boolean; sent: boolean }
 /** What the record holds of a line as it is now: dismissed for exactly this line, or handed to Google Tasks under this export id. */
-export type LineStanding = { state: 'dismissed' } | { state: 'sent'; exportId: string };
+export type LineStanding = { state: 'dismissed' } | { state: 'sent'; exportId: string; done?: true };
 /** A decision made through "Tell this note what changed". `line`: the line as it will be once the note is edited. */
 export interface NoteDecision {
     blockId: string;
@@ -80,7 +82,7 @@ export class MeetingActionsService {
         const adapter = plugin.app.vault.adapter;
         this.store = new MeetingActionsLedgerStore(plugin, {
             exists: (p) => adapter.exists(p), read: (p) => adapter.read(p), append: (p, t) => adapter.append(p, t), write: (p, t) => adapter.write(p, t), mkdir: (p) => adapter.mkdir(p),
-        }, () => `${plugin.manifest.dir ?? ''}/meeting-actions`, () => deviceId(plugin));
+        }, () => `${plugin.manifest.dir ?? ''}/meeting-actions`, () => deviceId(plugin), () => dropMeetingIndex(plugin));
     }
 
     reviewer(): Reviewer {
@@ -161,8 +163,18 @@ export class MeetingActionsService {
           }
         }
         ledger = reconcileQueued(ledger, new Set(tasks.map((t) => t.id))).ledger;
+        if (weeklyRhythmOn(this.plugin.settings)) ledger = rememberRemote(ledger, new Map(tasks.map((t) => [t.id, t.remoteStatus])));
         if (JSON.stringify(ledger) !== before && this.reviewer() === 'this') return this.store.save(ledger, null);
         return ok(undefined);
+    }
+
+    /**
+     * Google Tasks was just asked what is done: keep it in the record, before the approvals it is known from are dropped. Only on the
+     * reviewing computer and only while something reads it ("Open from last time"). Never called while the approvals are locked.
+     */
+    rememberDone(): Promise<Result<void>> {
+        if (!weeklyRhythmOn(this.plugin.settings) || this.reviewer() !== 'this') return Promise.resolve(ok(undefined));
+        return this.serial(async () => { const no = await this.cannotTell(); return no === null ? this.syncWithOutbox() : err(no); });
     }
 
     open(): Promise<Result<ReviewModel>> {
@@ -404,7 +416,7 @@ export class MeetingActionsService {
                     // Decided for the line as it was: an edited one is open again, on its way to Google Tasks or not
                     if (rev.fingerprint !== await actionFingerprint(line, rev.kind, rev.claimed === true)) continue;
                     if (rev.state === 'dismissed') out.set(key, { state: 'dismissed' });
-                    else if (rev.exportId && (rev.state === 'sent' || rev.state === 'queued')) out.set(key, { state: 'sent', exportId: rev.exportId });
+                    else if (rev.exportId && (rev.state === 'sent' || rev.state === 'queued')) out.set(key, { state: 'sent', exportId: rev.exportId, ...(rev.done ? { done: true as const } : {}) });
                 }
             }
             return ok(out);

@@ -22,6 +22,13 @@ export function describeShortDay(day: string, now: number): string {
     return d.year === new Date(now).getFullYear() ? `${d.day} ${MONTHS[d.month - 1]}` : describeDay(day);
 }
 
+/** "September" (with the year only when it is not this one) */
+export function describeMonth(day: string, now: number): string {
+    const d = parseLaterDay(day);
+    if (!d) return day;
+    return d.year === new Date(now).getFullYear() ? MONTHS[d.month - 1] : `${MONTHS[d.month - 1]} ${d.year}`;
+}
+
 /**
  * The day the note comes back on, from the live text (an open editor can be ahead of the file); `ok(null)` when it has none or the date is
  * unreadable, `err` when the note is gone or could not be read (never a rejection).

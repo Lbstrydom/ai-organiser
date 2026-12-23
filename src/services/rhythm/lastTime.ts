@@ -14,17 +14,16 @@ import { lineKey, type ActionLine } from '../meetingPipeline/meetingActions';
 import { isMeetingNote } from '../meetingPipeline/meetingClaim';
 import type { LineStanding } from '../meetingPipeline/meetingActionsService';
 import { editMeetingNote, lastOf, membersOf, seriesIndex, seriesNoteAt, type SeriesNote } from './meetingSeries';
-import { TAKEN_OFF_KEY, buildOpenList, readMeetingNote, type OpenList, type OpenRow, type ReadNote, type Standing } from './openPoints';
+import { TAKEN_OFF_KEY, buildOpenListInTurns, readMeetingNote, type OpenList, type OpenRow, type ReadNote, type Standing } from './openPoints';
 import { dropMeetingIndex } from './personMeetings';
 import { readReport } from './reportItems';
 import { weeklyRhythmOn } from './rhythmGate';
 
-/** The notes before the last meeting that are read */
-const EARLIER_READ = 10;
 const MAX_CHARS = 1_000_000;
 
-/** How many readings are kept: a few series, the ones used last */
-const KEPT = 40;
+/** What is kept of the readings, the ones used last: a few long series, and never much memory */
+const KEPT = 200;
+const KEPT_CHARS = 8_000_000;
 
 /** One note's reading, kept while its text is the same */
 const readings = new WeakMap<object, Map<string, { text: string; read: ReadNote }>>();
@@ -42,7 +41,9 @@ async function readNote(plugin: AIOrganiserPlugin, note: SeriesNote): Promise<Re
         if (held && held.text === text && held.read.ref.day === note.day && held.read.ref.title === note.title) { kept.set(note.path, held); return held.read; }
         const read = await readMeetingNote({ path: note.path, title: note.title, day: note.day ?? '' }, note.meetingId, text);
         kept.set(note.path, { text, read });
-        for (const oldest of kept.keys()) { if (kept.size <= KEPT) break; kept.delete(oldest); }
+        let chars = 0;
+        for (const r of kept.values()) chars += r.text.length;
+        for (const [oldest, r] of kept) { if (kept.size <= KEPT && chars <= KEPT_CHARS) break; kept.delete(oldest); chars -= r.text.length; }
         return read;
     } catch (e) {
         logger.warn('Rhythm', 'A meeting note of a series could not be read', e);
@@ -64,11 +65,13 @@ async function standingOf(plugin: AIOrganiserPlugin, notes: readonly ReadNote[])
         }));
         if (r.ok) lines = r.value; else unknown = true;
     }
-    const done = new Set(plugin.settings.sweepApprovals.flatMap((a) => a.tasks.filter((t) => t.remoteStatus === 'completed').map((t) => t.id)));
-    const gone = new Set(plugin.settings.sweepApprovals.flatMap((a) => a.tasks.filter((t) => t.remoteStatus === 'deleted').map((t) => t.id)));
+    // What Google Tasks last said of a task whose approval is still kept; for an older one the record remembers that it was done
+    const remote = new Map(plugin.settings.sweepApprovals.flatMap((a) => a.tasks.map((t) => [t.id, t.remoteStatus] as const)));
+    const ticked = new Set<string>();
     if ([...lines.values()].some((l) => l.state === 'sent')) {
         const report = await readReport(plugin);
-        if (report.state === 'ok') for (const i of report.items) if (i.ticked) done.add(i.id);
+        if (report.state === 'ok') for (const i of report.items) if (i.ticked) ticked.add(i.id);
+        if (report.state === 'failed') unknown = true;
     }
     return {
         unknown,
@@ -76,7 +79,9 @@ async function standingOf(plugin: AIOrganiserPlugin, notes: readonly ReadNote[])
             const s = l.blockId ? lines.get(lineKey(n.meetingId, l.blockId)) : undefined;
             if (!s) return null;
             if (s.state === 'dismissed') return 'dismissed';
-            return done.has(s.exportId) ? 'done' : gone.has(s.exportId) ? null : 'sent';
+            const now = remote.get(s.exportId);
+            if (ticked.has(s.exportId) || now === 'completed' || (s.done === true && now !== 'needsAction')) return 'done';
+            return now === 'deleted' ? null : 'sent';
         },
     };
 }
@@ -89,15 +94,13 @@ export async function openFromLastTime(plugin: AIOrganiserPlugin, path: string, 
         const today = dayString(new Date(now));
         const past = note ? membersOf(seriesIndex(plugin), note).filter((n) => n.day !== null && n.day <= today) : [];
         if (past.length === 0) return ok(null);
-        const wanted = past.slice(0, EARLIER_READ + 1);
-        const read = await Promise.all(wanted.map((n) => readNote(plugin, n)));
+        const read = await Promise.all(past.map((n) => readNote(plugin, n)));
         // Without the last meeting there is no last time to speak of: said so, never an older list under its name
         if (read[0] === null) return err('last-meeting-unreadable');
         const notes = read.filter((n): n is ReadNote => n !== null);
         const standing = await standingOf(plugin, notes);
-        return ok(buildOpenList(notes, standing.of, {
-            unread: wanted.filter((_, i) => read[i] === null).map((n) => n.title),
-            ...(past.length > wanted.length ? { since: wanted[wanted.length - 1].day as string } : {}),
+        return ok(await buildOpenListInTurns(notes, standing.of, {
+            unread: past.filter((_, i) => read[i] === null).map((n) => n.title),
             decisionsUnknown: standing.unknown,
         }));
     } catch (e) {
@@ -130,6 +133,21 @@ export async function takeOff(plugin: AIOrganiserPlugin, row: OpenRow): Promise<
     const done = await changeKeys(plugin, row.from.path, [row.key, ...row.older.map((o) => o.key)], addListItem);
     if (done.ok) dropMeetingIndex(plugin);
     return done;
+}
+
+/** Take several rows off, one edit per note. Rows in a protected folder are left; what could not be written is said, the rest stays done. */
+export async function takeAllOff(plugin: AIOrganiserPlugin, rows: readonly OpenRow[]): Promise<Result<void>> {
+    const byNote = new Map<string, string[]>();
+    for (const r of rows) if (canTakeOff(plugin, r)) byNote.set(r.from.path, [...(byNote.get(r.from.path) ?? []), r.key, ...r.older.map((o) => o.key)]);
+    let written = 0;
+    let failure: string | null = null;
+    for (const [path, keys] of byNote) {
+        const r = await changeKeys(plugin, path, keys, addListItem);
+        if (r.ok) written++; else failure ??= r.error;
+    }
+    if (written > 0) dropMeetingIndex(plugin);
+    if (failure === null) return ok(undefined);
+    return err(written > 0 ? 'take-off-unfinished' : failure);
 }
 
 /** Put a row back: its keys go from every note of the series that holds them. A note that cannot be read may hold one, so then nothing is written. */

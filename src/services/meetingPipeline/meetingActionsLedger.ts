@@ -26,6 +26,8 @@ export interface Revision {
     /** Taken from Unassigned by the person */
     claimed?: true;
     code?: string;
+    /** Google Tasks reported the sent task as completed. An older plugin drops the field and reads the rest; then the action shows as sent again. */
+    done?: true;
     at: string;
 }
 
@@ -60,6 +62,7 @@ function decodeRevision(raw: unknown, expected: number): Revision | null {
         ...(typeof raw.remoteTaskId === 'string' ? { remoteTaskId: raw.remoteTaskId } : {}),
         ...(raw.claimed === true ? { claimed: true as const } : {}),
         ...(typeof raw.code === 'string' ? { code: raw.code } : {}),
+        ...(raw.done === true ? { done: true as const } : {}),
     };
 }
 
@@ -157,6 +160,21 @@ export function applyResultByExportId(l: MeetingActionsLedger, exportId: string,
         if (patch.remoteTaskId) rev.remoteTaskId = patch.remoteTaskId;
         if (patch.code) rev.code = patch.code; else delete rev.code;
         return next;
+    }
+    return next;
+}
+
+/**
+ * Remember what Google Tasks said of the sent tasks (`status` by export id): completed is kept, also after the approval is no longer there, and
+ * open again clears it. Deleted or unknown changes nothing: people clear tasks that are done.
+ */
+export function rememberRemote(l: MeetingActionsLedger, status: ReadonlyMap<string, string | undefined>): MeetingActionsLedger {
+    const next = cloneLedger(l);
+    for (const entry of Object.values(next.entries)) for (const rev of entry.revisions) {
+        if (rev.state !== 'sent' || !rev.exportId) continue;
+        const now = status.get(rev.exportId);
+        if (now === 'completed') rev.done = true;
+        else if (now === 'needsAction') delete rev.done;
     }
     return next;
 }

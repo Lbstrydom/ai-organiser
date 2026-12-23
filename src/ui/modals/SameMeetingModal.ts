@@ -3,12 +3,12 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { titleWithoutDay } from '../../utils/dateInTitle';
 import { describeShortDay } from '../../services/rhythm/bringBackOn';
-import { joinSeries, leaveSeries, membersOf, seriesIndex, seriesNoteAt, suggestSeries, type SeriesNote } from '../../services/rhythm/meetingSeries';
+import { joinSeries, leaveSeries, membersOf, sameTime, seriesIndex, seriesNoteAt, suggestSeries, type SeriesNote } from '../../services/rhythm/meetingSeries';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 
 type Choice = { kind: 'meeting'; note: SeriesNote } | { kind: 'none' };
 
-/** "Same meeting as…": the likely meeting first, then every other meeting note, newest first. A choice is the person's answer; nothing else groups notes. */
+/** "Same meeting as…": the likely meeting first, then those at the same weekday and time, then every other meeting note, newest first. A choice is the person's answer; nothing else groups notes. */
 export class SameMeetingModal extends FuzzySuggestModal<Choice> {
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly note: SeriesNote) {
         super(app);
@@ -18,9 +18,9 @@ export class SameMeetingModal extends FuzzySuggestModal<Choice> {
     getItems(): Choice[] {
         const notes = seriesIndex(this.plugin);
         const own = membersOf(notes, this.note);
-        const likely = suggestSeries(this.note, notes);
+        const likely = suggestSeries(this.note, notes)?.note;
         const others = notes.filter((n) => n.path !== this.note.path && !n.shared && !own.includes(n) && n.path !== likely?.path)
-            .sort((a, b) => (b.day ?? '').localeCompare(a.day ?? '') || a.path.localeCompare(b.path));
+            .sort((a, b) => Number(sameTime(b, this.note)) - Number(sameTime(a, this.note)) || (b.day ?? '').localeCompare(a.day ?? '') || a.path.localeCompare(b.path));
         return [
             ...[...(likely ? [likely] : []), ...others].map((note): Choice => ({ kind: 'meeting', note })),
             ...(own.length > 0 ? [{ kind: 'none' } as const] : []),

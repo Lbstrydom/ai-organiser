@@ -35,7 +35,7 @@ export class MeetingActionsLedgerStore {
     private corrupt: string | null = null;
     private basis = JSON.stringify(emptyLedger());
 
-    constructor(private readonly plugin: Plugin, private readonly adapter: LogAdapter, private readonly folder: () => string, private readonly deviceId: () => string) {}
+    constructor(private readonly plugin: Plugin, private readonly adapter: LogAdapter, private readonly folder: () => string, private readonly deviceId: () => string, private readonly saved: () => void = () => undefined) {}
 
     isLoaded(): boolean { return this.loaded; }
     corruption(): string | null { return this.corrupt; }
@@ -120,6 +120,7 @@ export class MeetingActionsLedgerStore {
         }
         this.ledger = cloneLedger(next);
         this.basis = canonicalBasis(this.ledger);
+        this.saved();
         return ok(undefined);
     }
 }

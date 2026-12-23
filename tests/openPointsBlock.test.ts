@@ -44,7 +44,7 @@ describe('the question', () => {
         const { w, mount } = world(false);
         const before = new Map(w.disk);
         const { host } = await mount();
-        expect(host.textContent).toContain('Same meeting as Garden team 1, 9 December?');
+        expect(host.textContent).toContain('Same meeting as Garden team 1, 9 December?Same title. Also on a Wednesday at 9:00.');
         expect(['Yes', 'No', 'Another meeting…'].map((t) => button(host, t) !== undefined)).toEqual([true, true, true]);
         expect(host.textContent).not.toContain('Open from last time');
         expect(w.disk).toEqual(before);
@@ -68,8 +68,9 @@ describe('the question', () => {
 describe('the list', () => {
     it('says what is open with owner and date, and every button names its row', async () => {
         const { host } = await world().mount();
-        expect(summaries(host)).toEqual(['Open from last time (3)', 'Still open from earlier meetings (1)']);
+        expect(summaries(host)).toEqual(['Open from last time (3)', 'Still open from the three months before (1)']);
         expect(host.textContent).toContain('Order plants · Nina · no date');
+        expect(host.textContent).toContain('Risk: The permit may slip · since December');
         const named = Array.from(host.querySelectorAll('button')).filter((b) => b.textContent === 'Take off this list').map((b) => b.getAttribute('aria-label'));
         expect(named).toEqual(['Take off this list: Who pays for the water', 'Take off this list: Order plants', 'Take off this list: Risk: The permit may slip']);
         expect(host.querySelectorAll('.ai-organiser-last-time-row a')).toHaveLength(3);
@@ -78,7 +79,7 @@ describe('the list', () => {
         const { host } = await world().mount();
         button(host, 'Take off this list')!.click();
         await settle();
-        expect(summaries(host)).toEqual(['Open from last time (2)', 'Still open from earlier meetings (1)', 'Taken off the list (1)']);
+        expect(summaries(host)).toEqual(['Open from last time (2)', 'Still open from the three months before (1)', 'Taken off the list (1)']);
         button(host, 'Put back')!.click();
         await settle();
         expect(summaries(host)[0]).toBe('Open from last time (3)');
@@ -103,7 +104,7 @@ describe('the list', () => {
         await settle();
         w.note('Garden team 1.md', { id: 1, day: '2026-12-09', open: ['Risk: The permit may slip', 'A second matter'] });
         w.changed(); vi.advanceTimersByTime(400); await settle();
-        expect(summaries(host)[1]).toBe('Still open from earlier meetings (2)');
+        expect(summaries(host)[1]).toBe('Still open from the three months before (2)');
         expect(Array.from(host.querySelectorAll('button')).every((b) => b.disabled)).toBe(true);
         expect(writes).toBe(1);
         go(); await settle();

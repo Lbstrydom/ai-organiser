@@ -33,7 +33,7 @@ function getYieldEvery(options?: TextChunkerOptions): number {
         : DEFAULT_YIELD_EVERY;
 }
 
-async function yieldToUi(): Promise<void> {
+export async function yieldToUi(): Promise<void> {
     await new Promise(resolve => window.setTimeout(resolve, 0));
 }
 

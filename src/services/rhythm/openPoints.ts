@@ -11,6 +11,7 @@ import { MOMENT } from '../meetingPipeline/execBriefRender';
 import { parseMeetingActions, sameOwnerHeading, type ActionLine } from '../meetingPipeline/meetingActions';
 import { plainLine } from '../meetingPipeline/meetingNoteFormat';
 import { sectionBullets } from '../meetingPipeline/priorMatters';
+import { yieldToUi } from '../../utils/textChunker';
 
 export const TAKEN_OFF_KEY = 'aio-taken-off';
 /** Rows of one note that are compared with newer ones; the rows after them stand on their own */
@@ -35,6 +36,8 @@ interface Row {
 export interface ReadNote {
     ref: NoteRef; meetingId: string;
     points: Row[];
+    /** Points the person ticked in the note: closed by hand */
+    closed: Row[];
     decided: string[];
     actions: Array<Row & { line: ActionLine }>;
     takenOff: ReadonlySet<string>;
@@ -57,20 +60,22 @@ export interface OpenList {
     last: NoteRef;
     /** Still open in the last note */
     rows: OpenRow[];
-    /** Still open in the notes before it */
+    /** Still open in the notes before it, up to three months back */
     earlier: OpenRow[];
+    /** Still open, and not raised in the three months before the last meeting */
+    old: OpenRow[];
     takenOff: OpenRow[];
     /** Notes that could not be read, by title */
     unread: string[];
-    /** The day of the oldest note read, when there are older ones that were not */
-    since?: string;
-    /** The record of decisions could not be read: a dismissed or finished action may be on the list */
+    /** The record of decisions or the sweep report could not be read: a dismissed or finished action may be on the list */
     decisionsUnknown: boolean;
 }
 
-/** The one number shown everywhere: what is open in the last note and before it, without what was taken off. */
+/** The one number shown everywhere: what is open in the last note and the three months before it, without what was taken off. */
 export const openCount = (l: OpenList): number => l.rows.length + l.earlier.length;
 
+/** Two words the notes used for one thing over time; which of them a line has says nothing about its matter */
+const PROPOSED = /^(?:not agreed|proposed):\s+/i;
 const normal = (s: string): string => plainLine(s).normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 const rowKey = async (letter: 'p' | 'a', parts: readonly string[]): Promise<string> => `${letter}-${(await sha256Hex(new TextEncoder().encode(parts.map(normal).join('\n')).buffer)).slice(0, 12)}`;
 
@@ -97,23 +102,24 @@ function sectionReader(): (heading: string, current: Section | null) => Section 
 export async function readMeetingNote(ref: NoteRef, meetingId: string, text: string): Promise<ReadNote> {
     const untimed = (t: string): string => plainLine(t.replace(MOMENT, ''));
     const points: Row[] = [];
+    const closed: Row[] = [];
     const decided: string[] = [];
     const keys = new Set<string>();
-    const add = async (said: string, under: string[], anchor: string): Promise<void> => {
+    const add = async (said: string, under: string[], anchor: string, into = points): Promise<void> => {
         if (said === '') return;
         // A label with nothing behind it ("Options weighed:") is told apart by the lines under it
-        const key = await rowKey('p', [meetingId, said, ...(said.endsWith(':') ? under : [])]);
+        const key = await rowKey('p', [meetingId, said.replace(PROPOSED, ''), ...(said.endsWith(':') ? under : [])]);
         if (keys.has(key)) return;
         keys.add(key);
-        points.push({ kind: 'point', key, text: said, under, anchor });
+        into.push({ kind: 'point', key, text: said, under, anchor });
     };
     for (const b of sectionBullets<Section>(text, sectionReader())) {
-        // Ticked by the person: closed by hand
-        if (/^\[[xX]\]\s/.test(b.text)) continue;
-        const said = untimed(b.text.replace(/^\[ \]\s+/, ''));
+        const ticked = /^\[[xX]\]\s/.test(b.text);
+        const said = untimed(b.text.replace(/^\[[ xX]\]\s+/, ''));
         const under = b.under.map(untimed).filter((u) => u !== '');
         const [kind, anchor] = [b.section.slice(0, b.section.indexOf('|')), b.section.slice(b.section.indexOf('|') + 1)];
-        if (kind === 'decided') { if (said !== '') decided.push(said); }
+        if (ticked) { if (kind !== 'decided') await add(said, under, anchor, closed); }
+        else if (kind === 'decided') { if (said !== '') decided.push(said); }
         else if (kind === 'open') await add(said, under, anchor);
         else if (under.some((u) => UNANSWERED.test(u))) await add(said, under.filter((u) => !UNANSWERED.test(u)), anchor);
     }
@@ -127,45 +133,90 @@ export async function readMeetingNote(ref: NoteRef, meetingId: string, text: str
     }
     const held = readFrontmatterRecord(text)?.[TAKEN_OFF_KEY];
     const takenOff = new Set((Array.isArray(held) ? held : [held]).filter((k): k is string => typeof k === 'string'));
-    return { ref, meetingId, points, decided, actions, takenOff };
+    return { ref, meetingId, points, closed, decided, actions, takenOff };
 }
 
 // ---- the same matter -------------------------------------------------------------------------------------------------------------------
 
-/** The starts of a line's words: two lines that share fewer than two are never one matter, and need no closer look */
-const starts = (text: string): Set<string> => new Set((normal(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).map((w) => w.slice(0, 3)));
-class Lines {
-    private readonly seen = new Map<string, Set<string>>();
-    private of(t: string): Set<string> { let s = this.seen.get(t); if (!s) { s = starts(t); this.seen.set(t, s); } return s; }
-    near(a: string, b: string): boolean {
-        if (normal(a) === normal(b)) return true;
-        const [x, y] = [this.of(a), this.of(b)];
-        let n = 0;
-        for (const w of x) if (y.has(w) && ++n === 2) return true;
-        return false;
+/** Words in nearly every line, and words of one or two letters: lines that share only these are no candidates (`tellsMatter` leaves them out as well) */
+const EVERYWHERE = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'will', 'would', 'should', 'are', 'was', 'has', 'have']);
+/** The starts of a line's words, without a label before it ("Risk:"), as the comparison leaves it out too */
+const startsOf = (text: string): Set<string> => new Set((normal(text).replace(/^[\p{L}][\p{L} ]{0,30}:\s+/u, '').match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2 && !EVERYWHERE.has(w)).map((w) => w.slice(0, 3)));
+/**
+ * Lines by the starts of their words, so that a long series compares only lines that could be one matter: the comparison needs three words in
+ * common, or a short line that stands whole in the other.
+ */
+class Lines<T> {
+    private readonly items: Array<{ text: string; item: T; starts: number }> = [];
+    private readonly byStart = new Map<string, number[]>();
+    private readonly byText = new Map<string, number[]>();
+    private static put(map: Map<string, number[]>, key: string, at: number): void { const l = map.get(key); if (l) l.push(at); else map.set(key, [at]); }
+    add(text: string, item: T): void {
+        const starts = startsOf(text);
+        const at = this.items.push({ text, item, starts: starts.size }) - 1;
+        Lines.put(this.byText, normal(text), at);
+        for (const s of starts) Lines.put(this.byStart, s, at);
+    }
+    /** The lines that could tell the same matter, in the order they were added */
+    near(text: string): Array<{ text: string; item: T }> {
+        const starts = startsOf(text);
+        const shared = new Map<number, number>();
+        for (const s of starts) for (const at of this.byStart.get(s) ?? []) shared.set(at, (shared.get(at) ?? 0) + 1);
+        const hits = new Set(this.byText.get(normal(text)) ?? []);
+        for (const [at, n] of shared) if (n >= Math.min(3, starts.size, this.items[at].starts)) hits.add(at);
+        return [...hits].sort((a, b) => a - b).map((at) => this.items[at]);
     }
 }
-const same = (lines: Lines, a: string, b: string): boolean => lines.near(a, b) && (repeatsLine(a, b) || repeatsLine(b, a) || (tellsMatter(a, b) && tellsMatter(b, a)));
-const tells = (lines: Lines, a: string, b: string): boolean => lines.near(a, b) && (repeatsLine(a, b) || repeatsLine(b, a) || tellsMatter(a, b) || tellsMatter(b, a));
+const same = (a: string, b: string): boolean => repeatsLine(a, b) || repeatsLine(b, a) || (tellsMatter(a, b) && tellsMatter(b, a));
+const tells = (a: string, b: string): boolean => repeatsLine(a, b) || repeatsLine(b, a) || tellsMatter(a, b) || tellsMatter(b, a);
+/** The newer line says all that the older one says, in its words: only then does what closed the newer one close the older one too */
+const covers = (newer: string, older: string): boolean => normal(newer) === normal(older) || repeatsLine(older, newer);
 const sameOwner = (a: Row, b: Row): boolean => (a.owner ?? '') === (b.owner ?? '') || sameOwnerHeading(a.owner ?? '', b.owner ?? '');
+const TURN_MS = 25;
 /** What a row says with the lines under it: a bare label says nothing by itself */
-const words = (r: Row): string => (r.text.endsWith(':') ? [r.text, ...r.under].join(' ') : r.text);
-const identical = (a: Row, b: Row): boolean => a.kind === b.kind && normal(words(a)) === normal(words(b)) && (a.kind === 'point' || (sameOwner(a, b) && a.due === b.due));
+const words = (r: Row): string => (r.text.endsWith(':') ? [r.text, ...r.under].join(' ') : r.text).replace(PROPOSED, '');
+const alike = (a: Row, b: Row): boolean => a.kind === b.kind && (a.kind === 'point' || sameOwner(a, b));
+
+/** The day three months before: the last day of a shorter month when there is no such day */
+export function threeMonthsBefore(day: string): string {
+    const [y, m, d] = day.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m - 3, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 4, Math.min(d, last))).toISOString().slice(0, 10);
+}
 
 /**
  * The list, from the notes read (the last meeting first, then the ones before it, newest first).
- * An earlier row stands under a newer one that tells the same matter only while the newer one is open and shown. When that one is done or taken
- * off, the earlier row stands by itself again, unless it is the very same line (words, owner and date).
+ * An earlier row stands under a newer open one that tells the same matter. When the newer one is done, ticked or taken off, an earlier row that
+ * says no more than it did is closed with it; one that says something else stands again, with what was done shown beside it.
  */
-export function buildOpenList(notes: readonly ReadNote[], standing: (note: ReadNote, line: ActionLine) => Standing | null, extra: Pick<OpenList, 'unread' | 'since' | 'decisionsUnknown'>): OpenList | null {
+type BuildArgs = [notes: readonly ReadNote[], standing: (note: ReadNote, line: ActionLine) => Standing | null, extra: Pick<OpenList, 'unread' | 'decisionsUnknown'>];
+export function buildOpenList(...args: BuildArgs): OpenList | null {
+    const steps = openListSteps(...args);
+    for (;;) { const s = steps.next(); if (s.done) return s.value; }
+}
+
+/** The same list, giving the app a turn whenever it worked for `TURN_MS`: a series of years is thousands of lines */
+export async function buildOpenListInTurns(...args: BuildArgs): Promise<OpenList | null> {
+    const steps = openListSteps(...args);
+    for (let since = performance.now(); ;) {
+        const s = steps.next();
+        if (s.done) return s.value;
+        if (performance.now() - since < TURN_MS) continue;
+        await yieldToUi();
+        since = performance.now();
+    }
+}
+
+function* openListSteps(...[notes, standing, extra]: BuildArgs): Generator<undefined, OpenList | null> {
     if (notes.length === 0) return null;
     const off = new Set(notes.flatMap((n) => [...n.takenOff]));
-    const list: OpenList = { last: notes[0].ref, rows: [], earlier: [], takenOff: [], ...extra };
-    const lines = new Lines();
-    const shown: OpenRow[] = [];
-    const closed: Row[] = [];
-    const said: OpenRow['told'] = [];
-    notes.forEach((note, at) => {
+    const list: OpenList = { last: notes[0].ref, rows: [], earlier: [], old: [], takenOff: [], ...extra };
+    const oldBefore = threeMonthsBefore(notes[0].ref.day);
+    const shown = new Lines<OpenRow>();
+    const closed = new Lines<Row>();
+    const gone = new Lines<OpenRow>();
+    const said = new Lines<OpenRow['told'][number]>();
+    for (const [at, note] of notes.entries()) {
         const done: Array<Row & { line: ActionLine }> = [];
         const open: Array<{ row: Row; sent: boolean }> = note.points.map((row) => ({ row, sent: false }));
         for (const a of note.actions) {
@@ -174,23 +225,29 @@ export function buildOpenList(notes: readonly ReadNote[], standing: (note: ReadN
             else if (s !== 'dismissed') open.push({ row: a, sent: s === 'sent' });
         }
         const found: OpenRow[] = [];
+        const off_: OpenRow[] = [];
         open.forEach(({ row: { kind, key, text, under, anchor, owner, due }, sent }, i) => {
             const row: OpenRow = { kind, key, text, under, anchor, ...(owner === undefined ? {} : { owner }), ...(due === undefined ? {} : { due }), from: note.ref, sent, older: [], told: [] };
-            if (off.has(key)) { list.takenOff.push(row); return; }
-            if (closed.some((c) => identical(c, row))) return;
-            const gone = list.takenOff.find((t) => t.from !== note.ref && identical(t, row));
-            if (gone) { gone.older.push({ from: note.ref, key, text }); return; }
+            if (off.has(key)) { off_.push(row); return; }
+            const mine = words(row);
+            if (closed.near(mine).some((c) => alike(c.item, row) && covers(c.text, mine))) return;
+            const was = gone.near(mine).find((g) => alike(g.item, row) && covers(g.text, mine));
+            if (was) { was.item.older.push({ from: note.ref, key, text }); return; }
             if (i < COMPARED) {
-                const newer = shown.find((s) => s.kind === kind && (kind === 'point' || sameOwner(s, row)) && same(lines, words(s), words(row)));
-                if (newer) { newer.older.push({ from: note.ref, key, text }); return; }
-                row.told = said.filter((x) => tells(lines, x.text, words(row))).slice(0, TOLD);
+                const newer = shown.near(mine).find((s) => alike(s.item, row) && same(s.text, mine));
+                if (newer) { newer.item.older.push({ from: note.ref, key, text }); return; }
+                row.told = said.near(mine).filter((x) => tells(x.text, mine)).slice(0, TOLD).map((x) => x.item);
             }
             found.push(row);
         });
-        (at === 0 ? list.rows : list.earlier).push(...found);
-        shown.push(...found);
-        closed.push(...done);
-        said.push(...note.decided.map((text) => ({ kind: 'decided' as const, text, from: note.ref })), ...done.map((d) => ({ kind: 'done' as const, text: d.text, from: note.ref })));
-    });
+        (at === 0 ? list.rows : note.ref.day < oldBefore ? list.old : list.earlier).push(...found);
+        list.takenOff.push(...off_);
+        for (const r of found) shown.add(words(r), r);
+        for (const r of off_) gone.add(words(r), r);
+        for (const r of [...done, ...note.closed]) closed.add(words(r), r);
+        for (const text of note.decided) said.add(text, { kind: 'decided', text, from: note.ref });
+        for (const d of done) said.add(d.text, { kind: 'done', text: d.text, from: note.ref });
+        yield;
+    }
     return list;
 }

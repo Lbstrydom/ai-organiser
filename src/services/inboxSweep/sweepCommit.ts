@@ -20,6 +20,7 @@ import { isFeatureEnabled } from '../featureService';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { validateScriptUrl } from '../appsScriptClient';
 import { logger } from '../../utils/logger';
+import { dropMeetingIndex } from '../rhythm/personMeetings';
 import { buildSnapshot } from './noteSnapshot';
 import { guardSnapshot, policyRevisionOf, type SweepPolicy } from './sweepGuard';
 import {
@@ -410,6 +411,9 @@ export async function refreshStatuses(plugin: AIOrganiserPlugin, signal?: AbortS
     }
     // Done in Google: tick the report line, once. A failure here never fails the read (the observation is already saved).
     const ticked = await runExclusive(() => tickDoneInReports(plugin));
+    const kept = await plugin.plaudImport?.actions?.rememberDone();
+    if (kept && !kept.ok) logger.warn('Sweep', `What is done could not be kept in the actions record (${kept.error})`);
+    dropMeetingIndex(plugin);
     return ok({ checked, failed, ticked });
 }
 

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { meetingNote, uuid, type NoteOf } from './helpers/seriesWorld';
 import { levelsNote } from './helpers/levelsNote';
-import { buildOpenList, openCount, readMeetingNote, type OpenList, type ReadNote, type Standing } from '../src/services/rhythm/openPoints';
+import { buildOpenList, openCount, readMeetingNote, type OpenList, type ReadNote, type Standing, threeMonthsBefore } from '../src/services/rhythm/openPoints';
+import { repeatsLine, tellsMatter } from '../src/services/meetingPipeline/execBrief';
 import type { ActionLine } from '../src/services/meetingPipeline/meetingActions';
 
 const day = (i: number) => `2026-12-${String(i).padStart(2, '0')}`;
@@ -69,9 +70,11 @@ describe('the meetings before it', () => {
         expect(texts(l.earlier)).toEqual(['Send the garden schedule to the board members']);
         expect(l.earlier[0].told).toMatchObject([{ kind: 'done', text: 'Send the revised garden schedule to the board', from: { day: day(16) } }]);
     });
-    it('the same words with another date are not the same line', async () => {
-        const l = list([await read(16, { actions: [...NINA, '- [x] Order plants [due:: 2026-12-20]'] }), await read(9, { actions: [...NINA, '- [ ] Order plants [due:: 2026-12-12]'] })]);
-        expect(texts(l.earlier)).toEqual(['Order plants']);
+    it('a newer line that says no more than the older one closes it, whatever the date; a shorter or other one does not', async () => {
+        const l = list([await read(16, { actions: [...NINA, '- [x] Order plants [due:: 2026-12-20]'] }), await read(9, { actions: [...NINA, '- [ ] Order plants [due:: 2026-12-12]', '- [ ] Order plants for the north bed'] })]);
+        expect(texts(l.earlier)).toEqual(['Order plants for the north bed']);
+        const ben = list([await read(16, { actions: [...NINA, '- [x] Order plants'] }), await read(9, { actions: ['### Ben', '', '- [ ] Order plants'] })]);
+        expect(texts(ben.earlier)).toEqual(['Order plants']);
     });
     it('a decision of a newer meeting is shown and closes nothing; one of an older or the same meeting is not shown', async () => {
         const said = 'The hedge is planted along the north wall';
@@ -85,6 +88,41 @@ describe('the meetings before it', () => {
         const many = (w: string) => Array.from({ length: 75 }, (_, i) => `${w}${i} matter${i} number${i}`);
         const l = list([await read(16, { open: many('alpha') }), await read(9, { open: many('beta') })]);
         expect([l.rows.length, l.earlier.length, openCount(l)]).toEqual([75, 75, 150]);
+    });
+});
+
+describe('a series of many months', () => {
+    const at = (d: string, o: NoteOf) => readMeetingNote({ path: `${d}.md`, title: d, day: d }, uuid(Number(d.replace(/-/g, '').slice(2))), meetingNote({ ...o, id: 1, day: d }));
+    it('a point not raised in the three months before the last meeting is old; one repeated since is not, and keeps its first day', async () => {
+        const l = list([await at('2026-12-16', { open: ['Who pays'] }), await at('2026-09-16', { open: ['The permit may slip'] }), await at('2026-09-15', { open: ['The fence leans over'] }), await at('2026-03-04', { open: ['The permit may slip', 'The fence leans over'] })]);
+        expect([texts(l.earlier), texts(l.old), openCount(l)]).toEqual([['The permit may slip'], ['The fence leans over'], 2]);
+        expect(l.earlier[0].older.map((o) => o.from.day)).toEqual(['2026-03-04']);
+    });
+    it('the search for likely lines misses none: whatever the comparison calls one matter is one row', async () => {
+        const said = ['The building permit may slip to spring', 'Risk: The permit for the building slips', 'Who pays', 'Who pays for the water', 'New pump', 'Order the new pump before winter', 'The hedge along the wall is not planted', 'Hedge along the north wall not planted', '3 benches', 'We need 3 benches for the terrace', 'It is on', 'Garden plans booked for March', 'The garden plan is to be booked', 'Budget not agreed', 'Not agreed: The budget'];
+        let grouped = 0;
+        for (const a of said) for (const b of said) {
+            const strip = (s: string) => s.replace(/^Not agreed: /, '');
+            const [x, y] = [strip(a), strip(b)];
+            const one = repeatsLine(x, y) || repeatsLine(y, x) || (tellsMatter(x, y) && tellsMatter(y, x));
+            const l = list([await read(16, { open: [a] }), await read(9, { open: [b] })]);
+            expect([a, b, l.rows[0].older.length]).toEqual([a, b, one ? 1 : 0]);
+            if (one && a !== b) grouped++;
+        }
+        expect(grouped).toBeGreaterThan(5);
+    });
+    it('three months back from a day a shorter month does not have', () => {
+        expect(['2026-05-31', '2026-01-31', '2026-12-16', '2028-05-31'].map(threeMonthsBefore)).toEqual(['2026-02-28', '2025-10-31', '2026-09-16', '2028-02-29']);
+    });
+    it('a point the person ticked in a newer note does not come back from an older one', async () => {
+        const l = list([await at('2026-12-16', { open: ['[x] The permit may slip'] }), await at('2026-12-09', { open: ['The permit may slip', 'Who pays'] })]);
+        expect([texts(l.rows), texts(l.earlier)]).toEqual([[], ['Who pays']]);
+    });
+    it('"Not agreed" and "Proposed" are one word for one thing: one row, and taken off it stays off', async () => {
+        const l = list([await at('2026-12-16', { open: ['Proposed: A weekly call'] }), await at('2026-12-09', { open: ['Not agreed: A weekly call'] })]);
+        expect([l.rows.length, l.rows[0].older.length, l.earlier.length]).toEqual([1, 1, 0]);
+        const [a, b] = [await at('2026-12-16', { open: ['Proposed: A weekly call'] }), await at('2026-12-16', { open: ['Not agreed: A weekly call'] })];
+        expect(a.points[0].key).toBe(b.points[0].key);
     });
 });
 

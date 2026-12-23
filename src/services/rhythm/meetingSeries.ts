@@ -3,6 +3,8 @@
  * properties, so it is wherever the vault is, with or without a sync service. A label is flat (never followed to another note); a note without
  * the property has its own meeting id as its label, `none` means it belongs with no other. A series is the notes with one label.
  *
+ * Joining writes the mark to every note of the series that lacks it, so none of them needs another to be found.
+ *
  * Nothing here groups by itself: `suggestSeries` only finds the note to ask about. An id that two notes hold is in no series.
  */
 import { TFile } from 'obsidian';
@@ -58,7 +60,7 @@ export function seriesNote(path: string, title: string, frontmatter: Record<stri
     return {
         path, title, meetingId: identity.meetingId, day, at: typeof recorded === 'string' && day !== null && recorded.startsWith(day) ? recorded : day ?? '',
         label: own === undefined ? identity.meetingId : own, said: own !== undefined, shared: false, claims: own === undefined ? identity.meetingId : own,
-        people: Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string').map((p) => p.trim().toLowerCase()) : [],
+        people: Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string').map((p) => p.trim()) : [],
     };
 }
 
@@ -89,31 +91,78 @@ export const lastOf = (series: readonly SeriesNote[], today: string): SeriesNote
 export const roleOf = (note: SeriesNote, last: SeriesNote | null, today: string): 'list' | 'earlier' | null =>
     last === null ? null : note.path === last.path || note.day === null || note.day > today ? 'list' : 'earlier';
 
-const titleWords = (n: SeriesNote): string => titleWithoutDay(n.title, n.day).toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}]+/gu, ' ').trim();
+/** Words a recorder or a call names a recording with: a title of only these says nothing about the meeting */
+const RECORDER_WORDS = new Set(['new', 'recording', 'recordings', 'meeting', 'call', 'audio', 'voice', 'memo', 'note', 'notes', 'untitled', 'am', 'pm']);
+function titleWords(n: SeriesNote): string {
+    const words = titleWithoutDay(n.title, n.day).toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}]+/gu, ' ').trim();
+    return words.length < 3 || words.split(' ').every((w) => RECORDER_WORDS.has(w)) ? '' : words;
+}
 const longWords = (title: string): string[] => [...new Set(title.split(' ').filter((w) => w.length >= 4))];
 const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+/** The clock time the note was recorded at, in minutes, as it is written there */
+const minutesOf = (n: SeriesNote): number | null => { const m = /T(\d{2}):(\d{2})/.exec(n.at); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+/** The day of the week, 0 for Sunday */
+const weekdayOf = (n: SeriesNote): number | null => (n.day === null ? null : new Date(`${n.day}T00:00:00Z`).getUTCDay());
+
+/** Why a meeting is asked about: what the two notes have in common. */
+export type SeriesReason =
+    | { kind: 'same-title' }
+    | { kind: 'title-words'; words: string[] }
+    /** `minutes`: the clock time of the earlier meeting */
+    | { kind: 'time'; weekday: number; minutes: number }
+    | { kind: 'people'; names: string[] };
+export interface Suggestion { note: SeriesNote; reasons: SeriesReason[] }
+
+const TIME_APART = 15;
+export function sameTime(a: SeriesNote, b: SeriesNote): boolean {
+    const [x, y] = [minutesOf(a), minutesOf(b)];
+    return x !== null && y !== null && weekdayOf(a) === weekdayOf(b) && Math.abs(x - y) <= TIME_APART;
+}
+function titleReason(note: SeriesNote, other: SeriesNote): SeriesReason | null {
+    const [a, b] = [titleWords(note), titleWords(other)];
+    if (a === '' || b === '') return null;
+    if (a === b) return { kind: 'same-title' };
+    const [x, y] = [longWords(a), longWords(b)];
+    const words = x.filter((w) => y.includes(w));
+    return words.length >= 2 && words.length * 2 >= Math.min(x.length, y.length) ? { kind: 'title-words', words } : null;
+}
+/** A person as the note names them: a link's shown name, without its folder */
+const nameOf = (link: string): string => link.replace(/^\[\[|\]\]$/g, '').split('|').pop()!.split('/').pop()!.trim();
+function peopleReason(note: SeriesNote, other: SeriesNote): SeriesReason | null {
+    const theirs = new Set(other.people.map((p) => p.toLowerCase()));
+    const shared = note.people.filter((p) => theirs.has(p.toLowerCase()));
+    return shared.length > 0 && shared.length * 2 >= Math.min(note.people.length, other.people.length) ? { kind: 'people', names: shared.map(nameOf) } : null;
+}
 
 /**
- * The earlier meeting to ask about, or null. Only a note the person has not answered for and that stands alone is asked about. A candidate has
- * the same title once the day, numbers and case are gone, or a title much like it and half of the smaller list of confirmed people in common.
+ * The earlier meeting to ask about, with the reasons, or null. Only a note the person has not answered for and that stands alone is asked about.
+ * A single earlier note needs the same title or two of three signals: title words, weekday and time, people. A series of two or more notes that
+ * the person confirmed needs one: its usual time is a time two of its notes share. Nothing older than `SUGGEST_DAYS` is asked about.
  */
-export function suggestSeries(note: SeriesNote, notes: readonly SeriesNote[]): SeriesNote | null {
-    if (note.said || note.shared || note.day === null || membersOf(notes, note).length > 0) return null;
-    const title = titleWords(note);
-    if (title.length < 3) return null;
-    const words = longWords(title);
-    const found: Array<{ n: SeriesNote; same: boolean; people: number }> = [];
-    for (const n of notes) {
-        if (n.path === note.path || n.label === null || n.day === null || n.day >= note.day || dayNumber(note.day) - dayNumber(n.day) > SUGGEST_DAYS) continue;
-        const other = titleWords(n);
-        const people = note.people.filter((p) => n.people.includes(p)).length;
-        const theirs = longWords(other);
-        const shared = words.filter((w) => theirs.includes(w)).length;
-        const alike = shared >= 2 && shared * 2 >= Math.min(words.length, theirs.length) && people > 0 && people * 2 >= Math.min(note.people.length, n.people.length);
-        if (other === title || alike) found.push({ n, same: other === title, people });
+export function suggestSeries(note: SeriesNote, notes: readonly SeriesNote[]): Suggestion | null {
+    // A note that carries only its own id is alone again (the others left): it may be asked about
+    if ((note.said && note.label !== note.meetingId) || note.shared || note.day === null || membersOf(notes, note).length > 0) return null;
+    const groups = new Map<string, SeriesNote[]>();
+    for (const n of notes) if (n.path !== note.path && n.label !== null) groups.set(n.label, [...(groups.get(n.label) ?? []), n]);
+    const found: Suggestion[] = [];
+    for (const group of groups.values()) {
+        const earlier = group.filter((n) => n.day !== null && n.day < (note.day as string)).sort(newestFirst);
+        const newest = earlier[0];
+        if (!newest || dayNumber(note.day) - dayNumber(newest.day as string) > SUGGEST_DAYS) continue;
+        const known = group.length > 1;
+        const titled = earlier.find((n) => titleWords(n) !== '');
+        const peopled = earlier.find((n) => n.people.length > 0);
+        const atTime = earlier.filter((n) => sameTime(n, note));
+        const reasons = [
+            titled ? titleReason(note, titled) : null,
+            atTime.length >= (known ? 2 : 1) ? { kind: 'time' as const, weekday: weekdayOf(note) as number, minutes: minutesOf(atTime[0]) as number } : null,
+            peopled ? peopleReason(note, peopled) : null,
+        ].filter((r): r is SeriesReason => r !== null);
+        if (reasons.length >= (known || reasons[0]?.kind === 'same-title' ? 1 : 2)) found.push({ note: newest, reasons });
     }
-    found.sort((a, b) => Number(b.same) - Number(a.same) || b.people - a.people || newestFirst(a.n, b.n));
-    return found[0]?.n ?? null;
+    const exact = (s: Suggestion): number => Number(s.reasons[0].kind === 'same-title');
+    found.sort((a, b) => exact(b) - exact(a) || b.reasons.length - a.reasons.length || newestFirst(a.note, b.note));
+    return found[0] ?? null;
 }
 
 // ---- the index -----------------------------------------------------------------------------------------------------------------------
@@ -201,23 +250,29 @@ export interface LabelEdit { note: SeriesNote; label: string }
 /**
  * The edits that put two notes in one series: every note of both ends up with one label. The side with one note moves when there is one; when
  * a note to change is in a protected folder the other side moves, and with one on both sides nothing is written. The chosen note itself is
- * changed last, so pressing again after a failure finishes the rest.
+ * changed last, so pressing again after a failure finishes the rest. A note whose own id is the label gets the mark as well, unless it is in a
+ * protected folder: it is of the series without it.
  */
 export function planJoin(notes: readonly SeriesNote[], a: SeriesNote, b: SeriesNote, isProtected: (path: string) => boolean, newId: () => string): Result<LabelEdit[]> {
     if (a.shared || b.shared) return err('same-meeting-shared-id');
-    if (a.path === b.path || (a.label !== null && a.label === b.label)) return ok([]);
+    if (a.path === b.path) return ok([]);
+    const marked = (edits: LabelEdit[], label: string): Result<LabelEdit[]> => ok([
+        ...notes.filter((n) => n.label === label && !n.said && !isProtected(n.path) && !edits.some((e) => e.note.path === n.path)).map((note) => ({ note, label })),
+        ...edits,
+    ]);
+    if (a.label !== null && a.label === b.label) return marked([], a.label);
     const to = (targets: readonly SeriesNote[], label: string): LabelEdit[] | null => (targets.some((n) => isProtected(n.path)) ? null : targets.map((note) => ({ note, label })));
     if (a.label === null || b.label === null) {
         const label = a.label ?? b.label ?? newId();
         const edits = to([a, b].filter((n) => n.label === null), label);
-        return edits ? ok(edits) : err('protected-path');
+        return edits ? marked(edits, label) : err('protected-path');
     }
     const side = (n: SeriesNote): SeriesNote[] => [...notes.filter((m) => m.label === n.label && m.path !== n.path).sort(newestFirst).reverse(), n];
     const [sa, sb] = [side(a), side(b)];
     const later = to(sb, a.label);
     const earlier = to(sa, b.label);
     const edits = sa.length === 1 && sb.length > 1 ? earlier ?? later : later ?? earlier;
-    return edits ? ok(edits) : err('protected-path');
+    return edits ? marked(edits, edits[0].label) : err('protected-path');
 }
 
 async function writeLabel(plugin: AIOrganiserPlugin, note: SeriesNote, label: string): Promise<Result<void>> {

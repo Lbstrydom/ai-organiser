@@ -9,9 +9,9 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import { titleWithoutDay } from '../../utils/dateInTitle';
 import { dayString } from '../../services/filing/laterDate';
-import { describeShortDay } from '../../services/rhythm/bringBackOn';
-import { canTakeOff, openFromLastTime, putBack, takeOff } from '../../services/rhythm/lastTime';
-import { joinSeries, lastOf, leaveSeries, membersOf, missesShared, roleOf, seriesIndex, seriesNoteAt, suggestSeries, type SeriesNote } from '../../services/rhythm/meetingSeries';
+import { describeMonth, describeShortDay } from '../../services/rhythm/bringBackOn';
+import { canTakeOff, openFromLastTime, putBack, takeAllOff, takeOff } from '../../services/rhythm/lastTime';
+import { joinSeries, lastOf, leaveSeries, membersOf, missesShared, roleOf, seriesIndex, seriesNoteAt, suggestSeries, type SeriesNote, type SeriesReason } from '../../services/rhythm/meetingSeries';
 import { openCount, type NoteRef, type OpenList, type OpenRow } from '../../services/rhythm/openPoints';
 import { onMeetingsChanged } from '../../services/rhythm/personMeetings';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
@@ -36,7 +36,7 @@ export interface LastTimeOptions {
 
 type Shows =
     | { kind: 'nothing' }
-    | { kind: 'ask'; note: SeriesNote; with: SeriesNote }
+    | { kind: 'ask'; with: SeriesNote; reasons: SeriesReason[] }
     | { kind: 'later'; last: SeriesNote }
     | { kind: 'shared' }
     | { kind: 'failed'; error: string }
@@ -55,13 +55,13 @@ async function readShows(plugin: AIOrganiserPlugin, path: string, page: boolean,
     if (series.length === 0) {
         if (shared) return page ? { kind: 'nothing' } : { kind: 'shared' };
         const other = page ? null : suggestSeries(note, notes);
-        return other ? { kind: 'ask', note, with: other } : { kind: 'nothing' };
+        return other ? { kind: 'ask', with: other.note, reasons: other.reasons } : { kind: 'nothing' };
     }
     const last = lastOf(series, today);
     if (!page && last && roleOf(note, last, today) === 'earlier') return { kind: 'later', last };
     const list = await openFromLastTime(plugin, path, now);
     if (!list.ok) return { kind: 'failed', error: list.error };
-    if (list.value === null || (page && openCount(list.value) === 0 && list.value.unread.length === 0 && !shared)) return { kind: 'nothing' };
+    if (list.value === null || (page && openCount(list.value) + list.value.old.length === 0 && list.value.unread.length === 0 && !shared)) return { kind: 'nothing' };
     return { kind: 'list', list: list.value, shared };
 }
 
@@ -85,6 +85,14 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
 
     const describe = (d: string): string => describeShortDay(d, Date.now());
     const titled = (n: { title: string; day: string | null }): string => titleWithoutDay(n.title, n.day);
+    const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${r.openAnd} ${names[names.length - 1]}`);
+    /** Why it asks, in the words of the notes: two reasons at most */
+    const why = (reasons: readonly SeriesReason[]): string => reasons.slice(0, 2).map((x) => {
+        if (x.kind === 'same-title') return r.openWhySameTitle;
+        if (x.kind === 'title-words') return r.openWhyWords.replace('{words}', () => listed(x.words.slice(0, 3).map((w) => `"${w}"`)));
+        if (x.kind === 'time') return r.openWhyTime.replace('{weekday}', r.openWeekdays[x.weekday]).replace('{time}', `${Math.floor(x.minutes / 60)}:${String(x.minutes % 60).padStart(2, '0')}`);
+        return (x.names.length === 1 ? r.openWhyPerson : r.openWhyPeople).replace('{names}', () => listed(x.names.slice(0, 3)));
+    }).join(' ');
     const fail = (code: string): string => formatGuidance(describeError(plugin.t, code));
     const goTo = (from: NoteRef, anchor: string): void => { void openExistingNote(plugin.app, from.path, plugin.t.process.noteMissing, anchor || undefined); };
     const release = (): void => { for (const c of cleanups.splice(0)) c(); };
@@ -142,9 +150,8 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
         const text = li.createDiv({ cls: `${CLS}-text` });
         link(text, row.text, () => goTo(row.from, row.anchor));
         const facts = row.kind === 'action' ? [row.owner || r.openNoOwner, row.due ? r.openDue.replace('{date}', describe(row.due)) : r.openNoDate, ...(row.sent ? [r.openInGoogle] : [])] : [];
-        const oldest = row.older[row.older.length - 1];
-        if (oldest) facts.push(r.openSince.replace('{date}', describe(oldest.from.day)));
-        else if (drawnOf.kind === 'list' && row.from.path !== drawnOf.list.last.path) facts.push(describe(row.from.day));
+        const first = row.older[row.older.length - 1]?.from ?? row.from;
+        if (drawnOf.kind === 'list' && first.path !== drawnOf.list.last.path) facts.push(r.openSince.replace('{date}', describeMonth(first.day, Date.now())));
         if (facts.length > 0) text.createSpan({ text: ` · ${facts.join(' · ')}`, cls: `${CLS}-facts` });
         for (const u of row.under) text.createDiv({ text: u, cls: `${CLS}-under` });
         for (const o of row.older) if (o.text !== row.text) { const line = text.createDiv({ cls: `${CLS}-under` }); line.createSpan({ text: `${describe(o.from.day)}: ` }); link(line, o.text, () => goTo(o.from, '')); }
@@ -167,14 +174,20 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
     const drawList = (list: OpenList, shared: boolean): void => {
         const count = openCount(list);
         const complete = list.unread.length === 0 && !shared;
-        const d = fold(box, 'list', count === 0 && complete ? r.openNothing : r.openTitle.replace('{n}', String(count)));
+        const title = count > 0 || !complete ? r.openTitle.replace('{n}', String(count)) : list.old.length > 0 ? r.openOnlyOld.replace('{n}', String(list.old.length)) : r.openNothing;
+        const d = fold(box, 'list', title);
         if (list.last.path !== path || options.page) { const line = d.createDiv({ cls: `${CLS}-from` }); line.createSpan({ text: `${describe(list.last.day)}: ` }); link(line, titled(list.last), () => goTo(list.last, '')); }
         for (const t of list.unread) d.createDiv({ text: r.openUnread.replace('{title}', () => t), cls: `${CLS}-note` });
         if (shared) d.createDiv({ text: plugin.t.process.meetingSharedId, cls: `${CLS}-note` });
         if (list.decisionsUnknown) d.createDiv({ text: r.openDecisionsUnknown, cls: `${CLS}-note` });
+        if (list.unread.length > 0 || list.decisionsUnknown) button(d.createDiv({ cls: `${CLS}-buttons` }), r.openTryAgain, () => { key = ''; void load(); });
         if (list.rows.length > 0) rowsEl(d, 'rows', list.rows, false);
         if (list.earlier.length > 0) rowsEl(fold(d, 'earlier', r.openEarlier.replace('{n}', String(list.earlier.length))), 'earlier', list.earlier, false);
-        if (list.since) d.createDiv({ text: r.openNotBefore.replace('{date}', describe(list.since)), cls: `${CLS}-note` });
+        if (list.old.length > 0) {
+            const old = fold(d, 'old', r.openOld.replace('{n}', String(list.old.length)));
+            if (list.old.some((o) => canTakeOff(plugin, o))) button(old.createDiv({ cls: `${CLS}-buttons` }), r.openTakeAllOff, () => act(() => takeAllOff(plugin, list.old), r.openTakeOffDone));
+            rowsEl(old, 'old', list.old, false);
+        }
         if (list.takenOff.length > 0) rowsEl(fold(d, 'off', r.openTakenOff.replace('{n}', String(list.takenOff.length))), 'off', list.takenOff, true);
         if (options.page) return;
         const buttons = d.createDiv({ cls: `${CLS}-buttons` });
@@ -191,6 +204,7 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
         if (shows.kind === 'ask') {
             const line = box.createDiv({ cls: `${CLS}-ask` });
             line.createSpan({ text: r.openAsk.replace('{title}', () => titled(shows.with)).replace('{date}', () => describe(shows.with.day ?? '')) });
+            line.createSpan({ text: why(shows.reasons), cls: `${CLS}-facts` });
             button(line, r.openAskYes, () => act(() => joinSeries(plugin, shows.with.path, path), r.sameMeetingDone));
             button(line, r.openAskNo, () => act(() => leaveSeries(plugin, path), ''));
             button(line, r.openAskOther, () => openSameMeeting(plugin, path));

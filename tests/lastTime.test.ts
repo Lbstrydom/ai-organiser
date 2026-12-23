@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { SeriesWorld, uuid } from './helpers/seriesWorld';
-import { canTakeOff, openFromLastTime, putBack, takeOff } from '../src/services/rhythm/lastTime';
+import { canTakeOff, openFromLastTime, putBack, takeAllOff, takeOff } from '../src/services/rhythm/lastTime';
 import { openCount, type OpenList } from '../src/services/rhythm/openPoints';
 import { actionFingerprint } from '../src/services/meetingPipeline/meetingActions';
 import { MeetingActionsService } from '../src/services/meetingPipeline/meetingActionsService';
@@ -38,11 +38,39 @@ describe('the list of a series', () => {
         expect(await openFromLastTime(one.make() as never, 'A.md', NOW)).toEqual({ ok: true, value: null });
         expect(await openFromLastTime(world().plugin, 'New.md', new Date('2026-12-01').getTime())).toEqual({ ok: true, value: null });
     });
-    it('ten notes before the last are read, and the list says from which day', async () => {
+    it('every note before the last is read, and what is older than three months stands apart', async () => {
         const w = new SeriesWorld();
-        for (let i = 1; i <= 13; i++) w.note(`N${i}.md`, { id: i, day: `2026-11-${String(i + 10)}`, ...(i > 1 ? { props: SAME } : {}), open: [`matter${i} thing${i}`] });
-        const l = await get(w.make() as never, 'N1.md');
-        expect([l.rows.length, l.earlier.length, l.since]).toEqual([1, 10, '2026-11-13']);
+        for (let i = 1; i <= 40; i++) w.note(`N${i}.md`, { id: i, day: new Date(Date.UTC(2026, 1, 1 + i * 7)).toISOString().slice(0, 10), props: SAME, open: [`matter${i} thing${i}`] });
+        const plugin = w.make() as never;
+        const l = await get(plugin, 'N1.md');
+        expect([l.rows.length, l.earlier.length, l.old.length, openCount(l)]).toEqual([1, 13, 26, 14]);
+        // One press takes the old ones off; each can be put back
+        expect((await takeAllOff(plugin, l.old)).ok).toBe(true);
+        const after = await get(plugin, 'N1.md');
+        expect([after.earlier.length, after.old.length, after.takenOff.length]).toEqual([13, 0, 26]);
+        expect((await putBack(plugin, after.takenOff[0])).ok).toBe(true);
+        expect((await get(plugin, 'N1.md')).old).toHaveLength(1);
+    });
+    it('a note moved to the archive or renamed keeps its place, its marks and its points, and the row leads to where it is now', async () => {
+        const { w, plugin } = world();
+        w.note('Old.md', { id: 1, day: '2026-12-09', open: ['Risk: The permit may slip', 'The fence leans over'] });
+        await takeOff(plugin, (await get(plugin)).earlier[1]);
+        for (const to of ['4 Archives/Garden/Old.md', '4 Archives/Garden/Another name.md']) {
+            const from = [...w.disk.keys()].find((k) => k !== 'New.md')!;
+            const text = w.disk.get(from)!; w.disk.delete(from); w.files.delete(from); w.add(to, text); w.changed();
+            const l = await get(plugin);
+            expect(l.earlier.map((r) => [r.text, r.from.path])).toEqual([['Risk: The permit may slip', to]]);
+            expect(l.takenOff).toHaveLength(1);
+        }
+    });
+    it('taking all off says when a note could not be written, and leaves a protected one', async () => {
+        const { w, p, plugin } = world({ protectedFolders: ['Safe'] });
+        w.note('Safe/S.md', { id: 5, day: '2026-05-10', props: SAME, open: ['The fence leans over'] });
+        for (const i of [6, 7]) w.note(`T${i}.md`, { id: i, day: `2026-05-0${i}`, props: SAME, open: [`matter${i} thing${i}`] });
+        const process = p.app.vault.process;
+        p.app.vault.process = (async (...a: Parameters<typeof process>) => { if (a[0].path === 'T6.md') throw new Error('locked'); return process(...a); }) as typeof process;
+        expect(await takeAllOff(plugin, (await get(plugin)).old)).toEqual({ ok: false, error: 'take-off-unfinished' });
+        expect((await get(plugin)).old.map((r) => r.from.path)).toEqual(['Safe/S.md', 'T6.md']);
     });
     it('an earlier note that cannot be read is named; without the last one there is no list', async () => {
         const { p, plugin } = world();
@@ -69,6 +97,21 @@ describe('what the record and the report say of an action', () => {
         expect(await texts(plugin)).toEqual([['Order plants', true], ['Call the shop', true]]);
         (p.settings as Record<string, unknown>).sweepApprovals = [{ tasks: [task('t1', 'completed'), task('t2', 'deleted')] }];
         expect(await texts(plugin)).toEqual([['Call the shop', false]]);
+    });
+    it('done is remembered by the record after its approval is gone; open again in Google wins', async () => {
+        const { w, p, plugin } = withService();
+        w.ledger = ledger({ 'aio-aaaaaa': await rev('Order plants', 'sent', { exportId: 't1', done: true }), 'aio-bbbbbb': await rev('Call the shop', 'sent', { exportId: 't2', done: 'yes' }) });
+        expect(await texts(plugin)).toEqual([['Call the shop', true]]);
+        (p.settings as Record<string, unknown>).sweepApprovals = [{ tasks: [{ id: 't1', remoteStatus: 'needsAction' }] }];
+        expect(await texts(plugin)).toEqual([['Order plants', true], ['Call the shop', true]]);
+    });
+    it('a report that cannot be read is said', async () => {
+        const { w, p, plugin } = withService();
+        w.add('Report.md', '# Report\n');
+        w.ledger = ledger({ 'aio-aaaaaa': await rev('Order plants', 'sent', { exportId: 't1' }) });
+        const read = p.app.vault.cachedRead;
+        p.app.vault.cachedRead = async (f) => { if (f.path === 'Report.md') throw new Error('locked'); return read(f); };
+        expect((await get(plugin)).decisionsUnknown).toBe(true);
     });
     it('on its way to Google Tasks counts for exactly this line: an edited one is open and says nothing of it', async () => {
         const { w, plugin } = withService();

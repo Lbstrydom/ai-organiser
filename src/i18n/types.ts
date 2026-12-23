@@ -5009,6 +5009,17 @@ export interface Translations {
         openTakenOff: string;
         openTakeOff: string;
         openTakeOffDone: string;
+        openOld: string;
+        openOnlyOld: string;
+        openTakeAllOff: string;
+        openTryAgain: string;
+        openWhySameTitle: string;
+        openWhyWords: string;
+        openWhyTime: string;
+        openWhyPerson: string;
+        openWhyPeople: string;
+        openAnd: string;
+        openWeekdays: string[];
         openPutBack: string;
         openPutBackDone: string;
         openNoOwner: string;
@@ -5019,7 +5030,6 @@ export interface Translations {
         openDecided: string;
         openDone: string;
         openUnread: string;
-        openNotBefore: string;
         openDecisionsUnknown: string;
         openChange: string;
         openLater: string;
