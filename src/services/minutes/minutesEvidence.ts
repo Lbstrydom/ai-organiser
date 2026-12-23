@@ -600,8 +600,9 @@ export const underwayText = (text: string, owner: string, due = ''): string => {
 };
 
 type ItemState = ActionState | 'unowned' | 'proposed' | 'underway' | 'withdrawn' | 'done';
-/** Which state stands when the same item, from the same words, came back with two: done or taken back wins, a mere idea loses. */
-const STRENGTH: Record<ItemState, number> = { proposed: 0, underway: 1, unowned: 2, agreed: 3, waiting: 4, withdrawn: 5, done: 6 };
+/** Which state stands when the same item, from the same words, came back with two: taken back wins, a mere idea loses, and "done" loses
+ * to an open task, since a task listed once too often is struck out and a lost one is not seen. */
+const STRENGTH: Record<ItemState, number> = { proposed: 0, underway: 1, done: 2, unowned: 3, agreed: 4, waiting: 5, withdrawn: 6 };
 /** A missing or unknown state is null. The item is then listed like an agreed one and named in `unstated`: one too many is seen and struck out, a missed one is not seen. */
 const stateOf = (v: unknown): ItemState | null => {
     const s = str(v).toLowerCase();
@@ -721,7 +722,9 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
             continue;
         }
         // Done while the meeting sat: no task, and not dropped. A small one (a link sent) is housekeeping and is not told at all.
-        if (state === 'done') {
+        // A promise, or a thing with a day, stays a task whatever the state says. Only the short page asks for "done".
+        const done = state === 'done' && opts.levels === true && ground !== 'promised' && !due;
+        if (done) {
             if (str(a.weight) !== 'small') json.notable_points.push({ id: `N${json.notable_points.length + 1}`, agenda_item_ref: agendaRef(a.agenda_item_ref), text: `${text.replace(/[.\s]+$/, '')} (done in the meeting)`, confidence: confidence(a.confidence), ...partOf(a) } as MinutesJSON['notable_points'][number]);
             continue;
         }
@@ -747,7 +750,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
             ...(opts.levels && dueSaid ? { dueSaid: true as const } : {}),
         };
         if (!proof) out.unproven.push(id);
-        if (!stated || promisedIdea) out.unstated.push(id);
+        if (!stated || promisedIdea || (state === 'done' && opts.levels !== true)) out.unstated.push(id);
         if (ownerOpen) out.ownerOpen.push(id);
     }
 

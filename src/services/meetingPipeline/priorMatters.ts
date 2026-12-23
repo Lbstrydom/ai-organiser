@@ -31,7 +31,7 @@ import { formatClock, type TranscriptLine } from './transcriptFile';
 export type PriorKind = 'decision' | 'question' | 'risk' | 'proposed' | 'later';
 const KIND_OF: Readonly<Record<string, PriorKind>> = { D: 'decision', Q: 'question', R: 'risk', O: 'proposed', P: 'later' };
 /** The kind a line of Still open is, by its label (`ITEM_LABEL`); a line with no label of these is an open question */
-const OPEN_LABEL: Readonly<Record<string, PriorKind>> = { 'risk': 'risk', 'put off': 'later', 'not agreed': 'proposed' };
+const OPEN_LABEL: Readonly<Record<string, PriorKind>> = { 'risk': 'risk', 'put off': 'later', 'not agreed': 'proposed', 'proposed': 'proposed' };
 
 export interface PriorMatter { kind: PriorKind; text: string }
 

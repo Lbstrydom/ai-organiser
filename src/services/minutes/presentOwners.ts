@@ -13,7 +13,7 @@ const NOBODY = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant
 const GROUP = /(?:^|\s)(?:and|og|und|et|team|teams|group|side|department|dept|all|everyone|both|management|office|board|committee|us|we)(?:\s|$)|[&/,+]/i;
 
 /** The small words a surname may carry. */
-const PARTICLE = /^(?:van|von|de|der|den|da|di|du|le|la|ten|ter|al|bin|el|y)$/;
+const PARTICLE = /^(?:van|von|de|der|den|da|das|di|do|dos|du|del|della|le|la|op|ten|ter|zu|al|af|bin|ibn|el|y|[dl]['’]\p{Lu}[\p{L}-]*)$/u;
 /** A person's name is written with capitals; "Project owners" or "the supplier" is a role, and a role cannot have been away. */
 const nameShaped = (owner: string): boolean => owner.split(/\s+/).every((w) => PARTICLE.test(w) || !/^\p{Ll}/u.test(w));
 
