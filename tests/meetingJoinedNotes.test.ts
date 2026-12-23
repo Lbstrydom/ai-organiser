@@ -1,4 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { shareLabels } from '../src/commands/meetingWordExport';
+import { en } from '../src/i18n/en';
+import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
+import { toOrderOne, toOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
+import { buildShareCopy } from '../src/services/meetingPipeline/shareCopy';
+import { selected, shareSnapshot } from '../src/services/meetingPipeline/shareVersion';
+import { MINE, levelsNote } from './helpers/levelsNote';
 import { keepEmbeds } from '../src/services/meetingPipeline/join/keepEmbeds';
 import { archivedTasks } from '../src/services/meetingPipeline/join/placeholderText';
 import { suggestPlaceholders, type PlaceholderFile } from '../src/services/meetingPipeline/join/placeholders';
@@ -30,4 +37,25 @@ it('pages of which only some were made in the call are a question, not a clear m
     const sure = (...times: number[]): unknown => suggestPlaceholders([note(...times)], calls, at(18, 0))[0]?.sure;
     expect(sure(at(10, 15), at(10, 40))).toBe(true);
     expect(sure(at(10, 15), at(15, 0))).toBeUndefined();
+});
+
+it('a picture or file dropped into a note never goes out with the shared version', () => {
+    const labels = shareLabels({ t: en } as never);
+    const share = (text: string): string => {
+        const doc = parseMeetingDocument(text, { kind: 'meeting', basename: 'Garden plans', myNames: MINE });
+        if (!doc.ok) throw new Error(doc.error);
+        const snap = shareSnapshot(doc.value, labels);
+        const copy = buildShareCopy(selected(snap, { details: true, out: new Set() }), labels);
+        return `${JSON.stringify(snap.rows)}\n${copy.html}\n${copy.plain}`;
+    };
+    const lines = toOrderTwo(toOrderOne(levelsNote(), MINE), MINE).split('\n');
+    const before = lines.join('\n');
+    let tried = 0;
+    // Dropped after any line of the note's body
+    for (let i = lines.indexOf('---', 1) + 1; i < lines.length; i++) {
+        const text = [...lines.slice(0, i + 1), '', '![[secret-shot.png]]', '![[Folder/secret-plan.pdf|Plan]]', '![secret](In/secret.png)', '', ...lines.slice(i + 1)].join('\n');
+        expect(share(text), `after line ${i}: ${lines[i]}`).not.toContain('secret');
+        tried++;
+    }
+    expect([tried > 20, share(before).length > 200]).toEqual([true, true]);
 });
