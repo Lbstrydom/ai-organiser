@@ -6,7 +6,8 @@ import type { Translations } from '../../i18n/types';
 import { listen, nameContainer } from '../utils/domUtils';
 import { enterPick, type Choice, type Found } from './PeopleChips';
 
-const MOST_FOUND = 8;
+/** All of them scroll and can be reached with the arrow keys; more than this many ask for another letter. */
+const MOST_FOUND = 60;
 
 export interface NameFieldHost {
     /** Who the typed text finds, best first, with Add at the end */
@@ -14,6 +15,8 @@ export interface NameFieldHost {
     /** `typing`: the field had the focus, so the next one gets it too */
     pick(c: Choice, typing: boolean): void;
     say(text: string): void;
+    /** Escape asks `first` until the returned function is called; the window closes only when that had nothing to clear */
+    holdEscape(first: () => boolean): () => void;
 }
 
 export const nameFieldControl = (label: string): string => `name-${label}`;
@@ -89,16 +92,20 @@ export class SpeakerNameField {
                 if (e.repeat) return;
                 const c = options[at];
                 if (c) pick(c); else if (this.text.trim() !== '') this.host.say(t.closeOnly);
-            } else if (e.key === 'Escape' && (this.text !== '' || at >= 0)) {
-                // The first Escape clears what was typed; the next one is the window's.
-                e.preventDefault();
-                e.stopPropagation();
-                this.text = '';
-                this.marked = null;
-                input.value = '';
-                show();
             }
         }));
+        // The first Escape clears what was typed; the next one is the window's.
+        const clear = (): boolean => {
+            if (this.text === '' && at < 0) return false;
+            this.text = '';
+            this.marked = null;
+            input.value = '';
+            show();
+            return true;
+        };
+        let release: (() => void) | null = null;
+        const letGo = (): void => { release?.(); release = null; };
+        parts.push(listen(input, 'focus', () => { release ??= this.host.holdEscape(clear); }), listen(input, 'blur', letGo), letGo);
         show();
     }
 }

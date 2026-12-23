@@ -2,7 +2,7 @@
  * Who was there: one window for every meeting that waits for names, and for a finished note. It holds only what the person has chosen so
  * far; every rule and every write is in `MeetingNamesService`. Closing it decides nothing. No number about a person is shown.
  */
-import { App, Modal, Notice, Platform, TFile } from 'obsidian';
+import { App, Modal, Notice, Platform, Scope, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
@@ -122,6 +122,7 @@ export class MeetingNamesModal extends Modal {
             search: (text) => this.people.search(text),
             pick: (c, typing) => { if (!this.busy) this.pick(c, typing ? 'typed' : 'clicked'); },
             say: (text) => this.live.setText(text),
+            holdEscape: (first) => this.holdEscape(first),
         });
         this.invites = new InvitePanel(plugin, names, {
             invite: () => this.invite,
@@ -135,6 +136,18 @@ export class MeetingNamesModal extends Modal {
             renamed: (id, name) => { this.follow(id, chosen({ id, name })); this.people.sort(this.folder, this.present()); },
             say: (text) => this.live.setText(text),
         });
+    }
+
+    /** Obsidian hears Escape before a field does and closes the window, so a field with something to clear is asked first. */
+    private holdEscape(first: () => boolean): () => void {
+        const scope = new Scope(this.scope);
+        scope.register([], 'Escape', (e) => {
+            if (e.isComposing) return;
+            if (!first()) this.close();
+            return false;
+        });
+        this.app.keymap.pushScope(scope);
+        return () => this.app.keymap.popScope(scope);
     }
 
     private showInvited(): void {
@@ -906,7 +919,7 @@ export class MeetingNamesModal extends Modal {
             input.checked = this.selected === value;
             // With the arrow keys the focus stays on the speakers; a click goes on to the name.
             let pointed = false;
-            this.parts.push(listen(label, 'pointerdown', () => { pointed = true; }));
+            this.parts.push(listen(label, 'pointerdown', () => { pointed = true; }), listen(input, 'click', () => { if (pointed && this.selected === value) this.focusField(); }));
             this.parts.push(listen(input, 'change', () => { this.selected = value; this.live.setText(value === null ? t.clickSaysThere : t.clickNames.replace('{label}', () => value)); this.render(); if (pointed) this.focusField(); }));
             label.createSpan({ text });
             return label;

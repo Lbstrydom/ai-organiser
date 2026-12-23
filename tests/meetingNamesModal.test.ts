@@ -49,6 +49,7 @@ import { playSample } from '../src/ui/components/playSample';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer, importer, launcher, know } from './helpers/meetingNamesWorld';
 import { idOf } from './helpers/testUtils';
+import type { Scope } from './mocks/obsidian';
 
 installObsidianDomShims();
 // The first test also loads the whole pipeline
@@ -1251,16 +1252,51 @@ describe('a name typed at the speaker', () => {
         expect(slot(w, 'Speaker 1')).toBe('Quentin Vale');
     });
 
-    it('Escape clears what was typed and only then is the window\'s; a key held down names one speaker', async () => {
-        const { w } = await second(['Anna Berg']);
-        const outside = vi.fn();
-        document.body.addEventListener('keydown', outside);
+    it('Escape clears what was typed and only then closes the window, and nothing of it is left behind', async () => {
+        const { c, w } = await second(['Anna Berg']);
+        const { scopes } = (c.plugin.app as unknown as { keymap: { scopes: Scope[] } }).keymap;
+        const escape = (): void => { scopes[scopes.length - 1].press(new KeyboardEvent('keydown', { key: 'Escape' })); };
+        expect(scopes).toHaveLength(1);
         type(w, 'ann');
-        key(filter(w), 'Escape');
-        expect([filter(w).value, outside.mock.calls.length]).toEqual(['', 0]);
-        key(filter(w), 'Escape');
-        expect(outside).toHaveBeenCalledTimes(1);
-        document.body.removeEventListener('keydown', outside);
+        escape();
+        expect([filter(w).value, options(w), w.modalEl.isConnected]).toEqual(['', ['Anna Berg'], true]);
+        key(filter(w), 'ArrowDown');
+        escape();
+        expect([highlighted(w), w.modalEl.isConnected]).toEqual([undefined, true]);
+        type(w, 'ann');
+        key(filter(w), 'Enter');
+        // One field, one hold: also after it was drawn again at the next speaker.
+        expect([field(), scopes.length]).toEqual(['name-Speaker 2', 1]);
+        escape();
+        expect([w.modalEl.isConnected, scopes.length]).toEqual([false, 0]);
+    });
+
+    it('a click on a speaker goes to the field, also on the one already chosen; the arrow keys stay on the speakers', async () => {
+        const { w } = await second(['Anna Berg']);
+        const radio = (n: number): HTMLInputElement => w.contentEl.querySelector(`[data-control="speaker-Speaker ${n}"]`)!;
+        const point = (n: number): void => { radio(n).dispatchEvent(new Event('pointerdown', { bubbles: true })); };
+        radio(2).focus();
+        speaker(w, 'Speaker 2');
+        expect(field()).toBe('speaker-Speaker 2');
+        point(2);
+        radio(2).dispatchEvent(new Event('click'));
+        expect(field()).toBe('name-Speaker 2');
+        radio(1).focus();
+        point(1);
+        radio(1).dispatchEvent(new Event('change'));
+        expect(field()).toBe('name-Speaker 1');
+    });
+
+    it('everybody the text finds can be reached with the arrow keys', async () => {
+        const { w } = await second(Array.from({ length: 12 }, (_, i) => `An Person ${i + 10}`));
+        type(w, 'an');
+        expect(options(w)).toHaveLength(13);
+        for (let i = 0; i < 20; i++) key(filter(w), 'ArrowDown');
+        expect(highlighted(w)).toBe('Add “an”');
+    });
+
+    it('a key held down names nobody', async () => {
+        const { w } = await second(['Anna Berg']);
         type(w, 'ann');
         filter(w).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }));
         expect(slot(w, 'Speaker 1')).toBe('No name yet');

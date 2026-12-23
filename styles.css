@@ -10924,8 +10924,8 @@
 .ai-organiser-names-suggested button { margin-inline-start: var(--size-4-2); }
 .ai-organiser-names-filter { width: 100%; }
 .ai-organiser-names-at { margin-block: var(--size-4-2); }
-.ai-organiser-names-options { display: flex; flex-wrap: wrap; gap: var(--size-2-3); margin-block: var(--size-2-3); max-height: 30vh; overflow-y: auto; }
-.ai-organiser-names-option { max-width: 100%; padding: var(--size-2-2) var(--size-4-2); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background-color: var(--background-primary); overflow-wrap: anywhere; cursor: pointer; }
+.ai-organiser-names-options { display: flex; flex-wrap: wrap; gap: var(--size-2-3); margin-block: var(--size-2-3); max-height: 20vh; overflow-y: auto; }
+.ai-organiser-names-option { max-width: 100%; padding: var(--size-2-2) var(--size-4-2); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background-color: var(--background-primary); font-size: var(--font-ui-small); overflow-wrap: anywhere; cursor: pointer; }
 .ai-organiser-names-option:hover { background-color: var(--background-modifier-hover); }
 .ai-organiser-names-option.is-active { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
 .is-mobile .ai-organiser-names-option { display: flex; align-items: center; min-height: 44px; }
