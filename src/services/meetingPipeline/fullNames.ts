@@ -15,7 +15,7 @@ const parts = (name: string): string[] => name.trim().split(/\s+/);
 const KEPT = /("[^"]*"|“[^”]*”|\[\[[^\]]*\]\]|\]\([^)]*\)|`[^`]*`|\S*(?:[@/\\_]|\.(?=\p{L}{2}))\S*)/u;
 const SURNAME = /^\s+(?:(?:van|von|de|der|den|du|da|di|le|la|al|bin)\s+)*\p{Lu}/u;
 /** A file name of several words that starts here: "Anna notes.docx" */
-const FILE = /^(?:\s+[\p{L}\p{N}-]+){0,4}\.(?:docx?|pptx?|xlsx?|pdf|md|csv|txt|png|jpe?g|mp3|mp4|m4a)\b/iu;
+const FILE = /^(?:\s+[\p{L}\p{N}-]+)?\.(?:docx?|pptx?|xlsx?|pdf|md|csv|txt|png|jpe?g|mp3|mp4|m4a)\b/iu;
 
 /** First name (lower case) to the one full name; `known` are the people of the meeting and the person's own names */
 export function fullNameMap(known: readonly string[]): ReadonlyMap<string, string> {

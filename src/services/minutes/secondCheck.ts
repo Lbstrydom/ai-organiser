@@ -193,10 +193,10 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
      * only resembles another is kept, since a missed task is not seen and a doubled one is.
      */
     const listed = (text: string, owner: string, at: string): boolean => out.json.actions.some((x) => {
-        if (repeatsLine(text, x.text) || tellsMatter(text, x.text) || tellsMatter(x.text, text)) return true;
+        if (repeatsLine(text, x.text)) return true;
         const there = secondsOf(out.evidence[x.id ?? '']?.at ?? '');
         const near = there !== null && Math.abs(there - (secondsOf(at) ?? -1000)) <= SAME_TALK_SECONDS;
-        return (near || (owner !== 'TBC' && x.owner === owner)) && heldBy(text, [x.text]);
+        return (near || (owner !== 'TBC' && x.owner === owner)) && (heldBy(text, [x.text]) || tellsMatter(text, x.text) || tellsMatter(x.text, text));
     });
 
     for (const a of found.json.actions) {
@@ -210,7 +210,7 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
         out.apart.proposed = out.apart.proposed.map((p) => (p.text !== '' && (told(a.text, [p.text]) || tellsMatter(a.text, p.text) || tellsMatter(p.text, a.text)) ? { ...p, text: '' } : p));
     }
     for (const p of found.apart.proposed) {
-        if (!p.at || !talk.numbersSaid(withoutYear(p.text), p.at, undefined, NUMBER_SECONDS) || told(p.text, [...out.json.actions, ...out.apart.proposed].map((x) => x.text))) continue;
+        if (!p.at || !talk.numbersSaid(withoutYear(p.text), p.at, undefined, NUMBER_SECONDS) || told(p.text, [...out.json.actions, ...out.apart.proposed, ...out.json.notable_points, ...out.json.risks].map((x) => x.text))) continue;
         out.apart.proposed.push({ text: p.text, ...(p.owner ? { owner: p.owner } : {}), at: p.at, ...partAt(p.at) });
     }
     for (const d of found.json.decisions) {

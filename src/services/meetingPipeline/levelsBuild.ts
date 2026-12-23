@@ -63,8 +63,12 @@ function coveredBy(gone: string, stays: string): boolean {
 
 /** For a bullet that says it tells this line: its names, numbers and conditions are all there, in whatever words the rest is told */
 function keeps(line: string, bullet: string): boolean {
-    const there = new Set(plainWordsOf(bullet));
-    return mustHold(line).all.every((w) => there.has(w));
+    const theirs = plainWordsOf(bullet);
+    const there = new Set(theirs);
+    // The ids are the model's own word: the bullet must also share half the line, and must not turn it round
+    const words = [...new Set(plainWordsOf(line).filter((w) => w.length > 3))];
+    const negates = (all: readonly string[]): boolean => all.some((w) => /^(?:no|not|never|without)$|n't$/.test(w));
+    return mustHold(line).all.every((w) => there.has(w)) && words.filter((w) => there.has(w)).length * 2 >= words.length && (!negates(theirs) || negates(plainWordsOf(line)));
 }
 
 const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: LEVELS_BOUNDS.text, fixedBySeconds: 60 } as const;

@@ -77,6 +77,9 @@ describe('one person, one name', () => {
     it.each(['Send it to Anna@example.com', 'See anna.berg/Anna for it', 'Ask Anna van Dijk', '[page](https://example.test/?user=Anna)', 'See https://example.test/q=Anna', 'Write to Anna+news@example.com', 'Write to o.Anna@example.com', 'See www.example.test?u=Anna', 'Open Anna notes.docx', 'Open the file Anna.pptx', 'The folder C:\\Shared\\Anna\\plan', 'Run `Anna` first'])('leaves an address or a surname with a particle: %s', (text) => {
         expect(wholeInText(text, map)).toBe(text);
     });
+    it.each(['Anna will send the budget.xlsx', 'Anna to update plan.docx'])('names the person in a sentence that ends in a file: %s', (text) => {
+        expect(wholeInText(text, map)).toBe(text.replace('Anna', 'Anna Berg'));
+    });
     it('lists a person once, and takes the people list only for someone who was there', () => {
         expect(inFull('Peter\nPeter Ferry\nNora', [], ['Nora Vale', 'Peter Other', 'Tom Jones'])).toBe('Peter Ferry\nNora Vale');
         expect(inFull('Nora', null, ['Nora Vale'])).toBe('Nora');
@@ -133,5 +136,12 @@ describe('the stricter reading rules', () => {
         for (const rule of ['A loose time stays loose', 'An action needs someone who takes it on', '"underway" (work already being done']) {
             expect([system(true).includes(rule), system(false).includes(rule)]).toEqual([true, false]);
         }
+    });
+});
+
+describe('a task that only resembles a listed one', () => {
+    it('stays when another person has it at another time', () => {
+        const out = applyCheck(settle([HEDGE]), decodeCheck({ missed: [{ kind: 'action', state: 'agreed', text: HEDGE.text.replace(/\b(\w+)$/, 'for the second site'), owner: 'Priya', due: '', quote: 'can you book the village hall tomorrow', at: '4:00' }] })!, LINES, OPTS);
+        expect(out.json.actions).toHaveLength(2);
     });
 });
