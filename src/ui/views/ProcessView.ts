@@ -17,6 +17,7 @@ import { inboxStrip } from '../../services/process/inboxStrip';
 import { isFeatureEnabled } from '../../services/featureService';
 import { renderActionRow } from '../components/ActionRow';
 import { renderWaitingFold } from '../components/PersonAgendaRow';
+import { mountLastTime } from '../components/OpenPointsList';
 import { tickReportItem } from '../../services/rhythm/reportItems';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
@@ -338,10 +339,20 @@ export class ProcessView extends ItemView {
         return renderActionRow(list, {
             title: item.title,
             ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${titleWithoutDay(item.agenda.lastMet.title, item.agenda.lastMet.day)}` : ''].filter(Boolean).join('\n') } : {}),
-            ...(item.agenda && item.agenda.waiting.length > 0 ? { extra: (el: HTMLElement) => this.agendaFold(el, item) } : {}),
+            ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined ? { extra: (el: HTMLElement) => this.rowFolds(el, item) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
             actions: item.actions.map((a) => ({ label: label[a], onClick: () => { void this.go(item, a); } })),
         });
+    }
+
+    private readonly openFolds = new Set<string>();
+    /** What stands under a row: the lines a person is waited for, and what is open from the last time of the meeting. */
+    private rowFolds(el: HTMLElement, item: ProcessItem): () => void {
+        const releases = [
+            ...(item.agenda && item.agenda.waiting.length > 0 ? [this.agendaFold(el, item)] : []),
+            ...(item.lastTime !== undefined ? [mountLastTime(el.createDiv(), this.plugin, item.lastTime, { page: true, folds: this.openFolds })] : []),
+        ];
+        return () => { for (const r of releases) r(); };
     }
 
     /** The waiting lines behind "waiting for N": Open (the note it came from) and Done (ticks that line in the sweep report only). */

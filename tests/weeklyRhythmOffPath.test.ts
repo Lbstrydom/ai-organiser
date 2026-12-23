@@ -11,6 +11,7 @@ import { ACTIONS, ACTION_BY_ID } from '../src/core/actionRegistry';
 import { registerCommands } from '../src/commands/index';
 import { createTFile, createTFolder } from './mocks/obsidian';
 import { fileNote, filingDeps } from '../src/services/filing/fileNote';
+import { SeriesWorld, uuid } from './helpers/seriesWorld';
 import { sweepLineText } from '../src/services/inboxSweep/sweepLineText';
 
 const NOW = new Date('2026-12-17T12:00:00').getTime();
@@ -39,6 +40,18 @@ describe('the page', () => {
         expect(r.setAside).toEqual([{ path: 'Projects/future.md', title: 'future', until: '2026-12-30' }]);
         expect(r.dueAt).toBe(new Date('2026-12-30T00:00:00').getTime());
         expect(buildSnapshot(1, r.groups, r).count).toBe(1);
+    });
+
+    it('rhythm off, filing on: a meeting of a series whose day has come is the row it was, without its open points', async () => {
+        vi.useFakeTimers(); vi.setSystemTime(NOW);
+        const w = new SeriesWorld();
+        w.note('0 Inbox/A.md', { id: 1, day: '2026-12-09', open: ['Who pays'] });
+        w.note('0 Inbox/B.md', { id: 2, day: '2026-12-16', props: `aio-same-meeting: ${uuid(1)}\naio-later: "2026-12-17"` });
+        const settings = { ...DEFAULT_SETTINGS, featureFlags: { 'inbox-sweep': true }, sweepInboxFolders: ['0 Inbox'], noteFiling: true };
+        const off = await readWaiting(w.make(settings) as never);
+        expect(JSON.stringify(off)).not.toContain('lastTime');
+        const on = await readWaiting(w.make({ ...settings, weeklyRhythm: true, noteFiling: false }) as never);
+        expect(on.groups.flatMap((g) => g.items).filter((i) => i.lastTime !== undefined).map((i) => [i.group, i.lastTime])).toEqual([['backToday', '0 Inbox/B.md']]);
     });
 
     it('both off: no group, no set-aside line, no timer, a count of nothing', async () => {
@@ -92,6 +105,13 @@ describe('the commands and the saved settings', () => {
         expect(run({ ...DEFAULT_SETTINGS, featureFlags: flags })).not.toContain('link-earlier-meetings');
         expect(run({ ...DEFAULT_SETTINGS, weeklyRhythm: true, featureFlags: flags })).toContain('link-earlier-meetings');
         expect(ACTION_BY_ID.get('link-earlier-meetings')!.menu).toBe('search-only');
+    });
+
+    it('Same meeting as… follows the same switch, and is search-only in the menu', () => {
+        const flags = { 'inbox-sweep': true, provider: true };
+        expect(run({ ...DEFAULT_SETTINGS, noteFiling: true, featureFlags: flags })).not.toContain('same-meeting-as');
+        expect(run({ ...DEFAULT_SETTINGS, weeklyRhythm: true, featureFlags: flags })).toContain('same-meeting-as');
+        expect(ACTION_BY_ID.get('same-meeting-as')!.menu).toBe('search-only');
     });
 
     it('Start weekly review follows the same switch: no command with it off, and it is search-only in the menu', () => {

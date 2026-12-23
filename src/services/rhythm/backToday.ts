@@ -51,7 +51,7 @@ export async function withAgendas(plugin: AIOrganiserPlugin, items: ProcessItem[
             // "Last met" is only drawn: a failure to find it leaves the agenda as it is.
             let met: ReturnType<typeof lastMet> = null;
             try { met = lastMet(meetingsOf(plugin, f.path), today); } catch (e) { logger.debug('Rhythm', 'Last met could not be read', e); }
-            return { ...i, agenda: { text: f.text, waiting: f.waiting, ...(met?.day ? { lastMet: { day: met.day, title: met.title } } : {}) } };
+            return { ...i, agenda: { text: f.text, waiting: f.waiting, ...(met?.day ? { lastMet: { day: met.day, title: met.title, path: met.path } } : {}) } };
         });
     } catch (e) {
         logger.warn('Rhythm', 'The agendas of Back today could not be read', e);

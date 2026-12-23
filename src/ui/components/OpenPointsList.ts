@@ -1,0 +1,228 @@
+/**
+ * "Open from last time" as it is drawn: on a meeting note (with the question which meeting it belongs with) and under a row of the waiting page.
+ * It is drawn, never written: only Yes, No, Change…, Take off this list and Put back change a note, each its own property.
+ *
+ * It draws nothing first, reads, then fills. A result that is not the newest one, or that arrives after the release, is dropped.
+ */
+import type AIOrganiserPlugin from '../../main';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { titleWithoutDay } from '../../utils/dateInTitle';
+import { dayString } from '../../services/filing/laterDate';
+import { describeShortDay } from '../../services/rhythm/bringBackOn';
+import { canTakeOff, openFromLastTime, putBack, takeOff } from '../../services/rhythm/lastTime';
+import { joinSeries, lastOf, leaveSeries, membersOf, roleOf, seriesIndex, seriesNoteAt, suggestSeries, type SeriesNote } from '../../services/rhythm/meetingSeries';
+import { openCount, type NoteRef, type OpenList, type OpenRow } from '../../services/rhythm/openPoints';
+import { onMeetingsChanged } from '../../services/rhythm/personMeetings';
+import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
+import type { Result } from '../../core/result';
+import { BringBackModal } from '../modals/BringBackModal';
+import { openSameMeeting } from '../modals/SameMeetingModal';
+import { openExistingNote } from '../utils/openExistingNote';
+import { listen } from '../utils/domUtils';
+
+const CLS = 'ai-organiser-last-time';
+const PAGE = 20;
+const SETTLE_MS = 400;
+
+export interface LastTimeOptions {
+    /** On the waiting page only the list is drawn, and nothing when nothing is open */
+    page?: boolean;
+    /** Which folds are open, kept by the owner across redraws */
+    folds: Set<string>;
+    /** The size changed (an editor measures its blocks) */
+    drawn?: () => void;
+}
+
+type Shows =
+    | { kind: 'nothing' }
+    | { kind: 'ask'; note: SeriesNote; with: SeriesNote }
+    | { kind: 'later'; last: SeriesNote }
+    | { kind: 'shared' }
+    | { kind: 'failed'; error: string }
+    | { kind: 'list'; list: OpenList };
+
+/** What this note shows now, from the metadata cache; the list itself is read only for a note that shows it. */
+async function readShows(plugin: AIOrganiserPlugin, path: string, page: boolean, now: number): Promise<Shows> {
+    if (!weeklyRhythmOn(plugin.settings)) return { kind: 'nothing' };
+    const note = seriesNoteAt(plugin, path);
+    if (!note) return { kind: 'nothing' };
+    if (note.shared) return note.said && !page ? { kind: 'shared' } : { kind: 'nothing' };
+    const notes = seriesIndex(plugin);
+    const today = dayString(new Date(now));
+    const series = membersOf(notes, note);
+    if (series.length === 0) {
+        const other = page ? null : suggestSeries(note, notes);
+        return other ? { kind: 'ask', note, with: other } : { kind: 'nothing' };
+    }
+    const last = lastOf(series, today);
+    if (!page && last && roleOf(note, last, today) === 'earlier') return { kind: 'later', last };
+    const list = await openFromLastTime(plugin, path, now);
+    if (!list.ok) return { kind: 'failed', error: list.error };
+    if (list.value === null || (page && openCount(list.value) === 0 && list.value.unread.length === 0)) return { kind: 'nothing' };
+    return { kind: 'list', list: list.value };
+}
+
+/** Draw into `host` and keep it up to date until the returned function is called (more than once does no harm). */
+export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path: string, options: LastTimeOptions): () => void {
+    const r = plugin.t.rhythm;
+    const doc = host.ownerDocument;
+    const win = doc.defaultView ?? window;
+    const cleanups: Array<() => void> = [];
+    let run = 0;
+    let gone = false;
+    let key = '';
+    let day = '';
+    let settle: number | null = null;
+    let midnight: number | null = null;
+    let drawnOf: Shows = { kind: 'nothing' };
+    let shownRows = new Map<string, number>();
+    const box = host.createDiv({ cls: CLS });
+    const status = host.createDiv({ cls: `${CLS}-status`, attr: { role: 'status' } });
+
+    const describe = (d: string): string => describeShortDay(d, Date.now());
+    const titled = (n: { title: string; day: string | null }): string => titleWithoutDay(n.title, n.day);
+    const fail = (code: string): string => formatGuidance(describeError(plugin.t, code));
+    const goTo = (from: NoteRef, anchor: string): void => { void openExistingNote(plugin.app, from.path, plugin.t.process.noteMissing, anchor || undefined); };
+    const release = (): void => { for (const c of cleanups.splice(0)) c(); };
+
+    const load = async (): Promise<void> => {
+        const mine = ++run;
+        day = dayString(new Date());
+        const shows = await readShows(plugin, path, options.page === true, Date.now()).catch((): Shows => ({ kind: 'failed', error: 'last-meeting-unreadable' }));
+        if (gone || mine !== run) return;
+        const next = JSON.stringify([shows, day]);
+        if (next === key) return;
+        key = next;
+        draw(shows);
+    };
+
+    const button = (el: HTMLElement, text: string, onClick: () => void, name?: string): HTMLButtonElement => {
+        const b = el.createEl('button', { text, ...(name ? { attr: { 'aria-label': name } } : {}) });
+        b.type = 'button';
+        cleanups.push(listen(b, 'click', (e) => { e.preventDefault(); e.stopPropagation(); onClick(); }));
+        return b;
+    };
+    const link = (el: HTMLElement, text: string, open: () => void): void => {
+        const a = el.createEl('a', { text, cls: 'internal-link', attr: { role: 'link', tabindex: '0' } });
+        const go = (e: Event): void => { e.preventDefault(); e.stopPropagation(); open(); };
+        cleanups.push(listen(a, 'mousedown', (e) => { e.preventDefault(); e.stopPropagation(); }), listen(a, 'click', go), listen(a, 'keydown', (e) => { if (e.key === 'Enter') go(e); }));
+    };
+    const fold = (el: HTMLElement, id: string, title: string): HTMLElement => {
+        const d = el.createEl('details', { cls: `${CLS}-fold` });
+        const name = `${path}|${id}`;
+        d.open = options.folds.has(name);
+        d.createEl('summary', { text: title });
+        cleanups.push(listen(d, 'toggle', () => { if (d.open) options.folds.add(name); else options.folds.delete(name); options.drawn?.(); }));
+        return d;
+    };
+
+    /** One write at a time; every button waits for it, and the result is said in the status line. */
+    const act = (work: () => Promise<Result<void>>, done: string): void => {
+        const buttons = Array.from(box.querySelectorAll('button'));
+        for (const b of buttons) b.disabled = true;
+        status.setText('');
+        void work().then(async (res) => {
+            if (gone) return;
+            status.setText(res.ok ? done : fail(res.error));
+            for (const b of buttons) b.disabled = false;
+            await load();
+            if (!gone) box.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+            options.drawn?.();
+        });
+    };
+
+    const rowEl = (list: HTMLElement, row: OpenRow, off: boolean): void => {
+        const li = list.createEl('li', { cls: `${CLS}-row` });
+        const text = li.createDiv({ cls: `${CLS}-text` });
+        link(text, row.text, () => goTo(row.from, row.anchor));
+        const facts = row.kind === 'action' ? [row.owner || r.openNoOwner, row.due ? r.openDue.replace('{date}', describe(row.due)) : r.openNoDate, ...(row.sent ? [r.openInGoogle] : [])] : [];
+        const oldest = row.older[row.older.length - 1];
+        if (oldest) facts.push(r.openSince.replace('{date}', describe(oldest.from.day)));
+        else if (drawnOf.kind === 'list' && row.from.path !== drawnOf.list.last.path) facts.push(describe(row.from.day));
+        if (facts.length > 0) text.createSpan({ text: ` · ${facts.join(' · ')}`, cls: `${CLS}-facts` });
+        for (const u of row.under) text.createDiv({ text: u, cls: `${CLS}-under` });
+        for (const o of row.older) if (o.text !== row.text) { const line = text.createDiv({ cls: `${CLS}-under` }); line.createSpan({ text: `${describe(o.from.day)}: ` }); link(line, o.text, () => goTo(o.from, '')); }
+        for (const told of row.told) { const line = text.createDiv({ cls: `${CLS}-under` }); line.createSpan({ text: `${(told.kind === 'decided' ? r.openDecided : r.openDone).replace('{date}', describe(told.from.day))} ` }); link(line, told.text, () => goTo(told.from, '')); }
+        if (!canTakeOff(plugin, row)) return;
+        if (off) button(li, r.openPutBack, () => act(() => putBack(plugin, row), r.openPutBackDone), `${r.openPutBack}: ${row.text}`);
+        else button(li, r.openTakeOff, () => act(() => takeOff(plugin, row), r.openTakeOffDone), `${r.openTakeOff}: ${row.text}`);
+    };
+    const rowsEl = (el: HTMLElement, id: string, rows: readonly OpenRow[], off: boolean): void => {
+        const ul = el.createEl('ul', { cls: `${CLS}-rows` });
+        let n = 0;
+        const more = (upTo: number): void => {
+            for (; n < Math.min(rows.length, upTo); n++) rowEl(ul, rows[n], off);
+            shownRows.set(id, n);
+        };
+        more(shownRows.get(id) ?? PAGE);
+        if (n < rows.length) { const b = button(el, r.lastMetMore, () => { more(n + PAGE); b.hidden = n >= rows.length; options.drawn?.(); }); }
+    };
+
+    const drawList = (list: OpenList): void => {
+        const count = openCount(list);
+        const complete = list.unread.length === 0;
+        const d = fold(box, 'list', count === 0 && complete ? r.openNothing : r.openTitle.replace('{n}', String(count)));
+        if (list.last.path !== path || options.page) { const line = d.createDiv({ cls: `${CLS}-from` }); line.createSpan({ text: `${describe(list.last.day)}: ` }); link(line, titled(list.last), () => goTo(list.last, '')); }
+        for (const t of list.unread) d.createDiv({ text: r.openUnread.replace('{title}', () => t), cls: `${CLS}-note` });
+        if (list.decisionsUnknown) d.createDiv({ text: r.openDecisionsUnknown, cls: `${CLS}-note` });
+        if (list.rows.length > 0) rowsEl(d, 'rows', list.rows, false);
+        if (list.earlier.length > 0) rowsEl(fold(d, 'earlier', r.openEarlier.replace('{n}', String(list.earlier.length))), 'earlier', list.earlier, false);
+        if (list.since) d.createDiv({ text: r.openNotBefore.replace('{date}', describe(list.since)), cls: `${CLS}-note` });
+        if (list.takenOff.length > 0) rowsEl(fold(d, 'off', r.openTakenOff.replace('{n}', String(list.takenOff.length))), 'off', list.takenOff, true);
+        if (options.page) return;
+        const buttons = d.createDiv({ cls: `${CLS}-buttons` });
+        button(buttons, r.agendaNextMeeting, () => new BringBackModal(plugin.app, plugin, path).open());
+        button(buttons, r.openChange, () => openSameMeeting(plugin, path));
+    };
+
+    const draw = (shows: Shows): void => {
+        release();
+        if (shows.kind !== drawnOf.kind) shownRows = new Map();
+        drawnOf = shows;
+        const held = box.contains(doc.activeElement) ? doc.activeElement?.getAttribute('aria-label') ?? '' : null;
+        box.empty();
+        if (shows.kind === 'ask') {
+            const line = box.createDiv({ cls: `${CLS}-ask` });
+            line.createSpan({ text: r.openAsk.replace('{title}', () => titled(shows.with)).replace('{date}', () => describe(shows.with.day ?? '')) });
+            button(line, r.openAskYes, () => act(() => joinSeries(plugin, shows.with.path, path), r.sameMeetingDone));
+            button(line, r.openAskNo, () => act(() => leaveSeries(plugin, path), ''));
+            button(line, r.openAskOther, () => openSameMeeting(plugin, path));
+        } else if (shows.kind === 'later') {
+            const line = box.createDiv();
+            line.createSpan({ text: `${r.openLater} ` });
+            link(line, `${titled(shows.last)}, ${describe(shows.last.day ?? '')}`, () => goTo({ path: shows.last.path, title: shows.last.title, day: '' }, ''));
+        } else if (shows.kind === 'shared') box.createDiv({ text: plugin.t.process.meetingSharedId, cls: `${CLS}-note` });
+        else if (shows.kind === 'failed') box.createDiv({ text: fail(shows.error), cls: `${CLS}-note` });
+        else if (shows.kind === 'list') drawList(shows.list);
+        if (held) Array.from(box.querySelectorAll<HTMLElement>('button[aria-label]')).find((b) => b.getAttribute('aria-label') === held)?.focus({ preventScroll: true });
+        options.drawn?.();
+    };
+
+    // What it is made of changed (a meeting note, any file the cache read again): read once things have settled.
+    const soon = (): void => {
+        if (settle !== null) win.clearTimeout(settle);
+        settle = win.setTimeout(() => { settle = null; void load(); }, SETTLE_MS);
+    };
+    // "Last time" is another meeting tomorrow: at midnight, and when the app is looked at again after a sleep.
+    const nextDay = (): void => {
+        const now = new Date();
+        midnight = win.setTimeout(() => { nextDay(); void load(); }, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1).getTime() - now.getTime());
+    };
+    const looked = (): void => { if (!doc.hidden && day !== '' && dayString(new Date()) !== day) void load(); };
+    const unlisten = onMeetingsChanged(plugin, soon);
+    const unwatch = listen(doc, 'visibilitychange' as keyof HTMLElementEventMap, looked);
+    win.addEventListener('focus', looked);
+    nextDay();
+    void load();
+
+    return () => {
+        if (gone) return;
+        gone = true;
+        unlisten();
+        unwatch();
+        win.removeEventListener('focus', looked);
+        if (settle !== null) win.clearTimeout(settle);
+        if (midnight !== null) win.clearTimeout(midnight);
+        release();
+    };
+}

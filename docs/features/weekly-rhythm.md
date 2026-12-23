@@ -100,6 +100,18 @@ and **Close review** while reviewing; with the switch off the head is what it al
   says what is still open by number ("could not be checked" for a failed report) with **Finish**; no date is kept of when it was done. The heading takes the focus after Next and Back; after Done the focus goes to the row now at that place.
 - **Writes**: going through the review writes nothing; only a row button does, for that row (`laterNote`, `tickReportItem`, the existing windows). None of steps 4 to 6 adds to the waiting count.
 
+## Open from last time
+
+What is still open from the last note of the same recurring meeting, on that meeting's notes and, on the day a note comes back, under its row on the waiting page. Same switch (`weeklyRhythmOn`), no model call, drawn and never written.
+
+- **Series** (`rhythm/meetingSeries.ts`): `aio-same-meeting: <label>` in the note. The label is flat, never followed to another note; without the property it is the note's own meeting id, `none` = belongs with no other. `suggestSeries` only finds the note to ask about (metadata only, at most 100 days back): **nothing is grouped without a click**. Two notes with one meeting id are in no series. `planJoin` changes the chosen note last, so a second press finishes a merge that stopped half-way.
+- **What is open** (`rhythm/openPoints.ts`, pure): the top lines of Still open (or Open questions), the unanswered questions of an information meeting, and the actions that are not ticked. The last meeting and ten notes before it are read. **Silence never closes a point**, and neither does likeness: an earlier row stands under a newer one that tells the same matter only while that one is open and shown. A newer decision or done action is shown beside the row.
+- **Done** comes from the readers that exist: the tick, the sweep report, `remoteStatus`, and the actions record through `MeetingActionsService.standings` (saves nothing). A source that cannot be read leaves more on the list, never less.
+- **Taken off**: a key bound to the meeting id and the words (for an action also its id, owner and date) in `aio-taken-off` of the note the row stands in. A change of the line brings it back.
+- **Drawn** by `ui/components/OpenPointsList.ts` (`mountLastTime`) in both places; `ui/openPointsBlock.ts` puts it into a note. Every block reads again when meeting notes change and when the day turns, and releases its listeners with its element.
+- Command **Same meeting as…** (`same-meeting-as`, search-only) for a meeting the note did not ask about.
+- Not here: a list inside the weekly review or on a person's note. An action decided on another computer shows as open until that computer's plugin data has arrived.
+
 ## Later folder and Feeds folder (`later-folder-and-feeds`)
 
 - **Later on its own line**: File this note has the filing choices under "Where does it go?" and Later (Tomorrow, Next week, Pick a date) under its own heading "Not yet: bring it back", after Other folder and before Trash. UI only.

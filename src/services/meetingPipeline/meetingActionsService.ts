@@ -24,7 +24,7 @@ import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type Pars
 import { namedLabels, relabelText, type Renamed } from './keptActionNames';
 import { ownerHeading } from './meetingNoteFormat';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
-import { appendRevision, applyResultByExportId, currentRevision, rekeyedRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -37,6 +37,8 @@ export const STATUS_CHANGED = 'meeting-changes-status-changed';
 
 /** Where an action stands in the record. `sent`: a Google task was made for it, or is on its way. */
 export interface LineStatus { rev: number; state: Revision['state'] | null; final: boolean; sent: boolean }
+/** What the record holds of a line as it is now: dismissed for exactly this line, or handed to Google Tasks under this export id. */
+export type LineStanding = { state: 'dismissed' } | { state: 'sent'; exportId: string };
 /** A decision made through "Tell this note what changed". `line`: the line as it will be once the note is edited. */
 export interface NoteDecision {
     blockId: string;
@@ -272,7 +274,7 @@ export class MeetingActionsService {
      * re-key failed or never ran after the note was written, and a note relabelled by hand. Under the lock. Anything else, also a line
      * the person edited, is left to the normal "Changed since sent".
      */
-    private async healRelabels(meetingId: string, lines: ReadonlyArray<Pick<ActionLine, 'blockId' | 'text' | 'due' | 'heading' | 'ownerKind'>>, from: MeetingActionsLedger = this.store.get()): Promise<MeetingActionsLedger> {
+    private async healRelabels(meetingId: string, lines: ReadonlyArray<Pick<ActionLine, 'blockId' | 'text' | 'due' | 'heading' | 'ownerKind'>>, from: MeetingActionsLedger = this.store.get(), readOnly = false): Promise<MeetingActionsLedger> {
         const confirmed = this.confirmedNames(meetingId);
         if (confirmed.length === 0) return from;
         const mine = this.myNames();
@@ -282,6 +284,7 @@ export class MeetingActionsService {
         const maps = [newest, ...confirmed.flatMap((c) => { const one = namedLabels([c]); return one.size > 0 && newest.get(c.label.trim()) !== one.get(c.label.trim()) ? [new Map([...newest, ...one])] : []; })];
         let ledger = from;
         const logs: LogRecord[] = [];
+        const seqBefore = this.seq;
         this.seq = Math.max(this.seq, ledger.lastSeq);
         for (const line of lines) {
             if (!line.blockId) continue;
@@ -306,6 +309,7 @@ export class MeetingActionsService {
             ledger = appendRevision(ledger, key, revision, log.seq);
             logs.push(log);
         }
+        if (readOnly) { this.seq = seqBefore; return ledger; }
         // The healed record is what this read goes by, saved or not; saving it is only so the next read has nothing to do.
         if (logs.length > 0 && this.reviewer() === 'this') {
             const saved = await this.store.save(ledger, logs).catch((e: unknown) => err<MeetingActionsLedger>(e instanceof Error ? e.message : 'save-failed'));
@@ -367,6 +371,42 @@ export class MeetingActionsService {
         return this.serial(async () => {
             const no = await this.cannotTell();
             return no !== null ? err(no) : ok(await this.statusesNow(meetingId, lines));
+        });
+    }
+
+    /**
+     * For a list that is only shown: the lines the person dismissed and the ones handed to Google Tasks, by line key. Saves nothing. On a
+     * computer that is not the reviewing one the record is read as it was synced; an old copy only leaves more on the list.
+     */
+    standings(meetings: ReadonlyArray<{ meetingId: string; lines: readonly ActionLine[] }>): Promise<Result<Map<string, LineStanding>>> {
+        return this.serial(async () => {
+            let ledger: MeetingActionsLedger;
+            if (this.reviewer() === 'this') {
+                const no = await this.cannotTell();
+                if (no !== null) return err(no);
+                ledger = this.store.get();
+            } else {
+                try {
+                    const data = (await this.plugin.loadData()) as Record<string, unknown> | null;
+                    const read = decodeLedger(data?.[MEETING_ACTIONS_KEY]);
+                    if (read.status !== 'ok') return err('meeting-actions-ledger-corrupt');
+                    ledger = read.ledger;
+                } catch { return err('meeting-actions-ledger-corrupt'); }
+            }
+            const out = new Map<string, LineStanding>();
+            for (const m of meetings) {
+                ledger = await this.healRelabels(m.meetingId, m.lines, ledger, true);
+                for (const line of m.lines) {
+                    if (!line.blockId) continue;
+                    const key = lineKey(m.meetingId, line.blockId);
+                    const rev = currentRevision(ledger, key);
+                    if (!rev || ledger.quarantine.includes(key)) continue;
+                    if (rev.state !== 'queued' && !isFinal(rev, await actionFingerprint(line, rev.kind, rev.claimed === true))) continue;
+                    if (rev.state === 'dismissed') out.set(key, { state: 'dismissed' });
+                    else if (rev.exportId && (rev.state === 'sent' || rev.state === 'queued')) out.set(key, { state: 'sent', exportId: rev.exportId });
+                }
+            }
+            return ok(out);
         });
     }
 
