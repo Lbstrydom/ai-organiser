@@ -238,7 +238,7 @@ export class MeetingDocumentsModal extends Modal {
             this.joined = null;
             this.started = true;
             // Files of the vault are listed again where they are still unused; what the person brought in here stands nowhere else
-            this.rows = this.rows.filter((r) => !('vaultPath' in r.pick));
+            this.rows = this.phase === 'choose' ? this.rows.filter((r) => !('vaultPath' in r.pick)) : [];
             this.named = null;
             this.remake = null;
             await this.load();

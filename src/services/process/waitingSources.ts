@@ -8,7 +8,7 @@ import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
 import { getCaptureController } from '../../commands/captureInboxCommands';
 import { isInsideOrEqual, normalisePath, resolveProtectedFolders } from '../../core/protectedPaths';
-import { ok } from '../../core/result';
+import { err, ok } from '../../core/result';
 import { isFeatureEnabled } from '../featureService';
 import { heldForMeeting, recentMeetings } from '../meetingPipeline/join/meetingHold';
 import { shownPlaceholders } from '../meetingPipeline/join/placeholderAnswer';
@@ -107,8 +107,9 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
 
     const filingOn = noteFilingOn(s);
     // First of all: a note the rules keep out by its words must not count as held in the lists below.
-    // Failing to find them must not hide everything else that waits
-    const joinNotes = meetingJoinOn(s) ? await shownPlaceholders(plugin).catch((e: unknown) => { logger.warn('Process', 'Notes made during a meeting could not be listed', e); return null; }) : null;
+    // Failing to find them is said at the meetings, and hides nothing else that waits
+    const joinFailed: { error?: true } = {};
+    const joinNotes = meetingJoinOn(s) ? await shownPlaceholders(plugin).catch((e: unknown) => { logger.warn('Process', 'Notes made during a meeting could not be listed', e); joinFailed.error = true; return null; }) : null;
     const rhythmOn = weeklyRhythmOn(s);
     // Paths another owner already lists: captures still in the queue, the sweep's report, transcripts and recordings.
     const claimed = new Set<string>();
@@ -134,6 +135,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
         adapters.push({
             group: 'meetings',
             read: () => {
+                if (joinFailed.error) return err('unknown');
                 const names = runtime.names;
                 const excluded = pathExcluder(plugin);
                 // A meeting whose note sits where the review does not look is left out of both sources.
@@ -154,6 +156,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     }
     // Where recordings are not handled (a phone), a held note is still listed, to open or to let go.
     else if (joinNotes) adapters.push({ group: 'meetings', read: () => ok(withPlaceholders([], joinNotes, new Map(recentMeetings(plugin).map((m) => [m.meetingId, m.title])), t.meetingJoin).map((i) => ({ ...i, actions: i.actions.filter((a) => a !== 'join') }))) });
+    else if (joinFailed.error) adapters.push({ group: 'meetings', read: () => err('unknown') });
     if (ctl) adapters.push({ group: 'captures', read: () => ok(captureItems(ctl.store.get(), Date.now(), ctl.stabilityMs())) });
     if (handbackActive(plugin)) adapters.push({ group: 'handbacks', read: () => ok([...handbackItems(s.aiHandbacks, (p) => plugin.app.vault.getAbstractFileByPath(p) instanceof TFile), ...newHandbackItems(inboxHandbacks(plugin), s.aiHandbacks)]) });
     // Held rows are about the Google export and their Retry is its command, so the group exists only while that export does.
