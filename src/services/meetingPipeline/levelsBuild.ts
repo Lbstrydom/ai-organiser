@@ -383,7 +383,7 @@ const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p
 
 /**
  * Each reason that stands on no action line goes into a topic: nothing when one says it already, else the topic with a bullet naming the
- * action, else the one whose times surround the action's. Returns the ids no topic takes, whose reason stays on the line.
+ * action, else the only one whose times surround the action's. Returns the ids no topic takes, whose reason stays on the line.
  */
 function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, string | undefined>, why: ReadonlyMap<string, string>, named: ReadonlyArray<{ text: string; ids: string[] }>, briefed: readonly Topic[]): Set<string> {
     const open = topics.filter((t) => !briefed.includes(t));
@@ -399,7 +399,9 @@ function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, string | und
         const tells = new Set(named.filter((n) => n.ids.includes(id)).map((n) => n.text));
         const s = secondsOf(at);
         const around = (t: Topic): boolean => { const span = spans.get(t); return s !== null && !!span && s >= span.from && s <= span.to; };
-        const home = open.find((t) => t.bullets.some((b) => tells.has(b.text)) || (t.end?.text !== undefined && tells.has(t.end.text))) ?? open.find(around);
+        // By time only when exactly one topic was running then: of two, neither is known to be its own
+        const running = open.filter(around);
+        const home = open.find((t) => t.bullets.some((b) => tells.has(b.text)) || (t.end?.text !== undefined && tells.has(t.end.text))) ?? (running.length === 1 ? running[0] : undefined);
         if (home && home.bullets.length < LEVELS_BOUNDS.bullets) home.bullets.push({ lead: WHY_LEAD, text: reason, ...(at ? { at } : {}) });
         else stays.add(id);
     }
