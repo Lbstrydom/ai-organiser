@@ -36,6 +36,8 @@ export interface SeriesNote {
     said: boolean;
     /** Several notes hold this meeting's id */
     shared: boolean;
+    /** The label the note would have if no other note held its id */
+    claims: string | null;
     people: readonly string[];
 }
 
@@ -55,7 +57,7 @@ export function seriesNote(path: string, title: string, frontmatter: Record<stri
     const recorded = frontmatter.recorded;
     return {
         path, title, meetingId: identity.meetingId, day, at: typeof recorded === 'string' && day !== null && recorded.startsWith(day) ? recorded : day ?? '',
-        label: own === undefined ? identity.meetingId : own, said: own !== undefined, shared: false,
+        label: own === undefined ? identity.meetingId : own, said: own !== undefined, shared: false, claims: own === undefined ? identity.meetingId : own,
         people: Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string').map((p) => p.trim().toLowerCase()) : [],
     };
 }
@@ -66,6 +68,10 @@ export function withoutShared(notes: readonly SeriesNote[]): SeriesNote[] {
     for (const n of notes) count.set(n.meetingId, (count.get(n.meetingId) ?? 0) + 1);
     return notes.map((n) => ((count.get(n.meetingId) ?? 0) > 1 ? { ...n, label: null, shared: true } : n));
 }
+
+/** A note that belongs here is held twice, so it is left out: said, because a list without it is not the whole list. */
+export const missesShared = (notes: readonly SeriesNote[], note: SeriesNote): boolean =>
+    note.claims !== null && notes.some((n) => n.shared !== note.shared && n.claims === note.claims);
 
 const newestFirst = (a: SeriesNote, b: SeriesNote): number => (b.day ?? '').localeCompare(a.day ?? '') || b.at.localeCompare(a.at) || a.path.localeCompare(b.path);
 

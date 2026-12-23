@@ -118,6 +118,24 @@ describe('the list', () => {
         expect(summaries((await mount()).host)).toEqual(['Nothing open from last time']);
         expect((await mount('Garden team 2.md', true)).host.textContent).toBe('');
     });
+    it('a second copy of a note of the series is said on every note of it; the list never goes away in silence', async () => {
+        const { w, p, mount } = world();
+        const said = p.t.process.meetingSharedId;
+        w.note('Garden team 1 (conflict).md', { id: 1, day: '2026-12-09', open: ['Risk: The permit may slip'] });
+        for (const path of ['Garden team 1.md', 'Garden team 1 (conflict).md', 'Garden team 2.md']) expect((await mount(path)).host.textContent).toBe(said);
+        w.note('Garden team 0.md', { id: 5, day: '2026-12-02', props: SAME });
+        w.changed();
+        const { host } = await mount();
+        expect(summaries(host)[0]).toBe('Open from last time (2)');
+        expect(host.textContent).toContain(said);
+        // Copies of a meeting that was never grouped are left alone
+        const alone = new SeriesWorld();
+        for (const n of ['A.md', 'B.md']) alone.note(n, { id: 7, day: '2026-12-09' });
+        const el = document.createElement('div');
+        releases.push(mountLastTime(el, alone.make() as never, 'A.md', { folds: new Set() }));
+        await settle();
+        expect(el.textContent).toBe('');
+    });
     it('a long list opens in steps', async () => {
         const { w, mount } = world();
         w.note('Garden team 2.md', { id: 2, day: '2026-12-16', props: SAME, open: Array.from({ length: 45 }, (_, i) => `matter${i} thing${i}`) });

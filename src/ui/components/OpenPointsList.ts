@@ -11,7 +11,7 @@ import { titleWithoutDay } from '../../utils/dateInTitle';
 import { dayString } from '../../services/filing/laterDate';
 import { describeShortDay } from '../../services/rhythm/bringBackOn';
 import { canTakeOff, openFromLastTime, putBack, takeOff } from '../../services/rhythm/lastTime';
-import { joinSeries, lastOf, leaveSeries, membersOf, roleOf, seriesIndex, seriesNoteAt, suggestSeries, type SeriesNote } from '../../services/rhythm/meetingSeries';
+import { joinSeries, lastOf, leaveSeries, membersOf, missesShared, roleOf, seriesIndex, seriesNoteAt, suggestSeries, type SeriesNote } from '../../services/rhythm/meetingSeries';
 import { openCount, type NoteRef, type OpenList, type OpenRow } from '../../services/rhythm/openPoints';
 import { onMeetingsChanged } from '../../services/rhythm/personMeetings';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
@@ -40,18 +40,20 @@ type Shows =
     | { kind: 'later'; last: SeriesNote }
     | { kind: 'shared' }
     | { kind: 'failed'; error: string }
-    | { kind: 'list'; list: OpenList };
+    | { kind: 'list'; list: OpenList; shared: boolean };
 
 /** What this note shows now, from the metadata cache; the list itself is read only for a note that shows it. */
 async function readShows(plugin: AIOrganiserPlugin, path: string, page: boolean, now: number): Promise<Shows> {
     if (!weeklyRhythmOn(plugin.settings)) return { kind: 'nothing' };
     const note = seriesNoteAt(plugin, path);
     if (!note) return { kind: 'nothing' };
-    if (note.shared) return note.said && !page ? { kind: 'shared' } : { kind: 'nothing' };
     const notes = seriesIndex(plugin);
+    const shared = missesShared(notes, note);
+    if (note.shared) return (note.said || shared) && !page ? { kind: 'shared' } : { kind: 'nothing' };
     const today = dayString(new Date(now));
     const series = membersOf(notes, note);
     if (series.length === 0) {
+        if (shared) return page ? { kind: 'nothing' } : { kind: 'shared' };
         const other = page ? null : suggestSeries(note, notes);
         return other ? { kind: 'ask', note, with: other } : { kind: 'nothing' };
     }
@@ -59,8 +61,8 @@ async function readShows(plugin: AIOrganiserPlugin, path: string, page: boolean,
     if (!page && last && roleOf(note, last, today) === 'earlier') return { kind: 'later', last };
     const list = await openFromLastTime(plugin, path, now);
     if (!list.ok) return { kind: 'failed', error: list.error };
-    if (list.value === null || (page && openCount(list.value) === 0 && list.value.unread.length === 0)) return { kind: 'nothing' };
-    return { kind: 'list', list: list.value };
+    if (list.value === null || (page && openCount(list.value) === 0 && list.value.unread.length === 0 && !shared)) return { kind: 'nothing' };
+    return { kind: 'list', list: list.value, shared };
 }
 
 /** Draw into `host` and keep it up to date until the returned function is called (more than once does no harm). */
@@ -162,12 +164,13 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
         if (n < rows.length) { const b = button(el, r.lastMetMore, () => { more(n + PAGE); b.hidden = n >= rows.length; options.drawn?.(); }); }
     };
 
-    const drawList = (list: OpenList): void => {
+    const drawList = (list: OpenList, shared: boolean): void => {
         const count = openCount(list);
-        const complete = list.unread.length === 0;
+        const complete = list.unread.length === 0 && !shared;
         const d = fold(box, 'list', count === 0 && complete ? r.openNothing : r.openTitle.replace('{n}', String(count)));
         if (list.last.path !== path || options.page) { const line = d.createDiv({ cls: `${CLS}-from` }); line.createSpan({ text: `${describe(list.last.day)}: ` }); link(line, titled(list.last), () => goTo(list.last, '')); }
         for (const t of list.unread) d.createDiv({ text: r.openUnread.replace('{title}', () => t), cls: `${CLS}-note` });
+        if (shared) d.createDiv({ text: plugin.t.process.meetingSharedId, cls: `${CLS}-note` });
         if (list.decisionsUnknown) d.createDiv({ text: r.openDecisionsUnknown, cls: `${CLS}-note` });
         if (list.rows.length > 0) rowsEl(d, 'rows', list.rows, false);
         if (list.earlier.length > 0) rowsEl(fold(d, 'earlier', r.openEarlier.replace('{n}', String(list.earlier.length))), 'earlier', list.earlier, false);
@@ -197,7 +200,7 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
             link(line, `${titled(shows.last)}, ${describe(shows.last.day ?? '')}`, () => goTo({ path: shows.last.path, title: shows.last.title, day: '' }, ''));
         } else if (shows.kind === 'shared') box.createDiv({ text: plugin.t.process.meetingSharedId, cls: `${CLS}-note` });
         else if (shows.kind === 'failed') box.createDiv({ text: fail(shows.error), cls: `${CLS}-note` });
-        else if (shows.kind === 'list') drawList(shows.list);
+        else if (shows.kind === 'list') drawList(shows.list, shows.shared);
         if (held) Array.from(box.querySelectorAll<HTMLElement>('button[aria-label]')).find((b) => b.getAttribute('aria-label') === held)?.focus({ preventScroll: true });
         options.drawn?.();
     };
