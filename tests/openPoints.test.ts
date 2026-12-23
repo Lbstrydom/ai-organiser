@@ -84,6 +84,11 @@ describe('the meetings before it', () => {
         expect(l.earlier[0].told[0]).toMatchObject({ kind: 'decided', text: said });
         expect(list([await read(16, { open: [open] }), await read(9, { decided: [said] })]).rows[0].told).toEqual([]);
     });
+    it('where a row stands in a long note changes nothing: the last of many is matched as well', async () => {
+        const many = Array.from({ length: 70 }, (_, i) => `alpha${i} matter${i} number${i}`);
+        const l = list([await read(16, { open: ['Risk: The building permit may slip'] }), await read(9, { open: [...many, 'The building permit may slip'] })]);
+        expect([l.rows[0].older.length, l.earlier.length]).toEqual([1, 70]);
+    });
     it('rows after the first 60 are all shown, in the last note and in an earlier one', async () => {
         const many = (w: string) => Array.from({ length: 75 }, (_, i) => `${w}${i} matter${i} number${i}`);
         const l = list([await read(16, { open: many('alpha') }), await read(9, { open: many('beta') })]);

@@ -143,20 +143,23 @@ export function suggestSeries(note: SeriesNote, notes: readonly SeriesNote[]): S
     // A note that carries only its own id is alone again (the others left): it may be asked about
     if ((note.said && note.label !== note.meetingId) || note.shared || note.day === null || membersOf(notes, note).length > 0) return null;
     const groups = new Map<string, SeriesNote[]>();
-    for (const n of notes) if (n.path !== note.path && n.label !== null) groups.set(n.label, [...(groups.get(n.label) ?? []), n]);
+    for (const n of notes) {
+        if (n.path === note.path || n.label === null) continue;
+        const group = groups.get(n.label);
+        if (group) group.push(n); else groups.set(n.label, [n]);
+    }
     const found: Suggestion[] = [];
     for (const group of groups.values()) {
         const earlier = group.filter((n) => n.day !== null && n.day < (note.day as string)).sort(newestFirst);
         const newest = earlier[0];
         if (!newest || dayNumber(note.day) - dayNumber(newest.day as string) > SUGGEST_DAYS) continue;
         const known = group.length > 1;
-        const titled = earlier.find((n) => titleWords(n) !== '');
-        const peopled = earlier.find((n) => n.people.length > 0);
+        const titles = earlier.map((n) => titleReason(note, n));
         const atTime = earlier.filter((n) => sameTime(n, note));
         const reasons = [
-            titled ? titleReason(note, titled) : null,
+            titles.find((r) => r?.kind === 'same-title') ?? titles.find((r) => r !== null) ?? null,
             atTime.length >= (known ? 2 : 1) ? { kind: 'time' as const, weekday: weekdayOf(note) as number, minutes: minutesOf(atTime[0]) as number } : null,
-            peopled ? peopleReason(note, peopled) : null,
+            earlier.map((n) => peopleReason(note, n)).find((r) => r !== null) ?? null,
         ].filter((r): r is SeriesReason => r !== null);
         if (reasons.length >= (known || reasons[0]?.kind === 'same-title' ? 1 : 2)) found.push({ note: newest, reasons });
     }

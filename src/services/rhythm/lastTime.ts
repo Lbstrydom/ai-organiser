@@ -8,6 +8,7 @@ import { Result, ok, err } from '../../core/result';
 import { isProtectedPath } from '../../core/protectedPaths';
 import { addListItem, removeListItem } from '../../utils/frontmatterBlock';
 import { logger } from '../../utils/logger';
+import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
 import { readLive } from '../filing/liveText';
 import { dayString } from '../filing/laterDate';
 import { lineKey, type ActionLine } from '../meetingPipeline/meetingActions';
@@ -50,6 +51,9 @@ async function readNote(plugin: AIOrganiserPlugin, note: SeriesNote): Promise<Re
         return null;
     }
 }
+
+/** A series can be years long: a few notes at a time */
+const readNotes = (plugin: AIOrganiserPlugin, notes: readonly SeriesNote[]): Promise<Array<ReadNote | null>> => mapWithConcurrency([...notes], 8, (n) => readNote(plugin, n));
 
 /** Which actions are done elsewhere or dismissed. A source that cannot be read leaves its actions on the list. */
 async function standingOf(plugin: AIOrganiserPlugin, notes: readonly ReadNote[]): Promise<{ of: (n: ReadNote, l: ActionLine) => Standing | null; unknown: boolean }> {
@@ -94,7 +98,7 @@ export async function openFromLastTime(plugin: AIOrganiserPlugin, path: string, 
         const today = dayString(new Date(now));
         const past = note ? membersOf(seriesIndex(plugin), note).filter((n) => n.day !== null && n.day <= today) : [];
         if (past.length === 0) return ok(null);
-        const read = await Promise.all(past.map((n) => readNote(plugin, n)));
+        const read = await readNotes(plugin, past);
         // Without the last meeting there is no last time to speak of: said so, never an older list under its name
         if (read[0] === null) return err('last-meeting-unreadable');
         const notes = read.filter((n): n is ReadNote => n !== null);
@@ -155,7 +159,7 @@ export async function putBack(plugin: AIOrganiserPlugin, row: OpenRow): Promise<
     const keys = [row.key, ...row.older.map((o) => o.key)];
     const at = seriesNoteAt(plugin, row.from.path);
     if (!at) return err('target-missing');
-    const read = await Promise.all(membersOf(seriesIndex(plugin), at).map((n) => readNote(plugin, n)));
+    const read = await readNotes(plugin, membersOf(seriesIndex(plugin), at));
     if (read.includes(null)) return err('series-note-unreadable');
     const holders = read.flatMap((n) => (n && keys.some((k) => n.takenOff.has(k)) ? [n.ref.path] : []));
     let result: Result<void> = ok(undefined);

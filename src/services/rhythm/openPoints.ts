@@ -14,8 +14,6 @@ import { sectionBullets } from '../meetingPipeline/priorMatters';
 import { yieldToUi } from '../../utils/textChunker';
 
 export const TAKEN_OFF_KEY = 'aio-taken-off';
-/** Rows of one note that are compared with newer ones; the rows after them stand on their own */
-const COMPARED = 60;
 /** The most newer lines shown under one row */
 const TOLD = 2;
 
@@ -144,7 +142,8 @@ const EVERYWHERE = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from',
 const startsOf = (text: string): Set<string> => new Set((normal(text).replace(/^[\p{L}][\p{L} ]{0,30}:\s+/u, '').match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2 && !EVERYWHERE.has(w)).map((w) => w.slice(0, 3)));
 /**
  * Lines by the starts of their words, so that a long series compares only lines that could be one matter: the comparison needs three words in
- * common, or a short line that stands whole in the other.
+ * common and half of a line's words of substance, or a short line that stands whole in the other. A third of all its words is asked here; a
+ * line with many small words can be missed by that, and then the matter stands twice, which closes nothing.
  */
 class Lines<T> {
     private readonly items: Array<{ text: string; item: T; starts: number }> = [];
@@ -163,7 +162,10 @@ class Lines<T> {
         const shared = new Map<number, number>();
         for (const s of starts) for (const at of this.byStart.get(s) ?? []) shared.set(at, (shared.get(at) ?? 0) + 1);
         const hits = new Set(this.byText.get(normal(text)) ?? []);
-        for (const [at, n] of shared) if (n >= Math.min(3, starts.size, this.items[at].starts)) hits.add(at);
+        for (const [at, n] of shared) {
+            const least = Math.min(starts.size, this.items[at].starts);
+            if (n >= Math.min(3, least) && n * 3 >= least) hits.add(at);
+        }
         return [...hits].sort((a, b) => a - b).map((at) => this.items[at]);
     }
 }
@@ -226,20 +228,19 @@ function* openListSteps(...[notes, standing, extra]: BuildArgs): Generator<undef
         }
         const found: OpenRow[] = [];
         const off_: OpenRow[] = [];
-        open.forEach(({ row: { kind, key, text, under, anchor, owner, due }, sent }, i) => {
+        for (const { row: { kind, key, text, under, anchor, owner, due }, sent } of open) {
+            yield;
             const row: OpenRow = { kind, key, text, under, anchor, ...(owner === undefined ? {} : { owner }), ...(due === undefined ? {} : { due }), from: note.ref, sent, older: [], told: [] };
-            if (off.has(key)) { off_.push(row); return; }
+            if (off.has(key)) { off_.push(row); continue; }
             const mine = words(row);
-            if (closed.near(mine).some((c) => alike(c.item, row) && covers(c.text, mine))) return;
+            if (closed.near(mine).some((c) => alike(c.item, row) && covers(c.text, mine))) continue;
             const was = gone.near(mine).find((g) => alike(g.item, row) && covers(g.text, mine));
-            if (was) { was.item.older.push({ from: note.ref, key, text }); return; }
-            if (i < COMPARED) {
-                const newer = shown.near(mine).find((s) => alike(s.item, row) && same(s.text, mine));
-                if (newer) { newer.item.older.push({ from: note.ref, key, text }); return; }
-                row.told = said.near(mine).filter((x) => tells(x.text, mine)).slice(0, TOLD).map((x) => x.item);
-            }
+            if (was) { was.item.older.push({ from: note.ref, key, text }); continue; }
+            const newer = shown.near(mine).find((s) => alike(s.item, row) && same(s.text, mine));
+            if (newer) { newer.item.older.push({ from: note.ref, key, text }); continue; }
+            row.told = said.near(mine).filter((x) => tells(x.text, mine)).slice(0, TOLD).map((x) => x.item);
             found.push(row);
-        });
+        }
         (at === 0 ? list.rows : note.ref.day < oldBefore ? list.old : list.earlier).push(...found);
         list.takenOff.push(...off_);
         for (const r of found) shown.add(words(r), r);
@@ -247,7 +248,6 @@ function* openListSteps(...[notes, standing, extra]: BuildArgs): Generator<undef
         for (const r of [...done, ...note.closed]) closed.add(words(r), r);
         for (const text of note.decided) said.add(text, { kind: 'decided', text, from: note.ref });
         for (const d of done) said.add(d.text, { kind: 'done', text: d.text, from: note.ref });
-        yield;
     }
     return list;
 }

@@ -69,6 +69,11 @@ describe('the note to ask about', () => {
         expect(suggestSeries(asked, [asked, at(1, '2026-12-02', '09:31'), at(2, '2026-12-09', '09:20')])).toBeNull();
         expect(suggestSeries(asked, [asked, at(1, '2026-12-01', '09:00'), at(2, '2026-12-09', '09:20')])).toBeNull();
     });
+    it('any earlier meeting of the series can be the one that agrees', () => {
+        const s = (title: string, id: number, day: string) => n(`${title}.md`, { id, day, label: uuid(1) });
+        const asked = n('Garden budget 3.md', { id: 5, day: '2026-12-17' });
+        expect(suggestSeries(asked, [asked, s('Garden budget', 1, '2026-12-01'), s('Annual accounts', 2, '2026-12-08')])).toMatchObject({ note: { path: 'Annual accounts.md' }, reasons: [{ kind: 'same-title' }] });
+    });
     it('a note left alone with its own mark may be asked about again', () => {
         const alone = n('2026-12-16 Garden team.md', { id: 5, day: '2026-12-16', label: uuid(5) });
         expect(suggestSeries(alone, [alone, n('2026-12-09 Garden team.md', { id: 2, day: '2026-12-09' })])?.note.path).toBe('2026-12-09 Garden team.md');
