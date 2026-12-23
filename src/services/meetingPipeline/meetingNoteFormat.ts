@@ -116,6 +116,8 @@ export interface MeetingAction {
     dueSaid?: true;
     /** Its owner was not at the meeting */
     away?: true;
+    /** Somebody waits for it, or it holds up other work: only then does a missing date show */
+    awaited?: true;
 }
 
 export interface KeyFact { text: string; at: string }
@@ -250,7 +252,7 @@ export function isMyName(owner: string, myNames: readonly string[]): boolean {
 export function actionLine(a: MeetingAction, id: string, layout: Layout = 'classic'): string {
     const day = validDue(a.due);
     // Only a working meeting asks for a date: an information meeting tracks no gaps
-    const due = day ?? (layout === 'levels' && !a.dueSaid ? 'needed' : undefined);
+    const due = day ?? (layout === 'levels' && !a.dueSaid && a.awaited ? 'needed' : undefined);
     const at = a.at && /^(?:\d+:)?\d{1,2}:\d{2}$/.test(a.at) ? a.at : undefined;
     const text = plainLine(a.text);
     return `- [ ] ${isLevels(layout) ? `**${text}**` : text}${due ? ` [due:: ${due}]` : ''}${at ? ` [at:: ${at}]` : ''} ^aio-${id}`;
@@ -297,8 +299,8 @@ export function renderActions(actions: readonly MeetingAction[], opts: RenderOpt
         if (!byOwner.has(h)) { byOwner.set(h, []); order.push(h); }
         byOwner.get(h)!.push(actionLine(a, ids[i], layout), ...underLines(a, layout));
     });
-    // Nobody's last; in a `levels` note first, because somebody has to take them
-    const rank = (h: string): number => (h === mine && mine !== '' ? 0 : h !== nobody ? 1 : layout === 'levels' ? -1 : 2);
+    // Own first. Nobody's last; in a `levels` note right after one's own, because somebody has to take them
+    const rank = (h: string): number => (h === mine && mine !== '' ? 0 : h !== nobody ? 2 : layout === 'levels' ? 1 : 3);
     const sorted = [...order].sort((a, b) => rank(a) - rank(b));
     const away = new Set(isLevels(layout) ? clean.filter((a) => a.away).map((a) => ownerHeading(a.owner, opts.myNames, nobody)) : []);
     for (const h of sorted) out.push(`### ${h}`, ...(away.has(h) ? [AWAY_LINE] : []), ...byOwner.get(h)!, '');

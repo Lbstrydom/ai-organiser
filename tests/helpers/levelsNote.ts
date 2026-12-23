@@ -9,9 +9,9 @@ export const MINE = ['Anna Berg'];
 export const FRONT = `---\naio-meeting-id: ${ID}\naio-note-type: meeting\nsource: plaud\nrecorded: 2026-12-10\n---\n`;
 
 export const ACTIONS: MeetingAction[] = [
-    { text: 'Order the hedge plants', owner: 'Anna', due: '2026-12-18', at: '02:10', why: 'The planting window closes soon.' },
-    { text: 'Ask for a quote on the fence', owner: 'Ben', at: '03:00', why: 'Ben knows the supplier.', away: true },
-    { text: 'Book the hall', owner: '', at: '04:00' },
+    { text: 'Order the hedge plants', owner: 'Anna', due: '2026-12-18', awaited: true, at: '02:10', why: 'The planting window closes soon.' },
+    { text: 'Ask for a quote on the fence', owner: 'Ben', at: '03:00', why: 'Ben knows the supplier.', away: true, awaited: true },
+    { text: 'Book the hall', owner: '', at: '04:00', awaited: true },
     { text: 'Tidy the shed', owner: 'Ben', at: '05:00', dueSaid: true },
 ];
 export const ROWS: Row[] = [

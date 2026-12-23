@@ -30,11 +30,14 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
 const NEEDED_PREFIX = '- Still needed: ';
 const NEXT_PREFIX = '- Next meeting: ';
 
-/** The In short line made by code: how many open actions have no owner or no date, and the next meeting; null when there is neither. */
-export function stillNeeded(note: string, next: string | undefined, myNames: readonly string[]): string | null {
+/**
+ * The In short line made by code: the next meeting, and for a brief made before the page carried its day also how many open actions have
+ * no owner or no date; null when there is nothing to say.
+ */
+export function stillNeeded(note: string, next: string | undefined, myNames: readonly string[], gapsCounted = true): string | null {
     const open = parseMeetingActions(note, myNames, false).lines.filter((l) => !l.ticked);
     // An information meeting tracks no gaps
-    const gaps = layoutOf(note) === 'levels';
+    const gaps = gapsCounted && layoutOf(note) === 'levels';
     const owners = gaps ? open.filter((l) => l.ownerKind === 'unassigned').length : 0;
     const dates = gaps ? open.filter((l) => l.dueNeeded).length : 0;
     const needed = [owners > 0 ? `an owner for ${countOf(owners, 'action', 'actions')}` : '', dates > 0 ? `a date for ${owners > 0 ? dates : countOf(dates, 'action', 'actions')}` : ''].filter((x) => x !== '').join(', ');
@@ -45,7 +48,7 @@ export function stillNeeded(note: string, next: string | undefined, myNames: rea
 
 /** The app's own line of the top section of a note in this layout, from the actions as they stand in `note` */
 const appLine = (note: string, layout: StoredLayout, brief: ExecBriefV1, myNames: readonly string[]): string | null =>
-    (layout === 'brief' ? yourMove(note, myNames) : stillNeeded(note, brief.levels?.next, myNames));
+    (layout === 'brief' ? yourMove(note, myNames) : stillNeeded(note, brief.levels?.next, myNames, brief.levels?.day === undefined));
 const isAppLine = (line: string, layout: StoredLayout): boolean =>
     (layout === 'brief' ? line.startsWith(YOUR_MOVE_PREFIX) : line.startsWith(NEEDED_PREFIX) || line.startsWith(NEXT_PREFIX));
 

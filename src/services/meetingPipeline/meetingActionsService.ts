@@ -650,7 +650,7 @@ export class MeetingActionsService {
             ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
             logs.push(made.log);
             const link = taskNoteLink({ linkOn: s.meetingActionsNoteLink, filingOn: noteFilingOn(s), vaultName: this.plugin.app.vault.getName(), meetingId: meeting.meetingId, path: meeting.notePath });
-            const wire = meetingTaskWire({ text: row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: row.line.due, noteLink: link, today });
+            const wire = meetingTaskWire({ text: row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: row.line.due, noteLink: link, today, why: row.line.why });
             const listId = kind === 'waiting_for' ? waitList : mainList;
             tasks.push({
                 id: exportId, text: wire.title, context: '', sourcePath: meeting.notePath, sourceHash: await sha256Hex(new TextEncoder().encode(`${meeting.notePath}\n${row.line.text}`).buffer),

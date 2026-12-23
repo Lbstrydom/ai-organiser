@@ -59,6 +59,7 @@ import { computeMinutesBudget } from './minutesBudgets';
 import { SummarizeOptions } from './types';
 import { withBusyIndicator } from '../utils/busyIndicator';
 import { tryExtractJson } from '../utils/responseParser';
+import { inTalkTime } from './meetingPipeline/replyTimes';
 import { validateMinutesJSON } from './validators/minutesValidator';
 import { auditMinutesWithLLM } from './validators/minutesAuditor';
 import { getAuditProviderConfig } from './apiKeyHelpers';
@@ -669,7 +670,7 @@ export class MinutesService {
             ...(whole.parts ? { extraRoom: partsRoom(transcriptChars) } : {}),
             model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
             call: (prompt, options) => this.send(prompt, options),
-            decode: decodeMinutes,
+            decode: (answer) => decodeMinutes(inTalkTime(answer, whole.lines)),
             thinking: whole.thinking,
             label: 'minutes-whole',
             budgetMs: Math.min(WHOLE_READING_MS, (this.bounds?.end ?? Infinity) - Date.now()),
@@ -718,7 +719,7 @@ export class MinutesService {
             model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
             call: (text, options) => this.send(text, options),
             decode: (answer) => {
-                const d = decodeWholeJson(answer);
+                const d = decodeWholeJson(inTalkTime(answer, whole.lines));
                 if (typeof d === 'string') return d;
                 const reply = decodeCheck(d.value);
                 return reply ? { value: reply } : 'unreadable';

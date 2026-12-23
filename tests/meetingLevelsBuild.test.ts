@@ -33,15 +33,15 @@ const topic = (bullets: unknown[], title = 'The hedge') => ({ title, at: '1:00',
 const bullet = (text: string, at = '2:00', lead = 'Carla') => ({ lead, text, at });
 
 describe('the topics of a working meeting', () => {
-    it('keeps a bullet the talk bears out, and drops invented numbers, words and times', () => {
+    it('keeps a bullet the talk bears out, and drops invented numbers and words; a wrong time alone costs only the time', () => {
         const got = made({ topics: [topic([
             bullet('Carla thinks the nursery price of 450 euros for forty plants is fair.'),
             bullet('The nursery asked 900 euros for the plants.'),
             bullet('Members argued about a swimming pool behind the clubhouse.'),
             bullet('The wall keeps flooding the path.', '30:00'),
         ])] });
-        expect(got.brief.levels!.topics).toEqual([{ title: 'The hedge', at: '01:00', bullets: [{ lead: 'Carla', text: 'Carla thinks the nursery price of 450 euros for forty plants is fair.', at: '02:00' }] }]);
-        expect(got.dropped).toBe(3);
+        expect(got.brief.levels!.topics).toEqual([{ title: 'The hedge', at: '01:00', bullets: [{ lead: 'Carla', text: 'Carla thinks the nursery price of 450 euros for forty plants is fair.', at: '02:00' }, { lead: 'Carla', text: 'The wall keeps flooding the path.' }] }]);
+        expect(got.dropped).toBe(2);
     });
     it('drops a bullet that says a shown line, a lead nobody said, and a topic left empty', () => {
         const got = made({ topics: [

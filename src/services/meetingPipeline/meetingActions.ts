@@ -318,7 +318,8 @@ export function moveActions(text: string, moves: ReadonlyMap<string, string>, mi
             group = { heading: name, lines: [`### ${name}${eol}`, eol] };
             const unassigned = groups.findIndex((g) => g.heading !== null && isNobodyHeading(g.heading));
             const own = mine !== '' && sameOwnerHeading(to, mine);
-            const at = nobodyFirst ? (isNobodyHeading(to) ? 1 : own ? (unassigned === 1 ? 2 : 1) : groups.length)
+            const ownAt = groups.findIndex((g) => g.heading !== null && mine !== '' && sameOwnerHeading(g.heading, mine));
+            const at = nobodyFirst ? (own ? 1 : isNobodyHeading(to) ? Math.max(1, ownAt + 1) : groups.length)
                 : own ? 1 : unassigned > 0 && !isNobodyHeading(to) ? unassigned : groups.length;
             const above = groups[at - 1].lines;
             if (above.length > 0 && above[above.length - 1].trim() !== '') above.push(eol);

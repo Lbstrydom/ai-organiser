@@ -394,6 +394,11 @@ names keeps the layout the note has, whatever the setting says now (`ownLayout`)
 an action done during the meeting is state `done`, never under Dropped (a small one is left out); the summary keeps how firm the words
 were; a role written as words ("Project owners": a word in lower case) is not marked as away; a name said letter by letter keeps its bullet lead.
 
+**The short page as a summary** (2026-12-23, levels): In short is a checked summary of the whole meeting (at most five sentences, 120
+words); each topic starts with how it ended ("Decided" only with a decision of the reading behind it); day and people stand once at the
+top; own actions come first, then those without an owner; "date needed" shows only where someone waits; the Why goes into the Google
+task notes. A brief stored without `levels.day` renders and counts as before.
+
 ## Reading the whole meeting at once (default off)
 
 `meetingReadWhole` (default off; anything but `true` is off, and then no request, file or note differs: `tests/minutesOffPath.test.ts`,

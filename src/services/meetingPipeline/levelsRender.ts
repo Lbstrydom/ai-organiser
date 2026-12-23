@@ -6,7 +6,7 @@
  * stands between the two blocks and "Asked of you" comes last; that section is left out when nothing was asked. The code's line in In short
  * is made at the write (`finalizeBrief`), never stored.
  */
-import { BOTTOM_OWN_MAX, LEVELS_HEADING, type Change, type ExecBriefV1, type LevelsV1, type StoredLayout } from './execBriefShape';
+import { LEVELS_BOUNDS, LEVELS_HEADING, type Change, type ExecBriefV1, type LevelsV1, type StoredLayout, type TopicEnd } from './execBriefShape';
 import { agendaSummary, bullet, withUnder } from './execBriefRender';
 import {
     GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions, sectionEnd, withoutCheckbox, writtenActions,
@@ -29,15 +29,30 @@ const behind = (text: string, at: string | undefined): string => (at ? `${text} 
 const folded = (title: string, lines: readonly string[]): string => [`> [!note]- ${title}`, ...lines.map((l) => `> ${withoutCheckbox(l)}`.trimEnd())].join('\n');
 
 /** The one last callout: every row nothing else shows, the outcome of agenda points, who was there, the documents and "Check these" */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "10 December 2026": the year too, for a page read months later */
+const longDay = (day: string): string => `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
+const WHO = /^\*\*(?:Attendees|Apologies):\*\*/;
+/** The day and the people, one line at the top. Only for a brief that carries the day */
+function headLine(brief: ExecBriefV1, levels: LevelsV1): string {
+    if (levels.day === undefined) return '';
+    const parts = [levels.day ? longDay(levels.day) : '', ...brief.detail.header.filter((l) => WHO.test(l))].filter((x) => x !== '');
+    return parts.length === 0 ? '' : `${parts.join(' · ')}\n`;
+}
+
 function alsoSaid(brief: ExecBriefV1, levels: LevelsV1): string {
     const d = brief.detail;
+    const header = levels.day === undefined ? d.header : d.header.filter((l) => !WHO.test(l));
     const agenda = brief.agenda ? [agendaSummary(brief.agenda), ...d.byPoint.map((l) => bullet(l, true))] : [];
-    const blocks = [levels.also.flatMap((l) => withUnder(l, true)), agenda, d.header, d.checks.trim() === '' ? [] : d.checks.trim().split(/\r?\n/)].filter((b) => b.length > 0);
+    const blocks = [levels.also.flatMap((l) => withUnder(l, true)), agenda, header, d.checks.trim() === '' ? [] : d.checks.trim().split(/\r?\n/)].filter((b) => b.length > 0);
     return blocks.length === 0 ? '' : folded('Also said', blocks.flatMap((b, i) => (i === 0 ? b : ['', ...b])));
 }
 
+const ENDED: Readonly<Record<TopicEnd['state'], string>> = { decided: 'Decided', open: 'Still open', info: 'For information', none: 'No outcome stated' };
+const ended = (e: TopicEnd): string => (e.text ? `**${ENDED[e.state]}:** ${e.text}` : `**${ENDED[e.state]}.**`);
+
 function topics(brief: ExecBriefV1, levels: LevelsV1): string {
-    const each = levels.topics.map((t) => folded(behind(t.title, t.at), t.bullets.map((b) => `- ${b.lead ? `**${b.lead}:** ` : ''}${b.text}`)));
+    const each = levels.topics.map((t) => folded(behind(t.title, t.at), [...(t.end ? [ended(t.end)] : []), ...t.bullets.map((b) => `- ${b.lead ? `**${b.lead}:** ` : ''}${b.text}`)]));
     const callouts = [...each, alsoSaid(brief, levels)].filter((c) => c !== '');
     return callouts.length === 0 ? '' : `${LEVELS_HEADING.topics}\n\n${callouts.join('\n\n')}\n`;
 }
@@ -71,6 +86,7 @@ export function renderLevelsBody(c: LevelsContent, opts: RenderOptions & { actio
     const info = c.layout === 'info';
     const inShort = section(LEVELS_HEADING.inShort, brief.bottom.map((x) => `- ${x.text}`));
     const added = section(LEVELS_HEADING.added, [...brief.sections.added.map((l) => bullet(l, false)), ...brief.aboutActions.map((a) => `- ${a.later.label}, on "${a.action}": ${a.later.text}`)]);
+    const head = headLine(brief, levels);
     const glance = (info
         ? [inShort, section(LEVELS_HEADING.changes, changes(brief, levels)), section(LEVELS_HEADING.meaning, meaning(levels)), topics(brief, levels),
             section(LEVELS_HEADING.questions, questions(brief, levels)), section(LEVELS_HEADING.terms, terms(levels))]
@@ -79,7 +95,7 @@ export function renderLevelsBody(c: LevelsContent, opts: RenderOptions & { actio
     const minutes = (info ? [added] : [topics(brief, levels), added]).filter((s) => s !== '');
     const actions = info && writtenActions(c.actions).length === 0 ? ''
         : `${renderActions(c.actions, { ...opts, grouped: true, lean: true, layout: c.layout, heading: opts.actionsHeading ?? (info ? ASKED_HEADING : ACTIONS_HEADING) })}\n`;
-    return `${glanceOpenLine(opts.writeId, c.layout)}\n${glance.join('\n')}${GLANCE_CLOSE}\n\n${actions}${MINUTES_OPEN}\n${minutes.join('\n')}${MINUTES_CLOSE}\n`;
+    return `${glanceOpenLine(opts.writeId, c.layout)}\n${[head, ...glance].filter((s) => s !== '').join('\n')}${GLANCE_CLOSE}\n\n${actions}${MINUTES_OPEN}\n${minutes.join('\n')}${MINUTES_CLOSE}\n`;
 }
 
 export interface LevelsProblem { code: 'empty-section' | 'in-short' | 'heading' | 'order' | 'callout'; line: number }
@@ -108,7 +124,7 @@ export function lintLevels(md: string, kind: LevelsV1['kind']): LevelsProblem[] 
         if (heading === LEVELS_HEADING.inShort) {
             inShort++;
             const bullets = body.filter((x) => x.startsWith('- ')).length;
-            if (bullets < 1 || bullets > BOTTOM_OWN_MAX + 1) problems.push({ code: 'in-short', line: i + 1 });
+            if (bullets < 1 || bullets > LEVELS_BOUNDS.short + 1) problems.push({ code: 'in-short', line: i + 1 });
         }
     });
     if (inShort !== 1) problems.push({ code: 'in-short', line: 1 });
