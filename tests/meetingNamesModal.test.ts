@@ -91,7 +91,7 @@ describe('naming', () => {
         expect(w.contentEl.querySelector('h3')?.textContent).toBe('Names: 1 of 2');
         // Opened at the first speaker without a name, already chosen.
         expect((document.activeElement as HTMLElement).dataset.control).toBe('speaker-Speaker 1');
-        expect(text(w)).toContain('A click on a person names Speaker 1.');
+        expect(text(w)).toContain('A click names Speaker 1.');
         button(w, 'Anna Berg').click();
         speaker(w, 'Speaker 2');
         button(w, 'Bo Lund').click();
@@ -170,9 +170,10 @@ describe('naming', () => {
         speaker(w, 'none');
         for (const name of ['Dora Falk', 'Gus Holm']) { type(w, name); key(filter(w), 'Enter'); }
         expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['No name yet', 'No name yet']);
-        // After a speaker was named, the next click is about nobody's voice again.
+        // "Also there" stays one click away after a speaker was named.
         speaker(w, 'Speaker 2');
         button(w, 'Gus Holm').click();
+        speaker(w, 'none');
         type(w, 'Eva Lind');
         key(filter(w), 'Enter');
         expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['No name yet', 'Gus Holm']);
@@ -231,6 +232,7 @@ describe('a person who loses their speaker', () => {
         clear(w, 'Speaker 2');
         select(w, 'Speaker 1');
         add(w, 'Di Falk');
+        select(w, 'none');
         add(w, 'Fay Lund');
         expect(await confirm(w, r)).toEqual(['Di Falk', 'Fay Lund']);
         expect(model.calls.minutes.slice(-1)[0].participants).not.toMatch(/Anna|Gus/);
@@ -648,6 +650,141 @@ describe('a sample that cannot be played', () => {
             await new Promise((r) => setTimeout(r, 20));
             expect(escaped).not.toHaveBeenCalled();
         } finally { process.off('unhandledRejection', escaped); }
+    });
+});
+
+describe('after a name, the next speaker', () => {
+    const checked = (w: MeetingNamesModal): string | undefined => w.contentEl.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.dataset.control;
+    const said = (w: MeetingNamesModal): string => w.contentEl.querySelector('[aria-live]')!.textContent ?? '';
+
+    it('is chosen and said, from the top again after the last; with all named nobody is; a changed name does not move on', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        await seedMeeting(c, 2);
+        const r = await go(c);
+        await know(r, 1, ['Anna Berg', 'Bo Lund', 'Cleo Ray']);
+        const w = await show(c, r);
+        speaker(w, 'Speaker 2');
+        button(w, 'Anna Berg').click();
+        expect([checked(w), said(w)]).toEqual(['speaker-Speaker 1', 'Speaker 2: Anna Berg. Next: Speaker 1']);
+        expect(text(w)).toContain('A click names Speaker 1.');
+        button(w, 'Bo Lund').click();
+        expect([checked(w), said(w)]).toEqual(['speaker-none', 'Speaker 1: Bo Lund']);
+        expect(text(w)).toContain('A click marks who was there. To name a speaker, choose one below.');
+        speaker(w, 'Speaker 1');
+        button(w, 'Cleo Ray').click();
+        expect([slot(w, 'Speaker 1'), checked(w)]).toEqual(['Cleo Ray', 'speaker-none']);
+    });
+
+    it('a button under the speaker hands the focus to the next one', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        speaker(w, 'none');
+        type(w, 'Dora Falk');
+        key(filter(w), 'Enter');
+        speaker(w, 'Speaker 1');
+        const chip = w.contentEl.querySelector<HTMLButtonElement>('[data-control^="give-"]')!;
+        chip.focus();
+        chip.click();
+        expect((document.activeElement as HTMLElement).dataset.control).toBe('speaker-Speaker 2');
+    });
+
+    it('every choice in the window has a name of its own', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        const names = (): string[] => Array.from(w.contentEl.querySelectorAll('input[type="radio"]')).map((x) => x.getAttribute('aria-label') ?? '');
+        expect(names()).toEqual(['Speaker 1: no name yet', 'Speaker 2: no name yet', 'Someone else who was there']);
+        type(w, 'Mara Lind');
+        key(filter(w), 'Enter');
+        expect(names()[0]).toBe('Speaker 1: Mara Lind');
+        for (const el of Array.from(w.contentEl.querySelectorAll('button, input, select, textarea'))) {
+            const name = el.getAttribute('aria-label') ?? (el.tagName === 'BUTTON' ? el.textContent : el.closest('label')?.textContent);
+            expect(name, el.outerHTML).toBeTruthy();
+        }
+    });
+});
+
+describe('Skip after some names', () => {
+    it('keeps them, names only the others, and is not offered once all are named', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        type(w, 'Mara Lind');
+        key(filter(w), 'Enter');
+        expect(text(w)).toContain('The summary will say Speaker 2.');
+        type(w, 'Gus Holm');
+        key(filter(w), 'Enter');
+        expect(buttons(w).map((b) => b.textContent)).not.toContain('Skip');
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="clear-Speaker 2"]')!.click();
+        button(w, 'Skip').click();
+        await settle(r);
+        expect(r.names.people(null).map((p) => p.name)).toEqual(['Mara Lind']);
+        expect(note(c, 1)).toContain('### Mara Lind');
+        expect(model.calls.minutes[0].transcript).toContain('Speaker 2: Yes');
+    });
+});
+
+describe('suggestions follow the invite', () => {
+    const heard = (): void => { model.suggest = async () => ok([{ label: 'Speaker 1', name: 'Kenneth', basis: 'addressed', quote: 'Thank you Kenneth', atMs: 90_000 }, { label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 95_000 }]); };
+    const invite = async (w: MeetingNamesModal, r: PlaudRuntime, names: string): Promise<void> => {
+        const field = w.contentEl.querySelector<HTMLTextAreaElement>('[data-control="invite-text"]')!;
+        field.value = names;
+        field.dispatchEvent(new Event('input'));
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="invite-add"]')!.click();
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="invite-use"]')!.click();
+        await settle(r);
+    };
+
+    it('the full name for a first name; a choice between two, which "Use suggested names" leaves alone', async () => {
+        heard();
+        const c = importer({ meetingNameSpeakers: true });
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        await r.names.whenAsked();
+        const w = await show(c, r);
+        await invite(w, r, 'Anna Berg\nKenneth Ray\nKenneth Oh');
+        expect(text(w)).toContain('Suggested: Anna Berg');
+        expect(text(w)).toContain('Which one:');
+        expect(w.contentEl.querySelector('[data-control="which-Speaker 1-1"]')?.getAttribute('aria-label')).toBe('Use Kenneth Oh: Speaker 1');
+        expect(text(w)).toContain('Speaker 2: Anna Berg. They are not added to your people.');
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="which-Speaker 1-1"]')!.click();
+        expect(slot(w, 'Speaker 1')).toBe('Kenneth Oh');
+    });
+
+    it('a name that is not on the invite is asked about and never filled in', async () => {
+        heard();
+        const c = importer({ meetingNameSpeakers: true });
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        await r.names.whenAsked();
+        const w = await show(c, r);
+        await invite(w, r, 'Dora Falk');
+        expect(text(w)).toContain('Is this Kenneth? They are not on the invite.');
+        expect(buttons(w).map((b) => b.textContent)).not.toContain('Use suggested names');
+    });
+
+    it('a kept first name with an unanswered surname: the invite name is written, and the person is not renamed', async () => {
+        const c = importer();
+        await seedMeeting(c, 9);
+        const first = await go(c);
+        await know(first, 9, ['Anna']);
+        await seedMeeting(c, 1);
+        first.stop();
+        const r = await go(c);
+        const w = await show(c, r);
+        await invite(w, r, 'Anna Berg');
+        button(w, 'Anna Berg').click();
+        expect(slot(w, 'Speaker 1')).toBe('Anna Berg');
+        button(w, 'Confirm').click();
+        await settle(r);
+        expect(r.names.people(null).map((p) => p.name)).toEqual(['Anna']);
+        expect(note(c, 1)).toContain('### Anna Berg');
+        expect(model.calls.minutes.slice(-1)[0].participants).toBe('Anna Berg');
     });
 });
 

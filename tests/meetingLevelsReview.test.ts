@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Layouts in levels: only the person's own lines of the unfolded meeting are ticked (invariant 15, A9). Invented. */
+/** Only the person's own lines of the unfolded meeting are ticked (invariant 15, A9). Invented. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async (orig) => {
@@ -20,6 +20,7 @@ vi.mock('../src/commands/inboxSweepCommands', () => ({ runSendApproved: vi.fn(as
 import { en } from '../src/i18n/en';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import type { Selection } from '../src/services/meetingPipeline/meetingActionsService';
 import { emptyLedger } from '../src/services/meetingPipeline/meetingActionsLedger';
 import { buildReviewModel, type ReviewModel } from '../src/services/meetingPipeline/reviewModel';
 import { MeetingActionsReviewModal } from '../src/ui/modals/MeetingActionsReviewModal';
@@ -45,8 +46,8 @@ const NOTE = `# Plan
 const model = (): Promise<ReviewModel> => buildReviewModel([0, 1].map((i) => ({
     notePath: `m${i}.md`, title: `Meeting ${i}`, recorded: '2027-01-12', meetingId: `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`, voice: false, parsed: parseMeetingActions(NOTE, ['Nina'], false),
 })), emptyLedger(), []);
-async function open(on = true): Promise<void> {
-    const service = { open: async () => ({ ok: true, value: await model() }), reviewer: () => 'this', canSend: () => true };
+async function open(on = true, more: object = {}): Promise<void> {
+    const service = { open: async () => ({ ok: true, value: await model() }), reviewer: () => 'this', canSend: () => true, ...more };
     new MeetingActionsReviewModal({} as never, { t: en, settings: { ...DEFAULT_SETTINGS, meetingLevelsLayout: on, meetingReadWhole: true, meetingNoteFunctions: true, meetingMyNames: ['Nina'] } } as never, service as never).open();
     await flush(20);
 }
@@ -95,10 +96,35 @@ describe('ticks in levels', () => {
         set(all(0), true);
         expect(ticked(0)).toEqual([true, false]);
     });
-    it('with the setting off nothing is ticked and Select all takes the line with no owner too', async () => {
+    it('does the same in the other layouts', async () => {
         await open(false);
-        expect(ticked(0)).toEqual([false, false]);
-        set(all(0), true);
-        expect(ticked(0)).toEqual([true, true]);
+        expect(ticked(0)).toEqual([true, false]);
+    });
+    it('the own rows come first, the rest folded with its count, and the box says when only some are ticked', async () => {
+        await open();
+        const folds = Array.from(groups()[0].querySelectorAll<HTMLDetailsElement>('.ai-organiser-meeting-fold'));
+        expect(folds.map((f) => [f.querySelector('summary')!.textContent, f.open])).toEqual([['No owner yet (1)', false], ['For other people (1)', false]]);
+        expect(groups()[0].querySelector('ul')!.textContent).toContain('Order the hedge plants');
+        set(rows(0)[1], true);
+        expect(folds[0].querySelector('summary')!.textContent).toBe('No owner yet (1) · 1 ticked');
+    });
+    it('Send with a tick folded out of sight opens it and sends nothing; the next press sends what was ticked', async () => {
+        const sent: string[][] = [];
+        await open(true, { send: async (sel: Selection[]) => { sent.push(sel.map((s) => s.row.line.text)); return { ok: true, value: { sent: sel.length } }; }, afterSend: async () => undefined });
+        set(rows(0)[1], true);
+        await unfold(1);
+        set(rows(1)[0], false);
+        const send = (): void => { document.querySelector<HTMLButtonElement>('button.mod-cta')!.click(); };
+        send();
+        await flush(20);
+        expect(sent).toEqual([]);
+        expect(groups().map((g) => g.open)).toEqual([true, true]);
+        expect(groups()[0].querySelector<HTMLDetailsElement>('.ai-organiser-meeting-fold')!.open).toBe(true);
+        expect(document.querySelector('.ai-organiser-meeting-status')!.textContent).toContain('1 ticked action was folded away');
+        for (const g of groups()) g.dispatchEvent(new Event('toggle'));
+        expect(count()).toBe('1');
+        send();
+        await flush(20);
+        expect(sent).toEqual([['Book the hall']]);
     });
 });

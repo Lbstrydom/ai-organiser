@@ -75,7 +75,10 @@ describe('review window with many meetings', () => {
         await unfold(1);
         const again = groups()[0].querySelector<HTMLInputElement>('li input[type=checkbox]')!;
         expect(again.checked).toBe(true);
-        expect(send().textContent).toBe(`${en.meetingPipeline.sendSelected} (1)`);
+        // The one ticked by hand, and the own actions of the meeting that is open now
+        const own = groups()[1].querySelectorAll('.ai-organiser-meeting-rows li input[type=checkbox]:checked').length;
+        expect(own).toBeGreaterThan(0);
+        expect(send().textContent).toBe(en.meetingPipeline.sendSelected.replace('{count}', String(1 + own)));
     });
 
     it('a closed meeting with ticks says how many', async () => {

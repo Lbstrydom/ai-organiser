@@ -148,8 +148,18 @@ export function combinePeople(files: readonly PeopleFile[]): CombinedPeople {
 
 /** The people an answer puts in the room, by their id now; removed ones are gone. */
 export const presentNow = (c: CombinedPeople, a: Answer): PersonId[] => [...new Set(a.present.map((id) => c.finalId(id)).filter((id): id is string => typeof id === 'string'))].sort();
-/** The name to write for a label: the person's current name while they are kept, else the name stored with the label. */
-export const nameNow = (c: CombinedPeople, l: AnswerLabel): string => { const id = l.personId === undefined ? undefined : c.finalId(l.personId); return (id ? c.people.get(id)?.name : undefined) ?? l.name; };
+/** `name` goes on where the kept name stops ("Anna Berg" for "Anna"), and is no earlier name of theirs: it was chosen from an invite. */
+export function fullerName(p: Person, name: string): boolean {
+    const short = nameWords(p.name);
+    const long = nameWords(name);
+    return long.length > short.length && short.every((w, i) => long[i] === w) && ![p.name, ...p.aliases].some((n) => sameFullName(n, name));
+}
+/** The name to write for a label: the person's current name while they are kept (or the fuller one given), else the name stored with it. */
+export const nameNow = (c: CombinedPeople, l: AnswerLabel): string => {
+    const id = l.personId === undefined ? undefined : c.finalId(l.personId);
+    const p = id ? c.people.get(id) : undefined;
+    return p && !fullerName(p, l.name) ? p.name : l.name;
+};
 
 /** Equal for two answers that say the same, also when they were given with different ids of one person. */
 export function meaning(c: CombinedPeople, a: Answer): string {

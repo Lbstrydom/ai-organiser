@@ -83,6 +83,8 @@ export function suggestDocuments(files: readonly SuggestionCandidate[], recorded
 export interface DiskPort {
     realpath(path: string): Promise<string>;
     size(path: string): Promise<number>;
+    /** Last modified, ms since the epoch */
+    mtime?(path: string): Promise<number>;
     /** The whole file, read in portions; `stop` is asked before each one. */
     read(path: string, stop: () => boolean): Promise<Uint8Array>;
     relative(from: string, to: string): string;
@@ -98,6 +100,7 @@ export function nodeDisk(): DiskPort | null {
     return {
         realpath: (p) => new Promise((resolve, reject) => fs.realpath.native(p, (e, r) => (e ? reject(e) : resolve(r)))),
         size: async (p) => (await fs.promises.stat(p)).size,
+        mtime: async (p) => (await fs.promises.stat(p)).mtimeMs,
         read: async (p, stop) => {
             const handle = await fs.promises.open(p, 'r');
             try {
@@ -138,6 +141,8 @@ export interface SourceFile {
     name: string;
     /** Set when the file is in the vault. */
     vaultPath?: string;
+    /** For a file outside the vault, when the disk can say */
+    mtime?: number;
     bytes: Uint8Array;
 }
 
@@ -234,7 +239,8 @@ export class DocumentSources {
             // It can have grown since its size was asked.
             if (bytes && bytes.length > this.maxBytes) return err('meeting-docs-too-large');
             if (bytes.length === 0) return err('meeting-docs-unreadable');
-            return ok({ name, bytes });
+            const mtime = await disk.mtime?.(real);
+            return ok({ name, bytes, ...(mtime === undefined ? {} : { mtime }) });
         } catch {
             return err(signal.aborted ? 'meeting-docs-cancelled' : 'meeting-docs-unreadable');
         }

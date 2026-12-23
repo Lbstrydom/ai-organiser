@@ -4,10 +4,11 @@
  * User reviews changes then accepts, copies, or rejects the result.
  */
 
-import { App, Modal, Setting } from 'obsidian';
+import { App, Component, Modal, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { DiffLine, DiffStats } from '../../utils/mermaidDiff';
 import { buildDiffDisplay } from '../../utils/diffDisplay';
+import { drawChangeResult, type ResultOptions } from '../components/ChangeResultView';
 import { announceReviewOpened } from '../reviewEvents';
 
 export type ReviewAction = 'accept' | 'copy' | 'reject';
@@ -20,6 +21,9 @@ export class ReviewEditsModal extends Modal {
     private onAction: (action: ReviewAction) => void;
     private actionFired = false;
     private note?: string;
+    /** Given: the window shows the new note and what changed, and the comparison only when asked for */
+    private readonly result?: ResultOptions;
+    private component: Component | null = null;
 
     constructor(
         app: App,
@@ -28,7 +32,8 @@ export class ReviewEditsModal extends Modal {
         stats: DiffStats,
         newContent: string,
         onAction: (action: ReviewAction) => void,
-        note?: string
+        note?: string,
+        result?: ResultOptions
     ) {
         super(app);
         this.plugin = plugin;
@@ -37,6 +42,7 @@ export class ReviewEditsModal extends Modal {
         this.newContent = newContent;
         this.onAction = onAction;
         this.note = note;
+        this.result = result;
     }
 
     onOpen(): void {
@@ -47,10 +53,33 @@ export class ReviewEditsModal extends Modal {
         contentEl.addClass('ai-organiser-modal-content');
         contentEl.addClass('ai-organiser-review-edits-modal');
 
-        contentEl.createEl('h2', { text: t.title });
+        contentEl.createEl('h2', { text: this.result ? t.resultTitle : t.title });
+        if (this.result) contentEl.createEl('p', { text: t.resultNothingYet });
         // A caller's sentence on what the edit changes beyond what the diff makes obvious (absent: nothing is shown).
         if (this.note) contentEl.createEl('p', { cls: 'ai-organiser-review-edits-note', text: this.note });
 
+        if (this.result) this.drawResult(this.result);
+        else this.drawComparison(contentEl);
+        this.drawButtons();
+    }
+
+    private drawResult(result: ResultOptions): void {
+        const t = this.plugin.t.modals.reviewEdits;
+        this.component = new Component();
+        this.component.load();
+        drawChangeResult(this.contentEl.createDiv({ cls: 'ai-organiser-result' }), this.app, this.component, this.diff, this.newContent, result, t);
+        const compare = this.contentEl.createEl('button', { text: t.resultCompare, attr: { type: 'button', 'aria-expanded': 'false' } });
+        const box = this.contentEl.createDiv({ cls: 'ai-organiser-result-comparison' });
+        compare.addEventListener('click', () => {
+            const open = box.childElementCount === 0;
+            if (open) this.drawComparison(box); else box.empty();
+            compare.setText(open ? t.resultCompareHide : t.resultCompare);
+            compare.setAttribute('aria-expanded', String(open));
+        });
+    }
+
+    private drawComparison(contentEl: HTMLElement): void {
+        const t = this.plugin.t.modals.reviewEdits;
         // What is shown leaves out the plugin's own marker lines and folds long unchanged stretches; what is written is untouched.
         const display = buildDiffDisplay(this.diff);
         this.stats = display.stats;
@@ -102,17 +131,20 @@ export class ReviewEditsModal extends Modal {
             });
         }
 
-        // Action buttons
-        new Setting(contentEl)
+    }
+
+    private drawButtons(): void {
+        const t = this.plugin.t.modals.reviewEdits;
+        new Setting(this.contentEl)
             .addButton(btn => btn
-                .setButtonText(t.reject)
+                .setButtonText(this.result ? t.resultKeep : t.reject)
                 .setWarning()
                 .onClick(() => this.fireAction('reject')))
             .addButton(btn => btn
                 .setButtonText(t.copy)
                 .onClick(() => this.fireAction('copy')))
             .addButton(btn => btn
-                .setButtonText(t.accept)
+                .setButtonText(this.result ? t.resultAccept : t.accept)
                 .setCta()
                 .onClick(() => this.fireAction('accept')));
     }
@@ -124,6 +156,8 @@ export class ReviewEditsModal extends Modal {
     }
 
     onClose(): void {
+        this.component?.unload();
+        this.component = null;
         this.contentEl.empty();
         if (!this.actionFired) {
             this.actionFired = true;

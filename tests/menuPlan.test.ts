@@ -118,12 +118,16 @@ describe('what cannot run is not there', () => {
     });
 });
 
-describe('a meeting note keeps its Meetings group to this meeting', () => {
-    const NEW = ['record-audio', 'import-plaud-meetings', 'import-meeting-transcript', 'create-meeting-minutes', 'transcribe-audio'];
-    it('leaves out what starts a new meeting on a meeting note, and keeps it everywhere else', () => {
-        const meeting = ids(all(planMenu(ports({ facts: ['meeting', 'note'], isOpenFile: true, contributions: [offer('review-meeting-actions')] }).p)));
-        for (const id of NEW) expect(meeting, id).not.toContain(id);
-        expect(meeting).toContain('review-meeting-actions');
+describe('the Meetings group on a meeting note', () => {
+    const NEW = ['record-audio', 'import-plaud-meetings', 'import-meeting-transcript'];
+    it('offers what starts a new meeting on every note, after what is about this one', () => {
+        const plan = planMenu(ports({ facts: ['meeting', 'note'], isOpenFile: true, contributions: [offer('review-meeting-actions')] }).p);
+        const mine = group(plan, 'meetings')!;
+        for (const id of NEW) expect(ids(mine.anywhere), id).toContain(id);
+        expect(ids(mine.onItem)).toContain('review-meeting-actions');
+        // The open note is already minutes, so it is not offered to be made into them.
+        expect(ids(all(plan))).not.toContain('create-meeting-minutes');
+        for (const id of NEW) expect(ids(plan.top), id).not.toContain(id);
         const note = ids(group(planMenu(ports({ facts: ['note'], isOpenFile: true }).p), 'meetings')!.anywhere);
         expect(note).toContain('record-audio');
         expect(note).toContain('import-plaud-meetings');

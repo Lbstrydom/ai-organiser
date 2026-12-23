@@ -14,7 +14,9 @@ export const MAX_INVITED = 100;
 const MAX_TEXT = 40_000;
 
 const ADDRESS = /<?\s*(?:mailto:)?([\p{L}\p{N}._%+'-]+)@[\p{L}\p{N}.-]+\s*>?/giu;
-const LABEL = /^\s*(?:(?:required|optional)(?:\s+attendees?)?|to|cc|attendees?|participants?|invitees?|organi[sz]er|from)\s*:/i;
+const LABEL = /^\s*(?:(?:required|optional)(?:\s+attendees?)?|to|cc|attendees?|participants?|invitees?|(?:meeting\s+)?organi[sz]er|from|sent\s+by)\s*:|^\s*sent\s+by\b/i;
+/** `Anna Berg has invited you to …`: the name before the words is who sent it. */
+const INVITED_YOU = /^(.*?)\s+(?:has\s+)?invited\s+you\b.*$/i;
 export type InviteResponse = 'accepted' | 'tentative' | 'declined' | 'none';
 export interface InviteRow { name: string; response?: InviteResponse }
 export interface InviteText {
@@ -29,7 +31,7 @@ const answerOf = (text: string): InviteResponse | undefined => ANSWERS.find(([, 
 const ROLE_LINE = /^\s*(?:(?:meeting )?organi[sz]er|(?:required|optional)(?: attendee)?)\s*$/i;
 
 /** A line or column that says a role or an answer, not a name. */
-const NOT_A_NAME = /^(?:(?:meeting )?organi[sz]er|required(?: attendee)?|optional(?: attendee)?|accepted|declined|tentative(?:ly accepted)?|none|no response|didn'?t respond|not responded|unknown|response|attendance|attendees?|participants?|in (?:the )?meeting|invited|name|presenter|guest|external|you)$/i;
+const NOT_A_NAME = /^(?:(?:meeting )?organi[sz]er|sent by|required(?: attendee)?|optional(?: attendee)?|accepted|declined|tentative(?:ly accepted)?|none|no response|didn'?t respond|not responded|unknown|response|attendance|attendees?|participants?|in (?:the )?meeting|invited|name|presenter|guest|external|you)$/i;
 const NOT_A_PERSON = new Set(['room', 'boardroom', 'meetingroom', 'conference', 'team', 'teams', 'group', 'dept', 'department', 'staff', 'distribution', 'everyone', 'all', 'dl', 'mailbox', 'projector', 'equipment', 'zoom', 'committee', 'services', 'support', 'helpdesk', 'info', 'noreply']);
 const PARTICLE = /^(?:van|von|der|den|de|del|da|di|du|la|le|ter|ten|af|al|el|bin)\b/i;
 
@@ -100,7 +102,8 @@ export function readInvite(text: string): InviteText {
     let stated: number | null = null;
     /** The person just read, while only their role lines have followed: an answer on its own line is theirs. */
     let latest: InviteRow | undefined;
-    for (const line of lines) {
+    for (const raw of lines) {
+        const line = raw.replace(INVITED_YOU, 'From: $1');
         const header = HEADER.exec(line.trim());
         if (header) {
             section = answerOf(header[1]);

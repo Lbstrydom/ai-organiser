@@ -7,7 +7,7 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
-import { MeetingNamesService, upToDateText, type AnswerValue, type AnswerView, type Corrected, type NamesRow, type NamesView, type NextStep } from '../../services/meetingPipeline/people/meetingNamesService';
+import { MeetingNamesService, upToDateText, type AnswerValue, type AnswerView, type Corrected, type NamesRow, type NamesView, type NextStep, type SpeakerView } from '../../services/meetingPipeline/people/meetingNamesService';
 import type { ActionMove, ActionPlan, RelabelRequest, SpeakerNames } from '../../services/meetingPipeline/people/relabelActions';
 import { ACTIONS_CHANGED } from '../../services/meetingPipeline/meetingActionsService';
 import { sameNameKey } from '../../services/meetingPipeline/people/meetingPeople';
@@ -15,7 +15,7 @@ import type { MeetingId } from '../../services/meetingPipeline/people/peopleFile
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { listen } from '../utils/domUtils';
 import { PeopleChips, chosen, typed, type Choice, type PeopleEditing } from '../components/PeopleChips';
-import { InvitePanel, inviteChoices } from '../components/InvitePanel';
+import { InvitePanel, chosenAs, inviteChoices } from '../components/InvitePanel';
 import { loadInvite, noInvite, saveInvite, type Invite } from '../../services/meetingPipeline/people/inviteStore';
 import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
@@ -37,6 +37,7 @@ import { whenReviewOpens } from '../reviewEvents';
 import { titleWithoutDay } from '../../utils/dateInTitle';
 import { unnamedLabels, joinLabels } from '../../services/meetingPipeline/people/unnamedLabels';
 import { nameContainer } from '../utils/domUtils';
+import { suggestName, type NameOption } from '../../services/meetingPipeline/people/suggestName';
 import { DRAFT_KEY, clearDraft, loadDraft, saveDraft, type DraftPorts, type DraftPerson } from './meetingNamesDraft';
 
 /** The rows this window can do something with; the others only say what they wait for. */
@@ -176,7 +177,7 @@ export class MeetingNamesModal extends Modal {
             if (x.id === undefined) return typed(x.name);
             const id = c.finalId(x.id);
             const p = id ? c.people.get(id) : undefined;
-            return p ? chosen(p) : null;
+            return p ? chosenAs(p, x.name) : null;
         };
         const labels = new Set(v.speakers.map((s) => s.label));
         for (const [label, x] of d.slots) { const k = back(x); if (k && labels.has(label)) this.slots.set(label, k); }
@@ -356,7 +357,10 @@ export class MeetingNamesModal extends Modal {
 
     /** A person by the name in the call: who is kept under it, or who was named for this meeting by a part of it */
     private known(name: string): Choice {
-        const p = this.names.knownAs(name);
+        const invited = this.invite.invited.length > 0 ? this.suggestFor(name) : null;
+        if (invited?.kind === 'one' && invited.sure) return this.choiceOf(invited);
+        // Several on the invite fit: no kept person is taken for one of them by the first name alone.
+        const p = invited?.kind === 'which' ? undefined : this.names.knownAs(name);
         if (p) return chosen(p);
         const there = [...(this.view?.current?.present ?? []), ...(this.view?.current?.labels ?? []).flatMap((l) => (l.personId === undefined ? [] : [{ id: l.personId, name: l.name }]))];
         const e = this.added?.evidence;
@@ -364,9 +368,25 @@ export class MeetingNamesModal extends Modal {
         const one = there.find((x) => x.name === part);
         return one ? chosen(one) : typed(name);
     }
+    private suggestFor(heard: string): ReturnType<typeof suggestName> { return suggestName(heard, this.invite.invited, this.names.store.get()); }
+    private choiceOf({ name, personId }: NameOption): Choice {
+        const p = personId === undefined ? undefined : this.names.store.get().people.get(personId);
+        return p ? chosenAs(p, name) : typed(name);
+    }
+    /** False for a first name that several on the invite have: it is not filled in by itself. */
+    private usable(name: string): boolean { return this.invite.invited.length === 0 || this.suggestFor(name)?.kind !== 'which' || this.known(name).key.startsWith('id:'); }
+    /** The name to fill in for a speaker without asking: from the added transcript, else the guess. Null: nothing is sure. */
+    private sureName(s: SpeakerView): string | null {
+        const clear = this.clearNames().get(s.label);
+        const heard = clear ?? (this.guessCounts(s.label) ? s.suggested?.heard : undefined);
+        if (heard === undefined) return null;
+        const found = this.suggestFor(heard);
+        if (clear !== undefined && this.invite.invited.length === 0) return this.usable(clear) || found?.kind !== 'which' ? clear : null;
+        return found?.kind === 'one' && found.sure ? found.name : null;
+    }
     /** Speakers whose name is another one than the call's own transcript clearly gives them */
     private otherNames(): Array<{ label: string; was: string; now: Choice }> {
-        return [...this.clearNames()].flatMap(([label, name]) => {
+        return [...this.clearNames()].filter(([, name]) => this.usable(name)).flatMap(([label, name]) => {
             const was = this.slots.get(label);
             const now = this.known(name);
             return !was || was.key === now.key || sameNameKey(was.name) === sameNameKey(now.name) ? [] : [{ label, was: was.name, now }];
@@ -375,7 +395,7 @@ export class MeetingNamesModal extends Modal {
     /** Every clear name, also where another one stood. Who stood there was in the meeting all the same, unless it is the same name spelled another way. */
     private replaceNames(): void {
         const before = [...this.slots.values()];
-        const clear = [...this.clearNames()].map(([label, name]) => [label, this.known(name)] as const);
+        const clear = [...this.clearNames()].filter(([, name]) => this.usable(name)).map(([label, name]) => [label, this.known(name)] as const);
         for (const [label, c] of clear) { this.slots.set(label, c); this.people.keep(c); }
         const placed = new Set(clear.map(([, c]) => c.key));
         // A speaker who is several people, named as somebody whose own place is now known.
@@ -396,7 +416,7 @@ export class MeetingNamesModal extends Modal {
     private useAllClear(): void { this.fillIn(this.clearNames()); }
     private fillIn(names: Iterable<readonly [string, string]>): void {
         for (const [label, name] of names) {
-            if (this.slots.has(label)) continue;
+            if (this.slots.has(label) || !this.usable(name)) continue;
             const c = this.known(name);
             this.slots.set(label, c);
             this.people.keep(c);
@@ -459,7 +479,8 @@ export class MeetingNamesModal extends Modal {
         for (const l of v.current?.labels ?? []) {
             // Names that were only suggested before are not turned into people by opening the window.
             if (l.personId === undefined) continue;
-            const c = chosen({ id: l.personId, name: l.name });
+            const p = this.names.store.get().people.get(l.personId);
+            const c = p ? chosenAs(p, l.name) : chosen({ id: l.personId, name: l.name });
             this.slots.set(l.label, c);
             // A saved answer lists its speakers as present too. That is not the person saying so apart from the speaker.
             this.ticked.delete(c.key);
@@ -470,7 +491,7 @@ export class MeetingNamesModal extends Modal {
         this.people.sort(v.folder, this.present());
         this.invite = loadInvite(this.app, v.meetingId);
         this.showInvited();
-        // Opening says who is meant by a click; after a name nobody is chosen by itself (see pick).
+        // The first speaker without a name; after a name the next one (see pick).
         this.selected = v.readOnly ? null : v.speakers.find((s) => !this.slots.has(s.label))?.label ?? null;
         const file = v.audioPath === null ? null : this.app.vault.getAbstractFileByPath(v.audioPath);
         this.audioUrl = file instanceof TFile ? this.app.vault.getResourcePath(file) : null;
@@ -668,24 +689,41 @@ export class MeetingNamesModal extends Modal {
         this.render();
     }
 
-    /** A click on a person: the chosen speaker, and so present. Without one: only present. The next speaker is never chosen by itself: clicking who was there would name the speakers in that order. */
+    /** A click on a person: the chosen speaker, and so present. Without one: only present. A speaker named for the first time hands on to the next one without a name; the window says where a click goes. */
     private pick({ key, name, ref }: Choice): void {
         const c: Choice = { key, name, ref };
         const label = this.selected;
         const was = label === null ? undefined : this.slots.get(label);
+        let next: string | null = null;
+        const named = label !== null && !was;
         if (label !== null) {
             if (was?.key === c.key) { this.slots.delete(label); } else {
                 this.slots.set(label, c);
-                this.selected = null;
+                if (named) next = this.unnamedAfter(label);
+                this.selected = next;
             }
         } else if (this.isPresent(c.key)) {
             this.ticked.delete(c.key);
             for (const [l, s] of [...this.slots]) if (s.key === c.key) this.slots.delete(l);
         } else this.ticked.set(c.key, c);
         this.people.keep(c);
-        if (label === null || !this.slots.has(label)) this.live.setText(this.sayPresent(c));
-        else this.live.setText([`${label}: ${c.name}`, ...(was ? [this.sayPresent(was)] : [])].join('. '));
+        if (label === null || (was?.key === c.key && !this.slots.has(label))) this.live.setText(this.sayPresent(c));
+        else this.live.setText([`${label}: ${c.name}`, ...(was ? [this.sayPresent(was)] : []), ...(next === null ? [] : [this.t.nextSpeaker.replace('{label}', () => next)])].join('. '));
+        const focused = (this.body.ownerDocument.activeElement as HTMLElement | null)?.dataset?.control ?? '';
         this.render();
+        if (named) this.showSpeaker(next ?? label, next !== null, focused);
+    }
+    private unnamedAfter(label: string): string | null {
+        const all = this.view?.speakers.map((s) => s.label) ?? [];
+        const at = all.indexOf(label);
+        return [...all.slice(at + 1), ...all.slice(0, at)].find((l) => !this.slots.has(l)) ?? null;
+    }
+    /** After a name: the next speaker is brought into view. The focus stays in the people, or goes to that speaker when its button is gone. */
+    private showSpeaker(label: string, scroll: boolean, focused: string): void {
+        const radio = this.body.querySelector<HTMLElement>(`[data-control="${CSS.escape(`speaker-${label}`)}"]`);
+        if (!radio) return;
+        if (!focused.startsWith('person-') && focused !== 'filter') radio.focus({ preventScroll: true });
+        if (scroll) radio.closest<HTMLElement>('.ai-organiser-names-speaker')?.scrollIntoView?.({ block: 'nearest' });
     }
 
     // ---- drawing -------------------------------------------------------------------------------------------------------------------
@@ -838,11 +876,11 @@ export class MeetingNamesModal extends Modal {
         if (v.speakers.length === 0) return;
         const list = el.createDiv({ attr: { role: 'radiogroup' } });
         nameContainer(list, t.speakersHeading);
-        const radio = (row: HTMLElement, value: string | null, text: string): HTMLElement => {
+        const radio = (row: HTMLElement, value: string | null, text: string, spoken: string): HTMLElement => {
             const label = row.createEl('label', { cls: 'ai-organiser-names-slot' });
-            const input = label.createEl('input', { type: 'radio', attr: { name: 'ai-organiser-names-speaker', 'data-control': `speaker-${value ?? 'none'}` } });
+            const input = label.createEl('input', { type: 'radio', attr: { name: 'ai-organiser-names-speaker', 'data-control': `speaker-${value ?? 'none'}`, 'aria-label': spoken } });
             input.checked = this.selected === value;
-            this.parts.push(listen(input, 'change', () => { this.selected = value; this.render(); }));
+            this.parts.push(listen(input, 'change', () => { this.selected = value; this.live.setText(value === null ? t.clickSaysThere : t.clickNames.replace('{label}', () => value)); this.render(); }));
             label.createSpan({ text });
             return label;
         };
@@ -850,7 +888,7 @@ export class MeetingNamesModal extends Modal {
             const row = list.createDiv({ cls: `ai-organiser-names-speaker${this.selected === s.label ? ' is-selected' : ''}` });
             const line = row.createDiv({ cls: 'ai-organiser-names-line' });
             const slot = this.slots.get(s.label);
-            const label = radio(line, s.label, s.label);
+            const label = radio(line, s.label, s.label, `${s.label}: ${slot?.name ?? t.noName.toLowerCase()}`);
             label.createSpan({ cls: slot ? 'ai-organiser-names-filled' : 'ai-organiser-text-muted', text: slot?.name ?? t.noName, attr: { 'data-slot': s.label } });
             if (slot) this.button(line, t.clear, `clear-${s.label}`, () => this.clear(s.label)).setAttribute('aria-label', `${t.clear} ${s.label}`);
             const url = this.audioUrl;
@@ -861,16 +899,35 @@ export class MeetingNamesModal extends Modal {
             if (this.selected === s.label) this.drawGive(row, s.label);
             for (const q of s.quotes) this.drawQuote(row, v, q.at, q.text);
             if (panel) { this.panel.drawSpeaker(row, this.parts, panel, s.label, (name) => this.known(name).key === slot?.key || sameNameKey(name) === sameNameKey(slot?.name ?? '')); this.panel.drawSplit(row, this.parts, panel, s.label); }
-            if (s.suggested && !slot && this.guessCounts(s.label)) {
-                const { name, quote, personId } = s.suggested;
-                const hint = row.createDiv({ cls: 'ai-organiser-names-suggested' });
-                hint.createSpan({ text: t.suggested.replace('{name}', () => name) });
-                if (quote !== '') hint.createSpan({ cls: 'ai-organiser-text-muted', text: ` “${quote}” (${formatClock(s.suggested.at)})` });
-                this.button(hint, t.use, `use-${s.label}`, () => { this.selected = s.label; this.pick(personId === undefined ? typed(name) : chosen({ id: personId, name })); }).setAttribute('aria-label', `${t.use} ${name}: ${s.label}`);
-            }
+            if (!slot) this.drawSuggestion(row, s);
         }
         const also = list.createDiv({ cls: `ai-organiser-names-speaker${this.selected === null ? ' is-selected' : ''}` });
-        radio(also, null, t.alsoThere);
+        radio(also, null, t.alsoThereRadio, t.alsoThereRadio);
+    }
+
+    /** Who this speaker may be. A clear name of the added transcript has its own row, so it is repeated only when the invite says more. */
+    private drawSuggestion(row: HTMLElement, s: SpeakerView): void {
+        const t = this.t;
+        const clear = this.clearNames().get(s.label);
+        const guess = clear === undefined && this.guessCounts(s.label) ? s.suggested : undefined;
+        const heard = clear ?? guess?.heard;
+        const found = heard === undefined ? null : this.suggestFor(heard);
+        if (!found || (clear !== undefined && (this.invite.invited.length === 0 || (found.kind === 'one' && found.sure && found.name === clear)))) return;
+        const hint = row.createDiv({ cls: 'ai-organiser-names-suggested' });
+        const say = (): void => { if (guess && guess.quote !== '') hint.createSpan({ cls: 'ai-organiser-text-muted', text: ` “${guess.quote}” (${formatClock(guess.at)})` }); };
+        const use = (option: NameOption, text: string, control: string): void => {
+            this.button(hint, text, control, () => { this.selected = s.label; this.pick(this.choiceOf(option)); }).setAttribute('aria-label', `${t.use} ${option.name}: ${s.label}`);
+        };
+        if (found.kind === 'which') {
+            hint.createSpan({ text: t.whichOne });
+            say();
+            found.options.forEach((o, i) => use(o, o.name, `which-${s.label}-${i}`));
+            return;
+        }
+        hint.createSpan({ text: (found.sure ? t.suggested : t.isThis).replace('{name}', () => found.name) });
+        if (found.why === 'not-on-invite') hint.createSpan({ text: ` ${t.notInvited}` });
+        say();
+        use(found, t.use, `use-${s.label}`);
     }
 
     /**
@@ -1000,10 +1057,13 @@ export class MeetingNamesModal extends Modal {
             if (this.ahead) confirm.setAttribute('aria-describedby', says.id); else confirm.removeAttribute('aria-describedby');
         };
         this.drawAhead();
-        choice(t.skip, 'skip', v.speakers.length > 0 ? t.skipSays.replace('{labels}', v.speakers.map((s) => s.label).join(', ')) : t.skipNoLabels, () => { void this.answer('labels', { present: [], labels: [] }); });
+        // Skip keeps what was chosen: only the speakers still without a name stay numbers. With all of them named there is nothing to skip.
+        const kept = this.present().length > 0;
+        const unnamed = unnamedLabels(v.speakers.map((s) => s.label), this.slots);
+        if (!kept) choice(t.skip, 'skip', v.speakers.length > 0 ? t.skipSays.replace('{labels}', v.speakers.map((s) => s.label).join(', ')) : t.skipNoLabels, () => { void this.answer('labels', { present: [], labels: [] }); });
+        else if (unnamed.length > 0) choice(t.skip, 'skip', t.skipSays.replace('{labels}', () => joinLabels(unnamed)), () => this.confirm());
         // Exactly the names listed here when it is pressed.
-        const matched = this.clearNames();
-        const suggested = v.speakers.filter((s) => !this.slots.has(s.label)).flatMap((s) => { const name = matched.get(s.label) ?? (this.guessCounts(s.label) ? s.suggested?.name : undefined); return name === undefined ? [] : [{ label: s.label, name }]; });
+        const suggested = v.speakers.filter((s) => !this.slots.has(s.label)).flatMap((s) => { const name = this.sureName(s); return name === null ? [] : [{ label: s.label, name }]; });
         if (suggested.length > 0 && this.present().length > 0) {
             // The person has answered in part: their choice stays, the rest is filled in, and Confirm is the answer.
             choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedFills}`, () => this.fillIn(suggested.map((s) => [s.label, s.name])));

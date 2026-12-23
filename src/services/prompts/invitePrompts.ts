@@ -9,6 +9,7 @@ Read the names of the people on this meeting invite or attendee list.
 <requirements>
 - One entry per line of the list, from top to bottom. Only people and section headers. Leave out meeting rooms, equipment, groups, teams and distribution lists.
 - A section header with its count, such as "Accepted: 3" or "Didn't respond: 4", is its own entry, written as shown, in its place before the people under it.
+- A line that says who sent or organised the invite ("Organizer: name", "From: name", "name invited you") is its own entry, written as "Organizer: name" with the name as written.
 - The initials in a coloured circle beside a name are not a person. "Required", "Optional" and "Organizer" under a name are not entries.
 - Give each name as it is written, including a surname written first. Do not correct, complete or guess a name, and do not add one that is not written.
 - A person shown only by an e-mail address: give the address as it is written.

@@ -7,6 +7,7 @@ import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { computeLineDiff, getDiffStats, hasMeaningfulChanges } from './mermaidDiff';
 import { ReviewEditsModal, type ReviewAction } from '../ui/modals/ReviewEditsModal';
+import type { ResultOptions } from '../ui/components/ChangeResultView';
 export type { ReviewAction } from '../ui/modals/ReviewEditsModal';
 
 /**
@@ -21,7 +22,8 @@ export function showReviewOrApply(
     oldContent: string,
     newContent: string,
     applyFn: () => void | Promise<void>,
-    note?: string
+    note?: string,
+    result?: ResultOptions
 ): Promise<ReviewAction> {
     // Fast exit — skip O(m*n) diff when feature is off
     if (!plugin.settings.enableReviewedEdits) {
@@ -55,7 +57,8 @@ export function showReviewOrApply(
                 // 'reject' — do nothing
                 resolve(action);
             })(); },
-            note
+            note,
+            result
         );
         modal.open();
     });

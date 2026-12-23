@@ -128,11 +128,11 @@ export class MeetingRecords {
 }
 
 export type NoteState = 'there' | 'gone' | 'unknown';
-const OWN = /^([\w-]+)\.(record|written)\.json$/;
+const OWN = /^([\w-]+)\.(record|written|lines)\.json$/;
 
 /**
- * Let go of what is no longer needed: a record 30 days after it was used, and both files once the meeting's note has been gone for 30 days.
- * The first look that misses the note only notes the day; a note that is back (moved, restored) clears it. Only these two kinds of file.
+ * Let go of what is no longer needed: a record 30 days after it was used, and every file once the meeting's note has been gone for 30 days.
+ * The first look that misses the note only notes the day; a note that is back (moved, restored) clears it. Only these three kinds of file.
  */
 export async function clearOldWork(p: Omit<RecordPorts, 'sha'>, noteState: (meetingId: string) => NoteState): Promise<void> {
     const now = p.now();

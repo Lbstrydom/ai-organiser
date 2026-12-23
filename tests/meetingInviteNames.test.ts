@@ -5,6 +5,7 @@ import { displayName, nearName, sameFullName } from '../src/services/meetingPipe
 import { addPatch, applyPatch, combinePeople, keptPerson, matchInvitee, matchSuggestion, renamePatch, sameNameKey, answerPatch, presentNow } from '../src/services/meetingPipeline/people/meetingPeople';
 import { emptyPeopleFile, type PeopleFile } from '../src/services/meetingPipeline/people/peopleFile';
 import { idOf } from './helpers/testUtils';
+import { buildInvitePicturePrompt } from '../src/services/prompts/invitePrompts';
 
 function kept(...names: string[]): PeopleFile {
     let file = emptyPeopleFile('aaaaaaaaaaaaaaaa');
@@ -121,5 +122,22 @@ describe('lists written other ways', () => {
     it('ignores a title before the surname, and a hyphen in another order', () => {
         expect(sameFullName('Dr. Berg, Anna', 'Anna Berg')).toBe(true);
         expect(sameFullName('Anne-Marie Dubois-Holm', 'Dubois Holm Anne Marie')).toBe(true);
+    });
+});
+
+describe('who sent the invite', () => {
+    it.each([
+        'Mara Lind invited you', 'Mara Lind has invited you to Budget review', 'Sent by Mara Lind', 'Sent by: Mara Lind', 'Meeting organizer: Mara Lind',
+        'Organizer: Mara Lind', 'From: Lind, Mara', 'Mara Lind (Organizer)',
+    ])('is a person, and the header words are not: %s', (line) => {
+        expect(parseInvite(line)).toEqual(['Mara Lind']);
+    });
+
+    it('is one person when the list names them too', () => {
+        expect(parseInvite('Mara Lind invited you\nRequired: Mara Lind; Gus Holm\nSent by\nMeeting organizer')).toEqual(['Mara Lind', 'Gus Holm']);
+    });
+
+    it('is asked of the model too', () => {
+        expect(buildInvitePicturePrompt(1)).toContain('"Organizer: name"');
     });
 });
