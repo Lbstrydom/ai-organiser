@@ -390,6 +390,10 @@ second reading tells the same matters twice. Where a line of the brief says "a s
 a speaker who is named now, and the line opens "A speaker said" (asked, noted and the like), the name goes there (`speakersNamed`; anything unclear is left). Any rewrite that does come from the
 names keeps the layout the note has, whatever the setting says now (`ownLayout`).
 
+**A line claims no other status than the talk bears out** (2026-12-23, levels): a proposal is "Proposed" (nothing records a refusal);
+an action done during the meeting is state `done`, never under Dropped (a small one is left out); the summary keeps how firm the words
+were; a role written as words ("Project owners": a word in lower case) is not marked as away; a name said letter by letter keeps its bullet lead.
+
 ## Reading the whole meeting at once (default off)
 
 `meetingReadWhole` (default off; anything but `true` is off, and then no request, file or note differs: `tests/minutesOffPath.test.ts`,
