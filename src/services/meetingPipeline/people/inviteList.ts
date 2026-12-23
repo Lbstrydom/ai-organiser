@@ -99,7 +99,9 @@ export function readInvite(text: string): InviteText {
     const lines = text.slice(0, MAX_TEXT).split(/\r?\n/);
     // A list with role lines under the names, or with several entries of `Surname, First`, writes names surname first: a comma there does
     // not part two people. A labelled line (`Required: A B, C D`) says nothing either way.
-    const reversed = lines.flatMap((l) => l.split(/[\t;•]/)).filter((e) => !LABEL.test(e) && e.replace(ADDRESS, '').split(',').length === 2).length;
+    // Two words on each side of the comma say nothing: 'Anna Berg, Bo Lund' is two people
+    const turned = (e: string): boolean => { const s = e.replace(ADDRESS, '').split(',').map((p) => p.trim()); return s.length === 2 && (PARTICLE.test(s[0]) || s.some((p) => p.split(/\s+/).length !== 2)); };
+    const reversed = lines.flatMap((l) => l.split(/[\t;•]/)).filter((e) => !LABEL.test(e) && turned(e)).length;
     const surnameFirst = reversed > 1 || lines.some((l) => ROLE_LINE.test(l) || HEADER.test(l.trim()));
     const rows: InviteRow[] = [];
     let section: InviteResponse | undefined;

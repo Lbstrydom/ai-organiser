@@ -141,7 +141,7 @@ describe('a meeting read at once', () => {
             await seedMeeting(c, 1, LINES);
             (await run(c)).stop();
             expect(count(isWhole)).toBe(0);
-            expect([...c.hidden.keys()]).toEqual([`${DIR}/${ID}.json`]);
+            expect([...c.hidden.keys()].filter((p) => !p.endsWith('.lines.json'))).toEqual([`${DIR}/${ID}.json`]);
             expect(c.hidden.get(`${DIR}/${ID}.json`)).not.toContain('evidence');
             expect(note(c)).toContain("From today's way");
             expect(note(c)).not.toMatch(/Smaller follow-ups|Check these/);

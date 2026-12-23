@@ -112,6 +112,7 @@ describe('lists written other ways', () => {
     it('keeps two full names with a comma between them as two people, whatever else is in the list', () => {
         expect(parseInvite('Required: Anna Berg, Bo Lund; Optional: Dora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
         expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional: Dora Falk, Eva Holm')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk', 'Eva Holm']);
+        expect(parseInvite('Anna Berg, Bo Lund\nCara Dahl, Dan Ek')).toEqual(['Anna Berg', 'Bo Lund', 'Cara Dahl', 'Dan Ek']);
     });
     it('reads a labelled list as separate people even with role lines or headers around it', () => {
         expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional\nDora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);

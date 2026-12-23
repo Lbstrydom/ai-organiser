@@ -109,6 +109,12 @@ describe('diff utility (unit logic)', () => {
 // ── showReviewOrApply bypass paths ──────────────────────────────────────────
 
 describe('showReviewOrApply bypass paths', () => {
+    it.each([['with the review off', false, 'new'], ['without a change', true, 'old']])('waits for the write %s', async (_n, enableReviewedEdits, next) => {
+        let written = false;
+        await showReviewOrApply(makePlugin({ enableReviewedEdits }), 'old', next, async () => { await new Promise((r) => setTimeout(r, 5)); written = true; });
+        expect(written).toBe(true);
+    });
+
     it('applies directly and skips diff when setting is disabled', async () => {
         const applyFn = vi.fn();
         const action = await showReviewOrApply(makePlugin({ enableReviewedEdits: false }), 'old', 'new', applyFn);
