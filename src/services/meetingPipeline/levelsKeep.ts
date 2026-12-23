@@ -5,6 +5,7 @@
  */
 import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
 import { LEVELS_HEADING, type LevelsV1, type Topic } from './execBriefShape';
+import { WHY_LINE } from './meetingActions';
 import { MINUTES_CLOSE, MINUTES_OPEN, GLANCE_CLOSE, GLANCE_OPEN, fencedLines, sectionEnd } from './meetingNoteFormat';
 import { secondsOf } from './meetingFunctions';
 import { heldBy } from './priorMatters';
@@ -29,7 +30,7 @@ function inShortOf(note: string): ExecBriefV1['bottom'] | null {
     if (start < 0) return null;
     const bullets = lines.slice(start + 1, sectionEnd(lines, fencedLines(lines), start + 1))
         .filter((l) => l.startsWith('- ') && !codeLine(l)).map((l) => ({ text: l.slice(2).trim(), ids: [], by: 'model' as const }));
-    return bullets.length >= 1 && bullets.length <= 2 ? bullets : null;
+    return bullets.length >= 1 ? bullets : null;
 }
 
 /** The brief to store with a remade note: the new reading's decisions, open matters and actions, the note's reading layers */
@@ -98,6 +99,7 @@ const calloutOf = (item: readonly string[]): { title: string; at?: string } => {
     return { title: head?.[1] ?? '', ...(head?.[2] ? { at: head[2] } : {}) };
 };
 const ALSO = 'Also said';
+const MOVED_WHY = /^> - \*\*Why:\*\* /;
 const textOf = (line: string): string => line.replace(/^>\s?/, '').replace(/^\s*- /, '').replace(/\*\*/g, '');
 
 /** The words the old brief showed: what is not among them is new, and what is but stands no more was taken out by the person */
@@ -116,6 +118,9 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
     const out = rendered.split('\n');
     const shown = note.map(textOf).filter((t) => t.trim() !== '' && !t.startsWith('#'));
     const had = hadOf(kept.prior);
+    // A reason the new making moved off an action line into a topic: the kept topics must hold it too. The note's own Why lines do not
+    // count, since the list they stand in may be replaced
+    const held = note.filter((l) => !WHY_LINE.test(l)).map(textOf).filter((t) => t.trim() !== '');
     const fresh = (line: string): boolean => { const t = textOf(line); return !heldBy(t, shown) && !heldBy(t, had); };
 
     const headings = [LEVELS_HEADING.topics, LEVELS_HEADING.changes, LEVELS_HEADING.meaning, LEVELS_HEADING.questions, LEVELS_HEADING.terms];
@@ -139,6 +144,15 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
             const added = (next ?? []).slice(1).filter((l) => textOf(l).trim() !== '' && fresh(l));
             const merged = old ? [...old, ...added] : added.length > 0 ? [`> [!note]- ${ALSO}`, ...added] : undefined;
             items = [...mine.filter((i) => calloutOf(i).title !== ALSO && !changed(i)), ...news.filter(changed), ...(merged ? [merged] : [])];
+            for (const item of news.filter((i) => !changed(i))) {
+                const title = calloutOf(item).title;
+                const reasons = item.filter((l) => MOVED_WHY.test(l) && !heldBy(textOf(l), held));
+                if (reasons.length === 0) continue;
+                const at = items.findIndex((i) => calloutOf(i).title === title);
+                const to = at >= 0 ? at : items.findIndex((i) => calloutOf(i).title === ALSO);
+                if (to >= 0) items[to] = [...items[to], ...reasons];
+                else items.push([`> [!note]- ${ALSO}`, ...reasons]);
+            }
         } else {
             items = [...mine, ...news.filter((i) => fresh(i[0]))];
         }

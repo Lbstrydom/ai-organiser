@@ -40,8 +40,7 @@ export interface Change { id: string; text: string; from?: string; who?: string;
 /** `id`: the open question of the reading it answers, which then has no line of its own */
 export interface QA { id?: string; q: string; a?: string; at?: string }
 /** `bullets`: the most under one topic of an information meeting that teaches; a working meeting takes {@link WORKING_BULLETS} */
-export const LEVELS_BOUNDS = { topics: 14, bullets: 8, changes: 8, meaning: 5, questions: 12, terms: 10, title: 80, lead: 40, text: 280, short: 5, shortWords: 120 } as const;
-export const WORKING_BULLETS = 6;
+export const LEVELS_BOUNDS = { topics: 60, bullets: 40, changes: 60, meaning: 60, questions: 80, terms: 80, asks: 60, title: 160, lead: 80, text: 2000, short: 20, ids: 40 } as const;
 
 export type SectionId = 'bottom' | 'decided' | 'open' | 'next' | 'agenda' | 'worth' | 'added' | 'detail';
 

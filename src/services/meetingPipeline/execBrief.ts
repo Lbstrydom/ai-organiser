@@ -637,7 +637,7 @@ export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     const chars = v.levels === undefined ? BRIEF_BOUNDS.bulletChars : LEVELS_BOUNDS.text;
     for (const b of v.bottom) {
         if (!isRecord(b) || (b.by !== 'model' && b.by !== 'code') || !Array.isArray(b.ids) || !b.ids.every((id) => typeof id === 'string' && ID.test(id))) return false;
-        if (b.by === 'model' ? !text(b.text, chars) || (b.ids.length === 0 && v.levels === undefined) || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, chars) || b.ids.length > 0) return false;
+        if (b.by === 'model' ? !text(b.text, chars) || (b.ids.length === 0 && v.levels === undefined) || b.ids.length > (v.levels === undefined ? BRIEF_BOUNDS.bulletIds : LEVELS_BOUNDS.ids) : !plain(b.text, chars) || b.ids.length > 0) return false;
     }
     if (v.bottom.some((b) => (b as { by: string }).by === 'code') && v.bottom.length !== 1) return false;
     const s = v.sections;
