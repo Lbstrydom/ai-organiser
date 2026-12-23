@@ -496,7 +496,8 @@ export class MeetingActionsReviewModal extends Modal {
         this.status?.setText(plural(this.plugin.t.meetingPipeline.tickedWereFolded, hidden.length));
         hidden[0].box.focus();
         hidden[0].box.scrollIntoView?.({ block: 'center' });
-        return true;    }
+        return true;
+    }
 
     private renderFooter(el: HTMLElement, canAct: boolean): void {
         this.status = el.createEl('p', { cls: 'ai-organiser-meeting-status', attr: { role: 'status' } });
