@@ -3,9 +3,9 @@ import type { TFile } from 'obsidian';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTFile, mockNotices } from './mocks/obsidian';
 
-const seen = vi.hoisted(() => ({ windows: [] as ShareMeetingOptions[], wrote: [] as Array<{ html: string; plain: string }>, answer: 'rich' as 'rich' | 'plain' | 'failed' }));
+const seen = vi.hoisted(() => ({ windows: [] as ShareMeetingOptions[], wrote: [] as Array<{ html: string; plain: string }>, answer: 'rich' as 'rich' | 'plain' | 'failed' | 'throws' }));
 vi.mock('../src/ui/modals/ShareMeetingModal', () => ({ ShareMeetingModal: class { constructor(_app: unknown, private readonly o: ShareMeetingOptions) {} open(): void { seen.windows.push(this.o); } } }));
-vi.mock('../src/ui/utils/richClipboard', () => ({ writeRichClipboard: (c: { html: string; plain: string }) => { seen.wrote.push(c); return Promise.resolve(seen.answer); } }));
+vi.mock('../src/ui/utils/richClipboard', () => ({ writeRichClipboard: (c: { html: string; plain: string }) => { seen.wrote.push(c); return seen.answer === 'throws' ? Promise.reject(new Error('x')) : Promise.resolve(seen.answer); } }));
 
 import { openShareMeeting } from '../src/commands/shareMeetingCommand';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
@@ -61,7 +61,10 @@ describe('Share this meeting', () => {
         seen.answer = 'failed';
         expect(await o.run('copy', all(o))).toBe(false);
         expect(mockNotices[0]).toBe(t.shareCopiedPlain);
+        seen.answer = 'throws';
+        expect(await o.run('actions', all(o))).toBe(false);
         expect(mockNotices[1]).toContain('Nothing was copied.');
+        expect(mockNotices[2]).toBe(mockNotices[1]);
     });
 
     it('opens no window for a note that is no meeting, for another file, or for a meeting not processed yet', async () => {

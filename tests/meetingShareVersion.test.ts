@@ -143,6 +143,28 @@ describe('every layout gives the same short version', () => {
     });
 });
 
+describe('what the audit found', () => {
+    const plain = (doc: MeetingDocument): string => buildShareCopy(selected(snapOf(doc), { details: false, out: new Set() }), LABELS).plain;
+    const withPoints = (...runs: Array<Array<{ text: string; bold?: boolean }>>): MeetingDocument => ({ kind: 'meeting', title: 'T', leftOut: [], sections: [{ id: 'decided', blocks: runs.map((r) => ({ type: 'item' as const, level: 0, ordered: false, list: 1, start: 1, runs: r })) }] });
+
+    it('bold changes nothing about which time goes and which stays', () => {
+        const said = plain(withPoints(
+            [{ text: 'Order the plants (' }, { text: '01:20', bold: true }, { text: ')' }],
+            [{ text: 'Lunch is ' }, { text: 'at', bold: true }, { text: ' (12:30)' }],
+            [{ text: 'Plant it', bold: true }, { text: ' (02:10)' }],
+        ));
+        expect(said).toContain('- Order the plants\n- Lunch is at (12:30)\n- Plant it');
+        expect(said).not.toMatch(/01:20|02:10/);
+    });
+
+    it('a section that stands twice goes out whole', () => {
+        const act = (owner: string, text: string) => ({ id: 'actions' as const, actions: [{ owner, runs: [{ text }], done: false }] });
+        const twice = withPoints([{ text: 'First' }]);
+        const doc = { ...twice, sections: [...twice.sections, act('Anna', 'Dig'), ...withPoints([{ text: 'Second' }]).sections, act('Ben', 'Water')] };
+        expect(plain(doc)).toContain('Decided\n- First\n- Second\n\nActions\n\nAnna\n- Dig\n\nBen\n- Water');
+    });
+});
+
 describe('the order and the people', () => {
     const titles = (doc: MeetingDocument, details: boolean): string[] => selected(snapOf(doc), { details, out: new Set() }).sections.map((s) => s.id);
 

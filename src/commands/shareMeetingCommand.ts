@@ -17,9 +17,15 @@ import { currentNoteText, formatDate, leftOutText, saveMeetingAsWord, shareLabel
 
 const tell = (plugin: AIOrganiserPlugin, code: string): void => { new Notice(formatGuidance(describeError(plugin.t, code)), 9000); };
 
+/** False: nothing was copied, and the person was told. Never rejects. */
 async function copy(plugin: AIOrganiserPlugin, how: 'copy' | 'actions', doc: MeetingDocument): Promise<boolean> {
     const labels = shareLabels(plugin);
-    const written = await writeRichClipboard(how === 'actions' ? buildActionsCopy(doc, labels) : buildShareCopy(doc, labels));
+    let written: Awaited<ReturnType<typeof writeRichClipboard>> = 'failed';
+    try {
+        written = await writeRichClipboard(how === 'actions' ? buildActionsCopy(doc, labels) : buildShareCopy(doc, labels));
+    } catch (e) {
+        logger.error('MeetingShare', 'the copy did not finish', e);
+    }
     if (written === 'failed') { tell(plugin, 'meeting-share-copy-failed'); return false; }
     const t = plugin.t.meetingPipeline;
     new Notice(written === 'rich' ? t.shareCopied : t.shareCopiedPlain, 5000);

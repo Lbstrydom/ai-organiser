@@ -94,18 +94,20 @@ export function actionRuns(a: DocumentAction, labels: ShareLabels): Run[] {
 const TIME_AT_END = /\s*\((?:\d+:)?\d{1,2}:\d{2}\)\s*$/;
 /** "Lunch is at (12:30)": the sentence needs its time, so it is a time of day */
 const NEEDS_TIME = /(?:^|\s)(?:at|by|from|to|until|till|before|after|around|about|and|since)$/i;
-/** Without the recording time a line or a topic's title ends with, such as `(12:03)`. A time inside a sentence stays. */
+const textOf = (runs: readonly Run[]): string => runs.map((r) => r.text).join('');
+/**
+ * Without the recording time a line or a topic's title ends with, such as `(12:03)`. A time inside a sentence stays. The line is read as a
+ * whole, so bold inside the time or before it changes nothing.
+ */
+// @duplicate-justification: target=src/services/meetingPipeline/meetingDocument.ts:withoutTime reason=that one cuts plain text while reading the note; this one keeps the formatting and a time of day
 function withoutTime(runs: readonly Run[]): Run[] {
-    const last = runs[runs.length - 1];
-    if (!last || !TIME_AT_END.test(last.text)) return [...runs];
-    const text = last.text.replace(TIME_AT_END, '');
-    if (NEEDS_TIME.test(text)) return [...runs];
-    const rest = runs.slice(0, -1);
-    if (text !== '') return [...rest, { ...last, text }];
-    return rest.length === 0 ? [] : [...rest.slice(0, -1), { ...rest[rest.length - 1], text: rest[rest.length - 1].text.trimEnd() }];
+    const text = textOf(runs);
+    const at = TIME_AT_END.exec(text)?.index;
+    if (at === undefined || NEEDS_TIME.test(text.slice(0, at))) return [...runs];
+    let left = at;
+    return runs.flatMap((r) => { const kept = r.text.slice(0, left); left -= kept.length; return kept === '' ? [] : [{ ...r, text: kept }]; });
 }
 
-const textOf = (runs: readonly Run[]): string => runs.map((r) => r.text).join('');
 /** A real calendar day, written `YYYY-MM-DD` */
 function isDay(s: string): boolean {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null;
@@ -163,6 +165,18 @@ function forOthers(blocks: readonly Block[]): Block[] {
 export const isTopic = (b: Block): b is Extract<Block, { type: 'box' }> => b.type === 'box' && b.title.length > 0;
 
 // ---- the snapshot -----------------------------------------------------------------------------------------------------------
+
+/** One section of each kind: a second one under the same heading is added to the first, never lost */
+function merged(sections: MeetingDocument['sections']): MeetingDocument['sections'] {
+    const out: MeetingDocument['sections'] = [];
+    for (const s of sections) {
+        const at = out.findIndex((x) => x.id === s.id);
+        const first = out[at];
+        if (!first) out.push(s);
+        else if (first.id === 'actions') { if (s.id === 'actions') out[at] = { ...first, actions: [...first.actions, ...s.actions] }; } else if (s.id !== 'actions') out[at] = { ...first, blocks: [...first.blocks, ...s.blocks] };
+    }
+    return out;
+}
 
 /** The rows and what each stands for. Made once, when the window opens: every id lasts as long as the window. */
 export function shareSnapshot(doc: MeetingDocument, labels: ShareLabels): ShareSnapshot {
@@ -230,8 +244,9 @@ export function shareSnapshot(doc: MeetingDocument, labels: ShareLabels): ShareS
     };
 
     const sections: SectionNode[] = [];
+    const found = merged(doc.sections);
     for (const id of [...FIRST, ...DETAILS]) {
-        const s = doc.sections.find((x) => x.id === id);
+        const s = found.find((x) => x.id === id);
         if (!s) continue;
         const from = rows.length;
         const row = add({ kind: 'section', depth: 0, runs: [{ text: sectionTitle(doc, id, labels.sections) }], section: id });
