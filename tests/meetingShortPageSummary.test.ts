@@ -56,12 +56,26 @@ describe('the short page as a summary', () => {
         return r.ok ? r.value.brief.levels!.topics : [];
     };
     it('keeps a topic whose only line is its outcome', () => {
-        const end = { state: 'open', text: 'The pilot site moves to the new supplier in spring.', at: '1:00' };
+        const end = { state: 'open', text: 'The budget for the workshop is still unclear.', at: '2:00' };
         expect(one(end, end.text).map((t) => [t.title, t.bullets.length, t.end?.state])).toEqual([['Supplier', 0, 'open']]);
     });
     it('keeps a topic that came with an outcome and no line', () => {
         const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end: { state: 'open', text: 'The pilot site moves to the new supplier in spring.', at: '1:00' }, bullets: [] }] });
         expect(r.ok && r.value.brief.levels!.topics.map((t) => t.title)).toEqual(['Supplier']);
+    });
+    it('never calls open what only says a decision again', () => {
+        const end = { state: 'open', text: 'The pilot site moves to the new supplier in spring.', at: '1:00' };
+        expect(one(end, 'Nobody has a figure yet.')[0]?.end).toBeUndefined();
+    });
+    it('does not print again a row whose line the outcome took over', () => {
+        const rows = [...ROWS, { id: 'P1', kind: 'inform-point' as const, text: 'The workshop budget is still unclear', at: '2:00' }];
+        const text = 'The budget for the workshop is still unclear.';
+        const r = buildLevels(x(rows), { topics: [{ title: 'Budget', at: '2:00', end: { state: 'open', text, at: '2:00' }, bullets: [{ lead: 'Ben', text, at: '2:00', ids: ['P1'] }] }] });
+        expect(r.ok && r.value.brief.levels!.also.map((l) => l.id)).not.toContain('P1');
+    });
+    it('keeps no sentence of In short that is a decision word for word', () => {
+        const r = buildLevels(x(ROWS), { in_short: [{ text: 'The pilot site moves to the new supplier.', ids: ['D1'] }, { text: 'The workshop budget is still unclear.', ids: [] }] });
+        expect(r.ok && r.value.brief.bottom.map((b) => b.text)).toEqual(['The workshop budget is still unclear.']);
     });
     it('takes "decided" only from a decision about the same matter', () => {
         const end = { state: 'decided', text: 'The budget for the workshop is still unclear.', at: '2:00', ids: ['D1'] };

@@ -159,6 +159,9 @@ function endOf(raw: Record<string, unknown> | undefined, topicAt: string | null,
     // The cited decision is about the same matter: at least two of its words of substance are in the outcome
     const about = (id: string): boolean => { const said = matterWordsOf(decided.get(id) ?? ''); return said.filter((w) => matterWordsOf(text).some((t) => sameWord(t, w))).length >= Math.min(2, said.length) && said.length > 0; };
     if (state === 'decided' && !(Array.isArray(raw!.ids) && raw!.ids.some((i) => about(str(i))))) return undefined;
+    // "Still open" that only says a decision again, with no word of doubt, is that decision
+    const doubt = plainWordsOf(text).some((w) => /^(?:no|not|still|unclear|open|whether|if|pending|yet|undecided|nobody)$|n't$/.test(w));
+    if (state === 'open' && !doubt && [...decided.keys()].some((id) => about(id) && matterWordsOf(decided.get(id)!).every((w) => matterWordsOf(text).some((t) => sameWord(t, w))))) return undefined;
     if (borne) return { state, text };
     if (text !== '') g.dropped++;
     return state === 'info' ? { state } : undefined;
@@ -189,7 +192,7 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         for (const b of t.bullets) {
             if (briefed(b.at)) continue;
             // The outcome line says it already
-            if (end?.text && repeatsLine(b.text, end.text)) { saidByEnd = true; continue; }
+            if (end?.text && repeatsLine(b.text, end.text)) { saidByEnd = true; named.push({ text: end.text, ids: b.ids }); continue; }
             const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && g.talk.wordsSaid(b.text, b.at);
             if (!good) { g.dropped++; continue; }
             // Said once: not by a line shown above, and not by an earlier bullet, in either wording
@@ -317,6 +320,8 @@ function shortOf(raw: unknown, x: LevelsInput, known: ReadonlySet<string>, g: Gr
             // Its words were said somewhere in the meeting, or stand in the entries it rests on
             && g.talk.wordsSaid(text, '0:00', rows.map((i) => byId.get(i)!.text).join(' '), whole?.to ?? 0);
         if (!good) { g.dropped++; continue; }
+        // A decision copied word for word stands under Decided already
+        if (rows.some((i) => plainWordsOf(byId.get(i)!.text).join(' ') === plainWordsOf(text).join(' '))) continue;
         // The summary stays a summary: nothing past its word bound
         words += text.split(' ').length;
         if (words > LEVELS_BOUNDS.shortWords && out.length > 0) break;
@@ -426,13 +431,13 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const actionIds = new Set(x.source.actionIds);
     // A part told in brief always has its callout; the topics give way to it at the bound
     levels.topics = [...topics.slice(0, Math.max(0, LEVELS_BOUNDS.topics - briefed.length)), ...briefed].slice(0, LEVELS_BOUNDS.topics);
-    const toldBy = levels.topics.filter((t) => !briefed.includes(t)).flatMap((t) => t.bullets.map((b) => b.text));
+    const toldBy = levels.topics.filter((t) => !briefed.includes(t)).flatMap((t) => [...(t.end?.text ? [t.end.text] : []), ...t.bullets.map((b) => b.text)]);
     const calledOut = levels.topics.filter((t) => briefed.includes(t));
     const changed = levels.changes ?? [];
     const changedIds = new Set(changed.map((c) => c.id));
     const told = toldBy.concat(changed.map((c) => c.text));
     // A line under "Also said" that a kept bullet or a line above tells is not said again
-    const stands = new Set(levels.topics.flatMap((t) => t.bullets.map((b) => b.text)));
+    const stands = new Set(levels.topics.flatMap((t) => [t.end?.text ?? '', ...t.bullets.map((b) => b.text)]));
     const toldAbove = (l: Line): boolean => named.some((n) => stands.has(n.text) && l.id !== undefined && n.ids.includes(l.id) && keeps(l.text, n.text))
         || [...brief.sections.decided, ...brief.sections.open].some((s) => coveredBy(l.text, s.text));
     const rest = [
