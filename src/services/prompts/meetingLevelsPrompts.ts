@@ -26,7 +26,7 @@ Write the reading layers of the notes of one meeting for busy readers, from its 
 - "next_meeting": {"day": YYYY-MM-DD, "quote": the words that fix it, "at"} only when the next meeting was fixed; what was said last counts. Otherwise null.
 - A speaker shown as "Speaker N" has no known name: say "a speaker" or name the subject instead, never the number.
 - Everyday words, short sentences, in the language named in <language>. Explain a jargon word or abbreviation once when the meeting explained it; otherwise keep it as said.
-- Use only what was said, with numbers, units and dates exactly as said. A figure someone was unsure of stays unsure.
+- Use only what was said, with numbers, units and dates exactly as said. A figure someone was unsure of stays unsure. Keep how firm the words were: "should consider", "might" and "we could" stay that, never told as settled, planned or to follow.
 - Leave out personal remarks about colleagues, blame, jokes, and what someone asked to keep in the room.
 </requirements>
 <output_format>
