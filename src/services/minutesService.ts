@@ -649,6 +649,7 @@ export class MinutesService {
             evidence: true,
             ...(whole.meaning ? { meaning: true as const } : {}),
             ...(whole.functions ? { functions: true as const } : {}),
+            ...(whole.levels ? { levels: true as const } : {}),
             ...(whole.parts ? { parts: true as const } : {}),
             ...(whole.functions && whole.agendaPoints ? { agendaPoints: true as const } : {}),
         });

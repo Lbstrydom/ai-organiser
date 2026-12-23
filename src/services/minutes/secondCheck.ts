@@ -15,11 +15,13 @@ import { commits, settleEvidence, underwayText, type ActionEvidence, type Eviden
 /** Bounds on what one reply may change */
 const MAX_FIXES = 20;
 const MAX_MISSED = 20;
+/** Two lines this close in the talk can be the same task in other words */
+const SAME_TALK_SECONDS = 120;
 /** A number of a new line must have been said this close to its quote */
 const NUMBER_SECONDS = 60;
 
 export interface CheckFix { id: string; text: string; owner: string; due: string; quote: string; at: string }
-export interface CheckMissed { kind: 'action' | 'decision' | 'question'; text: string; owner: string; due: string; quote: string; at: string }
+export interface CheckMissed { kind: 'action' | 'decision' | 'question'; state?: string; text: string; owner: string; due: string; quote: string; at: string }
 export interface CheckDrop { id: string; state: 'proposed' | 'underway' }
 export interface CheckReply { fix: CheckFix[]; missed: CheckMissed[]; drop?: CheckDrop[] }
 
@@ -40,7 +42,7 @@ export function decodeCheck(raw: unknown): CheckReply | null {
         fix: list(raw.fix, MAX_FIXES).map((e) => ({ id: str(e.id), ...entry(e) })).filter((f) => f.id !== ''),
         missed: list(raw.missed, MAX_MISSED).flatMap((e) => {
             const kind = str(e.kind);
-            return (kind === 'action' || kind === 'decision' || kind === 'question') && str(e.text) !== '' ? [{ kind, ...entry(e) }] : [];
+            return (kind === 'action' || kind === 'decision' || kind === 'question') && str(e.text) !== '' ? [{ kind, ...(str(e.state) ? { state: str(e.state) } : {}), ...entry(e) }] : [];
         }),
     };
 }
@@ -53,7 +55,11 @@ export function firstReadingRows(settled: SettledMinutes): string {
         ...settled.json.actions.map((a) => row(a.id ?? '', a.owner, a.due_date, a.text)),
         ...settled.json.decisions.map((d) => row(d.id, d.owner ?? '', d.due_date ?? '', d.text)),
         ...settled.apart.open.map((q, i) => row(`Q${i + 1}`, '', '', q.text)),
-    ].join('\n');
+        // Told, but not as a task: the check says whether somebody takes one of them on
+        ...settled.json.notable_points.map((n, i) => row(`N${i + 1}`, '', '', n.text)),
+        ...settled.json.risks.map((r, i) => row(`R${i + 1}`, '', '', r.text)),
+        ...settled.apart.proposed.map((p, i) => row(`P${i + 1}`, '', '', p.text)),
+    ].filter((line) => !line.endsWith('| ')).join('\n');
 }
 
 /** A new wording must be of the same matter, with no number that neither the old words nor the talk near the quote hold */
@@ -163,29 +169,49 @@ const nextId = (letter: string, ids: readonly (string | undefined)[]): string =>
     `${letter}${Math.max(0, ...ids.map((i) => Number(i?.slice(1)) || 0)) + 1}`;
 
 function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Talk, lines: readonly TranscriptLine[], opts: EvidenceOptions): void {
-    const raw = (kind: CheckMissed['kind']): unknown[] => missed.filter((m) => m.kind === kind)
-        .map((m, i) => ({ id: `X${i}`, text: m.text, owner: m.owner, due_date: m.due, quote: m.quote, verbatim_quote: m.quote, source_timecodes: [m.at], state: 'agreed' }));
+    // What the check itself calls a mere idea, or work already going on, is no new task
+    const no = (m: CheckMissed): boolean => m.kind === 'action' && m.state === 'underway';
+    const raw = (kind: CheckMissed['kind']): unknown[] => missed.filter((m) => m.kind === kind && !no(m))
+        .map((m, i) => ({ id: `X${i}`, text: m.text, owner: m.owner, due_date: m.due, quote: m.quote, verbatim_quote: m.quote, source_timecodes: [m.at], state: m.kind === 'action' && m.state === 'proposed' ? 'proposed' : 'agreed' }));
     const found = settleEvidence({ actions: raw('action'), decisions: raw('decision'), open_questions: raw('question') }, lines, opts);
     const partAt = (at: string): { part?: string } => {
         const s = secondsOf(at) ?? -1;
         const part = out.parts?.find((p) => p.spans.some(([from, to]) => s >= from && s <= to))?.id;
         return part ? { part } : {};
     };
+    /** The meeting's own year and the next are known from its date, whether or not somebody said them */
+    const year = Number(opts.day?.slice(0, 4));
+    const withoutYear = (text: string): string => (year ? text.replace(new RegExp(`\\b(?:${year}|${year + 1})\\b`, 'g'), '') : text);
     /** Numbers said near the quote, and a day only where the words speak of time */
     const supported = (text: string, due: string, at: string, quote: string): boolean =>
-        talk.numbersSaid(text, at, undefined, NUMBER_SECONDS) && (!/^\d{4}-/.test(due) || hasTimeWord(quote));
+        talk.numbersSaid(withoutYear(text), at, undefined, NUMBER_SECONDS) && (!/^\d{4}-/.test(due) || hasTimeWord(quote));
     /** A row of the same kind already tells it */
     const told = (text: string, rows: readonly string[]): boolean => heldBy(text, rows) || rows.some((r) => repeatsLine(text, r));
 
+    /**
+     * The same task as one on the list: the same words, or the same matter said by the same person or in the same minutes. A line that
+     * only resembles another is kept, since a missed task is not seen and a doubled one is.
+     */
+    const listed = (text: string, owner: string, at: string): boolean => out.json.actions.some((x) => {
+        if (repeatsLine(text, x.text) || tellsMatter(text, x.text) || tellsMatter(x.text, text)) return true;
+        const there = secondsOf(out.evidence[x.id ?? '']?.at ?? '');
+        const near = there !== null && Math.abs(there - (secondsOf(at) ?? -1000)) <= SAME_TALK_SECONDS;
+        return (near || (owner !== 'TBC' && x.owner === owner)) && heldBy(text, [x.text]);
+    });
+
     for (const a of found.json.actions) {
         const e = a.id ? found.evidence[a.id] : undefined;
-        if (!e?.quote || !e.at || !supported(a.text, a.due_date, e.at, e.quote) || told(a.text, out.json.actions.map((x) => x.text))) continue;
+        if (!e?.quote || !e.at || !supported(a.text, a.due_date, e.at, e.quote) || listed(a.text, a.owner, e.at)) continue;
         const id = nextId('A', out.json.actions.map((x) => x.id));
         out.json.actions.push({ ...a, id, agenda_item_ref: null, ...partAt(e.at) });
         out.evidence[id] = e;
         if (a.id && found.ownerOpen.includes(a.id)) out.ownerOpen.push(id);
         // A task somebody took on is not also "not agreed". The row is emptied, not removed: the others are named by their place.
         out.apart.proposed = out.apart.proposed.map((p) => (p.text !== '' && (told(a.text, [p.text]) || tellsMatter(a.text, p.text) || tellsMatter(p.text, a.text)) ? { ...p, text: '' } : p));
+    }
+    for (const p of found.apart.proposed) {
+        if (!p.at || !talk.numbersSaid(withoutYear(p.text), p.at, undefined, NUMBER_SECONDS) || told(p.text, [...out.json.actions, ...out.apart.proposed].map((x) => x.text))) continue;
+        out.apart.proposed.push({ text: p.text, ...(p.owner ? { owner: p.owner } : {}), at: p.at, ...partAt(p.at) });
     }
     for (const d of found.json.decisions) {
         const at = found.decisionTimes[d.id];

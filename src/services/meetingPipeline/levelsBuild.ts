@@ -41,19 +41,30 @@ export interface LevelsInput {
 
 export interface LevelsMade { brief: ExecBriefV1; actions: MeetingAction[]; title?: string; dropped: number }
 
-/** Whether `stays` holds what `gone` says: every number, negation, condition and name of it, and four fifths of its longer words. In doubt, both lines stay. */
+/** The numbers, negations, conditions and names of a line, which the line that stays must hold */
+function mustHold(line: string): { names: string[]; all: string[] } {
+    // A name may open a line, so every capitalised word counts but the ones a sentence starts with
+    const names = (line.match(/\p{Lu}[\p{L}-]+/gu) ?? []).filter((w) => !/^(?:The|This|That|These|Those|It|We|They|There|An|Under)$/.test(w)).flatMap(plainWordsOf);
+    return { names, all: plainWordsOf(line).filter((w) => /\d/.test(w) || /^(?:no|not|never|without|unless|except|if|only|until|when|after|before)$|n't$/.test(w)).concat(names) };
+}
+
+/** Whether `stays` holds what `gone` says: all that `mustHold` names, and four fifths of its longer words. In doubt, both lines stay. */
 function coveredBy(gone: string, stays: string): boolean {
     const theirs = plainWordsOf(stays);
     const there = new Set(theirs);
-    // A name may open a line, so every capitalised word counts but the ones a sentence starts with
-    const names = (gone.match(/\p{Lu}[\p{L}-]+/gu) ?? []).filter((w) => !/^(?:The|This|That|These|Those|It|We|They|There|An|Under)$/.test(w)).flatMap(plainWordsOf);
-    const must = plainWordsOf(gone).filter((w) => /\d/.test(w) || /^(?:no|not|never|without|unless|except|if|only|until|when|after|before)$|n't$/.test(w)).concat(names);
+    const { names, all: must } = mustHold(gone);
     const words = [...new Set(plainWordsOf(gone).filter((w) => w.length > 3))];
     const held = words.filter((w) => there.has(w)).length;
     // Who did what to whom: the names also come in the same order
     let from = 0;
     const inOrder = names.every((w) => { const at = theirs.indexOf(w, from); from = at + 1; return at >= 0; });
     return inOrder && must.every((w) => there.has(w)) && held >= 3 && held * 5 >= words.length * 4;
+}
+
+/** For a bullet that says it tells this line: its names, numbers and conditions are all there, in whatever words the rest is told */
+function keeps(line: string, bullet: string): boolean {
+    const there = new Set(plainWordsOf(bullet));
+    return mustHold(line).all.every((w) => there.has(w));
 }
 
 const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: LEVELS_BOUNDS.text, fixedBySeconds: 60 } as const;
@@ -380,7 +391,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const told = toldBy.concat(changed.map((c) => c.text));
     // A line under "Also said" that a kept bullet or a line above tells is not said again
     const stands = new Set(levels.topics.flatMap((t) => t.bullets.map((b) => b.text)));
-    const toldAbove = (l: Line): boolean => named.some((n) => stands.has(n.text) && l.id !== undefined && n.ids.includes(l.id) && coveredBy(l.text, n.text))
+    const toldAbove = (l: Line): boolean => named.some((n) => stands.has(n.text) && l.id !== undefined && n.ids.includes(l.id) && keeps(l.text, n.text))
         || [...brief.sections.decided, ...brief.sections.open].some((s) => coveredBy(l.text, s.text));
     const rest = [
         ...levels.also.filter((l) => !(l.label === ITEM_LABEL.later && [...brief.sections.open.filter((o) => o.label === undefined).map((o) => o.text), ...(levels.questions ?? []).map((q) => q.q)].some((q) => tellsMatter(q, l.text)))).filter((l) => (l.id !== undefined && actionIds.has(l.id))

@@ -8,6 +8,15 @@ import type { SettledMinutes } from '../minutes/minutesEvidence';
 const WORDS = new Set(['will', 'may', 'june', 'april', 'august', 'mark', 'art', 'bill', 'march', 'summer', 'grace', 'hope', 'rose', 'frank', 'max', 'sue', 'pat', 'rich', 'chase', 'page', 'drew']);
 const parts = (name: string): string[] => name.trim().split(/\s+/);
 
+/**
+ * Left as written: a quotation, a link, code, and any run of signs that holds an address, a path or a file name ("@", a slash, an
+ * underscore, or a dot with letters right after it). Split with its group, so every second piece is one of these.
+ */
+const KEPT = /("[^"]*"|“[^”]*”|\[\[[^\]]*\]\]|\]\([^)]*\)|`[^`]*`|\S*(?:[@/\\_]|\.(?=\p{L}{2}))\S*)/u;
+const SURNAME = /^\s+(?:(?:van|von|de|der|den|du|da|di|le|la|al|bin)\s+)*\p{Lu}/u;
+/** A file name of several words that starts here: "Anna notes.docx" */
+const FILE = /^(?:\s+[\p{L}\p{N}-]+){0,4}\.(?:docx?|pptx?|xlsx?|pdf|md|csv|txt|png|jpe?g|mp3|mp4|m4a)\b/iu;
+
 /** First name (lower case) to the one full name; `known` are the people of the meeting and the person's own names */
 export function fullNameMap(known: readonly string[]): ReadonlyMap<string, string> {
     const found = new Map<string, string | null>();
@@ -37,13 +46,12 @@ export function wholeNames(names: readonly string[], map: ReadonlyMap<string, st
 /** A sentence: a first name standing as a name, not before a surname, not an ordinary word, not inside a quotation, a link or an address */
 export function wholeInText(text: string, map: ReadonlyMap<string, string>): string {
     if (map.size === 0) return text;
-    return text.split(/("[^"]*"|“[^”]*”|\[\[[^\]]*\]\]|\]\([^)]*\)|[a-z][a-z0-9+.-]*:\/\/\S+)/).map((piece, i) => (i % 2 === 1 ? piece : piece.replace(/(?<![\p{L}\p{N}-])\p{Lu}[\p{L}\p{M}-]*(?![\p{L}\p{N}-])/gu, (word: string, at: number) => {
+    return text.split(KEPT).map((piece, i, all) => (i % 2 === 1 ? piece : piece.replace(/(?<![\p{L}\p{N}-])\p{Lu}[\p{L}\p{M}-]*(?![\p{L}\p{N}-])/gu, (word: string, at: number) => {
         const full = map.get(word.toLowerCase());
         if (!full || WORDS.has(word.toLowerCase())) return word;
+        // Before a surname (with its particles), or in the name of a file: not a bare first name
         const after = piece.slice(at + word.length);
-        // Part of an address, or before a surname (with its particles): not a bare first name
-        if (/[@./\\_]$/.test(piece.slice(0, at)) && !/\.\s+$/.test(piece.slice(0, at))) return word;
-        return /^(?:@|\.\p{L}|\s+(?:(?:van|von|de|der|den|du|da|di|le|la|al|bin)\s+)*\p{Lu})/u.test(after) ? word : full;
+        return SURNAME.test(after) || FILE.test(after + (all[i + 1] ?? '')) ? word : full;
     }))).join('');
 }
 

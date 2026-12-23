@@ -5,7 +5,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "449a24bff8eb52aad4770953c307eaaa3b4a8643cd2f47c3a6b7e259af2ba4c7",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
     "options": {
      "maxTokens": 32384,
      "timeoutMs": 300000,
@@ -25,7 +25,7 @@
   ],
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "3e8dbea4f2bfec5e64660f9ec81176bf5dc5a1789bf6fdceb3bdb86ea0bfe8f4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
   },
   "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
@@ -294,7 +294,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "449a24bff8eb52aad4770953c307eaaa3b4a8643cd2f47c3a6b7e259af2ba4c7",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
     "options": {
      "maxTokens": 32384,
      "timeoutMs": 300000,
@@ -314,7 +314,7 @@
   ],
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "3e8dbea4f2bfec5e64660f9ec81176bf5dc5a1789bf6fdceb3bdb86ea0bfe8f4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
@@ -583,7 +583,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "449a24bff8eb52aad4770953c307eaaa3b4a8643cd2f47c3a6b7e259af2ba4c7",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
     "options": {
      "maxTokens": 32384,
      "timeoutMs": 300000,
@@ -603,7 +603,7 @@
   ],
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "3e8dbea4f2bfec5e64660f9ec81176bf5dc5a1789bf6fdceb3bdb86ea0bfe8f4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
@@ -843,7 +843,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "449a24bff8eb52aad4770953c307eaaa3b4a8643cd2f47c3a6b7e259af2ba4c7",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
     "options": {
      "maxTokens": 32384,
      "timeoutMs": 300000,
@@ -864,7 +864,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "824d2ed9f082f9f86782127f325566a6c7da1ebb35444ed58ffb5b64ed3f2883",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "3e8dbea4f2bfec5e64660f9ec81176bf5dc5a1789bf6fdceb3bdb86ea0bfe8f4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
   },
   "digest": "ac865085c381fec5f8de56310a5501cb5a86aa596b5ceefe603d0e44c3e8c426",
@@ -1184,7 +1184,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "449a24bff8eb52aad4770953c307eaaa3b4a8643cd2f47c3a6b7e259af2ba4c7",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
     "options": {
      "maxTokens": 32384,
      "timeoutMs": 300000,
@@ -1205,7 +1205,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "4c67dce6a85fb1f5d36632f6b405ac26c9ba985d3b6120360315c304cc9c04b4",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "3e8dbea4f2bfec5e64660f9ec81176bf5dc5a1789bf6fdceb3bdb86ea0bfe8f4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "ac865085c381fec5f8de56310a5501cb5a86aa596b5ceefe603d0e44c3e8c426",
@@ -1525,7 +1525,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "449a24bff8eb52aad4770953c307eaaa3b4a8643cd2f47c3a6b7e259af2ba4c7",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
     "options": {
      "maxTokens": 32384,
      "timeoutMs": 300000,
@@ -1546,7 +1546,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "7aee6712c35d1bdcf8b917fbff46612d1db52dcc9531952cc30b5a6c5ba90982",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "3e8dbea4f2bfec5e64660f9ec81176bf5dc5a1789bf6fdceb3bdb86ea0bfe8f4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "ac865085c381fec5f8de56310a5501cb5a86aa596b5ceefe603d0e44c3e8c426",
@@ -1837,7 +1837,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "449a24bff8eb52aad4770953c307eaaa3b4a8643cd2f47c3a6b7e259af2ba4c7",
+    "prefix": "f043498d662cb2a99fa7802902c1b384ad25e3274c9a7da88479bbee7b06ed3e",
     "options": {
      "maxTokens": 32384,
      "timeoutMs": 300000,
@@ -1858,7 +1858,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "7aee6712c35d1bdcf8b917fbff46612d1db52dcc9531952cc30b5a6c5ba90982",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "3e8dbea4f2bfec5e64660f9ec81176bf5dc5a1789bf6fdceb3bdb86ea0bfe8f4",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "4b5e9f1e872688e586da52b093b9d344ad4aeb315acc19248227913255333087",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "28163fdde6d070e263170aa569da2e074555e8ba294c16b631491eb17f44b599",
@@ -2098,7 +2098,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "0e899b45e0a6a128342bfdefa2f257ca104fb3ae1c401c700a26a6c5efba84c6",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
     "options": {
      "maxTokens": 40842,
      "timeoutMs": 300000,
@@ -2118,7 +2118,7 @@
   ],
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "47683342f963ed85a70c904a5660d5e85be9bf2a4a2acd908a722b6047d52fe1",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
   },
   "digest": "e2ac5692fcac32350023a2c0b358ec9719cbcc9b3e4bd866784c57c02d9c540a",
@@ -2387,7 +2387,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "0e899b45e0a6a128342bfdefa2f257ca104fb3ae1c401c700a26a6c5efba84c6",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
     "options": {
      "maxTokens": 40842,
      "timeoutMs": 300000,
@@ -2407,7 +2407,7 @@
   ],
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "47683342f963ed85a70c904a5660d5e85be9bf2a4a2acd908a722b6047d52fe1",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "9ea4968d2dd9c1c8dd64604fb5d01e82dfae9b6c1649b5f1832d617800e99ad5",
@@ -2659,7 +2659,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "0e899b45e0a6a128342bfdefa2f257ca104fb3ae1c401c700a26a6c5efba84c6",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
     "options": {
      "maxTokens": 40842,
      "timeoutMs": 300000,
@@ -2679,7 +2679,7 @@
   ],
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "1658937e41671128cb5506edf4ab4605e778b1ec4fbb2497c64aad06c05c0590",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "47683342f963ed85a70c904a5660d5e85be9bf2a4a2acd908a722b6047d52fe1",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "9ea4968d2dd9c1c8dd64604fb5d01e82dfae9b6c1649b5f1832d617800e99ad5",
@@ -2902,7 +2902,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "0e899b45e0a6a128342bfdefa2f257ca104fb3ae1c401c700a26a6c5efba84c6",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
     "options": {
      "maxTokens": 40842,
      "timeoutMs": 300000,
@@ -2923,7 +2923,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "824d2ed9f082f9f86782127f325566a6c7da1ebb35444ed58ffb5b64ed3f2883",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "47683342f963ed85a70c904a5660d5e85be9bf2a4a2acd908a722b6047d52fe1",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "72ad6abdd9064362301c14685a67e636c6d191b21b5537de82e5d2884e4019f8"
   },
   "digest": "1dc45b5439b7fbb4a274e0c4134a6341da4d29a5c7049f9fc28804252224ce6d",
@@ -3243,7 +3243,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "0e899b45e0a6a128342bfdefa2f257ca104fb3ae1c401c700a26a6c5efba84c6",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
     "options": {
      "maxTokens": 40842,
      "timeoutMs": 300000,
@@ -3264,7 +3264,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "adcd439a32e27ebaf4756fe4125f34237182329a76a316cb5dc0e6bd6645c453",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "47683342f963ed85a70c904a5660d5e85be9bf2a4a2acd908a722b6047d52fe1",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "c7e39b61712c4c509c2824adf32795fc6573a74b575325aa5f68f89c2775712a",
@@ -3580,7 +3580,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "0e899b45e0a6a128342bfdefa2f257ca104fb3ae1c401c700a26a6c5efba84c6",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
     "options": {
      "maxTokens": 40842,
      "timeoutMs": 300000,
@@ -3601,7 +3601,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "3afb30c9d7d90359553a9734e6f2c5961499629fe539571558e367262b60cae7",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "47683342f963ed85a70c904a5660d5e85be9bf2a4a2acd908a722b6047d52fe1",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "c7e39b61712c4c509c2824adf32795fc6573a74b575325aa5f68f89c2775712a",
@@ -3888,7 +3888,7 @@
   "calls": [
    {
     "prompt": "4ebb3a4dd77eeab39f595ed5ae111880085c9997c002afa4f4d45f8971fac792",
-    "prefix": "0e899b45e0a6a128342bfdefa2f257ca104fb3ae1c401c700a26a6c5efba84c6",
+    "prefix": "916fae6c05e114921efec826daa10be06bcad4856d2f319165dcde273a6a62d3",
     "options": {
      "maxTokens": 40842,
      "timeoutMs": 300000,
@@ -3909,7 +3909,7 @@
   "kept": {
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.briefs.json": "3afb30c9d7d90359553a9734e6f2c5961499629fe539571558e367262b60cae7",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json": "41d29d7aad143342ba625ab2f164b586b008f37f6b601b4f8ff3388f56cd088f",
-   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "47683342f963ed85a70c904a5660d5e85be9bf2a4a2acd908a722b6047d52fe1",
+   ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.record.json": "66ce3a35983cc2f193a06a4b288a33d7c66be1c1d18d70d355db2223bb56c648",
    ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.written.json": "9668200f96b69c02fea180f46af7432bf8ba62244966520f34fb1729ed401f52"
   },
   "digest": "9ea4968d2dd9c1c8dd64604fb5d01e82dfae9b6c1649b5f1832d617800e99ad5",
