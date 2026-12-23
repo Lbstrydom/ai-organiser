@@ -1,17 +1,18 @@
 /**
- * The people to choose from: a filter field, the people met most as buttons, and a button that adds who was typed. It knows who is offered
+ * The people to choose from: a filter field (unless the name is typed at the speaker), everybody as buttons, and a button that adds who was typed. It knows who is offered
  * and in which order; what a click means is the window's. No number about a person is shown.
  */
 import { setIcon } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type { MeetingNamesService, PersonRef } from '../../services/meetingPipeline/people/meetingNamesService';
 import type { Person } from '../../services/meetingPipeline/people/meetingPeople';
-import { sameFullName } from '../../services/meetingPipeline/people/personName';
+import { fitRank, nameFit, type NameFit } from '../../services/meetingPipeline/people/nameSearch';
 import { listen } from '../utils/domUtils';
 import { nameContainer } from '../utils/domUtils';
 
 const FIRST_PEOPLE = 60;
 const MORE_PEOPLE = 60;
+const LIKELY_PEOPLE = 5;
 
 /** `add`: the button that makes a new person of what was typed */
 /** `declined`: the invite says they declined, so ticking all of the invite leaves them out */
@@ -19,9 +20,19 @@ export interface Choice { key: string; name: string; ref: PersonRef; add?: true;
 export const chosen = (p: { id: string; name: string }): Choice => ({ key: `id:${p.id}`, name: p.name, ref: { id: p.id } });
 export const typed = (name: string): Choice => ({ key: `name:${name.trim().toLowerCase()}`, name: name.trim(), ref: { name: name.trim() } });
 
+/** Someone the typed text finds; `Add` fits as well as nothing else does */
+export interface Found extends Choice { fit?: NameFit }
+/** Who Enter picks: the first, but never a merely close match, nor a new person while there are close ones. */
+export function enterPick(found: readonly Found[]): Found | undefined {
+    const first = found.find((c) => c.fit !== 'close');
+    return first?.add && found.length > 1 ? undefined : first;
+}
+
 /** What the window does for the edit mode: it owns who is ticked and in which slot, so a rename or removal is its business. A text is the problem to show. */
 export interface PeopleEditing {
     canEdit(): boolean;
+    /** The edit mode was turned on or off: the list has its own field in it */
+    toggled(): void;
     rename(id: string, name: string): Promise<string | null>;
     remove(id: string): Promise<string | null>;
 }
@@ -29,6 +40,8 @@ export interface PeopleEditing {
 /** By the name as shown: case and accents do not decide the order, and the same name keeps the same place. */
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 export const byName = (a: Choice, b: Choice): number => collator.compare(a.name, b.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+const firstOfEach = <T>(all: readonly T[], keyOf: (x: T) => string): T[] => { const seen = new Set<string>(); return all.filter((x) => !seen.has(keyOf(x)) && seen.add(keyOf(x))); };
 
 export class PeopleChips {
     private editing = false;
@@ -75,8 +88,16 @@ export class PeopleChips {
         this.tickAll = tickAll;
     }
 
-    /** The filter field and the people under it. `parts` gets what has to be undone when they are drawn again. */
-    draw(el: HTMLElement, parts: Array<() => void>): void {
+    get isEditing(): boolean { return this.editing && this.edit?.canEdit() === true; }
+
+    /** The people, under the filter field. `parts` gets what has to be undone when they are drawn again. `field` false: the name is typed somewhere else. */
+    draw(el: HTMLElement, parts: Array<() => void>, field = true): void {
+        if (field) this.drawFilter(el, parts); else { this.input = null; this.clearFilter(); }
+        this.drawToggle(el, parts);
+        this.peopleEl = el.createDiv({ cls: 'ai-organiser-names-people' });
+        this.drawPeople();
+    }
+    private drawFilter(el: HTMLElement, parts: Array<() => void>): void {
         const t = this.t;
         const input = el.createEl('input', { type: 'text', cls: 'ai-organiser-names-filter', attr: { placeholder: t.filter, 'aria-label': t.filter, 'data-control': 'filter', maxlength: '100' } });
         this.input = input;
@@ -86,9 +107,13 @@ export class PeopleChips {
             if (e.key === 'ArrowDown') { e.preventDefault(); this.peopleEl?.querySelector<HTMLElement>('button')?.focus(); return; }
             if (e.key !== 'Enter' || e.isComposing) return;
             e.preventDefault();
-            const first = this.filter.trim() === '' ? undefined : this.results()[0];
+            if (this.filter.trim() === '' || this.isEditing) return;
+            const first = enterPick(this.found());
             if (first) { this.clearFilter(); this.onPick(first); this.focus(); }
         }));
+    }
+    private drawToggle(el: HTMLElement, parts: Array<() => void>): void {
+        const t = this.t;
         if (this.edit?.canEdit() && this.order.length > 0) {
             const toggle = el.createEl('button', { cls: 'ai-organiser-names-edit-toggle', attr: { type: 'button', 'data-control': 'edit-people', 'aria-pressed': String(this.editing) } });
             setIcon(toggle, 'pencil');
@@ -99,20 +124,17 @@ export class PeopleChips {
                 this.renaming = null;
                 this.attempt = null;
                 this.problem = '';
-                toggle.setAttribute('aria-pressed', String(this.editing));
-                toggle.querySelector('span')?.setText(this.editing ? t.donePeople : t.editPeople);
-                this.drawPeople();
+                this.edit?.toggled();
             }));
         }
-        this.peopleEl = el.createDiv({ cls: 'ai-organiser-names-people' });
-        this.drawPeople();
     }
 
     /** One row for each kept person: the name, Rename, Remove. Rename turns the name into a field (Enter saves, Escape goes back). */
     private drawEditing(el: HTMLElement): void {
         const t = this.t;
-        const wanted = this.filter.trim().toLowerCase();
-        const list = this.order.filter((p) => wanted === '' || [p.name, ...p.aliases].some((n) => n.toLowerCase().includes(wanted))).map(chosen).sort(byName);
+        const wanted = this.filter.trim();
+        const rank = (p: Person): number => { const fit = nameFit(wanted, [p.name, ...p.aliases]); return fit === null ? -1 : fitRank(fit); };
+        const list = wanted === '' ? this.order.map(chosen).sort(byName) : this.order.map((p) => ({ c: chosen(p), at: rank(p) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at || byName(a.c, b.c)).map((x) => x.c);
         if (this.problem !== '') el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.problem, attr: { role: 'alert' } });
         const box = el.createDiv({ cls: 'ai-organiser-names-edit-list', attr: { role: 'list' } });
         for (const c of list) {
@@ -173,23 +195,38 @@ export class PeopleChips {
     }
     private focusRow(id: string, control: string): void { this.peopleEl?.querySelector<HTMLElement>(`[data-control="edit-row-${CSS.escape(id)}"] [data-control="${control}"]`)?.focus(); }
 
-    /** Everyone to choose from: those of this opening in their order, or what the filter finds, with Add at the end. */
-    private results(): Choice[] {
-        const wanted = this.filter.trim().toLowerCase();
+    /** Everyone to choose from: those of this opening from A to Z, or what the filter finds, best first, with Add at the end. */
+    private results(): Found[] {
+        if (this.filter.trim() !== '') return this.found();
+        // A name that was typed and is not kept yet stands among them too; picking never moves anybody.
         const all = this.order.map(chosen);
+        const have = new Set(all.map((c) => c.key));
         const onInvite = new Set(this.invited.map((c) => c.key));
-        if (wanted === '') {
-            // One list from A to Z. A name that was typed and is not kept yet stands in it too; picking never moves anybody.
-            const have = new Set(all.map((c) => c.key));
-            return [...all, ...this.front.filter((c) => !have.has(c.key))].filter((c) => !onInvite.has(c.key)).sort(byName);
-        }
-        // A part of the name, or the whole name written another way (`Surname, First`).
-        const fits = (n: string): boolean => n.toLowerCase().includes(wanted) || sameFullName(n, wanted);
-        const kept = this.order.filter((p) => [p.name, ...p.aliases].some(fits)).map(chosen);
-        const added = [...new Map([...this.front, ...this.invited].map((c) => [c.key, c])).values()].filter((c) => c.key.startsWith('name:') && fits(c.name));
-        const seen = this.seen().filter((c) => fits(c.name) && !added.some((a) => a.key === c.key));
-        const exact = [...this.order.map((p) => p.name), ...added.map((c) => c.name), ...seen.map((c) => c.name)].some((n) => n.toLowerCase() === wanted || sameFullName(n, wanted));
-        return [...[...added, ...kept].sort(byName), ...seen.sort(byName), ...(exact ? [] : [{ ...typed(this.filter), add: true as const }])];
+        return [...all, ...this.front.filter((c) => !have.has(c.key))].filter((c) => !onInvite.has(c.key)).sort(byName);
+    }
+    /** What the filter finds, from A to Z where it fits as well. */
+    private found(): Found[] {
+        const kept = this.order.map((p) => ({ c: chosen(p), names: [p.name, ...p.aliases] }));
+        const added = [...this.front, ...this.invited].filter((c) => c.key.startsWith('name:')).map((c) => ({ c, names: [c.name] }));
+        return this.ranked(this.filter, [...added, ...kept].sort((a, b) => byName(a.c, b.c)));
+    }
+    /** Who a text typed at a speaker finds: where they fit as well, those on the invite come first, then the regulars of the folder. */
+    search(text: string): Found[] {
+        const of = new Map(this.order.map((p) => [`id:${p.id}`, p]));
+        const names = (c: Choice): string[] => { const p = of.get(c.key); return p ? [c.name, p.name, ...p.aliases] : [c.name]; };
+        return this.ranked(text, [...this.invited, ...this.order.map(chosen), ...this.front].map((c) => ({ c, names: names(c) })));
+    }
+    /** The people to offer at a speaker before anything is typed: who was ticked as there and has no speaker, then the invite, then the regulars. */
+    likely(waiting: readonly Choice[], hasSpeaker: (key: string) => boolean): Choice[] {
+        const rest = [...this.invited.filter((c) => !c.declined), ...this.order.map(chosen)];
+        return firstOfEach([...waiting, ...rest], (c) => c.key).filter((c) => !hasSpeaker(c.key)).slice(0, Math.max(LIKELY_PEOPLE, waiting.length));
+    }
+    /** Best fit first, else in the order given; names nobody confirmed after the others; Add unless somebody has exactly this name. */
+    private ranked(text: string, people: ReadonlyArray<{ c: Choice; names: string[] }>): Found[] {
+        const pool = firstOfEach([...people, ...this.seen().map((c) => ({ c, names: [c.name] }))], (x) => x.c.key);
+        const found = pool.flatMap(({ c, names }) => { const fit = nameFit(text, names); return fit === null ? [] : [{ ...c, fit }]; }).sort((a, b) => fitRank(a.fit) - fitRank(b.fit));
+        const exact = pool.some(({ c }) => nameFit(text, [c.name]) === 'exact') || this.order.some((p) => nameFit(text, [p.name]) === 'exact');
+        return [...found, ...(exact ? [] : [{ ...typed(text), add: true as const }])];
     }
     private seen(): Choice[] { return this.names.seenBefore().map(typed).sort(byName); }
 
@@ -258,6 +295,6 @@ export class PeopleChips {
         const at = all.indexOf(e.target as HTMLElement);
         if (at < 0) return;
         e.preventDefault();
-        if (at + step < 0) this.focus(); else all[Math.min(all.length - 1, at + step)].focus();
+        if (at + step < 0 && this.input) this.focus(); else all[Math.max(0, Math.min(all.length - 1, at + step))].focus();
     }
 }

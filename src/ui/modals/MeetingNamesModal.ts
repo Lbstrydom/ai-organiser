@@ -2,7 +2,7 @@
  * Who was there: one window for every meeting that waits for names, and for a finished note. It holds only what the person has chosen so
  * far; every rule and every write is in `MeetingNamesService`. Closing it decides nothing. No number about a person is shown.
  */
-import { App, Modal, Notice, TFile } from 'obsidian';
+import { App, Modal, Notice, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
@@ -15,6 +15,7 @@ import type { MeetingId } from '../../services/meetingPipeline/people/peopleFile
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { listen } from '../utils/domUtils';
 import { PeopleChips, chosen, typed, type Choice, type PeopleEditing } from '../components/PeopleChips';
+import { SpeakerNameField, nameFieldControl } from '../components/SpeakerNameField';
 import { InvitePanel, chosenAs, inviteChoices } from '../components/InvitePanel';
 import { loadInvite, noInvite, saveInvite, type Invite } from '../../services/meetingPipeline/people/inviteStore';
 import { noticeWithAction } from '../../utils/noticeUtils';
@@ -65,6 +66,7 @@ export class MeetingNamesModal extends Modal {
     private selected: string | null = null;
     private folder: string | null = null;
     private readonly people: PeopleChips;
+    private readonly field: SpeakerNameField;
     /** Whose actions stand under a heading, and whose an action of two speakers is, as far as the person said so */
     private headings = new Map<string, string>();
     private actionOf = new Map<string, string>();
@@ -116,6 +118,11 @@ export class MeetingNamesModal extends Modal {
             redraw: () => this.render(),
         });
         this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c), this.editing());
+        this.field = new SpeakerNameField(plugin.t.meetingNames, {
+            search: (text) => this.people.search(text),
+            pick: (c, typing) => { if (!this.busy) this.pick(c, typing ? 'typed' : 'clicked'); },
+            say: (text) => this.live.setText(text),
+        });
         this.invites = new InvitePanel(plugin, names, {
             invite: () => this.invite,
             changed: (next) => {
@@ -189,6 +196,7 @@ export class MeetingNamesModal extends Modal {
     private editing(): PeopleEditing {
         return {
             canEdit: () => !this.names.health().readOnly && !this.busy,
+            toggled: () => this.render(),
             rename: async (id, name) => {
                 const was = this.names.people(null).find((p) => p.id === id)?.name ?? name;
                 const r = await this.names.renameOrMerge(id, name);
@@ -288,9 +296,10 @@ export class MeetingNamesModal extends Modal {
         this.addFirst = false;
     }
 
-    /** On the chosen speaker, whose words stand above the people. Without speakers the first thing to do is finding a person, unless what was found in an added transcript stands at the top. */
+    /** On the field of the chosen speaker, but on a phone only on the speaker, so that no keyboard opens by itself. Without speakers the first thing to do is finding a person, unless what was found in an added transcript stands at the top. */
     private focusFirst(adds: boolean): void {
         const chosenSpeaker = this.body.querySelector<HTMLInputElement>('[role="radiogroup"] input:checked');
+        if (chosenSpeaker && this.focusField()) return;
         if (chosenSpeaker) chosenSpeaker.focus({ preventScroll: true }); else if (!adds) this.people.focus();
     }
 
@@ -475,6 +484,7 @@ export class MeetingNamesModal extends Modal {
         this.remember = false;
         this.always = new Set();
         this.people.clearFilter();
+        this.field.reset();
         for (const p of v.current?.present ?? []) this.ticked.set(`id:${p.id}`, chosen(p));
         for (const l of v.current?.labels ?? []) {
             // Names that were only suggested before are not turned into people by opening the window.
@@ -689,17 +699,17 @@ export class MeetingNamesModal extends Modal {
         this.render();
     }
 
-    /** A click on a person: the chosen speaker, and so present. Without one: only present. A speaker named for the first time hands on to the next one without a name; the window says where a click goes. */
-    private pick({ key, name, ref }: Choice): void {
+    /** A click on a person: the chosen speaker, and so present. Without one: only present. A speaker named for the first time hands on to the next one without a name; the window says where a click goes. `at`: chosen in the field at the speaker, which never takes a name away and always goes on. */
+    private pick({ key, name, ref }: Choice, at?: 'typed' | 'clicked'): void {
         const c: Choice = { key, name, ref };
         const label = this.selected;
         const was = label === null ? undefined : this.slots.get(label);
         let next: string | null = null;
         const named = label !== null && !was;
         if (label !== null) {
-            if (was?.key === c.key) { this.slots.delete(label); } else {
+            if (was?.key === c.key && !at) { this.slots.delete(label); } else {
                 this.slots.set(label, c);
-                if (named) next = this.unnamedAfter(label);
+                if (named || at) next = this.unnamedAfter(label);
                 this.selected = next;
             }
         } else if (this.isPresent(c.key)) {
@@ -708,10 +718,22 @@ export class MeetingNamesModal extends Modal {
         } else this.ticked.set(c.key, c);
         this.people.keep(c);
         if (label === null || (was?.key === c.key && !this.slots.has(label))) this.live.setText(this.sayPresent(c));
-        else this.live.setText([`${label}: ${c.name}`, ...(was ? [this.sayPresent(was)] : []), ...(next === null ? [] : [this.t.nextSpeaker.replace('{label}', () => next)])].join('. '));
+        else this.live.setText([`${label}: ${c.name}`, ...(was && was.key !== c.key ? [this.sayPresent(was)] : []), ...(next === null ? [] : [this.t.nextSpeaker.replace('{label}', () => next)])].join('. '));
         const focused = (this.body.ownerDocument.activeElement as HTMLElement | null)?.dataset?.control ?? '';
         this.render();
-        if (named) this.showSpeaker(next ?? label, next !== null, focused);
+        if (at) this.goOn(next, at === 'typed'); else if (named) this.showSpeaker(next ?? label, next !== null, focused);
+    }
+    /** From the field at a speaker to the next one's. After the last one the focus is at the end of the speakers, before what comes after them. */
+    private goOn(next: string | null, typing: boolean): void {
+        const row = this.body.querySelector<HTMLElement>('.ai-organiser-names-speaker.is-selected');
+        if (next === null || !this.focusField(typing)) row?.querySelector<HTMLElement>('input[type="radio"]')?.focus({ preventScroll: true });
+        row?.scrollIntoView?.({ block: 'nearest' });
+    }
+    /** `typing`: the keyboard of a phone is open already */
+    private focusField(typing = false): boolean {
+        const field = this.selected === null || (Platform.isMobile && !typing) ? null : this.body.querySelector<HTMLElement>(`[data-control="${CSS.escape(nameFieldControl(this.selected))}"]`);
+        field?.focus({ preventScroll: true });
+        return field !== null;
     }
     private unnamedAfter(label: string): string | null {
         const all = this.view?.speakers.map((s) => s.label) ?? [];
@@ -814,7 +836,8 @@ export class MeetingNamesModal extends Modal {
         el.createEl('h4', { text: v.speakers.length > 0 ? t.peopleHeading : t.whoWasThere });
         if (v.speakers.length > 0) el.createEl('p', { cls: 'setting-item-description', text: this.selected === null ? t.clickSaysThere : t.clickNames.replace('{label}', this.selected) });
         if (panel) this.panel.drawAlsoSpoke(el, this.parts, panel, (name) => this.isPresent(this.known(name).key));
-        this.people.draw(el, this.parts);
+        // One field at a time: at the chosen speaker, else over the people.
+        this.people.draw(el, this.parts, this.selected === null || v.speakers.length === 0 || this.people.isEditing);
         if (v.speakers.length > 0) el.createEl('h4', { text: t.speakersHeading });
         this.drawSpeakers(el, v, panel);
         if (panel) this.panel.drawChoices(el, this.parts, panel);
@@ -881,7 +904,10 @@ export class MeetingNamesModal extends Modal {
             const label = row.createEl('label', { cls: 'ai-organiser-names-slot' });
             const input = label.createEl('input', { type: 'radio', attr: { name: 'ai-organiser-names-speaker', 'data-control': `speaker-${value ?? 'none'}`, 'aria-label': spoken } });
             input.checked = this.selected === value;
-            this.parts.push(listen(input, 'change', () => { this.selected = value; this.live.setText(value === null ? t.clickSaysThere : t.clickNames.replace('{label}', () => value)); this.render(); }));
+            // With the arrow keys the focus stays on the speakers; a click goes on to the name.
+            let pointed = false;
+            this.parts.push(listen(label, 'pointerdown', () => { pointed = true; }));
+            this.parts.push(listen(input, 'change', () => { this.selected = value; this.live.setText(value === null ? t.clickSaysThere : t.clickNames.replace('{label}', () => value)); this.render(); if (pointed) this.focusField(); }));
             label.createSpan({ text });
             return label;
         };
@@ -898,6 +924,7 @@ export class MeetingNamesModal extends Modal {
                 this.parts.push(renderSampleButton(line, { tooltip: this.plugin.t.minutes.speakerPlayPreview, speaker: s.label, onPlay: () => { this.audio.src = sampleUrl(url, start * 1000); playSample(this.audio, start * 1000); } }));
             }
             if (this.selected === s.label) this.drawGive(row, s.label);
+            if (this.selected === s.label && !this.people.isEditing) this.field.draw(row, this.parts, s.label, this.people.likely([...this.ticked.values()], (key) => [...this.slots.values()].some((c) => c.key === key)));
             for (const q of s.quotes) this.drawQuote(row, v, q.at, q.text);
             if (panel) { this.panel.drawSpeaker(row, this.parts, panel, s.label, (name) => this.known(name).key === slot?.key || sameNameKey(name) === sameNameKey(slot?.name ?? '')); this.panel.drawSplit(row, this.parts, panel, s.label); }
             if (!slot) this.drawSuggestion(row, s);
@@ -932,20 +959,20 @@ export class MeetingNamesModal extends Modal {
     }
 
     /**
-     * Those already here, beside the chosen speaker, so that one person heard as several speakers takes one click each. First those with
-     * a speaker, in the order they were given, with how many they have in this meeting; then those only ticked.
+     * Those who have a speaker already, beside the chosen one, so that one person heard as several speakers takes one click each: in the order
+     * they were given, with how many they have in this meeting. Who was only ticked is offered under the field.
      */
     private drawGive(row: HTMLElement, label: string): void {
-        const present = this.present();
-        if (present.length === 0) return;
+        const named = [...new Map([...this.slots.values()].map((c) => [c.key, c])).values()];
+        if (named.length === 0) return;
         const box = row.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
         const heading = this.t.giveTo.replace('{label}', () => label);
         nameContainer(box, heading);
         box.createSpan({ cls: 'setting-item-description', text: heading });
         const held = [...this.slots.values()];
-        for (const c of present) {
+        for (const c of named) {
             const count = held.filter((x) => x.key === c.key).length;
-            const text = count === 0 ? c.name : plural(this.t.giveCount.replace('{name}', () => c.name), count);
+            const text = plural(this.t.giveCount.replace('{name}', () => c.name), count);
             this.button(box, text, `give-${c.key}`, () => this.pick(c)).setAttribute('aria-pressed', String(this.slots.get(label)?.key === c.key));
         }
     }
