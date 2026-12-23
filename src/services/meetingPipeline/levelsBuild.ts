@@ -25,6 +25,8 @@ export interface LevelsSource {
     unsure: string[];
     /** The parts the person tells in brief: each is one folded callout of its short version, and has no topics */
     briefParts: Array<{ title: string; brief: string; spans: ReadonlyArray<readonly [number, number]> }>;
+    /** What is to be done about a risk, by the risk's row id */
+    mitigations?: Readonly<Record<string, string>>;
 }
 
 export interface LevelsInput {
@@ -139,6 +141,9 @@ function kindOfMeeting(said: unknown, x: LevelsInput): LevelsV1['kind'] {
 }
 
 /** `named`: a person or group the talk holds. Names are the same in a translation, so it is checked either way. */
+/** Longer than this is a plan of its own, and is not cut short */
+const MITIGATION_MAX = 160;
+
 interface Grounding { talk: Talk; named: Talk['wordsSaid']; held: (text: string) => boolean; dropped: number }
 
 /**
@@ -411,6 +416,11 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         const l = line.id !== undefined && announced.has(line.id) ? { ...line, label: 'Decided before' } : line;
         const said = l.id === undefined ? undefined : why.get(l.id);
         return said ? { ...l, under: [{ label: 'Why', text: said }, ...(l.under ?? [])] } : l;
+    });
+    // A risk carries what is done about it, when that was said and it is short
+    brief.sections.open = brief.sections.open.map((l) => {
+        const how = clean(x.source.mitigations?.[l.id ?? ''], MITIGATION_MAX);
+        return how !== '' && g.held(how) ? { ...l, text: `${l.text.replace(/[.\s]+$/, '')}. Mitigation: ${how.replace(/[.\s]+$/, '')}` } : l;
     });
     const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text), [...why.values()]).filter((t) => t !== '');
     const named: Array<{ text: string; ids: string[] }> = [];
