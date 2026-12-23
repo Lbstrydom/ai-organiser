@@ -44,11 +44,10 @@ describe('no cap costs content', () => {
         const lines = ['Roses need pruning before March.', 'Beans climb the western trellis.', 'Onions rot in waterlogged clay.', 'Herbs prefer the sunny windowsill.', 'Potatoes blighted last August.', 'Carrots fork in stony ground.', 'Melons demand a heated frame.', 'Leeks tolerate hard winter frost.'];
         const x = input();
         x.lines = [...talk, ...lines.map((text, i) => ({ at: 600 + i, speaker: 'Ben', text }))] as never;
-        const sentence = 'The fence posts are rotten so we replace them before the frost, and the pump leaks and floods the lower beds every night.';
-        const m = buildLevels(x, { topics: [{ title: 'The beds', at: '10:00', bullets: lines.map((text, i) => ({ lead: '', text, at: `10:0${i}`, ids: [] })) }], in_short: Array.from({ length: 8 }, () => ({ text: sentence, ids: ['A1', 'A2'] })) });
+        const m = buildLevels(x, { topics: [{ title: 'The beds', at: '10:00', bullets: lines.map((text, i) => ({ lead: '', text, at: `10:0${i}`, ids: [] })) }], in_short: lines.map((text) => ({ text, ids: [] })) });
         if (!m.ok) throw new Error('not built');
-        expect(m.value.brief.bottom).toHaveLength(8);
-        expect(m.value.brief.levels!.topics[0].bullets).toHaveLength(8);
+        expect(m.value.brief.bottom.map((b) => b.text)).toEqual(lines);
+        expect(m.value.brief.levels!.topics[0].bullets.map((b) => b.text)).toEqual(lines);
     });
 
 });

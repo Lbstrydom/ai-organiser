@@ -388,15 +388,17 @@ const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p
 function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, string | undefined>, why: ReadonlyMap<string, string>, named: ReadonlyArray<{ text: string; ids: string[] }>, briefed: readonly Topic[]): Set<string> {
     const open = topics.filter((t) => !briefed.includes(t));
     const stays = new Set<string>();
+    // Each topic's times as its own bullets give them, read before any reason is added: one reason must not widen it for the next
+    const spans = new Map(open.map((t) => {
+        const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const v = secondsOf(a); return v === null ? [] : [v]; });
+        return [t, times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : null] as const;
+    }));
     for (const [id, at] of reasons) {
         const reason = why.get(id)!;
         if (topics.some((t) => (t.end?.text && coveredBy(reason, t.end.text)) || t.bullets.some((b) => coveredBy(reason, b.text)))) continue;
         const tells = new Set(named.filter((n) => n.ids.includes(id)).map((n) => n.text));
         const s = secondsOf(at);
-        const around = (t: Topic): boolean => {
-            const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const v = secondsOf(a); return v === null ? [] : [v]; });
-            return s !== null && times.length > 0 && s >= Math.min(...times) && s <= Math.max(...times);
-        };
+        const around = (t: Topic): boolean => { const span = spans.get(t); return s !== null && !!span && s >= span.from && s <= span.to; };
         const home = open.find((t) => t.bullets.some((b) => tells.has(b.text)) || (t.end?.text !== undefined && tells.has(t.end.text))) ?? open.find(around);
         if (home && home.bullets.length < LEVELS_BOUNDS.bullets) home.bullets.push({ lead: WHY_LEAD, text: reason, ...(at ? { at } : {}) });
         else stays.add(id);
