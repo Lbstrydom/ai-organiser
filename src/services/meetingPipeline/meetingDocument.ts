@@ -394,13 +394,13 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
     const around = new Map<Owned, string>();
     // The day and the people of a note in levels stand above its first section, inside the glance block: the export opens In short with them
     const inShort = known.get('In short');
-    const head = levels && inShort && inShort !== 'actions' ? parts[0].lines.filter((l) => !l.fenced && l.owned === inShort.owned && l.text.trim() !== '') : [];
+    const head = levels && inShort && inShort !== 'actions' ? parts.filter((p) => p.level !== 2).flatMap((p) => p.lines).filter((l) => !l.fenced && l.owned === inShort.owned && l.text.trim() !== '') : [];
     for (const part of parts) {
         const spec = part.level === 2 && !seen.has(part.heading) ? known.get(part.heading) : undefined;
         if (!spec) {
             const isTitle = part.level === 1 && title === '';
             if (isTitle) title = part.heading;
-            if (isTitle || part.level === 0) { if (hasText(part.level === 0 ? part.lines.filter((l) => !head.includes(l)) : part.lines)) leave('above', ''); } else leave('section', part.heading);
+            if (isTitle || part.level === 0) { if (hasText(part.lines.filter((l) => !head.includes(l)))) leave('above', ''); } else leave('section', part.heading);
             // A heading typed inside the pipeline's own block cuts that section short: name the section too, so nobody sends half of it unaware.
             const cut = part.owned === null ? undefined : around.get(part.owned);
             if (cut !== undefined) leave('under', cut);
