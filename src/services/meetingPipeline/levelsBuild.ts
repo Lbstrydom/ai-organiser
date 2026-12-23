@@ -6,7 +6,7 @@
 import { err, ok, type Result } from '../../core/result';
 import { isRecord } from '../../utils/typeGuards';
 import { countOf } from '../../utils/smallHelpers';
-import { codeOnlyBrief, isStoredExecBrief, storable, shortText, tellsMatter, repeatsLine, type BriefInput, type ExecBriefV1 } from './execBrief';
+import { codeOnlyBrief, isStoredExecBrief, storable, shortText, tellsMatter, repeatsLine, type BriefInput, type ExecBriefV1, ITEM_LABEL } from './execBrief';
 import { bulletGrounded } from './execBriefParse';
 import { LEVELS_BOUNDS, WORKING_BULLETS, type Change, type LevelsV1, type Line, type QA, type Term, type Topic } from './execBriefShape';
 import { plainWordsOf } from './heldTalk';
@@ -122,15 +122,15 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         title: clean(t.title, LEVELS_BOUNDS.title), at: g.talk.place(t.at),
         bullets: list(t.bullets, most).map((b) => ({ lead: clean(b.lead, LEVELS_BOUNDS.lead).replace(/:$/, ''), text: clean(b.text, LEVELS_BOUNDS.text), at: g.talk.place(b.at) })),
     })).filter((t) => t.title !== '');
+    // A part told in brief has its own callout: what was said inside it is no topic's
+    const briefed = (at: string | null): boolean => { const s = secondsOf(at ?? undefined); return s !== null && x.source.briefParts.some((p) => p.spans.some(([from, to]) => s >= from && s <= to)); };
     const out: Topic[] = [];
     for (const t of read) {
         const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const s = secondsOf(a ?? undefined); return s === null ? [] : [s]; });
         const span = times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : undefined;
-        const start = secondsOf((t.at ?? t.bullets.find((b) => b.at)?.at) ?? undefined);
-        // A part told in brief has its own callout and no topics
-        if (start !== null && x.source.briefParts.some((p) => p.spans.some(([from, to]) => start >= from && start <= to))) continue;
         const bullets: Topic['bullets'] = [];
         for (const b of t.bullets) {
+            if (briefed(b.at)) continue;
             const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && g.talk.wordsSaid(b.text, b.at);
             if (!good) { g.dropped++; continue; }
             if (shown.some((s) => tellsMatter(b.text, s))) continue;
@@ -139,7 +139,8 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
             if (b.lead !== '' && lead === '' && /^(?:it|this|that|these|those|they|he|she)\b/i.test(b.text)) continue;
             bullets.push({ ...(lead ? { lead } : {}), text: b.text, at: b.at! });
         }
-        if (bullets.length > 0) out.push({ title: t.title, ...(t.at ? { at: t.at } : {}), bullets });
+        const at = briefed(t.at) ? bullets[0]?.at : t.at;
+        if (bullets.length > 0) out.push({ title: t.title, ...(at ? { at } : {}), bullets });
     }
     return out;
 }
@@ -222,7 +223,7 @@ function asksOf(raw: unknown, x: LevelsInput, g: Grounding): { actions: MeetingA
         // The day as the quote itself says it: another time word there vouches for nothing
         const spoken = ` ${plainWordsOf(quote).join(' ')} `;
         const due = hasTimeWord(quote) && spoken.includes(` ${plainWordsOf(by).join(' ')} `) ? dueFor(by, x.day) : undefined;
-        if (by !== '' && !due && g.talk.numbersSaid(by, at) && g.talk.wordsSaid(by, at)) text = `${text} (by ${by})`;
+        if (by !== '' && !due && g.talk.numbersSaid(by, at) && g.talk.wordsSaid(by, at)) text = `${text} (${/^(?:by|before|until|after)\b/i.test(by) ? by : `by ${by}`})`;
         texts.push(text);
         const who = str(a.who);
         if (!isMyName(who, reader) && isMyName(who, speakers)) said.push({ label: ownerHeading(who, reader), text });
@@ -254,6 +255,32 @@ function shortOf(raw: unknown, x: LevelsInput, known: ReadonlySet<string>, g: Gr
     return out;
 }
 
+/**
+ * A remake that keeps the note's own action list: "Also said" does not repeat an action that stands in it (a row of the reading's
+ * actions, or a request without a row). The same brief when nothing repeats.
+ */
+export function withoutActionsShown(brief: ExecBriefV1, note: string): ExecBriefV1 {
+    // Each action of the note with the person's heading it stands under
+    let owner = '';
+    const shown = note.split(/\r?\n/).flatMap((l) => {
+        const heading = /^### (.*)$/.exec(l);
+        if (heading) owner = heading[1].trim();
+        const m = /^\s*- \[[ xX]\]\s*(.*)$/.exec(l);
+        return m ? [{ owner, text: m[1].replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, '') }] : [];
+    });
+    const also = brief.levels?.also;
+    if (!brief.levels || !also) return brief;
+    const stands = (l: Line): boolean => (l.id === undefined || l.id.startsWith('A')) && shown.some((s) => {
+        if (l.label !== undefined && s.owner !== '' && s.owner !== l.label) return false;
+        const text = l.text.replace(/\s*\([^()]*\)$/, '');
+        return tellsMatter(text, s.text) || repeatsLine(text, s.text);
+    });
+    const kept = also.filter((l) => !stands(l));
+    if (kept.length === also.length) return brief;
+    const gone = new Set(also.filter((l) => !kept.includes(l)).flatMap((l) => (l.id === undefined ? [] : [l.id])));
+    return { ...brief, bottom: brief.bottom.map((b) => ({ ...b, ids: b.ids.filter((i) => !gone.has(i)) })), levels: { ...brief.levels, also: kept } };
+}
+
 /** Each brief part as one callout of its short version */
 const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p) => ({
     title: clean(p.title, LEVELS_BOUNDS.title), bullets: [{ text: clean(p.brief, LEVELS_BOUNDS.text) }],
@@ -274,6 +301,10 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     if (!made.ok) return made;
     const brief = made.value;
     const levels = brief.levels!;
+    // The reading can hold one matter as a question and as put off. A working meeting keeps the put-off line, which says why; an
+    // information meeting, where that line stands under "Also said", keeps the question.
+    const putOff = brief.sections.open.filter((l) => l.label === ITEM_LABEL.later);
+    brief.sections.open = brief.sections.open.filter((l) => l.label !== undefined || !putOff.some((p) => tellsMatter(l.text, p.text)));
     const why = whys(reply?.why, x, g);
     const actions = kept.map(({ a, id }) => (why.has(id) ? { ...a, why: why.get(id)! } : a));
     // An ask the reading has already as a task of the reader is that task
@@ -327,11 +358,21 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const changed = levels.changes ?? [];
     const changedIds = new Set(changed.map((c) => c.id));
     const told = toldBy.concat(changed.map((c) => c.text));
-    levels.also = [
-        ...levels.also.filter((l) => (l.id !== undefined && actionIds.has(l.id))
+    const rest = [
+        ...levels.also.filter((l) => !(l.label === ITEM_LABEL.later && [...brief.sections.open.filter((o) => o.label === undefined).map((o) => o.text), ...(levels.questions ?? []).map((q) => q.q)].some((q) => tellsMatter(q, l.text)))).filter((l) => (l.id !== undefined && actionIds.has(l.id))
             || (!(l.id !== undefined && changedIds.has(l.id)) && holdersOf(l.text, told).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
-        ...asks.said,
     ];
+    // A request to another person that the reading has as their action is one line: the action's, with the name and the day asked for
+    const said = [...asks.said];
+    levels.also = rest.map((l) => {
+        if (l.id === undefined || !actionIds.has(l.id)) return l;
+        const i = said.findIndex((s) => (l.label === undefined || l.label === s.label) && tellsMatter(s.text.replace(/\s*\([^()]*\)$/, ''), l.text));
+        if (i < 0) return l;
+        // The action keeps its own checked words; the request adds the name and the day
+        const [ask] = said.splice(i, 1);
+        const by = /\s*\([^()]*\)$/.exec(ask.text)?.[0] ?? '';
+        return { ...l, ...(ask.label ? { label: ask.label } : {}), text: `${l.text}${by}` };
+    }).concat(said);
     const next = nextDay(reply?.next_meeting, x, g.talk);
     if (next) levels.next = next;
 

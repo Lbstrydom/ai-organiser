@@ -11,6 +11,7 @@ import { isAgendaForCheck, keepSettledBefore, listedBefore, meetingAgendaPoints,
 import { partLinesOf } from './meetingDocs/documentBlock';
 import { carryForward, priorMattersOf, withoutTakenOut, type PriorMatter } from './priorMatters';
 import { keepShownLines, otherLinesOf, shownLinesOf, withoutTakenOutShown } from './remakeKeep';
+import { withoutActionsShown } from './levelsBuild';
 import { meetingFunctionsOn, wantedLayout } from './meetingFunctions';
 import { getModelOutputLimit } from '../tokenLimits';
 import type AIOrganiserPlugin from '../../main';
@@ -489,7 +490,11 @@ export class ProcessingRuntime {
     retry(plaudId: string): Promise<Result<void>> { return this.queue.retry(plaudId); }
     restartTranscription(plaudId: string): Promise<Result<void>> { return this.queue.restartTranscription(plaudId); }
     /** A held meeting was answered */
-    async release(plaudId: string): Promise<Result<void>> {
+    release(plaudId: string): Promise<Result<void>> {
+        return contained('release', 'plaud-process-note-changed', () => this.releaseNow(plaudId));
+    }
+
+    private async releaseNow(plaudId: string): Promise<Result<void>> {
         const held = this.store.get().entries[plaudId];
         const r = await this.queue.release(plaudId);
         // Answered: the line that asked for the names goes (a failed edit is left for the write of the summary, which removes it too).
@@ -573,7 +578,11 @@ export class ProcessingRuntime {
         }
     }
     /** A held meeting whose note is gone: nothing is left to write to, so it is let go like a recording handed elsewhere. */
-    async dropHeld(plaudId: string): Promise<Result<void>> {
+    dropHeld(plaudId: string): Promise<Result<void>> {
+        return contained('dropHeld', 'plaud-process-note-changed', () => this.dropHeldNow(plaudId));
+    }
+
+    private async dropHeldNow(plaudId: string): Promise<Result<void>> {
         const e = this.store.get().entries[plaudId];
         if (!e || !isWaitingForNames(e) || (await this.vault.exists(e.notePath))) return err('plaud-process-note-changed');
         return this.transcribePorts().saveEntry(advance(e, 'released', new Date()));
@@ -673,7 +682,11 @@ export class ProcessingRuntime {
      * Make a meeting note from a transcript Teams, Zoom or Meet exported (see `transcriptImport.ts`). Off, it writes nothing and records
      * nothing.
      */
-    async importTranscript(file: TranscriptFileInfo, how: ImportHow = {}): Promise<Result<TranscriptImported>> {
+    importTranscript(file: TranscriptFileInfo, how: ImportHow = {}): Promise<Result<TranscriptImported>> {
+        return contained('importTranscript', 'plaud-import-failed', () => this.importTranscriptNow(file, how));
+    }
+
+    private async importTranscriptNow(file: TranscriptFileInfo, how: ImportHow = {}): Promise<Result<TranscriptImported>> {
         return this.importTranscriptWhile(file, () => this.transcriptImportOn(), how);
     }
 
@@ -844,7 +857,11 @@ export class ProcessingRuntime {
      * The one explicit hand-off: remove the meeting keys from the note (one reviewed edit) so the capture inbox sees an ordinary Plaud
      * audio note again, and keep the journal entry as a tombstone that is never processed again.
      */
-    async handToCaptureInbox(plaudId: string): Promise<Result<void>> {
+    handToCaptureInbox(plaudId: string): Promise<Result<void>> {
+        return contained('handToCaptureInbox', 'plaud-process-note-changed', () => this.handToCaptureInboxNow(plaudId));
+    }
+
+    private async handToCaptureInboxNow(plaudId: string): Promise<Result<void>> {
         const entry = this.store.get().entries[plaudId];
         if (!entry || entry.stage === 'released') return err('plaud-process-note-changed');
         if (entry.stage === 'written') return err('plaud-process-note-changed');
@@ -909,7 +926,11 @@ export class ProcessingRuntime {
      * the Bottom line stays, and only a matter the note does not have is added.
      * Saved speaker names and spellings are still put right in it, as in every remake that keeps its actions.
      */
-    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; /** The person's own choice of layout for a note in levels */ kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
+    regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; /** The person's own choice of layout for a note in levels */ kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
+        return contained('regenerate', 'plaud-process-generate-failed', () => this.regenerateNow(notePath, request, how));
+    }
+
+    private async regenerateNow(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; /** The person's own choice of layout for a note in levels */ kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
         // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
         const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
@@ -994,7 +1015,9 @@ export class ProcessingRuntime {
         const renderFor = (current: string): { rendered: string; layout: RemakeLayout } => {
             const decidedKept = layout.brief ? withoutTakenOut(layout.brief, baselineText, current) : undefined;
             // The other sections only where the remake kept them from the note (the same talk): elsewhere the new reading's lines are its own
-            const brief = decidedKept && layout.brief && this.keptShown.has(layout.brief) ? withoutTakenOutShown(decidedKept, baselineText, current) : decidedKept;
+            const shownKept = decidedKept && layout.brief && this.keptShown.has(layout.brief) ? withoutTakenOutShown(decidedKept, baselineText, current) : decidedKept;
+            // An action list that is kept still shows its actions: "Also said" does not list them a second time
+            const brief = shownKept && !swap ? withoutActionsShown(shownKept, current) : shownKept;
             wrote = brief === undefined || brief === layout.brief || made.value.kind !== 'meeting' || made.value.layout === undefined
                 ? { rendered, layout }
                 : { rendered: renderRemake({ ...made.value, brief }, plan, opts), layout: { ...layout, brief } };
@@ -1064,7 +1087,11 @@ export class ProcessingRuntime {
      * Null, and the summary is made again as before, when it cannot be done so: no names service or no answer that counts, an added call
      * transcript that changed in more than the names, two speakers who had one name, no glance block, or a brief note whose brief is not on file.
      */
-    async renameNote(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten> | null> {
+    renameNote(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten> | null> {
+        return contained('renameNote', 'plaud-process-generate-failed', () => this.renameNoteNow(notePath, request));
+    }
+
+    private async renameNoteNow(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten> | null> {
         const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
         const entry = identity ? this.entries().find((e) => e.meetingId === identity.meetingId) : undefined;
@@ -1122,7 +1149,11 @@ export class ProcessingRuntime {
     /**
      * Only the actions of a finished note, moved to the people of the answer that counts. No model is asked and nothing else changes.
      */
-    async moveActions(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept }>> {
+    moveActions(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept }>> {
+        return contained('moveActions', 'plaud-process-note-changed', () => this.moveActionsNow(notePath, request));
+    }
+
+    private async moveActionsNow(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept }>> {
         const text = await this.vault.readText(notePath);
         const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
         const entry = identity ? this.entries().find((e) => e.meetingId === identity.meetingId) : undefined;
@@ -1166,7 +1197,11 @@ export class ProcessingRuntime {
     }
 
     /** What the finished note of a meeting needs now: the answer and the added file, against what the note was last made with. */
-    async planNote(meetingId: string): Promise<Result<{ plan: ConfirmPlan; entry: JournalEntry; answer: NamedLines; used: string }>> {
+    planNote(meetingId: string): Promise<Result<{ plan: ConfirmPlan; entry: JournalEntry; answer: NamedLines; used: string }>> {
+        return contained('planNote', 'plaud-process-note-changed', () => this.planNoteNow(meetingId));
+    }
+
+    private async planNoteNow(meetingId: string): Promise<Result<{ plan: ConfirmPlan; entry: JournalEntry; answer: NamedLines; used: string }>> {
         const entry = this.entries().find((e) => e.meetingId === meetingId);
         const names = this.deps.names?.();
         if (!entry?.transcriptPath || !names) return err('plaud-process-note-changed');
@@ -1558,7 +1593,11 @@ export class ProcessingRuntime {
      * For a check by hand: transcribe one vault recording whole, with speakers, as processing would send it. Nothing is written anywhere.
      * The consent and keep-out rules apply.
      */
-    async transcribeOnce(audioPath: string, options: { maxSpeakers?: number } = {}): Promise<Result<{ durationSec: number; speakers: string[]; lines: TranscriptLine[] }>> {
+    transcribeOnce(audioPath: string, options: { maxSpeakers?: number } = {}): Promise<Result<{ durationSec: number; speakers: string[]; lines: TranscriptLine[] }>> {
+        return contained('transcribeOnce', 'plaud-process-transcribe-failed', () => this.transcribeOnceNow(audioPath, options));
+    }
+
+    private async transcribeOnceNow(audioPath: string, options: { maxSpeakers?: number } = {}): Promise<Result<{ durationSec: number; speakers: string[]; lines: TranscriptLine[] }>> {
         const plugin = this.plugin;
         if (!this.readAllowed(audioPath)) return err('plaud-process-kept-out');
         const audio = await this.vault.readAudio(audioPath);
@@ -2372,6 +2411,16 @@ const talkChangedOf = (prior: Prior, heard: string | undefined): boolean => prio
 
 /** What of an agenda counts for reusing a text: its points, and the file they came from when it is known (the points alone as before) */
 const agendaDigest = (read: { points: string[]; source?: AgendaSource }): unknown => (read.source ? [read.points, read.source.sha256] : read.points);
+
+/** A public operation answers with its Result: whatever throws under it becomes that operation's own error */
+async function contained<T>(what: string, code: string, run: () => Promise<T>): Promise<T | { ok: false; error: string }> {
+    try {
+        return await run();
+    } catch (error) {
+        logger.error('MeetingPipeline', `${what} threw: ${error instanceof Error ? error.message : String(error)}`);
+        return { ok: false, error: code };
+    }
+}
 
 const layoutOfContent = (c: NoteContent): Layout => (c.kind === 'meeting' && c.layout !== undefined ? c.layout : 'classic');
 
