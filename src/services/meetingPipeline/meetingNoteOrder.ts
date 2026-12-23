@@ -47,6 +47,13 @@ export const isOrderTwo = (text: string): boolean => {
     return find(text.split(/\r?\n/), ACTIONS_HEADING) < 0;
 };
 
+/**
+ * The first own name, which the lines in "Your actions" go without: kept in the area, unseen, so that whose they are is read from the
+ * note. The setting may change later, and a line's record (and its Google task) is matched by the name it stood under.
+ */
+const MINE_MARK = /^<!-- aio-own-name (.+) -->$/;
+export const mineName = (body: readonly string[]): string | null => body.map((l) => MINE_MARK.exec(l.trim())?.[1]).find((n) => n !== undefined) ?? null;
+
 const trimmed = (lines: readonly string[]): string[] => {
     let from = 0;
     let to = lines.length;
@@ -79,10 +86,12 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
     if (new Set(areas.map((a) => a.kind)).size !== areas.length) return text;
     const groups: string[] = [];
     for (const a of areas) {
-        const body = trimmed(lines.slice(a.start + 1, a.end));
+        const held = lines.slice(a.start + 1, a.end);
+        const stored = a.kind === 'mine' ? mineName(held) : null;
+        const body = trimmed(stored === null ? held : held.filter((l) => !MINE_MARK.test(l.trim())));
         if (body.length === 0) continue;
         // Lines under no `###` line are nobody's, unless the area itself says whose: none takes the name above it
-        const implied = (a.kind === 'mine' ? ownHeading(myNames) : null) ?? NO_OWNER;
+        const implied = (a.kind === 'mine' ? stored ?? ownHeading(myNames) : null) ?? NO_OWNER;
         if (groups.length > 0) groups.push('');
         if (!OWNER_LINE.test(body[0])) groups.push(`### ${implied}`);
         groups.push(...body);
@@ -152,7 +161,10 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     // In the order they stand. The first name's lines go without their line only while no other line of the reader's stands above them
     const readers = named.filter((g) => own(g) || also(g));
     const other = readers.findIndex(also);
-    const mine = trimmed(readers.flatMap((g, i) => (own(g) && (other < 0 || i < other) ? bare([g]) : whole([g]))));
+    const unlined = (g: Group, i: number): boolean => own(g) && (other < 0 || i < other);
+    const dropped = readers.find(unlined)?.heading?.trim();
+    const kept = trimmed(readers.flatMap((g, i) => (unlined(g, i) ? bare([g]) : whole([g]))));
+    const mine = dropped === undefined || kept.length === 0 ? kept : [`<!-- aio-own-name ${dropped} -->`, ...kept];
     // A line under no name needs an owner as much as one under "No owner yet"
     const above = fencedLines(groups[0].lines);
     const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || (l.trim() !== NO_ACTIONS && l.trim() !== ACTIONS_GUIDANCE)));

@@ -6,7 +6,7 @@ import * as yaml from 'js-yaml';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { err, ok, type Result } from '../../core/result';
 import { MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
-import { actionAreas, inOrderOne, ownHeading } from './meetingNoteOrder';
+import { actionAreas, inOrderOne, mineName, ownHeading } from './meetingNoteOrder';
 import { ACTIONS_HEADING, ASKED_HEADING, AWAY_LINE, LAYOUT_KEY, NEXT_STEPS_HEADING, NO_OWNER, fencedLines, hasStoredBrief, isLevels, isStoredLayout, layoutEvidence, plainLine, sectionEnd, withLayoutKey, type Layout } from './meetingNoteFormat';
 
 export type OwnerKind = 'mine' | 'other' | 'unassigned';
@@ -235,7 +235,8 @@ function actionPlaces(text: string, myNames: readonly string[]): Held[] {
     if (layoutOf(text) !== 'levels' && layoutEvidence(text) !== 'levels') return places;
     const fenced = fencedLines(all);
     for (const a of actionAreas(all, fenced)) {
-        places.push({ lines: all.slice(a.start + 1, a.end), first: a.start + 2, fenced: fenced.slice(a.start + 1, a.end), owner: a.kind === 'mine' ? ownHeading(myNames) : a.kind === 'nobody' ? NO_OWNER : '', mine: a.kind === 'mine' });
+        const body = all.slice(a.start + 1, a.end);
+        places.push({ lines: body, first: a.start + 2, fenced: fenced.slice(a.start + 1, a.end), owner: a.kind === 'mine' ? mineName(body) ?? ownHeading(myNames) : a.kind === 'nobody' ? NO_OWNER : '', mine: a.kind === 'mine' });
     }
     return places.sort((a, b) => a.first - b.first);
 }

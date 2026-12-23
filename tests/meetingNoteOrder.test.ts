@@ -8,7 +8,7 @@ const one = [
     '<!-- aio:meeting-minutes -->', '## Topics', '', '> [!note]- Water', '> - Water stood.', '<!-- /aio:meeting-minutes -->', '', 'Transcript: [[t|Full transcript]]', '',
 ].join('\n');
 
-import { layoutGuard, moveActions, parseMeetingActions, withoutLevelsMarks } from '../src/services/meetingPipeline/meetingActions';
+import { actionFingerprint, layoutGuard, moveActions, parseMeetingActions, withoutLevelsMarks } from '../src/services/meetingPipeline/meetingActions';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
 import { nameKeptActions } from '../src/services/meetingPipeline/keptActionNames';
@@ -177,5 +177,18 @@ describe('the marks of the layouts in levels', () => {
         expect(two).toContain('**Order posts**');
         expect(withoutLevelsMarks(two)).not.toContain('**Order posts**');
         expect(withoutLevelsMarks(two)).not.toContain('**Fix the pump**');
+    });
+});
+
+describe('the name a line under "Your actions" stands under', () => {
+    it('is the note\'s own, not the setting\'s: a change of the first own name leaves the fingerprint alone', async () => {
+        const two = toOrderTwo(one, ['Kim']);
+        const print = async (names: string[]): Promise<string> => actionFingerprint(parseMeetingActions(two, names, false).lines.find((l) => l.blockId === 'aio-aaaaaa')!, 'next_action', false);
+        expect(await print(['Kim Alder', 'Kim'])).toBe(await print(['Kim']));
+        expect(await print(['Sam'])).toBe(await print(['Kim']));
+        expect(await print([])).toBe(await print(['Kim']));
+        expect(two).not.toMatch(/^### Kim$/m);
+        // Back in order one it is under that name again, whatever the setting says now
+        expect(toOrderOne(two, ['Sam'])).toContain('### Kim\n- [ ] Order posts');
     });
 });
