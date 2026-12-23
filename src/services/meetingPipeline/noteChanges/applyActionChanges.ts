@@ -94,7 +94,9 @@ export function subtreeOf(shown: string, blockId: string, myNames: readonly stri
 }
 
 /** The block ids of the actions inside an action's block (what is indented under it, at any depth), in note order. */
-export function blockIdsUnder(text: string, blockId: string, myNames: readonly string[]): string[] {
+export function blockIdsUnder(shown: string, blockId: string, myNames: readonly string[]): string[] {
+    // Read in order one, where an action and what is under it stand in one section: line numbers below are of that text
+    const text = toOrderOne(shown, myNames);
     const parsed = parseMeetingActions(text, myNames, false);
     const block = subtreeOf(text, blockId, myNames);
     const at = parsed.lines.find((l) => l.blockId === blockId);

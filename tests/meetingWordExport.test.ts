@@ -17,13 +17,30 @@ vi.mock('../src/utils/desktopRequire', async () => {
     };
 });
 
-import { currentNoteText, documentSizes, exportMeetingToWord, leftOutText } from '../src/commands/meetingWordExport';
+/** The window of these tests: it takes nothing out, asks for the details and saves at once */
+const share = vi.hoisted(() => ({ leftOut: '', main: '', opened: 0, done: Promise.resolve(false) }));
+vi.mock('../src/ui/modals/ShareMeetingModal', () => ({
+    ShareMeetingModal: class {
+        constructor(_app: unknown, private readonly o: ShareMeetingOptions) {}
+        open(): void {
+            share.leftOut = this.o.leftOut;
+            share.main = this.o.main;
+            share.opened++;
+            share.done = this.o.run('word', selected(this.o.snapshot, { details: true, out: new Set() }));
+        }
+    },
+}));
+
+import { currentNoteText, documentSizes, leftOutText, shareLabels } from '../src/commands/meetingWordExport';
+import { openShareMeeting } from '../src/commands/shareMeetingCommand';
+import type { ShareMeetingOptions } from '../src/ui/modals/ShareMeetingModal';
 import { registerMinutesCommands } from '../src/commands/minutesCommands';
 import { setActiveProtection } from '../src/core/protectedPaths';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
+import { selected, shareSnapshot, type ShareLabels } from '../src/services/meetingPipeline/shareVersion';
 import type AIOrganiserPlugin from '../src/main';
-import { columnWidths, generateMeetingDocx, xmlSafe, type MeetingDocxLabels } from '../src/services/export/meetingDocxGenerator';
+import { columnWidths, generateMeetingDocx, xmlSafe } from '../src/services/export/meetingDocxGenerator';
 import { inlineRuns, parseMeetingDocument, plainText, MAX_NOTE_CHARS, type MeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { renderNoteBody, ACTIONS_GUIDANCE, type BriefMeetingContent, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { buildBrief, type BriefInput, type Row } from '../src/services/meetingPipeline/execBrief';
@@ -63,18 +80,15 @@ const read = (text: string, kind: 'meeting' | 'voice' = 'meeting'): MeetingDocum
     return r.value;
 };
 const t = en.meetingPipeline;
-const LABELS: MeetingDocxLabels = {
-    sections: {
-        glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas,
-        bottom: t.wordBottomLine, decided: t.wordDecided, open: t.wordStillOpen, next: t.wordNextSteps, agenda: t.wordAgenda, worth: t.wordWorthKnowing, added: t.wordAddedSince,
-        inShort: t.wordInShort, changes: t.wordChanges, topics: t.wordTopics, questions: t.wordQuestions, asked: t.wordAsked, meaning: t.wordMeaning, terms: t.wordTerms,
-    },
-    action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned, why: t.wordWhy, dateNeeded: t.wordDateNeeded,
+const LABELS: ShareLabels = {
+    ...shareLabels({ t: en } as never),
     formatDate: (iso) => `<${iso}>`,
 };
+/** All of the note, topics and details included, as it goes out */
+const whole = (doc: MeetingDocument): MeetingDocument => selected(shareSnapshot(doc, LABELS), { details: true, out: new Set() });
 const unzip = async (bytes: ArrayBuffer | Uint8Array, part = 'word/document.xml'): Promise<string> => (await (await JSZip.loadAsync(bytes)).file(part)!.async('string'));
 const xmlOf = async (text: string, kind: 'meeting' | 'voice' = 'meeting'): Promise<string> => {
-    const r = await generateMeetingDocx(read(text, kind), { labels: LABELS });
+    const r = await generateMeetingDocx(whole(read(text, kind)), { labels: LABELS });
     if (!r.ok) throw new Error(r.error);
     return unzip(r.value);
 };
@@ -85,7 +99,7 @@ const MARKUP = [/\^aio-/, /\[due::/, /\[at::/, /\[!/, /<!--/, /\[\[/, /\*\*/, /\
 describe('what is in the file', () => {
     it('a classic meeting note: every section, no markup, no recording times', async () => {
         const seen = visible(await xmlOf(note(CLASSIC)));
-        for (const s of ['Budget review', '<2026-12-10>', 'At a glance', 'Purpose', 'Agree the budget', 'Costs rose by 5%', 'Decide on Friday', 'Actions', 'Send the revised numbers', 'Louis Strydom', 'Anna', 'Unassigned', '<2026-12-15>', 'Detailed minutes', 'Discussion', 'Nested point', 'Pump | valve', 'Risk']) expect(seen).toContain(s);
+        for (const s of ['Budget review', '<2026-12-10>', 'At a glance', 'Purpose', 'Agree the budget', 'Costs rose by 5%', 'Decide on Friday', 'Actions', 'Send the revised numbers', 'Louis Strydom', 'Anna', 'Needs an owner', '(due <2026-12-15>)', 'Detailed minutes', 'Discussion', 'Nested point', 'Pump | valve', 'Risk']) expect(seen).toContain(s);
         for (const m of MARKUP) expect(seen).not.toMatch(m);
         expect(seen).not.toContain('(01:20)');
         // A time of day in the minutes is the meeting's, not the recording's.
@@ -102,23 +116,21 @@ describe('what is in the file', () => {
         for (const m of [...MARKUP, /\(0\d:\d\d\)|\(1:04/]) expect(seen).not.toMatch(m);
     });
 
-    it('a voice note: summary, ideas and actions without an owner column', async () => {
+    it('a voice note: summary, ideas and actions without a person', async () => {
         const seen = visible(await xmlOf(note(VOICE), 'voice'));
         for (const s of ['Summary', 'Thoughts on the pilot', 'Ideas and points', 'Try it in Vaasa', 'Call Bob']) expect(seen).toContain(s);
-        expect(seen).not.toContain('Owner');
-        expect(seen).not.toContain('Unassigned');
+        expect(seen).not.toContain('Needs an owner');
     });
 
-    it('the person\'s edits count: ticked, moved and changed actions, and a Status column only then', async () => {
+    it('the person\'s edits count: ticked, moved and changed actions, and "done" only then', async () => {
         const plain = note(CLASSIC);
-        expect(visible(await xmlOf(plain))).not.toContain('Status');
+        expect(visible(await xmlOf(plain))).not.toContain('done');
         const edited = plain.replace('- [ ] Check the tariff', '- [x] Check the new tariff').replace('### Anna', '### Bob');
         const doc = read(edited);
         const actions = doc.sections.find((s) => s.id === 'actions');
         expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs), a.done])).toEqual([['Louis Strydom', 'Send the revised numbers', false], ['Bob', 'Check the new tariff', true], ['Unassigned', 'Book a room', false]]);
         const seen = visible(await xmlOf(edited));
-        expect(seen).toContain('Status');
-        expect(seen).toContain('Done');
+        expect(seen).toContain('Bob\nCheck the new tariff (done)');
     });
 
     it('sections keep the note\'s order', () => {
@@ -142,7 +154,7 @@ describe('what is in the file', () => {
         expect(items.map((i) => [plainText(i.runs), i.level, i.ordered])).toEqual([['First point', 0, false], ['Nested point', 1, false], ['Second point', 0, false], ['One', 0, true], ['Two', 0, true], ['Again', 0, true]]);
         expect(items[3].list).toBe(items[4].list);
         expect(items[5].list).not.toBe(items[3].list);
-        const r = await generateMeetingDocx(read(`${front('meeting')}# T\n\n## Detailed minutes\n\n1. a\n\ntext\n\n4. b\n`), { labels: LABELS });
+        const r = await generateMeetingDocx(whole(read(`${front('meeting')}# T\n\n## Detailed minutes\n\n1. a\n\ntext\n\n4. b\n`)), { labels: LABELS });
         const numbering = r.ok ? await unzip(r.value, 'word/numbering.xml') : '';
         expect(numbering).toContain('<w:start w:val="4"/>');
     });
@@ -174,7 +186,7 @@ describe('how it looks', () => {
 
     it('tables are one point under the body, never under a brand minimum', async () => {
         expect([...sizes(await xmlOf(note(CLASSIC)))]).toEqual(['20']);
-        const r = await generateMeetingDocx(read(note(CLASSIC)), { labels: LABELS, fontSize: 11, tableMinFont: 12 });
+        const r = await generateMeetingDocx(whole(read(note(CLASSIC))), { labels: LABELS, fontSize: 11, tableMinFont: 12 });
         expect([...sizes(r.ok ? await unzip(r.value) : '')]).toEqual(['24']);
     });
 
@@ -201,7 +213,7 @@ describe('how it looks', () => {
     });
 
     it('has page numbers', async () => {
-        const r = await generateMeetingDocx(read(note(CLASSIC)), { labels: LABELS });
+        const r = await generateMeetingDocx(whole(read(note(CLASSIC))), { labels: LABELS });
         const footer = r.ok ? await unzip(r.value, 'word/footer1.xml') : '';
         expect(footer).toContain('PAGE');
         expect(footer).toContain('NUMPAGES');
@@ -375,12 +387,13 @@ function world(text: string, over: { editor?: string; mode?: 'source' | 'preview
     } as unknown as AIOrganiserPlugin;
     return w;
 }
+const exportMeetingToWord = async (plugin: AIOrganiserPlugin): Promise<void> => { await openShareMeeting(plugin, 'word'); await share.done; };
 const settle = async (): Promise<void> => { for (let i = 0; i < 200 && mockNotices.length === 0; i++) await new Promise((r) => setTimeout(r, 5)); };
 
 describe('the command', () => {
     beforeEach(() => { mockNotices.length = 0; desktop.written = []; desktop.writeFails = false; desktop.links = {}; desktop.dialog = null; Platform.isMobile = false; setActiveProtection(null); });
 
-    it('asks where to save, starting beside the note, and names the place and what was left out', async () => {
+    it('asks where to save, starting beside the note, and names the place; the window says what was left out', async () => {
         let asked = '';
         desktop.dialog = (o) => { asked = o.defaultPath; return Promise.resolve({ canceled: false, filePath: 'D:\\Out\\m.docx' }); };
         const w = world(note(CLASSIC, { end: '\n## My notes\n\nx\n' }));
@@ -388,7 +401,8 @@ describe('the command', () => {
         expect(asked).toBe('C:\\Vault\\0 Inbox\\2026-12-10 Budget review.docx');
         expect(desktop.written).toEqual(['D:\\Out\\m.docx']);
         expect(w.created).toEqual([]);
-        expect(mockNotices).toEqual(['Meeting exported to word: D:\\Out\\m.docx\nLeft out, as it is not part of the meeting sections: "My notes".']);
+        expect(mockNotices).toEqual(['Meeting exported to word: D:\\Out\\m.docx']);
+        expect([share.leftOut, share.main]).toEqual(['Left out, as it is not part of the meeting sections: "My notes".', 'word']);
     });
 
     it('reads unsaved edits from an editing pane, and the file when the note is in Reading view', async () => {
@@ -505,16 +519,19 @@ describe('the command', () => {
         const { cachedRead } = w.plugin.app.vault;
         w.plugin.app.vault.cachedRead = () => Promise.reject(new Error('gone'));
         await exportMeetingToWord(w.plugin);
-        expect(mockNotices[0]).toContain('could not be made');
+        expect(mockNotices[0]).toContain('could not be prepared for sharing');
         w.plugin.app.vault.cachedRead = cachedRead;
         await exportMeetingToWord(w.plugin);
         expect(w.created).toHaveLength(1);
     });
 
-    it('one export at a time', async () => {
+    it('two clicks open one window', async () => {
         Platform.isMobile = true;
         const w = world(note(CLASSIC));
-        await Promise.all([exportMeetingToWord(w.plugin), exportMeetingToWord(w.plugin)]);
+        share.opened = 0;
+        await Promise.all([openShareMeeting(w.plugin, 'word'), openShareMeeting(w.plugin, 'word')]);
+        await share.done;
+        expect(share.opened).toBe(1);
         expect(w.created).toHaveLength(1);
     });
 
@@ -586,11 +603,13 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
         expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs)])).toEqual([['Louis Strydom', 'Send the revised numbers'], ['Anna', 'Check the tariff'], ['Unassigned', 'Book a room']]);
         const seen = visible(await xmlOf(brief));
         for (const s of [
-            'Bottom line', 'The pilot ships in March', 'Your move: Send the revised numbers', 'Decided', 'Ship the pilot in March', 'Added 18 Dec: The board agreed too',
+            'Bottom line', 'The pilot ships in March', 'Send the revised numbers', 'Decided', 'Ship the pilot in March', 'Added 18 Dec: The board agreed too',
             'Still open', 'Risk: The supplier may be late', 'Next steps', 'Agenda', 'Agenda: 1 of 3 covered', 'Worth knowing', 'The plant runs at 18 MW', 'Output: 22 MW',
             'Added since the meeting', 'Call the vendor', 'Started on it', 'Detailed minutes', 'Agenda by point', 'The site visit was good', 'Book the room',
         ]) expect(seen).toContain(s);
         for (const m of MARKUP) expect(seen).not.toMatch(m);
+        // What speaks to the person whose note it is does not go to others
+        expect(seen).not.toContain('Your move');
         // The classic headings are not invented for a brief note, and no top section is drawn as a box
         expect(seen).not.toMatch(/^At a glance$/m);
         expect(seen).not.toMatch(/^Actions$/m);

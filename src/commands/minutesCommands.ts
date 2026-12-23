@@ -10,7 +10,8 @@ import { getMinutesOutputFullPath } from '../core/settings';
 import { isFeatureEnabled } from '../services/featureService';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
 import { saveWordInVault, saveWordWithDialog } from '../ui/utils/saveWordFile';
-import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
+import { currentNoteText } from './meetingWordExport';
+import { openShareMeeting } from './shareMeetingCommand';
 
 export function registerMinutesCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
@@ -47,8 +48,8 @@ async function exportMinutesToDocx(plugin: AIOrganiserPlugin): Promise<void> {
     const json = extractMinutesJsonFromNote(content);
 
     if (!json) {
-        // A note from the meeting pipeline has no minutes data of this kind: its own export makes the file.
-        if (isFeatureEnabled(plugin.settings, 'plaud-import') && isMeetingNote(await currentNoteText(plugin, file))) { await exportMeetingToWord(plugin, file); return; }
+        // A note from the meeting pipeline has no minutes data of this kind: its own window makes the file.
+        if (isFeatureEnabled(plugin.settings, 'plaud-import') && isMeetingNote(await currentNoteText(plugin, file))) { await openShareMeeting(plugin, 'word', file); return; }
         new Notice(plugin.t.minutes.exportDocxNoMinutes || 'This note does not contain meeting minutes data');
         return;
     }

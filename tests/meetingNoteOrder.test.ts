@@ -8,7 +8,7 @@ const one = [
     '<!-- aio:meeting-minutes -->', '## Topics', '', '> [!note]- Water', '> - Water stood.', '<!-- /aio:meeting-minutes -->', '', 'Transcript: [[t|Full transcript]]', '',
 ].join('\n');
 
-import { layoutGuard, moveActions, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { actionFingerprint, layoutGuard, moveActions, parseMeetingActions, withoutLevelsMarks } from '../src/services/meetingPipeline/meetingActions';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
 import { nameKeptActions } from '../src/services/meetingPipeline/keptActionNames';
@@ -89,8 +89,8 @@ describe('every reader and writer of actions, on a note in order two', () => {
         const places = (md: string): string => md.slice(md.indexOf('## Your actions'));
         expect(kept.ok && places(kept.value)).toBe(places(two));
         const old = remadeNote(one, one, { layout: { plan: planLayout(one, 'levels'), wanted: 'levels', brief }, lean: true, untouched: null }, me);
-        // A list someone acted on stays in the one section it stands in
-        expect(old.ok && old.value).toContain('## Actions');
+        // A list someone acted on comes into order two as well
+        expect(old.ok && old.value).toContain('## Your actions');
         expect(old.ok && ids(old.value)).toEqual(all);
     });
 });
@@ -168,5 +168,68 @@ describe('a line with no name under the others', () => {
         const owner = (md: string): unknown => parseMeetingActions(md, ['Kim'], false).lines.find((l) => l.blockId === 'aio-jjjjjj')?.ownerKind;
         expect(owner(two)).toBe('unassigned');
         expect(owner(toOrderOne(two, ['Kim']))).toBe('unassigned');
+    });
+});
+
+describe('the marks of the layouts in levels', () => {
+    it('are taken off in every area', () => {
+        const two = toOrderTwo(one.replace('- [ ] Order posts', '- [ ] **Order posts**').replace('- [ ] Fix the pump', '- [ ] **Fix the pump**'), ['Kim']);
+        expect(two).toContain('**Order posts**');
+        expect(withoutLevelsMarks(two)).not.toContain('**Order posts**');
+        expect(withoutLevelsMarks(two)).not.toContain('**Fix the pump**');
+    });
+});
+
+describe('the name a line under "Your actions" stands under', () => {
+    it('is the note\'s own, not the setting\'s: a change of the first own name leaves the fingerprint alone', async () => {
+        const two = toOrderTwo(one, ['Kim']);
+        const print = async (names: string[]): Promise<string> => actionFingerprint(parseMeetingActions(two, names, false).lines.find((l) => l.blockId === 'aio-aaaaaa')!, 'next_action', false);
+        expect(await print(['Kim Alder', 'Kim'])).toBe(await print(['Kim']));
+        expect(await print(['Sam'])).toBe(await print(['Kim']));
+        expect(await print([])).toBe(await print(['Kim']));
+        expect(two).not.toMatch(/^### Kim$/m);
+        // Back in order one it is under that name again, whatever the setting says now
+        expect(toOrderOne(two, ['Sam'])).toContain('### Kim\n- [ ] Order posts');
+    });
+});
+
+describe('a line that only looks like the name the app keeps', () => {
+    it('stays, under an action or in a code block', () => {
+        const two = toOrderTwo(one.replace('- [ ] Order posts ^aio-aaaaaa', '- [ ] Order posts ^aio-aaaaaa\n    <!-- aio-own-name Example -->'), ['Kim']);
+        const back = toOrderOne(two, ['Kim']);
+        expect(back).toContain('    <!-- aio-own-name Example -->');
+        expect(back).toContain('### Kim\n');
+        expect(toOrderTwo(back, ['Kim'])).toBe(two);
+    });
+});
+
+describe('an edit after the own name in the setting changed', () => {
+    it.each([[['Sam']], [[]]])('leaves the reader\'s actions under "Your actions": %j', (names: string[]) => {
+        const two = toOrderTwo(one, ['Kim']);
+        const area = (md: string): string => md.slice(md.indexOf('## Your actions'), md.indexOf('## Decided'));
+        const edited = moveActions(two, new Map([['aio-cccccc', 'No owner yet']]), names[0] ?? '', names)!;
+        expect(edited).not.toBe(two);
+        expect(area(edited)).toBe(area(two));
+        const remade = remadeNote(two, one, { layout: { plan: planLayout(two, 'levels'), wanted: 'levels', brief }, lean: true, untouched: null }, names);
+        expect(remade.ok && area(remade.value)).toBe(area(two));
+    });
+});
+
+describe('the kept name, with another of the reader\'s lines above its own', () => {
+    it('stays through an edit and the one after it', () => {
+        const two = toOrderTwo(one, ['Kim']);
+        const added = applyActionChanges(two, [], [{ blockId: 'aio-kkkkkk', text: 'Buy a rake', owner: 'Sam' } as NewAction], ['Sam']);
+        if (!added.ok) throw new Error(added.error);
+        const mine = (md: string): unknown => parseMeetingActions(md, ['Sam'], false).lines.filter((l) => l.ownerKind === 'mine').map((l) => [l.blockId, l.heading]).sort();
+        const both = [['aio-aaaaaa', 'Kim'], ['aio-kkkkkk', 'Sam']];
+        expect(mine(added.value)).toEqual(both);
+        const later = moveActions(added.value, new Map([['aio-cccccc', 'No owner yet']]), 'Sam', ['Sam'])!;
+        expect(mine(later)).toEqual(both);
+    });
+    it('is kept also when its own line stays', () => {
+        const two = toOrderTwo(one.replace('### Kim\n', '### Kim Alder\n- [ ] Rake ^aio-iiiiii\n\n### Kim\n'), ['Kim', 'Kim Alder']);
+        const edited = moveActions(two, new Map([['aio-cccccc', 'No owner yet']]), 'Sam', ['Sam'])!;
+        const own = parseMeetingActions(edited, ['Sam'], false).lines.find((l) => l.blockId === 'aio-aaaaaa')!;
+        expect([own.ownerKind, own.heading]).toEqual(['mine', 'Kim']);
     });
 });

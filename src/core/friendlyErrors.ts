@@ -462,6 +462,8 @@ export const GUIDANCE_CODES = [
     'meeting-word-empty',
     'meeting-word-too-long',
     'meeting-word-failed',
+    'meeting-share-failed',
+    'meeting-share-copy-failed',
     'meeting-word-save-failed',
     'meeting-word-name',
     'plaud-audio-missing',

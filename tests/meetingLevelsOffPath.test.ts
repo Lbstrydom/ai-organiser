@@ -2,13 +2,13 @@
 /**
  * The levels layout (`meetingLevelsLayout`) is opt-in. With it off, the classic note, the brief note and Full or brief by part make what
  * they made before it existed: the note, every request, every kept file (the reading record, the written lines, the stored briefs, the
- * journal), the digest of the inputs, the review rows, the team copy and the Word file. The fixture was recorded from c415e18e, before
+ * journal), the digest of the inputs, the review rows, the team copy and the parsed document. How the Word
+ * file is drawn from that document changed on purpose with the shared version, so it is not part of this. The fixture was recorded from c415e18e, before
  * any change for the layout: `GOLDEN=write GOLDEN_PRE_LAYOUT_BASE=<sha> npx vitest run tests/meetingLevelsOffPath.test.ts`, which
  * refuses a checkout that has the layout's code. The meeting is invented.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ai = vi.hoisted(() => ({ calls: [] as Array<{ prompt: string; options: any }>, answer: (_p: string, _o: any): any => ({ success: false }) }));
@@ -25,8 +25,6 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 
 import { ok } from '../src/core/result';
 import type { AIOrganiserSettings } from '../src/core/settings';
-import { en } from '../src/i18n/en';
-import { generateMeetingDocx, type MeetingDocxLabels } from '../src/services/export/meetingDocxGenerator';
 import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { emptyLedger } from '../src/services/meetingPipeline/meetingActionsLedger';
@@ -87,28 +85,12 @@ const SECTIONS = { title: 'Garden party', subtitle: 'The party is in the garden.
 const BRIEF = { title: 'Garden party plan', bullets: [{ kind: 'upshot', text: 'The hall stays free on the day', ids: ['D1'] }], worth: ['N1'] };
 const KEPT: StoredPart[] = [{ id: 'T1', choice: 'full', title: 'The hedge', spans: [[0, 40]] }, { id: 'T2', choice: 'brief', title: 'The party', spans: [[40, 100]] }];
 
-const t = en.meetingPipeline;
-const LABELS: MeetingDocxLabels = {
-    sections: {
-        glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas,
-        bottom: t.wordBottomLine, decided: t.wordDecided, open: t.wordStillOpen, next: t.wordNextSteps, agenda: t.wordAgenda, worth: t.wordWorthKnowing, added: t.wordAddedSince,
-        inShort: t.wordInShort, changes: t.wordChanges, topics: t.wordTopics, questions: t.wordQuestions, asked: t.wordAsked, meaning: t.wordMeaning, terms: t.wordTerms,
-    },
-    action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned, why: t.wordWhy, dateNeeded: t.wordDateNeeded,
-    formatDate: (iso) => `<${iso}>`,
-};
-
-/** What the readers of a written note give: review rows, team copy and the Word file */
+/** What the readers of a written note give: review rows, team copy and the document that is shared */
 async function readers(text: string): Promise<unknown> {
     const parsed = parseMeetingActions(text, ['Anna'], false);
     const review = await buildReviewModel([{ notePath: 'n.md', title: 'Garden', recorded: '2026-12-15', meetingId: 'm1', voice: false, parsed }], emptyLedger(), []);
     const doc = parseMeetingDocument(text, { kind: 'meeting', basename: 'Garden', myNames: ['Anna'] });
-    let word = '';
-    if (doc.ok) {
-        const file = await generateMeetingDocx(doc.value, { labels: LABELS });
-        if (file.ok) word = hash(await (await JSZip.loadAsync(file.value)).file('word/document.xml')!.async('string'));
-    }
-    return { review, copy: buildTeamCopy(text, ['Anna'], false), doc, word };
+    return { review, copy: buildTeamCopy(text, ['Anna'], false), doc };
 }
 
 /** One step of a case: the note, what was sent, every file kept, the digest and the readers */

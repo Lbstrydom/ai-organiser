@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { editorInfoField, editorLivePreviewField } from 'obsidian';
-import { addOptions, registerPlaudImportCommands, shareOptions } from '../src/commands/plaudImportCommands';
+import { addOptions, registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
 import { menuProviders } from '../src/ui/pluginMenu';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
@@ -107,9 +107,6 @@ describe('the right-click items of a meeting note', () => {
         expect(items({ ...meeting, 'aio-note-type': 'voice' }, 'file', { names })).not.toContain('name-meeting-speakers');
         expect(items(meeting)).not.toContain('name-meeting-speakers');
     });
-    it('Share this meeting offers the copy for the team and the Word file', () => {
-        expect(shareOptions({ t: en } as never, { path: 'Inbox/M.md' } as never).map((o) => o.label)).toEqual([en.meetingPipeline.shareCopy, en.meetingPipeline.shareWord]);
-    });
     it('one item adds documents or the call transcript, offered while either of their settings is on', () => {
         const names = { wanted: () => false, meetingOf: () => id };
         const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting', source: 'plaud' };
@@ -134,8 +131,11 @@ describe('the right-click items of a meeting note', () => {
         expect(transcriptOffered({ ...meeting, source: 'teams' }, 'file', { names }, on)).toBe(false);
     });
     it('are absent without a valid meeting id, and the review is absent where it cannot run', () => {
-        expect(items({ 'aio-note-type': 'meeting' })).not.toContain('review-meeting-actions');
-        expect(items({ 'aio-meeting-id': 'nope', 'aio-note-type': 'meeting' })).not.toContain('copy-meeting-actions');
+        expect(items({ 'aio-meeting-id': id, 'aio-note-type': 'meeting' })).toEqual(expect.arrayContaining(['review-meeting-actions', 'share-meeting']));
+        for (const fm of [{ 'aio-note-type': 'meeting' }, { 'aio-meeting-id': 'nope', 'aio-note-type': 'meeting' }]) {
+            expect(items(fm)).not.toContain('review-meeting-actions');
+            expect(items(fm)).not.toContain('share-meeting');
+        }
         expect(items({ 'aio-meeting-id': id, 'aio-note-type': 'meeting' }, 'file', null)).toEqual(expect.not.arrayContaining(['review-meeting-actions']));
     });
 });
