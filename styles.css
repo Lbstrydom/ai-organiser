@@ -11293,3 +11293,11 @@
     margin-bottom: var(--size-4-3);
     color: var(--text-error);
 }
+
+/* Review meeting actions: the Someday and Project marks, and the project window */
+.ai-organiser-meeting-choice { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-2-3); margin-block-start: var(--size-2-1); }
+.ai-organiser-meeting-row-actions { flex-wrap: wrap; }
+.ai-organiser-meeting-step { display: flex; flex-direction: column; gap: var(--size-2-2); margin-block-start: var(--size-4-3); }
+.ai-organiser-meeting-step input { width: 100%; }
+.ai-organiser-meeting-project .ai-organiser-project-picker-list { max-height: 30vh; overflow-y: auto; }
+.is-mobile .ai-organiser-meeting-project button { min-height: 44px; }

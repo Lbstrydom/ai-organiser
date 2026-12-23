@@ -17,6 +17,10 @@ export const raiseAvailable = (settings: Parameters<typeof weeklyRhythmOn>[0] & 
 export type MeetingRowChoice = 'raise' | 'track' | 'none';
 
 /** What a meeting row offers besides the existing buttons. */
+/** Someday and Project are for the person's own and unowned actions that still wait: open, failed or changed. */
+export const rowTakesChoice = (row: { state: string; ownerKind: string }): boolean =>
+    (row.state === 'open' || row.state === 'failed' || row.state === 'changed') && (row.ownerKind === 'mine' || row.ownerKind === 'unassigned');
+
 export function meetingRowChoice(row: { state: string; ownerKind: string }): MeetingRowChoice {
     if (row.state === 'other-person') return 'track';
     if (row.state !== 'open') return 'none';

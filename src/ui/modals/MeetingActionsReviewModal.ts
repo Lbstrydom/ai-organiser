@@ -17,6 +17,7 @@ import { groupRows, type ReviewMeeting, type ReviewModel, type ReviewRow, type R
 import { plainLine } from '../../services/meetingPipeline/meetingNoteFormat';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
 import { RaiseHost, agendaOffersNext } from '../raiseHost';
+import { MeetingChoices } from '../meetingChoices';
 import { meetingRowChoice, presentOthers } from '../../services/rhythm/raiseChoices';
 import { raiseMeetingAction, undoRaise } from '../../services/rhythm/raiseFlow';
 import { agendaFactsFor, peopleForNames, type AgendaFacts } from '../../services/rhythm/agendaRows';
@@ -67,8 +68,22 @@ export class MeetingActionsReviewModal extends Modal {
     private closed = false;
     private agendaRun = 0;
 
+    /** "Someday" and "Project…": the marks on rows, held until Send. */
+    private readonly choices: MeetingChoices;
+    private leaving = false;
+    private dropped = false;
+
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService, private readonly focusPath?: string) {
         super(app);
+        this.choices = new MeetingChoices({
+            app, plugin,
+            tickState: (key) => ({ ticked: this.ticked.has(key), auto: this.autoTicked.has(key), declined: this.declined.has(key) }),
+            tickFor: (key) => this.tick(key, true),
+            restoreTick: (key, s) => {
+                for (const [set, on] of [[this.ticked, s.ticked], [this.autoTicked, s.auto], [this.declined, s.declined]] as const) { if (on) set.add(key); else set.delete(key); }
+            },
+            redraw: () => this.render(),
+        });
         this.raise = new RaiseHost(plugin, () => { void this.refresh(); }, () => { void this.readAgendas(); });
     }
 
@@ -76,6 +91,13 @@ export class MeetingActionsReviewModal extends Modal {
         this.modalEl.addClass('ai-organiser-meeting-review');
         this.setTitle(this.plugin.t.meetingPipeline.reviewTitle);
         void this.refresh();
+    }
+
+    /** Typed steps would be lost: asked once before the window closes with a project chosen and not sent. */
+    close(): void {
+        if (this.leaving || !this.choices.hasProject()) { super.close(); return; }
+        const t = this.plugin.t.meetingPipeline;
+        new ConfirmationModal(this.app, t.choiceLeaveTitle, t.choiceLeaveText, () => { this.leaving = true; super.close(); }, this.plugin, { confirm: t.choiceLeaveYes, cancel: t.choiceLeaveNo }).open();
     }
 
     onClose(): void {
@@ -91,7 +113,10 @@ export class MeetingActionsReviewModal extends Modal {
             let res = await this.service.open();
             // Nobody has claimed review yet, so no other device can conflict: the first window to open on this one claims it, with no extra step.
             if (res.ok && this.service.reviewer() === 'none') { await this.service.claimReviewer(); res = await this.service.open(); }
-            if (res.ok) { this.model = res.value; this.error = null; } else this.error = res.error;
+            if (res.ok) {
+                this.model = res.value; this.error = null;
+                if (this.choices.reconcile(new Map(res.value.meetings.flatMap((x) => x.rows.map((r) => [r.key, r] as const))), true)) this.dropped = true;
+            } else this.error = res.error;
         } catch (e) {
             // refresh() runs voided from onOpen: a throw must still end in a rendered, explained window.
             logger.warn('MeetingPipeline', 'Could not open the review', e);
@@ -189,7 +214,7 @@ export class MeetingActionsReviewModal extends Modal {
                 // A line without a tick box on screen is not something the person can see is selected
                 if (!this.ticked.has(row.key) || !this.boxes.has(row.key)) continue;
                 const kind: ActionKind = this.waiting.has(row.key) ? 'waiting_for' : 'next_action';
-                out.push({ meeting, row, kind });
+                out.push({ meeting, row, kind, ...this.choices.selectionPart(row.key) });
             }
         }
         return out;
@@ -228,6 +253,7 @@ export class MeetingActionsReviewModal extends Modal {
         if (this.focusPath !== undefined && here.length === 0 && !this.cleared.has(this.focusPath)) el.createEl('p', { text: t.reviewNoneHere });
         [...here, ...meetings.filter((x) => x.notePath !== this.focusPath)].forEach((m, i) => this.renderMeeting(el, m, reviewer === 'this', i));
         this.renderFooter(this.contentEl, reviewer === 'this');
+        if (this.dropped) { this.dropped = false; (this.status as HTMLElement | null)?.setText(t.choiceDropped); }
     }
 
     /** One line for each button at the bottom, so nobody has to guess what it does */
@@ -367,7 +393,7 @@ export class MeetingActionsReviewModal extends Modal {
             const done = await this.service.dismissAll(open.map((row) => ({ meeting: m, row })));
             if (!done.ok) { new Notice(formatGuidance(describeError(this.plugin.t, done.error)), 9000); if (done.error !== ACTIONS_CHANGED && done.error !== STATUS_CHANGED) return; } else {
                 this.cleared.set(m.notePath, { title: m.title, done: [...(this.cleared.get(m.notePath)?.done ?? []), ...done.value] });
-                for (const r of m.rows) { this.ticked.delete(r.key); this.waiting.delete(r.key); }
+                for (const r of m.rows) { this.ticked.delete(r.key); this.waiting.delete(r.key); this.choices.marks.delete(r.key); }
                 // The next meeting opens by itself
                 this.unfolded.clear();
             }
@@ -403,7 +429,7 @@ export class MeetingActionsReviewModal extends Modal {
         const t = this.plugin.t.meetingPipeline;
         if (this.raise.entries.has(row.key)) { this.renderRaisedItem(list, row.key, row.line.text); return; }
         const li = list.createEl('li', { cls: `ai-organiser-meeting-row ai-organiser-meeting-row-${row.state}` });
-        if (canAct && row.selectable) {
+        if (canAct && (row.selectable || this.choices.marks.has(row.key))) {
             const box = li.createEl('input', { type: 'checkbox' });
             box.checked = this.ticked.has(row.key);
             this.boxes.set(row.key, box);
@@ -426,7 +452,8 @@ export class MeetingActionsReviewModal extends Modal {
         const actions = body.createSpan({ cls: 'ai-organiser-meeting-row-actions' });
         const act = (label2: string, fn: () => void): void => { actions.createEl('button', { cls: 'clickable-icon', text: label2 }).addEventListener('click', fn); };
         if (row.state === 'other-person' && row.key !== '') act(t.trackWaiting, () => { this.waiting.add(row.key); row.selectable = true; row.state = 'open'; this.render(); });
-        if (this.raise.available() && row.key !== '' && !this.waiting.has(row.key) && meetingRowChoice(row) === 'raise') {
+        const marked = this.choices.marks.has(row.key);
+        if (this.raise.available() && row.key !== '' && !marked && !this.waiting.has(row.key) && meetingRowChoice(row) === 'raise') {
             act(this.plugin.t.rhythm.raiseWith, () => { this.raise.picking.add(row.key); this.render(); });
         }
         if (row.state === 'open' && this.waiting.has(row.key)) actions.createSpan({ cls: 'ai-organiser-meeting-state', text: t.waitingLabel });
@@ -439,6 +466,7 @@ export class MeetingActionsReviewModal extends Modal {
             act(t.notSentButton, () => { void this.run([{ meeting: m, row }], 'dismiss'); });
         }
         if (row.state === 'failed') act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
+        if (!this.waiting.has(row.key) && (marked || this.choices.offered(row, this.service.canSend()))) this.choices.draw(body, actions, m, row);
         if (this.raise.picking.has(row.key)) {
             const sel: Selection = { meeting: m, row };
             const there = m.meetingId ? this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? [] : [];
@@ -528,20 +556,32 @@ export class MeetingActionsReviewModal extends Modal {
         // The choices stay, unless the actions moved to other people since this window read them: then it reads them again.
         const refused = (code: string): boolean => { new Notice(formatGuidance(describeError(this.plugin.t, code)), 9000); return code !== ACTIONS_CHANGED; };
         this.busy = true;
+        const kept: string[] = [];
         try {
             if (what === 'send') {
                 // Sending an action nobody was named for takes it on: it is recorded as the person's own.
                 const res = await this.service.send(sel.map((x) => (x.row.ownerKind === 'unassigned' ? { ...x, claimed: true } : x)));
                 if (!res.ok) { if (refused(res.error)) return; } else {
-                    new Notice(plural(t.sentNotice, res.value.sent), 5000);
-                    await runSendApproved(this.plugin);
-                    await this.service.afterSend();
+                    const left = res.value.refused ?? [];
+                    const reason = (code: string): string => formatGuidance(describeError(this.plugin.t, code));
+                    this.choices.afterSend(left, res.value.made ?? [], reason);
+                    kept.push(...left.map((r) => r.key).filter((k) => this.choices.marks.has(k)));
+                    for (const r of left) if (!this.choices.marks.has(r.key)) new Notice(reason(r.code), 9000);
+                    if (res.value.sent > 0 || left.length === 0) {
+                        new Notice(plural(t.sentNotice, res.value.sent), 5000);
+                        await runSendApproved(this.plugin);
+                        await this.service.afterSend();
+                    }
                 }
             } else {
                 const res = await this.service.settle(sel, what);
-                if (!res.ok) { if (refused(res.error)) return; } else new Notice(plural(t.settledNotice, sel.length), 4000);
+                if (!res.ok) { if (refused(res.error)) return; } else {
+                    new Notice(plural(t.settledNotice, sel.length), 4000);
+                    for (const x of sel) this.choices.marks.delete(x.row.key);
+                }
             }
-            this.ticked.clear();
+            // A row Send left out keeps its tick with its choice
+            for (const key of [...this.ticked]) if (!kept.includes(key)) this.ticked.delete(key);
             this.autoTicked.clear();
             this.waiting.clear();
         } finally {
