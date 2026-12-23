@@ -6122,7 +6122,7 @@ export const en: Translations = {
         looking: "Looking at your notes and meetings…",
         notRead: "Your notes and meetings could not be read. Close this window and open it again.",
         none: "No note waits for a meeting.",
-        clear: "Clear",
+        clear: "Clear matches",
         check: "Please check",
         without: "Meetings without a note: {meetings}",
         perhaps: "Perhaps {meeting}",

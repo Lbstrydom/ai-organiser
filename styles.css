@@ -11059,6 +11059,8 @@
 /* A screenshot is shown at its own size in a box that scrolls, so its small text can be checked. */
 .ai-organiser-meeting-docs-screenshot { max-height: 45vh; overflow: auto; }
 .ai-organiser-meeting-docs-screenshot .ai-organiser-meeting-docs-picture { max-width: none; max-height: none; }
+/* A handwritten page is large writing: whole lines beside their words */
+.ai-organiser-meeting-docs-own .ai-organiser-meeting-docs-picture { max-width: 100%; }
 
 /* Meeting documents: where a screenshot is pasted */
 .ai-organiser-meeting-docs-paste { border: 1px dashed var(--background-modifier-border-hover); border-radius: var(--radius-m); padding: var(--size-4-3); margin-block: var(--size-4-2); cursor: text; }
