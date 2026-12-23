@@ -95,7 +95,7 @@ export class PlaudRuntime {
             processingOn: () => this.processing.enabled(),
             release: (id) => this.processing.release(id),
             dropHeld: (id) => this.processing.dropHeld(id),
-            regenerate: (path, request) => this.processing.regenerate(path, request),
+            regenerate: (path, request) => this.processing.regenerate(path, request, { ownLayout: true }),
             renameNote: (path, request) => this.processing.renameNote(path, request),
             moveActions: (path, request) => this.processing.moveActions(path, request),
             decided: (id) => this.actions.decided(id),

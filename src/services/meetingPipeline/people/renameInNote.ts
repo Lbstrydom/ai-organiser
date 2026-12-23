@@ -5,6 +5,7 @@
  * and in the brief it was written with. The actions are left to the move that already exists for them. No model call.
  */
 import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN } from '../meetingNoteFormat';
+import { secondsOf } from '../meetingFunctions';
 import { blockSpan } from '../meetingNoteWriter';
 import { isStoredExecBrief } from '../execBrief';
 import type { ExecBriefV1 } from '../execBriefShape';
@@ -106,6 +107,81 @@ export function namesShown(note: string, names: readonly string[]): boolean {
         const name = n.trim();
         return name === '' || new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(blocks);
     });
+}
+
+/** The fields of a line of a brief where the model may have written "a speaker" for somebody who had no name */
+const SAYS_WHO = ['lead', 'text', 'q', 'what'] as const;
+const A_SPEAKER = /(?<![\p{L}\p{N}])[Aa] speaker(?![\p{L}\p{N}])/gu;
+/** Only a line that opens by telling what its speaker said is named. Anywhere else "a speaker" may be somebody else, or a thing. */
+const TELLS = /^A speaker (?:said|says|asked|asks|noted|added|explained|reported|suggested|proposed|argued|mentioned|stated|raised|wondered|warned|thought|wanted|offered|confirmed|agreed)(?![\p{L}\p{N}])/u;
+
+/** A line that said "a speaker", as it was and with the name put there */
+export type Naming = ReadonlyArray<readonly [string, string]>;
+
+/**
+ * A line written while a speaker had no name says "a speaker". The name goes there when the transcript line it rests on (`at`) is that
+ * speaker's and the line says it once: with two, which is which cannot be told, and the words stay as they are.
+ */
+export function speakersNamed(brief: ExecBriefV1, lines: ReadonlyArray<{ at: number; speaker?: string }>, renames: readonly Rename[]): Naming[] {
+    const newName = new Map(renames.filter((r) => isGenericSpeaker(r.from)).map((r) => [r.from, r.to]));
+    const speakersAt = new Map<number, Set<string>>();
+    for (const l of lines) speakersAt.set(l.at, (speakersAt.get(l.at) ?? new Set()).add(l.speaker ?? ''));
+    const out: Naming[] = [];
+    // Words that some line keeps: the names are put in by text, so the same words must not be renamed anywhere
+    const kept = new Set<string>();
+    const put = new Map<string, string>();
+    const unclear = new Set<string>();
+    const walk = (v: unknown): void => {
+        if (Array.isArray(v)) return v.forEach(walk);
+        if (typeof v !== 'object' || v === null) return;
+        const line = v as Record<string, unknown>;
+        const at = typeof line.at === 'string' ? secondsOf(line.at) : null;
+        const there = at === null ? [] : [...speakersAt.get(at) ?? []];
+        const name = there.length === 1 ? newName.get(there[0]) : undefined;
+        const fields = SAYS_WHO.flatMap((k) => (typeof line[k] === 'string' && line[k] !== '' ? [line[k]] : []));
+        if (name !== undefined && fields.reduce((n, f) => n + (f.match(A_SPEAKER)?.length ?? 0), 0) === 1 && fields.some((f) => TELLS.test(f))) {
+            const naming = fields.map((f) => [f, f.replace(A_SPEAKER, () => name)] as const);
+            for (const [from, to] of naming) { if ((put.get(from) ?? to) !== to) unclear.add(from); put.set(from, to); }
+            out.push(naming);
+        } else {
+            fields.filter((f) => f.match(A_SPEAKER)).forEach((f) => kept.add(f));
+        }
+        Object.values(line).forEach(walk);
+    };
+    walk(brief);
+    // The note is changed by the words of a line, so words that also stand inside a longer line are left
+    const all: string[] = [];
+    const gather = (v: unknown): void => { if (typeof v === 'string') all.push(v); else if (typeof v === 'object' && v !== null) Object.values(v).forEach(gather); };
+    gather(brief);
+    const inside = (from: string): boolean => all.some((s) => s !== from && s.includes(from));
+    return out.filter((n) => n.every(([from, to]) => from === to || (!kept.has(from) && !unclear.has(from) && !inside(from))));
+}
+
+const swapped = (text: string, pairs: Naming): string => pairs.reduce((t, [from, to]) => t.split(from).join(to), text);
+
+/** The namings in the plugin's own blocks: in each line that holds all of one line's words */
+export function noteWithSpeakers(note: string, namings: readonly Naming[]): string {
+    let out = note;
+    for (const [open, close] of OWNED) {
+        const span = blockSpan(out, open, close);
+        if (!span) continue;
+        const block = out.slice(span.start, span.end).split('\n').map((line) => namings.reduce((l, n) => (n.every(([from]) => l.includes(from)) ? swapped(l, n) : l), line)).join('\n');
+        out = out.slice(0, span.start) + block + out.slice(span.end);
+    }
+    return out;
+}
+
+/** The namings in the brief itself, so that a later rewrite from it keeps them */
+export function briefWithSpeakers(brief: ExecBriefV1, namings: readonly Naming[]): ExecBriefV1 | null {
+    const byText = new Map(namings.flat().filter(([from, to]) => from !== to));
+    const walk = (v: unknown): unknown => {
+        if (typeof v === 'string') return byText.get(v) ?? v;
+        if (Array.isArray(v)) return v.map(walk);
+        if (typeof v === 'object' && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+        return v;
+    };
+    const out = walk(brief);
+    return isStoredExecBrief(out) ? out : null;
 }
 
 /** Keys of a brief whose values are no words of the meeting */
