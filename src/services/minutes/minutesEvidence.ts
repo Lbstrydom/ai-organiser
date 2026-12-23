@@ -369,7 +369,7 @@ function prove(ix: Index, rawQuote: unknown, times: unknown, owner = ''): Proof 
         if (who.length < 3 || !pieces[0].split(' ').includes(who)) return null;
         const found = linesNear(time, SHORT_WINDOW_S).map((i) => nearestPlace(ix, pieces, ix.start[i], endOf(i), () => 0)).filter((p) => p !== null);
         const next = found.length === 1 ? `${ix.lines[found[0].line].text} ${ix.lines[found[0].line + 1]?.text ?? ''}` : '';
-        return found.length === 1 && !/\b(?:not|never|no)\b|n['’]t\b/i.test(next) ? found[0] : null;
+        return found.length === 1 && !/\b(?:not|never|no|cannot)\b|n['’]t\b/i.test(next) ? found[0] : null;
     };
 
     let hit: Place | null;

@@ -11,6 +11,7 @@ const LINES = [
     { at: 100, speaker: 'Anna', text: 'I will post the link to the plan after the call ends today.' },
     { at: 200, speaker: 'Cara', text: 'So in Q4 we will take part in the garden fair with a stand.' },
     { at: 300, speaker: 'Cara', text: 'So let us make that selection and make a bigger analysis out of it.' },
+    { at: 310, speaker: 'Cara', text: 'So at the end of today we agree, I guess in January.' },
     { at: 400, speaker: 'Cara', text: 'We are ready by the end of February with the hedge model.' },
     { at: 500, speaker: 'Cara', text: 'So we will do two studies.' },
     { at: 502, speaker: 'Cara', text: 'Dora will do' },
@@ -37,6 +38,9 @@ describe('a period is never turned into a day', () => {
         expect(due('in Q4 we will take part in the garden fair', '03:20', '2026-12-31')).toBe('TBC');
         expect(due('make that selection and make a bigger analysis', '05:00', '2027-04-01')).toBe('TBC');
         expect(one(act('Write the first draft', 'Cara', 'make that selection and make a bigger analysis', '05:00', { due_date: '2027-04-01' })).json.actions[0].due_date).toBe('TBC');
+    });
+    it('is not fixed by "at the end of today"', () => {
+        expect(due('So at the end of today we agree, I guess in January', '05:00', '2027-01-31')).toBe('TBC');
     });
     it('keeps a day the words give', () => {
         expect(due('We are ready by the end of February with the hedge model', '06:40', '2027-02-28')).toBe('2027-02-28');

@@ -12,17 +12,20 @@ const ORDINAL = '(?:(?:twenty|thirty)[\\s-](?:first|second|third|fourth|fifth|si
 /** Words that do fix a day, or the end of a period, which stands for its last day */
 const FIXED = new RegExp(`\\b(?:today|tonight|tomorrow|${DAY_NAME}|end\\s+of|\\d{1,2}(?:st|nd|rd|th)|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[./]\\d{1,2}|\\d{1,2}\\s+(?:of\\s+)?(?:${MONTH}|march|may)|(?:${MONTH}|march|may)\\s+\\d{1,2}|in\\s+(?:a|one|two|three|four|five|six|\\d+)\\s+(?:days?|weeks?)|${ORDINAL}\\s+(?:of\\s+)?(?:${MONTH}|march|may)|(?:${MONTH}|march|may)\\s+(?:the\\s+)?${ORDINAL}(?!\\s+(?:week|half)))\\b`, 'i');
 
+/** "At the end of the day" is a turn of speech, and sets no day */
+const fixes = (quote: string): boolean => FIXED.test(quote.replace(/\bat the end of (?:today|the day)\b/gi, ''));
+
 /** The first or last day of a month, with words that name no day at all: the model turned a period, or nothing, into a day */
 export function unsaidEdgeDay(day: string, quote: string, meeting?: string): boolean {
     // Years ahead is no period of this meeting's talk written as a day: it stays as given
     if (meeting && Date.parse(day) - Date.parse(meeting) > 366 * 86_400_000) return false;
     const [y, m, d] = day.split('-').map(Number);
     const edge = d === 1 || d === new Date(Date.UTC(y, m, 0)).getUTCDate();
-    return edge && !FIXED.test(quote) && !/\b(?:(?:on|by|from) the (?:first|last)|1st)\b/i.test(quote);
+    return edge && !fixes(quote) && !/\b(?:(?:on|by|from) the (?:first|last)|1st)\b/i.test(quote);
 }
 
 /** The loose words for the time in `quote`; '' when it names a day, the end of a period, or no time this knows */
 export function looseTimeOf(quote: string): string {
-    if (FIXED.test(quote)) return '';
+    if (fixes(quote)) return '';
     return LOOSE.exec(quote)?.[0] ?? '';
 }
