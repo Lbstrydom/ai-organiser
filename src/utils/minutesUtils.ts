@@ -15,6 +15,17 @@ export function stripConfidenceAnnotations(text: string): string {
         .trim();
 }
 
+/** What a reply says about its own making: a missing agenda point, a field of the reply's shape, a confidence, "in the transcript". */
+const OWN_WORKINGS = String.raw`(?:(?:no|without(?: an?)?) agenda[ _-]?(?:item[ _-]?)?(?:ref(?:erence)?|item|point)|agenda_item_ref|due_date|source_timecodes|verbatim_quote|said_by|confidence ?[:=]|in the transcript)`;
+const INSIDE = String.raw`[^()\[\]"\n\\]{0,60}`;
+const BRACKETED_NOTE = new RegExp(String.raw`[ \t]*[(\[]${INSIDE}${OWN_WORKINGS}${INSIDE}[)\]]`, 'gi');
+const TRAILING_NOTE = /(?:[ \t]*[;,—–-]|(?<=[.!?]))[ \t]*no agenda ref(?:erence)?\.?(?=")/gi;
+
+/** A meeting reply without the notes the model wrote about its instructions. Read on the raw reply, so it reaches every kind of line; a person's own bracketed words stay. */
+export function stripInnerNotes(reply: string): string {
+    return reply.replace(BRACKETED_NOTE, '').replace(TRAILING_NOTE, '');
+}
+
 /**
  * Check if text looks like usable markdown rather than JSON fragments or garbage.
  * Must be >200 chars, contain at least one markdown heading, and not start with JSON.

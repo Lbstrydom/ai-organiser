@@ -51,7 +51,8 @@ import {
     getAvailableFilePath,
     renderMinutesFromJson,
     sanitizeFileName,
-    stripConfidenceAnnotations
+    stripConfidenceAnnotations,
+    stripInnerNotes
 } from '../utils/minutesUtils';
 import { summarizeText, pluginContext } from './llmFacade';
 import { LongRunningOpController } from './longRunningOp/progressController';
@@ -756,7 +757,8 @@ export class MinutesService {
     /** Every send of the meeting's words goes through here, so none leaves once it may not. */
     private async send(prompt: string, options?: SummarizeOptions): ReturnType<typeof summarizeText> {
         await this.stopIfNotAllowed();
-        return withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options));
+        const r = await withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options));
+        return r.content ? { ...r, content: stripInnerNotes(r.content) } : r;
     }
 
     private cancelled(): Error {

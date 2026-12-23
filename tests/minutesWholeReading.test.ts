@@ -311,6 +311,23 @@ describe('the minutes service', () => {
     const hooks = (w?: WholeMinutesRequest) => ({ notify: () => undefined, ...(w ? { whole: w } : {}) });
     const reading = (o: any): boolean => o.label === 'minutes-whole';
 
+    it('never shows a note the model wrote about its own instructions, whatever the kind of line', async () => {
+        const reply = JSON.stringify({
+            ...rest, understanding: { purpose: 'Plan the garden', subjects: [] },
+            decisions: [{ text: 'A hedge it is (no agenda ref).', quote: 'sentence number 10 about the garden', source_timecodes: ['0:00:20'], state: 'agreed' }],
+            actions: [{ text: 'Order the hedge plants (no agenda item ref)', owner: 'Ben', state: 'agreed' }],
+            risks: [{ text: 'Frost may kill the plants [agenda_item_ref: null]', impact: 'Replanting; no agenda ref' }],
+            open_questions: [{ text: 'Who waters it (confidence: low)?' }],
+            notable_points: [{ text: 'Ben (the one with the van) helps (see agenda item 2) (Kim or Jim in the transcript).' }],
+        });
+        const { service } = make(() => ({ success: true, content: reply }));
+        const made = (await service.generateMinutesContent(input(), hooks(whole()))).settled!.json;
+        const all = JSON.stringify([made.decisions, made.actions, made.risks, made.open_questions, made.notable_points]);
+        expect(all).not.toMatch(/no agenda|agenda_item_ref:|confidence:|in the transcript/i);
+        expect(made.decisions[0].text).toBe('A hedge it is.');
+        expect(all).toContain('Ben (the one with the van) helps (see agenda item 2).');
+    });
+
     describe('a later note keeps the item it is about (gate C5)', () => {
         const ITEMS = { D1: 'A hedge it is', Q1: 'Who waters the hedge', R1: 'Frost may kill the plants', R2: 'The nursery may close', O1: 'Build a pond' };
         const ABOUT = ['D1', 'Q1', 'R1', 'R2', 'O1', 'D9'];
