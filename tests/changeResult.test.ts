@@ -57,6 +57,14 @@ describe('whose line it was', () => {
 });
 
 describe('found by the audit', () => {
+    it.each([['title: Garden\nHello there', '---\ntitle: Garden\n---\nHello there'], ['---\ntitle: Garden\n---\nHello there', 'title: Garden\nHello there']])('properties that come or go around unchanged lines: %j', (a, b) => {
+        expect(of(a, b).changed).toEqual([]);
+    });
+    it('many equal tasks that are all ticked are compared soon', () => {
+        const all = (tick: string): string => Array.from({ length: 4000 }, () => `- [${tick}] Bring cake`).join('\n');
+        const diff = [...all(' ').split('\n').map((content) => ({ type: 'removed' as const, content })), ...all('x').split('\n').map((content) => ({ type: 'added' as const, content }))];
+        expect(changeResult(diff, null, say).changed).toHaveLength(4000);
+    });
     it('another owner heading above an unchanged task is a change', () => {
         expect(of('### Nina\n- [ ] Paint the shed', '### Ben\n- [ ] Paint the shed').changed).toContainEqual({ from: 'Paint the shed (Nina)', to: 'Paint the shed (Ben)' });
     });

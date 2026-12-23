@@ -20,7 +20,8 @@ function entries(c: CombinedPeople, invite: ReadonlyArray<{ name: string; id?: s
         const p: Person | undefined = (id ? c.people.get(id) : undefined) ?? keptPerson(c, i.name);
         const key = p?.id ?? sameNameKey(i.name);
         const had = out.get(key);
-        const name = p && !fullerName(p, i.name) ? had?.name ?? p.name : i.name;
+        const offered = p && !fullerName(p, i.name) ? p.name : i.name;
+        const name = had && nameWords(had.name).length >= nameWords(offered).length ? had.name : offered;
         out.set(key, { name, ...(p ? { personId: p.id } : {}), known: [i.name, ...(had?.known ?? []), ...(p ? [p.name, ...p.aliases] : [])] });
     }
     return [...out.values()];

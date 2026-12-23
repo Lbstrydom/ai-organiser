@@ -30,6 +30,10 @@ describe('with an invite', () => {
         expect(suggestName('Mara', names.map((name) => ({ name, id: '1' })), c)).toEqual({ kind: 'one', name: 'Mara Berg', personId: '1', sure: true });
     });
 
+    it.each([[['Mara Berg Lund', 'Mara Berg']], [['Mara Berg', 'Mara Berg Lund']]])('of two longer names the fullest one stays: %j', (names) => {
+        expect(suggestName('Mara', names.map((name) => ({ name, id: '1' })), kept(person('1', 'Mara')))).toMatchObject({ name: 'Mara Berg Lund' });
+    });
+
     it('a surname spelled nearly the same is not sure', () => {
         expect(suggestName('Mara Lindt', invite('Mara Lind'), kept())).toEqual({ kind: 'one', name: 'Mara Lind', sure: false });
     });

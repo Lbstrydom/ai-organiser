@@ -40,7 +40,7 @@ export function readable(line: string): string {
 /** The words of a line, by which two lines are the same; '' for a line that says nothing (empty, a marker, a rule) */
 export const lineWords = (line: string): string => (isMarkerLine(line) ? '' : (readable(line).toLowerCase().normalize('NFC').match(WORD) ?? []).join(' '));
 
-interface Line { words: string; raw: string; tick: string; due: string; owner: string; text: string }
+interface Line { /** the line of the diff it is */ of: DiffLine; words: string; tick: string; due: string; owner: string; text: string }
 
 /** The lines of one side of the diff that say something, without the properties */
 function linesOf(diff: readonly DiffLine[], skip: 'added' | 'removed'): Array<Line & { moved: boolean }> {
@@ -50,7 +50,8 @@ function linesOf(diff: readonly DiffLine[], skip: 'added' | 'removed'): Array<Li
     const out: Array<Line & { moved: boolean }> = [];
     let heading = '';
     let fenced = false;
-    for (const { content, type } of side.slice(from)) {
+    for (const of of side.slice(from)) {
+        const { content, type } = of;
         if (FENCE.test(content)) { fenced = !fenced; continue; }
         const head = fenced ? null : HEADING.exec(content);
         if (head) heading = readable(content);
@@ -58,7 +59,7 @@ function linesOf(diff: readonly DiffLine[], skip: 'added' | 'removed'): Array<Li
         if (words === '') continue;
         const tick = TASK.exec(content)?.[1];
         out.push({
-            words, raw: content, tick: tick === undefined ? '' : tick === ' ' ? 'open' : 'done', due: /\[due:: ([^\]]*)\]/.exec(content)?.[1].trim() ?? '',
+            of, words, tick: tick === undefined ? '' : tick === ' ' ? 'open' : 'done', due: /\[due:: ([^\]]*)\]/.exec(content)?.[1].trim() ?? '',
             owner: tick === undefined ? '' : heading, text: readable(content), moved: type !== 'unchanged',
         });
     }
@@ -89,20 +90,26 @@ export function changeResult(diff: readonly DiffLine[], own: ReadonlyMap<string,
     for (const l of before) were.set(l.words, (were.get(l.words) ?? 0) + 1);
 
     const fresh = after.filter((l) => l.moved);
+    // New lines by words and details, then by words alone; each list is walked once, so many equal lines cost no more than their number
+    const exact = new Map<string, number[]>();
     const byWords = new Map<string, number[]>();
-    fresh.forEach((l, i) => { (byWords.get(l.words) ?? byWords.set(l.words, []).get(l.words)!).push(i); });
+    const add = (to: Map<string, number[]>, key: string, i: number): void => { const list = to.get(key); if (list) list.push(i); else to.set(key, [i]); };
+    const details = (l: Line): string => [l.words, l.due, l.tick, l.owner].join('\n');
+    for (let i = fresh.length - 1; i >= 0; i--) { add(exact, details(fresh[i]), i); add(byWords, fresh[i].words, i); }
     const taken = new Set<number>();
+    const next = (list: number[] | undefined): number | undefined => { while (list && list.length > 0) { const i = list.pop()!; if (!taken.has(i)) return i; } return undefined; };
     const left: Line[] = [];
     const pairs: Array<{ a: Line; b: Line; first: boolean }> = [];
     // A line that stands where it stood can still have another owner, when the heading above it changed
-    const stayed = after.filter((l) => !l.moved);
-    before.filter((l) => !l.moved).forEach((a, i) => { if (!sameDetails(a, stayed[i])) pairs.push({ a, b: stayed[i], first: true }); });
-    for (const a of before.filter((l) => l.moved)) {
-        const free = (byWords.get(a.words) ?? []).filter((i) => !taken.has(i));
-        const i = free.find((k) => sameDetails(a, fresh[k])) ?? free[0];
+    const stayed = new Map(after.filter((l) => !l.moved).map((l) => [l.of, l]));
+    for (const a of before) { const b = stayed.get(a.of); if (b && !sameDetails(a, b)) pairs.push({ a, b, first: true }); }
+    const others: Line[] = [];
+    for (const a of before.filter((l) => l.moved)) { const i = next(exact.get(details(a))); if (i === undefined) others.push(a); else taken.add(i); }
+    for (const a of others) {
+        const i = next(byWords.get(a.words));
         if (i === undefined) { left.push(a); continue; }
         taken.add(i);
-        if (!sameDetails(a, fresh[i])) pairs.push({ a, b: fresh[i], first: true });
+        pairs.push({ a, b: fresh[i], first: true });
     }
     // As many lines of the same words can be the person's as the app did not write; the ones that go come first
     const theirs = new Map([...were].map(([w, n]) => [w, n - (own?.get(w) ?? 0)]));
