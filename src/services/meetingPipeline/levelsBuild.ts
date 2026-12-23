@@ -187,7 +187,7 @@ const newNumber = (text: string, lines: readonly string[]): boolean => {
 };
 
 /** The topics, each bullet at a line of the talk with numbers and words that were said there, and none that says a line shown above */
-function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding, named: Array<{ text: string; ids: string[] }> = [], decided: ReadonlyMap<string, string> = new Map()): Topic[] {
+function topicsOf(raw: unknown, x: LevelsInput, shown: readonly string[], g: Grounding, named: Array<{ text: string; ids: string[] }> = [], decided: ReadonlyMap<string, string> = new Map()): Topic[] {
     const names = new Set([
         ...x.lines.flatMap((l) => plainWordsOf(`${l.speaker ?? ''} ${l.text}`)),
         // A name said letter by letter ("A. B. C.") is the name, so its bullet keeps the lead
@@ -457,7 +457,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     });
     const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text), [...why].flatMap(([id, t]) => (others.has(id) ? [] : [t]))).filter((t) => t !== '');
     const named: Array<{ text: string; ids: string[] }> = [];
-    let topics = topicsOf(reply?.topics, x, kind, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g, named,
+    let topics = topicsOf(reply?.topics, x, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g, named,
         new Map(brief.sections.decided.flatMap((l) => (l.id === undefined ? [] : [[l.id, l.text] as const]))));
 
     if (kind === 'info') {
@@ -529,6 +529,8 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     // Put into the topics last, so no line above is taken for told because of a reason
     const stays = placeReasons(levels.topics, others, why, named, briefed);
     const listed = stays.size === 0 ? all : all.map((a, i) => (i < kept.length && stays.has(kept[i].id) ? { ...a, why: why.get(kept[i].id)! } : a));
+    const moved = [...others.keys()].flatMap((id) => (stays.has(id) ? [] : [why.get(id)!]));
+    if (moved.length > 0) levels.moved = moved;
     levels.day = x.day ?? '';
     const next = nextDay(reply?.next_meeting, x, g.talk);
     if (next) levels.next = next;

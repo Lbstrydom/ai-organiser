@@ -44,8 +44,11 @@ export function keepLevelsBrief(made: ExecBriefV1, kept: LevelsKept, note: strin
     const now = made.levels;
     if (!prior || !now || prior.kind !== now.kind) return made;
     const topicIn = (t: Topic): boolean => inChanged(t.title, t.at ?? t.bullets[0]?.at, kept.changed);
+    // Kept from the old making too: a reason merged into the note and then taken out by the person is known again at the next remake
+    const moved = [...new Set([...(prior.moved ?? []), ...(now.moved ?? [])])];
     const levels: LevelsV1 = {
         ...now,
+        ...(moved.length > 0 ? { moved } : {}),
         topics: [...prior.topics.filter((t) => !topicIn(t)), ...now.topics.filter(topicIn)],
         ...(prior.changes ? { changes: rebound(prior.changes, made) } : {}), ...(prior.meaning ? { meaning: prior.meaning } : {}),
         ...(prior.terms ? { terms: prior.terms } : {}),
@@ -99,7 +102,6 @@ const calloutOf = (item: readonly string[]): { title: string; at?: string } => {
     return { title: head?.[1] ?? '', ...(head?.[2] ? { at: head[2] } : {}) };
 };
 const ALSO = 'Also said';
-const MOVED_WHY = /^> - \*\*Why:\*\* /;
 const textOf = (line: string): string => line.replace(/^>\s?/, '').replace(/^\s*- /, '').replace(/\*\*/g, '');
 
 /** The words the old brief showed: what is not among them is new, and what is but stands no more was taken out by the person */
@@ -113,7 +115,8 @@ function hadOf(b: ExecBriefV1): string[] {
 }
 
 /** The rendered note's reading layers replaced by the ones the note shows, with what is new added */
-export function keepLevelsSections(current: string, rendered: string, kept: LevelsKept, listKept = false): string {
+/** `moved`: the reasons the new making took off action lines ({@link LevelsV1.moved}) */
+export function keepLevelsSections(current: string, rendered: string, kept: LevelsKept, listKept = false, moved: readonly string[] = []): string {
     const note = current.split(/\r?\n/);
     const out = rendered.split('\n');
     const shown = note.map(textOf).filter((t) => t.trim() !== '' && !t.startsWith('#'));
@@ -121,7 +124,7 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
     // A reason the new making moved off an action line into a topic: the kept topics must hold it too. The note's own Why lines count
     // only while their list stays. One the old topics had and the note no longer shows was taken out by the person
     const held = note.filter((l) => listKept || !WHY_LINE.test(l)).map(textOf).filter((t) => t.trim() !== '')
-        .concat((kept.prior.levels?.topics ?? []).flatMap((t) => t.bullets.map((b) => b.text)));
+        .concat((kept.prior.levels?.topics ?? []).flatMap((t) => t.bullets.map((b) => b.text)), kept.prior.levels?.moved ?? []);
     const fresh = (line: string): boolean => { const t = textOf(line); return !heldBy(t, shown) && !heldBy(t, had); };
 
     const headings = [LEVELS_HEADING.topics, LEVELS_HEADING.changes, LEVELS_HEADING.meaning, LEVELS_HEADING.questions, LEVELS_HEADING.terms];
@@ -145,14 +148,16 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
             const added = (next ?? []).slice(1).filter((l) => textOf(l).trim() !== '' && fresh(l));
             const merged = old ? [...old, ...added] : added.length > 0 ? [`> [!note]- ${ALSO}`, ...added] : undefined;
             items = [...mine.filter((i) => calloutOf(i).title !== ALSO && !changed(i)), ...news.filter(changed), ...(merged ? [merged] : [])];
-            for (const item of news.filter((i) => !changed(i))) {
-                const title = calloutOf(item).title;
-                const reasons = item.filter((l) => MOVED_WHY.test(l) && !heldBy(textOf(l), held));
-                if (reasons.length === 0) continue;
-                const at = items.findIndex((i) => calloutOf(i).title === title);
+            // A reason moved off a line that the kept topics do not tell: under the topic whose new telling has it, else in "Also said"
+            const tellsIt = (reason: string) => (item: string[]): boolean => heldBy(reason, item.slice(1).map(textOf));
+            for (const reason of moved) {
+                if (heldBy(reason, held) || items.some(tellsIt(reason))) continue;
+                const home = news.find(tellsIt(reason));
+                const at = home ? items.findIndex((i) => calloutOf(i).title === calloutOf(home).title) : -1;
                 const to = at >= 0 ? at : items.findIndex((i) => calloutOf(i).title === ALSO);
-                if (to >= 0) items[to] = [...items[to], ...reasons];
-                else items.push([`> [!note]- ${ALSO}`, ...reasons]);
+                const line = `> - **Why:** ${reason}`;
+                if (to >= 0) items[to] = [...items[to], line];
+                else items.push([`> [!note]- ${ALSO}`, line]);
             }
         } else {
             items = [...mine, ...news.filter((i) => fresh(i[0]))];

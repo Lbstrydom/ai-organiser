@@ -20,6 +20,8 @@ export interface LevelsV1 {
     /** The day of the meeting, or '' when unknown. Absent in a brief made before the page carried it: that one renders as it always did */
     day?: string;
     topics: Topic[];
+    /** The reasons taken off action lines because a topic tells them: a remake that keeps the note's topics must hold each one */
+    moved?: string[];
     /** "Also said": every row nothing else shows */
     also: Line[];
     /** The day of the next meeting (YYYY-MM-DD), for the code's line in In short */
@@ -39,7 +41,7 @@ export interface Topic { title: string; at?: string; end?: TopicEnd; bullets: Ar
 export interface Change { id: string; text: string; from?: string; who?: string; at?: string }
 /** `id`: the open question of the reading it answers, which then has no line of its own */
 export interface QA { id?: string; q: string; a?: string; at?: string }
-/** `bullets`: the most under one topic of an information meeting that teaches; a working meeting takes {@link WORKING_BULLETS} */
+/** Safety bounds against a runaway reply, far above what a meeting gives: no length is a target or a limit on what the page says */
 export const LEVELS_BOUNDS = { topics: 60, bullets: 40, changes: 60, meaning: 60, questions: 80, terms: 80, asks: 60, title: 160, lead: 80, text: 2000, short: 20, ids: 40 } as const;
 
 export type SectionId = 'bottom' | 'decided' | 'open' | 'next' | 'agenda' | 'worth' | 'added' | 'detail';

@@ -64,15 +64,20 @@ describe('a remake that keeps the note\'s topics', () => {
     it('adds a reason moved off a line to the topic of the same title, once', () => {
         const kept = { prior, changed: [] };
         const rendered = note(callout([`> - **Why:** ${why.A2}`]));
-        const out = keepLevelsSections(note(callout(['> - Water stood in the beds.'])), rendered, kept);
+        const out = keepLevelsSections(note(callout(['> - Water stood in the beds.'])), rendered, kept, false, [why.A2]);
         expect(out).toContain('> - Water stood in the beds.\n> - **Why:** ' + why.A2);
-        expect(keepLevelsSections(out, rendered, kept).split(why.A2)).toHaveLength(2);
+        expect(keepLevelsSections(out, rendered, kept, false, [why.A2]).split(why.A2)).toHaveLength(2);
+    });
+    it('keeps a reason that only an ordinary bullet of the new topics tells', () => {
+        const rendered = note(callout([`> - ${why.A2}`]));
+        const out = keepLevelsSections(note(callout(['> - Water stood in the beds.'])), rendered, { prior, changed: [] }, false, [why.A2]);
+        expect(out).toContain('> - Water stood in the beds.\n> - **Why:** ' + why.A2);
     });
     it('adds none that a kept action line says, nor one the reader took out', () => {
         const rendered = note(callout([`> - **Why:** ${why.A2}`]));
         const shown = note(callout(['> - Water stood in the beds.']));
-        expect(keepLevelsSections(`  - Why: ${why.A2}\n${shown}`, rendered, { prior, changed: [] }, true)).not.toContain(why.A2);
+        expect(keepLevelsSections(`  - Why: ${why.A2}\n${shown}`, rendered, { prior, changed: [] }, true, [why.A2])).not.toContain(why.A2);
         const had = build(reply([{ lead: 'Ben', text: why.A2, at: '1:10', ids: [] }])).brief;
-        expect(keepLevelsSections(shown, rendered, { prior: had, changed: [] })).not.toContain(why.A2);
+        expect(keepLevelsSections(shown, rendered, { prior: had, changed: [] }, false, [why.A2])).not.toContain(why.A2);
     });
 });

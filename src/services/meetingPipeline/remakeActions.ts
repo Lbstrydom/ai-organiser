@@ -256,7 +256,7 @@ export const renderRemake = (content: NoteContent, plan: LayoutPlan, opts: Rende
  * then {@link finishRemake}. `plaud-process-note-changed`: the note no longer is what the remake was made for.
  */
 export function remadeNote(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {
-    const blocks = replaceOwnedBlocks(current, how.layout.keep ? keepLevelsSections(current, rendered, how.layout.keep, how.untouched === null) : rendered);
+    const blocks = replaceOwnedBlocks(current, how.layout.keep ? keepLevelsSections(current, rendered, how.layout.keep, how.untouched === null, how.layout.brief?.levels?.moved) : rendered);
     const next = blocks === null ? null : how.untouched !== null ? swapForRemake(blocks, how.untouched, rendered, how.layout) : how.lean ? withoutGuidance(blocks) : blocks;
     return next === null ? err('plaud-process-note-changed') : finishRemake(current, next, how.layout, myNames);
 }
