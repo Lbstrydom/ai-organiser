@@ -61,6 +61,10 @@ With the feature on, `scanInbox` gets `transcriptRoots` (`[]` when off: the scan
 
 Turning the feature off with transcript-backed captures in flight: review and Accept refuse (`capture-plaud-off`), the next scan (no transcript root) gives a different fingerprint, and the note is read again without the transcript. Turning it back on reverses it the same way.
 
+## Where transcript and audio files are read and written
+
+`plaudGate.homes` is the one answer. The usual folder is under the output root. A usual folder inside an inbox folder is never used, and the plugin folder's fallback (`Plaud transcripts`, `Plaud recordings`) takes its place. **Reading accepts both**, so changing the output root leaves no file behind (`plaudTranscriptRoots`, the meeting inbox overlap check). **Writing uses one**: a vault that already holds the fallback folder keeps writing there, so its files are not split over two folders.
+
 ## Parts
 
 | Part | File | What it is |
