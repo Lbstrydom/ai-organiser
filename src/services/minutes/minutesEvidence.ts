@@ -741,7 +741,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         // Done there and then ("I'll do it immediately"): a small one with no later day is over, promise or not
         const said = proof?.quote ?? '';
         const atOnce = str(a.weight) === 'small' && (!due || (opts.day !== undefined && due <= opts.day))
-            && /\b(?:immediately|right now|as we speak)\b/i.test(said)
+            && /\b(?:immediately|right now|as we speak)(?:\s+now)?\s*(?:[.!…]|$)/i.test(said)
             // "immediately after the call", "as soon as we hang up": a promise for later
             && !/\b(?:after|as soon as|once|when|afterwards)\b/i.test(said) && !/\b(?:not|never|cannot)\b|n['’]t\b/i.test(said);
         const done = state === 'done' && opts.levels === true && (atOnce || (ground !== 'promised' && !due));
