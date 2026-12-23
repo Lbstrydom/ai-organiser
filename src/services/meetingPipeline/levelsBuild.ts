@@ -9,7 +9,8 @@ import { countOf } from '../../utils/smallHelpers';
 import { codeOnlyBrief, isStoredExecBrief, storable, shortText, tellsMatter, repeatsLine, type BriefInput, type ExecBriefV1, ITEM_LABEL } from './execBrief';
 import { bulletGrounded } from './execBriefParse';
 import { LEVELS_BOUNDS, WORKING_BULLETS, type Change, type LevelsV1, type Line, type QA, type Term, type Topic, type TopicEnd } from './execBriefShape';
-import { plainWordsOf } from './heldTalk';
+import { matterWordsOf, plainWordsOf } from './heldTalk';
+import { sameWord } from './execBriefFigure';
 import { secondsOf } from './meetingFunctions';
 import { cleanTitle, dueFor, isMyName, isNobody, ownerHeading, plainLine, type MeetingAction } from './meetingNoteFormat';
 import { holdersOf } from './priorMatters';
@@ -148,21 +149,23 @@ function groundingOf(x: LevelsInput): Grounding {
  * How a topic ended, as the talk bears it out. "Decided" also needs a decision of the reading behind it: a topic never claims one the
  * note does not have. What is not borne out is left out, never replaced by another outcome.
  */
-function endOf(raw: Record<string, unknown> | undefined, topicAt: string | null, span: { from: number; to: number } | undefined, decided: ReadonlySet<string>, g: Grounding): TopicEnd | undefined {
+function endOf(raw: Record<string, unknown> | undefined, topicAt: string | null, span: { from: number; to: number } | undefined, decided: ReadonlyMap<string, string>, g: Grounding): TopicEnd | undefined {
     const state = str(raw?.state).toLowerCase();
     if (state === 'none') return { state };
     if (state !== 'decided' && state !== 'open' && state !== 'info') return undefined;
     const text = clean(raw!.text, LEVELS_BOUNDS.text);
     const at = g.talk.place(raw!.at) ?? topicAt;
     const borne = text !== '' && at !== null && g.talk.numbersSaid(text, at, span) && g.talk.wordsSaid(text, at);
-    if (state === 'decided' && !(Array.isArray(raw!.ids) && raw!.ids.some((i) => decided.has(str(i))))) return undefined;
+    // The cited decision is about the same matter: at least two of its words of substance are in the outcome
+    const about = (id: string): boolean => { const said = matterWordsOf(decided.get(id) ?? ''); return said.filter((w) => matterWordsOf(text).some((t) => sameWord(t, w))).length >= Math.min(2, said.length) && said.length > 0; };
+    if (state === 'decided' && !(Array.isArray(raw!.ids) && raw!.ids.some((i) => about(str(i))))) return undefined;
     if (borne) return { state, text };
     if (text !== '') g.dropped++;
     return state === 'info' ? { state } : undefined;
 }
 
 /** The topics, each bullet at a line of the talk with numbers and words that were said there, and none that says a line shown above */
-function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding, named: Array<{ text: string; ids: string[] }> = [], decided: ReadonlySet<string> = new Set()): Topic[] {
+function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding, named: Array<{ text: string; ids: string[] }> = [], decided: ReadonlyMap<string, string> = new Map()): Topic[] {
     const names = new Set([
         ...x.lines.flatMap((l) => plainWordsOf(`${l.speaker ?? ''} ${l.text}`)),
         // A name said letter by letter ("A. B. C.") is the name, so its bullet keeps the lead
@@ -182,10 +185,11 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         const span = times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : undefined;
         const bullets: Topic['bullets'] = [];
         const end = endOf(t.end, t.at, span, decided, g);
+        let saidByEnd = false;
         for (const b of t.bullets) {
             if (briefed(b.at)) continue;
             // The outcome line says it already
-            if (end?.text && repeatsLine(b.text, end.text)) continue;
+            if (end?.text && repeatsLine(b.text, end.text)) { saidByEnd = true; continue; }
             const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && g.talk.wordsSaid(b.text, b.at);
             if (!good) { g.dropped++; continue; }
             // Said once: not by a line shown above, and not by an earlier bullet, in either wording
@@ -198,7 +202,8 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
             named.push({ text: b.text, ids: b.ids });
         }
         const at = briefed(t.at) ? bullets[0]?.at : t.at;
-        if (bullets.length > 0) out.push({ title: t.title, ...(at ? { at } : {}), ...(end ? { end } : {}), bullets });
+        // A topic whose one line is its outcome stays
+        if (bullets.length > 0 || saidByEnd) out.push({ title: t.title, ...(at ? { at } : {}), ...(end ? { end } : {}), bullets });
     }
     return out;
 }
@@ -382,7 +387,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text)).filter((t) => t !== '');
     const named: Array<{ text: string; ids: string[] }> = [];
     let topics = topicsOf(reply?.topics, x, kind, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g, named,
-        new Set(brief.sections.decided.flatMap((l) => (l.id === undefined ? [] : [l.id]))));
+        new Map(brief.sections.decided.flatMap((l) => (l.id === undefined ? [] : [[l.id, l.text] as const]))));
 
     if (kind === 'info') {
         const changes = changesOf(reply?.changes, brief, g).filter((c) => !asks.texts.some((t) => tellsMatter(t, c.text)))
@@ -408,7 +413,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         // Each matter once: an answered question a topic tells stands there; one still open stays a question and the bullet goes
         const tells = (q: QA): boolean => topics.some((t) => t.bullets.some((b) => tellsMatter(b.text, q.a ? `${q.q} ${q.a}` : q.q)));
         const open = [...questions.filter((q) => q.open).map((q) => q.q), ...brief.sections.open.map((l) => l.text)];
-        topics = topics.map((t) => ({ ...t, bullets: t.bullets.filter((b) => !open.some((q) => tellsMatter(b.text, q))) })).filter((t) => t.bullets.length > 0);
+        topics = topics.map((t) => ({ ...t, bullets: t.bullets.filter((b) => !open.some((q) => tellsMatter(b.text, q))) })).filter((t) => t.bullets.length > 0 || t.end?.text !== undefined);
         const qa = questions.filter((q) => q.open || q.id !== undefined || !tells(q)).map(({ open: _open, ...q }) => q);
         Object.assign(levels, {
             ...(changes.length > 0 ? { changes } : {}), ...(meaning.length > 0 ? { meaning } : {}),

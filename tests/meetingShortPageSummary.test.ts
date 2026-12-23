@@ -51,10 +51,23 @@ describe('the short page as a summary', () => {
         expect(md).not.toContain('The budget is settled');
         expect(md).toContain('> **No outcome stated.**');
     });
+    const one = (end: object, bullet: string) => {
+        const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end, bullets: [{ lead: 'Anna', text: bullet, at: '1:00', ids: [] }] }] });
+        return r.ok ? r.value.brief.levels!.topics : [];
+    };
+    it('keeps a topic whose only line is its outcome', () => {
+        const end = { state: 'open', text: 'The pilot site moves to the new supplier in spring.', at: '1:00' };
+        expect(one(end, end.text).map((t) => [t.title, t.bullets.length, t.end?.state])).toEqual([['Supplier', 0, 'open']]);
+    });
+    it('takes "decided" only from a decision about the same matter', () => {
+        const end = { state: 'decided', text: 'The budget for the workshop is still unclear.', at: '2:00', ids: ['D1'] };
+        expect(one(end, 'The move happens in spring.')[0].end).toBeUndefined();
+    });
     it('counts no missing owner or date', () => {
         const note = `---\naio-layout: levels\n---\n${body()}`.replace('## Actions', '## Actions\n\n- [ ] **Book the room** [due:: needed] ^aio-abc123');
         const done = finalizeBrief(note, made().brief, ['Anna']);
-        expect(done.ok && done.value).not.toContain('Still needed');
+        expect(done.ok).toBe(true);
+        expect(done.ok ? done.value : '').not.toContain('Still needed');
     });
     it('lists own actions first, then those without an owner, then the others', () => {
         const md = renderActions([{ text: 'Theirs', owner: 'Ben' }, { text: 'Open', owner: '' }, { text: 'Mine', owner: 'Anna' }], { writeId: 'w', myNames: ['Anna'], grouped: true, lean: true, layout: 'levels' });
@@ -85,5 +98,9 @@ describe('the exported document', () => {
         const doc = parseMeetingDocument(note, { kind: 'meeting', basename: 'x', myNames: ['Anna'] });
         expect(doc.ok && doc.value.leftOut).toEqual([]);
         expect(doc.ok && JSON.stringify(doc.value.sections.find((s) => s.id === 'inShort'))).toContain('Attendees');
+        const typed = parseMeetingDocument(note.replace('## Decided', '### Private notes\n\nMine alone.\n\n## Decided'), { kind: 'meeting', basename: 'x', myNames: ['Anna'] });
+        const short = typed.ok ? JSON.stringify(typed.value.sections.find((s) => s.id === 'inShort')) : '';
+        expect(short.indexOf('Attendees')).toBeLessThan(short.indexOf('settled the supplier'));
+        expect(short.indexOf('Mine alone')).not.toBeLessThan(short.indexOf('settled the supplier') * (short.includes('Mine alone') ? 1 : -1));
     });
 });

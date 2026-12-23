@@ -367,6 +367,9 @@ const realDate = (s: string | undefined): string | undefined => {
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s) ? s : undefined;
 };
 
+/** The line a note in levels opens with: the day, the people or both, as `levelsRender` writes it */
+const HEAD_LINE = /^(?:\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}(?= · |$)|\*\*(?:Attendees|Apologies):\*\*)/;
+
 export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice'; basename: string; myNames: readonly string[] }): Result<MeetingDocument> {
     if (text.length > MAX_NOTE_CHARS) return err('meeting-word-too-long');
     const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
@@ -394,7 +397,7 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
     const around = new Map<Owned, string>();
     // The day and the people of a note in levels stand above its first section, inside the glance block: the export opens In short with them
     const inShort = known.get('In short');
-    const head = levels && inShort && inShort !== 'actions' ? parts.filter((p) => p.level !== 2).flatMap((p) => p.lines).filter((l) => !l.fenced && l.owned === inShort.owned && l.text.trim() !== '') : [];
+    const head = levels && inShort && inShort !== 'actions' ? parts.filter((p) => p.level !== 2).flatMap((p) => p.lines).filter((l) => !l.fenced && l.owned === inShort.owned && HEAD_LINE.test(l.text.trim())) : [];
     for (const part of parts) {
         const spec = part.level === 2 && !seen.has(part.heading) ? known.get(part.heading) : undefined;
         if (!spec) {
