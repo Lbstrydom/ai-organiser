@@ -160,3 +160,12 @@ describe('text in a code block, and a layout only mentioned', () => {
         expect(isOrderTwo(classic)).toBe(false);
     });
 });
+
+describe('a line with no name under the others', () => {
+    it('takes no name from the line above it at an edit', () => {
+        const two = toOrderTwo(one, ['Kim']).replace("## Other people's actions\n\n", "## Other people's actions\n\n- [ ] Mend the fence ^aio-jjjjjj\n\n");
+        const owner = (md: string): unknown => parseMeetingActions(md, ['Kim'], false).lines.find((l) => l.blockId === 'aio-jjjjjj')?.ownerKind;
+        expect(owner(two)).toBe('unassigned');
+        expect(owner(toOrderOne(two, ['Kim']))).toBe('unassigned');
+    });
+});

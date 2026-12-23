@@ -81,9 +81,10 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
     for (const a of areas) {
         const body = trimmed(lines.slice(a.start + 1, a.end));
         if (body.length === 0) continue;
-        const implied = a.kind === 'mine' ? ownHeading(myNames) : a.kind === 'nobody' ? NO_OWNER : null;
+        // Lines under no `###` line are nobody's, unless the area itself says whose: none takes the name above it
+        const implied = (a.kind === 'mine' ? ownHeading(myNames) : null) ?? NO_OWNER;
         if (groups.length > 0) groups.push('');
-        if (implied !== null && !OWNER_LINE.test(body[0])) groups.push(`### ${implied}`);
+        if (!OWNER_LINE.test(body[0])) groups.push(`### ${implied}`);
         groups.push(...body);
     }
     for (const a of [...areas].reverse()) lines.splice(a.start, a.end - a.start);
