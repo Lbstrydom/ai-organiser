@@ -260,15 +260,20 @@ function shortOf(raw: unknown, x: LevelsInput, known: ReadonlySet<string>, g: Gr
  * actions, or a request without a row). The same brief when nothing repeats.
  */
 export function withoutActionsShown(brief: ExecBriefV1, note: string): ExecBriefV1 {
+    // Each action of the note with the person's heading it stands under
+    let owner = '';
     const shown = note.split(/\r?\n/).flatMap((l) => {
+        const heading = /^### (.*)$/.exec(l);
+        if (heading) owner = heading[1].trim();
         const m = /^\s*- \[[ xX]\]\s*(.*)$/.exec(l);
-        return m ? [m[1].replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, '')] : [];
+        return m ? [{ owner, text: m[1].replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, '') }] : [];
     });
     const also = brief.levels?.also;
     if (!brief.levels || !also) return brief;
     const stands = (l: Line): boolean => (l.id === undefined || l.id.startsWith('A')) && shown.some((s) => {
+        if (l.label !== undefined && s.owner !== '' && s.owner !== l.label) return false;
         const text = l.text.replace(/\s*\([^()]*\)$/, '');
-        return tellsMatter(text, s) || repeatsLine(text, s);
+        return tellsMatter(text, s.text) || repeatsLine(text, s.text);
     });
     const kept = also.filter((l) => !stands(l));
     if (kept.length === also.length) return brief;
@@ -362,7 +367,11 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     levels.also = rest.map((l) => {
         if (l.id === undefined || !actionIds.has(l.id)) return l;
         const i = said.findIndex((s) => (l.label === undefined || l.label === s.label) && tellsMatter(s.text.replace(/\s*\([^()]*\)$/, ''), l.text));
-        return i < 0 ? l : { ...l, ...said.splice(i, 1)[0] };
+        if (i < 0) return l;
+        // The action keeps its own checked words; the request adds the name and the day
+        const [ask] = said.splice(i, 1);
+        const by = /\s*\([^()]*\)$/.exec(ask.text)?.[0] ?? '';
+        return { ...l, ...(ask.label ? { label: ask.label } : {}), text: `${l.text}${by}` };
     }).concat(said);
     const next = nextDay(reply?.next_meeting, x, g.talk);
     if (next) levels.next = next;

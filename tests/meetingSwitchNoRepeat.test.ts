@@ -48,7 +48,7 @@ describe('one matter, one line', () => {
             kind: 'information',
             asks: [{ who: 'Ben Holt', text: 'Order the forty hedge plants', by: 'before Friday', quote: 'please order the forty hedge plants', at: '1:00' }],
         });
-        expect(brief.levels!.also.map((l) => [l.id, l.label, l.text])).toEqual([['A1', 'Ben Holt', 'Order the forty hedge plants (before Friday)']]);
+        expect(brief.levels!.also.map((l) => [l.id, l.label, l.text])).toEqual([['A1', 'Ben Holt', 'Order the forty hedge plants from the nursery (before Friday)']]);
     });
 });
 
@@ -65,6 +65,12 @@ describe('the edges of those rules', () => {
         ], { kind: 'information', questions: [{ id: 'Q1', question: 'Who pays for the extra water', answer: 'Not settled until the meter readings are in', at: '2:00', open: true }] });
         expect(brief.levels!.also.map((l) => l.id)).not.toContain('P1');
         expect(brief.levels!.questions?.map((q) => q.id)).toEqual(['Q1']);
+    });
+    it('the same words under another owner in the kept list do not take a line out', () => {
+        const brief = made([row], { kind: 'information' });
+        const list = (who: string): string => `### ${who}\n- [ ] **Order the forty hedge plants from the nursery.** ^aio-abc123`;
+        expect(withoutActionsShown(brief, list('Ben Holt')).levels!.also).toHaveLength(1);
+        expect(withoutActionsShown(brief, list('Anna Berg')).levels!.also).toHaveLength(0);
     });
     it('a line taken out for a kept action list is no longer named by In short', () => {
         const brief = made([row], { kind: 'information', in_short: [{ text: 'The hedge plants are to be ordered', ids: ['A1'] }] });
