@@ -396,6 +396,7 @@ export async function refreshStatuses(plugin: AIOrganiserPlugin, signal?: AbortS
     if (ping.value.capabilities?.includes('status') !== true) return err('script-capability-missing');
     let checked = 0;
     let failed = 0;
+    let failure: string | null = null;
     for (const rec of [...s.sweepApprovals]) {
         const out: Result<RefreshOutcome> = await refreshTaskStatus(rec, {
             url: url.value, secret, signal, mainListId: s.tasksListId, now: () => Date.now(),
@@ -405,16 +406,17 @@ export async function refreshStatuses(plugin: AIOrganiserPlugin, signal?: AbortS
                 return live ? saveRecord(plugin, mergeStatusFields(live, r)) : ok(undefined);
             }),
         });
-        if (!out.ok) return err(out.error);
+        if (!out.ok) { failure = out.error; break; }
         checked += out.value.batch.items.filter((i) => i.outcome === 'ok' || i.outcome === 'not-found').length;
         failed += out.value.batch.errors.length;
     }
     // Done in Google: tick the report line, once. A failure here never fails the read (the observation is already saved).
-    const ticked = await runExclusive(() => tickDoneInReports(plugin));
+    const ticked = failure === null ? await runExclusive(() => tickDoneInReports(plugin)) : 0;
+    // Also after a check that stopped half-way: what it learned is saved
     const kept = await plugin.plaudImport?.actions?.rememberDone();
     if (kept && !kept.ok) logger.warn('Sweep', `What is done could not be kept in the actions record (${kept.error})`);
     dropMeetingIndex(plugin);
-    return ok({ checked, failed, ticked });
+    return failure === null ? ok({ checked, failed, ticked }) : err(failure);
 }
 
 /**
