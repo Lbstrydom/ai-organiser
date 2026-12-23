@@ -548,3 +548,11 @@ export class MarkdownRenderChild {
     load(): void { this.onload(); }
     unload(): void { this.onunload(); }
 }
+
+/** Keys a window or a field handles before Obsidian's own; `press` is what Obsidian does with a key. */
+export class Scope {
+    private readonly keys = new Map<string, (e: KeyboardEvent) => unknown>();
+    constructor(private readonly parent?: Scope) {}
+    register(_modifiers: unknown, key: string, func: (e: KeyboardEvent) => unknown): void { this.keys.set(key, func); }
+    press(e: KeyboardEvent): unknown { const f = this.keys.get(e.key); return f ? f(e) : this.parent?.press(e); }
+}

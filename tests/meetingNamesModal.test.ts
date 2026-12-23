@@ -49,6 +49,7 @@ import { playSample } from '../src/ui/components/playSample';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer, importer, launcher, know } from './helpers/meetingNamesWorld';
 import { idOf } from './helpers/testUtils';
+import type { Scope } from './mocks/obsidian';
 
 installObsidianDomShims();
 // The first test also loads the whole pipeline
@@ -70,6 +71,14 @@ const button = (w: MeetingNamesModal, name: string | RegExp): HTMLButtonElement 
 const slot = (w: MeetingNamesModal, label: string): string => w.contentEl.querySelector(`[data-slot="${label}"]`)?.textContent ?? '';
 const filter = (w: MeetingNamesModal): HTMLInputElement => w.contentEl.querySelector('input[type="text"]')!;
 const type = (w: MeetingNamesModal, value: string): void => { const f = filter(w); f.value = value; f.dispatchEvent(new Event('input')); };
+/** What the field at the speaker offers */
+const options = (w: MeetingNamesModal): string[] => Array.from(w.contentEl.querySelectorAll('[role="option"]')).map((o) => o.textContent ?? '');
+const option = (w: MeetingNamesModal, name: string | RegExp): HTMLElement => {
+    const found = Array.from(w.contentEl.querySelectorAll<HTMLElement>('[role="option"]')).find((o) => (typeof name === 'string' ? o.textContent === name : name.test(o.textContent ?? '')));
+    if (!found) throw new Error(`no option ${String(name)} in: ${options(w).join(' | ')}`);
+    return found;
+};
+const highlighted = (w: MeetingNamesModal): string | undefined => w.contentEl.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? undefined;
 const key = (el: HTMLElement, k: string): void => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
 const speaker = (w: MeetingNamesModal, name: string): void => { w.contentEl.querySelector(`[data-control="speaker-${name}"]`)!.dispatchEvent(new Event('change')); };
 const note = (c: Computer, n: number): string => c.files.get(c.journal()[`rec${n}`].notePath)!;
@@ -90,7 +99,7 @@ describe('naming', () => {
         const w = await show(c, again);
         expect(w.contentEl.querySelector('h3')?.textContent).toBe('Names: 1 of 2');
         // Opened at the first speaker without a name, already chosen.
-        expect((document.activeElement as HTMLElement).dataset.control).toBe('speaker-Speaker 1');
+        expect((document.activeElement as HTMLElement).dataset.control).toBe('name-Speaker 1');
         expect(text(w)).toContain('A click names Speaker 1.');
         button(w, 'Anna Berg').click();
         speaker(w, 'Speaker 2');
@@ -123,7 +132,7 @@ describe('naming', () => {
         expect(text(w)).toContain('Seen before');
         speaker(w, 'Speaker 1');
         type(w, 'Carl Dahl');
-        button(w, /^Add .Carl Dahl.$/).click();
+        option(w, /^Add .Carl Dahl.$/).click();
         expect(slot(w, 'Speaker 1')).toBe('Carl Dahl');
         expect(button(w, 'Carl Dahl').getAttribute('aria-pressed')).toBe('true');
         speaker(w, 'Speaker 2');
@@ -147,13 +156,14 @@ describe('naming', () => {
         const r = await go(c);
         await know(r, 1, ['Anna Berg', 'Bo Lund']);
         const w = await show(c, r);
-        speaker(w, 'Speaker 1');
+        // With "Someone else" chosen the field stands over the people.
+        speaker(w, 'none');
         key(filter(w), 'ArrowDown');
         expect(document.activeElement?.textContent).toBe('Anna Berg');
         key(document.activeElement as HTMLElement, 'ArrowRight');
         expect(document.activeElement?.textContent).toBe('Bo Lund');
         (document.activeElement as HTMLElement).click();
-        expect(slot(w, 'Speaker 1')).toBe('Bo Lund');
+        expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true');
         // Still inside the window after it was drawn again
         expect(document.activeElement?.textContent).toBe('Bo Lund');
         key(document.activeElement as HTMLElement, 'ArrowLeft');
@@ -601,7 +611,7 @@ describe('found by the code audit', () => {
         const w = await show(c, r);
         speaker(w, 'Speaker 1');
         type(w, 'An');
-        button(w, /^Add .An.$/).click();
+        option(w, /^Add .An.$/).click();
         expect(slot(w, 'Speaker 1')).toBe('An');
     });
 });
@@ -627,6 +637,7 @@ describe('a long list of people', () => {
         w.close();
         await know(r, 1, Array.from({ length: 150 }, (_, i) => `An Person ${i + 10}`));
         const again = await show(c, r, idOf(2));
+        speaker(again, 'none');
         type(again, 'An');
         expect(chips(again)).toHaveLength(121);
         button(again, 'More').click();
@@ -676,19 +687,19 @@ describe('after a name, the next speaker', () => {
         expect([slot(w, 'Speaker 1'), checked(w)]).toEqual(['Cleo Ray', 'speaker-none']);
     });
 
-    it('a button under the speaker hands the focus to the next one', async () => {
+    it('a button under the speaker keeps the focus at the speakers', async () => {
         const c = importer();
         await seedMeeting(c, 1);
         const r = await go(c);
         const w = await show(c, r);
-        speaker(w, 'none');
+        speaker(w, 'Speaker 2');
         type(w, 'Dora Falk');
         key(filter(w), 'Enter');
-        speaker(w, 'Speaker 1');
         const chip = w.contentEl.querySelector<HTMLButtonElement>('[data-control^="give-"]')!;
         chip.focus();
         chip.click();
-        expect((document.activeElement as HTMLElement).dataset.control).toBe('speaker-Speaker 2');
+        // Nobody is left to name: the focus is on the speaker whose button it was.
+        expect([slot(w, 'Speaker 1'), (document.activeElement as HTMLElement).dataset.control]).toEqual(['Dora Falk', 'speaker-Speaker 1']);
     });
 
     it('every choice in the window has a name of its own', async () => {
@@ -1150,5 +1161,231 @@ describe('a draft and the saved answer', () => {
         button(again, FIRST).click();
         again.close();
         expect(idOf(1) in stored(c)).toBe(false);
+    });
+});
+
+describe('a name typed at the speaker', () => {
+    const field = (): string | undefined => (document.activeElement as HTMLElement | null)?.dataset.control;
+    /** The second meeting, with people kept from the first */
+    const second = async (people: string[]): Promise<{ c: Computer; r: PlaudRuntime; w: MeetingNamesModal }> => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        await seedMeeting(c, 2);
+        const r = await go(c);
+        await know(r, 1, people);
+        return { c, r, w: await show(c, r, idOf(2)) };
+    };
+
+    it('a whole meeting from the keyboard: Enter takes the highlighted person and the focus is in the next field, then after the speakers', async () => {
+        const { w } = await second(['Anna Berg', 'Bo Lund', 'Cleo Ray']);
+        expect(field()).toBe('name-Speaker 1');
+        // One field at a time
+        expect(w.contentEl.querySelectorAll('input[type="text"]')).toHaveLength(1);
+        type(w, 'an be');
+        expect([options(w)[0], highlighted(w)]).toEqual(['Anna Berg', 'Anna Berg']);
+        key(filter(w), 'Enter');
+        expect([slot(w, 'Speaker 1'), field(), filter(w).value]).toEqual(['Anna Berg', 'name-Speaker 2', '']);
+        type(w, 'lund');
+        key(filter(w), 'Enter');
+        expect([slot(w, 'Speaker 2'), field()]).toEqual(['Bo Lund', 'speaker-none']);
+        expect(filter(w).dataset.control).toBe('filter');
+    });
+
+    it('offers at most five before typing, without who has a speaker already; Enter on the empty field names nobody', async () => {
+        const { w } = await second(['Anna Berg', 'Bo Lund', 'Cleo Ray', 'Dora Falk', 'Emil Holm', 'Frida Moe', 'Gus Nor']);
+        expect(options(w)).toHaveLength(5);
+        const first = options(w)[0];
+        key(filter(w), 'Enter');
+        expect(slot(w, 'Speaker 1')).toBe('No name yet');
+        key(filter(w), 'ArrowDown');
+        expect([highlighted(w), filter(w).getAttribute('aria-activedescendant')]).toEqual([first, option(w, first).id]);
+        key(filter(w), 'Enter');
+        expect(slot(w, 'Speaker 1')).toBe(first);
+        expect(options(w)).not.toContain(first);
+        expect(options(w)).toHaveLength(5);
+    });
+
+    it('who was ticked as there comes first, all of them', async () => {
+        const people = ['Anna Berg', 'Bo Lund', 'Cleo Ray', 'Dora Falk', 'Emil Holm', 'Frida Moe', 'Gus Nor'];
+        const { w } = await second(people);
+        speaker(w, 'none');
+        for (const p of people.slice(1)) button(w, p).click();
+        speaker(w, 'Speaker 1');
+        expect([...options(w)].sort()).toEqual(people.slice(1));
+    });
+
+    it('with only close matches Enter picks nothing until one is highlighted, and Add stays', async () => {
+        const { r, w, c } = await second(['Joonatan Berg', 'Bo Lund']);
+        type(w, 'Jonatan');
+        expect(options(w)).toEqual(['Joonatan Berg', 'Add “Jonatan”']);
+        expect(highlighted(w)).toBeUndefined();
+        expect(text(w)).toContain('Only close matches.');
+        key(filter(w), 'Enter');
+        expect([slot(w, 'Speaker 1'), filter(w).value, field()]).toEqual(['No name yet', 'Jonatan', 'name-Speaker 1']);
+        expect(w.contentEl.querySelector('[aria-live]')!.textContent).toContain('Only close matches.');
+        key(filter(w), 'ArrowDown');
+        key(filter(w), 'Enter');
+        expect(slot(w, 'Speaker 1')).toBe('Joonatan Berg');
+        type(w, 'Jonatan');
+        option(w, 'Add “Jonatan”').click();
+        button(w, 'Confirm').click();
+        await settle(r);
+        // Two people: a close name merged nobody.
+        expect(r.names.people(null).map((p) => p.name).sort()).toEqual(['Bo Lund', 'Jonatan', 'Joonatan Berg']);
+        expect(note(c, 2)).toContain('Joonatan Berg');
+    });
+
+    it('over the people too, Enter leaves a close match alone', async () => {
+        const { w } = await second(['Joonatan Berg']);
+        speaker(w, 'none');
+        type(w, 'Jonatan');
+        key(filter(w), 'Enter');
+        expect([filter(w).value, button(w, 'Joonatan Berg').getAttribute('aria-pressed')]).toEqual(['Jonatan', 'false']);
+        expect(button(w, 'Add “Jonatan”')).toBeTruthy();
+        expect(text(w)).toContain('Only close matches.');
+        type(w, 'Joo');
+        expect(text(w)).not.toContain('Only close matches.');
+    });
+
+    it('a new name is added by Enter when nobody is like it', async () => {
+        const { w } = await second(['Anna Berg']);
+        type(w, 'Quentin Vale');
+        expect(highlighted(w)).toBe('Add “Quentin Vale”');
+        key(filter(w), 'Enter');
+        expect(slot(w, 'Speaker 1')).toBe('Quentin Vale');
+    });
+
+    it('Escape clears what was typed and only then closes the window, and nothing of it is left behind', async () => {
+        const { c, w } = await second(['Anna Berg']);
+        const { scopes } = (c.plugin.app as unknown as { keymap: { scopes: Scope[] } }).keymap;
+        const escape = (): void => { scopes[scopes.length - 1].press(new KeyboardEvent('keydown', { key: 'Escape' })); };
+        expect(scopes).toHaveLength(1);
+        type(w, 'ann');
+        escape();
+        expect([filter(w).value, options(w), w.modalEl.isConnected]).toEqual(['', ['Anna Berg'], true]);
+        key(filter(w), 'ArrowDown');
+        escape();
+        expect([highlighted(w), w.modalEl.isConnected]).toEqual([undefined, true]);
+        type(w, 'ann');
+        key(filter(w), 'Enter');
+        // One field, one hold: also after it was drawn again at the next speaker.
+        expect([field(), scopes.length]).toEqual(['name-Speaker 2', 1]);
+        escape();
+        expect([w.modalEl.isConnected, scopes.length]).toEqual([false, 0]);
+    });
+
+    it('a click on a speaker goes to the field, also on the one already chosen; the arrow keys stay on the speakers', async () => {
+        const { w } = await second(['Anna Berg']);
+        const radio = (n: number): HTMLInputElement => w.contentEl.querySelector(`[data-control="speaker-Speaker ${n}"]`)!;
+        const point = (n: number): void => { radio(n).dispatchEvent(new Event('pointerdown', { bubbles: true })); };
+        radio(2).focus();
+        speaker(w, 'Speaker 2');
+        expect(field()).toBe('speaker-Speaker 2');
+        point(2);
+        radio(2).dispatchEvent(new Event('click'));
+        expect(field()).toBe('name-Speaker 2');
+        radio(1).focus();
+        point(1);
+        radio(1).dispatchEvent(new Event('change'));
+        expect(field()).toBe('name-Speaker 1');
+    });
+
+    it('everybody the text finds can be reached with the arrow keys', async () => {
+        const { w } = await second(Array.from({ length: 12 }, (_, i) => `An Person ${i + 10}`));
+        type(w, 'an');
+        expect(options(w)).toHaveLength(13);
+        for (let i = 0; i < 20; i++) key(filter(w), 'ArrowDown');
+        expect(highlighted(w)).toBe('Add “an”');
+    });
+
+    it('a pick while the window is at work names nobody and keeps what was typed', async () => {
+        const { w } = await second(['Anna Berg']);
+        const inside = w as unknown as { busy: boolean; render(): void };
+        type(w, 'ann');
+        inside.busy = true;
+        key(filter(w), 'Enter');
+        inside.busy = false;
+        inside.render();
+        expect([slot(w, 'Speaker 1'), filter(w).value, highlighted(w)]).toEqual(['No name yet', 'ann', 'Anna Berg']);
+    });
+
+    it('a key held down names nobody', async () => {
+        const { w } = await second(['Anna Berg']);
+        type(w, 'ann');
+        filter(w).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }));
+        expect(slot(w, 'Speaker 1')).toBe('No name yet');
+    });
+
+    it('the name a speaker already has stays when it is typed again, and another one goes on to the next speaker', async () => {
+        const { w } = await second(['Anna Berg', 'Bo Lund']);
+        type(w, 'anna');
+        key(filter(w), 'Enter');
+        speaker(w, 'Speaker 1');
+        type(w, 'anna');
+        key(filter(w), 'Enter');
+        expect([slot(w, 'Speaker 1'), field()]).toEqual(['Anna Berg', 'name-Speaker 2']);
+        speaker(w, 'Speaker 1');
+        filter(w).focus();
+        type(w, 'bo');
+        key(filter(w), 'Enter');
+        expect([slot(w, 'Speaker 1'), field()]).toEqual(['Bo Lund', 'name-Speaker 2']);
+    });
+
+    it('keeps what is being typed when something arrives, and drops it at another speaker', async () => {
+        const { r, w } = await second(['Anna Berg']);
+        type(w, 'ann');
+        await know(r, 1, ['Anna Berg', 'Anneli Ek']);
+        await settle(r);
+        expect([filter(w).value, field(), slot(w, 'Speaker 1')]).toEqual(['ann', 'name-Speaker 1', 'No name yet']);
+        speaker(w, 'Speaker 2');
+        expect(filter(w).value).toBe('');
+    });
+
+    it('a redraw keeps the person highlighted with the arrow keys; typing on starts again', async () => {
+        const { r, w } = await second(['Joonatan Berg', 'Joonas Ek']);
+        type(w, 'Jonata');
+        key(filter(w), 'ArrowDown');
+        const before = filter(w);
+        await know(r, 1, ['Jonattan Ask', 'Joonatan Berg', 'Joonas Ek']);
+        await settle(r);
+        expect(filter(w)).not.toBe(before);
+        expect(highlighted(w)).toBe('Joonatan Berg');
+        type(w, 'Jonatann');
+        expect(highlighted(w)).toBeUndefined();
+    });
+
+    it('while people are edited their list has the field, and the speaker has none', async () => {
+        const { w } = await second(['Anna Berg', 'Bo Lund']);
+        button(w, 'Edit people').focus();
+        button(w, 'Edit people').click();
+        expect(Array.from(w.contentEl.querySelectorAll<HTMLInputElement>('input[type="text"]')).map((x) => x.dataset.control)).toEqual(['filter']);
+        expect(field()).toBe('edit-people');
+        type(w, 'lund');
+        expect(w.contentEl.querySelectorAll('.ai-organiser-names-edit-row')).toHaveLength(1);
+        button(w, 'Done editing').click();
+        expect(filter(w).dataset.control).toBe('name-Speaker 1');
+    });
+
+    it('saves the same answer as clicks on the people do', async () => {
+        const answers: unknown[] = [];
+        for (const how of ['click', 'type'] as const) {
+            const { r, w } = await second(['Anna Berg', 'Bo Lund']);
+            const answer = vi.spyOn(r.names, 'answer');
+            for (const p of ['Anna Berg', 'Bo Lund']) { if (how === 'click') button(w, p).click(); else { type(w, p); key(filter(w), 'Enter'); } }
+            button(w, 'Confirm').click();
+            await settle(r);
+            const names = new Map(r.names.people(null).map((p) => [p.id, p.name]));
+            answers.push(JSON.parse(JSON.stringify(answer.mock.calls[0].slice(1, 3)), (_k, v: unknown) => (typeof v === 'string' ? names.get(v) ?? v : v)));
+            w.close();
+        }
+        expect(answers[1]).toEqual(answers[0]);
+        expect(JSON.stringify(answers[0])).toContain('Anna Berg');
+    });
+
+    it('is a field with a list for a screen reader', async () => {
+        const { w } = await second(['Anna Berg']);
+        const f = filter(w);
+        expect([f.getAttribute('role'), f.getAttribute('aria-label'), f.getAttribute('aria-expanded')]).toEqual(['combobox', 'Name for Speaker 1', 'true']);
+        expect(document.getElementById(f.getAttribute('aria-controls')!)?.getAttribute('role')).toBe('listbox');
     });
 });
