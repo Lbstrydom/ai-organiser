@@ -397,7 +397,7 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
     const around = new Map<Owned, string>();
     // The day and the people of a note in levels stand above its first section, inside the glance block: the export opens In short with them
     const inShort = known.get('In short');
-    const head = levels && inShort && inShort !== 'actions' ? parts.filter((p) => p.level !== 2).flatMap((p) => p.lines).filter((l) => !l.fenced && l.owned === inShort.owned && HEAD_LINE.test(l.text.trim())) : [];
+    const head = levels && inShort && inShort !== 'actions' ? parts.filter((p) => p.level !== 2).flatMap((p) => { const typed = p.lines.findIndex((l) => !l.fenced && /^#{3,}\s/.test(l.text)); return typed < 0 ? p.lines : p.lines.slice(0, typed); }).filter((l) => !l.fenced && l.owned === inShort.owned && HEAD_LINE.test(l.text.trim())) : [];
     for (const part of parts) {
         const spec = part.level === 2 && !seen.has(part.heading) ? known.get(part.heading) : undefined;
         if (!spec) {

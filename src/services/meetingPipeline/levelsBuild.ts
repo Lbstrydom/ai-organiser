@@ -203,7 +203,7 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         }
         const at = briefed(t.at) ? bullets[0]?.at : t.at;
         // A topic whose one line is its outcome stays
-        if (bullets.length > 0 || saidByEnd) out.push({ title: t.title, ...(at ? { at } : {}), ...(end ? { end } : {}), bullets });
+        if (bullets.length > 0 || saidByEnd || (end?.text && t.bullets.length === 0)) out.push({ title: t.title, ...(at ? { at } : {}), ...(end ? { end } : {}), bullets });
     }
     return out;
 }

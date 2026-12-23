@@ -59,6 +59,10 @@ describe('the short page as a summary', () => {
         const end = { state: 'open', text: 'The pilot site moves to the new supplier in spring.', at: '1:00' };
         expect(one(end, end.text).map((t) => [t.title, t.bullets.length, t.end?.state])).toEqual([['Supplier', 0, 'open']]);
     });
+    it('keeps a topic that came with an outcome and no line', () => {
+        const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end: { state: 'open', text: 'The pilot site moves to the new supplier in spring.', at: '1:00' }, bullets: [] }] });
+        expect(r.ok && r.value.brief.levels!.topics.map((t) => t.title)).toEqual(['Supplier']);
+    });
     it('takes "decided" only from a decision about the same matter', () => {
         const end = { state: 'decided', text: 'The budget for the workshop is still unclear.', at: '2:00', ids: ['D1'] };
         expect(one(end, 'The move happens in spring.')[0].end).toBeUndefined();
@@ -98,9 +102,8 @@ describe('the exported document', () => {
         const doc = parseMeetingDocument(note, { kind: 'meeting', basename: 'x', myNames: ['Anna'] });
         expect(doc.ok && doc.value.leftOut).toEqual([]);
         expect(doc.ok && JSON.stringify(doc.value.sections.find((s) => s.id === 'inShort'))).toContain('Attendees');
-        const typed = parseMeetingDocument(note.replace('## Decided', '### Private notes\n\nMine alone.\n\n## Decided'), { kind: 'meeting', basename: 'x', myNames: ['Anna'] });
-        const short = typed.ok ? JSON.stringify(typed.value.sections.find((s) => s.id === 'inShort')) : '';
-        expect(short.indexOf('Attendees')).toBeLessThan(short.indexOf('settled the supplier'));
-        expect(short.indexOf('Mine alone')).not.toBeLessThan(short.indexOf('settled the supplier') * (short.includes('Mine alone') ? 1 : -1));
+        const typed = parseMeetingDocument(note.replace('10 December 2026 ·', '### Private notes\n\n11 December 2026 · Mine alone\n\n10 December 2026 ·'), { kind: 'meeting', basename: 'x', myNames: ['Anna'] });
+        expect(typed.ok && JSON.stringify(typed.value.sections)).not.toContain('Mine alone');
+        expect(typed.ok && typed.value.leftOut).not.toEqual([]);
     });
 });
