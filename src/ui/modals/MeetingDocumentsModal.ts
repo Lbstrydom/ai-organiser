@@ -3,7 +3,7 @@
  * what is on screen; every rule, check and write is in `MeetingDocumentsService`. Closing the window drops the run.
  */
 import { App, Modal, Platform, TFile } from 'obsidian';
-import { err, type Result } from '../../core/result';
+import { err, ok, type Result } from '../../core/result';
 import { NAMES_WAITING } from '../../services/meetingPipeline/processingJournal';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -12,12 +12,14 @@ import { AGENDA_STATES, lineLabel, placeWord } from '../../services/meetingPipel
 import { MAX_REQUESTS_PER_RUN } from '../../services/meetingPipeline/meetingDocs/documentLinks';
 import { MAX_DOCUMENT_BYTES, MAX_PASTED_PICTURE_BYTES, parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
-    Chosen, ComparisonRun, DocumentPick, FoundLink, FoundLinks, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
+    Added, Chosen, ComparisonRun, DocumentPick, FoundLink, FoundLinks, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
     Named, NamedEdit, NamedFiles, Progress, ReadPicture,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { filesNotUsed } from '../../services/meetingPipeline/join/meetingFiles';
+import { leaveFilesOut } from '../../services/meetingPipeline/join/meetingFiles';
+import { sketchStart } from '../../services/sketch/sketchPage';
 import { noteJoiner } from '../../services/meetingPipeline/join/joinPorts';
 import type { Joined } from '../../services/meetingPipeline/join/joinNote';
 import { isMeetingNote } from '../../services/meetingPipeline/meetingClaim';
@@ -97,7 +99,10 @@ interface Row {
     shown?: PickedDocument;
     error?: string;
     /** What the person said the file is; not set: its name, or the text read from a picture, decides. */
-    what?: 'agenda' | 'document' | 'attendees';
+    what?: 'agenda' | 'document' | 'attendees' | 'own';
+    /** A page written by hand: its words as the person has them now, and whether they are used. Not set: as they were read, and used. */
+    words?: string;
+    leaveOut?: true;
     /** The text read from this picture reads like an agenda. */
     detected?: boolean;
 }
@@ -175,6 +180,10 @@ export class MeetingDocumentsModal extends Modal {
     private started = false;
     private auto = false;
     private invited: number | null = null;
+    /** Handwritten pages this window put into My notes, and the tasks found on them */
+    private pagesUsed = 0;
+    private pageTasks = 0;
+    private pagesLeft = 0;
     private readonly suggestions: JoinSection;
     private body!: HTMLElement;
     private live!: HTMLElement;
@@ -381,14 +390,16 @@ export class MeetingDocumentsModal extends Modal {
     }
 
     /** Words of the person that joined and are not in the summary yet. */
-    private wordsWait(): boolean { return this.joined !== null || this.opened?.waits === true; }
+    private wordsWait(): boolean { return this.joined !== null || this.pagesUsed > 0 || this.opened?.waits === true; }
 
     // ---- choosing files ----------------------------------------------------------------------------------------------------------
 
     private addPick(pick: Pick, name: string): void {
         const key = keyOf(pick);
         if (this.rows.some((r) => keyOf(r.pick) === key)) return;
-        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true, skipSheets: new Set() };
+        // A page of our own sketch pad was written by the person; any other picture is something they were shown
+        const own = 'vaultPath' in pick && this.service.agendaWithMeeting() && sketchStart(pick.vaultPath) !== null;
+        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true, skipSheets: new Set(), ...(own ? { what: 'own' as const } : {}) };
         this.rows.push(row);
         // One file at a time: a later choice waits its turn instead of stopping the one being read.
         if (this.reading) this.render(); else void this.readRow(row);
@@ -497,7 +508,7 @@ export class MeetingDocumentsModal extends Modal {
     private isAgenda(row: Row): boolean { return this.agendaRow() === row; }
 
     /** The person's choice for one file; only one file is the agenda, so choosing a second moves the choice. */
-    private choose(row: Row, what: 'agenda' | 'document' | 'list' | 'attendees'): void {
+    private choose(row: Row, what: 'agenda' | 'document' | 'list' | 'attendees' | 'own'): void {
         if (row.list) row.list.on = what === 'list';
         if (what === 'list') return;
         if (what === 'agenda') {
@@ -517,6 +528,9 @@ export class MeetingDocumentsModal extends Modal {
         return this.service.agendaWithMeeting() && !row.list?.on && row.picked?.doc.kind === 'image';
     }
 
+    /** Handwritten by the person. Only a page that is in the vault: My notes shows it beside its words. */
+    private isOwn(row: Row): boolean { return row.what === 'own' && this.isReadOnly(row) && row.picked?.vaultPath !== undefined; }
+
     private namedFiles(): NamedFiles {
         const opened = this.opened;
         const named = (r: Row): Named[] => {
@@ -532,7 +546,7 @@ export class MeetingDocumentsModal extends Modal {
     private chosen(): Chosen[] {
         return this.rows.filter((r) => !this.isNamed(r)).flatMap((r) => (r.picked ? [{
             picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}),
-            ...(this.isAgenda(r) ? { agenda: true as const } : {}), ...(this.isReadOnly(r) ? { readOnly: true as const } : {}),
+            ...(this.isAgenda(r) ? { agenda: true as const } : {}), ...(this.isReadOnly(r) ? { readOnly: true as const } : {}), ...(this.isOwn(r) ? { own: true as const } : {}),
         }] : []));
     }
 
@@ -652,7 +666,7 @@ export class MeetingDocumentsModal extends Modal {
             if (found) {
                 const row = this.runRows[found.file];
                 row.detected = true;
-                const sorted = this.service.sortPictures(run, found.file);
+                const sorted = this.sortNow(run);
                 if (!sorted.ok) { this.fail('choose', sorted.error); return; }
                 if (!this.service.agendaWithMeeting()) { this.phase = 'sorting'; this.error = null; this.render(); return; }
             }
@@ -672,7 +686,7 @@ export class MeetingDocumentsModal extends Modal {
     /** The run told what each of its pictures is, as the rows say it. */
     private sortNow(run: ComparisonRun): ReturnType<MeetingDocumentsService['sortPictures']> {
         const agenda = this.runRows.findIndex((r) => r.picked?.doc.kind === 'image' && this.isAgenda(r));
-        return this.service.sortPictures(run, agenda < 0 ? null : agenda, this.runRows.flatMap((r, i) => (r.what === 'attendees' ? [i] : [])));
+        return this.service.sortPictures(run, agenda < 0 ? null : agenda, this.runRows.flatMap((r, i) => (r.what === 'attendees' ? [i] : [])), this.runRows.flatMap((r, i) => (this.isOwn(r) ? [i] : [])));
     }
 
     private async compare(): Promise<void> {
@@ -698,7 +712,7 @@ export class MeetingDocumentsModal extends Modal {
         this.phase = 'found';
         this.render();
         // Nothing to tick and nothing guessed: the press that started this goes through to the note.
-        if (this.auto && this.links.length === 0 && this.agendas.length === 0 && this.noText.length === 0 && this.service.pictures(run).every((p) => !p.agenda && !p.attendees)) void this.add();
+        if (this.auto && this.links.length === 0 && this.agendas.length === 0 && this.noText.length === 0 && this.service.pictures(run).every((p) => !p.agenda && !p.attendees && !p.own)) void this.add();
     }
 
     /** `approve`: the person pressed for the requests that are still missing. */
@@ -771,22 +785,57 @@ export class MeetingDocumentsModal extends Modal {
         this.render();
         const agendas = this.agendaFiles();
         const named = this.namedFiles();
+        const pages = await this.addPages(run);
+        if (this.closed) return;
+        if (!pages.ok) { this.adding = false; this.error = pages.error; this.render(); return; }
+        if (!pages.value) { this.adding = false; await this.finished({ added: 0 }, false); return; }
         const added = await (named.agenda || named.documents.length > 0 ? this.service.add(run, chosen, replace, lists, agendas, named)
             : agendas.length > 0 ? this.service.add(run, chosen, replace, lists, agendas)
                 : lists.length > 0 ? this.service.add(run, chosen, replace, lists) : this.service.add(run, chosen, replace));
         this.adding = false;
         if (this.closed || this.run !== run) return;
         if (!added.ok) { this.error = added.error; this.render(); return; }
-        this.added = added.value.added;
-        this.listsAdded = added.value.lists ?? 0;
-        this.agendaAdded = agendas.length > 0;
-        this.named = added.value.named ?? null;
-        this.invited = added.value.invited ?? null;
+        await this.finished(added.value, agendas.length > 0);
+    }
+
+    private async finished(added: Added, agenda: boolean): Promise<void> {
+        this.added = added.added;
+        this.listsAdded = added.lists ?? 0;
+        this.agendaAdded = agenda;
+        this.named = added.named ?? null;
+        this.invited = added.invited ?? null;
         this.run = null;
         this.error = null;
         this.phase = 'done';
         this.render();
         await this.remakeNote();
+    }
+
+    private ownPages(run: ComparisonRun | null): Array<{ row: Row; path: string; words: string }> {
+        return !run || !this.service.agendaWithMeeting() ? [] : this.service.pictures(run).flatMap((p) => {
+            const row = this.runRows[p.file];
+            const path = row?.picked?.vaultPath;
+            return p.own && row && path !== undefined ? [{ row, path, words: row.words ?? p.own.text }] : [];
+        });
+    }
+
+    /** The handwritten pages first, one after another; one that is in already is not put in again. `false`: there is nothing else to add. */
+    private async addPages(run: ComparisonRun): Promise<Result<boolean>> {
+        const pages = this.ownPages(run);
+        const runtime = this.plugin.plaudImport;
+        for (const { row, path, words } of pages) {
+            if (row.leaveOut) {
+                const left = await leaveFilesOut(this.plugin, this.notePath, [path]);
+                if (!left.ok) return left;
+                this.pagesLeft++;
+            } else if (words.trim() !== '') {
+                const used: Result<{ tasks: number }> = runtime ? await noteJoiner(this.plugin, runtime).usePage(this.notePath, path, words) : err('meeting-docs-run-ended');
+                if (!used.ok) return used;
+                this.pagesUsed++;
+                this.pageTasks += used.value.tasks;
+            }
+        }
+        return ok(pages.length < run.preview.files.length || run.preview.lists !== undefined);
     }
 
     /** A picture already in the note was made the agenda, or no longer is: the note is changed and made again. */
@@ -881,8 +930,10 @@ export class MeetingDocumentsModal extends Modal {
         }
         const documents = named?.documents === true;
         return [
-            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !named && this.invited === null && remake === null) ? [plural(t.added, this.added)] : []),
+            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !named && this.invited === null && remake === null && this.pagesUsed + this.pagesLeft === 0) ? [plural(t.added, this.added)] : []),
             ...(this.agendaAdded ? [t.agendaAdded] : []), ...(named?.agenda ? [t.agendaNamed] : []), ...(documents ? [t.documentsNamed] : []), ...(this.listsAdded > 0 ? [t.tasks.added] : []),
+            ...(this.pagesLeft === 0 ? [] : [plural(t.ownLeft, this.pagesLeft)]),
+            ...(this.pagesUsed === 0 ? [] : [plural(t.ownAdded, this.pagesUsed), ...(this.pageTasks > 0 ? [plural(this.plugin.t.meetingJoin.joinedTasks, this.pageTasks)] : [])]),
             ...(this.invited === null ? [] : [this.invited > 0 ? plural(t.invitedAdded, this.invited) : t.invitedNone]),
             ...(remake === 'names' ? [this.plugin.t.meetingJoin.usedAfterNames] : []),
             ...(remake === 'running' ? [named?.agenda ? t.agendaRemaking : t.documentsRemaking] : remake === 'done' ? [named?.agenda ? t.agendaRemade : t.documentsRemade] : remake && typeof remake === 'object' && 'problem' in remake ? [this.say(remake.problem)] : []),
@@ -1001,23 +1052,50 @@ export class MeetingDocumentsModal extends Modal {
     }
 
     /** One picture of the run after it was read: what it is, and for an agenda the points found in it. */
+    private resort(run: ComparisonRun, row: Row, what: 'agenda' | 'document' | 'attendees' | 'own'): void {
+        this.choose(row, what);
+        const sorted = this.sortNow(run);
+        this.error = sorted.ok ? null : sorted.error;
+        this.render();
+    }
+
+    /** The person's own page beside the words read from it. They count only as they stand here when the person presses Add. */
+    private drawPage(el: HTMLElement, picture: ReadPicture, own: NonNullable<ReadPicture['own']>, row: Row): void {
+        const t = this.t;
+        const run = this.run;
+        const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
+        card.createEl('strong', { text: t.ownPage });
+        const both = card.createDiv({ cls: 'ai-organiser-meeting-docs-own' });
+        const page = both.createDiv({ cls: 'ai-organiser-meeting-docs-screenshot', attr: { tabindex: '0' } });
+        for (const image of own.images) page.createEl('img', { cls: 'ai-organiser-meeting-docs-picture', attr: { src: `data:${image.mediaType};base64,${image.base64}`, alt: picture.name } });
+        const words = both.createEl('textarea', { cls: 'ai-organiser-meeting-docs-words', attr: { rows: '10', 'aria-label': `${t.ownWords}: ${picture.name}`, 'data-ctl': `words-${picture.file}` } });
+        words.value = row.words ?? own.text;
+        words.disabled = this.adding || row.leaveOut === true;
+        // Not drawn again while typing: the press that follows would land on a button that is gone
+        this.parts.push(listen(words, 'input', () => {
+            row.words = words.value;
+            const add = this.body.querySelector<HTMLButtonElement>('button[data-ctl="add"]');
+            if (add) add.disabled = !this.mayAdd();
+        }));
+        card.createEl('p', { cls: own.text.includes('[unreadable]') || !picture.read ? 'ai-organiser-plaud-warning' : 'setting-item-description', text: picture.read ? own.text.includes('[unreadable]') ? t.ownGaps : t.ownHow : t.ownNotRead });
+        this.checkbox(card, t.ownUse, `own-use-${picture.file}`, row.leaveOut !== true, (on) => { row.leaveOut = on ? undefined : true; this.render(); });
+        if (run) this.button(card, t.ownNot, `own-not-${picture.file}`, () => this.resort(run, row, 'document'));
+    }
+
     private drawPicture(el: HTMLElement, picture: ReadPicture): void {
         const t = this.t;
         const run = this.run;
         const row = this.runRows[picture.file];
+        if (run && row && picture.own) { this.drawPage(el, picture, picture.own, row); return; }
         if (!run || !row || !picture.read) return;
         const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
         card.createEl('strong', { text: picture.name });
-        const pick = (what: 'agenda' | 'document' | 'attendees'): void => {
-            this.choose(row, what);
-            const sorted = this.sortNow(run);
-            this.error = sorted.ok ? null : sorted.error;
-            this.render();
-        };
+        const pick = (what: 'agenda' | 'document' | 'attendees' | 'own'): void => this.resort(run, row, what);
         this.drawRadios(card, picture.name, `picture-${picture.file}`, [
             { label: t.asAgenda, control: `what-agenda-${picture.file}`, on: picture.agenda, pick: () => pick('agenda') },
             { label: t.asDocument, control: `what-document-${picture.file}`, on: !picture.agenda && !picture.attendees, pick: () => pick('document') },
             ...(this.isReadOnly(row) ? [{ label: t.asAttendees, control: `what-attendees-${picture.file}`, on: picture.attendees, pick: () => pick('attendees') }] : []),
+            ...(this.isReadOnly(row) && row.picked?.vaultPath !== undefined ? [{ label: t.asOwn, control: `what-own-${picture.file}`, on: false, pick: () => pick('own') }] : []),
         ]);
         if (picture.attendees) {
             card.createEl('p', { text: picture.people.length > 0 ? `${plural(t.attendeesFound, picture.people.length)} ${picture.people.join(', ')}` : t.attendeesNone });
@@ -1140,7 +1218,7 @@ export class MeetingDocumentsModal extends Modal {
         else if ('pasted' in row.pick) box.createEl('p', { cls: 'setting-item-description', text: t.pastedNotSaved });
         if (d.kind === 'image') {
             if (!opened.pictures) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-docs-picture-needs-vision') });
-            else if (this.isReadOnly(row) && !this.isAgenda(row)) box.createEl('p', { cls: 'setting-item-description', text: t.pictureContext });
+            else if (this.isReadOnly(row) && !this.isAgenda(row) && !this.isOwn(row)) box.createEl('p', { cls: 'setting-item-description', text: t.pictureContext });
         } else if (this.isNamed(row)) {
             if (!this.isAgenda(row)) box.createEl('p', { cls: 'setting-item-description', text: t.readWithMeeting });
         } else if (d.pictures.length > 0 && !this.isAgenda(row)) {
@@ -1158,12 +1236,14 @@ export class MeetingDocumentsModal extends Modal {
         const t = this.t;
         const list = row.list && opened.lists ? row.list : undefined;
         const agenda = !list?.on && this.isAgenda(row);
-        const option = (label: string, what: 'agenda' | 'document' | 'list' | 'attendees', on: boolean, help?: string): { label: string; control: string; on: boolean; pick: () => void; help?: string } =>
+        const own = this.isOwn(row) && !list?.on;
+        const option = (label: string, what: 'agenda' | 'document' | 'list' | 'attendees' | 'own', on: boolean, help?: string): { label: string; control: string; on: boolean; pick: () => void; help?: string } =>
             ({ label, control: `what-${what}-${key}`, on, pick: () => { this.choose(row, what); this.render(); }, ...(help !== undefined ? { help } : {}) });
         const choices = [
             ...(kindOfRow(row) !== 'xlsx' ? [option(t.asAgenda, 'agenda', agenda)] : []),
-            option(t.asDocument, 'document', !agenda && !list?.on && row.what !== 'attendees'),
+            option(t.asDocument, 'document', !agenda && !list?.on && row.what !== 'attendees' && !own),
             ...(this.isReadOnly(row) || row.what === 'attendees' ? [option(t.asAttendees, 'attendees', row.what === 'attendees' && !list?.on, t.attendeesHow)] : []),
+            ...(this.isReadOnly(row) && row.picked?.vaultPath !== undefined ? [option(t.asOwn, 'own', own, t.asOwnHelp)] : []),
             ...(list ? [option(t.tasks.asList, 'list', list.on, t.tasks.asListHelp)] : []),
         ];
         // A spreadsheet that can be nothing else is not asked about.
@@ -1302,6 +1382,20 @@ export class MeetingDocumentsModal extends Modal {
         this.button(buttons, t.cancel, 'cancel', () => this.cancel());
     }
 
+    /** Whether Add names a file or a picture with the meeting */
+    private naming(pictures: readonly ReadPicture[]): boolean {
+        const named = this.namedFiles();
+        return pictures.some((p) => p.read && !p.attendees && !p.own) || named.agenda !== undefined || named.documents.length > 0;
+    }
+
+    /** Is there anything Add would put in or deal with, as the window stands now */
+    private mayAdd(): boolean {
+        const run = this.run;
+        const pictures = run && this.service.agendaWithMeeting() ? this.service.pictures(run) : [];
+        return !this.adding && (this.unticked.size < this.links.length || this.agendaFiles().length > 0 || this.naming(pictures) || pictures.some((p) => p.attendees && p.people.length > 0)
+            || this.ownPages(run).some((p) => p.row.leaveOut === true || p.words.trim() !== '') || this.noText.length > 0 || this.lists.some((l) => l.adds));
+    }
+
     private drawFound(el: HTMLElement): void {
         const t = this.t;
         const run = this.run;
@@ -1342,14 +1436,10 @@ export class MeetingDocumentsModal extends Modal {
         for (const picture of pictures) this.drawPicture(el, picture);
         for (const agenda of this.agendas) this.drawAgenda(el, agenda);
         for (const [i, list] of this.lists.entries()) drawListResult(el, this.tools, list, String(i));
-        const named = this.namedFiles();
-        const people = pictures.some((p) => p.attendees && p.people.length > 0);
-        const read = pictures.some((p) => p.read && !p.attendees);
-        const naming = read || named.agenda !== undefined || named.documents.length > 0;
-        if (naming && this.service.agendaWithMeeting()) el.createEl('p', { text: t.remakeAfterAdd });
+        if ((this.naming(pictures) || this.ownPages(run).some((p) => p.row.leaveOut !== true && p.words.trim() !== '')) && this.service.agendaWithMeeting()) el.createEl('p', { text: t.remakeAfterAdd });
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         const add = this.button(buttons, t.addToNote, 'add', () => { void this.add(); }, true);
-        add.disabled = this.adding || (this.unticked.size === this.links.length && this.agendaFiles().length === 0 && !naming && !people && this.noText.length === 0 && !this.lists.some((l) => l.adds));
+        add.disabled = !this.mayAdd();
         this.button(buttons, t.cancel, 'cancel', () => this.cancel()).disabled = this.adding;
     }
 

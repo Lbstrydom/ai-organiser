@@ -520,7 +520,7 @@ describe('the command and the menu item', () => {
         const p = {
             t: en, settings, register: vi.fn(), registerEvent: vi.fn(), plaudImport: { names: { meetingOf, wanted: () => false } },
             addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => commands.set(c.id, c),
-            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': MEETING, 'aio-note-type': 'meeting', source: 'plaud' } }) } },
+            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, vault: { on: vi.fn() }, metadataCache: { on: vi.fn(), getFileCache: () => ({ frontmatter: { 'aio-meeting-id': MEETING, 'aio-note-type': 'meeting', source: 'plaud' } }) } },
         };
         registerPlaudImportCommands(p as never);
         const menu = (): string[] => menuProviders(p).flatMap((m) => m({ kind: 'file', file, editor: {}, selection: '' } as never)).map((c) => c.id);

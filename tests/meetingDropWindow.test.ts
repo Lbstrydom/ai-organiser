@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async (orig) => (await import('./helpers/domModal')).withDomModal(orig));
 vi.mock('../src/ui/utils/filePickers', () => ({ tryNativeFilePicker: vi.fn(async () => []), openVaultFilePicker: vi.fn() }));
-const there = vi.hoisted(() => ({ files: [] as string[], join: vi.fn(), undo: vi.fn(), suggested: [] as unknown[], broken: false }));
-vi.mock('../src/services/meetingPipeline/join/meetingFiles', () => ({ filesNotUsed: async () => { if (there.broken) throw new Error('x'); return there.files; }, leaveFilesOut: vi.fn() }));
-vi.mock('../src/services/meetingPipeline/join/joinPorts', () => ({ noteJoiner: () => ({ join: there.join, undo: there.undo }) }));
+const there = vi.hoisted(() => ({ files: [] as string[], join: vi.fn(), undo: vi.fn(), usePage: vi.fn(), leave: vi.fn(), suggested: [] as unknown[], broken: false }));
+vi.mock('../src/services/meetingPipeline/join/meetingFiles', () => ({ filesNotUsed: async () => { if (there.broken) throw new Error('x'); return there.files; }, leaveFilesOut: there.leave }));
+vi.mock('../src/services/meetingPipeline/join/joinPorts', () => ({ noteJoiner: () => ({ join: there.join, undo: there.undo, usePage: there.usePage }) }));
 vi.mock('../src/services/meetingPipeline/join/placeholderAnswer', () => ({ shownPlaceholders: async () => ({ suggested: there.suggested, waiting: [] }), answerForMeeting: vi.fn() }));
 
 import { TFile } from 'obsidian';
@@ -47,7 +47,7 @@ async function open(o: { options?: MeetingDocumentsOptions; picture?: string; re
     return { ...w, regenerate, invited, note: () => w.state.files.get(NOTE) ?? '' };
 }
 
-beforeEach(() => { installObsidianDomShims(); there.files = []; there.suggested = []; there.broken = false; there.join.mockReset(); there.undo.mockReset(); });
+beforeEach(() => { installObsidianDomShims(); there.files = []; there.suggested = []; there.broken = false; there.join.mockReset(); there.undo.mockReset(); there.usePage.mockReset(); there.usePage.mockResolvedValue(ok({ tasks: 1 })); there.leave.mockReset(); there.leave.mockResolvedValue(ok(undefined)); });
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe('files dropped into the note', () => {
@@ -170,5 +170,68 @@ describe('an inbox note', () => {
         expect(text()).toContain(en.meetingJoin.section);
         expect(button(new RegExp(en.meetingJoin.addAndTrash))).toBeTruthy();
         expect(there.join).not.toHaveBeenCalled();
+    });
+});
+
+describe('a page from the sketch pad', () => {
+    const PAGE = 'Sk/sketch-1798060399040.png';
+    const area = (): HTMLTextAreaElement => document.body.querySelector('textarea')!;
+    const type = (words: string): void => { area().value = words; area().dispatchEvent(new Event('input')); };
+    it('is shown beside its words, and nothing counts before the person presses', async () => {
+        there.files = [PAGE];
+        const r = await open({ options: { start: START }, picture: 'Ask [unreadable]\n- [ ] Call the nursery' });
+        expect(area().value).toBe('Ask [unreadable]\n- [ ] Call the nursery');
+        expect(text()).toContain(en.meetingDocs.ownGaps);
+        expect([there.usePage.mock.calls.length, r.regenerate.mock.calls.length]).toEqual([0, 0]);
+        type('Ask Robin\n- [ ] Call the nursery');
+        button(en.meetingDocs.addToNote).click();
+        await flush(160);
+        expect(there.usePage).toHaveBeenCalledWith(NOTE, PAGE, 'Ask Robin\n- [ ] Call the nursery');
+        expect(r.regenerate).toHaveBeenCalledTimes(1);
+        // The words are the person's: no file of the app is made of them
+        expect(r.note()).not.toContain('aio-documents');
+        expect(text()).toContain(plural(en.meetingDocs.ownAdded, 1));
+    });
+    it('beside a screenshot: each goes its own way with one press', async () => {
+        there.files = [PAGE, 'In/shot.png'];
+        const r = await open({ options: { start: START } });
+        button(en.meetingDocs.addToNote).click();
+        await flush(200);
+        expect(there.usePage).toHaveBeenCalledTimes(1);
+        expect(r.note()).toContain('aio-documents');
+        expect(r.note()).not.toContain('sketch-');
+        expect(r.regenerate).toHaveBeenCalledTimes(1);
+    });
+    it('can be left out, and then nothing is made again', async () => {
+        there.files = [PAGE];
+        const r = await open({ options: { start: START } });
+        const box = Array.from(document.body.querySelectorAll<HTMLInputElement>('input[type=checkbox]')).find((x) => x.closest('label')?.textContent === en.meetingDocs.ownUse)!;
+        box.click();
+        await flush(20);
+        button(en.meetingDocs.addToNote).click();
+        await flush(120);
+        expect(there.leave).toHaveBeenCalledWith(expect.anything(), NOTE, [PAGE]);
+        expect([there.usePage.mock.calls.length, r.regenerate.mock.calls.length]).toEqual([0, 0]);
+    });
+    it('that was no handwriting becomes a slide with one click, and a slide can become handwriting', async () => {
+        there.files = [PAGE];
+        const r = await open({ options: { start: START } });
+        button(en.meetingDocs.ownNot).click();
+        await flush(20);
+        expect(document.body.querySelector('textarea')).toBeNull();
+        (Array.from(document.body.querySelectorAll('input[type=radio]')).find((x) => x.closest('label')?.textContent === en.meetingDocs.asOwn) as HTMLInputElement).click();
+        await flush(20);
+        expect(area()).toBeTruthy();
+        expect(r.regenerate).not.toHaveBeenCalled();
+    });
+    it('that could not be put in keeps the words on the screen', async () => {
+        there.files = [PAGE];
+        there.usePage.mockResolvedValue(err('meeting-join-failed'));
+        const r = await open({ options: { start: START } });
+        type('My words');
+        button(en.meetingDocs.addToNote).click();
+        await flush(120);
+        expect(area().value).toBe('My words');
+        expect(r.regenerate).not.toHaveBeenCalled();
     });
 });

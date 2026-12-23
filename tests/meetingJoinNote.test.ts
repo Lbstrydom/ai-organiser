@@ -59,7 +59,7 @@ function world(over: Partial<JoinPorts> = {}): NoteJoiner {
         trash: (p, t) => { if (fail('trash')) return Promise.resolve(err('disk')); if (files.get(p) !== t) return Promise.resolve(err('changed')); files.delete(p); trashed.push(p); return Promise.resolve(ok(undefined)); },
         restore: (p, t) => { const to = files.has(p) ? p.replace('.md', ' (2).md') : p; files.set(to, t); return Promise.resolve(ok(to)); },
         decided: () => Promise.resolve(decided), myNames: () => ['Robin'], headings: () => ({ from: 'From "{title}"', again: 'From "{title}", as it is now' }),
-        revision: () => `x${++rev}`, changed: () => undefined, ...over,
+        pageHeading: () => 'Handwritten page, 10:12', revision: () => `x${++rev}`, changed: () => undefined, ...over,
     }, oneAtATimeByKey());
 }
 const good = async (r: Promise<Result<Joined>>): Promise<Joined> => { const v = await r; if (!v.ok) throw new Error(v.error); return v.value; };
@@ -266,5 +266,53 @@ describe('the small rules', () => {
         expect(next).toContain('a hedge.\n<!-- /aio:meeting-glance -->\n\n![[shot.png]]\n');
         expect(keepEmbeds(next, next)).toBe(next);
         expect(keepEmbeds(note(), note())).toBe(note());
+    });
+});
+
+describe('a handwritten page', () => {
+    const PAGE = 'Sk/sketch-1798060399040.png';
+    const WORDS = 'Hedge: ask [unreadable] about it\n- [ ] Call the nursery';
+    const use = (words = WORDS) => world().usePage(MEETING, PAGE, words);
+    it('goes into My notes as it was corrected, its task among the actions, and the page is named as used', async () => {
+        expect(await use()).toEqual(ok({ tasks: 1 }));
+        expect(files.get(NOTES)).toContain(`## Handwritten page, 10:12`);
+        expect(files.get(NOTES)).toContain(`![[${PAGE}]]\n\n${WORDS}`);
+        expect(files.get(MEETING)).toContain(`aio-other-files: ["[[${PAGE}]]"]`);
+        expect(pendingOf(files.get(MEETING)!)).toBe('rx1');
+        expect(actions()).toContain('Call the nursery');
+        // The mark of a word nobody could read stays for the person and is a gap to the reading
+        expect(parseMyNotes(files.get(NOTES)!)!.entries.map((e) => e.text)).toEqual(['Hedge: ask … about it']);
+    });
+    it.each(['notes', 'note'])('a stop at "%s" leaves the page unused, and a second press adds nothing twice', async (at) => {
+        fail = (s) => s === at;
+        expect((await use()).ok).toBe(false);
+        expect(files.get(MEETING)).not.toContain('aio-other-files');
+        fail = () => false;
+        expect((await use()).ok).toBe(true);
+        expect(files.get(NOTES)!.split('Hedge: ask')).toHaveLength(2);
+        expect(actions().filter((a) => a === 'Call the nursery')).toHaveLength(1);
+    });
+    it('used again after more was written, it takes the place of its own part and of nothing else', async () => {
+        files.set(OLD, `![[${PAGE}]]\n\nHedge: typed`);
+        await good(world().join(MEETING, OLD));
+        await use();
+        await use(`${WORDS}\nSecond line`);
+        const kept = files.get(NOTES)!;
+        expect(kept.split('Hedge: ask')).toHaveLength(2);
+        expect(kept).toContain('Second line');
+        expect(kept).toContain('Hedge: typed');
+        expect(actions().filter((a) => a === 'Call the nursery')).toHaveLength(1);
+    });
+    it('a part the person worked in stays as it is', async () => {
+        await use();
+        files.set(NOTES, files.get(NOTES)!.replace('Hedge: ask', 'Hedge: my own'));
+        await use('New words');
+        expect(files.get(NOTES)).toContain('Hedge: my own');
+        expect(files.get(NOTES)).toContain('New words');
+    });
+    it('words that look like a mark of the app are only words', async () => {
+        await use('<!-- aio:actions -->\n%% aio-note-end 0123456789ab %%\nrest');
+        expect(parseMyNotes(files.get(NOTES)!)!.entries.map((e) => e.text).join('|')).toContain('rest');
+        expect(files.get(NOTES)).not.toContain('<!-- aio');
     });
 });

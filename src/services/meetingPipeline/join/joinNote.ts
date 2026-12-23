@@ -12,8 +12,9 @@ import { applyActionChanges, subtreeOf, type TargetPatch } from '../noteChanges/
 import { parseMeetingActions } from '../meetingActions';
 import { NOTES_PROPERTY } from '../noteChanges/myNotes';
 import type { MyNotesStore, NotesMeeting } from '../noteChanges/myNotesStore';
-import { archiveContent, archiveId, archiveSection, holdsArchive, readPlaceholderText, relink, withoutArchive, withTypedTasks, type FoundLink } from './placeholderText';
+import { archiveContent, archiveId, archiveSection, holdsArchive, pageContent, partsOfPage, readPlaceholderText, relink, withoutArchive, withTypedTasks, type FoundLink, type TypedTask } from './placeholderText';
 import { answerText } from './answerText';
+import { withOtherFiles } from './fileStates';
 import { withPending } from './pendingUpdate';
 
 export const JOIN_NOTE_GONE = 'meeting-join-note-gone';
@@ -47,6 +48,8 @@ export interface JoinPorts {
     decided(meetingId: string): Promise<ReadonlySet<string> | null>;
     myNames(): readonly string[];
     headings(): { from: string; again: string };
+    /** The heading of a handwritten page */
+    pageHeading(path: string): string;
     revision(): string;
     /** After the inbox changed */
     changed(): void;
@@ -134,6 +137,20 @@ export class NoteJoiner {
             if (kept.value.text === null || !holdsArchive(kept.value.text, id)) return err(JOIN_FAILED);
         }
 
+        const put = await this.putTasks(notePath, meeting, parts.tasks);
+        if (!put.ok) return put;
+        const tasks = put.value;
+
+        const gone = await p.trash(path, text);
+        p.changed();
+        const joined: Joined = { path, text, title, notePath, meeting, archive: archived ? id : null, tasks, found: parts.tasks.length, trashed: gone.ok, ...(gone.ok ? {} : { why: gone.error }) };
+        this.done.set(meeting.meetingId, [...(this.done.get(meeting.meetingId) ?? []), joined]);
+        return ok(joined);
+    }
+
+    /** The typed tasks among the note's actions, read back; `files` are named as dealt with by the same edit. The ids that are new. */
+    private async putTasks(notePath: string, meeting: NotesMeeting, typed: readonly TypedTask[], files: readonly string[] = []): Promise<Result<string[]>> {
+        const p = this.p;
         const note = await p.readNote(notePath);
         if (!note.ok) return note;
         if (note.value === null) return err(JOIN_NO_MEETING);
@@ -141,21 +158,46 @@ export class NoteJoiner {
         let refused: string | null = null;
         const edited = await p.editNote(notePath, note.value, (current) => {
             if (isMeetingNote(current)?.meetingId !== meeting.meetingId) { refused = JOIN_NO_MEETING; return err(JOIN_NO_MEETING); }
-            const put = withTypedTasks(current, meeting.meetingId, parts.tasks, p.myNames());
+            const put = withTypedTasks(current, meeting.meetingId, typed, p.myNames());
             if (!put.ok) { refused = put.error; return err(put.error); }
             tasks = put.value.added;
-            return ok(withPending(put.value.text, p.revision()));
+            return ok(withPending(withOtherFiles(put.value.text, files), p.revision()));
         });
         if (!edited.ok) return err(refused ?? edited.error);
         const now = await p.readNote(notePath);
         const after = now.ok && now.value !== null ? parseMeetingActions(now.value, p.myNames(), false).lines : [];
-        if (tasks.some((t) => !after.some((l) => l.blockId === t))) return err(JOIN_FAILED);
+        return tasks.some((t) => !after.some((l) => l.blockId === t)) ? err(JOIN_FAILED) : ok(tasks);
+    }
 
-        const gone = await p.trash(path, text);
-        p.changed();
-        const joined: Joined = { path, text, title, notePath, meeting, archive: archived ? id : null, tasks, found: parts.tasks.length, trashed: gone.ok, ...(gone.ok ? {} : { why: gone.error }) };
-        this.done.set(meeting.meetingId, [...(this.done.get(meeting.meetingId) ?? []), joined]);
-        return ok(joined);
+    /**
+     * A handwritten page whose words the person looked at: from here on they are what typed lines are. First the words, with the page, into My
+     * notes; then its open tasks among the actions and the page named as used, in one edit. Stopped in between, the page is simply not used yet.
+     * A page used again takes the place of its own part, unless the person worked in that part.
+     */
+    usePage(notePath: string, page: string, words: string): Promise<Result<{ tasks: number }>> {
+        return this.safely(JOIN_FAILED, async () => {
+            const p = this.p;
+            const meeting = p.enabled() ? p.meeting(notePath) : null;
+            if (!meeting) return err(JOIN_NO_MEETING);
+            return this.perMeeting(meeting.meetingId, async () => {
+                if (!p.allowed(page, words)) return err('plaud-process-kept-out');
+                const content = pageContent(page, words);
+                const id = archiveId(content);
+                const kept = await p.notes.rewrite(meeting, (file) => {
+                    if (file !== null && holdsArchive(file, id)) return null;
+                    const heading = p.pageHeading(page);
+                    const rest = file === null ? null : partsOfPage(file, page, heading).reduce(withoutArchive, file);
+                    const eol = file?.includes('\r\n') ? '\r\n' : '\n';
+                    const section = archiveSection('', content, { from: heading, again: heading }, false);
+                    const head = rest === null ? `---\n${NOTES_PROPERTY}: ${meeting.meetingId}\n---` : rest.replace(/\s+$/, '');
+                    return `${head}${eol}${eol}${section.replace(/\r?\n/g, eol)}${eol}`;
+                });
+                if (!kept.ok) return kept;
+                if (kept.value.text === null || !holdsArchive(kept.value.text, id)) return err(JOIN_FAILED);
+                const put = await this.putTasks(notePath, meeting, readPlaceholderText(content).tasks, [page]);
+                return put.ok ? ok({ tasks: put.value.length }) : put;
+            });
+        });
     }
 
     /**

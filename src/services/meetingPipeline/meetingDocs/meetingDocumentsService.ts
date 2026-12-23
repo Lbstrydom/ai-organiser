@@ -141,6 +141,8 @@ export interface Chosen {
     readOnly?: true;
     /** A picture of an invite or an attendee list: its names go to the invite, never into the note. */
     attendees?: true;
+    /** A page the person wrote by hand: their own words, which go into My notes after they saw them, never to a file of the app's */
+    own?: true;
 }
 export interface ListOptions extends ListChoice {
     /** The sheet with the list, by its number; without meaning for a picture. */
@@ -208,6 +210,8 @@ export interface ReadPicture {
     /** The person or the app says it is the attendee list; `people`: who stands on it */
     attendees: boolean;
     people: string[];
+    /** The person's own page: its words as they were read, and the page itself to compare them with */
+    own?: { text: string; images: PictureImage[] };
 }
 
 export type DocumentPick = { vaultPath: string } | { diskPath: string } | { pasted: Pasted };
@@ -663,7 +667,7 @@ export class MeetingDocumentsService {
                     const may = await this.maySend(run);
                     if (!may.ok) return may;
                     if (signal.aborted) return err('meeting-docs-cancelled');
-                    const answer = await this.d.askPictures(pictureRequest(prepared), maxTokens);
+                    const answer = await this.d.askPictures(pictureRequest(prepared, file.own), maxTokens);
                     if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                     if (!answer.success && !answer.truncated) return err('meeting-docs-pictures-failed');
                     const parsed = parsePictureAnswer(answer.content ?? '', prepared.map((p) => p.id), answer.truncated === true,
@@ -740,7 +744,7 @@ export class MeetingDocumentsService {
             }
             run.links = this.foundLinks(run);
             const agendas = [...run.agendas].map(([file, a]) => ({ file, name: run.files[file].picked.name, ...a }));
-            const noText = run.files.filter((f) => f.doc.kind === 'image' && f.doc.places.every((p) => renderPlace(p, f.texts) === '')).map((f) => f.picked.name);
+            const noText = run.files.filter((f) => f.doc.kind === 'image' && !f.own && f.doc.places.every((p) => renderPlace(p, f.texts) === '')).map((f) => f.picked.name);
             return ok({ links: run.links, compared: run.plan.compared, noText, ...(agendas.length > 0 ? { agendas } : {}) });
         });
     }
@@ -788,6 +792,8 @@ export class MeetingDocumentsService {
             if (f.doc.kind !== 'image') return [];
             const text = textOfPicture(f);
             const read = pictureAgenda(text);
+            const images = [...f.prepared.values()].flatMap((p): PictureImage[] => [p, ...(p.more ?? [])]);
+            if (f.own) return [{ file: i, name: f.picked.name, agenda: false, looks: false, topics: [], read: text.trim() !== '', attendees: false, people: [], own: { text, images } }];
             return [{ file: i, name: this.partName(run, i), agenda: f.agenda === true, looks: read.looks, topics: read.topics.map((t) => t.topic), read: text.trim() !== '', attendees: f.attendees === true, people: attendeesIn(text).map((r) => r.name) }];
         });
     }
@@ -796,10 +802,10 @@ export class MeetingDocumentsService {
      * Which picture of the run is the agenda (`null`: none), said after the pictures were read and before anything else is sent. The
      * requests are planned again: an agenda picture is not compared as a document.
      */
-    sortPictures(handle: ComparisonRun, agenda: number | null, attendees: readonly number[] = []): Result<void> {
+    sortPictures(handle: ComparisonRun, agenda: number | null, attendees: readonly number[] = [], own: readonly number[] = []): Result<void> {
         const run = this.live(handle);
         if (!run) return err('meeting-docs-run-ended');
-        const files = run.files.map((f, i) => (f.doc.kind === 'image' ? { ...f, agenda: i === agenda ? true as const : undefined, attendees: f.readOnly && attendees.includes(i) ? true as const : undefined } : f));
+        const files = run.files.map((f, i) => (f.doc.kind === 'image' ? { ...f, agenda: i === agenda ? true as const : undefined, attendees: f.readOnly && attendees.includes(i) ? true as const : undefined, own: f.readOnly && own.includes(i) ? true as const : undefined } : f));
         // Pictures that are only read are in no request: their part can be said until the note is written.
         if (files.every((f) => f.doc.kind !== 'image' || f.readOnly)) { run.files = files; return ok(undefined); }
         if (run.answers.size > 0 || run.agendas.size > 0 || run.links !== null) return err('meeting-docs-run-ended');
@@ -872,12 +878,12 @@ export class MeetingDocumentsService {
         return guard(async () => {
             const run = this.live(handle);
             if (!run || (!run.links && run.files.length > 0)) return err('meeting-docs-run-ended');
-            const readOnly = run.files.flatMap((f, i) => (f.readOnly && !f.attendees && textOfPicture(f).trim() !== '' ? [i] : []));
+            const readOnly = run.files.flatMap((f, i) => (f.readOnly && !f.attendees && !f.own && textOfPicture(f).trim() !== '' ? [i] : []));
             const vault = [...(named?.agenda ? [named.agenda] : []), ...(named?.documents ?? [])];
             const lists0 = run.files.filter((f) => f.attendees);
             const invited = lists0.flatMap((f) => attendeesIn(textOfPicture(f)));
             // A picture nothing could be read from is dealt with too: it is not offered again
-            const empty = run.files.filter((f) => f.readOnly && !f.attendees && textOfPicture(f).trim() === '');
+            const empty = run.files.filter((f) => f.readOnly && !f.attendees && !f.own && textOfPicture(f).trim() === '');
             if (chosen.length === 0 && lists.length === 0 && agendas.length === 0 && readOnly.length === 0 && lists0.length === 0 && vault.length === 0 && empty.length === 0) return err('meeting-docs-run-ended');
             if (agendas.some((f) => !run.agendas.get(f)?.points.length)) return err('meeting-docs-run-ended');
             if (lists.length > 0 && (!run.lists?.found || lists.length !== run.lists.files.length)) return err('meeting-docs-run-ended');

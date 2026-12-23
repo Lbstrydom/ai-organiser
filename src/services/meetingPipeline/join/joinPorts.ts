@@ -3,7 +3,8 @@ import { TFile, type CachedMetadata } from 'obsidian';
 import type AIOrganiserPlugin from '../../../main';
 import { err, ok } from '../../../core/result';
 import { isProtectedPath } from '../../../core/protectedPaths';
-import { randomId } from '../../../utils/smallHelpers';
+import { pad2, randomId } from '../../../utils/smallHelpers';
+import { sketchStart } from '../../sketch/sketchPage';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { trashNoteIfUnchanged } from '../../filing/moveCore';
 import { buildSnapshot } from '../../inboxSweep/noteSnapshot';
@@ -13,6 +14,8 @@ import type { PlaudRuntime } from '../../plaudImport/plaudRuntime';
 import { NoteJoiner, JOIN_FAILED, JOIN_NOTE_CHANGED, JOIN_PROTECTED, type JoinPorts } from './joinNote';
 import { forgetHeld } from './meetingHold';
 import type { FoundLink } from './placeholderText';
+
+const clockOf = (d: Date): string => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
 function linksOf(cache: CachedMetadata | null): FoundLink[] {
     return [...(cache?.links ?? []), ...(cache?.embeds ?? [])].map((l) => ({ start: l.position.start.offset, end: l.position.end.offset, original: l.original, link: l.link }));
@@ -73,6 +76,7 @@ function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts 
         decided: async (meetingId) => { const r = await actions.decided(meetingId); return r.ok ? r.value : null; },
         myNames: () => plugin.settings.meetingMyNames.filter((n) => n.trim() !== ''),
         headings: () => ({ from: plugin.t.meetingJoin.archiveHeading, again: plugin.t.meetingJoin.archiveHeadingAgain }),
+        pageHeading: (path) => { const at = sketchStart(path); return at === null ? plugin.t.meetingJoin.pageHeading : plugin.t.meetingJoin.pageHeadingAt.replace('{time}', clockOf(new Date(at))); },
         revision: () => randomId(),
         changed: () => forgetHeld(plugin),
     };

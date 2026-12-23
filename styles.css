@@ -11043,6 +11043,18 @@
 .ai-organiser-task-list-group { margin-block: var(--size-4-3); }
 .ai-organiser-task-list-group h5 { margin-block: var(--size-2-2); }
 .ai-organiser-task-list-question { font-style: italic; overflow-wrap: anywhere; }
+.ai-organiser-meeting-docs-own {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: var(--size-4-2);
+}
+
+.ai-organiser-meeting-docs-words {
+    width: 100%;
+    min-height: 12em;
+    resize: vertical;
+}
+
 .ai-organiser-meeting-docs-picture { display: block; max-width: 100%; max-height: 30vh; }
 /* A screenshot is shown at its own size in a box that scrolls, so its small text can be checked. */
 .ai-organiser-meeting-docs-screenshot { max-height: 45vh; overflow: auto; }

@@ -113,6 +113,7 @@ export function parseMyNotes(text: string): MyNotes | null {
     for (const { line, from, code } of archiveLines(text.slice(fm.end))) {
         if (from !== null && (isEmbedOnly(line) || (!code && typedTask(line) !== null))) continue;
         const e = readEntry(line);
+        if (from !== null && e?.text.replace(/[…\s]/g, '') === '') continue;
         if (!e || seen.has(e.id)) continue;
         seen.add(e.id);
         entries.push(e);

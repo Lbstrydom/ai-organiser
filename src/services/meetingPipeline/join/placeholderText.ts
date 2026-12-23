@@ -24,11 +24,16 @@ export function typedTask(line: string): TypedTask | null {
     const raw = TASK.exec(line)?.[1];
     if (raw === undefined) return null;
     const due = DUE.exec(raw);
-    const text = actionText(raw.replace(DUE, ''));
-    return text === '' ? null : { text, ...(due ? { due: due[1] ?? due[2] } : {}) };
+    const text = actionText(withoutUnreadable(raw.replace(DUE, '')));
+    return onlyGaps(text) ? null : { text, ...(due ? { due: due[1] ?? due[2] } : {}) };
 }
 
 export const isEmbedOnly = (line: string): boolean => EMBED_ONLY.test(line);
+
+/** What nobody could read on a handwritten page is a gap to a reader, not a word. */
+const UNREADABLE = /\[unreadable\]/gi;
+export const withoutUnreadable = (line: string): string => line.replace(UNREADABLE, '…');
+const onlyGaps = (line: string): boolean => line.replace(/[…\s\-*+]/g, '') === '';
 
 export interface PlaceholderParts { body: string; properties: Array<[string, string]>; tasks: TypedTask[]; /** Lines with words that are no task */ lines: number }
 
@@ -98,6 +103,16 @@ export function withoutArchive(file: string, id: string): string {
     return [...before, ...lines.slice(close + 1)].join('\n');
 }
 
+/** The body of a handwritten page's part: the page, and its words as the person let them stand. Nothing in them can be taken for a mark of the app. */
+export const pageContent = (path: string, words: string): string => flat(`![[${path}]]\n\n${words.replace(/<!--/g, '<! --').replace(/^\s*%%/gm, '% %').trim()}`);
+
+/** The marks of the parts that hold this page and that nobody changed since: using the page again takes their place. */
+export function partsOfPage(file: string, path: string, heading: string): string[] {
+    const lines = file.split('\n');
+    const bare = bareLines(lines);
+    return bare.flatMap((l, i) => { const id = OPEN.exec(l)?.[1]; return id !== undefined && bare[i - 1] === `## ${heading}` && bare[i + 1] === `![[${path}]]` && wholePart(bare, lines, id) ? [id] : []; });
+}
+
 /** The part that is added to My notes. The words are written as they are: only a link that would lead elsewhere was rewritten before (`relink`). */
 export function archiveSection(title: string, content: string, headings: { from: string; again: string }, again: boolean): string {
     const heading = (again ? headings.again : headings.from).replace('{title}', () => oneLine(title));
@@ -115,7 +130,7 @@ export function archiveLines(body: string): ArchiveLine[] {
         const open = OPEN.exec(line.trim())?.[1];
         if (open !== undefined) { id = open; continue; }
         if (id !== null && line.trim() === closeLine(id)) { id = null; continue; }
-        out.push({ line, from: id, code: code && id !== null });
+        out.push({ line: id === null ? line : withoutUnreadable(line), from: id, code: code && id !== null });
     }
     return out;
 }

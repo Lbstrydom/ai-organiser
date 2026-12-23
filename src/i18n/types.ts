@@ -5414,6 +5414,8 @@ export interface Translations {
         released: string;
         archiveHeading: string;
         archiveHeadingAgain: string;
+        pageHeading: string;
+        pageHeadingAt: string;
         fileCount: string;
         lineCount: string;
         taskCount: string;
@@ -5441,7 +5443,7 @@ export interface Translations {
         undoneLeft: string;
         usedAfterNames: string;
         updateNote: string;
-        by: { picture: string; created: string; changed: string };
+        by: { picture: string; page: string; created: string; changed: string };
     };
     meetingDocs: {
         title: string;
@@ -5557,6 +5559,17 @@ export interface Translations {
         sharePointHint: string;
         hiddenMark: string;
         asAttendees: string;
+        asOwn: string;
+        asOwnHelp: string;
+        ownPage: string;
+        ownWords: string;
+        ownHow: string;
+        ownGaps: string;
+        ownNotRead: string;
+        ownUse: string;
+        ownLeft: string;
+        ownNot: string;
+        ownAdded: string;
         attendeesFound: string;
         attendeesHow: string;
         attendeesNone: string;
