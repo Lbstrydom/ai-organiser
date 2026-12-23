@@ -139,12 +139,12 @@ export class MeetingChoices {
         return dropped;
     }
 
-    /** What Send left out stays, with its reason; the rest is cleared. A project that was made is from then on an existing one. */
-    afterSend(refused: ReadonlyArray<{ key: string; code: string }>, made: ReadonlyArray<{ name: string; aioId: string }>, reason: (code: string) => string): void {
+    /** What Send left out stays, with its reason, and a row that was not sent keeps its choice; the rest is cleared. A project that was made is from then on an existing one. */
+    afterSend(sent: ReadonlySet<string>, refused: ReadonlyArray<{ key: string; code: string }>, made: ReadonlyArray<{ name: string; aioId: string }>, reason: (code: string) => string): void {
         const why = new Map(refused.map((r) => [r.key, r.code]));
         for (const [key, mark] of this.marks) {
             const code = why.get(key);
-            if (code === undefined) { this.marks.delete(key); continue; }
+            if (code === undefined) { if (sent.has(key)) this.marks.delete(key); continue; }
             mark.note = reason(code);
             const as = mark.as;
             if (as.kind !== 'project' || !('newName' in as.project)) continue;

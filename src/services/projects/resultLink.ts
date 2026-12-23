@@ -20,6 +20,6 @@ export function hasResultFor(text: string, origin: ResultOrigin, from: string, r
     const read = readSection(text, RESULT_SECTION);
     if (!read.found) return false;
     const id = `${origin.blockId}(?![0-9a-z-])`;
-    const links = [new RegExp(`\\[\\[([^\\]|#]+)#\\^${id}`, 'gi'), new RegExp(`\\]\\(<?((?:(?!\\]\\()[^#>])+)>?#(?:\\^|%5E)${id}`, 'gi')];
-    return read.items.some((item) => links.some((link) => [...item.raw.matchAll(link)].some((m) => resolve(decoded(m[1]), from) === origin.meetingPath)));
+    const links = [new RegExp(`\\[\\[([^\\]|#]*)#\\^${id}`, 'gi'), new RegExp(`\\]\\(<?((?:(?!\\]\\()[^#>])*)>?#(?:\\^|%5E)${id}`, 'gi')];
+    return read.items.some((item) => links.some((link) => [...item.raw.matchAll(link)].some((m) => (m[1] === '' ? from : resolve(decoded(m[1]), from)) === origin.meetingPath)));
 }

@@ -564,7 +564,7 @@ export class MeetingActionsReviewModal extends Modal {
                 if (!res.ok) { if (refused(res.error)) return; } else {
                     const left = res.value.refused ?? [];
                     const reason = (code: string): string => formatGuidance(describeError(this.plugin.t, code));
-                    this.choices.afterSend(left, res.value.made ?? [], reason);
+                    this.choices.afterSend(new Set(sel.map((s) => s.row.key)), left, res.value.made ?? [], reason);
                     kept.push(...left.map((r) => r.key).filter((k) => this.choices.marks.has(k)));
                     for (const r of left) if (!this.choices.marks.has(r.key)) new Notice(reason(r.code), 9000);
                     if (res.value.sent > 0 || left.length === 0) {

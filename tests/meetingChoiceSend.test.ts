@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { getProjectService } from '../src/services/projects/projectService';
 import { writeResult } from '../src/services/projects/projectResult';
+import { hasResultFor } from '../src/services/projects/resultLink';
 import { checkTask } from '../src/services/inboxSweep/sweepCommit';
 import { decodeLedger, rememberRemote } from '../src/services/meetingPipeline/meetingActionsLedger';
 import { somedayDestination } from '../src/services/meetingPipeline/meetingDestination';
@@ -166,6 +167,13 @@ describe('a project', () => {
             const again = await writeResult(h.plugin, path, { words: 'x', blockId: 'aio-aaaaaa', meetingPath: moved });
             expect(again).toEqual({ ok: true, value: { already: true } });
             expect(h.w.disk.get(path)).toBe(before);
+        }
+    });
+
+    it('recognises a link to the note itself, for a meeting note that is the project', async () => {
+        const origin = { blockId: 'aio-aaaaaa', meetingPath: PROJECT_PATH };
+        for (const link of ['[[#^aio-aaaaaa|x]]', '[x](#^aio-aaaaaa)']) {
+            expect(hasResultFor(`## Wanted results\n\n- y ${link}\n`, origin, PROJECT_PATH, () => null)).toBe(true);
         }
     });
 

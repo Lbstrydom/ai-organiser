@@ -70,12 +70,23 @@ describe('where the choices are offered', () => {
         ['nothing is set up', { meetingActionChoices: true, tasksRoutingRules: [], paraRoots: [] }],
     ])('not at all when %s', async (name, over) => {
         const h = await open(over);
-        if (name === 'nothing is set up') { h.w.files.delete(PROJECT_PATH); }
         expect(button(t.choiceSomedayButton)).toBeUndefined();
+        if (name === 'the switch is off') expect(button(t.choiceProjectButton)).toBeUndefined();
     });
 });
 
 describe('the marks on a row', () => {
+    it('an unticked row keeps its choice when other rows are sent', async () => {
+        const h = await open();
+        await press(t.choiceSomedayButton, row('Book'));
+        box('Book').checked = false;
+        box('Book').dispatchEvent(new Event('change'));
+        box('Run').checked = true;
+        box('Run').dispatchEvent(new Event('change'));
+        await press('Send 1 to Google Tasks', document.body);
+        expect(row('Book').querySelector('[role=status]')).not.toBeNull();
+    });
+
     it('Someday says where it goes and ticks the row; Undo puts the tick back', async () => {
         const h = await open();
         box('Book').checked = false;
