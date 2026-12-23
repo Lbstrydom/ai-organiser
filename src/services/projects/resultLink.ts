@@ -1,9 +1,25 @@
-/** Whether a project note already holds the result of an action: a body line that links the action's block. Pure. */
-import { nonBodyLines } from '../../utils/markdownRegions';
+/**
+ * Whether a project note already holds the result of an action: a bullet under "Wanted results" that links the action's block in its own
+ * meeting note. A block id is only unique within a note, so the link's target is compared as well. Pure.
+ */
+import { readSection, type SectionSpec } from '../../utils/noteSection';
 
-export function hasResultFor(text: string, blockId: string): boolean {
-    const link = new RegExp(`(#\\^|#%5E)${blockId}(?![0-9a-z-])`, 'i');
-    const lines = text.split('\n');
-    const hidden = nonBodyLines(lines.map((l) => l.replace(/\r$/, '')));
-    return lines.some((l, i) => !hidden[i] && link.test(l));
+export const RESULT_SECTION: SectionSpec = { heading: 'Wanted results', item: /^- (.*)$/ };
+
+/** The action a result belongs to: its block id and the meeting note it is in. */
+export interface ResultOrigin { blockId: string; meetingPath: string }
+
+const nameOf = (target: string): string => target.slice(target.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLowerCase();
+
+function decoded(target: string): string {
+    try { return decodeURIComponent(target); } catch { return target; }
+}
+
+export function hasResultFor(text: string, origin: ResultOrigin): boolean {
+    const read = readSection(text, RESULT_SECTION);
+    if (!read.found) return false;
+    const id = `${origin.blockId}(?![0-9a-z-])`;
+    const links = [new RegExp(`\\[\\[([^\\]|#]+)#\\^${id}`, 'gi'), new RegExp(`\\]\\(<?([^)>#]+)#(?:\\^|%5E)${id}`, 'gi')];
+    const wanted = nameOf(origin.meetingPath);
+    return read.items.some((item) => links.some((link) => [...item.raw.matchAll(link)].some((m) => nameOf(decoded(m[1])) === wanted)));
 }

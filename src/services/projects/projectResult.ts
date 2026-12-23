@@ -8,20 +8,16 @@ import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { assertWritable } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
-import { insertItem, type SectionSpec } from '../../utils/noteSection';
+import { insertItem } from '../../utils/noteSection';
 import { oneLine } from '../../utils/smallHelpers';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { getProjectService } from './projectService';
-import { hasResultFor } from './resultLink';
+import { RESULT_SECTION, hasResultFor, type ResultOrigin } from './resultLink';
 
-const SECTION: SectionSpec = { heading: 'Wanted results', item: /^- (.*)$/ };
-
-export interface WantedResult {
+export interface WantedResult extends ResultOrigin {
     /** The action's words */
     words: string;
     due?: string;
-    meetingPath: string;
-    blockId: string;
 }
 
 /** `30 April 2027`; a value that is not a day is left out. */
@@ -32,7 +28,8 @@ function longDay(due: string | undefined): string {
 }
 
 function resultLine(plugin: AIOrganiserPlugin, input: WantedResult, projectPath: string): string {
-    const words = oneLine(input.words).slice(0, 300);
+    // Words that start like a task mark would make the bullet a checkbox, which the weekly review reads as a next action
+    const words = oneLine(input.words).replace(/^(?:\[.?\]\s*)+/, '').slice(0, 300);
     const day = longDay(input.due);
     const file = plugin.app.vault.getAbstractFileByPath(input.meetingPath);
     const name = input.meetingPath.slice(input.meetingPath.lastIndexOf('/') + 1).replace(/\.md$/i, '');
@@ -44,7 +41,7 @@ function resultLine(plugin: AIOrganiserPlugin, input: WantedResult, projectPath:
 
 /** The note with the result in it (unchanged when it is there already). */
 export const withResult = (plugin: AIOrganiserPlugin, text: string, input: WantedResult, projectPath: string): string =>
-    hasResultFor(text, input.blockId) ? text : insertItem(text, SECTION, resultLine(plugin, input, projectPath)).text;
+    hasResultFor(text, input) ? text : insertItem(text, RESULT_SECTION, resultLine(plugin, input, projectPath)).text;
 
 /** Add the result to an existing project note, on the live text, and read it back. */
 export async function writeResult(plugin: AIOrganiserPlugin, projectPath: string, input: WantedResult): Promise<Result<{ already: boolean }>> {
@@ -52,7 +49,7 @@ export async function writeResult(plugin: AIOrganiserPlugin, projectPath: string
         const file = plugin.app.vault.getAbstractFileByPath(projectPath);
         if (!(file instanceof TFile)) return err('project-not-found');
         const baseline = await plugin.app.vault.read(file);
-        if (hasResultFor(baseline, input.blockId)) return ok({ already: true });
+        if (hasResultFor(baseline, input)) return ok({ already: true });
         if (!assertWritable(plugin.settings, 'modify', projectPath).ok) return err('protected-path');
         const edited = await applyNoteEdit(plugin, {
             kind: 'composite', filePath: projectPath, baseline,
@@ -60,7 +57,7 @@ export async function writeResult(plugin: AIOrganiserPlugin, projectPath: string
             // The person just chose this project and typed the step: a diff of one added line would be noise. The guards still apply.
         }, { review: false });
         if (!edited.ok) return err(edited.error);
-        return hasResultFor(await plugin.app.vault.read(file), input.blockId) ? ok({ already: false }) : err('write-failed');
+        return hasResultFor(await plugin.app.vault.read(file), input) ? ok({ already: false }) : err('write-failed');
     } catch (e) {
         logger.error('Projects', 'The result could not be written', e);
         return err('write-failed');

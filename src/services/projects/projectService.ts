@@ -19,7 +19,7 @@ import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { logger } from '../../utils/logger';
 import { normaliseParaRoots, type ParaRoot } from './paraRoots';
 import { planAdoption } from './projectAdoption';
-import { hasResultFor } from './resultLink';
+import { hasResultFor, type ResultOrigin } from './resultLink';
 import {
     buildProjectIndex, resolveAnchor, resolveProject, resolveSourceProject, searchProjects,
     type AnchorRef, type ProjectIndex, type ProjectRef, type ProjectRole, type SourceProject,
@@ -126,7 +126,7 @@ export class ProjectService {
      * it) for the path it will have. A folder of that name with something in it is refused, unless it is this same action's own project from an
      * earlier try (its note is a project and links the action's block); an empty folder is used.
      */
-    async createProject(rawName: string, blockId: string, body: (path: string, text: string) => Promise<Result<string>>): Promise<Result<{ aioId: string; notePath: string }>> {
+    async createProject(rawName: string, origin: ResultOrigin, body: (path: string, text: string) => Promise<Result<string>>): Promise<Result<{ aioId: string; notePath: string }>> {
         try {
             const name = rawName.trim();
             if (!isPlainNoteName(name)) return err('project-name-invalid');
@@ -146,7 +146,7 @@ export class ProjectService {
                     if (!(note instanceof TFile)) return err('project-name-taken');
                     const text = await vault.read(note);
                     const plan = planAdoption(text, 'project');
-                    if (plan.ok || plan.error !== 'project-already-adopted' || !hasResultFor(text, blockId)) return err('project-name-taken');
+                    if (plan.ok || plan.error !== 'project-already-adopted' || !hasResultFor(text, origin)) return err('project-name-taken');
                     const aioId = /^aio-id:[ \t]*["']?([0-9a-f-]{36})/im.exec(text)?.[1];
                     return aioId ? ok({ aioId: aioId.toLowerCase(), notePath: note.path }) : err('project-name-taken');
                 }

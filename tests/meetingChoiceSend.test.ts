@@ -129,6 +129,23 @@ describe('a project', () => {
         expect(h.w.disk.get(PROJECT_PATH)).toBe(before);
     });
 
+    it.each([
+        ['another meeting\'s block of the same id', '## Wanted results\n\n- x [[0 Inbox/Other#^aio-aaaaaa|x]]\n'],
+        ['a mention outside the section', 'See [[0 Inbox/Pilot review#^aio-aaaaaa|x]]\n'],
+    ])('is not taken as written by %s', async (_name, extra) => {
+        const h = await world();
+        h.w.disk.set(PROJECT_PATH, `${projectText()}\n${extra}`);
+        await h.send([h.sel('Run', project())]);
+        expect(h.w.disk.get(PROJECT_PATH)).toContain('- Run an analysis across the three pilots [[');
+    });
+
+    it('never writes a checkbox, whatever the words start with', async () => {
+        const h = await world();
+        const sel = h.sel('Run', project());
+        await h.send([{ ...sel, row: { ...sel.row, line: { ...sel.row.line, text: '[ ] Deliver the pilot' } } }]);
+        expect(h.w.disk.get(PROJECT_PATH)).toContain('\n- Deliver the pilot [[');
+    });
+
     it('sends each of two results with the same step', async () => {
         const h = await world();
         expect((await h.send([h.sel('Run', project()), h.sel('Book', project())])).sent).toBe(2);
@@ -176,7 +193,7 @@ describe('a new project', () => {
     it('is recognised as this action\'s own after a stop, and refused to another', async () => {
         const h = await world();
         const service = getProjectService(h.plugin)!;
-        const made = await service.createProject('Website renewal', 'aio-aaaaaa', async (_p, t) => ({ ok: true, value: `${t}\n- x [[m#^aio-aaaaaa|m]]\n` }));
+        const made = await service.createProject('Website renewal', { blockId: 'aio-aaaaaa', meetingPath: MEETING_PATH }, async (_p, t) => ({ ok: true, value: `${t}\n## Wanted results\n\n- x [[Pilot review#^aio-aaaaaa|m]]\n` }));
         expect(made.ok).toBe(true);
         expect((await h.send([h.sel('Book', project(STEP, { newName: 'Website renewal' }))])).refused?.[0].code).toBe('project-name-taken');
         const before = h.w.disk.get(NEW);

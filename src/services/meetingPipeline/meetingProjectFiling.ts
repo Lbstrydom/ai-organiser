@@ -28,7 +28,7 @@ export async function fileResult(plugin: AIOrganiserPlugin, pick: ProjectPick, i
     if ('newName' in pick && !known) {
         const service = getProjectService(plugin);
         if (!service) return err('project-not-found');
-        const created = await service.createProject(pick.newName, input.blockId, (path, text) => {
+        const created = await service.createProject(pick.newName, input, (path, text) => {
             const body = withResult(plugin, text, input, path);
             return checkKeptIn(plugin, path, body).then((kept) => (kept ? ok(body) : err('meeting-project-kept-out')));
         });
