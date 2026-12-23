@@ -6184,7 +6184,7 @@ export const en: Translations = {
         undoneLeft: "The note is back in your inbox. {count} task[s] you worked on since stay[s|] in the meeting note.",
         usedAfterNames: "Used when you have named the speakers.",
         updateNote: "Update this note",
-        by: { picture: "picture pasted during the recording", page: "handwritten during the recording", created: "made during the recording", changed: "changed during the recording" }
+        by: { picture: "picture pasted during the recording", page: "handwritten during the recording", created: "made around the time of the recording", changed: "changed around the time of the recording" }
     },
     meetingDocs: {
         title: "Add to this meeting",

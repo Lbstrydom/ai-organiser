@@ -33,3 +33,18 @@ it('says nothing without any, nor where nobody asked for it', async () => {
     await other.load('a'); other.draw(document.body, []);
     expect(document.body.textContent).toBe('');
 });
+it('an older look that ends last does not bring back what is gone', async () => {
+    const answers: Array<(v: string) => void> = [];
+    const slow = { t: en, settings: {}, app: { vault: { getFileByPath: (path: string) => ({ path }), cachedRead: () => new Promise<string>((r) => { answers.push(r); }) } } } as never;
+    const s = new JoinSection(slow, vi.fn(), vi.fn(), { notePath: 'M/a.md', use: vi.fn() });
+    const settle = (): Promise<void> => new Promise((r) => { setTimeout(r, 5); });
+    there.files = ['In/a.png'];
+    const first = s.load('a'); await settle();
+    const second = s.load('a'); await settle();
+    there.files = [];
+    answers[1](''); await second;
+    there.files = ['In/a.png'];
+    answers[0](''); await first;
+    s.draw(document.body, []);
+    expect(document.body.textContent).toBe('');
+});

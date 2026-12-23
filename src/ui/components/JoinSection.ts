@@ -20,12 +20,16 @@ export class JoinSection {
     private rows: Row[] = [];
     private files: string[] = [];
     private of: string | null = null;
+    private turn = 0;
+    /** The meeting the rows are of: a look that fails keeps them */
+    private shows: string | null = null;
 
     constructor(private readonly plugin: AIOrganiserPlugin, private readonly redraw: () => void, /** Pressing Add; the recipient named beside the button goes along */ private readonly add: (path: string, recipient: string) => void, /** Also says which files of this note are not used yet */ private readonly unused?: { notePath: string; use: () => void }) {}
 
     /** Looks again for this meeting; draws again only when there is something, or something went. */
     async load(meetingId: string): Promise<void> {
         this.of = meetingId;
+        const turn = ++this.turn;
         const rows: Row[] = [];
         let files: string[] = [];
         try {
@@ -37,9 +41,10 @@ export class JoinSection {
             }
             const note = this.unused ? this.plugin.app.vault.getFileByPath(this.unused.notePath) : null;
             if (note) files = await filesNotUsed(this.plugin, note.path, await this.plugin.app.vault.cachedRead(note));
-        } catch (e) { logger.warn('MeetingDocs', 'The notes that look like this meeting could not be read', e); }
-        if (this.of !== meetingId) return;
+        } catch (e) { logger.warn('MeetingDocs', 'The notes that look like this meeting could not be read', e); if (this.shows === meetingId) return; }
+        if (this.turn !== turn) return;
         const changed = JSON.stringify([rows, files]) !== JSON.stringify([this.rows, this.files]);
+        this.shows = meetingId;
         this.rows = rows;
         this.files = files;
         if (changed) this.redraw();

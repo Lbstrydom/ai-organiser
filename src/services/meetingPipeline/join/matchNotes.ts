@@ -27,10 +27,12 @@ const wordsOf = (text: string): Set<string> => new Set(text.toLocaleLowerCase().
 
 /** The one call whose words the note has more of than any other's. A word two calls share says nothing. */
 export function wordsPointTo(note: string, calls: ReadonlyArray<{ meetingId: string; text: string }>): string | null {
-    const mine = wordsOf(note);
-    const theirs = calls.map((c) => ({ id: c.meetingId, words: wordsOf(c.text) }));
-    const hits = theirs.map(({ id, words }) => ({ id, n: [...mine].filter((w) => words.has(w) && theirs.every((o) => o.id === id || !o.words.has(w))).length })).sort((a, b) => b.n - a.n);
-    return hits.length > 0 && hits[0].n > 0 && hits[0].n > (hits[1]?.n ?? 0) ? hits[0].id : null;
+    const owner = new Map<string, string | null>();
+    for (const c of calls) for (const w of wordsOf(c.text)) owner.set(w, owner.has(w) ? null : c.meetingId);
+    const hits = new Map<string, number>();
+    for (const w of wordsOf(note)) { const id = owner.get(w); if (id) hits.set(id, (hits.get(id) ?? 0) + 1); }
+    const [first, second] = [...hits].sort((a, b) => b[1] - a[1]);
+    return first && first[1] > (second?.[1] ?? 0) ? first[0] : null;
 }
 
 /** What each call has to compare with. A transcript that cannot be read simply says nothing. */
@@ -69,6 +71,9 @@ export async function readDay(plugin: AIOrganiserPlugin): Promise<MatchDay> {
             meetingId, by: p.by, sameDay: p.sameDay === true, sure: p.sure === true, twoCalls: p.twoCalls === true,
         });
     }
+    // In the order of the day
+    const startOf = (n: DayNote): number => meetings.find((m) => m.meetingId === n.meetingId)?.start ?? Infinity;
+    notes.sort((a, b) => (startOf(a) === startOf(b) ? a.title.localeCompare(b.title) : startOf(a) - startOf(b)));
     // A meeting whose notes file is there has something of the person's already
     const own = new Set(vault.getMarkdownFiles().flatMap((f) => { const id: unknown = metadataCache.getFileCache(f)?.frontmatter?.['aio-notes-of']; return typeof id === 'string' ? [id] : []; }));
     return { notes, meetings, without: meetings.filter((m) => days.has(m.day) && !own.has(m.meetingId) && !notes.some((n) => n.meetingId === m.meetingId)) };

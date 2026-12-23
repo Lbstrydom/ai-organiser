@@ -53,6 +53,8 @@ export class SketchPadModal extends Modal {
     private keepTimer: number | null = null;
     /** Written on since the last save */
     private dirty = false;
+    /** The last save of this page, under way or done: closing waits for it also when nothing was written since */
+    private saving: Promise<Result<SavedPage>> | null = null;
     private penAt = 0;
     private pan: { id: number; x: number; y: number } | null = null;
     private digitise = false;
@@ -127,6 +129,7 @@ export class SketchPadModal extends Modal {
         const digitise = this.digitise;
         for (const c of this.cleanups.splice(0)) c();
         this.contentEl.empty();
+        if (!saving && page) this.pages.closed(page.start);
         void saving?.then(async (saved) => {
             if (page) this.pages.closed(page.start);
             if (!saved.ok) return;
@@ -165,7 +168,7 @@ export class SketchPadModal extends Modal {
 
     /** Into the picture and the note. Null: nothing to save. */
     private save(): Promise<Result<SavedPage>> | null {
-        if (!this.dirty) return null;
+        if (!this.dirty) return this.saving;
         if (this.keepTimer !== null) window.clearTimeout(this.keepTimer);
         this.keepTimer = null;
         const page = this.snapshot();
@@ -173,12 +176,13 @@ export class SketchPadModal extends Modal {
         if (!page) return null;
         if (page.strokes.length === 0 && this.pages.isNew(page)) { this.pages.drafts.letGo(page); return null; }
         this.pages.drafts.keep(page);
-        return this.pages.save(page, this.target.place).then((saved) => {
+        this.saving = this.pages.save(page, this.target.place).then((saved) => {
             const t = this.plugin.t.sketch;
             if (!saved.ok) { this.dirty = true; new Notice(formatGuidance(describeError(this.plugin.t, saved.error)), 12_000); }
             else if (!saved.value.inNote) new Notice(t.notInNote.replace('{path}', () => saved.value.file.path), 12_000);
             return saved;
         });
+        return this.saving;
     }
 
     private nextPage(): void {
@@ -190,6 +194,7 @@ export class SketchPadModal extends Modal {
         this.begun = null;
         this.background = null;
         this.dirty = false;
+        this.saving = null;
         this.strokeManager = new StrokeManager();
         this.wrapEl.scrollTo({ left: 0, top: 0 });
         this.repaint = true;

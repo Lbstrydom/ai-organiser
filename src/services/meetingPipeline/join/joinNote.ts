@@ -14,8 +14,9 @@ import { NOTES_PROPERTY } from '../noteChanges/myNotes';
 import type { MyNotesStore, NotesMeeting } from '../noteChanges/myNotesStore';
 import { archiveContent, archiveId, archiveSection, holdsArchive, pageContent, partsOfPage, readPlaceholderText, relink, withoutArchive, withTypedTasks, type FoundLink, type TypedTask } from './placeholderText';
 import { answerText } from './answerText';
-import { withOtherFiles } from './fileStates';
-import { withPending } from './pendingUpdate';
+import { pathListOf } from '../agendaLink';
+import { OTHER_FILES_KEY, withOtherFiles } from './fileStates';
+import { pendingOf, withPending } from './pendingUpdate';
 
 export const JOIN_NOTE_GONE = 'meeting-join-note-gone';
 export const JOIN_NOT_A_PLACEHOLDER = 'meeting-join-not-a-placeholder';
@@ -164,8 +165,13 @@ export class NoteJoiner {
             return ok(withPending(withOtherFiles(put.value.text, files), p.revision()));
         });
         if (!edited.ok) return err(refused ?? edited.error);
+        // Read back before anything is let go: the note is there, is this meeting's, and says what this edit did
         const now = await p.readNote(notePath);
-        const after = now.ok && now.value !== null ? parseMeetingActions(now.value, p.myNames(), false).lines : [];
+        if (!now.ok) return now;
+        if (now.value === null || isMeetingNote(now.value)?.meetingId !== meeting.meetingId) return err(JOIN_NO_MEETING);
+        const dealtWith = pathListOf(now.value, OTHER_FILES_KEY, Infinity);
+        if (pendingOf(now.value) === null || files.some((f) => !Array.isArray(dealtWith) || !dealtWith.includes(f))) return err(JOIN_FAILED);
+        const after = parseMeetingActions(now.value, p.myNames(), false).lines;
         return tasks.some((t) => !after.some((l) => l.blockId === t)) ? err(JOIN_FAILED) : ok(tasks);
     }
 

@@ -33,6 +33,7 @@ function world() {
     const fail = { create: false };
     const app = {
         loadLocalStorage: () => local.value, saveLocalStorage: (_k: string, v: unknown) => { if (local.full && v !== null) throw new Error('quota'); local.value = v === null ? null : JSON.parse(JSON.stringify(v)); },
+        metadataCache: { getFirstLinkpathDest: (l: string) => (files.has(l) ? tfile(l) : null) },
         vault: {
             getAbstractFileByPath: (p: string) => (files.has(p) ? tfile(p) : null), createFolder: async () => undefined,
             createBinary: async (p: string, d: ArrayBuffer) => { if (fail.create) throw new Error('disk'); files.set(p, new Uint8Array(d)); return tfile(p); },
@@ -64,6 +65,10 @@ describe('the picture with its strokes', () => {
         expect(await strokesIn(bad)).toBeNull();
         expect(await strokesIn(good.slice(0, good.length - 20))).toBeNull();
         expect(await strokesIn(new Uint8Array([1, 2, 3]))).toBeNull();
+    });
+    it('more points than reading takes back are not written: the page stays a picture', async () => {
+        const many: StoredStroke = { color: '#000000', width: 3, points: Array.from({ length: 1_000_001 }, () => ({ x: 1, y: 1, pressure: 0.5 })) };
+        expect(await withStrokes(png, START, [many])).toBe(png);
     });
     it('never reads half a page', () => {
         const whole = packStrokes([stroke(1), stroke(2)]) as unknown[];
@@ -161,5 +166,24 @@ describe('opening a page again', () => {
         await pages.save({ ...old.value.page, strokes: [stroke(5)] });
         // Now a picture with the new strokes in it: read alone they would not be the page
         expect(await strokesIn(w.files.get('S/sketch-1798060399041.png') as Uint8Array)).toBeNull();
+    });
+});
+
+describe('the note a page goes into', () => {
+    it('that only names the file, or shows another of that name, still gets the page', async () => {
+        const w = world();
+        w.files.set('Inbox/Untitled.md', `See sketch-${START}.png and ![[Other/sketch-${START}.png]]`);
+        await w.make().save(page());
+        expect(w.note()).toContain(buildSketchEmbed({ path: PATH }));
+    });
+    it('that is protected is not written, also when it is open', async () => {
+        const w = world();
+        w.plugin.settings = { ...w.plugin.settings, protectedFolders: ['Inbox'] };
+        const editor = { getCursor: vi.fn(), setCursor: vi.fn(), replaceRange: vi.fn(), replaceSelection: vi.fn() };
+        const place = { view: { file: { path: 'Inbox/Untitled.md' }, getMode: () => 'source' }, editor };
+        const saved = await w.make().save(page(), place as never);
+        expect(saved.ok && saved.value.inNote).toBe(false);
+        expect([editor.replaceRange.mock.calls.length, editor.replaceSelection.mock.calls.length]).toEqual([0, 0]);
+        expect(w.files.has(PATH)).toBe(true);
     });
 });

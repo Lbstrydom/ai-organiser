@@ -72,10 +72,11 @@ function chunks(png: Uint8Array): Array<{ type: string; from: number; data: numb
 /** The picture with its strokes inside. A picture that is no whole PNG is given back as it is: it is shown, and written on as a background. */
 export async function withStrokes(png: Uint8Array, start: number, strokes: readonly StoredStroke[]): Promise<Uint8Array> {
     const parts = chunks(png);
-    if (!parts) return png;
+    // More than reading takes back: the page stays a picture, and is written on as one
+    if (!parts || strokes.reduce((n, s) => n + s.points.length, 0) > MAX_POINTS) return png;
     const json = new TextEncoder().encode(JSON.stringify({ v: 1, start, strokes: packStrokes(strokes) }));
     const packed = await streamThrough(json, new CompressionStream('gzip'));
-    if (packed.length > MAX_CHUNK) return png;
+    if (json.length > MAX_JSON || packed.length > MAX_CHUNK) return png;
     const body = joined([new TextEncoder().encode(CHUNK), packed]);
     const end = parts[parts.length - 1].from;
     const kept = parts.filter((p) => p.type !== CHUNK && p.type !== 'IEND').map((p) => png.subarray(p.from, p.to));

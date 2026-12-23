@@ -151,7 +151,7 @@ meeting. Code: `meetingPipeline/join/`, `ui/components/JoinSection.ts`, `ui/meet
   is offered first. A note is never split over two calls. Nothing is sent from it. Only the last join of a meeting can be undone.
 - The names window says which files and pages are not used yet, so the first summary has them.
 - **`aio-update`** in the meeting note says its summary has not read what was added. A remake takes off only the mark it started from.
-- **Not used yet** (`fileStates.ts`): files embedded in the note or in its My notes that no property names. `aio-other-files` lists those used
+- **Not used yet** (`fileStates.ts`; only while `meetingNoteFunctions` is on, because without it no summary reads them): files embedded in the note or in its My notes that no property names. `aio-other-files` lists those used
   another way or left out by the person. The quiet line under the title offers them; it is drawn, never written. A file dropped into a part the
   app writes moves below that part when it is written again (`keepEmbeds`).
 - **What a file is**: a picture with an attendee heading and at least two people goes to the invite as pending (`attendeeText.ts`), nobody is

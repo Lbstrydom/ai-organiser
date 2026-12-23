@@ -18,6 +18,18 @@ function decode(bytes: Uint8Array): string | null {
     try { return new TextDecoder(marked ?? 'utf-8', { fatal: true }).decode(bytes); } catch { return marked ? null : new TextDecoder('windows-1252').decode(bytes); }
 }
 
+/** A line longer than a part, as lines that fit one; cut at a space where there is one. */
+function* fitting(line: string): Generator<string> {
+    let rest = line;
+    while (rest.length > SECTION) {
+        const space = rest.lastIndexOf(' ', SECTION);
+        const at = space > SECTION / 2 ? space : SECTION;
+        yield rest.slice(0, at);
+        rest = rest.slice(at).trimStart();
+    }
+    yield rest;
+}
+
 export function textSections(ext: string, whole: string): TextSection[] {
     const text = (ext === 'md' ? bodyOf(whole) : whole).replace(/\r\n?/g, '\n');
     const out: TextSection[] = [];
@@ -26,9 +38,11 @@ export function textSections(ext: string, whole: string): TextSection[] {
     for (const { line, code } of withFences(text.split('\n'))) {
         const heading = ext === 'md' && !code ? /^#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] : undefined;
         if (heading !== undefined) { close(); now = { title: heading, text: '' }; continue; }
-        // A long stretch is cut at a blank line, or for a table with none at any line
-        if (now.text.length > SECTION && (line.trim() === '' || ext === 'csv')) { close(); now = { title: now.title, text: '' }; }
-        now.text += `${line}\n`;
+        for (const part of fitting(line)) {
+            // A long stretch is cut at a blank line; a table, or a text with none for as long again, at any line
+            if (now.text.length > SECTION && (part.trim() === '' || ext === 'csv' || now.text.length > 2 * SECTION)) { close(); now = { title: now.title, text: '' }; }
+            now.text += `${part}\n`;
+        }
     }
     close();
     return out;

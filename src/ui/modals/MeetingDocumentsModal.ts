@@ -184,9 +184,11 @@ export class MeetingDocumentsModal extends Modal {
     private auto = false;
     private invited: number | null = null;
     /** Handwritten pages this window put into My notes, and the tasks found on them */
-    private pagesUsed = 0;
-    private pageTasks = 0;
-    private pagesLeft = 0;
+    /** Handwritten pages dealt with, by path: left out, or the number of tasks that came with them. A second try counts none twice. */
+    private readonly pagesDone = new Map<string, 'left' | number>();
+    private get pagesLeft(): number { return [...this.pagesDone.values()].filter((v) => v === 'left').length; }
+    private get pagesUsed(): number { return this.pagesDone.size - this.pagesLeft; }
+    private get pageTasks(): number { return [...this.pagesDone.values()].reduce<number>((n, v) => n + (v === 'left' ? 0 : v), 0); }
     private readonly suggestions: JoinSection;
     private body!: HTMLElement;
     private live!: HTMLElement;
@@ -826,12 +828,12 @@ export class MeetingDocumentsModal extends Modal {
             if (row.leaveOut) {
                 const left = await leaveFilesOut(this.plugin, this.notePath, [path]);
                 if (!left.ok) return left;
-                this.pagesLeft++;
+                this.pagesDone.set(path, 'left');
             } else if (words.trim() !== '') {
                 const used: Result<{ tasks: number }> = runtime ? await noteJoiner(this.plugin, runtime).usePage(this.notePath, path, words) : err('meeting-docs-run-ended');
                 if (!used.ok) return used;
-                this.pagesUsed++;
-                this.pageTasks += used.value.tasks;
+                const before = this.pagesDone.get(path);
+                this.pagesDone.set(path, (typeof before === 'number' ? before : 0) + used.value.tasks);
             }
         }
         return ok(pages.length < run.preview.files.length || run.preview.lists !== undefined);

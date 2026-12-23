@@ -4,9 +4,11 @@ import type AIOrganiserPlugin from '../../../main';
 import { err, ok, type Result } from '../../../core/result';
 import { assertWritable } from '../../../core/protectedPaths';
 import { isRecord } from '../../../utils/typeGuards';
+import { blankCode } from '../../../utils/markdownFences';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { pathExclusion } from '../../captureInbox/capturePolicy';
 import { meetingDocumentsOn } from '../../plaudImport/plaudGate';
+import { meetingFunctionsOn } from '../meetingFunctions';
 import { AGENDA_KEY, DOCUMENTS_KEY, pathListOf } from '../agendaLink';
 import { isMeetingNote } from '../meetingClaim';
 import { meetingGuardPolicy } from '../meetingPolicy';
@@ -17,7 +19,9 @@ export const LEAVE_OUT_FAILED = 'meeting-files-not-left-out';
 const WIKI = /(!?)\[\[([^\]|#^\n]+)[^\]\n]*\]\]/g;
 const MARKDOWN = /(!?)\[[^\]\n]*\]\(<?([^)>\n]+?)>?(?:\s+"[^"\n]*")?\)/g;
 
-function linksIn(plugin: AIOrganiserPlugin, text: string, from: string): NoteLink[] {
+function linksIn(plugin: AIOrganiserPlugin, whole: string, from: string): NoteLink[] {
+    // An example in a code block is no link and no part of the app's
+    const text = blankCode(whole);
     const ranges = appRanges(text);
     const out: NoteLink[] = [];
     for (const m of [...text.matchAll(WIKI), ...text.matchAll(MARKDOWN)]) {
@@ -32,7 +36,8 @@ function linksIn(plugin: AIOrganiserPlugin, text: string, from: string): NoteLin
 /** Files of a meeting not used yet, as the note stands in `text`. Nothing is read from the files themselves. */
 export async function filesNotUsed(plugin: AIOrganiserPlugin, notePath: string, text: string): Promise<string[]> {
     const { app } = plugin;
-    const meeting = meetingDocumentsOn(plugin.settings) ? isMeetingNote(text) : null;
+    // Only a note that reads its files with the meeting can use them: without that nothing is offered
+    const meeting = meetingDocumentsOn(plugin.settings) && meetingFunctionsOn(plugin.settings) ? isMeetingNote(text) : null;
     const runtime = plugin.plaudImport;
     if (!meeting || !runtime) return [];
     const links = linksIn(plugin, text, notePath);

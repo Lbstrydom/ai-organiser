@@ -19,7 +19,7 @@ import { plural } from '../src/utils/plural';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 
 const flush = (n = 20): Promise<void> => new Promise((r) => { setTimeout(r, n); });
-const meeting = (id: string, h: number) => ({ meetingId: id, path: `M/${id}.md`, title: `Call ${id}`, day: '2031-05-08', start: new Date(2031, 4, 8, h).getTime() });
+const meeting = (id: string, h: number) => ({ meetingId: id, path: `M/${id}.md`, title: `2031-05-08 Call ${id}`, day: '2031-05-08', start: new Date(2031, 4, 8, h).getTime() });
 const MEETINGS = [meeting('a', 10), meeting('b', 11), meeting('c', 14)];
 const note = (title: string, over: Partial<DayNote> = {}): DayNote => ({ path: `Inbox/${title}.md`, title, files: 1, lines: 2, tasks: 0, meetingId: 'a', by: 'picture', sameDay: false, sure: true, twoCalls: false, ...over });
 const joined = (path: string, meetingId: string) => ({ path, text: 'x', title: path.slice(6, -3), notePath: `M/${meetingId}.md`, meeting: { meetingId, transcriptPath: 'T' }, archive: 'x', tasks: [], found: 0, trashed: true });
@@ -114,7 +114,7 @@ describe('a day of notes and meetings', () => {
         expect(there.documents).toHaveBeenCalledWith(expect.anything(), 'M/b.md', expect.anything());
         expect(text()).not.toContain('Use it in "Call c"');
         button(en.matchNotes.nameSpeakers).click();
-        expect(there.names).toHaveBeenCalledWith(expect.anything(), 'a');
+        expect(there.names).toHaveBeenCalledWith(expect.anything());
     });
     it('closed half way, it stops after the note under way', async () => {
         let go = (): void => undefined;

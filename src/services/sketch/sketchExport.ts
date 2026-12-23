@@ -53,9 +53,10 @@ async function render(strokes: readonly StoredStroke[], background: ImageBitmap 
 async function appendToNote(plugin: AIOrganiserPlugin, notePath: string, file: TFile): Promise<boolean> {
     const note = plugin.app.vault.getAbstractFileByPath(notePath);
     if (!(note instanceof TFile)) return false;
+    const shown = (text: string): boolean => [...text.matchAll(/!\[\[([^\]|#\n]+)/g)].some((m) => m[1].trim() === file.path || plugin.app.metadataCache.getFirstLinkpathDest(m[1].trim(), notePath)?.path === file.path);
     const done = await applyNoteEdit(plugin, {
         kind: 'composite', filePath: notePath, baseline: await plugin.app.vault.read(note),
-        recompute: (current) => ok({ content: current.includes(file.name) ? current : `${current.replace(/\s+$/, '')}${current.trim() === '' ? '' : '\n\n'}${buildSketchEmbed(file)}\n` }),
+        recompute: (current) => ok({ content: shown(current) ? current : `${current.replace(/\s+$/, '')}${current.trim() === '' ? '' : '\n\n'}${buildSketchEmbed(file)}\n` }),
     }, { review: false });
     return done.ok;
 }
@@ -115,7 +116,7 @@ export class SketchPages {
         this.known.set(page.start, { picture: file.path, embedded: inNote });
         if (!inNote && page.note !== null) {
             const open = place && place.view.file?.path === page.note && place.view.getMode() === 'source';
-            inNote = open ? putInOpenNote(place, file) : await appendToNote(this.plugin, page.note, file);
+            inNote = open ? assertWritable(settings, 'modify', page.note).ok && putInOpenNote(place, file) : await appendToNote(this.plugin, page.note, file);
             this.known.set(page.start, { picture: file.path, embedded: inNote });
         }
         // The words are in the vault either way; a note that is gone or protected is said, not tried again at every start

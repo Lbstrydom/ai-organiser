@@ -11,6 +11,7 @@ import { noteJoiner } from '../../services/meetingPipeline/join/joinPorts';
 import { readDay, type DayMeeting, type DayNote, type MatchDay } from '../../services/meetingPipeline/join/matchNotes';
 import { answerForMeeting } from '../../services/meetingPipeline/join/placeholderAnswer';
 import { updateWaits } from '../../services/meetingPipeline/join/pendingUpdate';
+import { titleWithoutDay } from '../../utils/dateInTitle';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { isoDay, pad2 } from '../../utils/smallHelpers';
@@ -82,7 +83,7 @@ export class MatchNotesModal extends Modal {
 
     private nameOf(m: DayMeeting): string {
         const at = m.start === null ? '' : `${pad2(new Date(m.start).getHours())}:${pad2(new Date(m.start).getMinutes())}`;
-        return [m.day === isoDay(new Date()) ? '' : m.day, at, m.title].filter(Boolean).join(' ');
+        return [m.day === isoDay(new Date()) ? '' : m.day, at, titleWithoutDay(m.title, m.day)].filter(Boolean).join(' ');
     }
 
     private render(): void {
@@ -165,12 +166,11 @@ export class MatchNotesModal extends Modal {
 
     /** The one thing each meeting still needs: its speakers' names, or its note made again. A summary that comes by itself needs nothing. */
     private nextSteps(foot: HTMLElement, first: boolean): void {
-        const names = [...this.next].filter(([, step]) => step === 'names').map(([id]) => id);
-        if (names.length > 0) this.button(foot, this.t.nameSpeakers, 'names', () => { this.close(); openMeetingNames(this.plugin, names[0]); }, first);
+        if ([...this.next.values()].includes('names')) this.button(foot, this.t.nameSpeakers, 'names', () => { this.close(); openMeetingNames(this.plugin); }, first);
         for (const [id, step] of this.next) {
             const m = this.meeting(id);
             if (step !== 'update' || !m) continue;
-            this.button(foot, this.t.update.replace('{meeting}', () => m.title), `update-${id}`, () => openMeetingDocuments(this.plugin, m.path, { closed: () => { void this.look(id).then(() => this.render()); } }));
+            this.button(foot, this.t.update.replace('{meeting}', () => titleWithoutDay(m.title, m.day)), `update-${id}`, () => openMeetingDocuments(this.plugin, m.path, { closed: () => { void this.look(id).then(() => this.render()); } }));
         }
     }
 

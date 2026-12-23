@@ -100,6 +100,18 @@ describe('joining', () => {
         expect(files.has(OLD)).toBe(false);
     });
 
+    it.each(['gone', 'unreadable', 'not changed'])('a note with no task stays in the inbox when the meeting note is %s after the edit', async (how) => {
+        files.set(OLD, 'Only a line');
+        let edited = false;
+        const j = world({
+            editNote: (p, _b, recompute) => { edited = true; const r = recompute(files.get(p)!); if (r.ok && how !== 'not changed') files.set(p, r.value); return Promise.resolve(ok(undefined)); },
+            readNote: (p) => (edited && p === MEETING && how === 'gone' ? Promise.resolve(ok(null)) : edited && p === MEETING && how === 'unreadable' ? Promise.resolve(err('disk')) : read(p)),
+        });
+        expect((await j.join(MEETING, OLD)).ok).toBe(false);
+        expect(files.get(OLD)).toBe('Only a line');
+        expect(trashed).toEqual([]);
+    });
+
     it('waits with the tasks when the note has no summary yet', async () => {
         files.set(MEETING, `---\naio-meeting-id: ${ID}\naio-note-type: meeting\n---\n# Garden\n\n![[a.mp3]]\n`);
         const j = await good(world().join(MEETING, OLD));
