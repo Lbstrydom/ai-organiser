@@ -7,7 +7,7 @@ import { logger } from '../../../utils/logger';
 import type { ContentPart } from '../../adapters/types';
 import { buildInvitePicturePrompt } from '../../prompts/invitePrompts';
 import { answerJson, preparePicture, type PictureImage, type PicturePreparePort } from '../meetingDocs/documentPictures';
-import { MAX_INVITED, readInvite, type InviteText } from './inviteList';
+import { readInvite, type InviteText } from './inviteList';
 
 export const INVITE_PICTURE_TYPES: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp' };
 const ANSWER_TOKENS = 4_000;
@@ -36,7 +36,7 @@ export async function readInvitePicture(port: InvitePicturePort, picture: { ext:
         const read = answer.success ? (answerJson(answer.content ?? '') as { lines?: unknown } | null)?.lines : undefined;
         if (!Array.isArray(read)) return err('meeting-invite-picture-failed');
         // Read like pasted text, one entry a line: the same rules for headers, rooms, additions and addresses.
-        const lines = read.filter((n): n is string => typeof n === 'string').slice(0, MAX_INVITED * 2).map((n) => n.replace(/[\r\n\t;]+/g, ' '));
+        const lines = read.filter((n): n is string => typeof n === 'string').map((n) => n.replace(/[\r\n\t;]+/g, ' '));
         return ok(readInvite(lines.join('\n')));
     } catch (e) {
         logger.warn('MeetingPipeline', `The picture of the invite could not be read (${e instanceof Error ? e.name : 'unknown'})`);

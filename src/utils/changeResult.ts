@@ -136,9 +136,10 @@ export function changeResult(diff: readonly DiffLine[], own: ReadonlyMap<string,
             pairs.push({ a, b: fresh[best], first: !sameDetails(a, fresh[best]) || weighty(a.words) !== weighty(fresh[best].words) });
         }
     }
+    const shown = new Set(mayBeTheirs);
     return {
         added: fresh.filter((_, i) => !taken.has(i)).map((l) => l.text),
-        gone: gone.filter((l) => own === null || !mayBeTheirs.includes(l)).map((l) => l.text),
+        gone: gone.filter((l) => own === null || !shown.has(l)).map((l) => l.text),
         changed: [...pairs.filter((p) => p.first), ...pairs.filter((p) => !p.first)].map(({ a, b }) => ({ from: withDetails(a, b, say), to: withDetails(b, a, say) })),
         yours: own === null ? null : mayBeTheirs.map((l) => l.text),
     };
