@@ -22,3 +22,14 @@ describe('isPlainNoteName', () => {
         for (const bad of ['', '.hidden', 'a/b', 'a#b', 'a^b', 'a[b]', 'x'.repeat(101), 'a\nb']) expect(isPlainNoteName(bad), bad).toBe(false);
     });
 });
+
+describe('a code block under the last item', () => {
+    const spec = { heading: 'Wanted results', item: /^- (.*)$/ };
+    it.each([
+        ['an indented fence with a blank line before a line at the margin', ['- one', '  ```', '', 'code', '  ```']],
+        ['the same after indented text', ['- one', '  text', '  ```', 'code', '', 'more', '  ```']],
+    ])('gets the new item after it: %s', (_name, item) => {
+        const text = ['## Wanted results', '', ...item, '', '## Next', ''].join('\n');
+        expect(insertItem(text, spec, '- two').text).toBe(['## Wanted results', '', ...item, '- two', '', '## Next', ''].join('\n'));
+    });
+});

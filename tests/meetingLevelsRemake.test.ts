@@ -17,6 +17,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 });
 
 import { err, ok, type Result } from '../src/core/result';
+import { ACTIONS_CHANGED } from '../src/services/meetingPipeline/meetingActionsService';
 import type { AIOrganiserSettings } from '../src/core/settings';
 import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
@@ -24,6 +25,7 @@ import { ProcessingRuntime, type NamesPort } from '../src/services/meetingPipeli
 import type { NamedLines } from '../src/services/meetingPipeline/people/namesForMeeting';
 import type { RelabelRequest } from '../src/services/meetingPipeline/people/relabelActions';
 import { CHECK_HEAD } from '../src/services/prompts/meetingCheckPrompts';
+import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import { LEVELS_HEAD } from '../src/services/prompts/meetingLevelsPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
@@ -196,5 +198,33 @@ describe('a meeting note in levels', () => {
         expect(note(c)).not.toContain('aio-layout');
         expect(note(c)).not.toContain('## In short');
         expect(lines(note(c))).toEqual(lines(before));
+    });
+});
+
+describe('a remake that could not be written because actions changed', () => {
+    it.each([['a note in levels', ON], ['a short note that becomes one in levels', { ...ON, meetingLevelsLayout: false, meetingExecLayout: true }]] as const)('is written on the next try without asking the model again: %s', async (_name, first) => {
+        const usual = ai.answer;
+        ai.answer = (p, o) => (p.startsWith(MEETING_BRIEF_HEAD) ? reply({ title: 'Garden party plan', bullets: [{ kind: 'upshot', text: 'The hall stays free on the day', ids: ['D1'] }], worth: ['N1'] }) : usual(p, o));
+        const { c, r, path } = await written(first);
+        c.plugin.settings.meetingLevelsLayout = true;
+        let refuse = 1;
+        const deps = (r as unknown as { deps: { actions: () => unknown; names: () => unknown } }).deps;
+        deps.actions = () => ({
+            decided: async () => ok(new Set<string>()), rekeyCandidates: () => new Set<string>(), rekeyVerified: async () => new Set<string>(),
+            relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (refuse-- > 0 ? err(ACTIONS_CHANGED) : (await edit({ ok: true, value: () => new Set<string>() })).result),
+        });
+        const answer = { answers: ['a1'], labels: [{ label: 'Speaker 2', name: 'Anna' }], speakersSha256: 's', lines: LINES.map((l) => (l.speaker === 'Speaker 2' ? { ...l, speaker: 'Anna' } : l)), present: [] };
+        deps.names = () => ({
+            on: () => true, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null,
+            decideAgain: async () => ok({ do: 'go', named: answer }), keepReceipt: async () => ok([]), keepReceiptAgain: async () => ok([]), writeEnded: async () => undefined,
+            knownActions: () => ({ speakersOf: {}, filed: [], said: () => false }), keepActionNames: async () => ok(undefined),
+        });
+        const request = { moves: [], learned: [] };
+        expect(await r.regenerate(path, request)).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        const asked = ai.calls.length;
+        expect((await r.regenerate(path, request)).ok).toBe(true);
+        r.stop();
+        expect(ai.calls).toHaveLength(asked);
+        expect(note(c)).toContain('The party is in the garden');
     });
 });

@@ -108,6 +108,16 @@ export function rowStatus(l: MeetingActionsLedger, key: string, fingerprint: str
     return rev.fingerprint === fingerprint ? 'final' : 'changed';
 }
 
+/** Which decision a revision is, so a window can tell whether another was made since it read. Its outcome (`state`) is not part of it. */
+export const revisionMark = (r: Revision): string => `${r.at}|${r.decision}|${r.fingerprint}|${r.exportId ?? ''}`;
+
+/** True when a decision was made that the row, as read, did not know of. A record older than the row's (a re-key not saved) is no new decision. */
+export function decidedSince(l: MeetingActionsLedger, key: string, seen: string | undefined): boolean {
+    const rev = currentRevision(l, key);
+    if (!rev || revisionMark(rev) === seen) return false;
+    return seen === undefined || rev.at >= seen.slice(0, seen.indexOf('|'));
+}
+
 /** The ledger with one more revision for the key (history kept, capped at 20 by dropping the oldest settled ones). */
 export function appendRevision(l: MeetingActionsLedger, key: string, rev: Omit<Revision, 'rev'>, seq: number): MeetingActionsLedger {
     const next = cloneLedger(l);

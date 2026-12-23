@@ -3,9 +3,10 @@
  * Nothing here reads a vault or sends anything, so every state is testable.
  */
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
+import { looseTimeOf } from '../minutes/looseTime';
 import { inListKey, type InList } from './meetingDocs/taskBlock';
 import { actionFingerprint, lineKey, type ActionLine, type OwnerKind, type ParsedActions } from './meetingActions';
-import { currentRevision, rowStatus, type ActionKind, type MeetingActionsLedger } from './meetingActionsLedger';
+import { currentRevision, revisionMark, rowStatus, type ActionKind, type MeetingActionsLedger } from './meetingActionsLedger';
 
 export interface ScannedMeeting {
     notePath: string;
@@ -38,6 +39,8 @@ export interface ReviewRow {
     ownerKind: OwnerKind;
     selectable: boolean;
     code?: string;
+    /** The decision on record when the row was read (`revisionMark`); absent when there was none */
+    seen?: string;
     /** Information for the person and nothing else: no tick, state or send may depend on it */
     inList?: Pick<InList, 'tool' | 'task'>;
 }
@@ -104,6 +107,8 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
             const listed = m.inLists?.get(line.blockId);
             const base = { key, line, fingerprint, ownerKind, ...(listed && listed.sum === inListKey(line.text) ? { inList: { tool: listed.tool, task: listed.task } } : {}) };
             if (status === 'final') continue;
+            const decision = currentRevision(ledger, key);
+            if (decision) Object.assign(base, { seen: revisionMark(decision) });
             if (status === 'quarantined') { rows.push({ ...base, state: 'quarantined', selectable: false }); continue; }
             if (status === 'changed') { rows.push({ ...base, state: 'changed', selectable: false }); continue; }
             if (status === 'queued' || status === 'failed') {
@@ -130,6 +135,8 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
 export function meetingTaskWire(input: { text: string; owner: string; kind: ActionKind; title: string; recorded: string; at?: string; due?: string; noteLink: string | null; today: string; why?: string }): { title: string; notes: string; due?: string } {
     const clean = (s: string, n: number): string => s.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
     const title = input.kind === 'waiting_for' ? `Waiting for ${clean(input.owner, 60)}: ${clean(input.text, 220)} (since ${input.today})` : clean(input.text, 300);
-    const notes = [`From meeting: ${clean(input.title, 120)}${input.recorded ? ` (${input.recorded})` : ''}`, input.why ? `Why: ${clean(input.why, 300)}` : '', input.at ? `At ${input.at} in the recording` : '', input.noteLink ?? ''].filter(Boolean).join('\n');
+    // A time that is no day stays words, in the notes: the date field is only ever a day
+    const when = input.due ? '' : looseTimeOf(input.text);
+    const notes = [`From meeting: ${clean(input.title, 120)}${input.recorded ? ` (${input.recorded})` : ''}`, when ? `When: ${when}` : '', input.why ? `Why: ${clean(input.why, 300)}` : '', input.at ? `At ${input.at} in the recording` : '', input.noteLink ?? ''].filter(Boolean).join('\n');
     return { title, notes, ...(input.due && /^\d{4}-\d{2}-\d{2}$/.test(input.due) ? { due: input.due } : {}) };
 }
