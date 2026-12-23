@@ -19,11 +19,22 @@ export function stripConfidenceAnnotations(text: string): string {
 const OWN_WORKINGS = String.raw`(?:(?:no|without(?: an?)?) agenda[ _-]?(?:item[ _-]?)?(?:ref(?:erence)?|item|point)|agenda_item_ref|due_date|source_timecodes|verbatim_quote|said_by|confidence ?[:=]|in the transcript)`;
 const INSIDE = String.raw`[^()\[\]"\n\\]{0,60}`;
 const BRACKETED_NOTE = new RegExp(String.raw`[ \t]*[(\[]${INSIDE}${OWN_WORKINGS}${INSIDE}[)\]]`, 'gi');
-const TRAILING_NOTE = /(?:[ \t]*[;,—–-]|(?<=[.!?]))[ \t]*no agenda ref(?:erence)?\.?(?=")/gi;
+const TRAILING_NOTE = /(?:[ \t]*[;,—–-]|(?<=[.!?]))[ \t]*no agenda ref(?:erence)?\.?(?="|$)/gi;
 
-/** A meeting reply without the notes the model wrote about its instructions. Read on the raw reply, so it reaches every kind of line; a person's own bracketed words stay. */
-export function stripInnerNotes(reply: string): string {
-    return reply.replace(BRACKETED_NOTE, '').replace(TRAILING_NOTE, '');
+/** A text, or a whole meeting reply, without the notes the model wrote about its instructions. A person's own bracketed words stay. */
+export function stripInnerNotes(text: string): string {
+    return text.replace(BRACKETED_NOTE, '').replace(TRAILING_NOTE, '');
+}
+
+/**
+ * The same for every text of a reading, so it reaches every kind of line. Used once the items are merged and checked: the notes
+ * are words too, and taking them out earlier changes which items look like repeats.
+ */
+export function withoutInnerNotes<T>(value: T): T {
+    if (typeof value === 'string') return stripInnerNotes(value) as T;
+    if (Array.isArray(value)) return value.map((v: unknown) => withoutInnerNotes(v)) as T;
+    if (value === null || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutInnerNotes(v)])) as T;
 }
 
 /**

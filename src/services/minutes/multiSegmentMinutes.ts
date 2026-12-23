@@ -161,7 +161,6 @@ async function extractSegment(
             });
             const fullPrompt = prompt + '\n\n' + chunks[idx];
             const result = await plugin.llmService.summarizeText(fullPrompt, EXTRACTION_OPTIONS);
-            result.content &&= stripInnerNotes(result.content);
             if (!result.success || !result.content) {
                 throw new Error(`Chunk ${idx + 1} extraction failed`);
             }
@@ -191,7 +190,6 @@ async function extractSegment(
             });
             const fullMerge = mergePrompt + '\n\n' + JSON.stringify(chunkExtracts, null, 2);
             const mergeResult = await plugin.llmService.summarizeText(fullMerge, MERGE_OPTIONS);
-            mergeResult.content &&= stripInnerNotes(mergeResult.content);
             // H6/H10 fix: parseJsonWithRepair throws on unbalanced/malformed
             // JSON. Wrap in try/catch so the deterministic-concat fallback
             // actually runs on parse failure (not only on null content).
