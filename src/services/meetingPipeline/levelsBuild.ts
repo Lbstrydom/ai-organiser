@@ -43,13 +43,17 @@ export interface LevelsMade { brief: ExecBriefV1; actions: MeetingAction[]; titl
 
 /** Whether `stays` holds what `gone` says: every number, negation, condition and name of it, and four fifths of its longer words. In doubt, both lines stay. */
 function coveredBy(gone: string, stays: string): boolean {
-    const there = new Set(plainWordsOf(stays));
+    const theirs = plainWordsOf(stays);
+    const there = new Set(theirs);
     // A name may open a line, so every capitalised word counts but the ones a sentence starts with
     const names = (gone.match(/\p{Lu}[\p{L}-]+/gu) ?? []).filter((w) => !/^(?:The|This|That|These|Those|It|We|They|There|An|Under)$/.test(w)).flatMap(plainWordsOf);
     const must = plainWordsOf(gone).filter((w) => /\d/.test(w) || /^(?:no|not|never|without|unless|except|if|only|until|when|after|before)$|n't$/.test(w)).concat(names);
     const words = [...new Set(plainWordsOf(gone).filter((w) => w.length > 3))];
     const held = words.filter((w) => there.has(w)).length;
-    return must.every((w) => there.has(w)) && held >= 3 && held * 5 >= words.length * 4;
+    // Who did what to whom: the names also come in the same order
+    let from = 0;
+    const inOrder = names.every((w) => { const at = theirs.indexOf(w, from); from = at + 1; return at >= 0; });
+    return inOrder && must.every((w) => there.has(w)) && held >= 3 && held * 5 >= words.length * 4;
 }
 
 const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: LEVELS_BOUNDS.text, fixedBySeconds: 60 } as const;
@@ -146,7 +150,7 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
             if (!good) { g.dropped++; continue; }
             // Said once: not by a line shown above, and not by an earlier bullet, in either wording
             if (shown.some((s) => tellsMatter(b.text, s) || repeatsLine(b.text, s))) continue;
-            if ([...out.flatMap((o) => o.bullets), ...bullets].some((s) => repeatsLine(b.text, s.text) || coveredBy(b.text, s.text))) continue;
+            if ([...out.flatMap((o) => o.bullets), ...bullets].some((s) => s.lead === (b.lead || undefined) && (repeatsLine(b.text, s.text) || coveredBy(b.text, s.text)))) continue;
             const lead = b.lead !== '' && plainWordsOf(b.lead).some((w) => names.has(w)) ? b.lead : '';
             // Without its lead, a bullet that opens on "it" or "they" no longer says what it is about
             if (b.lead !== '' && lead === '' && /^(?:it|this|that|these|those|they|he|she)\b/i.test(b.text)) continue;

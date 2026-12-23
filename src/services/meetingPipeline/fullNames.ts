@@ -34,10 +34,10 @@ export function wholeNames(names: readonly string[], map: ReadonlyMap<string, st
     return out;
 }
 
-/** A sentence: a first name standing as a name, not before a surname, not an ordinary word, not inside a quotation */
+/** A sentence: a first name standing as a name, not before a surname, not an ordinary word, not inside a quotation, a link or an address */
 export function wholeInText(text: string, map: ReadonlyMap<string, string>): string {
     if (map.size === 0) return text;
-    return text.split(/("[^"]*"|“[^”]*”)/).map((piece, i) => (i % 2 === 1 ? piece : piece.replace(/(?<![\p{L}\p{N}-])\p{Lu}[\p{L}\p{M}-]*(?![\p{L}\p{N}-])/gu, (word: string, at: number) => {
+    return text.split(/("[^"]*"|“[^”]*”|\[\[[^\]]*\]\]|\]\([^)]*\)|[a-z][a-z0-9+.-]*:\/\/\S+)/).map((piece, i) => (i % 2 === 1 ? piece : piece.replace(/(?<![\p{L}\p{N}-])\p{Lu}[\p{L}\p{M}-]*(?![\p{L}\p{N}-])/gu, (word: string, at: number) => {
         const full = map.get(word.toLowerCase());
         if (!full || WORDS.has(word.toLowerCase())) return word;
         const after = piece.slice(at + word.length);

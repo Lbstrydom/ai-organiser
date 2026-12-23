@@ -73,7 +73,7 @@ describe('one person, one name', () => {
     it('leaves another surname, an ordinary word and a quotation alone', () => {
         expect(wholeInText('Anna asks Anna Lind in May about "Anna says so"', map)).toBe('Anna Berg asks Anna Lind in May about "Anna says so"');
     });
-    it.each(['Send it to Anna@example.com', 'See anna.berg/Anna for it', 'Ask Anna van Dijk'])('leaves an address or a surname with a particle: %s', (text) => {
+    it.each(['Send it to Anna@example.com', 'See anna.berg/Anna for it', 'Ask Anna van Dijk', '[page](https://example.test/?user=Anna)', 'See https://example.test/q=Anna'])('leaves an address or a surname with a particle: %s', (text) => {
         expect(wholeInText(text, map)).toBe(text);
     });
     it('lists a person once, and takes the people list only for someone who was there', () => {
@@ -91,6 +91,13 @@ describe('a matter told once in the note in levels', () => {
         if (!m.ok) throw new Error(m.error);
         return m.value.brief.levels!;
     };
+    it('keeps two lines that name the same people the other way round', () => {
+        const levels = made([
+            { title: 'Pond', at: '1:00', bullets: [bullet('Ben says that Anna approved the new pond liner')] },
+            { title: 'Water', at: '1:00', bullets: [bullet('Anna says that Ben approved the new pond liner')] },
+        ]);
+        expect(levels.topics).toHaveLength(2);
+    });
     it('a second bullet that says the same is left out', () => {
         const levels = made([
             { title: 'Pond', at: '1:00', bullets: [bullet('Ben wants to make sure the pond does not leak')] },
