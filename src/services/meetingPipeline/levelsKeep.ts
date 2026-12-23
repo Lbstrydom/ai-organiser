@@ -5,6 +5,7 @@
  */
 import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
 import { LEVELS_HEADING, type LevelsV1, type Topic } from './execBriefShape';
+import { WHY_LINE } from './meetingActions';
 import { MINUTES_CLOSE, MINUTES_OPEN, GLANCE_CLOSE, GLANCE_OPEN, fencedLines, sectionEnd } from './meetingNoteFormat';
 import { secondsOf } from './meetingFunctions';
 import { heldBy } from './priorMatters';
@@ -29,7 +30,7 @@ function inShortOf(note: string): ExecBriefV1['bottom'] | null {
     if (start < 0) return null;
     const bullets = lines.slice(start + 1, sectionEnd(lines, fencedLines(lines), start + 1))
         .filter((l) => l.startsWith('- ') && !codeLine(l)).map((l) => ({ text: l.slice(2).trim(), ids: [], by: 'model' as const }));
-    return bullets.length >= 1 && bullets.length <= 2 ? bullets : null;
+    return bullets.length >= 1 ? bullets : null;
 }
 
 /** The brief to store with a remade note: the new reading's decisions, open matters and actions, the note's reading layers */
@@ -111,11 +112,16 @@ function hadOf(b: ExecBriefV1): string[] {
 }
 
 /** The rendered note's reading layers replaced by the ones the note shows, with what is new added */
-export function keepLevelsSections(current: string, rendered: string, kept: LevelsKept): string {
+/** `moved`: the reasons the new making took off action lines ({@link LevelsV1.moved}) */
+export function keepLevelsSections(current: string, rendered: string, kept: LevelsKept, listKept = false, moved: readonly string[] = []): string {
     const note = current.split(/\r?\n/);
     const out = rendered.split('\n');
     const shown = note.map(textOf).filter((t) => t.trim() !== '' && !t.startsWith('#'));
     const had = hadOf(kept.prior);
+    // A reason the new making moved off an action line into a topic: the kept topics must hold it too. The note's own Why lines count
+    // only while their list stays. One the old topics had and the note no longer shows was taken out by the person
+    const held = note.filter((l) => listKept || !WHY_LINE.test(l)).map(textOf).filter((t) => t.trim() !== '')
+        .concat((kept.prior.levels?.topics ?? []).flatMap((t) => t.bullets.map((b) => b.text)));
     const fresh = (line: string): boolean => { const t = textOf(line); return !heldBy(t, shown) && !heldBy(t, had); };
 
     const headings = [LEVELS_HEADING.topics, LEVELS_HEADING.changes, LEVELS_HEADING.meaning, LEVELS_HEADING.questions, LEVELS_HEADING.terms];
@@ -139,6 +145,17 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
             const added = (next ?? []).slice(1).filter((l) => textOf(l).trim() !== '' && fresh(l));
             const merged = old ? [...old, ...added] : added.length > 0 ? [`> [!note]- ${ALSO}`, ...added] : undefined;
             items = [...mine.filter((i) => calloutOf(i).title !== ALSO && !changed(i)), ...news.filter(changed), ...(merged ? [merged] : [])];
+            // A reason moved off a line that the kept topics do not tell: under the topic whose new telling has it, else in "Also said"
+            const tellsIt = (reason: string) => (item: string[]): boolean => heldBy(reason, item.slice(1).map(textOf));
+            for (const reason of moved) {
+                if (heldBy(reason, held) || items.some(tellsIt(reason))) continue;
+                const home = news.find(tellsIt(reason));
+                const at = home ? items.findIndex((i) => calloutOf(i).title === calloutOf(home).title) : -1;
+                const to = at >= 0 ? at : items.findIndex((i) => calloutOf(i).title === ALSO);
+                const line = `> - **Why:** ${reason}`;
+                if (to >= 0) items[to] = [...items[to], line];
+                else items.push([`> [!note]- ${ALSO}`, line]);
+            }
         } else {
             items = [...mine, ...news.filter((i) => fresh(i[0]))];
         }

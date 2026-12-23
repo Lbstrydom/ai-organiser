@@ -52,7 +52,7 @@ const ENDED: Readonly<Record<TopicEnd['state'], string>> = { decided: 'Decided',
 const ended = (e: TopicEnd): string => (e.text ? `**${ENDED[e.state]}:** ${e.text}` : `**${ENDED[e.state]}.**`);
 
 function topics(brief: ExecBriefV1, levels: LevelsV1): string {
-    const each = levels.topics.map((t) => folded(behind(t.title, t.at), [...(t.end ? [ended(t.end)] : []), ...t.bullets.map((b) => `- ${b.lead ? `**${b.lead}:** ` : ''}${b.text}`)]));
+    const each = levels.topics.map((t) => folded(behind(t.title, t.at), [...(t.end && (t.end.state !== 'none' || t.end.text) ? [ended(t.end)] : []), ...t.bullets.map((b) => `- ${b.lead ? `**${b.lead}:** ` : ''}${b.text}`)]));
     const callouts = [...each, alsoSaid(brief, levels)].filter((c) => c !== '');
     return callouts.length === 0 ? '' : `${LEVELS_HEADING.topics}\n\n${callouts.join('\n\n')}\n`;
 }

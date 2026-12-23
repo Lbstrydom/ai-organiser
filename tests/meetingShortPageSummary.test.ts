@@ -50,7 +50,7 @@ describe('the short page as a summary', () => {
     it('starts a topic with how it ended, never a decision the reading does not have', () => {
         const md = body();
         expect(md).not.toContain('The budget is settled');
-        expect(md).toContain('> **No outcome stated.**');
+        expect(md).not.toContain('No outcome stated');
     });
     const one = (end: object, bullet: string) => {
         const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end, bullets: [{ lead: 'Anna', text: bullet, at: '1:00', ids: [] }] }] });
@@ -127,7 +127,7 @@ describe('the short page as a summary', () => {
         expect(wire.notes).toContain('Why: Ben cannot order without it');
     });
     it('asks the model for the summary, the outcome, a task that stands alone and who waits', () => {
-        for (const words of ['40 to 60 words', '"end"']) expect(LEVELS_HEAD).toContain(words);
+        for (const words of ['as many as the meeting needs and no more', '"end"']) expect(LEVELS_HEAD).toContain(words);
         const reading = (levels: boolean): string => getStyleSystemPrompt({ minutesStyle: 'standard', outputLanguage: 'English', evidence: true, ...(levels ? { levels: true } : {}) } as never);
         for (const words of ['understood on its own', '"awaited"']) { expect(reading(true)).toContain(words); expect(reading(false)).not.toContain(words); }
     });
