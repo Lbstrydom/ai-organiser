@@ -271,7 +271,9 @@ export function withoutActionsShown(brief: ExecBriefV1, note: string): ExecBrief
         return tellsMatter(text, s) || repeatsLine(text, s);
     });
     const kept = also.filter((l) => !stands(l));
-    return kept.length === also.length ? brief : { ...brief, levels: { ...brief.levels, also: kept } };
+    if (kept.length === also.length) return brief;
+    const gone = new Set(also.filter((l) => !kept.includes(l)).flatMap((l) => (l.id === undefined ? [] : [l.id])));
+    return { ...brief, bottom: brief.bottom.map((b) => ({ ...b, ids: b.ids.filter((i) => !gone.has(i)) })), levels: { ...brief.levels, also: kept } };
 }
 
 /** Each brief part as one callout of its short version */
@@ -352,14 +354,14 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const changedIds = new Set(changed.map((c) => c.id));
     const told = toldBy.concat(changed.map((c) => c.text));
     const rest = [
-        ...levels.also.filter((l) => !(l.label === ITEM_LABEL.later && brief.sections.open.some((q) => q.label === undefined && tellsMatter(q.text, l.text)))).filter((l) => (l.id !== undefined && actionIds.has(l.id))
+        ...levels.also.filter((l) => !(l.label === ITEM_LABEL.later && [...brief.sections.open.filter((o) => o.label === undefined).map((o) => o.text), ...(levels.questions ?? []).map((q) => q.q)].some((q) => tellsMatter(q, l.text)))).filter((l) => (l.id !== undefined && actionIds.has(l.id))
             || (!(l.id !== undefined && changedIds.has(l.id)) && holdersOf(l.text, told).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
     ];
     // A request to another person that the reading has as their action is one line: the action's, with the name and the day asked for
     const said = [...asks.said];
     levels.also = rest.map((l) => {
         if (l.id === undefined || !actionIds.has(l.id)) return l;
-        const i = said.findIndex((s) => tellsMatter(s.text.replace(/\s*\([^()]*\)$/, ''), l.text));
+        const i = said.findIndex((s) => (l.label === undefined || l.label === s.label) && tellsMatter(s.text.replace(/\s*\([^()]*\)$/, ''), l.text));
         return i < 0 ? l : { ...l, ...said.splice(i, 1)[0] };
     }).concat(said);
     const next = nextDay(reply?.next_meeting, x, g.talk);

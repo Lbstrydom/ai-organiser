@@ -14,7 +14,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 import { ok } from '../src/core/result';
 import type { AIOrganiserSettings } from '../src/core/settings';
 import type { BriefInput, Row } from '../src/services/meetingPipeline/execBrief';
-import { buildLevels, type LevelsInput } from '../src/services/meetingPipeline/levelsBuild';
+import { buildLevels, withoutActionsShown, type LevelsInput } from '../src/services/meetingPipeline/levelsBuild';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import { CHECK_HEAD } from '../src/services/prompts/meetingCheckPrompts';
 import { LEVELS_HEAD } from '../src/services/prompts/meetingLevelsPrompts';
@@ -49,6 +49,27 @@ describe('one matter, one line', () => {
             asks: [{ who: 'Ben Holt', text: 'Order the forty hedge plants', by: 'before Friday', quote: 'please order the forty hedge plants', at: '1:00' }],
         });
         expect(brief.levels!.also.map((l) => [l.id, l.label, l.text])).toEqual([['A1', 'Ben Holt', 'Order the forty hedge plants (before Friday)']]);
+    });
+});
+
+describe('the edges of those rules', () => {
+    const row: Row = { id: 'A1', kind: 'action', text: 'Order the forty hedge plants from the nursery', owner: 'Anna Berg', at: '01:00' };
+    it('a request to somebody else than the owner of the action stays a line of its own', () => {
+        const brief = made([row], { kind: 'information', asks: [{ who: 'Ben Holt', text: 'Order the forty hedge plants', quote: 'please order the forty hedge plants', at: '1:00' }] });
+        expect(brief.levels!.also.map((l) => l.label)).toEqual(['Anna Berg', 'Ben Holt']);
+    });
+    it('a question answered but still open does not leave its put-off line beside it', () => {
+        const brief = made([
+            { id: 'Q1', kind: 'question', text: 'Who pays for the extra water is still undecided until the meter readings are in', at: '02:00' },
+            { id: 'P1', kind: 'later', text: 'Who pays for the extra water (the committee is waiting for the meter readings)' },
+        ], { kind: 'information', questions: [{ id: 'Q1', question: 'Who pays for the extra water', answer: 'Not settled until the meter readings are in', at: '2:00', open: true }] });
+        expect(brief.levels!.also.map((l) => l.id)).not.toContain('P1');
+        expect(brief.levels!.questions?.map((q) => q.id)).toEqual(['Q1']);
+    });
+    it('a line taken out for a kept action list is no longer named by In short', () => {
+        const brief = made([row], { kind: 'information', in_short: [{ text: 'The hedge plants are to be ordered', ids: ['A1'] }] });
+        const out = withoutActionsShown(brief, '- [ ] **Order the forty hedge plants from the nursery.** ^aio-abc123');
+        expect([out.levels!.also, out.bottom[0].ids]).toEqual([[], []]);
     });
 });
 
