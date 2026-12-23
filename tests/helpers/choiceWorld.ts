@@ -33,8 +33,19 @@ export class ChoiceWorld extends World {
         let at = '';
         for (const part of path.split('/')) {
             at = at === '' ? part : `${at}/${part}`;
-            if (!this.files.has(at)) this.files.set(at, createTFolder(at));
+            if (!this.files.has(at)) { const f = createTFolder(at); this.files.set(at, f); this.adopt(at, f); }
         }
+    }
+
+    private adopt(path: string, child: unknown): void {
+        const parent = this.files.get(path.slice(0, path.lastIndexOf('/'))) as { children: unknown[] } | undefined;
+        if (parent && path.includes('/')) parent.children.push(child);
+    }
+
+    add(path: string, text: string) {
+        const f = super.add(path, text);
+        this.adopt(path, f);
+        return f;
     }
 
     build(over: Record<string, unknown> = {}) {
@@ -54,8 +65,10 @@ export class ChoiceWorld extends World {
         } as typeof DEFAULT_SETTINGS;
         const base = this.plugin({}) as { app: Record<string, Record<string, unknown>>; t: unknown };
         const w = this;
+        base.app.fileManager.generateMarkdownLink = (f: { path: string }, _from: string, subpath = '', alias = '') => `[[${f.path.replace(/\.md$/, '')}${subpath}${alias ? `|${alias}` : ''}]]`;
         base.app.vault.adapter = { exists: async () => false, read: async () => '', append: async () => undefined, write: async () => undefined, mkdir: async () => undefined };
         base.app.vault.createFolder = async (p: string) => { w.folder(p); };
+        base.app.vault.on = () => ({});
         base.app.vault.modify = async (f: { path: string }, text: string) => { w.disk.set(f.path, text); };
         base.app.metadataCache = {
             getFileCache: (f: { path: string }) => ({ frontmatter: frontmatterOf(w.disk.get(f.path) ?? '') }),

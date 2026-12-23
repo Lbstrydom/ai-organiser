@@ -84,6 +84,8 @@ async function standingOf(plugin: AIOrganiserPlugin, notes: readonly ReadNote[])
             if (!s) return null;
             if (s.state === 'dismissed') return 'dismissed';
             const now = remote.get(s.exportId);
+            // A project's first step being done is not its result being done: the person takes it off the list themselves.
+            if (s.project) return now === 'deleted' ? null : 'sent';
             if (ticked.has(s.exportId) || now === 'completed' || (s.done === true && now !== 'needsAction')) return 'done';
             return now === 'deleted' ? null : 'sent';
         },

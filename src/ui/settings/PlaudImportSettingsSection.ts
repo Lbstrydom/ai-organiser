@@ -269,6 +269,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
+        new Setting(el)
+            .setName(mp.actionChoicesName)
+            .setDesc(mp.actionChoicesDesc)
+            .addToggle((toggle) => toggle
+                .setValue(s.meetingActionChoices)
+                .onChange(async (value) => {
+                    s.meetingActionChoices = value;
+                    await this.plugin.saveSettings();
+                }));
+
         // The layout itself is chosen where meeting notes are set up (Meeting minutes)
         el.createEl('p', { text: mp.layoutChosenElsewhere, cls: 'setting-item-description' });
 

@@ -357,6 +357,21 @@ export async function checkSource(plugin: AIOrganiserPlugin, sourcePath: string,
     return snap.contentHash === sourceHash ? 'ok' : 'changed';
 }
 
+/** The keep-out rules on a text as it is about to stand at a path, the length aside (the note's text is not sent). */
+export async function checkKeptIn(plugin: AIOrganiserPlugin, path: string, text: string): Promise<boolean> {
+    const policy = { ...sweepPolicy(plugin), maxNoteChars: Number.MAX_SAFE_INTEGER };
+    const revision = await policyRevisionOf(policy);
+    return guardSnapshot(await buildSnapshot(path, text, revision), policy, revision).allowed;
+}
+
+/** A task's source, checked. A project's first step comes from the project note and also holds words of its meeting: both must pass. */
+export async function checkTask(plugin: AIOrganiserPlugin, task: ApprovedTask): Promise<SourceCheck> {
+    const own = await checkSource(plugin, task.sourcePath, task.sourceHash, task.source === 'meeting-action');
+    if (own !== 'ok' || task.source !== 'meeting-action' || !task.projectId) return own;
+    const notes = plugin.app.vault.getMarkdownFiles().filter((f) => plugin.app.metadataCache.getFileCache(f)?.frontmatter?.['aio-meeting-id'] === task.meetingId);
+    return notes.length === 1 ? checkSource(plugin, notes[0].path, '', true) : 'missing';
+}
+
 /** Does this export need the routing path? Not for a plain one-list setup with legacy tasks (that path is unchanged). */
 export function needsRouting(plugin: AIOrganiserPlugin, open: readonly ApprovalRecord[]): boolean {
     const s = plugin.settings;
@@ -520,7 +535,7 @@ export async function sendApproved(plugin: AIOrganiserPlugin, signal?: AbortSign
             listId: s.tasksListId,
             routing,
             noteLink,
-            checkSource: (task) => checkSource(plugin, task.sourcePath, task.sourceHash, task.source === 'meeting-action'),
+            checkSource: (task) => checkTask(plugin, task),
             persist: (r) => runExclusive(() => saveRecord(plugin, mergeExportStates(plugin.settings.sweepApprovals.find((x) => x.runId === r.runId), r))),
         });
         total.exported += out.summary.exported;

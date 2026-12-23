@@ -5,6 +5,7 @@
  * unprocessed tasks belong, and a person who has one should never have to find a setting for it); else the main list.
  */
 import type { AIOrganiserSettings } from '../../core/settings';
+import { listById } from '../inboxSweep/tasksRouting';
 
 export type MeetingListSettings = Pick<AIOrganiserSettings, 'meetingActionsListId' | 'meetingWaitingListId' | 'tasksListId' | 'tasksLists'>;
 
@@ -36,4 +37,14 @@ export function meetingActionsDestination(s: MeetingListSettings): MeetingDestin
 export function meetingWaitingDestination(s: MeetingListSettings): MeetingDestination {
     if (stillApproved(s, s.meetingWaitingListId)) return { id: s.meetingWaitingListId, title: titleOf(s, s.meetingWaitingListId) };
     return meetingActionsDestination(s);
+}
+
+/** The list the routing rule for someday items names, when it is set up and needs no date; null otherwise (no fallback). */
+export function somedayDestination(s: Pick<AIOrganiserSettings, 'tasksListId' | 'tasksLists' | 'tasksRoutingRules'>): MeetingDestination | null {
+    for (const rule of s.tasksRoutingRules) {
+        if (rule.kind !== 'someday_maybe' || rule.context !== undefined || rule.destination.type !== 'list') continue;
+        const list = listById(s, rule.destination.listId);
+        if (list) return list.needsDate ? null : { id: list.id, title: list.title };
+    }
+    return null;
 }
