@@ -94,3 +94,28 @@ describe('every reader and writer of actions, on a note in order two', () => {
         expect(old.ok && ids(old.value)).toEqual(all);
     });
 });
+
+describe('whose area a line goes to', () => {
+    it('takes every own name of the reader, and keeps the name it stands under', () => {
+        const note = one.replace('### Ben', '### Kim Alder');
+        const two = toOrderTwo(note, ['Kim', 'Kim Alder']);
+        expect(two.slice(two.indexOf('## Your actions'), two.indexOf('## Decided'))).toContain('### Kim Alder\n- [x] Call the supplier');
+        expect(two).not.toContain("## Other people's actions");
+    });
+    it('puts a line under no name with those that need an owner', () => {
+        const two = toOrderTwo(one.replace('## Actions\n\n', '## Actions\n\n- [ ] Water the beds ^aio-ffffff\n\n'), ['Kim']);
+        const unowned = two.slice(two.indexOf('## Needs an owner'), two.indexOf('## Topics'));
+        expect(unowned).toContain('Water the beds');
+    });
+    it('keeps the transcript link last when the note has no minutes block', () => {
+        const two = toOrderTwo(one.replace(/<!-- aio:meeting-minutes -->[\s\S]*<!-- \/aio:meeting-minutes -->\n\n/, ''), ['Kim']);
+        expect(two.indexOf('Transcript:')).toBeGreaterThan(two.indexOf('## Needs an owner'));
+        expect(two.indexOf('Transcript:')).toBeGreaterThan(two.indexOf('## Your actions'));
+    });
+    it('writes nothing to a note with an area twice', () => {
+        const two = toOrderTwo(one, ['Kim']);
+        const twice = `${two}\n## Needs an owner\n\n- [ ] x ^aio-gggggg\n`;
+        expect(applyActionChanges(twice, [], [{ blockId: 'aio-hhhhhh', text: 'Buy a spade', owner: 'Ben' } as NewAction], ['Kim']).ok).toBe(false);
+        expect(planLayout(twice, 'levels').refused).toBe('layout-unknown');
+    });
+});

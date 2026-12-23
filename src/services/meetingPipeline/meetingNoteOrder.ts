@@ -11,6 +11,7 @@ import { ACTIONS_HEADING, MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from '.
 import {
     DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, NO_ACTIONS, NO_OWNER, fencedLines, layoutEvidence, sectionEnd,
 } from './meetingNoteFormat';
+import { ownerKindOf } from './meetingActions';
 
 export type AreaKind = 'all' | 'mine' | 'nobody' | 'others';
 export interface Area { start: number; end: number; kind: AreaKind }
@@ -63,6 +64,8 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
     const eol = /\r\n/.test(text) ? '\r\n' : '\n';
     const lines = text.split(/\r?\n/);
     const areas = actionAreas(lines);
+    // An area there twice says nothing clear: the note is left as it is, so the guard of a write sees it
+    if (new Set(areas.map((a) => a.kind)).size !== areas.length) return text;
     const groups: string[] = [];
     for (const a of areas) {
         const body = trimmed(lines.slice(a.start + 1, a.end));
@@ -126,22 +129,27 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     const is = (g: Group, name: string): boolean => g.heading !== null && g.heading.trim().toLowerCase() === name;
     const nobody = (g: Group): boolean => is(g, NO_OWNER.toLowerCase()) || is(g, 'unassigned');
     // Under its own area an owner line says nothing the heading does not
-    const bare = (list: Group[]): string[] => trimmed(list.flatMap((g) => trimmed(g.lines.slice(1)).concat('')));
+    const bare = (list: Group[]): string[] => list.flatMap((g) => trimmed(g.lines.slice(1)).concat(''));
+    const whole = (list: Group[]): string[] => list.flatMap((g) => trimmed(g.lines).concat(''));
+    const named = groups.slice(1);
+    const own = (g: Group): boolean => is(g, me) || is(g, unnamed);
+    // Another of the reader's names keeps its line: only the first name, which the area implies, goes without
+    const also = (g: Group): boolean => !own(g) && ownerKindOf(g.heading ?? '', myNames, false) === 'mine';
+    const mine = trimmed([...bare(named.filter(own)), ...whole(named.filter(also))]);
+    // A line under no name needs an owner as much as one under "No owner yet"
     const loose = trimmed(groups[0].lines).filter((l) => l.trim() !== NO_ACTIONS);
-    const mine = bare(groups.filter((g) => is(g, me) || is(g, unnamed)));
-    const unowned = bare(groups.filter(nobody));
-    const others = trimmed([...loose, ...(loose.length > 0 ? [''] : []), ...groups.slice(1).filter((g) => !is(g, me) && !is(g, unnamed) && !nobody(g)).flatMap((g) => trimmed(g.lines).concat(''))]);
+    const unowned = trimmed([...loose, '', ...bare(named.filter(nobody))]);
+    const others = trimmed(whole(named.filter((g) => !own(g) && !also(g) && !nobody(g))));
 
     const area = (heading: string, body: string[]): string[] => [heading, '', ...body];
-    if (mine.length > 0) {
-        const at = find(lines, DECISIONS_OPEN);
-        const before = at >= 0 ? at : find(lines, MINUTES_OPEN);
-        if (before >= 0) insert(lines, before, area(MINE_HEADING, mine)); else lines.push('', ...area(MINE_HEADING, mine));
-    }
-    if (unowned.length > 0) {
-        const before = find(lines, MINUTES_OPEN);
-        if (before >= 0) insert(lines, before, area(NOBODY_HEADING, unowned)); else lines.push('', ...area(NOBODY_HEADING, unowned));
-    }
+    // Before the first of `markers` the note has, else before its transcript line, else at its end
+    const before = (...markers: string[]): number => {
+        const at = markers.map((m) => find(lines, m)).find((i) => i >= 0);
+        const link = lines.findIndex((l) => TRANSCRIPT_LINE.test(l));
+        return at ?? (link >= 0 ? link : lines.length);
+    };
+    if (mine.length > 0) insert(lines, before(DECISIONS_OPEN, MINUTES_OPEN), area(MINE_HEADING, mine));
+    if (unowned.length > 0) insert(lines, before(MINUTES_OPEN), area(NOBODY_HEADING, unowned));
     if (others.length > 0) {
         const close = find(lines, MINUTES_CLOSE);
         const link = lines.findIndex((l) => TRANSCRIPT_LINE.test(l));
