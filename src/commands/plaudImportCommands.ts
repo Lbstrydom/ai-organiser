@@ -35,7 +35,8 @@ import type { TranscriptFileInfo } from '../services/meetingPipeline/transcriptI
 import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
 import { plural } from '../utils/plural';
-import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
+import { currentNoteText } from './meetingWordExport';
+import { openShareMeeting } from './shareMeetingCommand';
 import { isoDay } from '../utils/smallHelpers';
 import { pickAndRun, type PickOption } from '../ui/modals/PickActionModal';
 import { LAYOUT_KEY, isStoredLayout } from '../services/meetingPipeline/meetingNoteFormat';
@@ -216,19 +217,6 @@ export function addToMeeting(plugin: AIOrganiserPlugin, file: TFile): void {
     pickAndRun(plugin.app, actionName(plugin.t, 'add-to-meeting'), addOptions(plugin, file));
 }
 
-/** What "Share this meeting…" offers: the actions for a Teams or Outlook invite, and the Word file. */
-export function shareOptions(plugin: AIOrganiserPlugin, file: TFile): PickOption[] {
-    const t = plugin.t;
-    return [
-        { label: t.meetingPipeline.shareCopy, desc: t.modals.commandPicker.descriptions.copyMeetingActions, icon: 'clipboard-copy', run: () => { void copyMeetingActions(plugin, file); } },
-        { label: t.meetingPipeline.shareWord, desc: t.modals.commandPicker.descriptions.exportMeetingDocx, icon: 'file-down', run: () => { void exportMeetingToWord(plugin, file); } },
-    ];
-}
-
-export function shareMeeting(plugin: AIOrganiserPlugin, file: TFile): void {
-    pickAndRun(plugin.app, actionName(plugin.t, 'share-meeting'), shareOptions(plugin, file));
-}
-
 /** The meeting note "Update this meeting note" works on, or null: only while it is on, for a meeting note with a transcript. */
 function changesNote(plugin: AIOrganiserPlugin, file: TFile | null): string | null {
     if (file?.extension !== 'md' || !noteChangesOn(plugin.settings)) return null;
@@ -313,7 +301,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         icon: 'file-output',
         checkCallback: (checking) => {
             if (!plugin.app.workspace.getActiveFile()) return false;
-            if (!checking) void exportMeetingToWord(plugin);
+            if (!checking) void openShareMeeting(plugin, 'word');
             return true;
         },
     });
@@ -326,7 +314,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         if (!fm || meetingIdentityOf(fm) === null) return [];
         return [
             ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
-            { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: 'share-2', priority: 'cursor' as const, run: () => shareMeeting(plugin, file) },
+            { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: 'share-2', priority: 'cursor' as const, run: () => { void openShareMeeting(plugin, 'copy', file); } },
             // Where "Update this meeting note" is offered for this file, the remake is in it; elsewhere it stays as it was.
             ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
@@ -367,7 +355,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!file || !isMeetingFile(plugin, file)) return false;
-            if (!checking) shareMeeting(plugin, file);
+            if (!checking) void openShareMeeting(plugin, 'copy', file);
             return true;
         },
     });

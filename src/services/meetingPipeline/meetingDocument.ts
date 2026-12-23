@@ -20,7 +20,8 @@ export type Block =
     | { type: 'table'; rows: Run[][][] }
     | { type: 'code'; lines: string[] };
 
-export interface DocumentAction { owner: string; runs: Run[]; due?: string; done: boolean; why?: string; dueNeeded?: true }
+/** `away`: the note says that its owner was not at the meeting */
+export interface DocumentAction { owner: string; runs: Run[]; due?: string; done: boolean; why?: string; dueNeeded?: true; away?: true }
 /** `bottom` … `added`: the sections of a brief note besides its actions and Detailed minutes (`minutes`) */
 export type TextSectionId = 'glance' | 'minutes' | 'summary' | 'ideas' | 'bottom' | 'decided' | 'open' | 'agenda' | 'worth' | 'added' | 'inShort' | 'changes' | 'topics' | 'questions' | 'meaning' | 'terms';
 export type Section = { id: TextSectionId; blocks: Block[] } | { id: 'actions'; actions: DocumentAction[] };
@@ -419,7 +420,7 @@ export function parseMeetingDocument(shown: string, p: { kind: 'meeting' | 'voic
             const head = levels ? ['---', `${LAYOUT_KEY}: ${written}`, '---', actionsHeadingFor(written)] : [actionsHeadingFor('classic')];
             const source = [...head, ...part.lines.map((l) => l.text)].join('\n');
             const actions = parseMeetingActions(source, p.myNames, p.kind === 'voice').lines
-                .map((a): DocumentAction => ({ owner: plainText(inlineRuns(a.heading)), runs: inlineRuns(a.text), ...(a.due ? { due: a.due } : {}), done: a.ticked, ...(a.why ? { why: plainText(inlineRuns(a.why)) } : {}), ...(a.dueNeeded ? { dueNeeded: true as const } : {}) }));
+                .map((a): DocumentAction => ({ owner: plainText(inlineRuns(a.heading)), runs: inlineRuns(a.text), ...(a.due ? { due: a.due } : {}), done: a.ticked, ...(a.why ? { why: plainText(inlineRuns(a.why)) } : {}), ...(a.dueNeeded ? { dueNeeded: true as const } : {}), ...(a.away ? { away: true as const } : {}) }));
             if (actions.length > 0) sections.push({ id: 'actions', actions });
             const appLine = (l: Line): boolean => levels && !l.fenced && (l.text.trim() === AWAY_LINE || WHY_LINE.test(l.text));
             if (hasText(part.lines.filter((l) => !isActionsText(l) && !appLine(l)))) leave('under', part.heading);

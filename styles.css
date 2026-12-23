@@ -11307,3 +11307,34 @@
 .ai-organiser-meeting-step input { width: 100%; }
 .ai-organiser-meeting-project .ai-organiser-project-picker-list { max-height: 30vh; overflow-y: auto; }
 .is-mobile .ai-organiser-meeting-project button { min-height: 44px; }
+
+/* Share this meeting: every line that goes out, each with a box; the page scrolls and the buttons stay in view */
+.ai-organiser-share-modal { width: min(760px, 95vw); }
+.ai-organiser-share-modal .modal-content { display: flex; flex-direction: column; min-height: 0; }
+.ai-organiser-share-modal .modal-content > * { flex: none; }
+.ai-organiser-share-details { display: flex; align-items: center; gap: var(--size-4-2); margin-block: var(--size-4-2); }
+.ai-organiser-share-modal .modal-content > .ai-organiser-share-page { flex: 0 1 auto; min-height: 8em; max-height: 60vh; overflow-y: auto; padding: var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); user-select: text; }
+.ai-organiser-share-page p { margin: 0 0 var(--size-4-1); }
+.ai-organiser-share-title { font-size: var(--font-ui-large); font-weight: var(--font-semibold); }
+.ai-organiser-share-row { display: flex; align-items: flex-start; gap: var(--size-4-2); padding-block: var(--size-2-1); overflow-wrap: anywhere; }
+.ai-organiser-share-row input[type=checkbox] { flex: none; margin: calc((1lh - var(--checkbox-size, 1em)) / 2) 0 0; }
+/* A part of what stands under it is out: Obsidian draws this state as an empty box */
+.ai-organiser-share-row input[type=checkbox]:indeterminate { background-color: var(--checkbox-color); border-color: var(--checkbox-color); position: relative; }
+.ai-organiser-share-row input[type=checkbox]:indeterminate::after { content: ''; display: block; position: absolute; inset: calc(50% - 1px) 20% auto; width: auto; height: 2px; background-color: var(--checkbox-marker-color); -webkit-mask: none; mask: none; }
+.ai-organiser-share-modal .ai-organiser-share-buttons { flex-wrap: wrap; margin-top: var(--size-4-3); }
+.ai-organiser-share-text { min-width: 0; white-space: pre-wrap; }
+.ai-organiser-share-text .is-bold, .ai-organiser-share-row:is(.is-person, .is-group) .ai-organiser-share-text { font-weight: var(--font-semibold); }
+.ai-organiser-share-text .is-italic { font-style: italic; }
+.ai-organiser-share-text .is-strike { text-decoration: line-through; }
+.ai-organiser-share-row.is-section { margin-top: var(--size-4-3); font-size: var(--font-ui-medium); font-weight: var(--font-bold); }
+.ai-organiser-share-row.is-out .ai-organiser-share-text { color: var(--text-muted); text-decoration: line-through; }
+.ai-organiser-share-row.is-depth-1 { padding-inline-start: var(--size-4-5); }
+.ai-organiser-share-row.is-depth-2 { padding-inline-start: calc(2 * var(--size-4-5)); }
+.ai-organiser-share-row.is-depth-3 { padding-inline-start: calc(3 * var(--size-4-5)); }
+.ai-organiser-share-row.is-depth-4 { padding-inline-start: calc(4 * var(--size-4-5)); }
+.ai-organiser-share-row.is-depth-5 { padding-inline-start: calc(5 * var(--size-4-5)); }
+.ai-organiser-share-row.is-depth-6 { padding-inline-start: calc(6 * var(--size-4-5)); }
+.ai-organiser-share-folded { padding-inline-start: var(--size-4-5); }
+.is-mobile .ai-organiser-share-row, .is-mobile .ai-organiser-share-details { min-height: 44px; }
+.is-phone .ai-organiser-share-modal .ai-organiser-share-buttons { flex-direction: column; align-items: stretch; }
+.is-phone .ai-organiser-share-modal .ai-organiser-share-buttons button { width: 100%; }
