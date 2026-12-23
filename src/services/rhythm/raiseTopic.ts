@@ -14,12 +14,12 @@ import { assertWritable, isInsideOrEqual, normalisePath } from '../../core/prote
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { readLive } from '../filing/liveText';
 import { sanitizeInline } from '../inboxSweep/sweepReport';
-import { sanitizeFileName } from '../../utils/minutesUtils';
 import { addAlias } from '../../utils/frontmatterBlock';
 import { insertTopic, removeOpenTopic, topicsEqual } from './agendaSection';
 import { validatePeopleFolder } from './personNotes';
 import { weeklyRhythmOn } from './rhythmGate';
 import { logger } from '../../utils/logger';
+import { isPlainNoteName } from '../../utils/noteName';
 
 export type RaiseTarget = { path: string; alias?: string } | { newName: string };
 
@@ -69,7 +69,7 @@ export const newRaiseWindowId = (): string => `raise-window-${++windowCounter}`;
 /** The name of a new person's note: what `sanitizeFileName` leaves unchanged, 1 to 100 characters, no leading dot, none of `# ^ [ ]`. Never changed silently. */
 export function validatePersonName(raw: string): Result<string> {
     const name = raw.trim();
-    if (name === '' || name.length > 100 || name.startsWith('.') || /[#^[\]]/.test(name) || sanitizeFileName(name) !== name || [...name].some((ch) => ch.charCodeAt(0) < 32)) return err('person-name-invalid');
+    if (!isPlainNoteName(name)) return err('person-name-invalid');
     return ok(name);
 }
 
