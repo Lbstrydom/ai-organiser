@@ -116,7 +116,9 @@ export const revisionMark = (r: Revision): string => `${r.at}|${r.decision}|${r.
 export function decidedSince(l: MeetingActionsLedger, key: string, seen: string | undefined): boolean {
     const rev = currentRevision(l, key);
     if (!rev || revisionMark(rev) === seen) return false;
-    return seen === undefined || l.entries[key].revisions.some((r) => revisionMark(r) === seen);
+    // A full history may have dropped the one that was seen: then it counts as behind, and the window reads again
+    const { revisions } = l.entries[key];
+    return seen === undefined || revisions.length >= MAX_REVISIONS || revisions.some((r) => revisionMark(r) === seen);
 }
 
 /** The ledger with one more revision for the key (history kept, capped at 20 by dropping the oldest settled ones). */
