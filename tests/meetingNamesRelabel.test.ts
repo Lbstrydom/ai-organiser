@@ -678,3 +678,18 @@ describe('moving actions in a note that is kept out', () => {
         expect(note(c)).toBe(was);
     });
 });
+
+describe('moving actions of a meeting whose words are kept out', () => {
+    it('writes nothing', async () => {
+        const { c, r } = await finished('names');
+        const v = await open(r);
+        const plan = r.names.planActions(v, speakers('Bo Lund', 'Anna Holm'), noChoices)!;
+        expect((await r.names.answer(idOf(1), 'named', named('Bo Lund', 'Anna Holm'), v.basis)).ok).toBe(true);
+        await rest(r);
+        const was = note(c);
+        const transcript = c.files.get([...c.files.keys()].find((p) => p.includes('(transcript)'))!)!;
+        c.settings.sweepExcludedTerms = [transcript.trim().split(/\s+/).at(-1)!.replace(/\W/g, '')];
+        expect(await r.processing.moveActions(pathOf(c), plan)).toEqual({ ok: false, error: 'plaud-process-kept-out' });
+        expect(note(c)).toBe(was);
+    });
+});

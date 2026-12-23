@@ -136,7 +136,8 @@ export function meetingTaskWire(input: { text: string; owner: string; kind: Acti
     const clean = (s: string, n: number): string => s.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
     const title = input.kind === 'waiting_for' ? `Waiting for ${clean(input.owner, 60)}: ${clean(input.text, 220)} (since ${input.today})` : clean(input.text, 300);
     // A time that is no day stays words, in the notes: the date field is only ever a day
-    const when = input.due ? '' : looseTimeOf(input.text);
+    const day = input.due && /^\d{4}-\d{2}-\d{2}$/.test(input.due) ? input.due : '';
+    const when = day ? '' : looseTimeOf(input.text);
     const notes = [`From meeting: ${clean(input.title, 120)}${input.recorded ? ` (${input.recorded})` : ''}`, when ? `When: ${when}` : '', input.why ? `Why: ${clean(input.why, 300)}` : '', input.at ? `At ${input.at} in the recording` : '', input.noteLink ?? ''].filter(Boolean).join('\n');
-    return { title, notes, ...(input.due && /^\d{4}-\d{2}-\d{2}$/.test(input.due) ? { due: input.due } : {}) };
+    return { title, notes, ...(day ? { due: day } : {}) };
 }

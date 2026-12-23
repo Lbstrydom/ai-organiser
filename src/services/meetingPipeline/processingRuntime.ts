@@ -229,7 +229,7 @@ export class ProcessingRuntime {
     /** Meetings whose last reading for a brief was paid for but no note content was made from it: a remake may use it once */
     private readonly readingUnused = new Set<string>();
     /** The last text that was made but not written because its actions had changed */
-    private unwritten: { key: string; content: NoteContent; until: number; inputs: string; parts?: RemakeLayout['parts'] } | null = null;
+    private readonly unwritten = new Map<string, { key: string; content: NoteContent; until: number; inputs: string; parts?: RemakeLayout['parts'] }>();
     /** The briefs a remake of the same talk made with the note's own lines kept (`withShown`): only theirs lose a line taken out meanwhile */
     private readonly keptShown = new WeakSet<ExecBriefV1>();
     /** Briefs in levels that kept the note's reading layers, with what the note's text keeps of them */
@@ -998,7 +998,7 @@ export class ProcessingRuntime {
         const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, written) : null;
         // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
         // document or setting makes the text stale, however soon the person tries again.
-        const keep = this.unwritten;
+        const keep = this.unwritten.get(entry.meetingId);
         // Start fresh never takes a text made before (nor its parts): it is made anew from the recording
         const reuse = how.fresh !== true && sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
         const making: Making = {};
@@ -1049,7 +1049,8 @@ export class ProcessingRuntime {
             if (done.ok && wrote.layout.brief && hasStoredBrief(plan.target)) await this.keepBrief(entry.meetingId, opts.writeId, wrote.layout.brief);
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
             if (done.ok) await this.writeAgendaCheck(notePath, made.value, signal);
-            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (making.digest ?? ''), ...(layout.parts ? { parts: layout.parts } : {}) } : null;
+            if (!done.ok && done.error === ACTIONS_CHANGED && sameText !== null) this.unwritten.set(entry.meetingId, { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (making.digest ?? ''), ...(layout.parts ? { parts: layout.parts } : {}) });
+            else this.unwritten.delete(entry.meetingId);
             return done;
         }
         const myNames = this.plugin.settings.meetingMyNames;
@@ -1195,7 +1196,7 @@ export class ProcessingRuntime {
         if (!kept.ok) return kept;
         if (request.moves.length === 0) return ok({});
         // As a remake: nothing of the meeting is written into a note that is kept out
-        if (!this.notePathAllowed(notePath)) return err('plaud-process-kept-out');
+        if (!this.notePathAllowed(notePath) || exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
         if (!done.ok) return err(done.error);
         return done.value.left === undefined ? ok(done.value.bottomKept ? { bottomKept: done.value.bottomKept } : {}) : err(done.value.left);
@@ -1348,6 +1349,8 @@ export class ProcessingRuntime {
                     if (late !== null) return err(late);
                     // The note on disk is still this meeting's: one replaced by another meeting's while the edit waited is left alone.
                     if (isMeetingNote(current)?.meetingId !== meetingId) return err('plaud-process-note-changed');
+                    // Kept out while the edit waited
+                    if (!this.notePathAllowed(w.notePath)) return err('plaud-process-kept-out');
                     // Moving actions or remaking: a note that does not say clearly which heading holds its actions is not changed.
                     if (!layoutGuard(current).ok) return err('meeting-note-layout-unclear');
                     // What a remake writes, for the note as it is now (a line taken out meanwhile is not written back)

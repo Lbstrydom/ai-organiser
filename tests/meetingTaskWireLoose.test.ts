@@ -14,6 +14,10 @@ describe('a loose time', () => {
         expect(wire(text).notes).not.toContain('When:');
     });
 
+    it('keeps the words when the date given is no day', () => {
+        expect(wire('Order the hedge plants in January', 'in January').notes).toContain('When: in January');
+    });
+
     it('adds no line beside a day', () => {
         expect(wire('Order the hedge plants in January', '2027-01-15').notes).not.toContain('When:');
     });
