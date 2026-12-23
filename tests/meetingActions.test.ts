@@ -178,7 +178,7 @@ describe('audit round 1 guards', () => {
     });
     it.each([
         ['Nora and Nina', 'mine'], ['Nina, Ben and Nora', 'mine'], ['Nina & Nora Ekdal', 'mine'], ['Nora / Nina', 'mine'], ['Nora, Nina', 'mine'],
-        ['Ekdal, Nora', 'mine'], ['Berg, Nora', 'other'], ['Nina and Ben', 'other'], ['Nina and Nora Berg', 'other'], ['Noraline and Nina', 'other'],
+        ['Ekdal, Nora', 'mine'], ['Nina, Nora', 'mine'], ['Berg, Nina', 'other'], ['Nina and Ben', 'other'], ['Nina and Nora Berg', 'other'], ['Noraline and Nina', 'other'],
         ['Everybody who was asked about the plan and Nora', 'other'],
     ])('a heading that names several: %s is %s', (heading, kind) => {
         expect(ownerKindOf(heading, ['Nora Ekdal'], false)).toBe(kind);

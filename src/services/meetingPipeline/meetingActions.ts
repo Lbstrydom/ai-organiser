@@ -70,12 +70,11 @@ export function ownerKindOf(heading: string, myNames: readonly string[], voice: 
 }
 
 /**
- * The people of a heading that names several ("Nina and Ben", "Nina, Ben"), or none when it reads as anything else. Two single words with
- * a comma may also be one name with the surname first ("Berg, Nina"): the second is then no person of its own, only the whole name is.
+ * The people of a heading that names several ("Nina and Ben", "Nina, Ben"), or none when it reads as anything else. A heading
+ * "Berg, Nina" can also be one name, surname first. For a reader called Nina it is then taken as hers: a row shown to one person too many
+ * is seen and unticked, a missed one is not seen at all.
  */
 function sharedOwners(heading: string): string[] {
-    const comma = /^([^\s,;&/+]+)\s*,\s*([^\s,;&/+]+)$/.exec(heading);
-    if (comma) return [comma[1], `${comma[2]} ${comma[1]}`];
     const parts = heading.split(/\s*[,;&/+]\s*|\s+and\s+/i).filter((p) => p !== '');
     return parts.length > 1 && parts.every((p) => p.split(/\s+/).length <= 4) ? parts : [];
 }

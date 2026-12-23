@@ -94,6 +94,9 @@ export function changeResult(diff: readonly DiffLine[], own: ReadonlyMap<string,
     const taken = new Set<number>();
     const left: Line[] = [];
     const pairs: Array<{ a: Line; b: Line; first: boolean }> = [];
+    // A line that stands where it stood can still have another owner, when the heading above it changed
+    const stayed = after.filter((l) => !l.moved);
+    before.filter((l) => !l.moved).forEach((a, i) => { if (!sameDetails(a, stayed[i])) pairs.push({ a, b: stayed[i], first: true }); });
     for (const a of before.filter((l) => l.moved)) {
         const free = (byWords.get(a.words) ?? []).filter((i) => !taken.has(i));
         const i = free.find((k) => sameDetails(a, fresh[k])) ?? free[0];
@@ -101,7 +104,9 @@ export function changeResult(diff: readonly DiffLine[], own: ReadonlyMap<string,
         taken.add(i);
         if (!sameDetails(a, fresh[i])) pairs.push({ a, b: fresh[i], first: true });
     }
-    const mayBeTheirs = left.filter((l) => (were.get(l.words) ?? 0) > (own?.get(l.words) ?? 0));
+    // As many lines of the same words can be the person's as the app did not write; the ones that go come first
+    const theirs = new Map([...were].map(([w, n]) => [w, n - (own?.get(w) ?? 0)]));
+    const mayBeTheirs = [...left, ...pairs.map((p) => p.a)].filter((l) => { const n = theirs.get(l.words) ?? 0; theirs.set(l.words, n - 1); return n > 0; });
 
     // Lines that come back in other words: each takes the free new line that shares most of its words
     const gone: Line[] = [];

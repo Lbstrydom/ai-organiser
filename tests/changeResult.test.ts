@@ -56,6 +56,18 @@ describe('whose line it was', () => {
     it('without a record it says that it does not know', () => { expect(of(app, '- Order the plants', null)).toMatchObject({ yours: null, gone: ['Paint the shed'] }); });
 });
 
+describe('found by the audit', () => {
+    it('another owner heading above an unchanged task is a change', () => {
+        expect(of('### Nina\n- [ ] Paint the shed', '### Ben\n- [ ] Paint the shed').changed).toContainEqual({ from: 'Paint the shed (Nina)', to: 'Paint the shed (Ben)' });
+    });
+    it('a line of the person that comes back with another date is named as theirs', () => {
+        expect(of('- [ ] Paint the shed [due:: 2027-01-02]', '- [ ] Paint the shed [due:: 2027-02-02]', new Map()).yours).toEqual(['Paint the shed']);
+    });
+    it('of two equal lines that go, only the one the app did not write is theirs', () => {
+        expect(of('- Bring cake\n- Bring cake', '- Buy tea', new Map([['bring cake', 1]]))).toMatchObject({ yours: ['Bring cake'], gone: ['Bring cake', 'Bring cake'] });
+    });
+});
+
 describe('the record of the lines the app wrote', () => {
     const disk = new Map<string, string>();
     let fail = false;

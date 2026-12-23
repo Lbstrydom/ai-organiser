@@ -125,6 +125,18 @@ describe('lists written other ways', () => {
     });
 });
 
+describe('two people or one, surname first', () => {
+    it.each([
+        ['Anna Berg, Bo Lund\nOrganizer', ['Anna Berg', 'Bo Lund']],
+        ['To: Anna Berg <anna.berg@example.com>, Bo Lund', ['Anna Berg', 'Bo Lund']],
+        ['Berg Lind, Anna Maria\nRequired\nLund, Bo\nRequired', ['Anna Maria Berg Lind', 'Bo Lund']],
+        ['Berg, Anna\nOrganizer', ['Anna Berg']],
+    ])('%j', (text, names) => { expect(parseInvite(text)).toEqual(names); });
+    it('a row\'s own "None" is no answer, also under "Accepted"', () => {
+        expect(readInvite('Accepted: 1\nLund, Bo\tOptional Attendee\tNone').rows).toEqual([{ name: 'Bo Lund', response: 'none' }]);
+    });
+});
+
 describe('who sent the invite', () => {
     it.each([
         'Mara Lind invited you', 'Mara Lind has invited you to Budget review', 'Sent by Mara Lind', 'Sent by: Mara Lind', 'Meeting organizer: Mara Lind',

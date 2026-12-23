@@ -12,14 +12,16 @@ export type NameSuggestion =
 
 interface Entry extends NameOption { known: string[] }
 
-/** Each invited person once, under the fuller of the invite's and the kept name. */
+/** Each invited person once, under the fuller of the invite's and the kept name, whatever the order the invite names them in. */
 function entries(c: CombinedPeople, invite: ReadonlyArray<{ name: string; id?: string }>): Entry[] {
     const out = new Map<string, Entry>();
     for (const i of invite) {
         const id = i.id === undefined ? undefined : c.finalId(i.id);
         const p: Person | undefined = (id ? c.people.get(id) : undefined) ?? keptPerson(c, i.name);
-        const name = p && !fullerName(p, i.name) ? p.name : i.name;
-        out.set(p?.id ?? sameNameKey(i.name), { name, ...(p ? { personId: p.id } : {}), known: [i.name, ...(p ? [p.name, ...p.aliases] : [])] });
+        const key = p?.id ?? sameNameKey(i.name);
+        const had = out.get(key);
+        const name = p && !fullerName(p, i.name) ? had?.name ?? p.name : i.name;
+        out.set(key, { name, ...(p ? { personId: p.id } : {}), known: [i.name, ...(had?.known ?? []), ...(p ? [p.name, ...p.aliases] : [])] });
     }
     return [...out.values()];
 }

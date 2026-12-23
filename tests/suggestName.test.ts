@@ -25,6 +25,11 @@ describe('with an invite', () => {
         expect(suggestName('Mara', [{ name: 'Mara', id: '1' }], kept(person('1', 'Mara Berg')))).toEqual({ kind: 'one', name: 'Mara Berg', personId: '1', sure: true });
     });
 
+    it.each([[['Mara Berg', 'Mara']], [['Mara', 'Mara Berg']]])('somebody the invite names twice keeps the full name: %j', (names) => {
+        const c = kept(person('1', 'Mara'));
+        expect(suggestName('Mara', names.map((name) => ({ name, id: '1' })), c)).toEqual({ kind: 'one', name: 'Mara Berg', personId: '1', sure: true });
+    });
+
     it('a surname spelled nearly the same is not sure', () => {
         expect(suggestName('Mara Lindt', invite('Mara Lind'), kept())).toEqual({ kind: 'one', name: 'Mara Lind', sure: false });
     });

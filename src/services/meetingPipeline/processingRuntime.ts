@@ -1876,11 +1876,8 @@ export class ProcessingRuntime {
             write: async (entry, content, signal) => {
                 // An agenda made for the Agenda check while the documents are now off would be lost: the note is made again, with the agenda in it
                 if (content.kind === 'meeting' && content.agendaCheck && !meetingDocumentsOn(plugin.settings)) return err(MADE_FOR_OTHER_SETTINGS);
-                const before = await this.vault.readText(entry.notePath);
                 const written = await this.writeNote(entry, content);
                 if (!written.ok || !written.value.writeId) return written;
-                const now = before.ok && before.value !== null ? await this.vault.readText(entry.notePath) : null;
-                if (before.ok && before.value !== null && now?.ok && now.value !== null) await keepAppLines(this.recordPorts(), entry.meetingId, before.value, now.value);
                 await this.keepWritten(written.value, content);
                 if (content.kind === 'meeting' && content.layout !== undefined) await this.keepBrief(entry.meetingId, written.value.writeId, content.brief);
                 // The agenda named with the meeting goes into the Agenda check of the note as written, before it is renamed
@@ -1929,10 +1926,16 @@ export class ProcessingRuntime {
         const importedTitle = (entry.source ?? entry.inbox)?.title ?? this.deps.plaudLedger().entries[entry.plaudId]?.title;
         return writeMeetingNote(entry, content, {
             readText: (p) => this.vault.readText(p),
-            editNote: async (path, baseline, recompute) => applyNoteEdit(plugin, {
-                kind: 'composite', filePath: path, baseline,
-                recompute: (current) => { const r = recompute(current); return r.ok ? ok({ content: r.value }) : err(r.error); },
-            }, { review: false }),
+            editNote: async (path, baseline, recompute) => {
+                // The texts of the edit itself: what the person typed before or after it is not the app's.
+                let made: { from: string; to: string } | null = null as { from: string; to: string } | null;
+                const edited = await applyNoteEdit(plugin, {
+                    kind: 'composite', filePath: path, baseline,
+                    recompute: (current) => { const r = recompute(current); made = r.ok ? { from: current, to: r.value } : null; return r.ok ? ok({ content: r.value }) : err(r.error); },
+                }, { review: false });
+                if (edited.ok && made) await keepAppLines(this.recordPorts(), entry.meetingId, made.from, made.to);
+                return edited;
+            },
             notePathAllowed: (p) => this.notePathAllowed(p),
             saveEntry: (e) => tp().saveEntry(e),
             uuid: () => crypto.randomUUID(),

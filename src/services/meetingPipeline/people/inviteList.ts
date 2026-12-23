@@ -25,7 +25,7 @@ export interface InviteText {
     stated: number | null;
 }
 
-const ANSWERS: ReadonlyArray<[InviteResponse, string]> = [['accepted', 'accepted'], ['tentative', 'tentative(?:ly accepted)?'], ['declined', 'declined'], ['none', "did(?:n['’]?t| not) respond|no response|not responded"]];
+const ANSWERS: ReadonlyArray<[InviteResponse, string]> = [['accepted', 'accepted'], ['tentative', 'tentative(?:ly accepted)?'], ['declined', 'declined'], ['none', "did(?:n['’]?t| not) respond|no response|not responded|none"]];
 const HEADER = new RegExp(`^(${ANSWERS.map(([, p]) => p).join('|')})\\s*(?::\\s*(\\d{1,4})|\\(\\s*(\\d{1,4})\\s*\\))$`, 'i');
 const answerOf = (text: string): InviteResponse | undefined => ANSWERS.find(([, p]) => new RegExp(`^(?:${p})$`, 'i').test(text.trim()))?.[0];
 const ROLE_LINE = /^\s*(?:(?:meeting )?organi[sz]er|(?:required|optional)(?: attendee)?)\s*$/i;
@@ -76,7 +76,7 @@ function oneName(entry: string): string | null {
 }
 
 /** A piece without `;` that may still hold several names with commas between them. */
-function splitCommas(piece: string, surnameFirst: boolean): string[] {
+function splitCommas(piece: string, surnameFirst: boolean, sure = false): string[] {
     // `Jane Doe <j@x>, Richard Roe <r@x>`
     if ((piece.match(/>/g)?.length ?? 0) > 1) return piece.match(/[^>]*>|[^>]+$/g) ?? [piece];
     const bare = piece.replace(ADDRESS, ' ').replace(/\([^()]*\)/g, ' ');
@@ -85,7 +85,11 @@ function splitCommas(piece: string, surnameFirst: boolean): string[] {
     const written = piece.split(',').filter((p) => p.trim() !== '');
     if (written.length > 1 && written.every((p) => p.includes('@'))) return written;
     if (parts.length < 2) return [piece];
+    // `Jane Doe <j@x>, Richard Roe`: what stands after an address and a comma is somebody else.
+    if (/@[^,]*,\s*[^\s,]/.test(piece)) return piece.split(',');
     const [left, right] = parts.map((p) => p.split(/\s+/).length);
+    // Two full names on one line: only a list that writes several names surname first makes them one person.
+    if (surnameFirst && !sure && left === 2 && right === 2 && !PARTICLE.test(parts[0]) && !piece.includes('@')) return piece.split(',');
     const oneReversed = parts.length === 2 && (surnameFirst || left === 1 || right === 1 || PARTICLE.test(parts[0]));
     return oneReversed ? [piece] : piece.split(',');
 }
@@ -126,7 +130,7 @@ export function readInvite(text: string): InviteText {
             const piece = column.replace(LABEL, ' ').trim();
             if (piece === '' || NOT_A_NAME.test(piece)) continue;
             // What the rest of the list does says nothing about a labelled line: `Required: A B, C D` is two people.
-            for (const entry of splitCommas(withoutInitials(piece), (surnameFirst && !LABEL.test(column)) || piece.includes('@'))) {
+            for (const entry of splitCommas(withoutInitials(piece), (surnameFirst && !LABEL.test(column)) || piece.includes('@'), reversed > 1)) {
                 const name = oneName(entry.replace(LABEL, ' '));
                 if (name === null) continue;
                 const response = own ?? section;
