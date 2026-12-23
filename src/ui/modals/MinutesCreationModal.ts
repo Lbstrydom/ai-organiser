@@ -54,7 +54,7 @@ import {
     DEEPGRAM_LARGE_FILE_WARN_BYTES,
     type DiarizationResult,
 } from '../../services/diarization/types';
-import { ParticipantListService, ParticipantList } from '../../services/participantListService';
+import { ParticipantListService, ParticipantList, participantListFolders } from '../../services/participantListService';
 import { FolderScopePickerModal } from './FolderScopePickerModal';
 import { enableAutoExpand } from '../../utils/uiUtils';
 import { validateTranscriptCompleteness } from '../../services/transcriptQualityService';
@@ -230,7 +230,8 @@ export class MinutesCreationModal extends Modal {
         // Support dependency injection for testing, with default implementations
         this.minutesService = deps?.minutesService ?? new MinutesService(plugin);
         this.dictionaryService = deps?.dictionaryService ?? new DictionaryService(app, getConfigFolderFullPath(plugin.settings));
-        this.participantListService = new ParticipantListService(app, getMinutesOutputFullPath(plugin.settings));
+        const [listFolder, ...olderListFolders] = participantListFolders(plugin.settings);
+        this.participantListService = new ParticipantListService(app, listFolder, olderListFolders);
         this.documentService = deps?.documentService ?? new DocumentExtractionService(app);
 
         this.state = {
