@@ -112,8 +112,8 @@ export function suggestSeries(note: SeriesNote, notes: readonly SeriesNote[]): S
 
 // ---- the index -----------------------------------------------------------------------------------------------------------------------
 
-/** `edits`: one note at a time. `answers`: one Yes or No at a time, each planned from what the one before it wrote. */
-interface State { notes: SeriesNote[] | null; written: Map<string, { value: string; was: unknown; at: number }>; edits: Promise<unknown>; answers: Promise<unknown> }
+/** `written`: the label written last and every value the cache may still show from before it. `edits`: one note at a time. `answers`: one Yes or No at a time, each planned from what the one before it wrote. */
+interface State { notes: SeriesNote[] | null; written: Map<string, { value: string; before: readonly unknown[]; at: number }>; edits: Promise<unknown>; answers: Promise<unknown> }
 const states = new WeakMap<object, State>();
 /** An open editor saves about two seconds after a change, and the metadata cache follows: until the cache says something new, what was written here counts. */
 const WRITTEN_MS = 15_000;
@@ -146,7 +146,7 @@ export function seriesIndex(plugin: AIOrganiserPlugin): readonly SeriesNote[] {
         const fm = metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
         if (fm?.['aio-meeting-id'] === undefined) continue;
         const mine = s.written.get(f.path);
-        if (mine && (fm[SAME_MEETING_KEY] !== mine.was || Date.now() - mine.at > WRITTEN_MS)) s.written.delete(f.path);
+        if (mine && (!mine.before.includes(fm[SAME_MEETING_KEY]) || Date.now() - mine.at > WRITTEN_MS)) s.written.delete(f.path);
         const n = seriesNote(f.path, f.basename, mine && s.written.has(f.path) ? { ...fm, [SAME_MEETING_KEY]: mine.value } : fm);
         if (n) found.push(n);
     }
@@ -218,7 +218,11 @@ async function writeLabel(plugin: AIOrganiserPlugin, note: SeriesNote, label: st
     const file = plugin.app.vault.getAbstractFileByPath(note.path);
     const was: unknown = file instanceof TFile ? (plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined)?.[SAME_MEETING_KEY] : undefined;
     const done = await editMeetingNote(plugin, note.path, note.meetingId, (text) => replacePropertyChecked(text, SAME_MEETING_KEY, [`${SAME_MEETING_KEY}: ${label}`]));
-    if (done.ok) stateOf(plugin).written.set(note.path, { value: label, was, at: Date.now() });
+    if (done.ok) {
+        const { written } = stateOf(plugin);
+        const last = written.get(note.path);
+        written.set(note.path, { value: label, before: [was, ...(last ? [...last.before, last.value] : [])].filter((v) => v !== label), at: Date.now() });
+    }
     return done;
 }
 

@@ -95,6 +95,20 @@ describe('the writes', () => {
         expect(both.every((r) => r.ok)).toBe(true);
         expect(membersOf(seriesIndex(p), seriesNoteAt(p, 'M2.md')!)).toHaveLength(3);
     });
+    it('two writes before the cache catches up: the first one showing up does not undo the second', async () => {
+        const w = new SeriesWorld();
+        for (const i of [1, 2]) w.note(`M${i}.md`, { id: i, day: `2026-12-0${i}` });
+        const p = w.make() as never;
+        w.freeze();
+        await joinSeries(p, 'M1.md', 'M2.md');
+        const joined = w.disk.get('M2.md')!;
+        await leaveSeries(p, 'M2.md');
+        const left = w.disk.get('M2.md')!;
+        w.disk.set('M2.md', joined); w.freeze(); w.disk.set('M2.md', left); w.changed();
+        expect(seriesNoteAt(p, 'M2.md')!.label).toBeNull();
+        w.freeze(); w.changed();
+        expect(seriesNoteAt(p, 'M2.md')!.label).toBeNull();
+    });
     it('while the cache lags what was written counts; a newer value from elsewhere wins at once', async () => {
         const w = new SeriesWorld();
         for (const i of [1, 2]) w.note(`M${i}.md`, { id: i, day: `2026-12-0${i}` });

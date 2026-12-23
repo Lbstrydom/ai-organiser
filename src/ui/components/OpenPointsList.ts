@@ -14,7 +14,7 @@ import { joinSeries, lastOf, leaveSeries, membersOf, roleOf, seriesIndex, series
 import { openCount, type NoteRef, type OpenList, type OpenRow } from '../../services/rhythm/openPoints';
 import { onMeetingsChanged } from '../../services/rhythm/personMeetings';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
-import type { Result } from '../../core/result';
+import { err, type Result } from '../../core/result';
 import { BringBackModal } from '../modals/BringBackModal';
 import { openSameMeeting } from '../modals/SameMeetingModal';
 import { openExistingNote } from '../utils/openExistingNote';
@@ -124,7 +124,7 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
         const wait = (on: boolean): void => { busy = on; for (const b of Array.from(box.querySelectorAll('button'))) b.disabled = on; };
         wait(true);
         status.setText('');
-        void work().then(async (res) => {
+        void work().catch((): Result<void> => err('write-failed')).then(async (res) => {
             if (gone) return;
             status.setText(res.ok ? done : fail(res.error));
             wait(false);

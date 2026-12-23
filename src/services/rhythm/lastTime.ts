@@ -137,12 +137,9 @@ export async function putBack(plugin: AIOrganiserPlugin, row: OpenRow): Promise<
     const keys = [row.key, ...row.older.map((o) => o.key)];
     const at = seriesNoteAt(plugin, row.from.path);
     if (!at) return err('target-missing');
-    const holders: string[] = [];
-    for (const n of membersOf(seriesIndex(plugin), at)) {
-        const held = await readNote(plugin, n);
-        if (!held) return err('series-note-unreadable');
-        if (keys.some((k) => held.takenOff.has(k))) holders.push(n.path);
-    }
+    const read = await Promise.all(membersOf(seriesIndex(plugin), at).map((n) => readNote(plugin, n)));
+    if (read.includes(null)) return err('series-note-unreadable');
+    const holders = read.flatMap((n) => (n && keys.some((k) => n.takenOff.has(k)) ? [n.ref.path] : []));
     let result: Result<void> = ok(undefined);
     let changed = false;
     for (const holder of holders) {
