@@ -292,7 +292,7 @@ export class PlaudService {
                 if (mode === 'auto' && outcome.status === 'imported' && (opts.present?.[rec.id]?.length ?? 0) + (opts.invites?.[rec.id]?.invited.length ?? 0) > 0) outcome = { ...outcome, presentUnused: true };
                 // Auto: the audio is fetched only when Plaud itself says the recording has no transcript (no plan, or not yet transcribed).
                 // Any other failure stays a failure: an ambiguous error must not send a recording's audio anywhere.
-                if (mode === 'auto' && outcome.status === 'failed' && outcome.code === 'plaud-transcript-empty') outcome = await this.importOneAudio(rec, signal, opts.kinds?.[rec.id], opts.present?.[rec.id], opts.invites?.[rec.id]);
+                if (mode === 'auto' && outcome.status === 'failed' && (outcome.code === 'plaud-transcript-none' || outcome.code === 'plaud-transcript-empty')) outcome = await this.importOneAudio(rec, signal, opts.kinds?.[rec.id], opts.present?.[rec.id], opts.invites?.[rec.id]);
                 items.push(outcome);
                 if (outcome.status === 'failed' && outcome.code && FATAL.has(outcome.code)) stop = outcome.code;
             }

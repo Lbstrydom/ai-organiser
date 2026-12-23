@@ -27,7 +27,7 @@ recorded: <YYYY-MM-DD>
 [00:01 - 00:13] Louis: …raw lines exactly as the tool prints them…
 ```
 
-No Plaud summary, no polished block. The CLI text is accepted only whole: a header, then only `[mm:ss - mm:ss] text` lines (the tool prints no hours, so the minutes of a long recording go past 99). Any other line rejects the transcript (`plaud-output-unreadable`) so a half transcript never looks complete. A line holding an owned-block marker, a Templater tag or inline script syntax is refused too, and the title (a heading) loses backticks, angle brackets and square brackets.
+No Plaud summary, no polished block. The CLI text is accepted only whole: a header, then only `[mm:ss - mm:ss] text` lines (the tool prints no hours, so the minutes of a long recording go past 99). Any other line rejects the transcript (`plaud-output-unreadable`) so a half transcript never looks complete. Two exact sentences of the tool are answers of their own: no transcript was made (`plaud-transcript-none`, as on an account without a paid plan) and not ready (`plaud-transcript-empty`). **Import as** "Plaud transcript, or audio when it has none" fetches the audio on both, and on nothing else. A line holding an owned-block marker, a Templater tag or inline script syntax is refused too, and the title (a heading) loses backticks, angle brackets and square brackets.
 
 ## Import as audio
 

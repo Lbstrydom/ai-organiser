@@ -803,6 +803,7 @@ export class MeetingNamesModal extends Modal {
         head.createEl('strong', { text: titleWithoutDay(v.title, v.recorded.slice(0, 10)) });
         if (v.recorded !== '') head.createSpan({ cls: 'ai-organiser-text-muted', text: ` · ${describeShortDay(v.recorded, Date.now())}` });
         if (this.canAdd() || this.plugin.settings.azureSpeechPhraseHints) this.drawOrigin(el, v);
+        if (v.cutInto !== null && v.speakers.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.cutIntoParts.replace('{count}', String(v.cutInto)) });
         if (this.problem !== null) el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(this.problem), attr: { role: 'alert' } });
         if (v.missing) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-names-answer-missing') });
         if (v.differing.length > 0) this.drawDiffering(el, v);

@@ -129,7 +129,7 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
             }
         };
         try {
-            await Promise.all(Array.from({ length: Math.min(SPLIT_MAX_PARALLEL, missing.length) }, () => worker()));
+            await Promise.all(Array.from({ length: Math.min(rec0.oneAtATime ? 1 : SPLIT_MAX_PARALLEL, missing.length) }, () => worker()));
         } finally {
             signal.removeEventListener('abort', onAbort);
             ports.dispose(src);

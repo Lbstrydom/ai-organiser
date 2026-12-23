@@ -265,6 +265,11 @@ describe('what the transcript says', () => {
         closeAll();
         expect(await shown('aio-transcript-model: default\naio-transcript-hints: 0\naio-transcript-hints-parts: 3/5')).toContain('Names and terms were used for 3 of 5 parts.');
         closeAll();
+        expect(await shown('aio-transcript-parts: 2')).toContain('This recording was cut into 2 parts');
+        expect(text()).toContain('one voice may appear as two speakers');
+        closeAll();
+        expect(await shown('aio-transcript-source: plaud')).not.toContain('was cut into');
+        closeAll();
         expect(await shown('aio-transcript-source: plaud', { meetingAddTranscript: false, meetingNamesFirst: true })).not.toContain(t.plaud);
     });
 });

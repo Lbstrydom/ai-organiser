@@ -81,7 +81,7 @@ import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxR
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
 import { ProcessingJournalStore } from './processingJournalStore';
-import { DIARIZED_MAX_BYTES, LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, isAudioTooLong, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
+import { DIARIZED_MAX_BYTES, LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, cutAfterTimeout, isAudioTooLong, isSpeechTimeout, TRANSCRIBE_TIMEOUT, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
 import { sameRecipient } from './meetingConsent';
 import { PHRASE_RULES, resolveSpeechModelRequest, sendsHints } from '../azure/speechModel';
 import type { DiarizationResult } from '../diarization/types';
@@ -1544,7 +1544,7 @@ export class ProcessingRuntime {
                         withoutPhrases: bare, onPhrasesRefused: refused });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
-                        return err('plaud-process-transcribe-failed');
+                        return err(isSpeechTimeout(String(res.error)) ? TRANSCRIBE_TIMEOUT : 'plaud-process-transcribe-failed');
                     }
                     const segments: StitchSegment[] = res.value.labelled.segments.map((s) => ({
                         startMs: s.startMs, endMs: s.endMs, text: s.text, ...(s.speaker ? { speaker: s.speaker } : {}), ...(s.words ? { words: s.words } : {}),
@@ -1681,7 +1681,9 @@ export class ProcessingRuntime {
                 if (!agreed.ok) return err(agreed.error);
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
-                const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: name, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers });
+                // A long recording is cut after a timeout (`transcribeRecording`), not sent whole again
+                const cuts = async (): Promise<boolean> => (await cutAfterTimeout(bytes, name.split('.').pop() ?? 'bin', { canSplit: checkSplitCapability, probeDuration: probeAudioDurationSec })) !== null;
+                const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: name, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers, stopOnGatewayTimeout: cuts });
                 if (res.ok) return ok(heardOf(res.value));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
@@ -1690,6 +1692,7 @@ export class ProcessingRuntime {
                 // a meeting without names is far better than no meeting. The plain provider is a separate consent recipient, so it is checked first.
                 // The service said the recording is longer than one request takes (the duration probe was unavailable or wrong).
                 if (isAudioTooLong(String(res.error))) return err('plaud-process-audio-too-long');
+                if (isSpeechTimeout(String(res.error))) return err(TRANSCRIBE_TIMEOUT);
                 if (!AUDIO_NOT_DECODED.test(String(res.error)) || signal.aborted) return err('plaud-process-transcribe-failed');
                 // First choice: send a copy it can read and keep the speaker labels.
                 const copy = await this.readableCopy(bytes, name, signal);
@@ -1702,14 +1705,14 @@ export class ProcessingRuntime {
                     const still = this.agreedTo('diarization', diarizationRecipient(now, plugin.settings));
                     if (!still.ok) return err(still.error);
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
-                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(copy.value.bytes), { signal, filename: copy.value.name, mimeType: copy.value.mime, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers });
+                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(copy.value.bytes), { signal, filename: copy.value.name, mimeType: copy.value.mime, timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: spelling, maxSpeakers: entry.maxSpeakers, stopOnGatewayTimeout: cuts });
                     if (again.ok) return ok(heardOf(again.value));
                     logger.warn('MeetingPipeline', `Speaker transcription of the ${copy.value.mime} copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                     if (isAudioTooLong(String(again.error))) return err('plaud-process-audio-too-long');
                     // A long recording without speakers is of little use: a fault of the moment is tried again, never settled for.
-                    if (copy.value.long && !AUDIO_NOT_DECODED.test(String(again.error))) return err('plaud-process-transcribe-failed');
+                    if (copy.value.long && !AUDIO_NOT_DECODED.test(String(again.error))) return err(isSpeechTimeout(String(again.error)) ? TRANSCRIBE_TIMEOUT : 'plaud-process-transcribe-failed');
                 } else if (copy.error === LONG_COPY_FAILED) return err('plaud-process-transcribe-failed');
                 const plainRoute: Route | null = bytes.byteLength <= PLAIN_DIRECT_MAX_BYTES ? 'plain' : (Platform.isMobile ? null : 'plain-chunked');
                 if (plainRoute === null) return err('plaud-process-transcribe-failed');

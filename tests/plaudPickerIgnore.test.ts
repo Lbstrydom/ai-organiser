@@ -174,3 +174,18 @@ it('puts Import and Ignore right under the recordings, before the sections below
     const close = control('close')[0];
     for (const n of [...below, control('import')[0]]) expect(before(n, close)).toBe(true);
 });
+
+it('says when a recording was cut, and what that can mean for the speakers', async () => {
+    const split = { partCount: 2 };
+    await open({ entries: [{ ...journal('transcribing'), split }] });
+    expect(text()).toContain('Cut into 2 parts, so one voice may appear as two speakers.');
+    document.body.replaceChildren();
+    await open({ entries: [journal('transcribing')] });
+    expect(text()).not.toContain('Cut into');
+});
+
+it('a timeout does not send the person to their provider and key', async () => {
+    await open({ entries: [{ ...journal('failed'), failedStage: 'transcribing', code: 'plaud-process-transcribe-timeout' }] });
+    expect(text()).toContain('took too long');
+    expect(text()).not.toContain('Check your transcription provider');
+});

@@ -55,6 +55,8 @@ export interface SplitRecord {
     snapshot: SplitSnapshot;
     /** The list was refused for a part: the others go without it. What was asked stays in the snapshot. */
     hintsRefused?: true;
+    /** Cut because the service took too long over the whole: its parts go one after the other, so a slow service gets less at once and a finished part is kept. */
+    oneAtATime?: true;
     /** Finished parts by index: the hash of the stored result and the model that answered. */
     done: Record<string, { sha256: string; model: 'default' | 'mai-transcribe' }>;
 }
@@ -177,6 +179,7 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
     const people = s.phrasePeople;
     if (people !== undefined && !(Array.isArray(people) && people.length <= MAX_PHRASE_PEOPLE && people.every((p) => typeof p === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(p)))) return null;
     if ((s.phraseRules !== undefined && s.phraseRules !== 1) || (raw.hintsRefused !== undefined && raw.hintsRefused !== true)) return null;
+    if (raw.oneAtATime !== undefined && raw.oneAtATime !== true) return null;
     // The numbers must describe a plan that covers the recording, or a resume would stitch a hole.
     if (raw.partSec <= raw.overlapSec || (raw.partCount - 1) * (raw.partSec - raw.overlapSec) + raw.partSec < raw.durationSec) return null;
     if (!isRecord(raw.done)) return null;
@@ -196,6 +199,7 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
             ...(s.phraseRules === 1 ? { phraseRules: 1 as const } : {}),
         },
         ...(raw.hintsRefused === true ? { hintsRefused: true as const } : {}),
+        ...(raw.oneAtATime === true ? { oneAtATime: true as const } : {}),
         done,
     };
 }

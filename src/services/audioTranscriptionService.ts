@@ -790,6 +790,8 @@ export interface FastTranscribeArgs {
     phrases?: string[];
     signal?: AbortSignal;
     timeoutMs?: number;
+    /** Asked after a 504: true ends the request there instead of sending the same audio again (the caller cuts it). */
+    stopOnGatewayTimeout?: () => Promise<boolean>;
 }
 
 /**
@@ -922,7 +924,7 @@ export async function fastTranscribeRequest(
             const info = parseAzureRateLimitHeaders(last.headers);
             logAzureRateLimitHeaders(info, 'azure-speech-stt');
             const retriable = last.status === 429 || (last.status >= 500 && last.status < 600);
-            if (!retriable || attempt >= SPEECH_MAX_RETRIES - 1) {
+            if (!retriable || attempt >= SPEECH_MAX_RETRIES - 1 || (last.status === 504 && (await args.stopOnGatewayTimeout?.()) === true)) {
                 // Long enough to keep the inner error code (the length refusal is read from it).
                 return err(`http-${last.status}: ${(last.text ?? '').slice(0, 500)}`);
             }

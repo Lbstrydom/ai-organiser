@@ -5580,6 +5580,7 @@ export interface Translations {
         speakersHeading: string;
         peopleHeading: string;
         whoWasThere: string;
+        cutIntoParts: string;
         clickSaysThere: string;
         clickNames: string;
         nextSpeaker: string;
@@ -5749,6 +5750,7 @@ export interface Translations {
         processingNotDone: string;
         processingPaused: string;
         processingRetry: string;
+        processingCut: string;
         processingRestart: string;
         processingRestartHint: string;
         processingRetryNeedsOn: string;

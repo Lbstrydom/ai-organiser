@@ -6,7 +6,8 @@ import { describe, it, expect } from 'vitest';
 import { err, ok, type Result } from '../src/core/result';
 import { planSplit, diarizedLimit, exceedsLimit } from '../src/services/azure/speechLimits';
 import type { JournalEntry, SplitRecord } from '../src/services/meetingPipeline/processingJournal';
-import { transcribeRecording, isAudioTooLong, type LongRecordingPorts, type Route, type TranscribePorts } from '../src/services/meetingPipeline/transcribeRecording';
+import type { PartResult } from '../src/services/meetingPipeline/longRecording';
+import { transcribeRecording, isAudioTooLong, isSpeechTimeout, type LongRecordingPorts, type Route, type TranscribePorts } from '../src/services/meetingPipeline/transcribeRecording';
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
 const SNAP: SplitRecord['snapshot'] = { recipient: { provider: 'azure-speech', host: 'r.cognitiveservices.azure.com', deployment: '' }, model: 'default', locale: null, maxSpeakers: 4, timestamps: 'word', phrasesSha256: null };
@@ -126,6 +127,70 @@ describe('Azure refuses a whole recording for its length', () => {
         expect(isAudioTooLong('http-400: {"message":"Audio duration exceeds the maximum."}')).toBe(true);
         expect(isAudioTooLong('http-422: {"code":"InvalidAudioFormat","message":"The audio could not be decoded."}')).toBe(false);
         expect(isAudioTooLong('http-400: {"message":"Invalid locale."}')).toBe(false);
+    });
+});
+
+describe('the speech service takes too long over a whole recording', () => {
+    const tookTooLong = async (): Promise<Result<never>> => err('plaud-process-transcribe-timeout');
+    it.each([2 * 3600 + 1, 4 * 3600 + 49 * 60, HOURS_4_50])('of %s seconds: cut in two in the same run, never sent whole again', async (sec) => {
+        const h = harness(sec, { whole: tookTooLong });
+        expect((await run(h)).ok).toBe(true);
+        expect(h.routes).toEqual(['diarized', 'part', 'part']);
+        const plan = h.saved.find((e) => e.split)!.split!;
+        expect([plan.partCount, plan.overlapSec]).toEqual([2, 600]);
+        expect(2 * plan.partSec - plan.overlapSec).toBeGreaterThanOrEqual(sec);
+        expect(plan.snapshot).toEqual(SNAP);
+        expect(plan.oneAtATime).toBe(true);
+        expect(h.files[0]).toContain('aio-transcript-parts: 2');
+    });
+    it.each([900, 2 * 3600])('a recording of %s seconds keeps its retries', async (sec) => {
+        const h = harness(sec, { whole: tookTooLong });
+        expect(await run(h)).toEqual(err('plaud-process-transcribe-timeout'));
+        expect(h.routes).toEqual(['diarized']);
+        expect(h.saved.some((e) => e.split)).toBe(false);
+    });
+    it.each<[string, Partial<LongRecordingPorts>]>([
+        ['FFmpeg is missing', { canSplit: async () => err('split-no-ffmpeg') }],
+        ['the length is unknown', { probeDuration: async () => err('probe-failed') }],
+    ])('says that it took too long when it cannot be cut because %s', async (_why, long) => {
+        const h = harness(HOURS_4_50, { whole: tookTooLong, long });
+        expect(await run(h)).toEqual(err('plaud-process-transcribe-timeout'));
+        expect(h.routes).toEqual(['diarized']);
+    });
+    it('asks the consent for parts, and sends none without it', async () => {
+        const h = harness(HOURS_4_50, { whole: tookTooLong, egress: (route) => (route === 'diarized-split' ? err('plaud-process-consent-stale') : ok(undefined)) });
+        expect(await run(h)).toEqual(err('plaud-process-consent-stale'));
+        expect(h.routes).toEqual(['diarized']);
+    });
+    it('a half that takes too long is tried again alone: no new cut, and the finished half is kept', async () => {
+        const store = new Map<number, PartResult>();
+        let slow = true;
+        const h = harness(HOURS_4_50, { whole: tookTooLong, long: {
+            transcribePart: async (_b, i) => { h.routes.push('part'); return i === 1 && slow ? err('plaud-process-transcribe-timeout') : ok({ segments: [{ startMs: 0, endMs: 5000, speaker: 'Speaker 1', text: 'alpha beta gamma delta' }], model: 'default' }); },
+            savePart: async (_e, i, part) => { store.set(i, part); return ok(`s${i}`); },
+            loadPart: async (_e, i) => { const part = store.get(i); return ok(part ?? null); },
+        } });
+        expect(await run(h)).toEqual(err('plaud-process-transcribe-timeout'));
+        const left = h.saved[h.saved.length - 1];
+        expect(Object.keys(left.split!.done)).toEqual(['0']);
+        h.routes.length = 0;
+        slow = false;
+        expect((await run(h, left)).ok).toBe(true);
+        expect(h.routes).toEqual(['part']);
+    });
+    it('sends the halves one after the other; parts cut for their length go two at a time as before', async () => {
+        const most = async (whole: () => Promise<Result<never>>): Promise<number> => {
+            let now = 0, max = 0;
+            const h = harness(HOURS_4_50, { whole, long: { transcribePart: async () => { max = Math.max(max, ++now); await new Promise((r) => setTimeout(r, 5)); now--; return ok({ segments: [{ startMs: 0, endMs: 5000, speaker: 'Speaker 1', text: 'alpha beta gamma delta' }], model: 'default' }); } } });
+            expect((await run(h)).ok).toBe(true);
+            return max;
+        };
+        expect(await most(tookTooLong)).toBe(1);
+        expect(await most(tooLong)).toBe(2);
+    });
+    it('is read from a 408, a 504 or our own limit, and from nothing else', () => {
+        for (const e of ['http-408: {"error":{"code":"Timeout"}}', 'http-504: ', 'http-504', 'timeout']) expect(isSpeechTimeout(e)).toBe(true);
+        for (const e of ['http-401: ', 'http-429: timeout', 'http-500: ', 'http-503: timeout', 'network: net::ERR_TIMED_OUT', 'aborted', 'http-422: AudioLengthLimitExceeded']) expect(isSpeechTimeout(e)).toBe(false);
     });
 });
 

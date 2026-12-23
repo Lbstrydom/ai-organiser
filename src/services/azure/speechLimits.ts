@@ -50,6 +50,11 @@ export const SPLIT_OVERLAP_SEC = 10 * 60;
  * lowest Azure has documented for this service.
  */
 export const SPLIT_REFUSED_PART_SEC = 2 * 3600;
+/**
+ * A recording longer than this is cut in two when the speech service took too long over it (a 408, a 504 or our own limit). Two hours is
+ * the length the plugin already trusts in one request; a shorter one gains little from a cut, which costs a speaker join.
+ */
+export const CUT_AFTER_TIMEOUT_SEC = SPLIT_REFUSED_PART_SEC;
 /** At most this many parts are in transcription at once. */
 export const SPLIT_MAX_PARALLEL = 2;
 /** The plugin splits recordings up to this long. */

@@ -92,6 +92,7 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
             mimeType: options.mimeType,
             signal: options.signal,
             timeoutMs: options.timeoutMs,
+            ...(options.stopOnGatewayTimeout ? { stopOnGatewayTimeout: options.stopOnGatewayTimeout } : {}),
         };
         const defaultCall = (phrases?: string[]): ReturnType<typeof fastTranscribeRequest> => fastTranscribeRequest({
             ...base,

@@ -12,14 +12,14 @@ vi.mock('../src/utils/audioToWav', async (orig) => ({
     ...(await orig<typeof import('../src/utils/audioToWav')>()),
     convertToWav: async () => ({ ok: true, value: new Uint8Array([2]) }),
 }));
-const sent = vi.hoisted(() => ({ calls: [] as Array<{ filename: string; mimeType?: string; maxSpeakers?: number }>, second: 'ok' }));
+const sent = vi.hoisted(() => ({ calls: [] as Array<{ filename: string; mimeType?: string; maxSpeakers?: number; stopOnGatewayTimeout?: () => Promise<boolean> }>, first: 'http-422: InvalidAudioFormat', second: 'ok' }));
 vi.mock('../src/services/diarization/diarizationSelection', async (orig) => ({
     ...(await orig<Record<string, unknown>>()),
     resolveDiarizationFor: async () => ({ kind: 'available', providerName: 'azure-speech' }),
     createDiarizationProviderFor: () => ({
-        transcribeWithDiarization: async (_a: unknown, _b: unknown, o: { filename: string; mimeType?: string; maxSpeakers?: number }) => {
+        transcribeWithDiarization: async (_a: unknown, _b: unknown, o: (typeof sent.calls)[number]) => {
             sent.calls.push(o);
-            if (sent.calls.length === 1) return { ok: false, error: 'http-422: InvalidAudioFormat' };
+            if (sent.calls.length === 1) return { ok: false, error: sent.first };
             if (sent.second !== 'ok') return { ok: false, error: sent.second };
             return { ok: true, value: { labelled: { segments: [{ startMs: 0, endMs: 1000, text: 'Hello', speaker: 'Speaker 1' }] } } };
         },
@@ -38,7 +38,7 @@ const run = (): ReturnType<Inner['transcribeProvider']> => {
 const HOURS = 3600;
 
 describe('a recording the speaker service cannot decode', () => {
-    beforeEach(() => { sent.calls = []; sent.second = 'ok'; plain.mockClear(); Object.assign(split, { sec: 60, ffmpeg: true, recode: true, recoded: 0 }); });
+    beforeEach(() => { sent.calls = []; sent.first = 'http-422: InvalidAudioFormat'; sent.second = 'ok'; plain.mockClear(); Object.assign(split, { sec: 60, ffmpeg: true, recode: true, recoded: 0 }); });
 
     it('goes as a WAV copy while that fits, as before', async () => {
         expect((await run()).ok).toBe(true);
@@ -52,11 +52,26 @@ describe('a recording the speaker service cannot decode', () => {
         expect(sent.calls[1]).toMatchObject({ filename: 'Garden day.mp3', mimeType: 'audio/mpeg', maxSpeakers: 10 });
         expect(plain).not.toHaveBeenCalled();
     });
-    it.each([['http-503: busy', 'plaud-process-transcribe-failed'], ['http-422: AudioLengthLimitExceeded', 'plaud-process-audio-too-long']])('long, and the copy fails with %s: tried again or cut, not settled for without speakers', async (second, error) => {
+    it.each([['http-503: busy', 'plaud-process-transcribe-failed'], ['http-422: AudioLengthLimitExceeded', 'plaud-process-audio-too-long'], ['http-408: Timeout', 'plaud-process-transcribe-timeout'], ['timeout', 'plaud-process-transcribe-timeout']])('long, and the copy fails with %s: tried again or cut, not settled for without speakers', async (second, error) => {
         split.sec = 4 * HOURS;
         sent.second = second;
         expect(await run()).toMatchObject({ ok: false, error });
         expect(plain).not.toHaveBeenCalled();
+    });
+    it.each([
+        ['http-408: {"error":{"code":"Timeout"}}', 'plaud-process-transcribe-timeout'], ['http-504: ', 'plaud-process-transcribe-timeout'], ['timeout', 'plaud-process-transcribe-timeout'],
+        ['http-401: ', 'plaud-process-transcribe-failed'], ['http-429: ', 'plaud-process-transcribe-failed'], ['network: net::ERR_TIMED_OUT', 'plaud-process-transcribe-failed'],
+    ])('the service answers %s: %s, one request, no other provider', async (first, error) => {
+        sent.first = first;
+        expect(await run()).toMatchObject({ ok: false, error });
+        expect(sent.calls).toHaveLength(1);
+        expect(plain).not.toHaveBeenCalled();
+    });
+    it.each([[4 * HOURS, true, true], [2 * HOURS, true, false], [4 * HOURS, false, false], [null, true, false]])('%s seconds, FFmpeg %s: a gateway timeout ends the request at once: %s', async (sec, ffmpeg, stop) => {
+        Object.assign(split, { sec, ffmpeg });
+        sent.first = 'timeout';
+        await run();
+        expect(await sent.calls[0].stopOnGatewayTimeout?.()).toBe(stop);
     });
     it('long, and the copy cannot be made: tried again later', async () => {
         split.sec = 4 * HOURS;
