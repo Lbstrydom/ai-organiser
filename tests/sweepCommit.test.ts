@@ -375,3 +375,23 @@ describe('mergeExportStates: an export changes task states and nothing else', ()
 		expect(mergeExportStates(waiting, oneFails).tasks.map((t) => t.state)).toEqual(['reported', 'failed']); // only what the export reached
 	});
 });
+
+describe('a task that sends only its approval snapshot', () => {
+	const long = `I must ship the report.\n${'Filler line of talk.\n'.repeat(1200)}`;
+
+	it('is not held back for the length of a note that is never sent', async () => {
+		const h = makePlugin({}, { 'Inbox/a.md': long });
+		expect(long.length).toBeGreaterThan(20_000);
+		expect(await checkSource(h.plugin, 'Inbox/a.md', 'stale', true)).toBe('ok');
+		// a task that sends from the note is still bound by the cap
+		expect(await checkSource(h.plugin, 'Inbox/a.md', await hash(long))).toBe('excluded');
+	});
+
+	it('keeps every other keep-out check', async () => {
+		for (const over of [{ sweepExcludedTerms: ['ship the report'] }, { sweepExcludedFolders: ['Inbox'] }, { protectedFolders: ['Inbox'] }]) {
+			const h = makePlugin(over, { 'Inbox/a.md': long });
+			expect(await checkSource(h.plugin, 'Inbox/a.md', 'stale', true)).toBe('excluded');
+		}
+		expect(await checkSource(makePlugin().plugin, 'Inbox/gone.md', 'stale', true)).toBe('missing');
+	});
+});

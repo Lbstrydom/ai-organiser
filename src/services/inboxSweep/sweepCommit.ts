@@ -346,7 +346,8 @@ export async function checkSource(plugin: AIOrganiserPlugin, sourcePath: string,
     } catch {
         return 'missing';
     }
-    const policy = sweepPolicy(plugin);
+    // A task that sends its approval snapshot never sends the note, so its length is no reason to hold it; every other keep-out rule stands.
+    const policy = snapshotSend ? { ...sweepPolicy(plugin), maxNoteChars: Number.MAX_SAFE_INTEGER } : sweepPolicy(plugin);
     const revision = await policyRevisionOf(policy);
     const snap = await buildSnapshot(file.path, text, revision);
     if (!guardSnapshot(snap, policy, revision).allowed) return 'excluded';
