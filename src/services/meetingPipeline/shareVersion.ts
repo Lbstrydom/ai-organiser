@@ -4,8 +4,10 @@
  * shown is what goes out. The note is never changed.
  */
 import { sameOwnerHeading } from './meetingActions';
+import { YOUR_MOVE_PREFIX } from './execBriefShape';
 import type { Block, DocumentAction, MeetingDocument, Run, Section } from './meetingDocument';
 import { NO_OWNER } from './meetingNoteFormat';
+import { MINE_HEADING } from './noteHeadings';
 
 type SectionKey = Section['id'];
 /** The words the shared version adds to the note's own, used by the window, the copy and Word alike */
@@ -14,6 +16,10 @@ export interface ShareLabels {
     sections: Record<SectionKey | 'next' | 'asked', string>;
     /** The heading over actions that have no person */
     nobody: string;
+    /** The name over the user's own actions while the app does not know their name: "Your actions" would be the reader's */
+    unnamed: string;
+    /** After the name of a person who has actions and was not at the meeting */
+    away: string;
     /** "due {date}" */
     due: string;
     dateNeeded: string;
@@ -27,7 +33,7 @@ export interface ShareLabels {
 export interface ShareRow { id: string; parent?: string; kind: 'section' | 'person' | 'group' | 'line'; depth: number; runs: Run[]; /** which section, for a `section` row */ section?: SectionKey }
 
 /** One person's actions; `owner` is null for those nobody has taken */
-export interface ActionGroup { owner: string | null; actions: DocumentAction[] }
+export interface ActionGroup { owner: string | null; away: boolean; actions: DocumentAction[] }
 
 type Piece = Block | { type: 'action'; action: DocumentAction };
 interface Node { row: ShareRow; children: Node[]; make: (kept: Piece[]) => Piece[] }
@@ -38,6 +44,8 @@ export interface ShareSnapshot {
     rows: ShareRow[];
     /** Is there anything beyond the first page? */
     hasDetails: boolean;
+    /** The user's own actions are in it and the app does not know their name */
+    unnamed: boolean;
     doc: Omit<MeetingDocument, 'sections'>;
     sections: SectionNode[];
 }
@@ -56,10 +64,19 @@ export function actionGroups(actions: readonly DocumentAction[]): ActionGroup[] 
         const name = a.owner.trim();
         const owner = name === '' || sameOwnerHeading(name, NO_OWNER) ? null : name;
         const found = groups.find((g) => (owner === null || g.owner === null ? g.owner === owner : sameOwnerHeading(g.owner, owner)));
-        if (found) found.actions.push(a);
-        else groups.push({ owner, actions: [a] });
+        if (found) { found.actions.push(a); found.away ||= a.away === true; } else groups.push({ owner, away: a.away === true, actions: [a] });
     }
     return groups.sort((a, b) => Number(a.owner === null) - Number(b.owner === null));
+}
+
+/** The line over a person's actions, the same in the window, the copy and Word */
+export const personRuns = (g: Pick<ActionGroup, 'owner' | 'away'>, labels: ShareLabels): Run[] => [{ text: `${g.owner ?? labels.nobody}${g.away && g.owner !== null ? ` (${labels.away})` : ''}` }];
+
+/** The user's own heading without a name, as a person among the others; and what is said of a person is said of all their actions, so a line taken out never changes it. */
+function withPeople(actions: readonly DocumentAction[], labels: ShareLabels): DocumentAction[] {
+    const named = actions.map((a) => (sameOwnerHeading(a.owner, MINE_HEADING.slice(3)) ? { ...a, owner: labels.unnamed } : a));
+    const away = new Set(actionGroups(named).filter((g) => g.away).flatMap((g) => g.actions));
+    return named.map((a) => (away.has(a) ? { ...a, away: true as const } : a));
 }
 
 /** An action as it reads everywhere: its text, struck through when done, the date and "done" in brackets, and its reason on a line below. */
@@ -132,6 +149,16 @@ function withoutHeadDay(blocks: Block[], date: string | undefined): Block[] {
     return runs.length === 0 ? blocks.slice(1) : [{ ...first, runs }, ...blocks.slice(1)];
 }
 
+const OWN_LINE = YOUR_MOVE_PREFIX.replace(/^- /, '');
+/** What a brief note says to its reader is wrong for anybody else: "Your move", which only repeats an action, goes, and "Added by you" is "Added". */
+function forOthers(blocks: readonly Block[]): Block[] {
+    return blocks.flatMap((b): Block[] => {
+        if (b.type !== 'item') return [b];
+        if (textOf(b.runs).startsWith(OWN_LINE)) return [];
+        return [{ ...b, runs: b.runs.map((r, i) => (i === 0 ? { ...r, text: r.text.replace(/^Added by you\b/, 'Added') } : r)) }];
+    });
+}
+
 /** Is this one topic of a note in levels: a title with something under it? */
 export const isTopic = (b: Block): b is Extract<Block, { type: 'box' }> => b.type === 'box' && b.title.length > 0;
 
@@ -197,7 +224,7 @@ export function shareSnapshot(doc: MeetingDocument, labels: ShareLabels): ShareS
         const lines = (list: readonly DocumentAction[], under: string, depth: number): Node[] => list.map((action) => ({ row: add({ parent: under, kind: 'line', depth, runs: actionRuns(action, labels) }), make: () => [{ type: 'action' as const, action }], children: [] }));
         if (doc.kind === 'voice') return lines(actions, parent, 1);
         return actionGroups(actions).map((g) => {
-            const row = add({ parent, kind: 'person', depth: 1, runs: [{ text: g.owner ?? labels.nobody }] });
+            const row = add({ parent, kind: 'person', depth: 1, runs: personRuns(g, labels) });
             return { row, make: (kept) => kept, children: lines(g.actions, row.id, 2) };
         });
     };
@@ -209,17 +236,18 @@ export function shareSnapshot(doc: MeetingDocument, labels: ShareLabels): ShareS
         const from = rows.length;
         const row = add({ kind: 'section', depth: 0, runs: [{ text: sectionTitle(doc, id, labels.sections) }], section: id });
         let children: Node[];
-        if (s.id === 'actions') children = actionNodes(s.actions.map((a) => ({ ...a, runs: withoutTime(a.runs), ...(a.why ? { why: textOf(withoutTime([{ text: a.why }])) } : {}) })), row.id);
+        if (s.id === 'actions') children = actionNodes(withPeople(s.actions, labels).map((a) => ({ ...a, runs: withoutTime(a.runs), ...(a.why ? { why: textOf(withoutTime([{ text: a.why }])) } : {}) })), row.id);
         else {
             const cleaned = clean(s.blocks, labels.formatDate);
-            const blocks = id === 'inShort' ? withoutHeadDay(cleaned, doc.date) : cleaned;
+            const blocks = id === 'inShort' ? withoutHeadDay(cleaned, doc.date) : doc.layout === 'brief' ? forOthers(cleaned) : cleaned;
             // Word folds everything under a topic's title, so whatever is not a topic comes first: nothing is hidden under a title it does not belong to
             children = nodes(id === 'topics' ? [...blocks.filter((b) => !isTopic(b)), ...blocks.filter(isTopic)] : blocks, row.id, 1);
         }
         if (children.length === 0) rows.length = from;
         else sections.push({ row, id, details: DETAILS.includes(id), children });
     }
-    return { rows, hasDetails: sections.some((s) => s.details), doc: { kind: doc.kind, ...(doc.layout ? { layout: doc.layout } : {}), title: doc.title, ...(doc.date ? { date: doc.date } : {}), leftOut: doc.leftOut }, sections };
+    const unnamed = doc.sections.some((s) => s.id === 'actions' && s.actions.some((a) => sameOwnerHeading(a.owner, MINE_HEADING.slice(3))));
+    return { rows, unnamed, hasDetails: sections.some((s) => s.details), doc: { kind: doc.kind, ...(doc.layout ? { layout: doc.layout } : {}), title: doc.title, ...(doc.date ? { date: doc.date } : {}), leftOut: doc.leftOut }, sections };
 }
 
 /** Which rows are shown: all of them, or the first page alone */

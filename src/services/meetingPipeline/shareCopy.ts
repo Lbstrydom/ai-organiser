@@ -3,7 +3,7 @@
  * text. Every word is escaped, never read as markup. Only simple tags, because both programs drop or change the rest.
  */
 import type { Block, DocumentAction, MeetingDocument, Run } from './meetingDocument';
-import { actionGroups, actionRuns, sectionTitle, type ShareLabels } from './shareVersion';
+import { actionGroups, actionRuns, personRuns, sectionTitle, type ShareLabels } from './shareVersion';
 import { escapeHtml } from './teamCopy';
 
 export interface ShareCopy { html: string; plain: string }
@@ -91,8 +91,8 @@ class Writer {
         }
     }
     actions(actions: readonly DocumentAction[], people: boolean, labels: ShareLabels): void {
-        for (const g of people ? actionGroups(actions) : [{ owner: null, actions }]) {
-            if (people) this.heading('p', [{ text: g.owner ?? labels.nobody }]);
+        for (const g of people ? actionGroups(actions) : [{ owner: null, away: false, actions }]) {
+            if (people) this.heading('p', personRuns(g, labels));
             const lines = g.actions.map((a) => actionRuns(a, labels));
             this.html.push(`<ul>${lines.map((r) => `<li>${htmlRuns(r)}</li>`).join('')}</ul>`);
             this.plain.push(...lines.map((r) => `- ${plainRuns(r, '  ')}`));

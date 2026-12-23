@@ -17,7 +17,23 @@ vi.mock('../src/utils/desktopRequire', async () => {
     };
 });
 
-import { currentNoteText, documentSizes, exportMeetingToWord, leftOutText, shareLabels } from '../src/commands/meetingWordExport';
+/** The window of these tests: it takes nothing out, asks for the details and saves at once */
+const share = vi.hoisted(() => ({ leftOut: '', main: '', opened: 0, done: Promise.resolve(false) }));
+vi.mock('../src/ui/modals/ShareMeetingModal', () => ({
+    ShareMeetingModal: class {
+        constructor(_app: unknown, private readonly o: ShareMeetingOptions) {}
+        open(): void {
+            share.leftOut = this.o.leftOut;
+            share.main = this.o.main;
+            share.opened++;
+            share.done = this.o.run('word', selected(this.o.snapshot, { details: true, out: new Set() }));
+        }
+    },
+}));
+
+import { currentNoteText, documentSizes, leftOutText, shareLabels } from '../src/commands/meetingWordExport';
+import { openShareMeeting } from '../src/commands/shareMeetingCommand';
+import type { ShareMeetingOptions } from '../src/ui/modals/ShareMeetingModal';
 import { registerMinutesCommands } from '../src/commands/minutesCommands';
 import { setActiveProtection } from '../src/core/protectedPaths';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
@@ -371,12 +387,13 @@ function world(text: string, over: { editor?: string; mode?: 'source' | 'preview
     } as unknown as AIOrganiserPlugin;
     return w;
 }
+const exportMeetingToWord = async (plugin: AIOrganiserPlugin): Promise<void> => { await openShareMeeting(plugin, 'word'); await share.done; };
 const settle = async (): Promise<void> => { for (let i = 0; i < 200 && mockNotices.length === 0; i++) await new Promise((r) => setTimeout(r, 5)); };
 
 describe('the command', () => {
     beforeEach(() => { mockNotices.length = 0; desktop.written = []; desktop.writeFails = false; desktop.links = {}; desktop.dialog = null; Platform.isMobile = false; setActiveProtection(null); });
 
-    it('asks where to save, starting beside the note, and names the place and what was left out', async () => {
+    it('asks where to save, starting beside the note, and names the place; the window says what was left out', async () => {
         let asked = '';
         desktop.dialog = (o) => { asked = o.defaultPath; return Promise.resolve({ canceled: false, filePath: 'D:\\Out\\m.docx' }); };
         const w = world(note(CLASSIC, { end: '\n## My notes\n\nx\n' }));
@@ -384,7 +401,8 @@ describe('the command', () => {
         expect(asked).toBe('C:\\Vault\\0 Inbox\\2026-12-10 Budget review.docx');
         expect(desktop.written).toEqual(['D:\\Out\\m.docx']);
         expect(w.created).toEqual([]);
-        expect(mockNotices).toEqual(['Meeting exported to word: D:\\Out\\m.docx\nLeft out, as it is not part of the meeting sections: "My notes".']);
+        expect(mockNotices).toEqual(['Meeting exported to word: D:\\Out\\m.docx']);
+        expect([share.leftOut, share.main]).toEqual(['Left out, as it is not part of the meeting sections: "My notes".', 'word']);
     });
 
     it('reads unsaved edits from an editing pane, and the file when the note is in Reading view', async () => {
@@ -501,16 +519,19 @@ describe('the command', () => {
         const { cachedRead } = w.plugin.app.vault;
         w.plugin.app.vault.cachedRead = () => Promise.reject(new Error('gone'));
         await exportMeetingToWord(w.plugin);
-        expect(mockNotices[0]).toContain('could not be made');
+        expect(mockNotices[0]).toContain('could not be prepared for sharing');
         w.plugin.app.vault.cachedRead = cachedRead;
         await exportMeetingToWord(w.plugin);
         expect(w.created).toHaveLength(1);
     });
 
-    it('one export at a time', async () => {
+    it('two clicks open one window', async () => {
         Platform.isMobile = true;
         const w = world(note(CLASSIC));
-        await Promise.all([exportMeetingToWord(w.plugin), exportMeetingToWord(w.plugin)]);
+        share.opened = 0;
+        await Promise.all([openShareMeeting(w.plugin, 'word'), openShareMeeting(w.plugin, 'word')]);
+        await share.done;
+        expect(share.opened).toBe(1);
         expect(w.created).toHaveLength(1);
     });
 
@@ -582,11 +603,13 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
         expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs)])).toEqual([['Louis Strydom', 'Send the revised numbers'], ['Anna', 'Check the tariff'], ['Unassigned', 'Book a room']]);
         const seen = visible(await xmlOf(brief));
         for (const s of [
-            'Bottom line', 'The pilot ships in March', 'Your move: Send the revised numbers', 'Decided', 'Ship the pilot in March', 'Added 18 Dec: The board agreed too',
+            'Bottom line', 'The pilot ships in March', 'Send the revised numbers', 'Decided', 'Ship the pilot in March', 'Added 18 Dec: The board agreed too',
             'Still open', 'Risk: The supplier may be late', 'Next steps', 'Agenda', 'Agenda: 1 of 3 covered', 'Worth knowing', 'The plant runs at 18 MW', 'Output: 22 MW',
             'Added since the meeting', 'Call the vendor', 'Started on it', 'Detailed minutes', 'Agenda by point', 'The site visit was good', 'Book the room',
         ]) expect(seen).toContain(s);
         for (const m of MARKUP) expect(seen).not.toMatch(m);
+        // What speaks to the person whose note it is does not go to others
+        expect(seen).not.toContain('Your move');
         // The classic headings are not invented for a brief note, and no top section is drawn as a box
         expect(seen).not.toMatch(/^At a glance$/m);
         expect(seen).not.toMatch(/^Actions$/m);

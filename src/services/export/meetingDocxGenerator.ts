@@ -6,7 +6,7 @@ import type { FileChild as DocxFileChild, IParagraphOptions, Paragraph as DocxPa
 import { err, ok, type Result } from '../../core/result';
 import { logger } from '../../utils/logger';
 import { MAX_LIST_LEVEL, type Block, type DocumentAction, type MeetingDocument, type Run } from '../meetingPipeline/meetingDocument';
-import { actionGroups, actionRuns, isTopic, sectionTitle, type ShareLabels } from '../meetingPipeline/shareVersion';
+import { actionGroups, actionRuns, isTopic, personRuns, sectionTitle, type ShareLabels } from '../meetingPipeline/shareVersion';
 import { safeHex } from '../presentationIr/themeSafe';
 
 export interface MeetingDocxOptions {
@@ -185,8 +185,8 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
 
     /** By person, as in the copy for Teams, so both read the same */
     const renderActions = (actions: readonly DocumentAction[], sink: DocxFileChild[]): void => {
-        for (const g of doc.kind === 'meeting' ? actionGroups(actions) : [{ owner: null, actions }]) {
-            if (doc.kind === 'meeting') sink.push(new Paragraph({ children: runs([{ text: g.owner ?? labels.nobody, bold: true }]), keepNext: true, spacing: { before: 120, after: 40 } }));
+        for (const g of doc.kind === 'meeting' ? actionGroups(actions) : [{ owner: null, away: false, actions }]) {
+            if (doc.kind === 'meeting') sink.push(new Paragraph({ children: runs(personRuns(g, labels), { bold: true }), keepNext: true, spacing: { before: 120, after: 40 } }));
             for (const x of g.actions) sink.push(new Paragraph({ children: runs(actionRuns(x, labels)), spacing: { after: 40 }, numbering: { reference: 'bullets', level: 0 } }));
         }
     };

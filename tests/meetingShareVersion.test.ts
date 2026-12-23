@@ -10,6 +10,7 @@ import { generateMeetingDocx } from '../src/services/export/meetingDocxGenerator
 import { parseMeetingDocument, type Block, type MeetingDocument, type Run, type Section } from '../src/services/meetingPipeline/meetingDocument';
 import { buildActionsCopy, buildShareCopy } from '../src/services/meetingPipeline/shareCopy';
 import { rowState, rowsAbove, rowsUnder, selected, shareSnapshot, toggle, visibleRows, type ShareSnapshot } from '../src/services/meetingPipeline/shareVersion';
+import { isOrderTwo, toOrderOne, toOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
 import { FRONT, MINE, levelsNote } from './helpers/levelsNote';
 
 const LABELS = shareLabels({ t: en } as never);
@@ -44,7 +45,10 @@ const rowsText = (snap: ShareSnapshot, details: boolean, out: ReadonlySet<string
 
 const CLASSIC = `${FRONT}\n# Garden plans\n\nPRIVATE above\n\n<!-- aio:meeting-glance write=w1 -->\n## At a glance\n\n> [!aio-purpose] Purpose\n> Agree the hedge\n\n> [!aio-next] Next steps\n> - Order the plants (01:20)\n> - Dig\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Ben\n- [ ] Ask for a quote [due:: 2026-12-18] ^aio-aaaaaa\n\n### Unassigned\n- [ ] Book the hall ^aio-bbbbbb\n\n### Anna Berg\n- [x] Tidy the shed ^aio-cccccc\n\n<!-- aio:meeting-minutes write=w1 -->\n## Detailed minutes\n\n**Date:** 2026-12-10\n\n### The hedge\n\n- Plants\n    - Yew\n    - Box\n- Tools\n\n1. First\n2. Second\n3. Third\n\n| Plant | Cost |\n|---|---|\n| Yew | 40 |\n| Box | 25 |\n\n### The fence\n\nLunch is at (12:30)\n\n\`\`\`\n<b>code</b>\n\`\`\`\n\n<!-- /aio:meeting-minutes -->\n\n## My notes\n\nPRIVATE note\n`;
 const VOICE = `---\naio-meeting-id: 00000000-0000-4000-8000-000000000001\naio-note-type: voice\nsource: plaud\nrecorded: 2026-12-10\n---\n# Garden thoughts\n\n<!-- aio:voice write=w1 -->\n## Summary\n\nPlant in spring\n\n## Ideas and points\n\n- A pond\n\n<!-- /aio:voice -->\n\n## Actions\n- [ ] Call Ben ^aio-aaaaaa\n`;
-const NOTES: Array<[string, MeetingDocument]> = [['levels', parse(levelsNote())], ['info', parse(levelsNote({ layout: 'info' }))], ['classic', parse(CLASSIC)], ['voice', parse(VOICE, 'voice')]];
+const BRIEF = `${FRONT.replace('source: plaud', 'aio-layout: brief\nsource: plaud')}\n# Garden plans\n\n<!-- aio:meeting-glance write=w1 -->\n## Bottom line\n\n- The hedge comes first\n- Your move: Order the plants\n\n## Decided\n\n- Plant in spring\n- Added by you: Yew it is\n\n## Still open\n\n- Who pays\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna Berg\n- [ ] Order the plants [due:: 2026-12-18] ^aio-aaaaaa\n    - [ ] Ask Ben for the price ^aio-bbbbbb\n\n### Unassigned\n- [x] Book the hall ^aio-cccccc\n\n<!-- aio:meeting-minutes write=w1 -->\n## Worth knowing\n\n- The shed leaks\n\n## Detailed minutes\n\nLong talk (03:10)\n<!-- /aio:meeting-minutes -->\n`;
+const ONE = toOrderOne(levelsNote(), MINE);
+const TWO = toOrderTwo(ONE, MINE);
+const NOTES: Array<[string, MeetingDocument]> = [['levels, order two', parse(TWO)], ['levels, order one', parse(ONE)], ['brief', parse(BRIEF)], ['info', parse(levelsNote({ layout: 'info' }))], ['classic', parse(CLASSIC)], ['voice', parse(VOICE, 'voice')]];
 
 describe('what is shown is what goes out', () => {
     /** The same choices every run */
@@ -87,7 +91,55 @@ describe('what is shown is what goes out', () => {
             const text = `${buildShareCopy(all, LABELS).html}\n${buildShareCopy(all, LABELS).plain}`;
             for (const m of [/\^aio-/, /\[(?:due|at)::/, /<!--/, /Transcript/, /\[\[/, /x\.mp3/, /PRIVATE/, /\*\*/, /\(0\d:\d\d\)/]) expect(text).not.toMatch(m);
         }
-        expect(NOTES[2][1].leftOut).toEqual([{ where: 'above', heading: '' }, { where: 'section', heading: 'My notes' }]);
+        expect(parse(CLASSIC).leftOut).toEqual([{ where: 'above', heading: '' }, { where: 'section', heading: 'My notes' }]);
+    });
+});
+
+describe('every layout gives the same short version', () => {
+    const short = (text: string, myNames: string[] = MINE): string => {
+        const r = parseMeetingDocument(text, { kind: 'meeting', basename: '2026-12-10 Garden plans', myNames });
+        if (!r.ok) throw new Error(r.error);
+        return buildShareCopy(selected(snapOf(r.value), { details: false, out: new Set() }), LABELS).plain;
+    };
+
+    it('a note in levels: people by name, no owner last, reasons and who was away, the same in both orders', () => {
+        expect([isOrderTwo(TWO), isOrderTwo(ONE)]).toEqual([true, false]);
+        expect(short(TWO)).toBe([
+            'Garden plans', '10 December 2026', '', 'In short', 'Attendees: Anna Berg', '- 1 decided · 1 still open', '', 'Decided', '- The hedge is planted in spring', '',
+            'Still open', '- Who pays for the water', '', 'Actions', '', 'Anna Berg', '- Order the hedge plants (due 18 Dec 2026)', '  Why: The planting window closes soon.', '',
+            'Ben (was not at the meeting)', '- Ask for a quote on the fence (date needed)', '  Why: Ben knows the supplier.', '- Tidy the shed', '', 'Needs an owner', '- Book the hall (date needed)',
+        ].join('\n'));
+        expect(short(ONE)).toBe(short(TWO));
+    });
+
+    it('a brief note: nothing in it speaks to the person whose note it is, and an action under another goes out too', () => {
+        expect(short(BRIEF)).toBe([
+            'Garden plans', '10 December 2026', '', 'Bottom line', '- The hedge comes first', '', 'Decided', '- Plant in spring', '- Added: Yew it is', '', 'Still open', '- Who pays', '',
+            'Next steps', '', 'Anna Berg', '- Order the plants (due 18 Dec 2026)', '- Ask Ben for the price', '', 'Needs an owner', '- Book the hall (done)',
+        ].join('\n'));
+    });
+
+    it('an action under another one goes out in order two as well, and text typed there is named, not sent', () => {
+        const nested = TWO.replace('  - Why: The planting window closes soon.', '  - Why: The planting window closes soon.\n  - [ ] Ask the nursery ^aio-dddddd\n  - my own remark');
+        expect(short(nested)).toContain('  Why: The planting window closes soon.\n- Ask the nursery\n\nBen');
+        expect(short(nested)).not.toContain('my own remark');
+        expect(parse(nested).leftOut).toEqual([{ where: 'under', heading: 'Actions' }]);
+    });
+
+    it('never "Your actions": without a name in the settings the group says so, and so does the window', () => {
+        const mine = TWO.replace("## Other people's actions", "## Other people's actions\n");
+        expect(short(mine, [])).toContain('Actions\n\nUnnamed owner\n- Order the hedge plants');
+        expect(short(mine, [])).not.toMatch(/Your actions/);
+        const at = (myNames: string[]): boolean => { const r = parseMeetingDocument(mine, { kind: 'meeting', basename: 'x', myNames }); return r.ok && snapOf(r.value).unnamed; };
+        expect([at([]), at(MINE)]).toEqual([true, false]);
+    });
+
+    it('who was away stays with the name while any action of theirs goes out', () => {
+        const snap = snapOf(parse(TWO));
+        const out = toggle(snap, new Set(), idOf(snap, 'Ask for a quote'), false);
+        expect(buildActionsCopy(selected(snap, { details: false, out }), LABELS).plain).toContain('Ben (was not at the meeting)\n- Tidy the shed');
+        const both = toggle(snap, out, idOf(snap, 'Tidy the shed'), false);
+        expect(buildActionsCopy(selected(snap, { details: false, out: both }), LABELS).plain).not.toContain('Ben');
     });
 });
 

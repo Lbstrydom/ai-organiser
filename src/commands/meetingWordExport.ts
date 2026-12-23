@@ -1,6 +1,6 @@
 /**
- * "Export meeting to Word": the open (or right-clicked) meeting or voice note as a Word file to send. Reads the note, unsaved edits
- * included, and changes nothing in it; no provider and no network.
+ * What "Share this meeting…" (`shareMeetingCommand.ts`) needs from the note and to save a Word file: the note's text with unsaved edits, the
+ * words the shared version adds, and the file. Changes nothing in the note; no provider and no network.
  */
 import { Notice, Platform, type TFile } from 'obsidian';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
@@ -8,9 +8,8 @@ import { ok, type Result } from '../core/result';
 import { DEFAULT_SETTINGS, getExportOutputFullPath, type AIOrganiserSettings } from '../core/settings';
 import type AIOrganiserPlugin from '../main';
 import { DOCUMENT_FONT_SIZE, generateMeetingDocx } from '../services/export/meetingDocxGenerator';
-import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
-import { parseMeetingDocument, type LeftOut } from '../services/meetingPipeline/meetingDocument';
-import { selected, shareSnapshot, type ShareLabels } from '../services/meetingPipeline/shareVersion';
+import type { LeftOut, MeetingDocument } from '../services/meetingPipeline/meetingDocument';
+import type { ShareLabels } from '../services/meetingPipeline/shareVersion';
 import { findEditorForFile } from '../services/noteEdit/noteWritePort';
 import { resolveNoteExportTheme } from '../ui/utils/noteExportTheme';
 import { saveWordInVault, saveWordWithDialog } from '../ui/utils/saveWordFile';
@@ -22,7 +21,7 @@ export async function currentNoteText(plugin: Pick<AIOrganiserPlugin, 'app'>, fi
     return findEditorForFile(plugin.app, file)?.getValue() ?? plugin.app.vault.cachedRead(file);
 }
 
-const formatDate = (iso: string, style: 'long' | 'short'): string => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: style, year: 'numeric', timeZone: 'UTC' });
+export const formatDate = (iso: string, style: 'long' | 'short'): string => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: style, year: 'numeric', timeZone: 'UTC' });
 
 /** The words the shared version of a note adds to the note's own */
 export function shareLabels(plugin: Pick<AIOrganiserPlugin, 't'>): ShareLabels {
@@ -33,7 +32,7 @@ export function shareLabels(plugin: Pick<AIOrganiserPlugin, 't'>): ShareLabels {
             bottom: t.wordBottomLine, decided: t.wordDecided, open: t.wordStillOpen, next: t.wordNextSteps, agenda: t.wordAgenda, worth: t.wordWorthKnowing, added: t.wordAddedSince,
             inShort: t.wordInShort, changes: t.wordChanges, topics: t.wordTopics, questions: t.wordQuestions, asked: t.wordAsked, meaning: t.wordMeaning, terms: t.wordTerms,
         },
-        nobody: t.shareNobody, due: t.shareDue, dateNeeded: t.shareDateNeeded, done: t.shareDone, why: t.wordWhy, formatDate,
+        nobody: t.shareNobody, unnamed: t.shareUnnamed, away: t.shareAway, due: t.shareDue, dateNeeded: t.shareDateNeeded, done: t.shareDone, why: t.wordWhy, formatDate,
     };
 }
 
@@ -66,36 +65,20 @@ export function documentSizes(s: Pick<AIOrganiserSettings, 'exportFontSize' | 'o
     return { fontSize: s.exportFontSize === DEFAULT_SETTINGS.exportFontSize ? DOCUMENT_FONT_SIZE : theme.fontSize };
 }
 
-let running = false;
-
-export async function exportMeetingToWord(plugin: AIOrganiserPlugin, file?: TFile): Promise<void> {
-    const t = plugin.t.meetingPipeline;
-    const target = file ?? plugin.app.workspace.getActiveFile();
-    if (!target || target.extension !== 'md') { new Notice(t.wordNotMeeting, 6000); return; }
-    if (running) return;
-    running = true;
-    const fail = (code: string): void => { new Notice(formatGuidance(describeError(plugin.t, code)), 9000); };
+/** `doc`, as it stands, made into a Word file and saved. False: cancelled, or it failed and the person was told. Never rejects. */
+export async function saveMeetingAsWord(plugin: AIOrganiserPlugin, file: TFile, doc: MeetingDocument): Promise<boolean> {
+    const fail = (code: string): false => { new Notice(formatGuidance(describeError(plugin.t, code)), 9000); return false; };
     try {
-        const text = await currentNoteText(plugin, target);
-        const identity = isMeetingNote(text);
-        if (!identity) { new Notice(t.wordNotMeeting, 6000); return; }
-        const doc = parseMeetingDocument(text, { kind: identity.kind, basename: target.basename, myNames: plugin.settings.meetingMyNames });
-        if (!doc.ok) { fail(doc.error); return; }
         const theme = await resolveNoteExportTheme(plugin.app, plugin.settings);
-        const labels = shareLabels(plugin);
-        const bytes = await generateMeetingDocx(selected(shareSnapshot(doc.value, labels), { details: true, out: new Set() }), {
-            labels, fontFace: theme.fontFace, headingColor: theme.primaryColor, ...documentSizes(plugin.settings, theme),
-        });
-        if (!bytes.ok) { fail(bytes.error); return; }
-        const saved = await save(plugin, target, bytes.value);
-        if (!saved.ok) { fail(saved.error); return; }
-        if (saved.value === null) return;
-        const left = leftOutText(plugin, doc.value.leftOut);
-        new Notice([t.wordSaved.replace('{path}', () => saved.value ?? ''), left].filter((x) => x !== '').join('\n'), left ? 12000 : 6000);
+        const bytes = await generateMeetingDocx(doc, { labels: shareLabels(plugin), fontFace: theme.fontFace, headingColor: theme.primaryColor, ...documentSizes(plugin.settings, theme) });
+        if (!bytes.ok) return fail(bytes.error);
+        const saved = await save(plugin, file, bytes.value);
+        if (!saved.ok) return fail(saved.error);
+        if (saved.value === null) return false;
+        new Notice(plugin.t.meetingPipeline.wordSaved.replace('{path}', () => saved.value ?? ''), 6000);
+        return true;
     } catch (e) {
         logger.error('MeetingWord', 'the export did not finish', e);
-        fail('meeting-word-failed');
-    } finally {
-        running = false;
+        return fail('meeting-word-failed');
     }
 }

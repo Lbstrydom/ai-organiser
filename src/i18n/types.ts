@@ -5818,8 +5818,6 @@ export interface Translations {
         tickAllYours: string;
         tickAll: string;
         nothingToTrack: string;
-        shareCopy: string;
-        shareWord: string;
         addDocuments: string;
         addTranscript: string;
         nothingToTrackHint: string;
@@ -5893,6 +5891,9 @@ export interface Translations {
         shareCopied: string;
         shareCopiedPlain: string;
         shareNobody: string;
+        shareUnnamed: string;
+        shareUnnamedHint: string;
+        shareAway: string;
         shareDue: string;
         shareDateNeeded: string;
         shareDone: string;
