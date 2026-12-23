@@ -510,7 +510,7 @@ export class MeetingActionsReviewModal extends Modal {
         this.showTicks();
         this.footer.empty();
         const sel = this.selections();
-        const send = this.footer.createEl('button', { cls: 'mod-cta', text: t.sendSelected.replace('{count}', String(sel.length)), attr: { 'aria-describedby': 'ai-organiser-meeting-says-send' } });
+        const send = this.footer.createEl('button', { cls: 'mod-cta', text: t.sendSelected.replace('{count} ', sel.length > 0 ? `${sel.length} ` : ''), attr: { 'aria-describedby': 'ai-organiser-meeting-says-send' } });
         send.disabled = !canAct || sel.length === 0 || !this.service.canSend() || this.busy;
         send.addEventListener('click', () => { if (!this.showHidden(sel)) void this.run(sel, 'send'); });
         const dismiss = this.footer.createEl('button', { text: t.dismissSelected, attr: { 'aria-describedby': 'ai-organiser-meeting-says-dismiss' } });

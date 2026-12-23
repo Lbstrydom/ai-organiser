@@ -10,6 +10,7 @@ import { isMarkerLine } from './diffDisplay';
 
 export interface ChangeResult {
     added: string[];
+    /** Lines that go, without the ones in `yours` */
     gone: string[];
     changed: Array<{ from: string; to: string }>;
     /** Lines that go or change and were not written by the app; null: it is not known who wrote what */
@@ -26,7 +27,7 @@ const FENCE = /^\s{0,3}(?:`{3,}|~{3,})/;
 
 /** A line as the person reads it: no list marks, tick box, fields, ids or link and bold marks */
 export function readable(line: string): string {
-    return line
+    const text = line
         .replace(/^[\s>]*(?:#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?/, '')
         .replace(/^\[![\w-]+\][+-]?\s*/, '')
         .replace(/\s*\[(?:due|at):: [^\]]*\]/g, '')
@@ -35,6 +36,8 @@ export function readable(line: string): string {
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
         .replace(/\*\*|__|`|==/g, '')
         .trim();
+    // A table row as its filled cells
+    return text.startsWith('|') ? text.split('|').map((c) => c.trim()).filter((c) => !/^[-–—]*$/.test(c)).join(' · ') : text;
 }
 
 /** The words of a line, by which two lines are the same; '' for a line that says nothing (empty, a marker, a rule) */
@@ -135,7 +138,7 @@ export function changeResult(diff: readonly DiffLine[], own: ReadonlyMap<string,
     }
     return {
         added: fresh.filter((_, i) => !taken.has(i)).map((l) => l.text),
-        gone: gone.map((l) => l.text),
+        gone: gone.filter((l) => own === null || !mayBeTheirs.includes(l)).map((l) => l.text),
         changed: [...pairs.filter((p) => p.first), ...pairs.filter((p) => !p.first)].map(({ a, b }) => ({ from: withDetails(a, b, say), to: withDetails(b, a, say) })),
         yours: own === null ? null : mayBeTheirs.map((l) => l.text),
     };

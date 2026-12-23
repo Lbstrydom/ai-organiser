@@ -53,8 +53,13 @@ export class ReviewEditsModal extends Modal {
         contentEl.addClass('ai-organiser-modal-content');
         contentEl.addClass('ai-organiser-review-edits-modal');
 
-        contentEl.createEl('h2', { text: this.result ? t.resultTitle : t.title });
-        if (this.result) contentEl.createEl('p', { text: t.resultNothingYet });
+        const title = contentEl.createEl('h2', { text: this.result ? t.resultTitle : t.title });
+        if (this.result) {
+            contentEl.createEl('p', { text: t.resultNothingYet });
+            // Obsidian focuses the first control, which is the new note further down: the window must open at what the person could lose
+            title.setAttribute('tabindex', '-1');
+            window.setTimeout(() => title.focus(), 0);
+        }
         // A caller's sentence on what the edit changes beyond what the diff makes obvious (absent: nothing is shown).
         if (this.note) contentEl.createEl('p', { cls: 'ai-organiser-review-edits-note', text: this.note });
 
@@ -136,10 +141,11 @@ export class ReviewEditsModal extends Modal {
     private drawButtons(): void {
         const t = this.plugin.t.modals.reviewEdits;
         new Setting(this.contentEl)
-            .addButton(btn => btn
-                .setButtonText(this.result ? t.resultKeep : t.reject)
-                .setWarning()
-                .onClick(() => this.fireAction('reject')))
+            .addButton(btn => {
+                btn.setButtonText(this.result ? t.resultKeep : t.reject).onClick(() => this.fireAction('reject'));
+                // Keeping the old note loses nothing
+                if (!this.result) btn.setWarning();
+            })
             .addButton(btn => btn
                 .setButtonText(t.copy)
                 .onClick(() => this.fireAction('copy')))

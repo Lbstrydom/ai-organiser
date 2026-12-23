@@ -239,7 +239,7 @@ export class DocumentSources {
             // It can have grown since its size was asked.
             if (bytes && bytes.length > this.maxBytes) return err('meeting-docs-too-large');
             if (bytes.length === 0) return err('meeting-docs-unreadable');
-            const mtime = await disk.mtime?.(real);
+            const mtime = await disk.mtime?.(real).catch(() => undefined); // its date is a bonus: without it the file still counts
             return ok({ name, bytes, ...(mtime === undefined ? {} : { mtime }) });
         } catch {
             return err(signal.aborted ? 'meeting-docs-cancelled' : 'meeting-docs-unreadable');

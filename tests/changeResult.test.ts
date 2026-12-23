@@ -71,8 +71,11 @@ describe('found by the audit', () => {
     it('a line of the person that comes back with another date is named as theirs', () => {
         expect(of('- [ ] Paint the shed [due:: 2027-01-02]', '- [ ] Paint the shed [due:: 2027-02-02]', new Map()).yours).toEqual(['Paint the shed']);
     });
+    it('a table row reads as its filled cells', () => {
+        expect(of('| D1 | The party is in the garden | — |', '| D1 | The party is in the garden, not in the hall | — |', new Map([['d1 the party is in the garden', 1]]))).toMatchObject({ changed: [{ from: 'D1 · The party is in the garden', to: 'D1 · The party is in the garden, not in the hall' }] });
+    });
     it('of two equal lines that go, only the one the app did not write is theirs', () => {
-        expect(of('- Bring cake\n- Bring cake', '- Buy tea', new Map([['bring cake', 1]]))).toMatchObject({ yours: ['Bring cake'], gone: ['Bring cake', 'Bring cake'] });
+        expect(of('- Bring cake\n- Bring cake', '- Buy tea', new Map([['bring cake', 1]]))).toMatchObject({ yours: ['Bring cake'], gone: ['Bring cake'] }); // nothing is listed twice
     });
 });
 

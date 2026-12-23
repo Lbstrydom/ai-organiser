@@ -45,10 +45,10 @@ beforeEach(() => { installObsidianDomShims(); render.mockClear(); });
 afterEach(() => { document.body.replaceChildren(); });
 
 describe('a changed note as a result', () => {
-    it('names the person\'s lines first, then what goes and what is new, and writes only on accept', async () => {
+    it('names the person\'s lines first and once, then what is new, and writes only on accept', async () => {
         const { apply, done } = show({ own: countWords(APP) });
         const heads = Array.from(document.querySelectorAll('h3')).map((h) => h.textContent);
-        expect(heads).toEqual([`${t.resultYours} (1)`, `${t.resultGone} (1)`, `${t.resultChanged} (1)`, `${t.resultAdded} (1)`, t.resultNote]);
+        expect(heads).toEqual([`${t.resultYours} (1)`, `${t.resultChanged} (1)`, `${t.resultAdded} (1)`, t.resultNote]);
         expect(document.querySelector('.is-yours')!.textContent).toContain('My own point here');
         expect(document.body.textContent).toContain(t.resultNothingYet);
         expect(document.querySelector('.ai-organiser-diff-container')).toBeNull();
