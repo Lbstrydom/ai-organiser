@@ -11318,6 +11318,10 @@
 .ai-organiser-share-title { font-size: var(--font-ui-large); font-weight: var(--font-semibold); }
 .ai-organiser-share-row { display: flex; align-items: flex-start; gap: var(--size-4-2); padding-block: var(--size-2-1); overflow-wrap: anywhere; }
 .ai-organiser-share-row input[type=checkbox] { flex: none; margin: calc((1lh - var(--checkbox-size, 1em)) / 2) 0 0; }
+/* A part of what stands under it is out: Obsidian draws this state as an empty box */
+.ai-organiser-share-row input[type=checkbox]:indeterminate { background-color: var(--checkbox-color); border-color: var(--checkbox-color); position: relative; }
+.ai-organiser-share-row input[type=checkbox]:indeterminate::after { content: ''; display: block; position: absolute; inset: calc(50% - 1px) 20% auto; width: auto; height: 2px; background-color: var(--checkbox-marker-color); -webkit-mask: none; mask: none; }
+.ai-organiser-share-modal .ai-organiser-share-buttons { flex-wrap: wrap; margin-top: var(--size-4-3); }
 .ai-organiser-share-text { min-width: 0; white-space: pre-wrap; }
 .ai-organiser-share-text .is-bold, .ai-organiser-share-row:is(.is-person, .is-group) .ai-organiser-share-text { font-weight: var(--font-semibold); }
 .ai-organiser-share-text .is-italic { font-style: italic; }
@@ -11332,3 +11336,5 @@
 .ai-organiser-share-row.is-depth-6 { padding-inline-start: calc(6 * var(--size-4-5)); }
 .ai-organiser-share-folded { padding-inline-start: var(--size-4-5); }
 .is-mobile .ai-organiser-share-row, .is-mobile .ai-organiser-share-details { min-height: 44px; }
+.is-phone .ai-organiser-share-modal .ai-organiser-share-buttons { flex-direction: column; align-items: stretch; }
+.is-phone .ai-organiser-share-modal .ai-organiser-share-buttons button { width: 100%; }

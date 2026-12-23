@@ -52,7 +52,7 @@ export interface ShareSnapshot {
 
 /** The first page, in this order whatever the order in the note; then what goes out only when it is asked for */
 const FIRST: readonly SectionKey[] = ['inShort', 'bottom', 'glance', 'summary', 'changes', 'meaning', 'decided', 'open', 'questions', 'terms', 'ideas', 'actions'];
-const DETAILS: readonly SectionKey[] = ['topics', 'minutes', 'agenda', 'worth', 'added'];
+const DETAILS: readonly SectionKey[] = ['topics', 'agenda', 'worth', 'added', 'minutes'];
 
 export const sectionTitle = (doc: Pick<MeetingDocument, 'layout'>, id: SectionKey, names: ShareLabels['sections']): string =>
     names[id !== 'actions' ? id : doc.layout === 'brief' ? 'next' : doc.layout === 'info' ? 'asked' : 'actions'];
