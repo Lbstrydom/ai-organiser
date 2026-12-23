@@ -182,6 +182,8 @@ Two sweep-only settings in the Inbox sweep section leave reading (clipped articl
 
 A note carrying `aio-meeting-id` is skipped by the sweep (`sweepSkipReason` → `meeting-note`, key-based, independent of settings). Its actions reach the outbox only through Review meeting actions, as routed tasks with `source: 'meeting-action'`; those tasks send their approval snapshot and keep Google's task id.  A task that sends its approval snapshot is not held back for the length of its note; every other keep-out rule applies. See [meeting-pipeline](meeting-pipeline.md).
 
+A note that looks like it was made during a recorded meeting, or that the person marked for one, is held out of the sweep and the filing list while `meetingDocuments` is on (`sweepRunPolicy` → `heldForMeeting`): its tasks reach review once, through the meeting note. Details: [meeting-pipeline](meeting-pipeline.md#a-note-made-during-the-meeting-and-files-dropped-into-the-meeting-note-2026-12-23).
+
 ### Raise with… in the sweep review (weekly rhythm, Cluster F part 2)
 
 A new next action, project or someday item can be raised on a person's agenda from the review (`InboxSweepReviewModal`, `ui/raiseHost.ts`): the topic is written first, then the item's keys are saved

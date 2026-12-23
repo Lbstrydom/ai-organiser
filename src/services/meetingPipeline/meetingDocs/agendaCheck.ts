@@ -20,7 +20,7 @@ const NOT_SAID: Readonly<Partial<Record<AgendaState, string>>> = { discussed: 'd
 const CHECK_POINT_CHARS = 80;
 
 const PAGES: Record<DocumentKind, [string, string]> = {
-    pptx: ['slide', 'slides'], docx: ['section', 'sections'], pdf: ['page', 'pages'], image: ['picture', 'pictures'], xlsx: ['sheet', 'sheets'],
+    pptx: ['slide', 'slides'], docx: ['section', 'sections'], pdf: ['page', 'pages'], image: ['picture', 'pictures'], xlsx: ['sheet', 'sheets'], text: ['part', 'parts'],
 };
 
 /** A line without its case, punctuation, spacing and leading bullet: two lines that read the same are the same text. */

@@ -3,20 +3,27 @@
  * what is on screen; every rule, check and write is in `MeetingDocumentsService`. Closing the window drops the run.
  */
 import { App, Modal, Platform, TFile } from 'obsidian';
-import { err } from '../../core/result';
+import { err, type Result } from '../../core/result';
 import { NAMES_WAITING } from '../../services/meetingPipeline/processingJournal';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
 import { AGENDA_STATES, lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
 import { MAX_REQUESTS_PER_RUN } from '../../services/meetingPipeline/meetingDocs/documentLinks';
-import { MAX_PASTED_PICTURE_BYTES, parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
+import { MAX_DOCUMENT_BYTES, MAX_PASTED_PICTURE_BYTES, parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
     Chosen, ComparisonRun, DocumentPick, FoundLink, FoundLinks, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
     Named, NamedEdit, NamedFiles, Progress, ReadPicture,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
+import { filesNotUsed } from '../../services/meetingPipeline/join/meetingFiles';
+import { noteJoiner } from '../../services/meetingPipeline/join/joinPorts';
+import type { Joined } from '../../services/meetingPipeline/join/joinNote';
+import { isMeetingNote } from '../../services/meetingPipeline/meetingClaim';
+import { recipientName } from '../../services/meetingPipeline/meetingEgress';
+import { TEXT_EXTENSIONS } from '../../services/meetingPipeline/meetingDocs/textReader';
+import { JoinSection } from '../components/JoinSection';
 import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
@@ -26,14 +33,15 @@ import { nameContainer } from '../utils/domUtils';
 import { pad2 } from '../../utils/smallHelpers';
 
 export const SLOW_FILE_MS = 60_000;
-const EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', 'gslides', 'gdoc', 'ppt', 'doc', ...PICTURE_EXTENSIONS];
+const EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', 'gslides', 'gdoc', 'ppt', 'doc', ...TEXT_EXTENSIONS, ...PICTURE_EXTENSIONS];
 
 type Pick = DocumentPick;
 const keyOf = (pick: Pick): string => ('vaultPath' in pick ? pick.vaultPath : 'diskPath' in pick ? pick.diskPath : pick.pasted.name);
 const PASTED_TYPES: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
-/** A picture from the clipboard or a drop, read when its turn comes. */
-interface Incoming { type: string; /** Known before reading for a file; a larger one is never read. */ size?: number; read: () => Promise<Uint8Array> }
+/** A file from the clipboard or a drop, read when its turn comes. */
+interface Incoming { type: string; /** A file with a name of its own that is no picture */ name?: string; /** Known before reading for a file; a larger one is never read. */ size?: number; read: () => Promise<Uint8Array> }
+const incoming = (file: File): Incoming => ({ type: file.type, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()), ...(file.type in PASTED_TYPES || file.name === '' ? {} : { name: file.name }) });
 const DATA_PICTURE = /<img\b[^>]*?\bsrc\s*=\s*["']data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)["']/gi;
 
 /** At most this many pictures are taken from one copied text, and none larger than this (in its encoded form, about 30 MB). */
@@ -89,7 +97,7 @@ interface Row {
     shown?: PickedDocument;
     error?: string;
     /** What the person said the file is; not set: its name, or the text read from a picture, decides. */
-    what?: 'agenda' | 'document';
+    what?: 'agenda' | 'document' | 'attendees';
     /** The text read from this picture reads like an agenda. */
     detected?: boolean;
 }
@@ -102,7 +110,16 @@ function canBeAgenda(row: Row): boolean {
 }
 type Phase = 'opening' | 'choose' | 'pictures' | 'sorting' | 'comparing' | 'pictures-failed' | 'find-failed' | 'lists' | 'lists-approve' | 'lists-failed' | 'found' | 'done';
 /** The note being made again after files were named with the meeting. */
-type Remake = 'running' | 'done' | { problem: string } | { failed: string; undone: boolean };
+type Remake = 'running' | 'done' | 'names' | { problem: string } | { failed: string; undone: boolean };
+
+export interface MeetingDocumentsOptions {
+    /** An inbox note the person just said belongs to this meeting: it is joined on opening */
+    placeholder?: string;
+    /** The person pressed a button that named this recipient: what is there is used at once, unless something needs their eye first */
+    start?: string;
+    /** The way to the call's transcript, where this meeting can take one */
+    transcript?: () => void;
+}
 
 export class MeetingDocumentsModal extends Modal {
     private readonly cleanups: Array<() => void> = [];
@@ -151,11 +168,20 @@ export class MeetingDocumentsModal extends Modal {
     private link = '';
     private google: GoogleDocument | null = null;
     private closed = false;
+    /** The note that joined on opening, and what taking it back said */
+    private joined: Joined | null = null;
+    private joinNotice: string | null = null;
+    /** The press that named the recipient is spent */
+    private started = false;
+    private auto = false;
+    private invited: number | null = null;
+    private readonly suggestions: JoinSection;
     private body!: HTMLElement;
     private live!: HTMLElement;
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingDocumentsService, private readonly notePath: string) {
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingDocumentsService, private readonly notePath: string, private readonly options: MeetingDocumentsOptions = {}) {
         super(app);
+        this.suggestions = new JoinSection(plugin, () => { if (this.phase === 'choose') this.render(); }, (path) => { void this.join(path).then(() => (this.closed ? undefined : this.load())); });
     }
 
     private get t(): AIOrganiserPlugin['t']['meetingDocs'] { return this.plugin.t.meetingDocs; }
@@ -167,8 +193,55 @@ export class MeetingDocumentsModal extends Modal {
         this.live = this.contentEl.createDiv({ cls: 'ai-organiser-plaud-status', attr: { 'aria-live': 'polite', role: 'status' } });
         this.body = this.contentEl.createDiv();
         this.cleanups.push(listen(this.modalEl.ownerDocument, 'paste', (e) => { this.paste(e); }));
+        // A drop beside the marked area counts as well
+        this.cleanups.push(listen(this.modalEl, 'dragover', (e) => e.preventDefault()));
+        this.cleanups.push(listen(this.modalEl, 'drop', (e) => this.drop(e)));
         this.render();
-        void this.load();
+        void (async () => {
+            if (this.options.placeholder !== undefined) await this.join(this.options.placeholder);
+            if (!this.closed) await this.load();
+        })();
+    }
+
+    // ---- the note that joins -----------------------------------------------------------------------------------------------------
+
+    private async join(path: string): Promise<void> {
+        const runtime = this.plugin.plaudImport;
+        const done: Result<Joined> = runtime ? await noteJoiner(this.plugin, runtime).join(this.notePath, path) : err('meeting-docs-run-ended');
+        if (done.ok) { this.joined = done.value; this.joinNotice = null; } else { this.started = true; this.joinNotice = this.say(done.error); }
+    }
+
+    private async undoJoin(): Promise<void> {
+        const runtime = this.plugin.plaudImport;
+        const joined = this.joined;
+        if (!joined || !runtime || this.sending || this.adding || this.remake === 'running') return;
+        this.sending = true;
+        const back = await noteJoiner(this.plugin, runtime).undo(joined);
+        this.sending = false;
+        if (this.closed) return;
+        this.joinNotice = !back.ok ? this.say(back.error) : back.value.left > 0 ? plural(this.plugin.t.meetingJoin.undoneLeft, back.value.left) : this.plugin.t.meetingJoin.undone;
+        if (back.ok) {
+            this.joined = null;
+            this.started = true;
+            this.rows = [];
+            this.named = null;
+            this.remake = null;
+            await this.load();
+        } else this.render();
+    }
+
+    private drawJoined(el: HTMLElement): void {
+        const t = this.plugin.t.meetingJoin;
+        const j = this.joined;
+        if (this.joinNotice !== null) el.createEl('p', { text: this.joinNotice, attr: { role: 'status' } });
+        if (!j) return;
+        const said = [
+            j.trashed ? t.joined.replace('{title}', () => j.title) : t.joinedKept.replace('{title}', () => j.title).replace('{reason}', () => this.say(j.why ?? '')),
+            ...(j.found === 0 ? [] : [j.tasks.length > 0 || this.opened?.waits === true ? j.tasks.length > 0 ? plural(t.joinedTasks, j.tasks.length) : plural(t.tasksInNotes, j.found) : plural(t.tasksLater, j.found)]),
+        ];
+        const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line', attr: { role: 'status' } });
+        row.createSpan({ text: said.join(' ') });
+        this.button(row, t.undo, 'undo-join', () => { void this.undoJoin(); }).disabled = this.sending || this.remake === 'running';
     }
 
     /**
@@ -182,8 +255,8 @@ export class MeetingDocumentsModal extends Modal {
         const textOf = (kind: string): string => (typeof data?.getData === 'function' ? data.getData(kind) : '');
         if (isEditable(event.target) && textOf('text/plain').trim() !== '') return;
         const files: Incoming[] = Array.from(data?.items ?? [])
-            .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-            .flatMap((item) => { const file = item.getAsFile(); return file ? [{ type: file.type, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) }] : []; });
+            .filter((item) => item.kind === 'file')
+            .flatMap((item) => { const file = item.getAsFile(); return file ? [incoming(file)] : []; });
         // A copy that carries its pictures as files has them above; only without those are the ones inside its text taken.
         const inText = files.length > 0 ? { pictures: [], skipped: 0 } : picturesInHtml(textOf('text/html'));
         const all = [...files, ...inText.pictures];
@@ -193,12 +266,11 @@ export class MeetingDocumentsModal extends Modal {
         if (all.length > 0) this.takePictures(all);
     }
 
-    /** Pictures dropped on the paste area, as if pasted. */
+    /** Files dropped on the window: a picture as if pasted, any other file under its own name. */
     private drop(event: DragEvent): void {
         if (this.closed || this.phase !== 'choose' || !this.opened) return;
-        const files: Incoming[] = Array.from(event.dataTransfer?.files ?? [])
-            .filter((file) => file.type.startsWith('image/'))
-            .map((file) => ({ type: file.type, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) }));
+        if (event.defaultPrevented) return;
+        const files = Array.from(event.dataTransfer?.files ?? []).map(incoming);
         event.preventDefault();
         if (files.length === 0) { this.error = 'meeting-docs-picture-unreadable'; this.render(); return; }
         this.takePictures(files);
@@ -208,6 +280,12 @@ export class MeetingDocumentsModal extends Modal {
         const at = new Date();
         // Named before anything is awaited, so two pastes in one second keep their order and their own names.
         const named = files.map((file) => {
+            if (file.name !== undefined) {
+                const name = file.name;
+                if (this.pasting.has(name) || this.rows.some((r) => r.name === name)) return null;
+                this.pasting.add(name);
+                return { file, name };
+            }
             const ext = PASTED_TYPES[file.type];
             if (!ext) return null;
             const taken = new Set([...this.pasting, ...this.rows.map((r) => r.name)]);
@@ -215,14 +293,15 @@ export class MeetingDocumentsModal extends Modal {
             this.pasting.add(name);
             return { file, name };
         });
-        if (named.some((n) => n === null)) { this.error = 'meeting-docs-picture-unreadable'; this.render(); }
+        if (named.some((n, i) => n === null && files[i].name === undefined)) { this.error = 'meeting-docs-picture-unreadable'; this.render(); }
         this.render();
         this.pasteQueue = this.pasteQueue.then(async () => {
             for (const one of named) {
                 if (!one) continue;
                 let bytes: Uint8Array | null;
                 // Too large is said before it is read, so a huge file is never pulled into memory.
-                if ((one.file.size ?? 0) > MAX_PASTED_PICTURE_BYTES) { this.pasting.delete(one.name); this.error = 'meeting-docs-picture-too-large'; this.render(); continue; }
+                const [most, tooLarge] = one.file.name === undefined ? [MAX_PASTED_PICTURE_BYTES, 'meeting-docs-picture-too-large'] as const : [MAX_DOCUMENT_BYTES, 'meeting-docs-too-large'] as const;
+                if ((one.file.size ?? 0) > most) { this.pasting.delete(one.name); this.error = tooLarge; this.render(); continue; }
                 try { bytes = await one.file.read(); } catch (error: unknown) {
                     logger.warn('MeetingDocs', `Picture not read: ${error instanceof Error ? error.message : 'unknown'}`);
                     bytes = null;
@@ -231,7 +310,7 @@ export class MeetingDocumentsModal extends Modal {
                 this.pasting.delete(one.name);
                 // A picture that could not be read is said once and left out; the others still come.
                 if (bytes === null) { this.error = 'meeting-docs-picture-unreadable'; this.render(); continue; }
-                if (bytes.length > MAX_PASTED_PICTURE_BYTES) { this.error = 'meeting-docs-picture-too-large'; this.render(); continue; }
+                if (bytes.length > most) { this.error = tooLarge; this.render(); continue; }
                 this.addPick({ pasted: { name: one.name, bytes } }, one.name);
             }
         }).catch((error: unknown) => {
@@ -262,7 +341,42 @@ export class MeetingDocumentsModal extends Modal {
         this.error = opened.ok ? null : opened.error;
         this.phase = 'choose';
         this.render();
+        if (!opened.ok) return;
+        await this.takeWaiting();
+        this.startNow();
     }
+
+    /** The files put into the note, or into a note that joined it, and not used yet: they stand in the list, to be used or removed. */
+    private async takeWaiting(): Promise<void> {
+        if (!this.service.agendaWithMeeting()) return;
+        try {
+            const file = this.app.vault.getAbstractFileByPath(this.notePath);
+            if (!(file instanceof TFile)) return;
+            const text = await this.app.vault.cachedRead(file);
+            const meeting = isMeetingNote(text);
+            const files = await filesNotUsed(this.plugin, this.notePath, text);
+            if (this.closed) return;
+            for (const path of files) this.addPick({ vaultPath: path }, path.split('/').pop() ?? path);
+            if (meeting) await this.suggestions.load(meeting.meetingId);
+        } catch (error: unknown) { logger.warn('MeetingDocs', 'The files in the note could not be listed', error); }
+    }
+
+    /** After the press that named the recipient: go on without a second one, unless something here needs the person's eye. */
+    private startNow(): void {
+        const opened = this.opened;
+        const start = this.options.start;
+        if (this.started || start === undefined || !opened || this.phase !== 'choose' || this.reading || this.closed) return;
+        this.started = true;
+        const pictures = this.rows.some((r) => r.picked?.doc.kind === 'image');
+        const plain = this.rows.every((r) => r.picked !== undefined && !r.list?.on && (this.isNamed(r) || this.isReadOnly(r)));
+        if (start !== recipientName(opened.recipient) || !plain || (pictures && (!opened.pictures || opened.keepOutWords))) return;
+        if (this.rows.length === 0 && !this.wordsWait()) return;
+        this.auto = true;
+        this.send();
+    }
+
+    /** Words of the person that joined and are not in the summary yet. */
+    private wordsWait(): boolean { return this.joined !== null || this.opened?.waits === true; }
 
     // ---- choosing files ----------------------------------------------------------------------------------------------------------
 
@@ -300,7 +414,7 @@ export class MeetingDocumentsModal extends Modal {
         }
         this.render();
         const waiting = this.rows.find((r) => !r.picked && !r.error);
-        if (waiting) void this.readRow(waiting);
+        if (waiting) void this.readRow(waiting); else this.startNow();
     }
 
     /** An option changed: read this file again, after the one being read if that is another. */
@@ -378,7 +492,7 @@ export class MeetingDocumentsModal extends Modal {
     private isAgenda(row: Row): boolean { return this.agendaRow() === row; }
 
     /** The person's choice for one file; only one file is the agenda, so choosing a second moves the choice. */
-    private choose(row: Row, what: 'agenda' | 'document' | 'list'): void {
+    private choose(row: Row, what: 'agenda' | 'document' | 'list' | 'attendees'): void {
         if (row.list) row.list.on = what === 'list';
         if (what === 'list') return;
         if (what === 'agenda') {
@@ -440,6 +554,18 @@ export class MeetingDocumentsModal extends Modal {
     private async sendAll(): Promise<void> {
         const named = this.namedFiles();
         const files = [...(named.agenda ? [named.agenda] : []), ...named.documents];
+        if (files.some((n) => n.picked.vaultPath === undefined)) {
+            const kept = await this.service.bringIn(this.notePath, named);
+            if (this.closed) return;
+            if (!kept.ok) { this.error = kept.error; this.render(); return; }
+        }
+        if (this.chosen().length === 0 && files.length === 0 && this.wordsWait()) {
+            this.error = null;
+            this.phase = 'done';
+            this.render();
+            await this.remakeNote();
+            return;
+        }
         if (this.chosen().length === 0 && files.length > 0) {
             const saved = await this.service.nameWithMeeting(this.notePath, named);
             if (this.closed) return;
@@ -451,8 +577,6 @@ export class MeetingDocumentsModal extends Modal {
             await this.remakeNote();
             return;
         }
-        // Said before anything is sent, not after the pictures were read.
-        if (files.some((n) => n.picked.vaultPath === undefined)) { this.error = 'meeting-docs-agenda-not-in-vault'; this.render(); return; }
         const run = this.service.confirm(this.chosen());
         if (!run.ok) { this.error = run.error; this.render(); return; }
         this.run = run.value;
@@ -470,22 +594,24 @@ export class MeetingDocumentsModal extends Modal {
     }
 
     /**
-     * After files were named: the note is made again, so it reads them. The person's actions are kept, as with Regenerate. When it
-     * cannot be made now, the naming is taken back, so the note stays as it was.
+     * After files were named or a note joined: the note is made again, so it reads them. The person's actions are kept, as with Regenerate.
+     * A meeting that waits for its names keeps the naming: its first summary reads them. After any other failure the naming is taken back.
      */
     private async remakeNote(): Promise<void> {
         const runtime = this.plugin.plaudImport;
         const named = this.named;
-        if (!named || this.remake === 'running') return;
+        if ((!named && !this.wordsWait()) || this.remake === 'running') return;
         this.remake = 'running';
         this.render();
         // Without the pipeline the note cannot be made again, which is treated as any other failure.
         const made = runtime ? await runtime.processing.regenerate(this.notePath, undefined, { keepActions: true }) : err('meeting-docs-run-ended');
         if (made.ok && runtime) {
             // The note was made, but its agenda gave no line: say why, not that the line was added.
-            const problem = runtime.processing.agendaProblemOf(this.notePath);
+            const problem = named ? runtime.processing.agendaProblemOf(this.notePath) : undefined;
             this.remake = problem ? { problem } : 'done';
-        } else {
+        } else if (!made.ok && made.error === NAMES_WAITING) this.remake = 'names';
+        else if (!named) this.remake = { failed: made.ok ? 'meeting-docs-run-ended' : made.error, undone: false };
+        else {
             const undone = await this.service.undoNamed(this.notePath, named);
             this.remake = { failed: made.ok ? 'meeting-docs-run-ended' : made.error, undone: undone.ok };
         }
@@ -526,7 +652,22 @@ export class MeetingDocumentsModal extends Modal {
                 if (!this.service.agendaWithMeeting()) { this.phase = 'sorting'; this.error = null; this.render(); return; }
             }
         }
+        // A picture with people under the headings of an attendee list is one, unless the person said otherwise.
+        for (const p of this.service.pictures(run)) {
+            const row = this.runRows[p.file];
+            if (row && row.what === undefined && !row.detected && row.picked && this.isReadOnly(row) && p.people.length > 0) row.what = 'attendees';
+        }
+        if (this.runRows.some((r) => r.what === 'attendees')) {
+            const sorted = this.sortNow(run);
+            if (!sorted.ok) { this.fail('choose', sorted.error); return; }
+        }
         await this.compare();
+    }
+
+    /** The run told what each of its pictures is, as the rows say it. */
+    private sortNow(run: ComparisonRun): ReturnType<MeetingDocumentsService['sortPictures']> {
+        const agenda = this.runRows.findIndex((r) => r.picked?.doc.kind === 'image' && this.isAgenda(r));
+        return this.service.sortPictures(run, agenda < 0 ? null : agenda, this.runRows.flatMap((r, i) => (r.what === 'attendees' ? [i] : [])));
     }
 
     private async compare(): Promise<void> {
@@ -551,6 +692,8 @@ export class MeetingDocumentsModal extends Modal {
         if (run.preview.lists) { await this.compareLists(); return; }
         this.phase = 'found';
         this.render();
+        // Nothing to tick and nothing guessed: the press that started this goes through to the note.
+        if (this.auto && this.links.length === 0 && this.agendas.length === 0 && this.noText.length === 0 && this.service.pictures(run).every((p) => !p.agenda && !p.attendees)) void this.add();
     }
 
     /** `approve`: the person pressed for the requests that are still missing. */
@@ -633,6 +776,7 @@ export class MeetingDocumentsModal extends Modal {
         this.listsAdded = added.value.lists ?? 0;
         this.agendaAdded = agendas.length > 0;
         this.named = added.value.named ?? null;
+        this.invited = added.value.invited ?? null;
         this.run = null;
         this.error = null;
         this.phase = 'done';
@@ -667,7 +811,7 @@ export class MeetingDocumentsModal extends Modal {
         this.body.empty();
         if (this.error !== null) this.body.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(this.error), attr: { role: 'alert' } });
         if (this.phase === 'opening') this.body.createEl('p', { text: this.t.opening });
-        else if (this.phase === 'choose') this.drawChoose(this.body);
+        else if (this.phase === 'choose') { this.drawJoined(this.body); this.drawChoose(this.body); }
         else if (this.phase === 'sorting') this.drawSorting(this.body);
         else if (this.phase === 'found') this.drawFound(this.body);
         else if (this.phase === 'done') this.drawDone(this.body);
@@ -726,14 +870,17 @@ export class MeetingDocumentsModal extends Modal {
         const named = this.named;
         // Nothing was kept: only that is said.
         if (typeof remake === 'object' && remake !== null && 'failed' in remake) {
+            if (!named) return this.say(remake.failed);
             if (!remake.undone) return `${t.keptAdded} ${this.say(remake.failed)}`;
-            return remake.failed === NAMES_WAITING ? t.notChangedNames : t.notChanged.replace('{reason}', () => this.say(remake.failed));
+            return t.notChanged.replace('{reason}', () => this.say(remake.failed));
         }
         const documents = named?.documents === true;
         return [
-            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !named) ? [plural(t.added, this.added)] : []),
+            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !named && this.invited === null && remake === null) ? [plural(t.added, this.added)] : []),
             ...(this.agendaAdded ? [t.agendaAdded] : []), ...(named?.agenda ? [t.agendaNamed] : []), ...(documents ? [t.documentsNamed] : []), ...(this.listsAdded > 0 ? [t.tasks.added] : []),
-            ...(remake === 'running' ? [named?.agenda ? t.agendaRemaking : t.documentsRemaking] : remake === 'done' ? [named?.agenda ? t.agendaRemade : t.documentsRemade] : remake ? [this.say(remake.problem)] : []),
+            ...(this.invited === null ? [] : [this.invited > 0 ? plural(t.invitedAdded, this.invited) : t.invitedNone]),
+            ...(remake === 'names' ? [this.plugin.t.meetingJoin.usedAfterNames] : []),
+            ...(remake === 'running' ? [named?.agenda ? t.agendaRemaking : t.documentsRemaking] : remake === 'done' ? [named?.agenda ? t.agendaRemade : t.documentsRemade] : remake && typeof remake === 'object' && 'problem' in remake ? [this.say(remake.problem)] : []),
         ].join(' ');
     }
     private get tools(): PanelTools {
@@ -781,10 +928,13 @@ export class MeetingDocumentsModal extends Modal {
             }
             this.drawNoteUpdate(el, opened);
         }
+        this.suggestions.draw(el, this.parts);
         this.drawSuggestions(el, opened);
         const pickers = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         this.button(pickers, t.chooseFile, 'choose-file', () => { void this.chooseFromDisk(); });
         this.button(pickers, t.chooseVault, 'choose-vault', () => this.chooseFromVault());
+        const transcript = this.options.transcript;
+        if (transcript) this.button(pickers, t.addTranscript, 'add-transcript', () => { this.close(); transcript(); });
         this.drawPasteArea(el);
         this.drawGoogle(el);
         if (this.rows.length === 0) el.createEl('p', { cls: 'setting-item-description', text: t.emptyHint });
@@ -821,7 +971,7 @@ export class MeetingDocumentsModal extends Modal {
     private drawNoteUpdate(el: HTMLElement, opened: Opened): void {
         if (this.noteAgenda === undefined) return;
         el.createEl('p', { text: this.t.remakeNow });
-        const who = [opened.recipient.provider, opened.recipient.deployment].filter((x) => x !== '').join(' · ');
+        const who = recipientName(opened.recipient);
         const b = this.button(el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' }), this.t.updateNote.replace('{recipient}', () => who), 'update-note', () => this.updateNote(), true);
         b.disabled = this.sending || this.removing;
     }
@@ -853,17 +1003,22 @@ export class MeetingDocumentsModal extends Modal {
         if (!run || !row || !picture.read) return;
         const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
         card.createEl('strong', { text: picture.name });
-        const pick = (what: 'agenda' | 'document'): void => {
+        const pick = (what: 'agenda' | 'document' | 'attendees'): void => {
             this.choose(row, what);
-            const agenda = this.runRows.findIndex((r) => r.picked?.doc.kind === 'image' && this.isAgenda(r));
-            const sorted = this.service.sortPictures(run, agenda < 0 ? null : agenda);
+            const sorted = this.sortNow(run);
             this.error = sorted.ok ? null : sorted.error;
             this.render();
         };
         this.drawRadios(card, picture.name, `picture-${picture.file}`, [
             { label: t.asAgenda, control: `what-agenda-${picture.file}`, on: picture.agenda, pick: () => pick('agenda') },
-            { label: t.asDocument, control: `what-document-${picture.file}`, on: !picture.agenda, pick: () => pick('document') },
+            { label: t.asDocument, control: `what-document-${picture.file}`, on: !picture.agenda && !picture.attendees, pick: () => pick('document') },
+            ...(this.isReadOnly(row) ? [{ label: t.asAttendees, control: `what-attendees-${picture.file}`, on: picture.attendees, pick: () => pick('attendees') }] : []),
         ]);
+        if (picture.attendees) {
+            card.createEl('p', { text: picture.people.length > 0 ? `${plural(t.attendeesFound, picture.people.length)} ${picture.people.join(', ')}` : t.attendeesNone });
+            if (picture.people.length > 0) card.createEl('p', { cls: 'setting-item-description', text: t.attendeesHow });
+            return;
+        }
         if (!picture.agenda) {
             if (this.service.agendaWithMeeting()) card.createEl('p', { cls: 'setting-item-description', text: t.pictureContext });
             return;
@@ -976,7 +1131,8 @@ export class MeetingDocumentsModal extends Modal {
         if (counts.unread > 0) facts.push(plural(t.notReadCount, counts.unread));
         box.createEl('p', { cls: 'setting-item-description', text: facts.join(' · ') });
         const options = box.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
-        if ('pasted' in row.pick) box.createEl('p', { cls: 'setting-item-description', text: t.pastedNotSaved });
+        if (this.isNamed(row) && picked.vaultPath === undefined) box.createEl('p', { cls: 'setting-item-description', text: t.copySaved });
+        else if ('pasted' in row.pick) box.createEl('p', { cls: 'setting-item-description', text: t.pastedNotSaved });
         if (d.kind === 'image') {
             if (!opened.pictures) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-docs-picture-needs-vision') });
             else if (this.isReadOnly(row) && !this.isAgenda(row)) box.createEl('p', { cls: 'setting-item-description', text: t.pictureContext });
@@ -997,11 +1153,12 @@ export class MeetingDocumentsModal extends Modal {
         const t = this.t;
         const list = row.list && opened.lists ? row.list : undefined;
         const agenda = !list?.on && this.isAgenda(row);
-        const option = (label: string, what: 'agenda' | 'document' | 'list', on: boolean, help?: string): { label: string; control: string; on: boolean; pick: () => void; help?: string } =>
+        const option = (label: string, what: 'agenda' | 'document' | 'list' | 'attendees', on: boolean, help?: string): { label: string; control: string; on: boolean; pick: () => void; help?: string } =>
             ({ label, control: `what-${what}-${key}`, on, pick: () => { this.choose(row, what); this.render(); }, ...(help !== undefined ? { help } : {}) });
         const choices = [
             ...(kindOfRow(row) !== 'xlsx' ? [option(t.asAgenda, 'agenda', agenda)] : []),
-            option(t.asDocument, 'document', !agenda && !list?.on),
+            option(t.asDocument, 'document', !agenda && !list?.on && row.what !== 'attendees'),
+            ...(this.isReadOnly(row) || row.what === 'attendees' ? [option(t.asAttendees, 'attendees', row.what === 'attendees' && !list?.on, t.attendeesHow)] : []),
             ...(list ? [option(t.tasks.asList, 'list', list.on, t.tasks.asListHelp)] : []),
         ];
         // A spreadsheet that can be nothing else is not asked about.
@@ -1073,12 +1230,13 @@ export class MeetingDocumentsModal extends Modal {
         }
         const named = this.namedFiles();
         // Only files of the vault read with the meeting: nothing is read or compared, the note is made again with them.
-        const namedOnly = chosen.length === 0 && (named.agenda !== undefined || named.documents.length > 0);
+        const wordsOnly = this.rows.length === 0 && this.wordsWait();
+        const namedOnly = wordsOnly || (chosen.length === 0 && (named.agenda !== undefined || named.documents.length > 0));
         if (preview) this.drawSendText(el, buttons, preview);
         else if (namedOnly) el.insertBefore(el.createEl('p', { text: t.remakeNow }), buttons);
         const recipient = preview?.recipient ?? opened.recipient;
-        const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
-        const send = this.button(buttons, namedOnly ? (named.documents.length > 0 ? t.documentsSave : t.agendaSave) : t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
+        const who = recipientName(recipient);
+        const send = this.button(buttons, wordsOnly ? this.plugin.t.meetingJoin.updateNote : namedOnly ? (named.documents.length > 0 ? t.documentsSave : t.agendaSave) : t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
         send.disabled = (preview === null && !namedOnly) || this.sending || this.removing || this.pasting.size > 0;
         this.button(buttons, t.cancel, 'close', () => this.close());
     }
@@ -1180,12 +1338,13 @@ export class MeetingDocumentsModal extends Modal {
         for (const agenda of this.agendas) this.drawAgenda(el, agenda);
         for (const [i, list] of this.lists.entries()) drawListResult(el, this.tools, list, String(i));
         const named = this.namedFiles();
-        const read = pictures.some((p) => p.read);
+        const people = pictures.some((p) => p.attendees && p.people.length > 0);
+        const read = pictures.some((p) => p.read && !p.attendees);
         const naming = read || named.agenda !== undefined || named.documents.length > 0;
         if (naming && this.service.agendaWithMeeting()) el.createEl('p', { text: t.remakeAfterAdd });
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         const add = this.button(buttons, t.addToNote, 'add', () => { void this.add(); }, true);
-        add.disabled = this.adding || (this.unticked.size === this.links.length && this.agendaFiles().length === 0 && !naming && !this.lists.some((l) => l.adds));
+        add.disabled = this.adding || (this.unticked.size === this.links.length && this.agendaFiles().length === 0 && !naming && !people && !this.lists.some((l) => l.adds));
         this.button(buttons, t.cancel, 'cancel', () => this.cancel()).disabled = this.adding;
     }
 
@@ -1209,8 +1368,15 @@ export class MeetingDocumentsModal extends Modal {
     }
 
     private drawDone(el: HTMLElement): void {
-        el.createEl('p', { text: this.doneText() });
-        this.button(el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' }), this.t.close, 'close', () => this.close(), true);
+        this.drawJoined(el);
+        const said = this.doneText();
+        if (said !== '') el.createEl('p', { text: said });
+        const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
+        const meetingId = (this.invited ?? 0) > 0 ? this.plugin.plaudImport?.names.meetingOf(this.notePath) ?? null : null;
+        if (meetingId !== null) {
+            this.button(buttons, this.t.checkNames, 'check-names', () => { this.close(); void import('./MeetingNamesModal').then((m) => m.openMeetingNames(this.plugin, meetingId)); });
+        }
+        this.button(buttons, this.t.close, 'close', () => this.close(), true);
     }
 }
 
@@ -1253,8 +1419,8 @@ function listLines(t: AIOrganiserPlugin['t']['meetingDocs'], preview: Preview): 
 }
 
 /** The one way in: the command, the right-click item and the names window. */
-export function openMeetingDocuments(plugin: AIOrganiserPlugin, notePath: string): void {
-    new MeetingDocumentsModal(plugin.app, plugin, meetingDocuments(plugin), notePath).open();
+export function openMeetingDocuments(plugin: AIOrganiserPlugin, notePath: string, options: MeetingDocumentsOptions = {}): void {
+    new MeetingDocumentsModal(plugin.app, plugin, meetingDocuments(plugin), notePath, options).open();
 }
 
 function downloadsFolder(): string {

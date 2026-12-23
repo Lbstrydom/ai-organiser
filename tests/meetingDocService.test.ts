@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { ok } from '../src/core/result';
+import { MAX_MEETING_DOCUMENTS } from '../src/services/meetingPipeline/agendaLink';
 import { NOTE, TALK, signal, talk, world } from './helpers/meetingDocWorld';
 
 const full = async (w: Awaited<ReturnType<typeof world>>) => {
@@ -220,7 +221,7 @@ describe('documents read with the meeting', () => {
         if (!pasted.ok) throw new Error(pasted.error);
         expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: pasted.value }] })).toMatchObject({ ok: false, error: 'meeting-docs-agenda-not-in-vault' });
         const deck = await read(w);
-        w.state.files.set(NOTE, (w.state.files.get(NOTE) ?? '').replace('---\n', `---\naio-documents: [${Array.from({ length: 6 }, (_, i) => `"[[d${i}.pdf]]"`).join(', ')}]\n`));
+        w.state.files.set(NOTE, (w.state.files.get(NOTE) ?? '').replace('---\n', `---\naio-documents: [${Array.from({ length: MAX_MEETING_DOCUMENTS }, (_, i) => `"[[d${i}.pdf]]"`).join(', ')}]\n`));
         const six = w.state.files.get(NOTE);
         expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toMatchObject({ ok: false, error: 'meeting-documents-too-many' });
         expect(w.state.files.get(NOTE)).toBe(six);

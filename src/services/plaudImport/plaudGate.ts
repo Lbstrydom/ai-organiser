@@ -26,6 +26,14 @@ export function meetingDocumentsOn(settings: FlagSettings & Pick<AIOrganiserSett
     return !Platform.isMobile && plaudImportActive(settings) && settings.meetingDocuments;
 }
 
+/**
+ * A note made during a meeting may belong to it: part of meeting documents. On every device, a phone too, because the hold and the person's
+ * answer in the note must be the same everywhere; joining itself needs the desktop (`meetingDocumentsOn`).
+ */
+export function meetingJoinOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingDocuments'>): boolean {
+    return plaudImportActive(settings) && settings.meetingDocuments === true;
+}
+
 /** Comparing a team's shared task list with a meeting is on here: part of meeting documents, with its own setting. */
 export function meetingTaskListOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingDocuments' | 'meetingTaskList'>): boolean {
     return meetingDocumentsOn(settings) && settings.meetingTaskList === true;

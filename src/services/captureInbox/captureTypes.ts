@@ -33,7 +33,8 @@ export type SkipReason =
     | 'digitisation-off'
     | 'attachment-missing'
     | 'handback'
-    | 'meeting-pipeline';
+    | 'meeting-pipeline'
+    | 'for-meeting';
 
 /** Where the readable text of a capture came from. */
 export type CaptureSource = 'note-text' | 'transcript' | 'digitised' | 'mixed';

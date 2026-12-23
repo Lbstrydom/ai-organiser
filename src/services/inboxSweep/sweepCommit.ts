@@ -43,6 +43,7 @@ import { recordExportOperation } from './sweepOperations';
 import { heldMirrorPaths, isCaptureActive, isHeldMirrorLoaded } from '../captureInbox/heldMirror';
 import { withHeldPaths } from '../captureInbox/capturePolicy';
 import { captureSetupConfirmed } from '../captureInbox/captureConfig';
+import { heldForMeeting } from '../meetingPipeline/join/meetingHold';
 
 /**
  * Approval mutations run one at a time. A rollback after a failed save restores a snapshot, which is
@@ -82,6 +83,11 @@ export function sweepRunPolicy(plugin: AIOrganiserPlugin): SweepPolicy {
  * preview and the run keep out the same held notes. `inbox` is the folders held out while the journal is still loading.
  */
 export function withCaptureHold(plugin: AIOrganiserPlugin, base: SweepPolicy, inbox: readonly string[] = plugin.settings.sweepInboxFolders): SweepPolicy {
+    // A note that waits for its meeting is held whether or not the capture inbox is used.
+    return withCaptures(plugin, withHeldPaths(base, [...heldForMeeting(plugin)]), inbox);
+}
+
+function withCaptures(plugin: AIOrganiserPlugin, base: SweepPolicy, inbox: readonly string[]): SweepPolicy {
     if (!isCaptureActive() || !captureSetupConfirmed(plugin.settings)) return base;
     if (!isHeldMirrorLoaded()) return { ...base, excludedFolders: [...base.excludedFolders, ...inbox] };
     return withHeldPaths(base, heldMirrorPaths());

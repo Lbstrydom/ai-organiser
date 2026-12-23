@@ -14,6 +14,10 @@ import type { DueNote } from '../rhythm/backToday';
 /** A note carrying one of these belongs to a meeting or a recording: it is filed with its meeting, never as a plain note. */
 export const COMPANION_KEYS: readonly string[] = ['aio-meeting-id', 'aio-transcript-of', 'aio-added-transcript-of', 'aio-notes-of', 'plaud-id'];
 
+/** A Handoff section, from the headings the metadata cache knows. */
+export const hasHandoffHeading = (headings: ReadonlyArray<{ level: number; heading: string }> | undefined): boolean =>
+    (headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff');
+
 export interface ScanFile {
     path: string;
     basename: string;

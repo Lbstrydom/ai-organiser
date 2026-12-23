@@ -125,8 +125,8 @@ describe('the documents named in the note', () => {
         expect(documentListOf('---\naio-documents: ["[[Decks/a.pptx]]", 42]\n---\n')).toBe('invalid');
         expect(documentListOf('---\naio-documents: [garbage "[[Decks/x.pptx]]" garbage]\n---\n')).toBe('invalid');
         expect(documentListOf('---\naio-documents: ["[[../x.pdf]]"]\n---\n')).toBe('invalid');
-        const seven = `---\naio-documents: [${Array.from({ length: 7 }, (_, i) => `"[[d${i}.pdf]]"`).join(', ')}]\n---\n`;
-        expect(documentListOf(seven)).toBe('invalid');
+        const tooMany = `---\naio-documents: [${Array.from({ length: MAX_MEETING_DOCUMENTS + 1 }, (_, i) => `"[[d${i}.pdf]]"`).join(', ')}]\n---\n`;
+        expect(documentListOf(tooMany)).toBe('invalid');
     });
     it('round-trips a file name with a comma', () => {
         const note = withDocumentPaths('---\n---\n', ['Reports/Budget, revised.pdf', 'Decks/a.pptx'])!;

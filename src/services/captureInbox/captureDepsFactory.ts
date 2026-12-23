@@ -27,6 +27,7 @@ import { emptyJournal, type CaptureConfig } from './captureTypes';
 import { pathExclusion } from './capturePolicy';
 import type { RuntimeDeps } from './captureRuntime';
 import { createVaultPort } from './captureVaultPort';
+import { heldForMeeting } from '../meetingPipeline/join/meetingHold';
 import { createWriterPort, type WriterDeps } from './captureWriter';
 
 const sweptCheck = (plugin: AIOrganiserPlugin) => async (path: string, text: string): Promise<boolean> =>
@@ -43,7 +44,7 @@ const skipsHandbacks = (plugin: AIOrganiserPlugin): boolean =>
 export async function previewCaptureInbox(plugin: AIOrganiserPlugin, config: CaptureConfig, policy: SweepPolicy): Promise<Result<{ ready: number; older: number; keptOut: number }>> {
     const vault = createVaultPort(plugin.app);
     const journal = getCaptureController(plugin)?.store.get() ?? emptyJournal();
-    const scan: ScanDeps = { config, policy, journal, isSwept: sweptCheck(plugin), skipHandbacks: () => skipsHandbacks(plugin), transcriptRoots: () => plaudTranscriptRoots(plugin.settings) };
+    const scan: ScanDeps = { config, policy, journal, isSwept: sweptCheck(plugin), skipHandbacks: () => skipsHandbacks(plugin), transcriptRoots: () => plaudTranscriptRoots(plugin.settings), forMeeting: (path) => heldForMeeting(plugin).has(path) };
     const next = await scanInbox(vault, scan);
     if (!next.ok) return err(next.error);
     // The rules are shown at work on the older notes too. Only the kept-out paths are used, so no attachment is read.
@@ -83,6 +84,7 @@ export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJourna
         isSwept: sweptAlready,
         skipHandbacks: () => skipsHandbacks(plugin),
         transcriptRoots: () => plaudTranscriptRoots(plugin.settings),
+        forMeeting: (path) => heldForMeeting(plugin).has(path),
         plaudActive: () => plaudImportActive(plugin.settings),
         isEnabled: () => isFeatureEnabled(plugin.settings, 'capture-inbox'),
         now,

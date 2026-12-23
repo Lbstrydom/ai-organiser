@@ -4,6 +4,7 @@
  * the windows, the note. The fixture was written by the code of 4654a90b (`GOLDEN=write`); the documents window's `chosen` view was
  * written again when its send line was put in plain words, and `chosen` and `note` when the file choice got its three
  * answers and a block with no agenda checked became "Documents" (the requests did not change).
+ * The title and the drop area say "Add to this meeting" and "files" since one window takes every file (nothing else in it changed).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

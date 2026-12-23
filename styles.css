@@ -11301,3 +11301,9 @@
 .ai-organiser-meeting-step input { width: 100%; }
 .ai-organiser-meeting-project .ai-organiser-project-picker-list { max-height: 30vh; overflow-y: auto; }
 .is-mobile .ai-organiser-meeting-project button { min-height: 44px; }
+
+/* A meeting note: what waits to be used, and an inbox note that looks like its own */
+.ai-organiser-meeting-files-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-block: var(--size-4-2); font-size: var(--font-ui-small); font-weight: var(--font-normal); line-height: var(--line-height-normal); color: var(--text-normal); }
+.ai-organiser-meeting-files-line button { height: auto; max-width: 100%; white-space: normal; font-size: inherit; }
+.ai-organiser-meeting-join { margin-block: var(--size-4-3); padding: var(--size-4-2) var(--size-4-3); border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.ai-organiser-meeting-join h4 { margin-block: 0 var(--size-4-1); }

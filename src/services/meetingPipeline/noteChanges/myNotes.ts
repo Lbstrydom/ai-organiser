@@ -5,6 +5,7 @@
  * once. The person may edit the file: a line without a day or an id is read with day '' and an id from its text. Pure.
  */
 import { plainLine } from '../meetingNoteFormat';
+import { archiveLines, isEmbedOnly, typedTask } from '../join/placeholderText';
 
 export const NOTES_PROPERTY = 'aio-notes-of';
 /** One entry, at most this long */
@@ -100,14 +101,18 @@ function frontmatterOf(text: string): { meetingId: string; end: number } | null 
     return value === '' ? null : { meetingId: value, end: fm[0].length };
 }
 
-/** Null: not a notes file. Every line of the body that says something is an entry; an id seen twice counts once. */
+/**
+ * Null: not a notes file. Every line of the body that says something is an entry; an id seen twice counts once. In the part of a note that was
+ * joined to the meeting, a picture's own line says nothing to a reader of words and an open task is an action of the note already: neither is one.
+ */
 export function parseMyNotes(text: string): MyNotes | null {
     const fm = frontmatterOf(text);
     if (!fm) return null;
     const seen = new Set<string>();
     const entries: MyNoteEntry[] = [];
-    for (const raw of text.slice(fm.end).split(/\r?\n/)) {
-        const e = readEntry(raw);
+    for (const { line, from, code } of archiveLines(text.slice(fm.end))) {
+        if (from !== null && (isEmbedOnly(line) || (!code && typedTask(line) !== null))) continue;
+        const e = readEntry(line);
         if (!e || seen.has(e.id)) continue;
         seen.add(e.id);
         entries.push(e);

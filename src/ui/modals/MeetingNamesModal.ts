@@ -20,6 +20,7 @@ import { loadInvite, noInvite, saveInvite, type Invite } from '../../services/me
 import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
+import { JoinSection } from '../components/JoinSection';
 import { openMeetingDocuments } from './MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
 import type { Result } from '../../core/result';
@@ -50,6 +51,7 @@ export class MeetingNamesModal extends Modal {
     private busy = false;
     private queue: MeetingId[] = [];
     private at = 0;
+    private joins: { id: string; section: JoinSection } | null = null;
     private done = 0;
     /** Meetings whose names were settled in this window: nothing of them is kept as a draft */
     private readonly settled = new Set<string>();
@@ -838,6 +840,16 @@ export class MeetingNamesModal extends Modal {
         el.createEl('p', { cls: 'setting-item-description', text: text.join(' ') });
     }
 
+    /** The inbox notes that look like the person's own from the meeting shown. */
+    private joinSection(path: string): JoinSection {
+        const id = this.queue[this.at];
+        if (this.joins?.id !== id) {
+            this.joins = { id, section: new JoinSection(this.plugin, () => this.render(), (note, start) => openMeetingDocuments(this.plugin, path, { placeholder: note, start })) };
+            void this.joins.section.load(id);
+        }
+        return this.joins.section;
+    }
+
     /** "Documents: Add", while that is on: the same window as from the note, for the meeting shown here. */
     private drawDocuments(el: HTMLElement): void {
         const path = meetingDocumentsOn(this.plugin.settings) ? this.names.notePathOf(this.queue[this.at]) : null;
@@ -845,6 +857,7 @@ export class MeetingNamesModal extends Modal {
         const row = el.createDiv({ cls: 'ai-organiser-names-line' });
         row.createSpan({ text: this.plugin.t.meetingDocs.namesRow });
         this.button(row, this.plugin.t.meetingDocs.namesAdd, 'documents', () => openMeetingDocuments(this.plugin, path));
+        this.joinSection(path).draw(el, this.parts);
     }
 
     private drawDiffering(el: HTMLElement, v: NamesView): void {

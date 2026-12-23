@@ -109,6 +109,8 @@ export interface ScanDeps {
      * `aio:plaud` block links to a file inside one of them has that file as a `transcript` attachment.
      */
     transcriptRoots?(): string[];
+    /** The note waits for a meeting (its own meeting takes it in, or the person says it belongs to none). Omitted: no note does. */
+    forMeeting?(path: string): boolean;
 }
 
 /**
@@ -202,6 +204,10 @@ async function scan(port: CaptureVaultPort, deps: ScanDeps): Promise<ScanOutcome
         // tasks reach the sweep only through Review meeting actions. Key-based, so it holds while the feature is off.
         if (hasMeetingClaim(text)) {
             skip(id, 'meeting-pipeline');
+            continue;
+        }
+        if (deps.forMeeting?.(id) === true) {
+            skip(id, 'for-meeting');
             continue;
         }
         const attachments: ScannedAttachment[] = [];

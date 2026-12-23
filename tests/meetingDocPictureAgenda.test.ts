@@ -175,7 +175,6 @@ describe('a picture that is the agenda', () => {
 
     it.each([
         ['fails', 'meeting-failed', en.meetingDocs.notChanged.split('{reason}')[0]],
-        ['waits for names', NAMES_WAITING, en.meetingDocs.notChangedNames],
     ])('leaves the note as it was when making it again %s', async (_name, code, said) => {
         const r = await room([PROGRAMME], { remake: async () => err(code) });
         await r.choose([AGENDA_PICTURE]);
@@ -184,6 +183,15 @@ describe('a picture that is the agenda', () => {
         expect(r.note()).toBe(noteText);
         expect(text()).toContain(said);
         expect(text()).not.toContain(en.meetingDocs.agendaAdded);
+    });
+
+    it('keeps what was named when the meeting waits for the names of its speakers: the first summary reads it', async () => {
+        const r = await room([PROGRAMME], { remake: async () => err(NAMES_WAITING) });
+        await r.choose([AGENDA_PICTURE]);
+        await r.press(/^Send to /);
+        await r.press(en.meetingDocs.addToNote);
+        expect(r.note()).toContain('aio-agenda: ');
+        expect(text()).toContain(en.meetingJoin.usedAfterNames);
     });
 
     it('leaves the note as it was when nothing can make it again', async () => {

@@ -5,8 +5,8 @@
 export const AGENDA_KEY = 'aio-agenda';
 /** The other files read with the meeting: a deck or a report, for spelling and pointers, never copied into the note. */
 export const DOCUMENTS_KEY = 'aio-documents';
-/** More is no set of documents for one meeting; the reading and the matching stay bounded. */
-export const MAX_MEETING_DOCUMENTS = 6;
+/** A long meeting's screenshots and files; the words list and the matching are bounded by size whatever their number. */
+export const MAX_MEETING_DOCUMENTS = 20;
 
 /** The opening frontmatter: its inner text, and through its closing line. */
 export const FRONTMATTER = /^---\r?\n([\s\S]*?\r?\n)?---(?:\r?\n|$)/;
@@ -61,12 +61,17 @@ export function withAgendaPath(note: string, path: string): string | null {
  * names more than {@link MAX_MEETING_DOCUMENTS}. A list is read whole or not at all: no link is picked out of a value that is wrong.
  * Both list forms are read: `["[[a.pdf]]", "[[b.pptx]]"]` and the `- "[[a.pdf]]"` lines the property editor writes.
  */
-export function documentListOf(note: string): string[] | 'none' | 'invalid' {
-    const p = propertyOf(FRONTMATTER.exec(note)?.[1] ?? '', DOCUMENTS_KEY);
+export const documentListOf = (note: string): string[] | 'none' | 'invalid' => pathListOf(note, DOCUMENTS_KEY, MAX_MEETING_DOCUMENTS);
+
+/** The same for any property that holds files: one link alone counts as a list of one. */
+export function pathListOf(note: string, key: string, most: number): string[] | 'none' | 'invalid' {
+    const p = propertyOf(FRONTMATTER.exec(note)?.[1] ?? '', key);
     if (!p) return 'none';
     let items: string[];
     if (p.rest.length === 0) {
         if (p.first === '' || p.first === '[]') return 'none';
+        const one = key === DOCUMENTS_KEY ? undefined : LINK.exec(p.first)?.[2];
+        if (one !== undefined) return isAgendaPath(one) ? [one] : 'invalid';
         // Item by item, so a comma inside a link (a file named "Budget, revised.pdf") is part of its name, not a separator.
         const flow = new RegExp(`^\\[[ \\t]*(${FLOW_ITEM}(?:[ \\t]*,[ \\t]*${FLOW_ITEM})*)?[ \\t]*\\]$`).exec(p.first);
         if (!flow) return 'invalid';
@@ -88,7 +93,7 @@ export function documentListOf(note: string): string[] | 'none' | 'invalid' {
         if (!paths.includes(path)) paths.push(path);
     }
     if (paths.length === 0) return 'none';
-    return paths.length > MAX_MEETING_DOCUMENTS ? 'invalid' : paths;
+    return paths.length > most ? 'invalid' : paths;
 }
 
 /** The note with `aio-documents` set to these paths, as one line; null when one cannot be stored, there are none or too many. */

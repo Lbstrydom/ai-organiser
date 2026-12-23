@@ -61,10 +61,33 @@ export class MyNotesStore {
 
     /** Add entries at the end. One already there (by id) is skipped, so a retry adds nothing twice. `added`: how many were new. */
     append(m: NotesMeeting, entries: readonly MyNoteEntry[]): Promise<Result<{ added: number; path: string }>> {
+        return this.inTurn(m, () => this.appendNow(m, entries));
+    }
+
+    /**
+     * Change the file as a whole: `next` gets its text (null: there is none yet) and gives the new one, or null for no change. Used for a note
+     * that joins the meeting, whose text goes in as it is. Read back before it counts: `text` is the file as it stands afterwards.
+     */
+    rewrite(m: NotesMeeting, next: (text: string | null) => string | null): Promise<Result<{ path: string; text: string | null }>> {
+        return this.inTurn(m, async () => {
+            const now = await this.read(m);
+            if (!now.ok) return err(now.error);
+            const path = now.value?.path ?? notesPath(m.transcriptPath);
+            const text = next(now.value?.text ?? null);
+            if (text === null || text === now.value?.text) return ok({ path, text: now.value?.text ?? null });
+            if (parseMyNotes(text)?.meetingId !== m.meetingId) return err(NOTES_UNREADABLE);
+            const written = now.value === null ? await this.p.create(path, text) : await this.p.change(path, now.value.text, text);
+            if (!written.ok) return err(['exists', 'stale', 'baseline-changed'].includes(written.error) ? NOTES_CHANGED : written.error);
+            const back = await this.p.readText(path);
+            return back.ok && back.value === text ? ok({ path, text }) : err(NOTES_CHANGED);
+        });
+    }
+
+    private inTurn<T>(m: NotesMeeting, job: () => Promise<Result<T>>): Promise<Result<T>> {
         const before = this.running.get(m.meetingId) ?? Promise.resolve();
-        const run = before.catch(() => undefined).then(async (): Promise<Result<{ added: number; path: string }>> => {
+        const run = before.catch(() => undefined).then(async (): Promise<Result<T>> => {
             try {
-                return await this.appendNow(m, entries);
+                return await job();
             } catch (e) {
                 logger.warn('MeetingPipeline', `Could not add to the notes of a meeting: ${e instanceof Error ? e.message : String(e)}`);
                 return err(NOTES_WRITE_FAILED);

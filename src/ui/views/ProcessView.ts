@@ -2,6 +2,7 @@ import { App, ItemView, Notice, TFile, WorkspaceLeaf } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance, isGuidanceCode } from '../../core/friendlyErrors';
 import { openHandbackReview } from '../../commands/aiWorkspaceCommands';
+import { joinNote, sayBelongs } from '../../commands/meetingJoinCommands';
 import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
@@ -334,7 +335,7 @@ export class ProcessView extends ItemView {
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         return renderActionRow(list, {
             title: item.title,
@@ -379,6 +380,8 @@ export class ProcessView extends ItemView {
             if (action === 'file' && item.path) { this.fileNote(item.path); return; }
             if (action === 'later' && item.path) { new BringBackModal(this.app, this.plugin, item.path).open(); return; }
             if (action === 'done' && item.path) { const r = await bringBackNow(this.plugin, [item.path]); const failed = firstFailure(r); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); return; }
+            if (action === 'notMeeting' && item.path) { await sayBelongs(this.plugin, item.path, false); return; }
+            if (route.type === 'join' && action === 'join') { joinNote(this.plugin, route.path, route.meetingId); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }

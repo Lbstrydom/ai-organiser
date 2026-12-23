@@ -1,5 +1,5 @@
 /** A document as the meeting sees it: numbered places (slides, pages, sections) made of parts. */
-export type DocumentKind = 'pptx' | 'docx' | 'pdf' | 'image' | 'xlsx';
+export type DocumentKind = 'pptx' | 'docx' | 'pdf' | 'image' | 'xlsx' | 'text';
 export type PartKind = 'text' | 'table' | 'chart' | 'diagram' | 'notes' | 'picture';
 
 export interface Part {

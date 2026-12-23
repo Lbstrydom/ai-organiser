@@ -14,6 +14,7 @@ export const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
 /** A pasted or dropped picture: the same ceiling as a capture-inbox attachment (25 MB). A bigger one is turned away before it is read. */
 export const MAX_PASTED_PICTURE_BYTES = CAPTURE_MAX_ATTACHMENT_MB_CEILING * 1024 * 1024;
 export const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
+/** Suggested when they lie near a recording: a text or Markdown file there is a note, so those are never suggested. */
 export const DOCUMENT_EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', ...PICTURE_EXTENSIONS];
 export const POINTER_EXTENSIONS = ['gslides', 'gdoc'];
 /** Obsidian shares four file-reading slots with everything else, so at most this many reads may be left hanging. */
@@ -208,11 +209,13 @@ export class DocumentSources {
         }
     }
 
-    /** A pasted picture: held in memory only, never written anywhere. */
+    /** A pasted or dropped file, held in memory. */
     fromBytes(name: string, bytes: Uint8Array): Result<SourceFile> {
         if (bytes.length > this.maxBytes) return err('meeting-docs-too-large');
-        if (bytes.length > MAX_PASTED_PICTURE_BYTES) return err('meeting-docs-picture-too-large');
-        if (bytes.length === 0) return err('meeting-docs-picture-unreadable');
+        const picture = PICTURE_EXTENSIONS.includes(extensionOf(name));
+        if (picture && bytes.length > MAX_PASTED_PICTURE_BYTES) return err('meeting-docs-picture-too-large');
+        if (bytes.length === 0) return err(picture ? 'meeting-docs-picture-unreadable' : 'meeting-docs-unreadable');
+        if (POINTER_EXTENSIONS.includes(extensionOf(name))) return err('meeting-docs-pointer-file');
         return ok({ name, bytes });
     }
 

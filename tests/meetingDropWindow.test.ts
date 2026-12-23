@@ -1,0 +1,156 @@
+// @vitest-environment happy-dom
+/** One window for everything around a meeting: what is there is used by one press, and what needs an eye is shown first. Invented names. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', async (orig) => (await import('./helpers/domModal')).withDomModal(orig));
+vi.mock('../src/ui/utils/filePickers', () => ({ tryNativeFilePicker: vi.fn(async () => []), openVaultFilePicker: vi.fn() }));
+const there = vi.hoisted(() => ({ files: [] as string[], join: vi.fn(), undo: vi.fn(), suggested: [] as unknown[] }));
+vi.mock('../src/services/meetingPipeline/join/meetingFiles', () => ({ filesNotUsed: async () => there.files, leaveFilesOut: vi.fn() }));
+vi.mock('../src/services/meetingPipeline/join/joinPorts', () => ({ noteJoiner: () => ({ join: there.join, undo: there.undo }) }));
+vi.mock('../src/services/meetingPipeline/join/placeholderAnswer', () => ({ shownPlaceholders: async () => ({ suggested: there.suggested, waiting: [] }), answerForMeeting: vi.fn() }));
+
+import { TFile } from 'obsidian';
+import { err, ok } from '../src/core/result';
+import { en } from '../src/i18n/en';
+import { NAMES_WAITING } from '../src/services/meetingPipeline/processingJournal';
+import { MeetingDocumentsModal, type MeetingDocumentsOptions } from '../src/ui/modals/MeetingDocumentsModal';
+import { plural } from '../src/utils/plural';
+import { screenshot } from './helpers/longMeeting';
+import { ID, NOTE, world } from './helpers/meetingDocWorld';
+import { installObsidianDomShims } from './helpers/obsidianDom';
+import { flush, pageButton as button, pageText as text } from './helpers/testUtils';
+
+vi.setConfig({ testTimeout: 60_000 });
+const START = 'claude · m';
+const ATTENDEES = 'Tracking\nAttendees\nAccepted: 2\nAnna Berg\nBo Lund';
+const JOINED = { path: 'Inbox/Untitled.md', title: 'Untitled', tasks: ['a'], found: 1, trashed: true };
+
+async function open(o: { options?: MeetingDocumentsOptions; picture?: string; remake?: unknown; provider?: string; terms?: string[] } = {}) {
+    const invited: string[] = [];
+    const w = await world({
+        functions: () => true,
+        askPictures: async () => ({ success: true, content: JSON.stringify({ pictures: [{ p: 'P1', text: o.picture ?? 'Budget 2027 plan', complete: true }] }) }),
+        keepInvited: (_id, rows) => { invited.push(...rows.map((r) => r.name)); return rows.length; },
+        sources: {
+            fromVault: async (p: string) => ok({ name: p.split('/').pop() ?? p, vaultPath: p, bytes: p.endsWith('.png') ? screenshot() : new TextEncoder().encode('Pump costs\n') }),
+            fromBytes: (name: string, bytes: Uint8Array) => ok({ name, bytes }),
+        } as never,
+    });
+    if (o.provider) w.state.provider = o.provider;
+    if (o.terms) w.state.terms = o.terms;
+    const regenerate = vi.fn(async () => o.remake ?? ok({ newActions: 0 }));
+    const file = Object.assign(new TFile(), { path: NOTE });
+    const app = { vault: { getAbstractFileByPath: () => file, cachedRead: async () => w.state.files.get(NOTE) ?? '', getFileByPath: () => file } };
+    const plugin = { t: en, app, settings: { serviceType: 'cloud', cloudServiceType: 'claude', cloudModel: 'm', cloudEndpoint: '' }, plaudImport: { names: { meetingOf: () => ID }, processing: { regenerate, agendaProblemOf: () => null } } };
+    new MeetingDocumentsModal(app as never, plugin as never, w.service, NOTE, o.options).open();
+    await flush(260);
+    return { ...w, regenerate, invited, note: () => w.state.files.get(NOTE) ?? '' };
+}
+
+beforeEach(() => { installObsidianDomShims(); there.files = []; there.suggested = []; there.join.mockReset(); there.undo.mockReset(); });
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
+
+describe('files dropped into the note', () => {
+    it('are listed, and nothing is sent before a press', async () => {
+        there.files = ['In/shot.png', 'In/costs.txt'];
+        const r = await open();
+        expect(text()).toContain('shot.png');
+        expect(text()).toContain('costs.txt');
+        expect([r.regenerate.mock.calls.length, r.state.texts.length]).toEqual([0, 0]);
+        expect(r.note()).not.toContain('aio-documents');
+    });
+    it('are used by the one press that named who reads them', async () => {
+        there.files = ['In/shot.png', 'In/costs.txt'];
+        const r = await open({ options: { start: START } });
+        expect(r.note()).toMatch(/aio-documents: \[.*In\/costs\.txt/);
+        expect(r.regenerate).toHaveBeenCalledTimes(1);
+        expect(r.regenerate).toHaveBeenCalledWith(NOTE, undefined, { keepActions: true });
+        expect(text()).toContain(en.meetingDocs.documentsRemade);
+    });
+    it.each([
+        ['the provider is another one than was named', { provider: 'openai' }],
+        ['a picture cannot be checked against keep-out words', { terms: ['secret'] }],
+    ])('wait for a second press when %s', async (_n, o) => {
+        there.files = ['In/shot.png'];
+        const r = await open({ options: { start: START }, ...o });
+        expect(r.regenerate).not.toHaveBeenCalled();
+        expect(button(/^Send to /)).toBeTruthy();
+    });
+    it('keep their names while the meeting waits for its speakers', async () => {
+        there.files = ['In/costs.txt'];
+        const r = await open({ options: { start: START }, remake: err(NAMES_WAITING) });
+        expect(r.note()).toContain('In/costs.txt');
+        expect(text()).toContain(en.meetingJoin.usedAfterNames);
+    });
+    it('from another folder are copied into the vault, under their own name, when they are sent', async () => {
+        const r = await open();
+        const drop = new Event('drop', { bubbles: true, cancelable: true });
+        Object.assign(drop, { dataTransfer: { files: [new File(['Pump costs'], 'costs.csv', { type: 'text/csv' })] } });
+        document.body.querySelector('[data-ctl="paste-area"]')?.dispatchEvent(drop);
+        await flush(120);
+        expect(text()).toContain(en.meetingDocs.copySaved);
+        expect(r.state.broughtIn).toEqual([]);
+        button(en.meetingDocs.documentsSave).click();
+        await flush(120);
+        expect(r.state.broughtIn).toEqual(['costs.csv']);
+        expect(r.note()).toContain('[[Files/costs.csv]]');
+    });
+});
+
+describe('a picture of the people invited', () => {
+    it('is shown as that, goes to the invite and not into the note, and is not offered again', async () => {
+        there.files = ['In/shot.png'];
+        const r = await open({ options: { start: START }, picture: ATTENDEES });
+        expect(text()).toContain(`${plural(en.meetingDocs.attendeesFound, 2)} Anna Berg, Bo Lund`);
+        expect(r.invited).toEqual([]);
+        button(en.meetingDocs.addToNote).click();
+        await flush(120);
+        expect(r.invited).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(r.note()).toContain('aio-other-files: ["[[In/shot.png]]"]');
+        expect(r.note()).not.toContain('Anna Berg');
+        expect(r.regenerate).not.toHaveBeenCalled();
+        expect(button(en.meetingDocs.checkNames)).toBeTruthy();
+    });
+    it('becomes an ordinary picture with one click', async () => {
+        there.files = ['In/shot.png'];
+        const r = await open({ options: { start: START }, picture: ATTENDEES });
+        const radio = Array.from(document.body.querySelectorAll('input[type=radio]')).find((x) => x.closest('label')?.textContent === en.meetingDocs.asDocument) as HTMLInputElement;
+        radio.click();
+        await flush(20);
+        button(en.meetingDocs.addToNote).click();
+        await flush(160);
+        expect(r.invited).toEqual([]);
+        expect(r.note()).toContain('aio-documents');
+        expect(r.regenerate).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('an inbox note', () => {
+    it('joins on the press, says what happened, updates the note and can be taken back', async () => {
+        there.join.mockResolvedValue(ok(JOINED));
+        there.undo.mockResolvedValue(ok({ path: JOINED.path, left: 0 }));
+        const r = await open({ options: { placeholder: JOINED.path, start: START } });
+        expect(there.join).toHaveBeenCalledWith(NOTE, JOINED.path);
+        expect(text()).toContain(en.meetingJoin.joined.replace(/\\/g, '').replace('{title}', 'Untitled'));
+        expect(r.regenerate).toHaveBeenCalledTimes(1);
+        button(en.meetingJoin.undo).click();
+        await flush(80);
+        expect(there.undo).toHaveBeenCalledTimes(1);
+        expect(text()).toContain(en.meetingJoin.undone);
+        expect(r.regenerate).toHaveBeenCalledTimes(1);
+    });
+    it('that cannot join says why, and nothing is sent', async () => {
+        there.join.mockResolvedValue(err('meeting-join-no-meeting'));
+        there.files = ['In/costs.txt'];
+        const r = await open({ options: { placeholder: JOINED.path, start: START } });
+        expect(text()).toContain('no transcript here yet');
+        expect(r.regenerate).not.toHaveBeenCalled();
+    });
+    it('that looks like one from this meeting is offered with what is in it', async () => {
+        there.suggested = [{ path: 'Inbox/Untitled.md', title: 'Untitled', meetingId: ID, by: 'picture' }];
+        await open();
+        expect(text()).toContain(en.meetingJoin.section);
+        expect(button(new RegExp(en.meetingJoin.addAndTrash))).toBeTruthy();
+        expect(there.join).not.toHaveBeenCalled();
+    });
+});

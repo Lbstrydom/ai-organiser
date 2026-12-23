@@ -28,7 +28,7 @@ export async function world(extra: Partial<DocumentsPorts> = {}) {
     });
     const files = new Map<string, string>([[NOTE, noteText], [TALK, talk()]]);
     const state = {
-        files, enabled: true, stale: false, provider: 'claude', terms: [] as string[], protectedFolders: [] as string[], corrections: [] as string[],
+        files, enabled: true, stale: false, provider: 'claude', terms: [] as string[], broughtIn: [] as string[], protectedFolders: [] as string[], corrections: [] as string[],
         texts: [] as string[], pictures: 0, reply: '', pictureReply: '{"pictures":[{"p":"P1","text":"Total 4.2 MEUR"}]}', failNext: false, disk: new Map<string, Uint8Array>(), failEdit: false, failSave: false,
     };
     const policy = (): SweepPolicy => ({ protectedFolders: state.protectedFolders, excludedFolders: [], excludedTags: [], excludedProperties: [], excludedTerms: state.terms, maxNoteChars: 1e9 }) as unknown as SweepPolicy;
@@ -72,6 +72,7 @@ export async function world(extra: Partial<DocumentsPorts> = {}) {
             files.set(path, text);
             return ok(path);
         },
+        bringIn: async (name) => { state.broughtIn.push(name); return ok(`Files/${name}`); },
         sha256: async (b) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b.slice().buffer))].map((x) => x.toString(16).padStart(2, '0')).join(''),
         today: () => '2026-12-16',
         ...extra,

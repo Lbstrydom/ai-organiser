@@ -1,0 +1,177 @@
+/**
+ * What is in a placeholder note, and how it stands in the meeting's My notes file (pure). The body goes in whole, as typed, between two
+ * marks that hold the hash of its bytes: the same note joined twice stands there once, whatever it was called meanwhile. The open tasks in
+ * it are the person's own actions; their identity is the meeting and their words, so a rename, an added line or a second try makes no second one.
+ */
+import { err, ok, type Result } from '../../../core/result';
+import { oneLine } from '../../../utils/smallHelpers';
+import { normText } from '../generateMeetingContent';
+import { checksum } from '../meetingDocs/ownedBlock';
+import { bodyOf, splitFrontmatter } from '../../../utils/frontmatterBlock';
+import { actionText, applyActionChanges, type NewAction } from '../noteChanges/applyActionChanges';
+import { actionsSection, parseMeetingActions } from '../meetingActions';
+import { FOR_MEETING_KEY } from './placeholders';
+
+export interface TypedTask { text: string; due?: string }
+
+const TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(.*\S)\s*$/;
+const DUE = /\s*(?:📅\s*(\d{4}-\d{2}-\d{2})|\[due::\s*(\d{4}-\d{2}-\d{2})\s*\])/u;
+const EMBED_ONLY = /^\s*(?:[-*+]\s+)?(?:!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\))(?:\s*(?:!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)))*\s*$/;
+
+/** A line's task, outside code: open tasks only. A finished one is a fact about the past and stays a line of the note. */
+export function typedTask(line: string): TypedTask | null {
+    const raw = TASK.exec(line)?.[1];
+    if (raw === undefined) return null;
+    const due = DUE.exec(raw);
+    const text = actionText(raw.replace(DUE, ''));
+    return text === '' ? null : { text, ...(due ? { due: due[1] ?? due[2] } : {}) };
+}
+
+export const isEmbedOnly = (line: string): boolean => EMBED_ONLY.test(line);
+
+/** Lines with whether they stand in a code block, so an example task is not a task. */
+function* withFences(lines: readonly string[]): Generator<{ line: string; code: boolean }> {
+    let fence: string | null = null;
+    for (const line of lines) {
+        const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+        if (fence !== null) {
+            yield { line, code: true };
+            if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null;
+            continue;
+        }
+        if (mark) fence = mark;
+        yield { line, code: mark !== undefined };
+    }
+}
+
+export interface PlaceholderParts { body: string; properties: Array<[string, string]>; tasks: TypedTask[]; /** Lines with words that are no task */ lines: number }
+
+export function readPlaceholderText(text: string): PlaceholderParts {
+    const body = bodyOf(text);
+    const tasks: TypedTask[] = [];
+    let lines = 0;
+    for (const { line, code } of withFences(body.split(/\r?\n/))) {
+        const task = code ? null : typedTask(line);
+        if (task) { if (!tasks.some((t) => sameTask(t.text, task.text))) tasks.push(task); }
+        else if (line.trim() !== '' && !isEmbedOnly(line)) lines++;
+    }
+    return { body, properties: propertiesOf(text), tasks, lines };
+}
+
+/** The person's own properties, each as it is written; ours says only that the note waited. */
+function propertiesOf(text: string): Array<[string, string]> {
+    const head = splitFrontmatter(text);
+    if (!head) return [];
+    const out: Array<[string, string]> = [];
+    for (const line of head.lines) {
+        const key = /^([^\s#:][^:]*):(.*)$/.exec(line);
+        if (key) out.push([key[1].trim(), key[2].trim()]);
+        else if (out.length > 0 && line.trim() !== '') { const last = out[out.length - 1]; last[1] = oneLine(`${last[1]} ${line.trim().replace(/^- /, last[1] === '' ? '' : ', ')}`); }
+    }
+    return out.filter(([k]) => k !== FOR_MEETING_KEY && k !== 'aio-later');
+}
+
+const sameTask = (a: string, b: string): boolean => normText(a) === normText(b) && normText(a) !== '' || a === b;
+
+export const taskBlockId = (meetingId: string, text: string): string => `aio-${checksum(`${meetingId}\n${normText(text) || text}`).slice(0, 6)}`;
+
+// ---- in My notes ------------------------------------------------------------------------------------------------------------------
+
+const OPEN = /^%% aio-note ([0-9a-f]{12}) %%$/;
+const closeLine = (id: string): string => `%% aio-note-end ${id} %%`;
+export const archiveId = (body: string): string => checksum(body);
+const flat = (t: string): string => t.replace(/\r\n/g, '\n');
+/** Whether the file holds this part whole: its mark, the words as they were written, and its end. */
+export const holdsArchive = (file: string, id: string, body: string): boolean => {
+    const text = flat(file);
+    const from = text.indexOf(`%% aio-note ${id} %%\n`);
+    return from >= 0 && text.slice(from).includes(`${flat(body).replace(/\s+$/, '')}\n${closeLine(id)}`);
+};
+
+/** The file without one joined note's part, from its heading to its end mark; as it was when the part is not whole. */
+export function withoutArchive(file: string, id: string): string {
+    const lines = file.split('\n');
+    const bare = lines.map((l) => l.replace(/\r$/, '').trim());
+    const open = bare.indexOf(`%% aio-note ${id} %%`);
+    const close = bare.indexOf(closeLine(id), open);
+    if (open < 0 || close < 0) return file;
+    const start = open > 0 && bare[open - 1].startsWith('## ') ? open - 1 : open;
+    const before = lines.slice(0, start);
+    while (before.length > 0 && before[before.length - 1].trim() === '' && bare[close + 1] === '') before.pop();
+    return [...before, ...lines.slice(close + 1)].join('\n');
+}
+
+/** The part that is added to My notes. `body` is written as it is: only a link that would lead elsewhere was rewritten before (`relink`). */
+export function archiveSection(title: string, parts: Pick<PlaceholderParts, 'properties'>, id: string, body: string, headings: { from: string; again: string }, again: boolean): string {
+    const heading = (again ? headings.again : headings.from).replace('{title}', () => oneLine(title));
+    const props = parts.properties.length > 0 ? `${parts.properties.map(([k, v]) => `- ${k}: ${v}`).join('\n')}\n\n` : '';
+    return `## ${heading}\n%% aio-note ${id} %%\n${props}${body.replace(/\s+$/, '')}\n${closeLine(id)}`;
+}
+
+export interface ArchiveLine { line: string; /** In a joined note's part */ from: string | null; code: boolean }
+
+/** The lines of a My notes body, each with the joined note it stands in. A part whose end mark is gone ends at the next one or the end. */
+export function archiveLines(body: string): ArchiveLine[] {
+    const out: ArchiveLine[] = [];
+    let id: string | null = null;
+    for (const { line, code } of withFences(body.split(/\r?\n/))) {
+        const open = OPEN.exec(line.trim())?.[1];
+        if (open !== undefined) { id = open; continue; }
+        if (id !== null && line.trim() === closeLine(id)) { id = null; continue; }
+        out.push({ line, from: id, code: code && id !== null });
+    }
+    return out;
+}
+
+/** The open tasks typed in the notes that were joined to this meeting. */
+export function archivedTasks(file: string): TypedTask[] {
+    const out: TypedTask[] = [];
+    for (const l of archiveLines(bodyOf(file))) {
+        const task = l.from === null || l.code ? null : typedTask(l.line);
+        if (task && !out.some((t) => sameTask(t.text, task.text))) out.push(task);
+    }
+    return out;
+}
+
+// ---- in the meeting note ----------------------------------------------------------------------------------------------------------
+
+/**
+ * The note with the typed tasks among its actions, the person's own. One that is there already, by its id or in the same words, is not
+ * added: each matter once. A note without a list yet is given back as it is: its first write takes the tasks from My notes.
+ */
+export function withTypedTasks(note: string, meetingId: string, tasks: readonly TypedTask[], myNames: readonly string[]): Result<{ text: string; added: string[] }> {
+    if (tasks.length === 0 || actionsSection(note) === null) return ok({ text: note, added: [] });
+    const lines = parseMeetingActions(note, myNames, false).lines;
+    const mine = myNames[0]?.trim() ?? '';
+    const news = tasks.map((t): NewAction => ({ blockId: taskBlockId(meetingId, t.text), text: t.text, owner: mine, ...(t.due ? { due: t.due } : {}) }))
+        .filter((n) => !lines.some((l) => l.blockId === n.blockId || (sameTask(l.text, n.text) && l.ownerKind !== 'other')));
+    if (news.length === 0) return ok({ text: note, added: [] });
+    const next = applyActionChanges(note, [], news, myNames);
+    return next.ok ? ok({ text: next.value, added: news.map((n) => n.blockId) }) : err(next.error);
+}
+
+// ---- links ------------------------------------------------------------------------------------------------------------------------
+
+export interface FoundLink { start: number; end: number; original: string; /** The path part, as written */ link: string }
+
+/**
+ * The text with each link that would lead to another file from its new place written with the file's full path. `null`: the links the cache
+ * knows are not where they stand in this text, so the text is not the one that was read.
+ */
+export function relink(text: string, links: readonly FoundLink[], target: (link: string) => { from: string | null; to: string | null }): string | null {
+    let out = text;
+    for (const l of [...links].sort((a, b) => b.start - a.start)) {
+        if (text.slice(l.start, l.end) !== l.original) return null;
+        const path = l.link.split('#')[0];
+        if (path === '') continue;
+        const { from, to } = target(path);
+        if (from === null || from === to) continue;
+        const wiki = l.original.includes('[[');
+        const written = wiki ? path : [encodeURI(path), path, path.replace(/ /g, '%20')].find((p) => l.original.includes(p));
+        const full = wiki ? from.replace(/\.md$/i, '') : encodeURI(from);
+        const at = written === undefined ? -1 : l.original.lastIndexOf(written, wiki ? l.original.indexOf(written) : undefined);
+        if (written === undefined || at < 0) return null;
+        out = out.slice(0, l.start) + l.original.slice(0, at) + full + l.original.slice(at + written.length) + out.slice(l.end);
+    }
+    return out;
+}
