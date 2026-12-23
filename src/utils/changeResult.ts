@@ -121,7 +121,8 @@ export function changeResult(diff: readonly DiffLine[], own: ReadonlyMap<string,
     else {
         const byWord = new Map<string, number[]>();
         fresh.forEach((l, i) => { if (!taken.has(i)) for (const w of new Set(l.words.split(' '))) (byWord.get(w) ?? byWord.set(w, []).get(w)!).push(i); });
-        const size = (l: Line): number => new Set(l.words.split(' ')).size;
+        const sizes = new Map([...left, ...fresh].map((l) => [l, new Set(l.words.split(' ')).size]));
+        const size = (l: Line): number => sizes.get(l) ?? 0;
         for (const a of left) {
             const shared = new Map<number, number>();
             if (size(a) >= 3) for (const w of new Set(a.words.split(' '))) for (const i of byWord.get(w) ?? []) if (!taken.has(i)) shared.set(i, (shared.get(i) ?? 0) + 1);
