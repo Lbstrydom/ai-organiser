@@ -3,6 +3,7 @@
  * belongs to Obsidian or to the pipeline taken out. Text that is not part of those sections is the person's own: it is left out of the
  * document and listed in `leftOut`, never dropped silently.
  */
+import { toOrderOne } from './meetingNoteOrder';
 import { err, ok, type Result } from '../../core/result';
 import { ACTIONS_GUIDANCE, AWAY_LINE, LAYOUT_KEY, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, fenceCloses, fenceOpener, isLevels, type Layout } from './meetingNoteFormat';
 import { WHY_LINE, actionsHeadingFor, layoutOf, parseMeetingActions } from './meetingActions';
@@ -370,7 +371,8 @@ const realDate = (s: string | undefined): string | undefined => {
 /** The line a note in levels opens with: the day, the people or both, as `levelsRender` writes it */
 const HEAD_LINE = /^(?:\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}(?= · |$)|\*\*(?:Attendees|Apologies):\*\*)/;
 
-export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice'; basename: string; myNames: readonly string[] }): Result<MeetingDocument> {
+export function parseMeetingDocument(shown: string, p: { kind: 'meeting' | 'voice'; basename: string; myNames: readonly string[] }): Result<MeetingDocument> {
+    const text = toOrderOne(shown, p.myNames);
     if (text.length > MAX_NOTE_CHARS) return err('meeting-word-too-long');
     const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
     const date = realDate(front ? /^recorded:[ \t]*["']?(\d{4}-\d{2}-\d{2})/m.exec(front[1])?.[1] : undefined);

@@ -10,7 +10,9 @@ import { normText } from '../generateMeetingContent';
 import { checksum } from '../meetingDocs/ownedBlock';
 import { bodyOf, splitFrontmatter } from '../../../utils/frontmatterBlock';
 import { actionText, applyActionChanges, type NewAction } from '../noteChanges/applyActionChanges';
-import { actionsSection, parseMeetingActions } from '../meetingActions';
+import { actionsHeadingFor, actionsSection, layoutOf, parseMeetingActions } from '../meetingActions';
+import { MINUTES_OPEN, NO_ACTIONS, fencedLines } from '../meetingNoteFormat';
+import { toOrderOne } from '../meetingNoteOrder';
 import { FOR_MEETING_KEY } from './placeholders';
 
 export interface TypedTask { text: string; due?: string }
@@ -155,14 +157,26 @@ export function archivedTasks(file: string): TypedTask[] {
  * added: each matter once. A note without a list yet is given back as it is: its first write takes the tasks from My notes.
  */
 export function withTypedTasks(note: string, meetingId: string, tasks: readonly TypedTask[], myNames: readonly string[]): Result<{ text: string; added: string[] }> {
-    if (tasks.length === 0 || actionsSection(note) === null) return ok({ text: note, added: [] });
+    const listed = tasks.length === 0 ? null : actionsSection(toOrderOne(note, myNames)) !== null ? note : withEmptyList(note);
+    if (listed === null) return ok({ text: note, added: [] });
     const lines = parseMeetingActions(note, myNames, false).lines;
     const mine = myNames[0]?.trim() ?? '';
     const news = tasks.map((t): NewAction => ({ blockId: taskBlockId(meetingId, t.text), text: t.text, owner: mine, ...(t.due ? { due: t.due } : {}) }))
         .filter((n) => !lines.some((l) => l.blockId === n.blockId || (sameTask(l.text, n.text) && l.ownerKind !== 'other')));
     if (news.length === 0) return ok({ text: note, added: [] });
-    const next = applyActionChanges(note, [], news, myNames);
+    const next = applyActionChanges(listed, [], news, myNames);
     return next.ok ? ok({ text: next.value, added: news.map((n) => n.blockId) }) : err(next.error);
+}
+
+/** An information meeting that asked nothing has a summary and no list: the same note with an empty one where its list would stand. */
+function withEmptyList(note: string): string | null {
+    if (layoutOf(note) !== 'info') return null;
+    const lines = note.split('\n');
+    const fenced = fencedLines(lines);
+    const at = lines.findIndex((l, i) => !fenced[i] && l.trim() === MINUTES_OPEN);
+    if (at < 0) return null;
+    const eol = lines[at].endsWith('\r') ? '\r' : '';
+    return [...lines.slice(0, at), ...[actionsHeadingFor('info'), '', NO_ACTIONS, ''].map((l) => l + eol), ...lines.slice(at)].join('\n');
 }
 
 // ---- links ------------------------------------------------------------------------------------------------------------------------

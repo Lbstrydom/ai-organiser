@@ -5,6 +5,8 @@
  * `planWrite` is the pure decision, run against the note's CURRENT text inside the edit (so a keystroke between read and write cannot
  * be lost). Order: already applied, refuse, untouched import (replace the body), edited by the person (insert after their text).
  */
+import { MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
+import { toOrderTwo } from './meetingNoteOrder';
 import { Result, err, ok } from '../../core/result';
 import { advance, type JournalEntry } from './processingJournal';
 import {
@@ -79,7 +81,8 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     const brief = stored?.brief ?? null;
     const layout = stored?.layout ?? 'classic';
     const heading = actionsHeadingFor(layout);
-    if (brief && linesOutsideCode(body).some((l) => l.trim() === heading)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
+    const taken = layout === 'levels' ? [heading, MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING] : [heading];
+    if (brief && linesOutsideCode(body).some((l) => taken.includes(l.trim()))) return { kind: 'refuse', code: 'plaud-process-note-changed' };
 
     const rendered = renderNoteBody(content, opts);
     if (lintMeetingNote(rendered, heading).length > 0 || (brief && (isLevels(layout) ? lintLevels(rendered, layout).length > 0 : lintBrief(rendered, brief).length > 0))) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
@@ -88,6 +91,7 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     // The brief layout is bound to the note by its property, written together with its content (plan D5, D6), through the one YAML-aware
     // seam for that property; then "Your move" is made from the action lines as written
     const finish = (text: string): WritePlan => {
+        if (layout === 'levels') text = toOrderTwo(text, opts.myNames);
         if (!brief) {
             // A note that already names another layout (a template, a copied note) would have its actions looked for under another heading
             const named = layoutGuard(current);

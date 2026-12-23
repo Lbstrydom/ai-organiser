@@ -13,7 +13,7 @@ import type { JournalEntry, ProcessingJournal } from '../../src/services/meeting
 import { renderTranscriptFile, type TranscriptLine } from '../../src/services/meetingPipeline/transcriptFile';
 import { sha256Hex } from '../../src/services/attachmentDuplicateService';
 import type { PlaudRuntime } from '../../src/services/plaudImport/plaudRuntime';
-import { createTFile, TFolder, type TFile } from '../mocks/obsidian';
+import { createTFile, TFolder, type Scope, type TFile } from '../mocks/obsidian';
 import { idOf } from './testUtils';
 
 export const WHO = { provider: 'p', host: 'h', deployment: 'd' };
@@ -116,6 +116,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
     const unreadable = new Set<string>();
     const local = new Map<string, unknown>([['ai-organiser-device', `${Buffer.from(name.padEnd(8, 'x')).toString('hex').slice(0, 12)}`]]);
     const storage = { broken: false };
+    const scopes: Scope[] = [];
     const writes: string[] = [];
     const failWrites: Computer['failWrites'] = { when: null };
     let clock = T0;
@@ -195,6 +196,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
         settings, registerInterval: vi.fn(), registerEvent: vi.fn(), registerDomEvent: vi.fn(), register: vi.fn(), manifest: { dir: '.obsidian/plugins/x' }, foregroundGate: { isActive: () => false },
         computerNameForTests: name,
         app: {
+            keymap: { scopes, pushScope: (s: Scope) => { scopes.push(s); }, popScope: (s: Scope) => { const i = scopes.indexOf(s); if (i >= 0) scopes.splice(i, 1); } },
             vault, workspace: { layoutReady: true, iterateAllLeaves: () => undefined, getLeavesOfType: () => [], getActiveViewOfType: () => null, getActiveFile: () => null, on: () => ({}), offref: () => undefined },
             fileManager: {
                 renameFile: async (f: TFile, to: string) => { const t = files.get(f.path)!; files.delete(f.path); files.set(to, t); tick(to); writes.push(to); },

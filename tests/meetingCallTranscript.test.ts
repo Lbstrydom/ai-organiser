@@ -124,7 +124,7 @@ describe('a finished meeting', () => {
             const field = top().querySelector<HTMLInputElement>('input[type="text"], input[type="search"]')!;
             field.value = name;
             field.dispatchEvent(new Event('input'));
-            await press(w, new RegExp(`Add.*${name}`));
+            Array.from(top().querySelectorAll<HTMLElement>('[role="option"]')).find((o) => o.textContent === `Add “${name}”`)!.click();
         }
         expect(slots()).toEqual(wrong);
         await confirm(w);

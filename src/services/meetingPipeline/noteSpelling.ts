@@ -5,7 +5,7 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { WHY_LINE, layoutGuard, parseMeetingActions, whyLineOf, type ActionLine, type ParsedActions } from './meetingActions';
-import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, fencedLines } from './meetingNoteFormat';
+import { DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, fencedLines } from './meetingNoteFormat';
 import { blockSpan } from './meetingNoteWriter';
 import { corrector, type Corrector, type CorrectionRule } from './transcriptCorrections';
 
@@ -110,7 +110,7 @@ export function correctNoteText(note: string, rules: readonly CorrectionRule[], 
     if (!fix) return ok({ text: note, words: 0, actions: 0, decidedLeft: 0 });
     let text = note;
     let words = 0;
-    for (const [from, to] of [[GLANCE_OPEN, GLANCE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE]] as const) {
+    for (const [from, to] of [[GLANCE_OPEN, GLANCE_CLOSE], [DECISIONS_OPEN, DECISIONS_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE]] as const) {
         const span = blockSpan(text, from, to);
         if (!span) continue;
         const done = correctPart(text.slice(span.start, span.end), fix);

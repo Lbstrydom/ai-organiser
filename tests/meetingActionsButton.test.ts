@@ -85,13 +85,13 @@ describe('the button in Live Preview', () => {
 describe('the right-click items of a meeting note', () => {
     const items = (fm: Record<string, unknown>, kind: 'file' | 'editor' = 'file', runtime: unknown = { names: { wanted: () => false } }, settings: Record<string, unknown> = {}): string[] => {
         const file = { path: 'Inbox/M.md', extension: 'md' };
-        const plugin = { t: en, settings, plaudImport: runtime, addCommand: () => {}, app: { metadataCache: { getFileCache: () => ({ frontmatter: fm }) } } };
+        const plugin = { t: en, settings, plaudImport: runtime, addCommand: () => {}, app: { vault: { on: () => ({}) }, metadataCache: { on: () => ({}), getFileCache: () => ({ frontmatter: fm }) } } };
         registerPlaudImportCommands(plugin as never);
         return menuProviders(plugin).flatMap((p) => p({ kind, file, editor: {}, selection: '' } as never)).map((c) => c.id);
     };
     /** Whether the call transcript is one of the choices of "Add to this meeting…" for this note. */
     const transcriptOffered = (fm: Record<string, unknown>, _kind: 'file' | 'editor', runtime: unknown, settings: Record<string, unknown>): boolean => {
-        const plugin = { t: en, settings, plaudImport: runtime, app: { metadataCache: { getFileCache: () => ({ frontmatter: fm }) } } };
+        const plugin = { t: en, settings, plaudImport: runtime, app: { vault: { on: () => ({}) }, metadataCache: { on: () => ({}), getFileCache: () => ({ frontmatter: fm }) } } };
         return addOptions(plugin as never, { path: 'Inbox/M.md', extension: 'md' } as never).some((o) => o.label === en.meetingPipeline.addTranscript);
     };
     const id = '11111111-2222-4333-8444-555555555555';

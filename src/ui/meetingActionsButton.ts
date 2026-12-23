@@ -2,14 +2,15 @@
  * The "Review actions" button next to the actions heading of a meeting or voice note (`## Actions`, `## Next steps` in a brief
  * note, `## Asked of you` in an information meeting's), in Reading view and Live Preview: the way from the note to the window that sends actions to Google Tasks. Display only: the note's text is never touched.
  */
+import { MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from '../services/meetingPipeline/noteHeadings';
 import { RangeSetBuilder, StateEffect } from '@codemirror/state';
 import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { editorInfoField, editorLivePreviewField, MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsidian';
-import { actionsHeadingFor, actionsHeadingLine, actionsHeadingOf } from '../services/meetingPipeline/meetingActions';
+import { actionsHeadingFor, actionsHeadingLine } from '../services/meetingPipeline/meetingActions';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
 
 /** The heading texts that may hold a note's actions, one per layout. */
-const CANDIDATES: ReadonlySet<string> = new Set((['classic', 'brief', 'info'] as const).map((l) => actionsHeadingFor(l).replace(/^#+\s*/, '')));
+const CANDIDATES: ReadonlySet<string> = new Set([...(['classic', 'brief', 'info'] as const).map((l) => actionsHeadingFor(l)), MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING].map((h) => h.replace(/^#+\s*/, '')));
 
 export interface ActionsButtonDeps {
     /** Off (feature off, or a device without the review) shows no button. */
@@ -73,9 +74,10 @@ export function meetingActionsButtonPostProcessor(deps: ActionsButtonDeps) {
         const info = ctx.getSectionInfo(el);
         if (!info) return;
         // The note's own layout says which of them holds its actions.
-        const title = actionsHeadingOf(info.text).replace(/^#+\s*/, '');
+        const line = reviewButtonLine(info.text);
+        // The heading the button belongs to, as the note itself has it: the only section, or the first actions area
+        const title = line === null ? '' : (info.text.split(/\r?\n/)[line - 1] ?? '').replace(/^#+\s*/, '').trim();
         const heading = h2s.find((h) => h.textContent?.trim() === title);
-        const line = heading ? reviewButtonLine(info.text) : null;
         if (!heading || line === null || line - 1 < info.lineStart || line - 1 > info.lineEnd) return;
         heading.appendChild(makeButton(el.ownerDocument, deps, () => ctx.sourcePath));
         if (deps.file?.active(ctx.sourcePath)) heading.appendChild(makeButton(el.ownerDocument, deps.file, () => ctx.sourcePath, 'ai-organiser-meeting-file-button'));

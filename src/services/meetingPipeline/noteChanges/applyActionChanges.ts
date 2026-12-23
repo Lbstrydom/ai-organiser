@@ -8,6 +8,7 @@
  * way it is refused, so the person's later edits are never rewritten. Text and owner labels pass `actionText` / `ownerLabel` (C6), and ids,
  * due and at come only from trusted fields. The function is pure, so running it on the note as it is now checks the whole write set.
  */
+import { inOrderOne, toOrderOne } from '../meetingNoteOrder';
 import { Result, err, ok } from '../../../core/result';
 import { actionsSection, blockEnd, layoutGuard, layoutOf, moveActions, parseMeetingActions, sameOwnerHeading, type ActionLine } from '../meetingActions';
 import { AWAY_LINE, NO_ACTIONS, actionLine, ownerHeading, plainLine, validDue, type Layout } from '../meetingNoteFormat';
@@ -82,7 +83,8 @@ const tick = (raw: string): string => raw.replace(/^(\s*[-*+]\s+)\[ \]/, '$1[x]'
 const bare = (l: string): string => l.replace(/\r$/, '');
 
 /** The block of an action (its line and what is indented under it) as written, without line ends; null when it is not there once. */
-export function subtreeOf(text: string, blockId: string, myNames: readonly string[]): string[] | null {
+export function subtreeOf(shown: string, blockId: string, myNames: readonly string[]): string[] | null {
+    const text = toOrderOne(shown, myNames);
     const section = actionsSection(text);
     const parsed = parseMeetingActions(text, myNames, false);
     const found = parsed.lines.filter((l) => l.blockId === blockId);
@@ -104,6 +106,12 @@ export function blockIdsUnder(text: string, blockId: string, myNames: readonly s
 const childrenOf = (lines: readonly ActionLine[], line: number): string[] => lines.filter((l) => l.under === line && l.blockId !== undefined).map((l) => l.blockId!);
 
 export function applyActionChanges(text: string, patches: readonly TargetPatch[], news: readonly NewAction[], myNames: readonly string[]): Result<string> {
+    let refused: Result<string> | null = null;
+    const done = inOrderOne(text, myNames, (one) => { const r = changeInSection(one, patches, news, myNames); if (r.ok) return r.value; refused = r; return null; });
+    return done === null ? (refused ?? err(NOTE_CHANGED)) : ok(done);
+}
+
+function changeInSection(text: string, patches: readonly TargetPatch[], news: readonly NewAction[], myNames: readonly string[]): Result<string> {
     // Action edits are written only to a note that says clearly which heading holds its actions
     const layout = layoutGuard(text);
     if (!layout.ok) return err(layout.error);
