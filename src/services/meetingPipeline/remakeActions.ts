@@ -263,7 +263,7 @@ export function remadeNote(current: string, rendered: string, how: { layout: Rem
     const done = remadeInOrderOne(one, rendered, how, myNames);
     // A remake in levels is in order two, also a list someone acted on: its lines move as they are, with their ticks and ids
     if (!done.ok || how.layout.plan.target !== 'levels') return done;
-    return ok(done.value === one && isOrderTwo(current) ? current : toOrderTwo(done.value, myNames));
+    return ok(done.value === one && isOrderTwo(current) ? current : toOrderTwo(done.value, myNames, current));
 }
 
 function remadeInOrderOne(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {

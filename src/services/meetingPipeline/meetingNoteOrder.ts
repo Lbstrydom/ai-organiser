@@ -123,7 +123,7 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
 interface Group { heading: string | null; lines: string[] }
 
 /** A note in order one brought to order two. A note with no `## Actions` section keeps its parts where they are, the decisions split off. */
-export function toOrderTwo(text: string, myNames: readonly string[]): string {
+export function toOrderTwo(text: string, myNames: readonly string[], from: string = text): string {
     const eol = /\r\n/.test(text) ? '\r\n' : '\n';
     const lines = text.split(/\r?\n/);
     if (actionAreas(lines).length > 0 || find(lines, DECISIONS_OPEN) >= 0) return text;
@@ -153,7 +153,10 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
         lines.splice(after, 0, '', DECISIONS_OPEN, ...inner, DECISIONS_CLOSE);
     }
 
-    const me = ownHeading(myNames).toLowerCase();
+    // The name `from`, the note before the change, kept for "Your actions": whose those lines are does not follow the setting
+    const before2 = from.split(/\r?\n/);
+    const area0 = actionAreas(before2).find((a) => a.kind === 'mine');
+    const me = ((area0 ? mineName(before2.slice(area0.start + 1, area0.end)) : null) ?? ownHeading(myNames)).toLowerCase();
     const unnamed = MINE_HEADING.slice(3).toLowerCase();
     const is = (g: Group, name: string): boolean => g.heading !== null && g.heading.trim().toLowerCase() === name;
     const nobody = (g: Group): boolean => is(g, NO_OWNER.toLowerCase()) || is(g, 'unassigned');
@@ -203,5 +206,5 @@ export function inOrderOne(text: string, myNames: readonly string[], change: (on
     if (!isOrderTwo(text)) return change(text);
     const one = toOrderOne(text, myNames);
     const out = change(one);
-    return out === null ? null : out === one ? text : toOrderTwo(out, myNames);
+    return out === null ? null : out === one ? text : toOrderTwo(out, myNames, text);
 }

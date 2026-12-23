@@ -202,3 +202,15 @@ describe('a line that only looks like the name the app keeps', () => {
         expect(toOrderTwo(back, ['Kim'])).toBe(two);
     });
 });
+
+describe('an edit after the own name in the setting changed', () => {
+    it.each([[['Sam']], [[]]])('leaves the reader\'s actions under "Your actions": %j', (names: string[]) => {
+        const two = toOrderTwo(one, ['Kim']);
+        const area = (md: string): string => md.slice(md.indexOf('## Your actions'), md.indexOf('## Decided'));
+        const edited = moveActions(two, new Map([['aio-cccccc', 'No owner yet']]), names[0] ?? '', names)!;
+        expect(edited).not.toBe(two);
+        expect(area(edited)).toBe(area(two));
+        const remade = remadeNote(two, one, { layout: { plan: planLayout(two, 'levels'), wanted: 'levels', brief }, lean: true, untouched: null }, names);
+        expect(remade.ok && area(remade.value)).toBe(area(two));
+    });
+});
