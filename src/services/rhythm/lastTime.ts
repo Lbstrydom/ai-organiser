@@ -142,7 +142,12 @@ export async function takeOff(plugin: AIOrganiserPlugin, row: OpenRow): Promise<
 /** Take several rows off, one edit per note. Rows in a protected folder are left; what could not be written is said, the rest stays done. */
 export async function takeAllOff(plugin: AIOrganiserPlugin, rows: readonly OpenRow[]): Promise<Result<void>> {
     const byNote = new Map<string, string[]>();
-    for (const r of rows) if (canTakeOff(plugin, r)) byNote.set(r.from.path, [...(byNote.get(r.from.path) ?? []), r.key, ...r.older.map((o) => o.key)]);
+    for (const r of rows) {
+        if (!canTakeOff(plugin, r)) continue;
+        const keys = byNote.get(r.from.path) ?? [];
+        byNote.set(r.from.path, keys);
+        keys.push(r.key, ...r.older.map((o) => o.key));
+    }
     let written = 0;
     let failure: string | null = null;
     for (const [path, keys] of byNote) {

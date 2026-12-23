@@ -123,6 +123,9 @@ describe('a series of many months', () => {
         const l = list([await at('2026-12-16', { open: ['[x] The permit may slip'] }), await at('2026-12-09', { open: ['The permit may slip', 'Who pays'] })]);
         expect([texts(l.rows), texts(l.earlier)]).toEqual([[], ['Who pays']]);
     });
+    it('the same line ticked in one place and open in another is open, whichever stands first', async () => {
+        for (const open of [['[x] The permit may slip', 'The permit may slip'], ['The permit may slip', '[x] The permit may slip']]) expect(texts(list([await at('2026-12-16', { open })]).rows)).toEqual(['The permit may slip']);
+    });
     it('"Not agreed" and "Proposed" are one word for one thing: one row, and taken off it stays off', async () => {
         const l = list([await at('2026-12-16', { open: ['Proposed: A weekly call'] }), await at('2026-12-09', { open: ['Not agreed: A weekly call'] })]);
         expect([l.rows.length, l.rows[0].older.length, l.earlier.length]).toEqual([1, 1, 0]);

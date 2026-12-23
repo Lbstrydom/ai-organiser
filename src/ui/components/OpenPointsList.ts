@@ -100,7 +100,7 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
     const load = async (): Promise<void> => {
         const mine = ++run;
         day = dayString(new Date());
-        const shows = await readShows(plugin, path, options.page === true, Date.now()).catch((): Shows => ({ kind: 'failed', error: 'last-meeting-unreadable' }));
+        const shows = await readShows(plugin, path, options.page === true, Date.now()).catch((e: unknown): Shows => { logger.warn('Rhythm', 'What is open from last time could not be shown', e); return { kind: 'failed', error: 'last-meeting-unreadable' }; });
         if (gone || mine !== run) return;
         const next = JSON.stringify([shows, day]);
         if (next === key) return;

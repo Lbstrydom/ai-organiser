@@ -107,8 +107,7 @@ export async function readMeetingNote(ref: NoteRef, meetingId: string, text: str
         if (said === '') return;
         // A label with nothing behind it ("Options weighed:") is told apart by the lines under it
         const key = await rowKey('p', [meetingId, said.replace(PROPOSED, ''), ...(said.endsWith(':') ? under : [])]);
-        if (keys.has(key)) return;
-        keys.add(key);
+        if (into.some((r) => r.key === key)) return;
         into.push({ kind: 'point', key, text: said, under, anchor });
     };
     for (const b of sectionBullets<Section>(text, sectionReader())) {
@@ -131,7 +130,8 @@ export async function readMeetingNote(ref: NoteRef, meetingId: string, text: str
     }
     const held = readFrontmatterRecord(text)?.[TAKEN_OFF_KEY];
     const takenOff = new Set((Array.isArray(held) ? held : [held]).filter((k): k is string => typeof k === 'string'));
-    return { ref, meetingId, points, closed, decided, actions, takenOff };
+    // The same line both ticked and not: it is still open
+    return { ref, meetingId, points, closed: closed.filter((c) => !points.some((r) => r.key === c.key)), decided, actions, takenOff };
 }
 
 // ---- the same matter -------------------------------------------------------------------------------------------------------------------
