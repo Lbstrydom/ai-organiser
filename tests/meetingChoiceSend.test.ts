@@ -1,6 +1,7 @@
 /** Someday and Project at Send: what is written, what is queued, what is refused, and what a second press does. */
 import { describe, expect, it } from 'vitest';
 import { getProjectService } from '../src/services/projects/projectService';
+import { writeResult } from '../src/services/projects/projectResult';
 import { checkTask } from '../src/services/inboxSweep/sweepCommit';
 import { decodeLedger, rememberRemote } from '../src/services/meetingPipeline/meetingActionsLedger';
 import { somedayDestination } from '../src/services/meetingPipeline/meetingDestination';
@@ -145,6 +146,27 @@ describe('a project', () => {
         const sel = h.sel('Run', project());
         await h.send([{ ...sel, row: { ...sel.row, line: { ...sel.row.line, text: '[ ] Deliver the pilot' } } }]);
         expect(h.w.disk.get(PROJECT_PATH)).toContain('\n- Deliver the pilot [[');
+    });
+
+    it('recognises its own result with Markdown links and parentheses in the meeting name', async () => {
+        for (const pick of [{ aioId: PROJECT_ID }, { newName: 'Website renewal' }] as const) {
+            const h = await world();
+            const moved = '0 Inbox/Pilot review (part 2).md';
+            h.w.add(moved, h.w.disk.get(MEETING_PATH)!);
+            h.w.files.delete(MEETING_PATH);
+            (h.plugin as unknown as { app: { fileManager: Record<string, unknown> } }).app.fileManager.generateMarkdownLink = (f: { path: string }, _from: string, sub: string, alias: string) => `[${alias}](${f.path.replace(/ /g, '%20')}${sub})`;
+            const sel = h.sel('Run', project(STEP, pick));
+            const there = { ...sel, meeting: { ...sel.meeting, notePath: moved } };
+            const first = await h.send([there]);
+            expect([first.sent, first.refused]).toEqual([1, undefined]);
+            const path = h.tasks()[0].sourcePath;
+            const before = h.w.disk.get(path)!;
+            expect(before).toContain('](0%20Inbox/Pilot%20review%20(part%202).md#^aio-aaaaaa)');
+            // Filing it again, as after a stop: recognised, not doubled
+            const again = await writeResult(h.plugin, path, { words: 'x', blockId: 'aio-aaaaaa', meetingPath: moved });
+            expect(again).toEqual({ ok: true, value: { already: true } });
+            expect(h.w.disk.get(path)).toBe(before);
+        }
     });
 
     it('sends each of two results with the same step', async () => {
