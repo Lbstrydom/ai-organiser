@@ -739,7 +739,9 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         // Done while the meeting sat: no task, and not dropped. A small one (a link sent) is housekeeping and is not told at all.
         // A promise, or a thing with a day, stays a task whatever the state says. Only the short page asks for "done".
         // Done there and then ("I'll do it immediately"): a small one with no later day is over, promise or not
-        const atOnce = str(a.weight) === 'small' && (!due || due === opts.day) && /\b(?:immediately|right now|as we speak)\b/i.test(proof?.quote ?? '');
+        const said = proof?.quote ?? '';
+        const atOnce = str(a.weight) === 'small' && (!due || (opts.day !== undefined && due <= opts.day))
+            && /\b(?:immediately|right now|as we speak)\b/i.test(said) && !/\b(?:not|never|cannot)\b|n['’]t\b/i.test(said);
         const done = state === 'done' && opts.levels === true && (atOnce || (ground !== 'promised' && !due));
         if (done) {
             if (str(a.weight) !== 'small') json.notable_points.push({ id: `N${json.notable_points.length + 1}`, agenda_item_ref: agendaRef(a.agenda_item_ref), text: `${text.replace(/[.\s]+$/, '')} (done in the meeting)`, confidence: confidence(a.confidence), ...partOf(a) } as MinutesJSON['notable_points'][number]);

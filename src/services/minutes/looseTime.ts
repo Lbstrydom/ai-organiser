@@ -16,7 +16,7 @@ const FIXED = new RegExp(`\\b(?:today|tonight|tomorrow|${DAY_NAME}|end\\s+of|\\d
 export function unsaidEdgeDay(day: string, quote: string): boolean {
     const [y, m, d] = day.split('-').map(Number);
     const edge = d === 1 || d === new Date(Date.UTC(y, m, 0)).getUTCDate();
-    return edge && !FIXED.test(quote) && !/\b(?:first|1st|last)\b/i.test(quote);
+    return edge && !FIXED.test(quote) && !/\b(?:(?:on|by|from) the (?:first|last)|1st)\b/i.test(quote);
 }
 
 /** The loose words for the time in `quote`; '' when it names a day, the end of a period, or no time this knows */

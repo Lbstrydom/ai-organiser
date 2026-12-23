@@ -7,6 +7,7 @@ import { buildLevels, type LevelsInput } from '../src/services/meetingPipeline/l
 const LINES = [
     { at: 60, speaker: 'Anna', text: 'Can you send me a picture of the label list?' },
     { at: 62, speaker: 'Ben', text: "Yeah, I'll do it immediately now." },
+    { at: 70, speaker: 'Ben', text: "I can't do it immediately" },
     { at: 100, speaker: 'Anna', text: 'I will post the link to the plan after the call ends today.' },
     { at: 200, speaker: 'Cara', text: 'So in Q4 we will take part in the garden fair with a stand.' },
     { at: 300, speaker: 'Cara', text: 'So let us make that selection and make a bigger analysis out of it.' },
@@ -26,6 +27,7 @@ describe('what was done while the meeting sat', () => {
     it('stays a task with a later day, without those words, or when it matters', () => {
         expect(one(shot({ due_date: '2026-12-12' })).json.actions).toHaveLength(1);
         expect(one(shot({ weight: 'main' })).json.actions).toHaveLength(1);
+        expect(one(shot({ quote: "I can't do it immediately" })).json.actions).toHaveLength(1);
     });
 });
 
@@ -34,6 +36,7 @@ describe('a period is never turned into a day', () => {
     it('keeps no day for a quarter, nor for the first or last of a month nobody named', () => {
         expect(due('in Q4 we will take part in the garden fair', '03:20', '2026-12-31')).toBe('TBC');
         expect(due('make that selection and make a bigger analysis', '05:00', '2027-04-01')).toBe('TBC');
+        expect(one(act('Write the first draft', 'Cara', 'make that selection and make a bigger analysis', '05:00', { due_date: '2027-04-01' })).json.actions[0].due_date).toBe('TBC');
     });
     it('keeps a day the words give', () => {
         expect(due('We are ready by the end of February with the hedge model', '06:40', '2027-02-28')).toBe('2027-02-28');
