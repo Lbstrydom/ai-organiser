@@ -75,18 +75,20 @@ const normal = (s: string): string => plainLine(s).normalize('NFC').toLowerCase(
 const rowKey = async (letter: 'p' | 'a', parts: readonly string[]): Promise<string> => `${letter}-${(await sha256Hex(new TextEncoder().encode(parts.map(normal).join('\n')).buffer)).slice(0, 12)}`;
 
 const UNANSWERED = /^not answered\.?$/i;
-type Section = 'decided' | 'open' | 'asked';
+/** What a section holds, and its heading as the note spells it (a note can have two of one kind) */
+type Section = `${'decided' | 'open' | 'asked'}|${string}`;
 
 /** The section a heading opens; a deeper heading stays in the section it is under. */
 function sectionReader(): (heading: string, current: Section | null) => Section | null {
     let level = 0;
     return (heading, current) => {
         const own = /^#+/.exec(heading)![0].length;
-        const name = heading.slice(own).trim().toLowerCase();
+        const spelled = heading.slice(own).trim();
+        const name = spelled.toLowerCase();
         const is = (h: string): boolean => name === h.replace(/^#+\s*/, '').toLowerCase();
-        const opens: Section | null = is(BRIEF_HEADING.open) || is('Open questions') ? 'open'
+        const opens = is(BRIEF_HEADING.open) || is('Open questions') ? 'open'
             : is(BRIEF_HEADING.decided) || is('Decisions') ? 'decided' : is(LEVELS_HEADING.questions) ? 'asked' : null;
-        if (opens !== null) { level = own; return opens; }
+        if (opens !== null) { level = own; return `${opens}|${spelled}`; }
         return current !== null && own > level ? current : null;
     };
 }
@@ -96,38 +98,36 @@ export async function readMeetingNote(ref: NoteRef, meetingId: string, text: str
     const untimed = (t: string): string => plainLine(t.replace(MOMENT, ''));
     const points: Row[] = [];
     const decided: string[] = [];
+    const keys = new Set<string>();
     const add = async (said: string, under: string[], anchor: string): Promise<void> => {
         if (said === '') return;
         // A label with nothing behind it ("Options weighed:") is told apart by the lines under it
         const key = await rowKey('p', [meetingId, said, ...(said.endsWith(':') ? under : [])]);
-        if (!points.some((p) => p.key === key)) points.push({ kind: 'point', key, text: said, under, anchor });
+        if (keys.has(key)) return;
+        keys.add(key);
+        points.push({ kind: 'point', key, text: said, under, anchor });
     };
     for (const b of sectionBullets<Section>(text, sectionReader())) {
         // Ticked by the person: closed by hand
         if (/^\[[xX]\]\s/.test(b.text)) continue;
         const said = untimed(b.text.replace(/^\[ \]\s+/, ''));
         const under = b.under.map(untimed).filter((u) => u !== '');
-        if (b.section === 'decided') { if (said !== '') decided.push(said); }
-        else if (b.section === 'open') await add(said, under, headingOf(text, 'open'));
-        else if (under.some((u) => UNANSWERED.test(u))) await add(said, under.filter((u) => !UNANSWERED.test(u)), headingOf(text, 'asked'));
+        const [kind, anchor] = [b.section.slice(0, b.section.indexOf('|')), b.section.slice(b.section.indexOf('|') + 1)];
+        if (kind === 'decided') { if (said !== '') decided.push(said); }
+        else if (kind === 'open') await add(said, under, anchor);
+        else if (under.some((u) => UNANSWERED.test(u))) await add(said, under.filter((u) => !UNANSWERED.test(u)), anchor);
     }
     const actions: ReadNote['actions'] = [];
     for (const line of parseMeetingActions(text, [], false).lines) {
         const nobody = line.ownerKind === 'unassigned';
         const key = await rowKey('a', [meetingId, line.blockId ?? '', line.text, nobody ? '' : line.heading, line.due ?? '']);
-        if (actions.some((a) => a.key === key)) continue;
+        if (keys.has(key)) continue;
+        keys.add(key);
         actions.push({ kind: 'action', key, text: line.text, under: [], anchor: line.blockId ? `^${line.blockId}` : '', owner: nobody ? '' : plainLine(line.heading), ...(line.due ? { due: line.due } : {}), line });
     }
     const held = readFrontmatterRecord(text)?.[TAKEN_OFF_KEY];
     const takenOff = new Set((Array.isArray(held) ? held : [held]).filter((k): k is string => typeof k === 'string'));
     return { ref, meetingId, points, decided, actions, takenOff };
-}
-
-/** The note's own heading of a section, as it is spelled there */
-function headingOf(text: string, wanted: Section): string {
-    const read = sectionReader();
-    for (const l of text.split(/\r?\n/)) if (/^#{1,6}\s/.test(l) && read(l.trim(), null) === wanted) return l.replace(/^#+\s*/, '').trim();
-    return '';
 }
 
 // ---- the same matter -------------------------------------------------------------------------------------------------------------------

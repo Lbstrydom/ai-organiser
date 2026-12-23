@@ -4640,6 +4640,7 @@ export const en: Translations = {
         "same-meeting-unfinished": { message: "Only some of the notes could be grouped.", nextStep: "Choose the same meeting again to finish the rest." },
         "meeting-property-unwritable": { message: "The note's properties could not be changed safely, so nothing was written.", nextStep: "Open the note, check its properties for a mistake, and try again." },
         "last-meeting-unreadable": { message: "What is open from the last meeting could not be read.", nextStep: "Open the last meeting note to check it, then open this one again." },
+        "series-note-unreadable": { message: "A note of this meeting could not be read, so nothing was changed.", nextStep: "Open the earlier notes of this meeting to check them, then try again." },
         "sweep-keys-moved": { message: "The note was moved or renamed since the topic was raised, so the item could not be put back.", nextStep: "Run the sweep on that note again if you still want the item in your report." },
         "slide-template-unreadable": { message: "The file could not be read as a PowerPoint template.", nextStep: "Save it from PowerPoint as a .potx or .pptx file and choose it again." },
         "slide-template-not-widescreen": { message: "The template is not 16:9, and only widescreen templates can be used for now.", nextStep: "Choose a 16:9 version of the template, or turn the template off to export with your brand colours." },

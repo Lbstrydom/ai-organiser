@@ -11,10 +11,15 @@ import { openPointsExtension, openPointsPostProcessor, refreshOpenPoints } from 
 
 const SAME = `aio-same-meeting: ${uuid(1)}`;
 let releases: Array<() => void> = [];
-beforeEach(() => { installObsidianDomShims(); document.body.replaceChildren(); vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); vi.setSystemTime(new Date('2026-12-16T12:00:00')); });
-afterEach(() => { for (const r of releases) r(); releases = []; vi.useRealTimers(); });
+beforeEach(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...a: Parameters<SubtleCrypto['digest']>) => { hashing++; try { return await digest(...a); } finally { hashing--; } });
+    installObsidianDomShims(); document.body.replaceChildren(); vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); vi.setSystemTime(new Date('2026-12-16T12:00:00')); });
+afterEach(() => { for (const r of releases) r(); releases = []; vi.useRealTimers(); vi.restoreAllMocks(); });
 /** Let reads, hashes and writes finish (they are promises, not timers) */
-const settle = async (): Promise<void> => { for (let i = 0; i < 150; i++) await new Promise((r) => setImmediate(r)); };
+const settle = async (): Promise<void> => { for (let quiet = 0; quiet < 40; quiet = hashing > 0 ? 0 : quiet + 1) await new Promise((r) => setImmediate(r)); };
+/** Hashes run on real threads: how many are under way */
+let hashing = 0;
 
 function world(grouped = true, over: Record<string, unknown> = {}) {
     const w = new SeriesWorld();
@@ -87,6 +92,23 @@ describe('the list', () => {
         expect(summaries(host)[0]).toBe('Open from last time (3)');
         expect(host.querySelector('[role=status]')?.textContent).not.toBe('');
         expect(button(host, 'Take off this list')!.disabled).toBe(false);
+    });
+    it('one write at a time, also when the list is drawn again while it runs', async () => {
+        const { w, p, mount } = world();
+        const { host } = await mount();
+        const process = p.app.vault.process;
+        let writes = 0; let go = (): void => undefined;
+        p.app.vault.process = (async (...a: Parameters<typeof process>) => { writes++; await new Promise<void>((r) => { go = r; }); return process(...a); }) as typeof process;
+        button(host, 'Take off this list')!.click();
+        await settle();
+        w.note('Garden team 1.md', { id: 1, day: '2026-12-09', open: ['Risk: The permit may slip', 'A second matter'] });
+        w.changed(); vi.advanceTimersByTime(400); await settle();
+        expect(summaries(host)[1]).toBe('Still open from earlier meetings (2)');
+        expect(Array.from(host.querySelectorAll('button')).every((b) => b.disabled)).toBe(true);
+        expect(writes).toBe(1);
+        go(); await settle();
+        expect(Array.from(host.querySelectorAll('button')).some((b) => b.disabled)).toBe(false);
+        expect(summaries(host)[0]).toBe('Open from last time (3)');
     });
     it('an earlier note leads to the last one; with nothing open the note says so and the page draws nothing', async () => {
         const { w, mount } = world();

@@ -544,6 +544,7 @@ export const GUIDANCE_CODES = [
     'same-meeting-unfinished',
     'meeting-property-unwritable',
     'last-meeting-unreadable',
+    'series-note-unreadable',
     // Own PowerPoint template
     'slide-template-unreadable',
     'slide-template-not-widescreen',

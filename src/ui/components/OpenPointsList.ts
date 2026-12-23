@@ -70,6 +70,7 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
     const cleanups: Array<() => void> = [];
     let run = 0;
     let gone = false;
+    let busy = false;
     let key = '';
     let day = '';
     let settle: number | null = null;
@@ -99,6 +100,7 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
     const button = (el: HTMLElement, text: string, onClick: () => void, name?: string): HTMLButtonElement => {
         const b = el.createEl('button', { text, ...(name ? { attr: { 'aria-label': name } } : {}) });
         b.type = 'button';
+        b.disabled = busy;
         cleanups.push(listen(b, 'click', (e) => { e.preventDefault(); e.stopPropagation(); onClick(); }));
         return b;
     };
@@ -118,13 +120,14 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
 
     /** One write at a time; every button waits for it, and the result is said in the status line. */
     const act = (work: () => Promise<Result<void>>, done: string): void => {
-        const buttons = Array.from(box.querySelectorAll('button'));
-        for (const b of buttons) b.disabled = true;
+        if (busy) return;
+        const wait = (on: boolean): void => { busy = on; for (const b of Array.from(box.querySelectorAll('button'))) b.disabled = on; };
+        wait(true);
         status.setText('');
         void work().then(async (res) => {
             if (gone) return;
             status.setText(res.ok ? done : fail(res.error));
-            for (const b of buttons) b.disabled = false;
+            wait(false);
             await load();
             if (!gone) box.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
             options.drawn?.();

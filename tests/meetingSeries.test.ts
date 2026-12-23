@@ -87,6 +87,25 @@ describe('the edits of a join', () => {
 
 describe('the writes', () => {
     const world = () => { const w = new SeriesWorld(); const texts = [1, 2, 3].map((i) => w.note(`M${i}.md`, { id: i, day: `2026-12-0${i}`, open: ['Risk: The gate sticks'] })); return { w, texts, p: w.make() as never }; };
+    it('two answers at the same moment: the second is planned from what the first wrote, and all end in one series', async () => {
+        const w = new SeriesWorld();
+        for (const i of [1, 2, 3]) w.note(`M${i}.md`, { id: i, day: `2026-12-0${i}` });
+        const p = w.make() as never;
+        const both = await Promise.all([joinSeries(p, 'M1.md', 'M2.md'), joinSeries(p, 'M3.md', 'M2.md')]);
+        expect(both.every((r) => r.ok)).toBe(true);
+        expect(membersOf(seriesIndex(p), seriesNoteAt(p, 'M2.md')!)).toHaveLength(3);
+    });
+    it('while the cache lags what was written counts; a newer value from elsewhere wins at once', async () => {
+        const w = new SeriesWorld();
+        for (const i of [1, 2]) w.note(`M${i}.md`, { id: i, day: `2026-12-0${i}` });
+        const p = w.make() as never;
+        w.freeze();
+        await joinSeries(p, 'M1.md', 'M2.md');
+        expect(membersOf(seriesIndex(p), seriesNoteAt(p, 'M2.md')!)).toHaveLength(2);
+        w.note('M2.md', { id: 2, day: '2026-12-02', props: 'aio-same-meeting: none' });
+        w.lag = false; w.changed();
+        expect(seriesNoteAt(p, 'M2.md')!.label).toBeNull();
+    });
     it('Yes adds one property to one note and nothing else', async () => {
         const { w, texts, p } = world();
         expect(await joinSeries(p, 'M1.md', 'M2.md')).toEqual({ ok: true, value: undefined });

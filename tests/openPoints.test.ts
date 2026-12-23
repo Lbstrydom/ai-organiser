@@ -31,7 +31,7 @@ describe('what a note says is open', () => {
     });
     it('the older layouts, a label kept, lines under a point, and a point the person ticked', async () => {
         const n = await readMeetingNote({ path: 'a.md', title: 'a', day: day(10) }, uuid(1), '## Minutes\n### Decisions\n- Plant in spring\n### Open questions\n- Who pays (01:30)\n- [x] Who came\n### Risks\n- The roof leaks\n## Still open\n- Risk: The gate sticks (02:00)\n  - 12 December: looked at\n#### More\n- Options weighed:\n  - Hedge\n  - Fence\n## Next\n- Something else\n');
-        expect(list([n]).rows.map((r) => [r.text, r.under, r.anchor])).toEqual([['Who pays', [], 'Open questions'], ['Risk: The gate sticks', ['12 December: looked at'], 'Open questions'], ['Options weighed:', ['Hedge', 'Fence'], 'Open questions']]);
+        expect(list([n]).rows.map((r) => [r.text, r.under, r.anchor])).toEqual([['Who pays', [], 'Open questions'], ['Risk: The gate sticks', ['12 December: looked at'], 'Still open'], ['Options weighed:', ['Hedge', 'Fence'], 'Still open']]);
         expect(n.decided).toEqual(['Plant in spring']);
     });
 });

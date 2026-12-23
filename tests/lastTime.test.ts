@@ -70,6 +70,11 @@ describe('what the record and the report say of an action', () => {
         (p.settings as Record<string, unknown>).sweepApprovals = [{ tasks: [task('t1', 'completed'), task('t2', 'deleted')] }];
         expect(await texts(plugin)).toEqual([['Call the shop', false]]);
     });
+    it('on its way to Google Tasks counts for exactly this line: an edited one is open and says nothing of it', async () => {
+        const { w, plugin } = withService();
+        w.ledger = ledger({ 'aio-aaaaaa': await rev('Order plants', 'queued', { exportId: 't1' }), 'aio-bbbbbb': await rev('Call the old shop', 'queued', { exportId: 't2' }) });
+        expect(await texts(plugin)).toEqual([['Order plants', true], ['Call the shop', false]]);
+    });
     it('a record that cannot be read leaves everything on the list, and says so', async () => {
         const { w, plugin } = withService();
         w.ledger = { v: 99 };
@@ -113,6 +118,16 @@ describe('taking off and putting back', () => {
         expect(canTakeOff(plugin, row)).toBe(false);
         expect(await takeOff(plugin, row)).toEqual({ ok: false, error: 'protected-path' });
         expect(w.disk.get('Safe/S.md')).toBe(text);
+    });
+    it('putting back writes nothing while a note of the series cannot be read: it may hold the row too', async () => {
+        const { w, p, plugin } = world();
+        await takeOff(plugin, (await get(plugin)).rows[0]);
+        const row = (await get(plugin)).takenOff[0];
+        const before = new Map(w.disk);
+        const read = p.app.vault.read;
+        p.app.vault.read = async (f) => { if (f.path === 'Old.md') throw new Error('gone'); return read(f); };
+        expect(await putBack(plugin, row)).toEqual({ ok: false, error: 'series-note-unreadable' });
+        expect(w.disk).toEqual(before);
     });
     it('a failed write says so and changes nothing', async () => {
         const { w, plugin } = world();

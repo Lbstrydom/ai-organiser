@@ -401,7 +401,8 @@ export class MeetingActionsService {
                     const key = lineKey(m.meetingId, line.blockId);
                     const rev = currentRevision(ledger, key);
                     if (!rev || ledger.quarantine.includes(key)) continue;
-                    if (rev.state !== 'queued' && !isFinal(rev, await actionFingerprint(line, rev.kind, rev.claimed === true))) continue;
+                    // Decided for the line as it was: an edited one is open again, on its way to Google Tasks or not
+                    if (rev.fingerprint !== await actionFingerprint(line, rev.kind, rev.claimed === true)) continue;
                     if (rev.state === 'dismissed') out.set(key, { state: 'dismissed' });
                     else if (rev.exportId && (rev.state === 'sent' || rev.state === 'queued')) out.set(key, { state: 'sent', exportId: rev.exportId });
                 }

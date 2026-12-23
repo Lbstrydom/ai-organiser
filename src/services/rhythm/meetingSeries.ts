@@ -112,19 +112,27 @@ export function suggestSeries(note: SeriesNote, notes: readonly SeriesNote[]): S
 
 // ---- the index -----------------------------------------------------------------------------------------------------------------------
 
-interface State { notes: SeriesNote[] | null; written: Map<string, { value: string; at: number }>; queue: Promise<unknown> }
+/** `edits`: one note at a time. `answers`: one Yes or No at a time, each planned from what the one before it wrote. */
+interface State { notes: SeriesNote[] | null; written: Map<string, { value: string; was: unknown; at: number }>; edits: Promise<unknown>; answers: Promise<unknown> }
 const states = new WeakMap<object, State>();
-/** An open editor saves about two seconds after a change, and the metadata cache follows: until then what was written here counts. */
+/** An open editor saves about two seconds after a change, and the metadata cache follows: until the cache says something new, what was written here counts. */
 const WRITTEN_MS = 15_000;
 
 function stateOf(plugin: AIOrganiserPlugin): State {
     let s = states.get(plugin);
     if (s) return s;
-    s = { notes: null, written: new Map(), queue: Promise.resolve() };
+    s = { notes: null, written: new Map(), edits: Promise.resolve(), answers: Promise.resolve() };
     const st = s;
     states.set(plugin, st);
     plugin.register(onMeetingsChanged(plugin, () => { st.notes = null; }));
     return st;
+}
+
+function inTurn<T>(plugin: AIOrganiserPlugin, line: 'edits' | 'answers', run: () => Promise<T>): Promise<T> {
+    const s = stateOf(plugin);
+    const next = s[line].then(run, run);
+    s[line] = next.catch(() => undefined);
+    return next;
 }
 
 /** Every meeting note of the vault, from the metadata cache (no note is read). */
@@ -138,7 +146,7 @@ export function seriesIndex(plugin: AIOrganiserPlugin): readonly SeriesNote[] {
         const fm = metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
         if (fm?.['aio-meeting-id'] === undefined) continue;
         const mine = s.written.get(f.path);
-        if (mine && (fm[SAME_MEETING_KEY] === mine.value || Date.now() - mine.at > WRITTEN_MS)) s.written.delete(f.path);
+        if (mine && (fm[SAME_MEETING_KEY] !== mine.was || Date.now() - mine.at > WRITTEN_MS)) s.written.delete(f.path);
         const n = seriesNote(f.path, f.basename, mine && s.written.has(f.path) ? { ...fm, [SAME_MEETING_KEY]: mine.value } : fm);
         if (n) found.push(n);
     }
@@ -179,10 +187,7 @@ export function editMeetingNote(plugin: AIOrganiserPlugin, path: string, meeting
             return err('write-failed');
         }
     };
-    const s = stateOf(plugin);
-    const next = s.queue.then(run, run);
-    s.queue = next.catch(() => undefined);
-    return next;
+    return inTurn(plugin, 'edits', run);
 }
 
 export interface LabelEdit { note: SeriesNote; label: string }
@@ -210,13 +215,17 @@ export function planJoin(notes: readonly SeriesNote[], a: SeriesNote, b: SeriesN
 }
 
 async function writeLabel(plugin: AIOrganiserPlugin, note: SeriesNote, label: string): Promise<Result<void>> {
+    const file = plugin.app.vault.getAbstractFileByPath(note.path);
+    const was: unknown = file instanceof TFile ? (plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined)?.[SAME_MEETING_KEY] : undefined;
     const done = await editMeetingNote(plugin, note.path, note.meetingId, (text) => replacePropertyChecked(text, SAME_MEETING_KEY, [`${SAME_MEETING_KEY}: ${label}`]));
-    if (done.ok) stateOf(plugin).written.set(note.path, { value: label, at: Date.now() });
+    if (done.ok) stateOf(plugin).written.set(note.path, { value: label, was, at: Date.now() });
     return done;
 }
 
 /** Put two notes in one series, as the person chose. */
-export async function joinSeries(plugin: AIOrganiserPlugin, earlierPath: string, laterPath: string): Promise<Result<void>> {
+export const joinSeries = (plugin: AIOrganiserPlugin, earlierPath: string, laterPath: string): Promise<Result<void>> => inTurn(plugin, 'answers', () => join(plugin, earlierPath, laterPath));
+
+async function join(plugin: AIOrganiserPlugin, earlierPath: string, laterPath: string): Promise<Result<void>> {
     const notes = seriesIndex(plugin);
     const a = notes.find((n) => n.path === earlierPath);
     const b = notes.find((n) => n.path === laterPath);
@@ -236,7 +245,9 @@ export async function joinSeries(plugin: AIOrganiserPlugin, earlierPath: string,
 }
 
 /** This note belongs with no other, as the person said. The others keep their label. */
-export async function leaveSeries(plugin: AIOrganiserPlugin, path: string): Promise<Result<void>> {
+export const leaveSeries = (plugin: AIOrganiserPlugin, path: string): Promise<Result<void>> => inTurn(plugin, 'answers', () => leave(plugin, path));
+
+async function leave(plugin: AIOrganiserPlugin, path: string): Promise<Result<void>> {
     const note = seriesNoteAt(plugin, path);
     if (!note) return err('target-missing');
     if (note.shared) return err('same-meeting-shared-id');

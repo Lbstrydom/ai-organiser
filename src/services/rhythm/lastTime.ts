@@ -23,6 +23,9 @@ import { weeklyRhythmOn } from './rhythmGate';
 const EARLIER_READ = 10;
 const MAX_CHARS = 1_000_000;
 
+/** How many readings are kept: a few series, the ones used last */
+const KEPT = 40;
+
 /** One note's reading, kept while its text is the same */
 const readings = new WeakMap<object, Map<string, { text: string; read: ReadNote }>>();
 
@@ -35,9 +38,11 @@ async function readNote(plugin: AIOrganiserPlugin, note: SeriesNote): Promise<Re
         const kept = readings.get(plugin) ?? new Map<string, { text: string; read: ReadNote }>();
         readings.set(plugin, kept);
         const held = kept.get(note.path);
-        if (held && held.text === text && held.read.ref.day === note.day) return held.read;
+        kept.delete(note.path);
+        if (held && held.text === text && held.read.ref.day === note.day && held.read.ref.title === note.title) { kept.set(note.path, held); return held.read; }
         const read = await readMeetingNote({ path: note.path, title: note.title, day: note.day ?? '' }, note.meetingId, text);
         kept.set(note.path, { text, read });
+        for (const oldest of kept.keys()) { if (kept.size <= KEPT) break; kept.delete(oldest); }
         return read;
     } catch (e) {
         logger.warn('Rhythm', 'A meeting note of a series could not be read', e);
@@ -52,9 +57,10 @@ async function standingOf(plugin: AIOrganiserPlugin, notes: readonly ReadNote[])
     let unknown = false;
     if (service) {
         const r = await service.standings(notes.map((n) => {
-            const ids = n.actions.map((a) => a.line.blockId);
+            const uses = new Map<string | undefined, number>();
+            for (const a of n.actions) uses.set(a.line.blockId, (uses.get(a.line.blockId) ?? 0) + 1);
             // An id on two lines says of neither which one was decided on
-            return { meetingId: n.meetingId, lines: n.actions.map((a) => a.line).filter((l) => ids.filter((i) => i === l.blockId).length === 1) };
+            return { meetingId: n.meetingId, lines: n.actions.map((a) => a.line).filter((l) => uses.get(l.blockId) === 1) };
         }));
         if (r.ok) lines = r.value; else unknown = true;
     }
@@ -126,17 +132,21 @@ export async function takeOff(plugin: AIOrganiserPlugin, row: OpenRow): Promise<
     return done;
 }
 
-/** Put a row back: its keys go from every note of the series that holds them. */
+/** Put a row back: its keys go from every note of the series that holds them. A note that cannot be read may hold one, so then nothing is written. */
 export async function putBack(plugin: AIOrganiserPlugin, row: OpenRow): Promise<Result<void>> {
     const keys = [row.key, ...row.older.map((o) => o.key)];
     const at = seriesNoteAt(plugin, row.from.path);
     if (!at) return err('target-missing');
-    let result: Result<void> = ok(undefined);
-    let changed = false;
+    const holders: string[] = [];
     for (const n of membersOf(seriesIndex(plugin), at)) {
         const held = await readNote(plugin, n);
-        if (!held || !keys.some((k) => held.takenOff.has(k))) continue;
-        result = await changeKeys(plugin, n.path, keys, removeListItem);
+        if (!held) return err('series-note-unreadable');
+        if (keys.some((k) => held.takenOff.has(k))) holders.push(n.path);
+    }
+    let result: Result<void> = ok(undefined);
+    let changed = false;
+    for (const holder of holders) {
+        result = await changeKeys(plugin, holder, keys, removeListItem);
         if (!result.ok) break;
         changed = true;
     }
