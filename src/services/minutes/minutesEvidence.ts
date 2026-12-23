@@ -636,7 +636,7 @@ function dueOf(item: Record<string, unknown>, meeting?: string): { day: string; 
     // A day picked inside a loose period is no day that was said
     const loose = day !== '' ? looseTimeOf(str(item.quote)) : '';
     // A period, or no time at all, written as the month's edge: no day, and nothing was said that could be written instead
-    const unsaid = day !== '' && str(item.quote) !== '' && unsaidEdgeDay(day, str(item.quote));
+    const unsaid = day !== '' && str(item.quote) !== '' && unsaidEdgeDay(day, `${str(item.quote)} ${str(item.text)}`);
     if (loose !== '' || unsaid) day = '';
     const words = day !== '' || (unsaid && loose === '') ? '' : loose !== '' ? loose : said.replace(/\b(?:date|day)?\s*(?:tbc|tbd)\b/gi, '').replace(/\(\s*\)/g, '').trim();
     return { day, words: /[\p{L}\p{N}]/u.test(words) && !/^(?:none|unknown|n\/a|null)$/i.test(words) ? words : '' };

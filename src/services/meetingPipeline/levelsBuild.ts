@@ -417,11 +417,6 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         const said = l.id === undefined ? undefined : why.get(l.id);
         return said ? { ...l, under: [{ label: 'Why', text: said }, ...(l.under ?? [])] } : l;
     });
-    // A risk carries what is done about it, when that was said and it is short
-    brief.sections.open = brief.sections.open.map((l) => {
-        const how = clean(x.source.mitigations?.[l.id ?? ''], MITIGATION_MAX);
-        return how !== '' && g.held(how) ? { ...l, text: `${l.text.replace(/[.\s]+$/, '')}. Mitigation: ${how.replace(/[.\s]+$/, '')}` } : l;
-    });
     const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text), [...why.values()]).filter((t) => t !== '');
     const named: Array<{ text: string; ids: string[] }> = [];
     let topics = topicsOf(reply?.topics, x, kind, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g, named,
@@ -488,6 +483,11 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         const by = /\s*\([^()]*\)$/.exec(ask.text)?.[0] ?? '';
         return { ...l, ...(ask.label ? { label: ask.label } : {}), text: `${l.text}${by}` };
     }).concat(said);
+    // Put on last, so nothing is taken for said above because of it. A risk carries what is done about it, when that was said and it is short
+    brief.sections.open = brief.sections.open.map((l) => {
+        const how = clean(x.source.mitigations?.[l.id ?? ''], MITIGATION_MAX);
+        return how !== '' && g.held(how) ? { ...l, text: `${l.text.replace(/[.\s]+$/, '')}. Mitigation: ${how.replace(/[.\s]+$/, '')}` } : l;
+    });
     levels.day = x.day ?? '';
     const next = nextDay(reply?.next_meeting, x, g.talk);
     if (next) levels.next = next;
