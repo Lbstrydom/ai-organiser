@@ -156,7 +156,8 @@ export function toOrderTwo(text: string, myNames: readonly string[], from: strin
     // The name `from`, the note before the change, kept for "Your actions": whose those lines are does not follow the setting
     const before2 = from.split(/\r?\n/);
     const area0 = actionAreas(before2).find((a) => a.kind === 'mine');
-    const me = ((area0 ? mineName(before2.slice(area0.start + 1, area0.end)) : null) ?? ownHeading(myNames)).toLowerCase();
+    const stored = area0 ? mineName(before2.slice(area0.start + 1, area0.end)) : null;
+    const me = (stored ?? ownHeading(myNames)).toLowerCase();
     const unnamed = MINE_HEADING.slice(3).toLowerCase();
     const is = (g: Group, name: string): boolean => g.heading !== null && g.heading.trim().toLowerCase() === name;
     const nobody = (g: Group): boolean => is(g, NO_OWNER.toLowerCase()) || is(g, 'unassigned');
@@ -171,9 +172,10 @@ export function toOrderTwo(text: string, myNames: readonly string[], from: strin
     const readers = named.filter((g) => own(g) || also(g));
     const other = readers.findIndex(also);
     const unlined = (g: Group, i: number): boolean => own(g) && (other < 0 || i < other);
-    const dropped = readers.find(unlined)?.heading?.trim();
+    // Kept whenever it is known, whether or not its lines stand without their `###` line this time
+    const name = readers.find((g) => is(g, me))?.heading?.trim() ?? stored;
     const kept = trimmed(readers.flatMap((g, i) => (unlined(g, i) ? bare([g]) : whole([g]))));
-    const mine = dropped === undefined || kept.length === 0 ? kept : [`<!-- aio-own-name ${dropped} -->`, ...kept];
+    const mine = !name || kept.length === 0 ? kept : [`<!-- aio-own-name ${name} -->`, ...kept];
     // A line under no name needs an owner as much as one under "No owner yet"
     const above = fencedLines(groups[0].lines);
     const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || (l.trim() !== NO_ACTIONS && l.trim() !== ACTIONS_GUIDANCE)));

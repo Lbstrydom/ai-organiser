@@ -214,3 +214,22 @@ describe('an edit after the own name in the setting changed', () => {
         expect(remade.ok && area(remade.value)).toBe(area(two));
     });
 });
+
+describe('the kept name, with another of the reader\'s lines above its own', () => {
+    it('stays through an edit and the one after it', () => {
+        const two = toOrderTwo(one, ['Kim']);
+        const added = applyActionChanges(two, [], [{ blockId: 'aio-kkkkkk', text: 'Buy a rake', owner: 'Sam' } as NewAction], ['Sam']);
+        if (!added.ok) throw new Error(added.error);
+        const mine = (md: string): unknown => parseMeetingActions(md, ['Sam'], false).lines.filter((l) => l.ownerKind === 'mine').map((l) => [l.blockId, l.heading]).sort();
+        const both = [['aio-aaaaaa', 'Kim'], ['aio-kkkkkk', 'Sam']];
+        expect(mine(added.value)).toEqual(both);
+        const later = moveActions(added.value, new Map([['aio-cccccc', 'No owner yet']]), 'Sam', ['Sam'])!;
+        expect(mine(later)).toEqual(both);
+    });
+    it('is kept also when its own line stays', () => {
+        const two = toOrderTwo(one.replace('### Kim\n', '### Kim Alder\n- [ ] Rake ^aio-iiiiii\n\n### Kim\n'), ['Kim', 'Kim Alder']);
+        const edited = moveActions(two, new Map([['aio-cccccc', 'No owner yet']]), 'Sam', ['Sam'])!;
+        const own = parseMeetingActions(edited, ['Sam'], false).lines.find((l) => l.blockId === 'aio-aaaaaa')!;
+        expect([own.ownerKind, own.heading]).toEqual(['mine', 'Kim']);
+    });
+});
