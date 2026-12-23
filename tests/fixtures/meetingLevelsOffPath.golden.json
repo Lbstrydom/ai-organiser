@@ -286,8 +286,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "f195b3b44d05e805d79a51f1d56866673319c6c23bf327ae0d56772815a05921"
+  }
  },
  "classic: remake untouched": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000002-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
@@ -575,8 +574,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "f195b3b44d05e805d79a51f1d56866673319c6c23bf327ae0d56772815a05921"
+  }
  },
  "classic: remake edited": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000003-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n<!-- /aio:meeting-minutes -->\n",
@@ -835,8 +833,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "f7d66685b55bfd498fc0da71bcef404a12f054bc4495d9c7c63502babb4aa718"
+  }
  },
  "brief: first write": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000001-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-faxkqv\n- [ ] Share the photos [at:: 01:30] ^aio-w1dcnx\n\n### Ben\n- [ ] Call the neighbour ^aio-29kif6\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
@@ -1176,8 +1173,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "9f3fea8bb9d930a2976670351753852a3dbb0039e53b3bf168c41595d6ce676f"
+  }
  },
  "brief: remake untouched": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000002-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
@@ -1517,8 +1513,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "9f3fea8bb9d930a2976670351753852a3dbb0039e53b3bf168c41595d6ce676f"
+  }
  },
  "brief: remake edited": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000003-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n<!-- /aio:meeting-minutes -->\n",
@@ -1829,8 +1824,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "5a33c389d121a2fa1625736e273c59967c74d217717e0dd0aa4021309e2bd586"
+  }
  },
  "brief: back to classic": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000004-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n<!-- /aio:meeting-minutes -->\n",
@@ -2090,8 +2084,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "f7d66685b55bfd498fc0da71bcef404a12f054bc4495d9c7c63502babb4aa718"
+  }
  },
  "classic with parts: first write": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000001-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-faxkqv\n- [ ] Share the photos [at:: 01:30] ^aio-w1dcnx\n\n### Ben\n- [ ] Call the neighbour ^aio-29kif6\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- Risk: Rain on the day\n\n### Decided\n- The party is in the garden (00:40)\n\n### Consulted\n- Proposed, not agreed: Build a pond (01:10)\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
@@ -2379,8 +2372,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "f195b3b44d05e805d79a51f1d56866673319c6c23bf327ae0d56772815a05921"
+  }
  },
  "classic with parts: remake untouched": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000002-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- **The party** — The party is in the garden.\n\n### Decided\n- The party is in the garden (00:40)\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
@@ -2651,8 +2643,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "f1415e7d20ec8c9f4ba13135ce3516e97c12a489927dae0ffd17e4f362e97bb9"
+  }
  },
  "classic with parts: remake edited": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000003-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- **The party** — The party is in the garden.\n\n### Decided\n- The party is in the garden (00:40)\n<!-- /aio:meeting-minutes -->\n",
@@ -2894,8 +2885,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "ca24b0d5e39630a032b2f3619a6a9ca84252d6f3e5c8b92618356168e256838a"
+  }
  },
  "brief with parts: first write": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000001-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n\n## Still open\n\n- Risk: Rain on the day\n- Not agreed: Build a pond\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-faxkqv\n- [ ] Share the photos [at:: 01:30] ^aio-w1dcnx\n\n### Ben\n- [ ] Call the neighbour ^aio-29kif6\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
@@ -3235,8 +3225,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "9f3fea8bb9d930a2976670351753852a3dbb0039e53b3bf168c41595d6ce676f"
+  }
  },
  "brief with parts: remake untouched": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000002-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Also discussed\n- **The party** — The party is in the garden.\n\n### Check these\nThe words behind these actions were not found in the transcript:\n\n- Ben: Call the neighbour\n<!-- /aio:meeting-minutes -->\n",
@@ -3572,8 +3561,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "3a14c524201c1c802ca00aa2f26c7a01172b596cef380833bd2ce5279bae23fe"
+  }
  },
  "brief with parts: remake edited": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-layout: brief\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance layout=brief write=00000003-2222-4222-8222-222222222222 -->\n## Bottom line\n\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n\n## Decided\n\n- The party is in the garden\n<!-- /aio:meeting-glance -->\n\n## Next steps\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Agenda\n\nAgenda: 2 of 3 covered · Still to cover: Parking\n\n## Worth knowing\n\n- The nursery is open on Saturday\n\n## Detailed minutes\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n### Agenda by point\n- Hedge: action (00:20)\n- Party place: decided (00:40)\n- Parking: not reached\n\n### Also discussed\n- **The party** — The party is in the garden.\n<!-- /aio:meeting-minutes -->\n",
@@ -3880,8 +3868,7 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "f77c35fb5d0e7d7eff615f14efbfb150ee9fc598b8a25103f77b3b23326a6eb2"
+  }
  },
  "brief with parts: back to classic": {
   "note": "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-agenda: \"[[Agendas/garden.md]]\"\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\naio-parts:\n  - \"T1 full 00:00-00:40 The hedge\"\n  - \"T2 brief 00:40-01:40 The party\"\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000004-2222-4222-8222-222222222222 -->\n## At a glance\n\nThe party is in the garden.\n\n**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n\n**Documents:** [[Agendas/garden.md|garden]]\n\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Anna\n- [ ] Order the hedge plants [due:: 2026-12-18] [at:: 00:20] ^aio-i5eadf\n- [ ] Share the photos [at:: 01:30] ^aio-vmmiio\n\n### Ben\n- [ ] Call the neighbour on Monday ^aio-bjm8wg\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Informed\n- The nursery is open on Saturday\n- **The party** — The party is in the garden.\n\n### Decided\n- The party is in the garden (00:40)\n<!-- /aio:meeting-minutes -->\n",
@@ -4124,7 +4111,6 @@
     ],
     "leftOut": []
    }
-  },
-  "word": "ca24b0d5e39630a032b2f3619a6a9ca84252d6f3e5c8b92618356168e256838a"
+  }
  }
 }

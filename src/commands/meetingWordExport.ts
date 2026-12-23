@@ -7,9 +7,10 @@ import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { ok, type Result } from '../core/result';
 import { DEFAULT_SETTINGS, getExportOutputFullPath, type AIOrganiserSettings } from '../core/settings';
 import type AIOrganiserPlugin from '../main';
-import { DOCUMENT_FONT_SIZE, generateMeetingDocx, type MeetingDocxLabels } from '../services/export/meetingDocxGenerator';
+import { DOCUMENT_FONT_SIZE, generateMeetingDocx } from '../services/export/meetingDocxGenerator';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
 import { parseMeetingDocument, type LeftOut } from '../services/meetingPipeline/meetingDocument';
+import { selected, shareSnapshot, type ShareLabels } from '../services/meetingPipeline/shareVersion';
 import { findEditorForFile } from '../services/noteEdit/noteWritePort';
 import { resolveNoteExportTheme } from '../ui/utils/noteExportTheme';
 import { saveWordInVault, saveWordWithDialog } from '../ui/utils/saveWordFile';
@@ -22,6 +23,19 @@ export async function currentNoteText(plugin: Pick<AIOrganiserPlugin, 'app'>, fi
 }
 
 const formatDate = (iso: string, style: 'long' | 'short'): string => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: style, year: 'numeric', timeZone: 'UTC' });
+
+/** The words the shared version of a note adds to the note's own */
+export function shareLabels(plugin: Pick<AIOrganiserPlugin, 't'>): ShareLabels {
+    const t = plugin.t.meetingPipeline;
+    return {
+        sections: {
+            glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas,
+            bottom: t.wordBottomLine, decided: t.wordDecided, open: t.wordStillOpen, next: t.wordNextSteps, agenda: t.wordAgenda, worth: t.wordWorthKnowing, added: t.wordAddedSince,
+            inShort: t.wordInShort, changes: t.wordChanges, topics: t.wordTopics, questions: t.wordQuestions, asked: t.wordAsked, meaning: t.wordMeaning, terms: t.wordTerms,
+        },
+        nobody: t.shareNobody, due: t.shareDue, dateNeeded: t.shareDateNeeded, done: t.shareDone, why: t.wordWhy, formatDate,
+    };
+}
 
 /** What was left out, named by at most three places, so a missing section is never a surprise. */
 export function leftOutText(plugin: Pick<AIOrganiserPlugin, 't'>, leftOut: readonly LeftOut[]): string {
@@ -68,15 +82,8 @@ export async function exportMeetingToWord(plugin: AIOrganiserPlugin, file?: TFil
         const doc = parseMeetingDocument(text, { kind: identity.kind, basename: target.basename, myNames: plugin.settings.meetingMyNames });
         if (!doc.ok) { fail(doc.error); return; }
         const theme = await resolveNoteExportTheme(plugin.app, plugin.settings);
-        const labels: MeetingDocxLabels = {
-            sections: {
-                glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas,
-                bottom: t.wordBottomLine, decided: t.wordDecided, open: t.wordStillOpen, next: t.wordNextSteps, agenda: t.wordAgenda, worth: t.wordWorthKnowing, added: t.wordAddedSince,
-                inShort: t.wordInShort, changes: t.wordChanges, topics: t.wordTopics, questions: t.wordQuestions, asked: t.wordAsked, meaning: t.wordMeaning, terms: t.wordTerms,
-            },
-            action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned, why: t.wordWhy, dateNeeded: t.wordDateNeeded, formatDate,
-        };
-        const bytes = await generateMeetingDocx(doc.value, {
+        const labels = shareLabels(plugin);
+        const bytes = await generateMeetingDocx(selected(shareSnapshot(doc.value, labels), { details: true, out: new Set() }), {
             labels, fontFace: theme.fontFace, headingColor: theme.primaryColor, ...documentSizes(plugin.settings, theme),
         });
         if (!bytes.ok) { fail(bytes.error); return; }
