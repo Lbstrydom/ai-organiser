@@ -5,7 +5,9 @@
  */
 import { meetingTaskListOn } from '../plaudImport/plaudGate';
 import { inListActions } from './meetingDocs/taskBlock';
-import { meetingActionsDestination, meetingWaitingDestination } from './meetingDestination';
+import { meetingActionsDestination, meetingWaitingDestination, somedayDestination } from './meetingDestination';
+import { somedayTask, stepTask } from './meetingChoiceTask';
+import { checkStep, fileResult, type FiledProject, type ProjectPick } from './meetingProjectFiling';
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
@@ -30,7 +32,11 @@ import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevi
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
-export interface Selection { meeting: ReviewMeeting; row: ReviewRow; kind?: ActionKind; claimed?: boolean }
+/** What the person chose instead of sending the action as it stands. */
+export type ActionChoice = { kind: 'someday' } | { kind: 'project'; project: ProjectPick; step: string };
+export interface Selection { meeting: ReviewMeeting; row: ReviewRow; kind?: ActionKind; claimed?: boolean; as?: ActionChoice }
+/** `refused`: rows with a choice that could not be carried out, each with why; `made`: the projects this send created. */
+export interface SendOutcome { sent: number; refused?: Array<{ key: string; code: string }>; made?: Array<{ name: string; aioId: string }> }
 export type Reviewer = 'this' | 'other' | 'none';
 /** The actions of a meeting moved to other people, or one of them was decided on, since they were shown. */
 export const ACTIONS_CHANGED = 'meeting-names-actions-changed';
@@ -40,7 +46,7 @@ export const STATUS_CHANGED = 'meeting-changes-status-changed';
 /** Where an action stands in the record. `sent`: a Google task was made for it, or is on its way. */
 export interface LineStatus { rev: number; state: Revision['state'] | null; final: boolean; sent: boolean }
 /** What the record holds of a line as it is now: dismissed for exactly this line, or handed to Google Tasks under this export id. */
-export type LineStanding = { state: 'dismissed' } | { state: 'sent'; exportId: string; done?: true };
+export type LineStanding = { state: 'dismissed' } | { state: 'sent'; exportId: string; done?: true; project?: true };
 /** A decision made through "Tell this note what changed". `line`: the line as it will be once the note is edited. */
 export interface NoteDecision {
     blockId: string;
@@ -416,7 +422,7 @@ export class MeetingActionsService {
                     // Decided for the line as it was: an edited one is open again, on its way to Google Tasks or not
                     if (rev.fingerprint !== await actionFingerprint(line, rev.kind, rev.claimed === true)) continue;
                     if (rev.state === 'dismissed') out.set(key, { state: 'dismissed' });
-                    else if (rev.exportId && (rev.state === 'sent' || rev.state === 'queued')) out.set(key, { state: 'sent', exportId: rev.exportId, ...(rev.done ? { done: true as const } : {}) });
+                    else if (rev.exportId && (rev.state === 'sent' || rev.state === 'queued')) out.set(key, { state: 'sent', exportId: rev.exportId, ...(rev.done ? { done: true as const } : {}), ...(rev.project ? { project: true as const } : {}) });
                 }
             }
             return ok(out);
@@ -622,11 +628,11 @@ export class MeetingActionsService {
     }
 
     /** Send the selected actions: ledger first (queued, with export ids), then the outbox commit, then the send. */
-    send(selected: readonly Selection[], today = new Date().toISOString().slice(0, 10)): Promise<Result<{ sent: number }>> {
+    send(selected: readonly Selection[], today = new Date().toISOString().slice(0, 10)): Promise<Result<SendOutcome>> {
         return this.serial(() => this.sendNow(selected, today));
     }
 
-    private async sendNow(selected: readonly Selection[], today: string): Promise<Result<{ sent: number }>> {
+    private async sendNow(selected: readonly Selection[], today: string): Promise<Result<SendOutcome>> {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
         if (!this.canSend()) return err('meeting-actions-needs-tasks');
         if (this.outdated(selected)) return err(ACTIONS_CHANGED);
@@ -636,6 +642,8 @@ export class MeetingActionsService {
         let ledger = this.store.get();
         const logs: LogRecord[] = [];
         const tasks: Array<Omit<ApprovedTask, 'state'>> = [];
+        const refused: Array<{ key: string; code: string }> = [];
+        const made = new Map<string, FiledProject>();
         for (const sel of selected) {
             const { row, meeting } = sel;
             if (!meeting.meetingId || !row.line.blockId || row.key === '') continue;
@@ -644,21 +652,42 @@ export class MeetingActionsService {
             const latest = currentRevision(ledger, row.key);
             // One export in flight per action; an already-sent line is not sent again unless it changed since.
             if (latest && (latest.state === 'queued' || (latest.state === 'sent' && latest.fingerprint === await actionFingerprint(row.line, kind, sel.claimed === true || latest.claimed === true)))) continue;
+            const choice = sel.as;
+            // The window offers a choice only while this is on and only on the person's own or unowned action; a caller that skips that is refused.
+            if (choice && (!s.meetingActionChoices || kind !== 'next_action' || row.ownerKind === 'other')) { refused.push({ key: row.key, code: 'meeting-choices-off' }); continue; }
+            const someday = choice?.kind === 'someday' ? somedayDestination(s) : null;
+            if (choice?.kind === 'someday' && !someday) { refused.push({ key: row.key, code: 'someday-list-missing' }); continue; }
             const exportId = newTaskId();
-            const made = await this.record({ ...sel, kind }, 'send', 'queued', { exportId });
-            if (!made) continue;
-            ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
-            logs.push(made.log);
-            const link = taskNoteLink({ linkOn: s.meetingActionsNoteLink, filingOn: noteFilingOn(s), vaultName: this.plugin.app.vault.getName(), meetingId: meeting.meetingId, path: meeting.notePath });
-            const wire = meetingTaskWire({ text: row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: row.line.due, noteLink: link, today, why: row.line.why });
-            const listId = kind === 'waiting_for' ? waitList : mainList;
+            const entry = await this.record({ ...sel, kind }, 'send', 'queued', { exportId, ...(choice?.kind === 'project' ? { project: true as const } : {}) });
+            if (!entry) continue;
+            // The result is written first: a stop after it leaves the action open with its result in the project, never in neither place.
+            let step = '';
+            let project: FiledProject | null = null;
+            if (choice?.kind === 'project') {
+                const checked = checkStep(choice.step);
+                const filed = checked.ok ? await fileResult(this.plugin, choice.project, { words: row.line.text, due: row.line.due, meetingPath: meeting.notePath, blockId: row.line.blockId }, made) : checked;
+                if (!checked.ok || !filed.ok) { refused.push({ key: row.key, code: filed.ok ? 'meeting-step-invalid' : filed.error }); continue; }
+                step = checked.value;
+                project = filed.value;
+            }
+            ledger = appendRevision(ledger, entry.log.key, entry.log.revision, entry.log.seq);
+            logs.push(entry.log);
+            const linked = { linkOn: s.meetingActionsNoteLink, filingOn: noteFilingOn(s), vaultName: this.plugin.app.vault.getName() };
+            const link = taskNoteLink(project ? { ...linked, meetingId: project.aioId, path: project.path } : { ...linked, meetingId: meeting.meetingId, path: meeting.notePath });
+            const wire = meetingTaskWire({ text: project ? step : row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: project || someday ? undefined : row.line.due, noteLink: link, today, why: row.line.why });
+            const listId = someday ? someday.id : kind === 'waiting_for' ? waitList : mainList;
+            const chosen = someday ? somedayTask(wire.title, meeting.notePath, wire) : project ? stepTask({ step, words: row.line.text, project, wire }) : { text: wire.title, kind, sourcePath: meeting.notePath, wire };
             tasks.push({
-                id: exportId, text: wire.title, context: '', sourcePath: meeting.notePath, sourceHash: await sha256Hex(new TextEncoder().encode(`${meeting.notePath}\n${row.line.text}`).buffer),
-                keys: [`meeting-action:${exportId}`], routingMode: 'routed', kind, destination: { type: 'list', listId }, target: { listId }, wire,
+                // Key order is kept as it always was for an ordinary send
+                id: exportId, text: chosen.text, context: '', sourcePath: chosen.sourcePath, sourceHash: await sha256Hex(new TextEncoder().encode(`${chosen.sourcePath}\n${row.line.text}`).buffer),
+                keys: [`meeting-action:${exportId}`], routingMode: 'routed', kind: chosen.kind, destination: { type: 'list', listId }, target: { listId }, wire: chosen.wire,
+                ...(chosen.projectId ? { projectId: chosen.projectId } : {}),
                 ...(wire.due ? { due: wire.due } : {}), needsDateAtApproval: false, source: 'meeting-action', meetingId: meeting.meetingId, blockId: row.line.blockId,
             });
         }
-        if (tasks.length === 0) return ok({ sent: 0 });
+        const news = [...made.entries()].map(([, p]) => ({ name: p.name, aioId: p.aioId }));
+        const extra = { ...(refused.length > 0 ? { refused } : {}), ...(news.length > 0 ? { made: news } : {}) };
+        if (tasks.length === 0) return ok({ sent: 0, ...extra });
         // The queued revisions are durable BEFORE the commit: a crash between the two is repaired on the next open, never re-sent.
         const saved = await this.store.save(ledger, logs);
         if (!saved.ok) return err(saved.error);
@@ -669,7 +698,7 @@ export class MeetingActionsService {
             logger.warn('MeetingPipeline', `The send could not be committed: ${out.error}`);
             return err(out.error);
         }
-        return ok({ sent: tasks.length });
+        return ok({ sent: tasks.length, ...extra });
     }
 
     /** Stamp a fresh `^aio-` id on a line that has none (insertion only, through the reviewed write seam). */

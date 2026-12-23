@@ -22,8 +22,10 @@ export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
         if (!link) { new Notice(t.noteLinkInvalid, 8000); return; }
         const { vault, metadataCache, workspace } = plugin.app;
         const notes = vault.getMarkdownFiles().filter(notPeopleFile).flatMap((f) => {
-            const id = metadataCache.getFileCache(f)?.frontmatter?.['aio-meeting-id'];
-            return typeof id === 'string' ? [{ path: f.path, meetingId: id }] : [];
+            const fm = metadataCache.getFileCache(f)?.frontmatter;
+            // A project's first step links its project note by the project's own id; one note can carry both
+            const ids = [fm?.['aio-meeting-id'], fm?.['aio-role'] === 'project' ? fm['aio-id'] : undefined];
+            return [...new Set(ids)].flatMap((id) => (typeof id === 'string' ? [{ path: f.path, meetingId: id }] : []));
         });
         const target = resolveNoteLink(link, notes, (p) => vault.getAbstractFileByPath(p) instanceof TFile);
         if (target.kind === 'several') { new Notice(t.noteLinkSeveral, 10000); return; }

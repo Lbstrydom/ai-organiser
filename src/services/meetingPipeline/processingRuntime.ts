@@ -2132,7 +2132,7 @@ export class ProcessingRuntime {
     private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null, prior: readonly PriorMatter[] = [], shown: readonly string[] = []): Promise<string> {
         // The settings a generation follows; the people the app remembers change as the meeting is named, so they are not part of it.
         const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>)
-            .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage') && !((k === 'meetingPartCoverage' || k === 'meetingLevelsLayout') && v !== true))
+            .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople' && k !== 'meetingActionChoices') || k === 'summaryLanguage') && !((k === 'meetingPartCoverage' || k === 'meetingLevelsLayout') && v !== true))
             .sort(([a], [b]) => (a < b ? -1 : 1));
         // Earlier matters count only when there are some, so a note without them keeps the digest it always had
         return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : []), ...(prior.length > 0 || shown.length > 0 ? [shown.length > 0 ? { prior, shown } : { prior }] : [])]));

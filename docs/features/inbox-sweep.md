@@ -180,7 +180,7 @@ Two sweep-only settings in the Inbox sweep section leave reading (clipped articl
 
 ## Meeting actions
 
-A note carrying `aio-meeting-id` is skipped by the sweep (`sweepSkipReason` → `meeting-note`, key-based, independent of settings). Its actions reach the outbox only through Review meeting actions, as routed tasks with `source: 'meeting-action'`; those tasks send their approval snapshot and keep Google's task id. See [meeting-pipeline](meeting-pipeline.md).
+A note carrying `aio-meeting-id` is skipped by the sweep (`sweepSkipReason` → `meeting-note`, key-based, independent of settings). Its actions reach the outbox only through Review meeting actions, as routed tasks with `source: 'meeting-action'`; those tasks send their approval snapshot and keep Google's task id.  A task that sends its approval snapshot is not held back for the length of its note; every other keep-out rule applies. See [meeting-pipeline](meeting-pipeline.md).
 
 ### Raise with… in the sweep review (weekly rhythm, Cluster F part 2)
 

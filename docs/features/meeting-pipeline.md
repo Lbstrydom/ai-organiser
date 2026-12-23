@@ -713,6 +713,23 @@ meeting: In short, What is new, What it means for us, Topics, Questions and answ
 
 **Technical text is hidden, never changed.** In a meeting or voice note (known by `aio-note-type`) the `aio-` properties, marker comments, block ids and `[due:: ]` fields are hidden or drawn as words: Reading view by `meetingFieldsPostProcessor.ts`, live preview by `meetingLivePreview.ts` (decorations only; the line with the cursor shows its text), properties and the file-name title by `styles.css`. `aio-later` stays visible, because a person edits it.
 
+## Someday and Project… in Review meeting actions (default off)
+
+`meetingActionChoices`. On the person's own and unowned open, failed or changed actions. **Both are marks** (`src/ui/meetingChoices.ts`):
+nothing is written or sent before Send, Undo is complete, and closing with a typed step asks once.
+
+- **Someday** exists only while a routing rule for `someday_maybe` names a configured list that needs no date (`somedayDestination`, no fallback).
+  The task has no due date and its report line starts `Someday:`, so no reader takes it for a next action.
+- **Project…** (`MeetingProjectModal`): an existing project or a new one, and the first next step (one line, 1 to 300 characters, one
+  `countsAsNextAction` accepts). At Send `fileResult` checks BOTH notes against the keep-out rules (the length cap aside, their text is not
+  sent), writes the result as a plain bullet under `## Wanted results` with a link to the action's block (a repeat is found by that link),
+  and only the step goes to Google Tasks, with `sourcePath` the project note and `projectId`. Never a checkbox: the weekly review would read it
+  as a next action.
+- A retry re-checks the meeting note too, found by `aio-meeting-id` (`checkTask`).
+- The record keeps its shape: one optional field `project: true`, so a finished first step never reads as a finished result (Open from last
+  time shows it as sent). Do not add a new `kind` or `state`: an older plugin would call the whole record corrupt.
+- After Send the plugin takes nothing back: a sent step is changed in Google Tasks, the result line in the note.
+
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.

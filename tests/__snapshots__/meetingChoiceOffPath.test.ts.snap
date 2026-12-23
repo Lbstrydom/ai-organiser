@@ -1,0 +1,124 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the unused path > send, waiting and dismiss 1`] = `
+"{
+  "record": {
+    "v": 1,
+    "lastSeq": 3,
+    "entries": {
+      "11111111-2222-4333-8444-555555555555#aio-aaaaaa": {
+        "revisions": [
+          {
+            "fingerprint": "<1>",
+            "text": "Run an analysis across the three pilots",
+            "decision": "send",
+            "state": "queued",
+            "kind": "next_action",
+            "at": "<2>",
+            "exportId": "<3>",
+            "rev": 1
+          }
+        ]
+      },
+      "11111111-2222-4333-8444-555555555555#aio-cccccc": {
+        "revisions": [
+          {
+            "fingerprint": "<4>",
+            "text": "Send the deck",
+            "decision": "send",
+            "state": "queued",
+            "kind": "waiting_for",
+            "at": "<2>",
+            "exportId": "<5>",
+            "rev": 1
+          }
+        ]
+      },
+      "11111111-2222-4333-8444-555555555555#aio-bbbbbb": {
+        "revisions": [
+          {
+            "fingerprint": "<6>",
+            "text": "Book the room",
+            "decision": "dismiss",
+            "state": "dismissed",
+            "kind": "next_action",
+            "at": "<2>",
+            "rev": 1
+          }
+        ]
+      }
+    },
+    "quarantine": []
+  },
+  "tasks": [
+    [
+      {
+        "id": "<3>",
+        "text": "Run an analysis across the three pilots",
+        "context": "",
+        "sourcePath": "0 Inbox/Pilot review.md",
+        "sourceHash": "<7>",
+        "keys": [
+          "meeting-action:<3>"
+        ],
+        "routingMode": "routed",
+        "kind": "next_action",
+        "destination": {
+          "type": "list",
+          "listId": "LA"
+        },
+        "target": {
+          "listId": "LA"
+        },
+        "wire": {
+          "title": "Run an analysis across the three pilots",
+          "notes": "From meeting: Pilot review (2027-01-05)\\nobsidian://open?vault=V&file=0%20Inbox%2FPilot%20review.md"
+        },
+        "needsDateAtApproval": false,
+        "source": "meeting-action",
+        "meetingId": "11111111-2222-4333-8444-555555555555",
+        "blockId": "aio-aaaaaa",
+        "state": "routed"
+      },
+      {
+        "id": "<5>",
+        "text": "Waiting for Anna: Send the deck (since 2027-01-05)",
+        "context": "",
+        "sourcePath": "0 Inbox/Pilot review.md",
+        "sourceHash": "<8>",
+        "keys": [
+          "meeting-action:<5>"
+        ],
+        "routingMode": "routed",
+        "kind": "waiting_for",
+        "destination": {
+          "type": "list",
+          "listId": "LA"
+        },
+        "target": {
+          "listId": "LA"
+        },
+        "wire": {
+          "title": "Waiting for Anna: Send the deck (since 2027-01-05)",
+          "notes": "From meeting: Pilot review (2027-01-05)\\nobsidian://open?vault=V&file=0%20Inbox%2FPilot%20review.md"
+        },
+        "needsDateAtApproval": false,
+        "source": "meeting-action",
+        "meetingId": "11111111-2222-4333-8444-555555555555",
+        "blockId": "aio-cccccc",
+        "state": "routed"
+      }
+    ]
+  ]
+}"
+`;
+
+exports[`the unused path > the window 1`] = `
+[
+  "<li class="ai-organiser-meeting-row ai-organiser-meeting-row-open"><input type="checkbox"><div class="ai-organiser-meeting-body"><span class="ai-organiser-meeting-text">Run an analysis across the three pilots</span><span class="ai-organiser-meeting-row-actions"></span></div></li>",
+  "<li class="ai-organiser-meeting-row ai-organiser-meeting-row-open"><input type="checkbox"><div class="ai-organiser-meeting-body"><span class="ai-organiser-meeting-text">Book the room</span><span class="ai-organiser-meeting-due"> (1 February)</span><span class="ai-organiser-meeting-row-actions"></span></div></li>",
+  "<li class="ai-organiser-meeting-row ai-organiser-meeting-row-other-person"><div class="ai-organiser-meeting-body"><span class="ai-organiser-meeting-text ai-organiser-meeting-muted">Send the deck</span><span class="ai-organiser-meeting-state"> · For Anna</span><span class="ai-organiser-meeting-row-actions"><button class="clickable-icon">Track as waiting for</button></span></div></li>",
+]
+`;
+
+exports[`the unused path > the window 2`] = `"<button class="mod-cta" aria-describedby="ai-organiser-meeting-says-send">Send 2 to Google Tasks</button><button aria-describedby="ai-organiser-meeting-says-dismiss">Dismiss</button><button aria-describedby="ai-organiser-meeting-says-not-mine">Not mine</button>"`;

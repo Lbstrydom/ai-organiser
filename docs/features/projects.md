@@ -19,6 +19,12 @@ Two hidden frontmatter keys, owned by the service: `aio-id` (a UUID v4) and `aio
 
 Commands: `Make this note a project` (the active note; picker: Refine) and `Open project` (picker: Find, a declared cross-stage placement). Both picker leaves are gated on `google-tasks-export`, the feature that registers the commands.
 
+## A new project from a meeting action
+
+`ProjectService.createProject` is the only place a project note is made from nothing: `<first projects root>/<name>/<name>.md`, one write,
+identity from `planAdoption`, after `assertWritable` and the keep-out rules. A folder of that name with something in it is refused unless its
+note is a project that already links this action's block (an earlier try); an empty folder is used.
+
 ## Operation index
 
 `operations/operationSummary.ts` (pure) and `operations/operationIndex.ts`. One small file per operation in `<plugin folder>/operations/<opId>.json` (so two devices never overwrite each other's entries). **Domain journals stay authoritative**: a journal step newer than its summary repairs the summary, a summary without a journal is shown as orphaned, an unreadable journal is surfaced and never trusted. Finished entries older than 30 days are pruned; unfinished ones never. Storage is created by the first write only (`list` never creates the folder).

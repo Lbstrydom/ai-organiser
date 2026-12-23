@@ -8,15 +8,18 @@
  * Gate: the service exists only while a consumer is enabled (`projectServiceActive`). Off, nothing is built, no listener is
  * registered and nothing is written.
  */
-import { TFile } from 'obsidian';
+import { TFile, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
+import { assertWritable } from '../../core/protectedPaths';
+import { isPlainNoteName } from '../../utils/noteName';
 import { isFeatureEnabled } from '../featureService';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { logger } from '../../utils/logger';
 import { normaliseParaRoots, type ParaRoot } from './paraRoots';
 import { planAdoption } from './projectAdoption';
+import { hasResultFor, type ResultOrigin } from './resultLink';
 import {
     buildProjectIndex, resolveAnchor, resolveProject, resolveSourceProject, searchProjects,
     type AnchorRef, type ProjectIndex, type ProjectRef, type ProjectRole, type SourceProject,
@@ -111,6 +114,57 @@ export class ProjectService {
             },
             resolveLink: (link, from) => app.metadataCache.getFirstLinkpathDest(link, from)?.path ?? null,
         });
+    }
+
+    /** The folder new projects are made in: the first projects folder, or null when none is set. */
+    newProjectRoot(): string | null {
+        return this.roots().find((r) => r.kind === 'projects')?.path ?? null;
+    }
+
+    /**
+     * A new project: its own folder with one note, written once, with identity from `planAdoption`. `body` gives the note's text (or refuses
+     * it) for the path it will have. A folder of that name with something in it is refused, unless it is this same action's own project from an
+     * earlier try (its note is a project and links the action's block); an empty folder is used.
+     */
+    async createProject(rawName: string, origin: ResultOrigin, body: (path: string, text: string) => Promise<Result<string>>): Promise<Result<{ aioId: string; notePath: string }>> {
+        try {
+            const name = rawName.trim();
+            if (!isPlainNoteName(name)) return err('project-name-invalid');
+            const root = this.newProjectRoot();
+            if (root === null) return err('project-root-missing');
+            const { vault } = this.plugin.app;
+            const lower = name.toLowerCase();
+            const at = vault.getAbstractFileByPath(root);
+            const taken = at instanceof TFolder ? at.children.filter((c) => c.name.toLowerCase() === lower || c.name.toLowerCase() === `${lower}.md`) : [];
+            let folder = `${root}/${name}`;
+            if (taken.length > 0) {
+                const only = taken.length === 1 ? taken[0] : null;
+                if (!(only instanceof TFolder)) return err('project-name-taken');
+                folder = only.path;
+                if (only.children.length > 0) {
+                    const note = vault.getAbstractFileByPath(`${folder}/${only.name}.md`);
+                    if (!(note instanceof TFile)) return err('project-name-taken');
+                    const text = await vault.read(note);
+                    const plan = planAdoption(text, 'project');
+                    if (plan.ok || plan.error !== 'project-already-adopted' || !hasResultFor(text, origin, note.path, (target, from) => this.plugin.app.metadataCache.getFirstLinkpathDest(target, from)?.path ?? null)) return err('project-name-taken');
+                    const aioId = /^aio-id:[ \t]*["']?([0-9a-f-]{36})/im.exec(text)?.[1];
+                    return aioId ? ok({ aioId: aioId.toLowerCase(), notePath: note.path }) : err('project-name-taken');
+                }
+            }
+            const notePath = `${folder}/${folder.slice(folder.lastIndexOf('/') + 1)}.md`;
+            if (!assertWritable(this.plugin.settings, 'create', notePath).ok) return err('protected-path');
+            const written = await body(notePath, `# ${name}\n`);
+            if (!written.ok) return err(written.error);
+            const plan = planAdoption(written.value, 'project');
+            if (!plan.ok) return err(plan.error);
+            if (!(vault.getAbstractFileByPath(folder) instanceof TFolder)) await vault.createFolder(folder);
+            await vault.create(notePath, plan.value.text);
+            this.invalidate();
+            return ok({ aioId: plan.value.aioId, notePath });
+        } catch (e) {
+            logger.error('Projects', 'The project could not be made', e);
+            return err('project-create-failed');
+        }
     }
 
     /**

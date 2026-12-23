@@ -576,6 +576,8 @@ export interface AIOrganiserSettings {
     meetingExecLayout: boolean;
     /** A meeting note laid out in levels (In short, Decided, Still open, Actions, folded Topics). Off by default; needs what the brief layout needs. */
     meetingLevelsLayout: boolean;
+    /** Review meeting actions: the choices Someday and Project… on the person's own actions. Default off. */
+    meetingActionChoices: boolean;
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1339,6 +1341,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingNoteFunctions: false,
     meetingExecLayout: false,
     meetingLevelsLayout: false,
+    meetingActionChoices: false,
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1972,6 +1975,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (o.meetingNoteFunctions !== true) o.meetingNoteFunctions = false;
         if (o.meetingExecLayout !== true) o.meetingExecLayout = false;
         if (o.meetingLevelsLayout !== true) o.meetingLevelsLayout = false;
+        if (o.meetingActionChoices !== true) o.meetingActionChoices = false;
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
