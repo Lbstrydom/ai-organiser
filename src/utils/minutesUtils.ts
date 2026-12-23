@@ -15,6 +15,28 @@ export function stripConfidenceAnnotations(text: string): string {
         .trim();
 }
 
+/** One note a reply makes about its own shape: a missing agenda point, an empty field, a confidence. Never merely a word of one. */
+const OWN_NOTE = String.raw`(?:no agenda(?:[ _-]item)?[ _-](?:ref(?:erence)?|point)|no agenda item|agenda_item_ref ?[:=] ?null|(?:owner|due_date|said_by|verbatim_quote|source_timecodes) ?[:=] ?(?:null|TBC)|confidence ?[:=] ?(?:low|medium|high))`;
+/** A bracket is taken out only when it holds nothing but such notes: a person's own words that mention one stay */
+const BRACKETED_NOTE = new RegExp(String.raw`[ \t]*[(\[] ?${OWN_NOTE}(?: ?[;,] ?${OWN_NOTE})* ?[)\]]`, 'gi');
+const TRAILING_NOTE = new RegExp(String.raw`(?:[ \t]*[;,—–-]|(?<=[.!?]))[ \t]*${OWN_NOTE}\.?(?="|$)`, 'gi');
+
+/** A text, or a whole meeting reply, without the notes the model wrote about its instructions. A person's own bracketed words stay. */
+export function stripInnerNotes(text: string): string {
+    return text.replace(BRACKETED_NOTE, '').replace(TRAILING_NOTE, '');
+}
+
+/**
+ * The same for every text of a reading, so it reaches every kind of line. Used once the items are merged and checked: the notes
+ * are words too, and taking them out earlier changes which items look like repeats.
+ */
+export function withoutInnerNotes<T>(value: T): T {
+    if (typeof value === 'string') return stripInnerNotes(value) as T;
+    if (Array.isArray(value)) return value.map((v: unknown) => withoutInnerNotes(v)) as T;
+    if (value === null || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutInnerNotes(v)])) as T;
+}
+
 /**
  * Check if text looks like usable markdown rather than JSON fragments or garbage.
  * Must be >200 chars, contain at least one markdown heading, and not start with JSON.

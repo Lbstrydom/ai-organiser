@@ -405,7 +405,10 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     // An ask the reading has already as a task of the reader is that task
     const own = actions.map((a) => a.text);
     const all = [...actions, ...asks.actions.filter((a) => holdersOf(a.text, own).length === 0)];
-    brief.sections.decided = brief.sections.decided.map((l) => {
+    const announced = new Set(x.input.rows.filter((r) => r.kind === 'announced').map((r) => r.id));
+    brief.sections.decided = brief.sections.decided.map((line) => {
+        // Decided by others or before: it stands under Decided, and says that this meeting did not take it
+        const l = line.id !== undefined && announced.has(line.id) ? { ...line, label: 'Decided before' } : line;
         const said = l.id === undefined ? undefined : why.get(l.id);
         return said ? { ...l, under: [{ label: 'Why', text: said }, ...(l.under ?? [])] } : l;
     });
