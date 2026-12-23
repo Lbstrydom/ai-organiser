@@ -1,6 +1,7 @@
 /**
- * Review meeting actions: one window across every meeting and voice note with actions to decide. Nothing is ticked for you, nothing
- * is sent without Send selected, and the ledger decides what is still on offer. Opened from a note, that meeting comes first and is the
+ * Review meeting actions: one window across every meeting and voice note with actions to decide. The person's own actions of the open
+ * meeting come first and are ticked; the others are folded with their count. Nothing is sent without Send, Send never takes a tick that is
+ * folded out of sight, and the ledger decides what is still on offer. Opened from a note, that meeting comes first and is the
  * only one unfolded.
  */
 import { meetingActionsDestination } from '../../services/meetingPipeline/meetingDestination';
@@ -12,7 +13,7 @@ import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
 import { runSendApproved } from '../../commands/inboxSweepCommands';
 import { ACTIONS_CHANGED, STATUS_CHANGED, type Dismissed, type MeetingActionsService, type Selection } from '../../services/meetingPipeline/meetingActionsService';
-import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
+import { groupRows, type ReviewMeeting, type ReviewModel, type ReviewRow, type RowState } from '../../services/meetingPipeline/reviewModel';
 import { plainLine } from '../../services/meetingPipeline/meetingNoteFormat';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
 import { RaiseHost, agendaOffersNext } from '../raiseHost';
@@ -30,7 +31,6 @@ import { linkAttendees } from '../../services/rhythm/attendeeLinks';
 import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
 import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
 import { ConfirmationModal } from './ConfirmationModal';
-import { levelsLayoutOn } from '../../services/meetingPipeline/meetingFunctions';
 import { openExistingNote, openLinkedNote } from '../utils/openExistingNote';
 
 /** Meetings whose agendas are read together; the first batch is what opening waits for, the others follow */
@@ -39,7 +39,7 @@ const AGENDA_BATCH = 20;
 export class MeetingActionsReviewModal extends Modal {
     private model: ReviewModel | null = null;
     private readonly ticked = new Set<string>();
-    /** Layouts in levels: the ticks the window made itself for the unfolded meeting, the lines the person unticked, and each line's box */
+    /** The ticks the window made itself for the unfolded meeting, the lines the person unticked, and each line's box */
     private readonly autoTicked = new Set<string>();
     private readonly declined = new Set<string>();
     private readonly boxes = new Map<string, HTMLInputElement>();
@@ -48,8 +48,13 @@ export class MeetingActionsReviewModal extends Modal {
     private busy = false;
     /** Meetings the person folded or unfolded, kept when the window is drawn again */
     private readonly unfolded = new Map<string, boolean>();
+    /** The same for the groups inside a meeting, by note path and owner */
+    private readonly groupsOpen = new Map<string, boolean>();
+    /** Meetings opened by {@link showHidden}: that folds no other meeting and ticks nothing */
+    private readonly opening = new Set<HTMLDetailsElement>();
+    private status: HTMLElement | null = null;
     /** The meetings drawn now, with the part of their heading that counts ticks, so one ticked line updates its meeting without a redraw */
-    private drawn: { m: ReviewMeeting; details: HTMLDetailsElement; ticks: HTMLElement }[] = [];
+    private drawn: { m: ReviewMeeting; details: HTMLDetailsElement; ticks: HTMLElement; all?: { box: HTMLInputElement; keys: string[] }; folds: { owner: ReviewRow['ownerKind']; ticks: HTMLElement }[] }[] = [];
 
     /** "Raise with…": the window's id, the picker and the raised rows. Nothing exists while the rhythm is off or no people folder is set. */
     private readonly raise: RaiseHost;
@@ -152,20 +157,18 @@ export class MeetingActionsReviewModal extends Modal {
         return map[state] ?? '';
     }
 
-    private ownTicksOnly(): boolean { return levelsLayoutOn(this.plugin.settings); }
-
     /** The person's own tick or untick, which the window never undoes */
     private tick(key: string, on: boolean): void {
+        this.status?.setText('');
         this.autoTicked.delete(key);
         if (on) { this.ticked.add(key); this.declined.delete(key); } else { this.ticked.delete(key); this.declined.add(key); }
     }
 
     /**
-     * Layouts in levels: an unfolded meeting has the person's own open actions ticked, unless they unticked one; folding takes back the
-     * ticks the window made, because Send takes every tick. True when a tick changed.
+     * An unfolded meeting has the person's own open actions ticked, unless they unticked one; folding takes back the ticks the window
+     * made, because Send takes every tick. True when a tick changed.
      */
     private autoTick(m: ReviewMeeting, open: boolean): boolean {
-        if (!this.ownTicksOnly()) return false;
         let changed = false;
         for (const r of m.rows) {
             const add = open && r.ownerKind === 'mine' && r.state === 'open' && r.selectable && r.key !== '' && !this.ticked.has(r.key) && !this.declined.has(r.key);
@@ -183,7 +186,8 @@ export class MeetingActionsReviewModal extends Modal {
         const out: Selection[] = [];
         for (const meeting of this.model?.meetings ?? []) {
             for (const row of meeting.rows) {
-                if (!this.ticked.has(row.key)) continue;
+                // A line without a tick box on screen is not something the person can see is selected
+                if (!this.ticked.has(row.key) || !this.boxes.has(row.key)) continue;
                 const kind: ActionKind = this.waiting.has(row.key) ? 'waiting_for' : 'next_action';
                 out.push({ meeting, row, kind });
             }
@@ -197,22 +201,20 @@ export class MeetingActionsReviewModal extends Modal {
         this.raise.reset();
         this.drawn = [];
         this.boxes.clear();
+        this.opening.clear();
         this.footer = null;
+        this.status = null;
         // Everything but the buttons scrolls; the buttons stay at the bottom of the window.
         const el = this.contentEl.createDiv({ cls: 'ai-organiser-meeting-scroll' });
         if (this.error) { el.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, this.error)) }); return; }
         if (!this.model) { el.createEl('p', { text: '…' }); return; }
         const reviewer = this.service.reviewer();
-        el.createEl('p', { cls: 'setting-item-description', text: t.reviewIntro });
         if (reviewer !== 'this') {
             el.createEl('p', { cls: 'ai-organiser-meeting-warning', text: reviewer === 'none' ? t.reviewNoneYet : t.reviewOtherDevice });
             el.createEl('button', { text: t.reviewHere }).addEventListener('click', () => { void this.service.claimReviewer().then(() => this.refresh()); });
         }
         if (!this.service.canSend()) el.createEl('p', { cls: 'ai-organiser-meeting-warning', text: t.sendNeedsTasks });
-        else {
-            const dest = meetingActionsDestination(this.plugin.settings);
-            el.createEl('p', { cls: 'setting-item-description', text: t.reviewSendingTo.replace('{list}', dest.title || this.plugin.t.meetingPipeline.listMain) });
-        }
+        if (reviewer === 'this') this.renderChoices(el);
         // A meeting whose last open action was raised stays on screen, with its raised row, until the window closes.
         // One the person cleared is shown as a line with Undo instead, unless it still has something to decide.
         const meetings = this.model.meetings.filter((m) => m.pending > 0 || !this.cleared.has(m.notePath));
@@ -228,6 +230,20 @@ export class MeetingActionsReviewModal extends Modal {
         this.renderFooter(this.contentEl, reviewer === 'this');
     }
 
+    /** One line for each button at the bottom, so nobody has to guess what it does */
+    private renderChoices(el: HTMLElement): void {
+        const t = this.plugin.t.meetingPipeline;
+        const box = el.createDiv({ cls: 'ai-organiser-meeting-legend setting-item-description' });
+        const line = (word: string, says: string, id: string): void => {
+            const p = box.createEl('p', { attr: { id: `ai-organiser-meeting-says-${id}` } });
+            p.createEl('strong', { text: word });
+            p.createSpan({ text: `: ${says}` });
+        };
+        if (this.service.canSend()) line(t.sendWord, t.sendSays.replace('{list}', () => meetingActionsDestination(this.plugin.settings).title || t.listMain), 'send');
+        line(t.notMineSelected, t.notMineSays, 'not-mine');
+        line(t.dismissSelected, t.dismissSays, 'dismiss');
+    }
+
     private renderMeeting(el: HTMLElement, m: ReviewMeeting, canAct: boolean, index: number): void {
         const t = this.plugin.t.meetingPipeline;
         const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
@@ -237,6 +253,7 @@ export class MeetingActionsReviewModal extends Modal {
         if (canAct) this.autoTick(m, details.open);
         details.addEventListener('toggle', () => {
             this.unfolded.set(m.notePath, details.open);
+            if (this.opening.delete(details)) return;
             if (canAct && this.autoTick(m, details.open)) this.renderFooterOnly();
             if (!details.open) return;
             for (const other of this.drawn) if (other.details !== details && other.details.open) { other.details.open = false; this.unfolded.set(other.m.notePath, false); }
@@ -246,37 +263,58 @@ export class MeetingActionsReviewModal extends Modal {
         if (m.recorded && !startsWithDate(m.title, m.recorded)) summary.createSpan({ cls: 'ai-organiser-meeting-date', text: ` · ${m.recorded}` });
         summary.createSpan({ cls: 'ai-organiser-meeting-count', text: ` · ${t.reviewMeetingCount.replace('{count}', String(m.pending))}` });
         const ticks = summary.createSpan({ cls: 'ai-organiser-meeting-count ai-organiser-meeting-ticked' });
-        this.drawn.push({ m, details, ticks });
-        this.showTicks();
+        this.drawn.push({ m, details, ticks, folds: [] });
         // What waits for a decision here, another person's tracked action left out
         const open = m.rows.filter((r) => r.state === 'open' && r.ownerKind !== 'other');
         const bar = details.createDiv({ cls: 'ai-organiser-meeting-all' });
         if (canAct && open.length > 0) {
-            // In levels only the person's own are theirs to send: a line with no owner is ticked by hand
-            const whole = this.ownTicksOnly() ? open.filter((r) => r.ownerKind === 'mine') : open;
-            if (whole.length > 0) {
-                const all = bar.createEl('label');
-                const box = all.createEl('input', { type: 'checkbox' });
-                box.checked = whole.every((r) => this.ticked.has(r.key));
-                box.addEventListener('change', () => { for (const r of whole) this.tick(r.key, box.checked); this.render(); });
-                all.createSpan({ text: ` ${t.selectAll}` });
-            }
-            const none = bar.createEl('button', { cls: 'clickable-icon', text: t.nothingToTrack, attr: { title: t.nothingToTrackHint } });
+            // The person's own; a line with no owner is ticked by hand, unless the meeting has nothing of theirs
+            const own = open.filter((r) => r.ownerKind === 'mine');
+            const whole = own.length > 0 ? own : open;
+            const all = bar.createEl('label');
+            const box = all.createEl('input', { type: 'checkbox' });
+            box.addEventListener('change', () => { for (const r of whole) this.tick(r.key, box.checked); this.render(); });
+            all.createSpan({ text: ` ${(own.length > 0 ? t.tickAllYours : t.tickAll).replace('{count}', String(whole.length))}` });
+            this.drawn[this.drawn.length - 1].all = { box, keys: whole.map((r) => r.key) };
+            const none = bar.createEl('button', { cls: 'clickable-icon', text: t.nothingToTrack });
             none.addEventListener('click', () => { void this.clearMeeting(m, open); });
+            bar.createSpan({ cls: 'setting-item-description', text: t.nothingToTrackHint });
         }
         bar.createEl('button', { cls: 'clickable-icon', text: t.openNote }).addEventListener('click', () => {
             void openExistingNote(this.app, m.notePath, this.plugin.t.process.noteMissing).then((opened) => { if (opened) this.close(); });
         });
         // A note whose actions could not be read says why, and what to do, instead of showing no rows
         if (m.blocked) details.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, m.blocked)) });
+        const groups = groupRows(m.rows);
+        // Folded only below something that is the person's: a meeting without that has nothing to put first.
+        const own = groups[0]?.owner === 'mine';
+        if (own && groups.length > 1) details.createEl('h5', { cls: 'ai-organiser-meeting-group-title', text: t.groupYours.replace('{count}', String(groups[0].rows.length)) });
         const list = details.createEl('ul', { cls: 'ai-organiser-meeting-rows' });
-        for (const row of m.rows) this.renderRow(list, m, row, canAct);
+        for (const g of groups) {
+            const into = own && g.owner !== 'mine' ? this.renderFold(details, m, g.owner, g.rows.length) : list;
+            for (const row of g.rows) this.renderRow(into, m, row, canAct);
+        }
+        this.showTicks();
         // Raised rows whose action is no longer in the list (it was decided for the agenda) stay, so Undo is there until the window closes.
         for (const [key, e] of this.raise.entries) {
             if (e.raised.how.kind !== 'meeting' || e.raised.how.sel.meeting.notePath !== m.notePath || m.rows.some((r) => r.key === key)) continue;
             this.renderRaisedItem(list, key, e.raised.how.sel.row.line.text);
         }
         for (const facts of this.agendas.get(m.notePath) ?? []) this.renderAgenda(details, facts);
+    }
+
+    /** The folded list of one owner group, with its count and how many of it are ticked */
+    private renderFold(details: HTMLElement, m: ReviewMeeting, owner: ReviewRow['ownerKind'], count: number): HTMLElement {
+        const t = this.plugin.t.meetingPipeline;
+        const key = `${m.notePath}\n${owner}`;
+        const fold = details.createEl('details', { cls: 'ai-organiser-meeting-fold' });
+        fold.open = this.groupsOpen.get(key) ?? false;
+        fold.addEventListener('toggle', () => { this.groupsOpen.set(key, fold.open); });
+        const summary = fold.createEl('summary');
+        summary.createSpan({ text: (owner === 'other' ? t.groupOthers : t.groupNoOwner).replace('{count}', String(count)) });
+        const ticks = summary.createSpan({ cls: 'ai-organiser-meeting-count ai-organiser-meeting-ticked' });
+        this.drawn[this.drawn.length - 1].folds.push({ owner, ticks });
+        return fold.createEl('ul', { cls: 'ai-organiser-meeting-rows' });
     }
 
     /** A person's note was made or an alias ticked from a meeting's window: link them in this meeting (when they were there), then ask about earlier ones. */
@@ -380,7 +418,7 @@ export class MeetingActionsReviewModal extends Modal {
         if (owner !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });
         const label = row.state === 'other-person' && owner !== '' ? '' : this.stateLabel(row.state);
         if (label !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
-        if (row.ownerKind === 'unassigned' && row.state === 'open') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.noOwner}` });
+        if (row.ownerKind === 'unassigned' && row.state === 'open' && !list.closest('.ai-organiser-meeting-fold')) body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.noOwner}` });
         if (row.inList) body.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
         if (row.code) body.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });
         if (row.state === 'other-person') text.addClass('ai-organiser-meeting-muted');
@@ -419,14 +457,50 @@ export class MeetingActionsReviewModal extends Modal {
 
     /** Each meeting's own ticked count, shown when it has any (it may be folded while its ticks stay). */
     private showTicks(): void {
-        const t = this.plugin.t.meetingPipeline;
+        const says = (rows: readonly ReviewRow[]): string => {
+            const n = rows.filter((r) => this.ticked.has(r.key)).length;
+            return n > 0 ? ` · ${this.plugin.t.meetingPipeline.reviewTickedCount.replace('{count}', String(n))}` : '';
+        };
         for (const d of this.drawn) {
-            const n = d.m.rows.filter((r) => this.ticked.has(r.key)).length;
-            d.ticks.setText(n > 0 ? ` · ${t.reviewTickedCount.replace('{count}', String(n))}` : '');
+            d.ticks.setText(says(d.m.rows));
+            for (const f of d.folds) f.ticks.setText(says(d.m.rows.filter((r) => r.ownerKind === f.owner)));
+            if (!d.all) continue;
+            const on = d.all.keys.filter((k) => this.ticked.has(k)).length;
+            d.all.box.checked = on === d.all.keys.length;
+            d.all.box.indeterminate = on > 0 && on < d.all.keys.length;
         }
     }
 
+    /**
+     * True when a ticked line was folded away: its meeting and group are opened, the first such line gets the focus, and the person is told.
+     * Nothing is sent or taken off the list by that press; the next one acts on what is now in sight.
+     */
+    private showHidden(sel: readonly Selection[]): boolean {
+        const shut = (el: Element): HTMLDetailsElement[] => {
+            const out: HTMLDetailsElement[] = [];
+            for (let d = el.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) if (!d.open) out.push(d);
+            return out;
+        };
+        const hidden = sel.flatMap((s) => { const box = this.boxes.get(s.row.key); return box && shut(box).length > 0 ? [{ s, box }] : []; });
+        if (hidden.length === 0) return false;
+        for (const { s, box } of hidden) {
+            for (const d of shut(box)) {
+                if (this.drawn.some((x) => x.details === d)) {
+                    this.opening.add(d);
+                    // What this meeting has unticked stays so: the press must not add to what it was about.
+                    for (const r of s.meeting.rows) if (!this.ticked.has(r.key)) this.declined.add(r.key);
+                }
+                d.open = true;
+            }
+        }
+        this.status?.setText(plural(this.plugin.t.meetingPipeline.tickedWereFolded, hidden.length));
+        hidden[0].box.focus();
+        hidden[0].box.scrollIntoView?.({ block: 'center' });
+        return true;
+    }
+
     private renderFooter(el: HTMLElement, canAct: boolean): void {
+        this.status = el.createEl('p', { cls: 'ai-organiser-meeting-status', attr: { role: 'status' } });
         this.footer = el.createDiv({ cls: 'ai-organiser-meeting-footer' });
         this.renderFooterOnly(canAct);
     }
@@ -437,15 +511,15 @@ export class MeetingActionsReviewModal extends Modal {
         this.showTicks();
         this.footer.empty();
         const sel = this.selections();
-        const send = this.footer.createEl('button', { cls: 'mod-cta', text: `${t.sendSelected} (${sel.length})` });
+        const send = this.footer.createEl('button', { cls: 'mod-cta', text: t.sendSelected.replace('{count} ', sel.length > 0 ? `${sel.length} ` : ''), attr: { 'aria-describedby': 'ai-organiser-meeting-says-send' } });
         send.disabled = !canAct || sel.length === 0 || !this.service.canSend() || this.busy;
-        send.addEventListener('click', () => { void this.run(sel, 'send'); });
-        const dismiss = this.footer.createEl('button', { text: t.dismissSelected });
+        send.addEventListener('click', () => { if (!this.showHidden(sel)) void this.run(sel, 'send'); });
+        const dismiss = this.footer.createEl('button', { text: t.dismissSelected, attr: { 'aria-describedby': 'ai-organiser-meeting-says-dismiss' } });
         dismiss.disabled = !canAct || sel.length === 0 || this.busy;
-        dismiss.addEventListener('click', () => { void this.run(sel, 'dismiss'); });
-        const notMine = this.footer.createEl('button', { text: t.notMineSelected });
+        dismiss.addEventListener('click', () => { if (!this.showHidden(sel)) void this.run(sel, 'dismiss'); });
+        const notMine = this.footer.createEl('button', { text: t.notMineSelected, attr: { 'aria-describedby': 'ai-organiser-meeting-says-not-mine' } });
         notMine.disabled = !canAct || sel.length === 0 || this.busy || sel.some((s) => s.row.ownerKind === 'other');
-        notMine.addEventListener('click', () => { void this.run(sel, 'not-mine'); });
+        notMine.addEventListener('click', () => { if (!this.showHidden(sel)) void this.run(sel, 'not-mine'); });
     }
 
     private async run(sel: Selection[], what: 'send' | 'dismiss' | 'not-mine'): Promise<void> {

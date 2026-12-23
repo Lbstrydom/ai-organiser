@@ -67,6 +67,11 @@ export const isPendingState = (s: RowState): boolean => s === 'open' || s === 'f
 /** An action line that is not ticked and not another person's waits for the person's decision; another person's is only tracked on request. */
 export const waitsForDecision = (line: { ticked: boolean; ownerKind: string }): boolean => !line.ticked && line.ownerKind !== 'other';
 
+/** One meeting's rows as the window shows them: the person's own first, then those nobody was named for, then other people's. Note order within each. */
+export function groupRows(rows: readonly ReviewRow[]): Array<{ owner: OwnerKind; rows: ReviewRow[] }> {
+    return (['mine', 'unassigned', 'other'] as const).map((owner) => ({ owner, rows: rows.filter((r) => r.ownerKind === owner) })).filter((g) => g.rows.length > 0);
+}
+
 /** The send state of a queued/failed revision from the outbox task that carries its export id. */
 function outboxState(task: ApprovedTask | undefined): { state: 'queued' | 'sent' | 'failed' | 'unknown'; code?: string } {
     if (!task) return { state: 'queued' };

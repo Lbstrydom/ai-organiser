@@ -14,7 +14,9 @@ export const MAX_INVITED = 100;
 const MAX_TEXT = 40_000;
 
 const ADDRESS = /<?\s*(?:mailto:)?([\p{L}\p{N}._%+'-]+)@[\p{L}\p{N}.-]+\s*>?/giu;
-const LABEL = /^\s*(?:(?:required|optional)(?:\s+attendees?)?|to|cc|attendees?|participants?|invitees?|organi[sz]er|from)\s*:/i;
+const LABEL = /^\s*(?:(?:required|optional)(?:\s+attendees?)?|to|cc|attendees?|participants?|invitees?|(?:meeting\s+)?organi[sz]er|from|sent\s+by)\s*:|^\s*sent\s+by\b/i;
+/** `Anna Berg has invited you to …`: the name before the words is who sent it. */
+const INVITED_YOU = /^(.*?)\s+(?:has\s+)?invited\s+you\b.*$/i;
 export type InviteResponse = 'accepted' | 'tentative' | 'declined' | 'none';
 export interface InviteRow { name: string; response?: InviteResponse }
 export interface InviteText {
@@ -23,13 +25,13 @@ export interface InviteText {
     stated: number | null;
 }
 
-const ANSWERS: ReadonlyArray<[InviteResponse, string]> = [['accepted', 'accepted'], ['tentative', 'tentative(?:ly accepted)?'], ['declined', 'declined'], ['none', "did(?:n['’]?t| not) respond|no response|not responded"]];
+const ANSWERS: ReadonlyArray<[InviteResponse, string]> = [['accepted', 'accepted'], ['tentative', 'tentative(?:ly accepted)?'], ['declined', 'declined'], ['none', "did(?:n['’]?t| not) respond|no response|not responded|none"]];
 const HEADER = new RegExp(`^(${ANSWERS.map(([, p]) => p).join('|')})\\s*(?::\\s*(\\d{1,4})|\\(\\s*(\\d{1,4})\\s*\\))$`, 'i');
 const answerOf = (text: string): InviteResponse | undefined => ANSWERS.find(([, p]) => new RegExp(`^(?:${p})$`, 'i').test(text.trim()))?.[0];
 const ROLE_LINE = /^\s*(?:(?:meeting )?organi[sz]er|(?:required|optional)(?: attendee)?)\s*$/i;
 
 /** A line or column that says a role or an answer, not a name. */
-const NOT_A_NAME = /^(?:(?:meeting )?organi[sz]er|required(?: attendee)?|optional(?: attendee)?|accepted|declined|tentative(?:ly accepted)?|none|no response|didn'?t respond|not responded|unknown|response|attendance|attendees?|participants?|in (?:the )?meeting|invited|name|presenter|guest|external|you)$/i;
+const NOT_A_NAME = /^(?:(?:meeting )?organi[sz]er|sent by|required(?: attendee)?|optional(?: attendee)?|accepted|declined|tentative(?:ly accepted)?|none|no response|didn'?t respond|not responded|unknown|response|attendance|attendees?|participants?|in (?:the )?meeting|invited|name|presenter|guest|external|you)$/i;
 const NOT_A_PERSON = new Set(['room', 'boardroom', 'meetingroom', 'conference', 'team', 'teams', 'group', 'dept', 'department', 'staff', 'distribution', 'everyone', 'all', 'dl', 'mailbox', 'projector', 'equipment', 'zoom', 'committee', 'services', 'support', 'helpdesk', 'info', 'noreply']);
 const PARTICLE = /^(?:van|von|der|den|de|del|da|di|du|la|le|ter|ten|af|al|el|bin)\b/i;
 
@@ -73,8 +75,14 @@ function oneName(entry: string): string | null {
     return !NOT_A_NAME.test(clean) && isPersonName(clean) ? clean : null;
 }
 
+/** Whether the address in the piece spells the second name alone: `Anna Berg, Bo Lund <bo.lund@x>` */
+const ofSecond = (piece: string, second: string): boolean => {
+    const local = /([^\s<(,]+)@/.exec(piece)?.[1].toLowerCase() ?? '';
+    return second.toLowerCase().split(/\s+/).every((w) => local.split(/[._-]/).includes(w));
+};
+
 /** A piece without `;` that may still hold several names with commas between them. */
-function splitCommas(piece: string, surnameFirst: boolean): string[] {
+function splitCommas(piece: string, surnameFirst: boolean, sure = false): string[] {
     // `Jane Doe <j@x>, Richard Roe <r@x>`
     if ((piece.match(/>/g)?.length ?? 0) > 1) return piece.match(/[^>]*>|[^>]+$/g) ?? [piece];
     const bare = piece.replace(ADDRESS, ' ').replace(/\([^()]*\)/g, ' ');
@@ -83,7 +91,12 @@ function splitCommas(piece: string, surnameFirst: boolean): string[] {
     const written = piece.split(',').filter((p) => p.trim() !== '');
     if (written.length > 1 && written.every((p) => p.includes('@'))) return written;
     if (parts.length < 2) return [piece];
+    // `Jane Doe <j@x>, Richard Roe`: what stands after an address and a comma is somebody else.
+    // Up to the address it is one entry, maybe turned: `Berg, Anna <a@x>, Bo Lund`.
+    if (/@[^,]*,\s*[^\s,]/.test(piece)) return (piece.match(/[^@]*@[^,]*|[^@]+$/g) ?? [piece]).flatMap((p) => splitCommas(p.replace(/^\s*,/, ''), surnameFirst, sure));
     const [left, right] = parts.map((p) => p.split(/\s+/).length);
+    // Two full names on one line: only a list that writes several names surname first makes them one person.
+    if (surnameFirst && !sure && left === 2 && right === 2 && !PARTICLE.test(parts[0]) && (!piece.includes('@') || ofSecond(piece, parts[1]))) return piece.split(',');
     const oneReversed = parts.length === 2 && (surnameFirst || left === 1 || right === 1 || PARTICLE.test(parts[0]));
     return oneReversed ? [piece] : piece.split(',');
 }
@@ -93,14 +106,17 @@ export function readInvite(text: string): InviteText {
     const lines = text.slice(0, MAX_TEXT).split(/\r?\n/);
     // A list with role lines under the names, or with several entries of `Surname, First`, writes names surname first: a comma there does
     // not part two people. A labelled line (`Required: A B, C D`) says nothing either way.
-    const reversed = lines.flatMap((l) => l.split(/[\t;•]/)).filter((e) => !LABEL.test(e) && e.replace(ADDRESS, '').split(',').length === 2).length;
+    // Entries of two words on each side of the comma count only beside one that is clearly turned: 'Anna Berg, Bo Lund' is two people.
+    const pairs = lines.flatMap((l) => l.split(/[\t;•]/)).filter((e) => !LABEL.test(e)).map((e) => e.replace(ADDRESS, '').split(',').map((p) => p.trim())).filter((p) => p.length === 2);
+    const reversed = pairs.some((p) => PARTICLE.test(p[0]) || p.some((x) => x.split(/\s+/).length !== 2)) ? pairs.length : 0;
     const surnameFirst = reversed > 1 || lines.some((l) => ROLE_LINE.test(l) || HEADER.test(l.trim()));
     const rows: InviteRow[] = [];
     let section: InviteResponse | undefined;
     let stated: number | null = null;
     /** The person just read, while only their role lines have followed: an answer on its own line is theirs. */
     let latest: InviteRow | undefined;
-    for (const line of lines) {
+    for (const raw of lines) {
+        const line = raw.replace(INVITED_YOU, 'From: $1');
         const header = HEADER.exec(line.trim());
         if (header) {
             section = answerOf(header[1]);
@@ -123,7 +139,7 @@ export function readInvite(text: string): InviteText {
             const piece = column.replace(LABEL, ' ').trim();
             if (piece === '' || NOT_A_NAME.test(piece)) continue;
             // What the rest of the list does says nothing about a labelled line: `Required: A B, C D` is two people.
-            for (const entry of splitCommas(withoutInitials(piece), (surnameFirst && !LABEL.test(column)) || piece.includes('@'))) {
+            for (const entry of splitCommas(withoutInitials(piece), (surnameFirst && !LABEL.test(column)) || piece.includes('@'), reversed > 1)) {
                 const name = oneName(entry.replace(LABEL, ' '));
                 if (name === null) continue;
                 const response = own ?? section;

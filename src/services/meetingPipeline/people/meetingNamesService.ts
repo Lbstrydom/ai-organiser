@@ -28,7 +28,7 @@ import { correctLines, parseCorrections, rememberedLines } from '../transcriptCo
 import type { SpellingFix } from '../transcriptDiff';
 import { distinctSpeakers, parseTranscriptFile, transcriptOrigin, type TranscriptMade, type TranscriptLine } from '../transcriptFile';
 import {
-    answerPatch, answerState, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
+    answerPatch, answerState, fullerName, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
     type CombinedPeople, type PeoplePatch, type Person,
 } from './meetingPeople';
 import { fileUnder, planActions, saidIn, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
@@ -51,10 +51,11 @@ export interface NamesRow { meetingId: MeetingId; state: NamesState; title: stri
 export interface NamesCounts { waiting: number; toCheck: number }
 
 /** Someone already kept, or a name to add */
-export type PersonRef = { id: PersonId } | { name: string };
+/** `full`: a fuller name than the kept one, used for this meeting; the kept person is not renamed */
+export type PersonRef = { id: PersonId; full?: string } | { name: string };
 export interface AnswerValue { present: PersonRef[]; labels: { label: string; person: PersonRef }[] }
 export interface AnswerView { id: string; kind: AnswerKind; present: { id: PersonId; name: string }[]; labels: { label: string; name: string; personId?: PersonId }[] }
-export interface SpeakerView { label: string; quotes: Quote[]; suggested?: { name: string; quote: string; at: number; personId?: PersonId } }
+export interface SpeakerView { label: string; quotes: Quote[]; suggested?: { name: string; /** As the model gave it */ heard: string; quote: string; at: number; personId?: PersonId } }
 export interface NamesView {
     meetingId: MeetingId;
     title: string;
@@ -823,7 +824,7 @@ export class MeetingNamesService {
     private speakerView(c: CombinedPeople, label: string, lines: readonly TranscriptLine[], w: OpenWaiting | null): SpeakerView {
         const s = w?.suggested?.find((x) => x.label === label);
         const person = s ? matchSuggestion(c, s.name) : undefined;
-        return { label, quotes: pickQuotes(lines, label), ...(s ? { suggested: { name: person?.name ?? s.name, quote: s.quote, at: s.at, ...(person ? { personId: person.id } : {}) } } : {}) };
+        return { label, quotes: pickQuotes(lines, label), ...(s ? { suggested: { name: person?.name ?? s.name, heard: s.name, quote: s.quote, at: s.at, ...(person ? { personId: person.id } : {}) } } : {}) };
     }
     private answerView(c: CombinedPeople, a: Answer): AnswerView {
         return {
@@ -938,7 +939,7 @@ export class MeetingNamesService {
 
     /** Someone who is kept, or a new record in `added`. */
     private personOf(c: CombinedPeople, added: Record<PersonId, PersonRecord>, ref: PersonRef): { id: PersonId; name: string } | null {
-        if ('id' in ref) { const id = c.finalId(ref.id); const p = id ? c.people.get(id) : undefined; return p ? { id: p.id, name: p.name } : null; }
+        if ('id' in ref) { const id = c.finalId(ref.id); const p = id ? c.people.get(id) : undefined; return p ? { id: p.id, name: ref.full !== undefined && fullerName(p, ref.full) ? cleanSpeakerName(ref.full) : p.name } : null; }
         const name = cleanSpeakerName(ref.name);
         if (name === '') return null;
         // As typed first: an addition such as "(External)" is still told apart from the name before it is cleaned.

@@ -11,7 +11,7 @@ import type { WorkflowStage } from '../../core/workflowStages';
 
 export interface SearchableSection {
     readonly id: string;
-    /** Title, description, and every setting name and description inside it. */
+    /** Title first, then the section's own setting names and descriptions; a sub-section's texts include all inside it. */
     readonly texts: readonly string[];
     readonly children: readonly { readonly id: string; readonly texts: readonly string[] }[];
 }
@@ -31,19 +31,36 @@ export interface SearchPlan {
     readonly visible: ReadonlySet<string>;
     /** Sections and sub-sections opened to show a match. */
     readonly open: ReadonlySet<string>;
+    /** The first sub-section, else section, whose title holds every word: the tab scrolls it into view. */
+    readonly best: string | null;
+    /** Sub-sections without a match in a section where another one matches. */
+    readonly hidden: ReadonlySet<string>;
 }
 
 export function planSearch(sections: readonly SearchableSection[], query: string): SearchPlan {
+    const found = sections.map((s) => ({
+        section: s,
+        own: matchesQuery(s.texts, query),
+        children: s.children.filter((c) => matchesQuery(c.texts, query)),
+    }));
+    // Words only scattered over a section's parts count when no section holds them in one place.
+    let shown = found.filter((f) => f.own || f.children.length > 0);
+    if (shown.length === 0) shown = found.filter((f) => matchesQuery([...f.section.texts, ...f.section.children.flatMap((c) => c.texts)], query));
+
     const visible = new Set<string>();
     const open = new Set<string>();
-    for (const s of sections) {
-        const all = [...s.texts, ...s.children.flatMap((c) => c.texts)];
-        if (!matchesQuery(all, query)) continue;
-        visible.add(s.id);
-        open.add(s.id);
-        for (const c of s.children) if (matchesQuery(c.texts, query)) open.add(c.id);
+    const hidden = new Set<string>();
+    const titled = (texts: readonly string[]): boolean => words(query).length > 0 && matchesQuery(texts.slice(0, 1), query);
+    for (const { section, children } of shown) {
+        visible.add(section.id);
+        open.add(section.id);
+        for (const c of children) open.add(c.id);
+        if (children.length === 0 || titled(section.texts)) continue;
+        for (const c of section.children) if (!children.includes(c)) hidden.add(c.id);
     }
-    return { visible, open };
+    const best = shown.flatMap((f) => f.children).find((c) => titled(c.texts))
+        ?? shown.map((f) => f.section).find((x) => titled(x.texts));
+    return { visible, open, best: best?.id ?? null, hidden };
 }
 
 /** One settings section for the stage chips: its own workflow stage (null = none) and its sub-sections'. */

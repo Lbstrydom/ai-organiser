@@ -63,13 +63,20 @@ export function ownerKindOf(heading: string, myNames: readonly string[], voice: 
     if (voice) return 'mine';
     const h = plainLine(heading).trim();
     if (UNASSIGNED_HEADING.test(h)) return 'unassigned';
-    const lower = h.toLowerCase();
-    for (const name of myNames) {
-        const n = name.trim().toLowerCase();
-        // Exact, or a single-word heading that is the first word of the person's full name ("Louis" for "Louis Strydom"); never the reverse.
-        if (n !== '' && (lower === n || (!/\s/.test(lower) && lower === n.split(/\s+/)[0]))) return 'mine';
-    }
-    return 'other';
+    const mine = myNames.map((name) => name.trim().toLowerCase()).filter((n) => n !== '');
+    // Exact, or a single-word heading that is the first word of the person's full name ("Nora" for "Nora Ekdal"); never the reverse.
+    const isMine = (name: string): boolean => mine.some((n) => name === n || (!/\s/.test(name) && name === n.split(/\s+/)[0]));
+    return [h, ...sharedOwners(h)].some((name) => isMine(name.toLowerCase())) ? 'mine' : 'other';
+}
+
+/**
+ * The people of a heading that names several ("Nina and Ben", "Nina, Ben"), or none when it reads as anything else. A heading
+ * "Berg, Nina" can also be one name, surname first. For a reader called Nina it is then taken as hers: a row shown to one person too many
+ * is seen and unticked, a missed one is not seen at all.
+ */
+function sharedOwners(heading: string): string[] {
+    const parts = heading.split(/\s*[,;&/+]\s*|\s+and\s+/i).filter((p) => p !== '');
+    return parts.length > 1 && parts.every((p) => p.split(/\s+/).length <= 4) ? parts : [];
 }
 
 // ---- the layout and its actions heading: the one place that decides which heading is the actions section ------------------------

@@ -119,7 +119,8 @@ async function step(c: Computer, r: ProcessingRuntime, target: 'classic' | 'brie
         return { prompt: hash(prompt), prefix: hash(String(stablePrefix ?? '')), options: o };
     });
     ai.calls = [];
-    const kept = Object.fromEntries([...c.hidden.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, v]) => [p, hash(v)]));
+    // Which lines the app wrote is kept for every layout since the result window exists, so it says nothing about this setting.
+    const kept = Object.fromEntries([...c.hidden.entries()].filter(([p]) => !p.endsWith('.lines.json')).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, v]) => [p, hash(v)]));
     const digest = await (r as unknown as { inputsDigest(e: unknown, s: AbortSignal, n: string, l: string): Promise<string> }).inputsDigest(c.journal().rec1, new AbortController().signal, text, target);
     return { note: text, calls, kept, digest, ...(await readers(text) as object) };
 }

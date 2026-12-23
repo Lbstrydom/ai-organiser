@@ -68,7 +68,7 @@ export async function runOffPath(c: Computer, withNames = false): Promise<unknow
     const first = Object.values(c.journal()).find((e) => e.plaudId === 'rec1')!;
     const again = await runtime.regenerate(first.notePath);
     runtime.stop();
-    return JSON.parse(JSON.stringify({ calls: model.calls, files: [...c.files].sort(([a], [b]) => a.localeCompare(b)), writes: [...c.writes].sort(), journal: c.journal(), known: c.settings.meetingKnownPeople, phrases: phraseNames(c.settings), again })) as unknown;
+    return JSON.parse(JSON.stringify({ calls: model.calls, files: [...c.files].sort(([a], [b]) => a.localeCompare(b)), writes: c.writes.filter((p) => !p.includes('.lines.json')).sort() /* which lines the app wrote: kept with names on and off */, journal: c.journal(), known: c.settings.meetingKnownPeople, phrases: phraseNames(c.settings), again })) as unknown;
 }
 
 beforeEach(() => { resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] }); });

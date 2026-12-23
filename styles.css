@@ -7455,6 +7455,19 @@
     color: var(--text-muted);
 }
 
+/* A changed note shown as a result (ChangeResultView.ts) */
+.ai-organiser-review-edits-modal > h2:focus { outline: none; }
+.ai-organiser-review-edits-modal > .setting-item .setting-item-control { flex-wrap: wrap; }
+.ai-organiser-result { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.ai-organiser-result h3 { margin: var(--size-4-2) 0 0; font-size: var(--font-ui-medium); }
+.ai-organiser-result ul { margin: var(--size-2-2) 0; padding-inline-start: var(--size-4-5); }
+.ai-organiser-result li { overflow-wrap: anywhere; }
+.ai-organiser-result-warning { margin: 0; color: var(--text-warning); }
+.ai-organiser-result-part.is-yours { padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--text-warning); border-radius: var(--radius-m); max-height: 30vh; overflow-y: auto; }
+.ai-organiser-result-note { max-height: 45vh; overflow-y: auto; padding: var(--size-4-2) var(--size-4-4); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary); }
+.ai-organiser-result-comparison { margin-block: var(--size-4-2); }
+.ai-organiser-result ~ .setting-item { position: sticky; bottom: calc(-1 * var(--size-4-4)); padding-block: var(--size-4-2); background: var(--modal-background, var(--background-primary)); }
+
 /* Diff container */
 .ai-organiser-diff-container {
     max-height: 60vh;
@@ -10774,9 +10787,12 @@
 
 /* Import Plaud meetings */
 .ai-organiser-plaud-picker .ai-organiser-plaud-list { list-style: none; margin: 0; padding: 0; }
-.ai-organiser-plaud-row { display: flex; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-2) 0; border-bottom: 1px solid var(--background-modifier-border); }
-.ai-organiser-plaud-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.ai-organiser-plaud-row-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-1); flex: 0 0 auto; }
+.ai-organiser-plaud-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-2) 0; border-bottom: 1px solid var(--background-modifier-border); }
+/* The title keeps a readable width and the controls wrap below it; the 3em leaves room for the checkbox on the title's line. */
+.ai-organiser-plaud-text { flex: 1 1 min(16em, calc(100% - 3em)); min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-plaud-row-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-1); flex: 0 1 auto; min-width: 0; }
+/* With "Who was there?" among them, the controls always take their own line. */
+.ai-organiser-plaud-row:has([data-control="present"]) > .ai-organiser-plaud-text { flex-basis: calc(100% - 3em); }
 .ai-organiser-danger-zone { border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-3); margin-top: var(--size-4-4); }
 .ai-organiser-plaud-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--size-4-2); margin-top: var(--size-4-3); }
 .ai-organiser-plaud-toggle { display: block; margin: var(--size-4-3) 0; }
@@ -10786,7 +10802,6 @@
 .ai-organiser-plaud-warning { color: var(--text-warning); }
 .ai-organiser-plaud-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 480px) {
-    .ai-organiser-plaud-row { flex-wrap: wrap; }
     .ai-organiser-plaud-row-actions { width: 100%; }
 }
 
@@ -10873,6 +10888,16 @@
 
 /* Action-line fields in Reading view: a muted label instead of raw [at:: 01:57] text. */
 .ai-organiser-meeting-field { color: var(--text-muted); font-size: var(--font-smaller); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 0 var(--size-2-2); margin-inline-start: var(--size-2-2); white-space: nowrap; }
+/* A marker line in Live Preview is emptied by meetingLivePreview.ts; this takes its height too. */
+.markdown-source-view.mod-cm6 .cm-line.ai-organiser-meeting-marker-line { height: 0; min-height: 0; padding-block: 0; overflow: hidden; line-height: 0; }
+
+/* A meeting note in Reading view and Live Preview (source mode shows everything): the plugin's own properties are not shown (but `aio-later`, the day the
+   person chose, is), the
+   block goes when nothing else is in it, and the inline title goes because the note's H1 is the title. The `:has` arm covers
+   meeting notes without the cssclass. */
+:is(.markdown-source-view.is-live-preview, .markdown-preview-view):is(.ai-organiser-meeting, :has(.metadata-property[data-property-key="aio-note-type"])) .metadata-property:is([data-property-key^="aio-"]:not([data-property-key="aio-later"]), [data-property-key="cssclasses"], [data-property-key="source"], [data-property-key="plaud-id"]) { display: none; }
+:is(.markdown-source-view.is-live-preview, .markdown-preview-view):is(.ai-organiser-meeting, :has(.metadata-property[data-property-key="aio-note-type"])) .metadata-container:not(:has(.metadata-property:not(:is([data-property-key^="aio-"]:not([data-property-key="aio-later"]), [data-property-key="cssclasses"], [data-property-key="source"], [data-property-key="plaud-id"])))) { display: none; }
+:is(.markdown-source-view.is-live-preview, .markdown-preview-view):is(.ai-organiser-meeting, :has(.metadata-property[data-property-key="aio-note-type"])) .inline-title { display: none; }
 /* Narrow windows: the callout's inner indent is wasted width. */
 @media (max-width: 480px) {
     .ai-organiser-meeting .callout[data-callout^="aio-"] .callout-content { padding-inline-start: 0; margin-inline-start: 0; }
@@ -10941,6 +10966,14 @@
 .ai-organiser-meeting-count,
 .ai-organiser-meeting-state { color: var(--text-muted); font-weight: var(--font-normal); }
 .ai-organiser-meeting-in-list { color: var(--text-muted); overflow-wrap: anywhere; }
+.ai-organiser-meeting-legend { margin-block-end: var(--size-4-2); }
+.ai-organiser-meeting-legend > p { margin: 0; }
+.ai-organiser-meeting-group-title { margin: var(--size-4-2) 0 0; }
+.ai-organiser-meeting-fold { margin-block-start: var(--size-4-2); }
+.ai-organiser-meeting-fold > summary { cursor: pointer; color: var(--text-muted); padding-block: var(--size-2-2); }
+.ai-organiser-meeting-status:empty { display: none; }
+.ai-organiser-meeting-status { flex: none; margin: var(--size-4-2) 0 0; color: var(--text-warning); }
+.is-mobile .ai-organiser-meeting-fold > summary { min-height: 44px; display: list-item; align-content: center; }
 .ai-organiser-meeting-rows { list-style: none; margin: var(--size-4-2) 0 0; padding: 0; }
 .ai-organiser-meeting-row { display: flex; align-items: baseline; gap: var(--size-4-2); padding-block: var(--size-2-2); }
 .ai-organiser-meeting-body { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); min-width: 0; }

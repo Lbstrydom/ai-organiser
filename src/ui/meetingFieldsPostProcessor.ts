@@ -10,6 +10,12 @@ export function isMeetingFrontmatter(fm: Record<string, unknown> | null | undefi
     return fm?.['aio-note-type'] === 'meeting' || fm?.['aio-note-type'] === 'voice';
 }
 
+/** What a field reads as, in Reading view and in Live Preview. */
+export function meetingFieldLabel(kind: string, value: string): string {
+    if (kind !== 'due') return value;
+    return value.trim() === 'needed' ? 'date needed' : `due ${value}`;
+}
+
 export function meetingFieldsPostProcessor(el: HTMLElement, ctx: MarkdownPostProcessorContext): void {
     if (!isMeetingFrontmatter(ctx.frontmatter as Record<string, unknown> | null | undefined)) return;
     const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -27,7 +33,7 @@ export function meetingFieldsPostProcessor(el: HTMLElement, ctx: MarkdownPostPro
             if (m.index > last) frag.appendChild(el.ownerDocument.createTextNode(text.slice(last, m.index).replace(/\s+$/, ' ')));
             const span = el.ownerDocument.createElement('span');
             span.className = 'ai-organiser-meeting-field';
-            span.textContent = m[1] !== 'due' ? m[2] : m[2].trim() === 'needed' ? 'date needed' : `due ${m[2]}`;
+            span.textContent = meetingFieldLabel(m[1], m[2]);
             frag.appendChild(span);
             last = m.index + m[0].length;
         }

@@ -145,8 +145,9 @@ export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS):
     });
     const onMeeting = ports.facts.has('meeting');
     const groups = MENU_GROUPS.flatMap(({ id, icon }) => {
-        // On a meeting note the Meetings group is this meeting's: recording, importing and making new notes stay in the picker.
-        const mine = resolved.filter((r) => r.menu.group === id && !(onMeeting && id === 'meetings' && !r.menu.on?.includes('meeting')));
+        // On a meeting note the Meetings group is about this meeting, then what starts a new one. An action that would turn the open note
+        // itself into minutes stays out: this note already is them.
+        const mine = resolved.filter((r) => r.menu.group === id && !(onMeeting && id === 'meetings' && r.onItem && !r.menu.on?.includes('meeting')));
         if (mine.length === 0) return [];
         const onItem = mine.filter((r) => r.onItem).map((r) => r.action).sort((a, b) => promotedRank(a) - promotedRank(b));
         return [{ id, icon, onItem, anywhere: mine.filter((r) => !r.onItem).map((r) => r.action) }];

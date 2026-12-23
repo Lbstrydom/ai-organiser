@@ -2701,6 +2701,25 @@ export interface Translations {
             statsUnchanged: string;
             foldedLines: string;
             onlyMarkers: string;
+            resultTitle: string;
+            resultNothingYet: string;
+            resultYours: string;
+            resultYoursSays: string;
+            resultUnknown: string;
+            resultGone: string;
+            resultChanged: string;
+            resultAdded: string;
+            resultMore: string;
+            resultOnlyLooks: string;
+            resultNote: string;
+            resultCompare: string;
+            resultCompareHide: string;
+            resultAccept: string;
+            resultKeep: string;
+            resultDue: string;
+            resultDueNeeded: string;
+            resultDone: string;
+            resultOpen: string;
             noChanges: string;
             settingName: string;
             settingDesc: string;
@@ -4775,6 +4794,7 @@ export interface Translations {
         recordingsSignedOut: string;
         processingLine: string;
         statusWaiting: string;
+        statusWaitingMore: string;
         statusIncomplete: string;
         statusReading: string;
         statusTip: string;
@@ -5151,6 +5171,7 @@ export interface Translations {
     };
     callTranscript: {
         title: string;
+        newNoteTitle: string;
         ask: string;
         add: string;
         addMore: string;
@@ -5168,6 +5189,7 @@ export interface Translations {
         pasteSays: string;
         usePaste: string;
         orChoose: string;
+        choose: string;
         chooseFile: string;
         chooseVault: string;
         sameDay: string;
@@ -5519,6 +5541,11 @@ export interface Translations {
         whoWasThere: string;
         clickSaysThere: string;
         clickNames: string;
+        nextSpeaker: string;
+        isThis: string;
+        notInvited: string;
+        whichOne: string;
+        alsoThereRadio: string;
         noName: string;
         clear: string;
         suggested: string;
@@ -5726,7 +5753,6 @@ export interface Translations {
         regenerateNoTranscript: string;
         regenerateNotMeeting: string;
         reviewTitle: string;
-        reviewIntro: string;
         reviewEmpty: string;
         reviewNoneYet: string;
         reviewNoneHere: string;
@@ -5738,7 +5764,11 @@ export interface Translations {
         reviewHere: string;
         reviewMeetingCount: string;
         reviewTickedCount: string;
-        selectAll: string;
+        groupYours: string;
+        groupNoOwner: string;
+        groupOthers: string;
+        tickAllYours: string;
+        tickAll: string;
         nothingToTrack: string;
         shareCopy: string;
         shareWord: string;
@@ -5752,6 +5782,11 @@ export interface Translations {
         sendSelected: string;
         dismissSelected: string;
         notMineSelected: string;
+        sendWord: string;
+        sendSays: string;
+        notMineSays: string;
+        dismissSays: string;
+        tickedWereFolded: string;
         trackWaiting: string;
         giveId: string;
         needsIdLine: string;
@@ -5876,7 +5911,6 @@ export interface Translations {
         listMain: string;
         noteLinkName: string;
         noteLinkDesc: string;
-        reviewSendingTo: string;
         setupOpen: string;
         setupOpenDesc: string;
         setupOpenButton: string;

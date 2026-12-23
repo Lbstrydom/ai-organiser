@@ -27,12 +27,12 @@ import { meetingDocuments } from '../services/meetingPipeline/meetingDocs/meetin
 import { noteChangesFor } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
 import { AddTranscriptModal } from '../ui/modals/AddTranscriptModal';
 import { SameCallModal } from '../ui/modals/SameCallModal';
-import type { SourcePick } from '../services/meetingPipeline/addedSources';
+import { ADD_CANCELLED, readTranscriptFile, type SourcePick } from '../services/meetingPipeline/addedSources';
+import { ADDED_TOO_LARGE } from '../services/meetingPipeline/addedEvidence';
 import type { SameCall } from '../services/meetingPipeline/callTranscripts';
-import { madeFromTranscript } from '../services/meetingPipeline/callPorts';
+import { madeFromTranscript, transcriptSources } from '../services/meetingPipeline/callPorts';
 import type { TranscriptFileInfo } from '../services/meetingPipeline/transcriptImport';
 import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
-import { MeetingTranscriptChooserModal } from '../ui/modals/MeetingTranscriptChooserModal';
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
 import { plural } from '../utils/plural';
 import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
@@ -155,16 +155,30 @@ async function makeNoteOf(plugin: AIOrganiserPlugin, info: TranscriptFileInfo, p
     return null;
 }
 
-/** With pasting, while adding a transcript to a recording is on; else the list of files, as it always was. */
+/** A file from the system dialog. One that lies in the vault is a vault file; of any other only its name, date and content are used. */
+async function makeNoteOfDiskFile(plugin: AIOrganiserPlugin, pick: { diskPath: string }, signal: AbortSignal): Promise<string | null> {
+    if (!transcriptImportOn(plugin)) return 'meeting-transcript-off';
+    const read = await readTranscriptFile(pick, transcriptSources(plugin), signal);
+    if (signal.aborted) return ADD_CANCELLED;
+    if (!read.ok) return read.error === ADDED_TOO_LARGE ? 'meeting-transcript-too-large' : read.error;
+    const { name, vaultPath, mtime, bytes } = read.value.file;
+    const inVault = vaultPath === undefined ? null : plugin.app.vault.getFileByPath(vaultPath);
+    if (inVault) return makeNoteOf(plugin, infoOf(inVault), { vaultPath: inVault.path }, { signal });
+    if (vaultPath !== undefined && plugin.plaudImport?.processing.transcriptSourceAllowed(vaultPath) !== true) return 'plaud-process-kept-out';
+    const dot = name.lastIndexOf('.');
+    return makeNoteOf(plugin, { path: '', basename: name.slice(0, dot), extension: name.slice(dot + 1), mtime: mtime ?? Date.now(), outside: { bytes } }, pick, { signal });
+}
+
+/** Files to choose from always; a box to paste in only while adding a transcript to a recording is on. */
 function chooseForNewNote(plugin: AIOrganiserPlugin): void {
-    if (!addCallTranscriptOn(plugin.settings)) { new MeetingTranscriptChooserModal(plugin.app, plugin, (file) => { void importMeetingTranscriptFile(plugin, file); }).open(); return; }
     const now = new Date();
     new AddTranscriptModal(plugin.app, plugin, {
-        title: actionName(plugin.t, 'import-meeting-transcript'),
+        title: plugin.t.callTranscript.newNoteTitle,
         candidates: [],
-        newNote: { day: isoDay(now) },
+        newNote: { day: isoDay(now), paste: addCallTranscriptOn(plugin.settings) },
         run: (pick, about, signal) => {
             if ('paste' in pick) return makeNoteOf(plugin, { path: '', basename: '', extension: 'txt', mtime: now.getTime(), pasted: { bytes: new TextEncoder().encode(pick.paste), title: about.title, recorded: about.day } }, pick, { signal });
+            if ('diskPath' in pick) return makeNoteOfDiskFile(plugin, pick, signal);
             const file = 'vaultPath' in pick ? plugin.app.vault.getFileByPath(pick.vaultPath) : null;
             return file ? makeNoteOf(plugin, infoOf(file), pick, { signal }) : Promise.resolve('meeting-transcript-file-gone');
         },

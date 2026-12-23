@@ -59,7 +59,8 @@ async function review(model: ReviewModel) {
     await flush(20);
     const boxes = (): boolean[] => Array.from(document.querySelectorAll<HTMLInputElement>('li input[type=checkbox]')).map((b) => b.checked);
     const opened = { text: document.body.textContent ?? '', boxes: boxes() };
-    document.querySelector<HTMLInputElement>('.ai-organiser-meeting-all input')?.click();
+    for (const d of Array.from(document.querySelectorAll('details'))) d.open = true;
+    for (const b of Array.from(document.querySelectorAll<HTMLInputElement>('li input[type=checkbox]'))) if (!b.checked) b.click();
     await flush(20);
     const selected = boxes();
     document.querySelector<HTMLButtonElement>('button.mod-cta')?.click();

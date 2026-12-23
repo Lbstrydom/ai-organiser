@@ -71,6 +71,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
      *  snapshotted on the first keystroke and restored when the query is cleared (an overlay,
      *  never persisted). */
     private searchQuery = '';
+    /** The match last scrolled to during a search. */
+    private searchBest: string | null = null;
     /** What is typed in the box right now (ahead of the debounce), so a redraw keeps it. */
     private searchDraft: string | null = null;
     private expandedBeforeSearch: Set<string> | null = null;
@@ -657,13 +659,16 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     private applySearch(): void {
         const root = this.containerEl;
         const top = Array.from(root.querySelectorAll<HTMLDetailsElement>(':scope > details.ai-organiser-settings-section'));
-        const textsOf = (el: Element): string[] => [
+        // A section's own texts leave out its sub-sections'; a sub-section's take everything inside it.
+        const textsOf = (el: Element, ownOnly = false): string[] => [
             el.querySelector(':scope > summary')?.textContent ?? '',
-            ...Array.from(el.querySelectorAll('.setting-item-name, .setting-item-description')).map((n) => n.textContent ?? ''),
+            ...Array.from(el.querySelectorAll('.setting-item-name, .setting-item-description'))
+                .filter((n) => !ownOnly || !n.closest('details.ai-organiser-settings-sub-section'))
+                .map((n) => n.textContent ?? ''),
         ];
         const sections: SearchableSection[] = top.map((d) => ({
             id: d.getAttribute('data-section-id') ?? '',
-            texts: textsOf(d),
+            texts: textsOf(d, true),
             children: Array.from(d.querySelectorAll<HTMLDetailsElement>('details.ai-organiser-settings-sub-section')).map((c) => ({
                 id: c.getAttribute('data-section-id') ?? '',
                 texts: textsOf(c),
@@ -675,13 +680,24 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
             d.toggleClass('ai-organiser-settings-hidden', !plan.visible.has(id));
             d.open = plan.open.has(id);
             for (const c of Array.from(d.querySelectorAll<HTMLDetailsElement>('details.ai-organiser-settings-sub-section'))) {
-                c.open = plan.open.has(c.getAttribute('data-section-id') ?? '');
+                const subId = c.getAttribute('data-section-id') ?? '';
+                c.open = plan.open.has(subId);
+                c.toggleClass('ai-organiser-settings-hidden', plan.hidden.has(subId));
             }
         }
+        this.scrollToBest(plan.best);
         if (this.noMatchEl) {
             this.noMatchEl.setText(plan.visible.size === 0 ? this.plugin.t.settingsSearch.noMatch.replace('{query}', this.searchQuery) : '');
             this.noMatchEl.toggleClass('ai-organiser-hidden', plan.visible.size > 0);
         }
+    }
+
+    /** Bring the best match into view, once per change of best so typing on does not jump. Focus stays in the search box. */
+    private scrollToBest(id: string | null): void {
+        if (id === this.searchBest) return;
+        this.searchBest = id;
+        const target = id ? this.containerEl.querySelector<HTMLElement>(`details[data-section-id="${id}"]`) : null;
+        if (target) window.requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }));
     }
 
     /** End the search: restore exactly the open/closed state the user had before it. */
@@ -689,6 +705,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         if (this.searchTimer !== null) { window.clearTimeout(this.searchTimer); this.searchTimer = null; }
         this.searchDraft = null;
         this.searchQuery = '';
+        this.searchBest = null;
         const before = this.expandedBeforeSearch;
         this.expandedBeforeSearch = null;
         if (before) {

@@ -46,7 +46,8 @@ export function applyAnswer(c: CombinedPeople, answer: Answer, ids: string[], li
         answers: [...ids],
         speakersSha256: answer.speakersSha256 ?? '',
         labels: labelsWith(lines, given),
-        present: presentNow(c, answer).map((id) => c.people.get(id)?.name ?? '').filter((n) => n !== ''),
+        // A speaker is listed under the same name as their lines.
+        present: presentNow(c, answer).map((id) => { const l = answer.labels.find((x) => x.personId !== undefined && c.finalId(x.personId) === id); return l ? nameNow(c, l) : c.people.get(id)?.name ?? ''; }).filter((n) => n !== ''),
     };
 }
 

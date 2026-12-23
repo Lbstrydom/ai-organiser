@@ -1,5 +1,5 @@
 /**
- * The one "N waiting" status item. It draws the waiting store's snapshot and nothing else, so its number is the page's number.
+ * The one "N waiting for you" status item. It draws the waiting store's snapshot and nothing else, so its number is the page's number.
  * Desktop only (a phone has no status bar: the page is in the ribbon menu and the picker). It opens the page.
  */
 import { Platform } from 'obsidian';
@@ -17,7 +17,13 @@ export function waitingStatus(s: WaitingSnapshot | null, t: Translations['proces
     if (!s.complete) parts.push(t.statusIncomplete);
     if (s.reading > 0) parts.push(plural(t.statusReading, s.reading));
     const tip = parts.length > 0 ? `${parts.join(', ')}. ${t.statusTip}` : t.statusTip;
-    if (s.count > 0) return { text: t.statusWaiting.replace('{count}', String(s.count)), tip };
+    if (s.count > 0) {
+        // The number alone does not say what waits: the two largest groups are named, the tip has them all.
+        const groups = PROCESS_GROUPS.filter((g) => s.parts[g] > 0).sort((a, b) => s.parts[b] - s.parts[a]);
+        const two = groups.slice(0, 2).map((g) => plural(t.statusParts[g], s.parts[g])).join(', ');
+        const what = groups.length > 2 ? t.statusWaitingMore.replace('{what}', () => two) : two;
+        return { text: t.statusWaiting.replace('{count}', String(s.count)).replace('{what}', () => what), tip };
+    }
     if (!s.complete) return { text: t.statusIncomplete, tip };
     if (s.reading > 0) return { text: plural(t.statusReading, s.reading), tip };
     return null;

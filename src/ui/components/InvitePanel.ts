@@ -12,7 +12,7 @@ import { ImageProcessorService } from '../../services/imageProcessorService';
 import { isMultimodalService, pluginContext, sendMultimodal } from '../../services/llmFacade';
 import { drawPieces } from '../../services/meetingPipeline/meetingDocs/picturePieces';
 import { describeLlm } from '../../services/meetingPipeline/meetingEgress';
-import { keptPerson, matchInvitee, sameNameKey, type InviteMatch } from '../../services/meetingPipeline/people/meetingPeople';
+import { fullerName, keptPerson, matchInvitee, sameNameKey, type InviteMatch, type Person } from '../../services/meetingPipeline/people/meetingPeople';
 import type { MeetingNamesService } from '../../services/meetingPipeline/people/meetingNamesService';
 import { MAX_INVITED, parseInvite, readInvite, type InviteResponse, type InviteText } from '../../services/meetingPipeline/people/inviteList';
 import { INVITE_PICTURE_TYPES, readInvitePicture, type InvitePicturePort } from '../../services/meetingPipeline/people/invitePicture';
@@ -33,6 +33,9 @@ export const invitePicturePort = (plugin: AIOrganiserPlugin): InvitePicturePort 
     },
 });
 
+/** A kept person, shown and written under `name` when that is their fuller name. */
+export const chosenAs = (p: Person, name: string): Choice => (fullerName(p, name) ? { ...chosen(p), name, ref: { id: p.id, full: name } } : chosen(p));
+
 /** The confirmed invitees as people to choose from: a kept person under their name now, anybody else as a new name. */
 export function inviteChoices(names: MeetingNamesService, invited: readonly Invitee[]): Choice[] {
     const c = names.store.get();
@@ -40,7 +43,7 @@ export function inviteChoices(names: MeetingNamesService, invited: readonly Invi
     for (const i of invited) {
         const id = i.id === undefined ? undefined : c.finalId(i.id);
         const person = (id ? c.people.get(id) : undefined) ?? keptPerson(c, i.name);
-        const choice = person ? chosen(person) : typed(i.name);
+        const choice = person ? chosenAs(person, i.name) : typed(i.name);
         out.set(choice.key, i.response === 'declined' ? { ...choice, declined: true } : choice);
     }
     return [...out.values()];
@@ -187,7 +190,8 @@ export class InvitePanel {
                 const person = match.options.find((p) => p.id === answer);
                 put(person ? { id: person.id, name: person.name } : { name });
             } else if (match.kind === 'surname' && answer !== 'new') {
-                if (answer !== 'surname') { put({ id: match.person.id, name: match.person.name }); continue; }
+                // Not answered: the invite keeps its full name, and the kept person keeps theirs.
+                if (answer !== 'surname') { put({ id: match.person.id, name: match.full }); continue; }
                 const renamed = await this.names.renamePerson(match.person.id, match.full);
                 if (generation !== this.generation) return;
                 if (!renamed.ok) { this.saving = false; this.problem = this.say(renamed.error); this.host.redraw(); return; }

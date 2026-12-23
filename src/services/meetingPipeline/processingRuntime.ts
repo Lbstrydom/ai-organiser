@@ -92,6 +92,7 @@ import { apartSections } from './apartSections';
 import { leanMinutes, minutesRows, type LeanMinutes } from './leanMinutes';
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 import { MeetingRecords, clearOldWork, workFiles, type NoteState, type RecordPorts } from './meetingRecord';
+import { appLinesOf, keepAppLines } from './appLines';
 import { keepWrittenLines, linesAsWritten, readWrittenLines } from './writtenActions';
 import { loadInvite, saveInvite, speakerCap } from './people/inviteStore';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
@@ -1049,6 +1050,8 @@ export class ProcessingRuntime {
         const myNames = this.plugin.settings.meetingMyNames;
         let committed: string | null = null;
         const baseline = text.value;
+        const own = await appLinesOf(this.recordPorts(), entry.meetingId, baseline);
+        let replaced = baseline;
         const write = (stillUntouched: (current: string) => boolean): Promise<Result<unknown>> => applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline,
             recompute: (current) => {
@@ -1061,9 +1064,10 @@ export class ProcessingRuntime {
                 const now = renderFor(current);
                 const done = remadeNote(current, now.rendered, { layout: now.layout, lean, untouched: swap ? untouched : null }, myNames);
                 committed = done.ok ? done.value : null;
+                replaced = current;
                 return done.ok ? ok({ content: done.value }) : err(done.error);
             },
-        });
+        }, { result: { own } });
         // A swap runs inside the review's lock, so no decision is taken on these actions while they are replaced.
         const edited = swap
             ? await this.deps.actions().relabel(entry.meetingId, async (decided) => {
@@ -1071,6 +1075,7 @@ export class ProcessingRuntime {
                 return { moved: r.ok ? 'maybe' as const : 'no' as const, result: r };
             })
             : await write(() => true);
+        if (edited.ok && committed !== null) await keepAppLines(this.recordPorts(), entry.meetingId, replaced, committed);
         if (edited.ok && swap && committed !== null) {
             // The new lines are what the app wrote now: a later remake sees whether the person touched them. Without this record a
             // later remake keeps the list, as before this rule.
@@ -1253,11 +1258,14 @@ export class ProcessingRuntime {
             };
             let done = work(text.value);
             if (!done.ok) return no(done.error);
+            let replaced = text.value;
+            const own = await appLinesOf(this.recordPorts(), meetingId, text.value);
             let edited: Result<void> = ok(undefined);
             if (done.value.words > 0) edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: path, baseline: text.value,
-                recompute: (current) => { done = work(current); return done.ok ? ok({ content: done.value.text }) : err(done.error); },
-            }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
+                recompute: (current) => { done = work(current); replaced = current; return done.ok ? ok({ content: done.value.text }) : err(done.error); },
+            }, this.plugin.settings.enableReviewedEdits ? { result: { own } } : { review: false });
+            if (edited.ok && done.ok && done.value.words > 0) await keepAppLines(this.recordPorts(), meetingId, replaced, done.value.text);
             const touched = done.ok && done.value.actions > 0 && (edited.ok || edited.error !== 'rejected');
             if (!edited.ok || !done.ok) return { moved: touched ? 'maybe' : 'no', result: err(!edited.ok ? edited.error : 'unknown') };
             await this.noteMade(entry, used, answer, decided.ok ? undefined : text.value);
@@ -1295,6 +1303,7 @@ export class ProcessingRuntime {
         const known = names.knownActions(meetingId, w.heard);
         // Actions moved without a remake: the brief the note was written with, read before the lock, makes "Your move" again
         const store = w.store ?? (w.layout ? ok(null) : await this.briefStore(meetingId));
+        const result = w.rendered === undefined ? {} : { result: { own: await appLinesOf(this.recordPorts(), meetingId, w.baseline) } };
         return this.deps.actions().relabel(meetingId, async (decided) => {
             if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok<{ left?: string; stayed?: number; bottomKept?: BottomKept }>({ left: decided.error }) };
             let found = false;
@@ -1302,6 +1311,7 @@ export class ProcessingRuntime {
             let bottomKept: BottomKept | undefined;
             let named = 0;
             let after: string | null = null;
+            let replaced = w.baseline;
             // Decided actions that only differ by a speaker label: the note is written FIRST, then their record is re-keyed (same lock). A
             // re-key that fails or never runs is healed at the next read, which sees a line that is only a confirmed relabel of its record.
             // Anything that does not check against the stored fingerprint keeps the label.
@@ -1328,7 +1338,7 @@ export class ProcessingRuntime {
                     const now = w.renderFor ? w.renderFor(current) : { rendered: w.rendered, layout: w.layout };
                     const finish = (out: string): Result<{ content: string }> => {
                         const done = finishOne(out);
-                        if (done.ok) after = done.value.content;
+                        if (done.ok) { after = done.value.content; replaced = current; }
                         return done;
                     };
                     const finishOne = (out: string): Result<{ content: string }> => {
@@ -1374,7 +1384,8 @@ export class ProcessingRuntime {
                     return written;
                 },
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
-            }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
+            }, this.plugin.settings.enableReviewedEdits ? result : { review: false });
+            if (edited.ok && after !== null) await keepAppLines(this.recordPorts(), meetingId, replaced, after);
             if (edited.ok && rekey.length > 0) {
                 const keyed = await this.deps.actions().rekeyNow(meetingId, rekey).catch((e: unknown) => err<void>(e instanceof Error ? e.message : 'rekey-failed'));
                 if (!keyed.ok) logger.warn('MeetingPipeline', `The actions record was not re-keyed after the relabel (${keyed.error}); the next read heals it`);
@@ -1920,10 +1931,16 @@ export class ProcessingRuntime {
         const importedTitle = (entry.source ?? entry.inbox)?.title ?? this.deps.plaudLedger().entries[entry.plaudId]?.title;
         return writeMeetingNote(entry, content, {
             readText: (p) => this.vault.readText(p),
-            editNote: async (path, baseline, recompute) => applyNoteEdit(plugin, {
-                kind: 'composite', filePath: path, baseline,
-                recompute: (current) => { const r = recompute(current); return r.ok ? ok({ content: r.value }) : err(r.error); },
-            }, { review: false }),
+            editNote: async (path, baseline, recompute) => {
+                // The texts of the edit itself: what the person typed before or after it is not the app's.
+                let made: { from: string; to: string } | null = null as { from: string; to: string } | null;
+                const edited = await applyNoteEdit(plugin, {
+                    kind: 'composite', filePath: path, baseline,
+                    recompute: (current) => { const r = recompute(current); made = r.ok ? { from: current, to: r.value } : null; return r.ok ? ok({ content: r.value }) : err(r.error); },
+                }, { review: false });
+                if (edited.ok && made) await keepAppLines(this.recordPorts(), entry.meetingId, made.from, made.to);
+                return edited;
+            },
             notePathAllowed: (p) => this.notePathAllowed(p),
             saveEntry: (e) => tp().saveEntry(e),
             uuid: () => crypto.randomUUID(),
