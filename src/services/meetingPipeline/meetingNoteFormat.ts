@@ -23,6 +23,9 @@ export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
 export const VOICE_OPEN = '<!-- aio:voice-summary';
 export const VOICE_CLOSE = '<!-- /aio:voice-summary -->';
 export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
+/** Decided and Still open of a note in levels, order two, where they cannot stand in the glance block */
+export const DECISIONS_OPEN = '<!-- aio:meeting-decisions -->';
+export const DECISIONS_CLOSE = '<!-- /aio:meeting-decisions -->';
 export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
 export { ACTIONS_HEADING, ASKED_HEADING, NEXT_STEPS_HEADING };
 /** The frontmatter property that binds a note to its layout: a {@link StoredLayout}, or absent for the classic layout. */

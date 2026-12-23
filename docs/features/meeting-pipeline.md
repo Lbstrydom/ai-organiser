@@ -682,6 +682,8 @@ style; guided is read as standard). A long meeting is told part by part, and the
 
 ## Meeting notes in levels (default off)
 
+**Order of a note.** In short, Your actions, Decided, Still open, Needs an owner, Topics, Other people's actions, transcript link; empty parts are left out. The information layout keeps one `## Actions` section. The three action areas are found in one place, `meetingNoteOrder.ts`: readers read them where they stand, and every write is made to the note in the older one-section order (`toOrderOne`) and brought back (`inOrderOne` / `toOrderTwo`). A new writer of actions must go through it. Notes in the older order stay as they are until a remake of an untouched list. A plugin version older than this reads no actions in a note in the new order.
+
 `meetingLevelsLayout` (needs what the brief layout needs; with both on, this one wins). `aio-layout: levels` or `info`, glance marker
 `layout=`. A working meeting: In short, Decided, Still open, Actions (no owner yet, the reader, others), then folded Topics. An information
 meeting: In short, What is new, What it means for us, Topics, Questions and answers, Terms explained, Asked of you (only on a clear request).

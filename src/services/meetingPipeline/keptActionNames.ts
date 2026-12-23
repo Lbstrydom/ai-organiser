@@ -7,6 +7,7 @@
  * both. An action without a block id is the person's own and is left alone. Ticks, dates, fields and block ids are never touched. Exact
  * label match: `Speaker 1` is not `Speaker 10`. `relabelText` is the one definition of the words step, shared with the record's self-heal.
  */
+import { toOrderOne, toOrderTwo } from './meetingNoteOrder';
 import { WHY_LINE, actionsSection, moveActions, parseMeetingActions, whyLineOf, type ActionLine } from './meetingActions';
 import { fencedLines, ownerHeading } from './meetingNoteFormat';
 import { isGenericSpeaker } from './speakerLabels';
@@ -47,6 +48,12 @@ export function relabelText(text: string, named: ReadonlyMap<string, string>): s
  * are treated like open ones, and `renamed` lists what changed for them.
  */
 export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string> = new Set()): KeptNames {
+    const one = toOrderOne(note, myNames);
+    const out = namedInSection(one, labels, myNames, decided, rekeyable);
+    return one === note ? out : { ...out, text: out.text === one ? note : toOrderTwo(out.text, myNames) };
+}
+
+function namedInSection(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string>): KeptNames {
     const named = namedLabels(labels);
     const none: KeptNames = { text: note, headings: 0, lines: 0, renamed: [] };
     if (named.size === 0) return none;

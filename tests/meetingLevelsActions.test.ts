@@ -112,7 +112,8 @@ describe('5. an older version reads the actions and refuses to write', () => {
             expect(oldReads(note)).toEqual({ layout: 'classic', writes: false });
         }
         const note = levelsNote();
-        expect(parseMeetingActions(note.replace('aio-layout: levels', 'x: 1').replace(/ layout=levels/, ''), MINE, false).lines).toHaveLength(4);
+        // The areas of order two are known by the note's layout: the property or the glance marker
+        expect(parseMeetingActions(note.replace('aio-layout: levels', 'x: 1'), MINE, false).lines).toHaveLength(4);
     });
 });
 

@@ -4,6 +4,7 @@
  * call; nothing reads it yet.
  */
 import type { ActionEvidence } from '../minutes/minutesEvidence';
+import { toOrderOne } from './meetingNoteOrder';
 import { actionsBounds, actionsHeadingOf, layoutOf } from './meetingActions';
 import { NO_OWNER, actionLine, isLevels, ownerHeading, underLines, writtenActions, type MeetingAction } from './meetingNoteFormat';
 import { kindOf, parseObject, writeWhole, type RecordPorts } from './meetingRecord';
@@ -37,6 +38,7 @@ export function evidenceOf(a: MeetingAction): ActionEvidence | null {
 
 /** The lines of the actions section that read exactly as these actions were written. A line the person changed already is not among them. */
 export function linesAsWritten(note: string, actions: readonly MeetingAction[], myNames: readonly string[]): WrittenLine[] {
+    note = toOrderOne(note, myNames);
     const layout = layoutOf(note);
     const nobody = layout !== undefined && isLevels(layout) ? NO_OWNER : 'Unassigned';
     const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames, nobody), line: actionLine(a, '', layout) }));
