@@ -13,7 +13,7 @@ import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDoc
 import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
 import { nameKeptActions } from '../src/services/meetingPipeline/keptActionNames';
 import { applyActionChanges } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
-import type { NewAction } from '../src/services/meetingPipeline/noteChanges/readChanges';
+import type { NewAction } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
 import { planLayout, remadeNote } from '../src/services/meetingPipeline/remakeActions';
 
 const brief = { v: 1, emphasis: 'default', bottom: [{ text: 'The beds are wet.', ids: [], by: 'code' }], sections: { decided: [], open: [], worth: [], added: [] }, aboutActions: [], detail: { header: [], byPoint: [], alsoDiscussed: [], dropped: [], small: [], checks: '', shape: '' }, levels: { kind: 'levels', topics: [], also: [] } } as never;
