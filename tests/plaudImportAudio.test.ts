@@ -402,6 +402,7 @@ describe('import as auto: Plaud transcript, audio only when it has none', () => 
         rig.cli.failTranscript.set(REC_A.id, 'plaud-transcript-none');
         const r = await svc.importMany([REC_A]);
         expect(r.ok && r.value.items[0]).toMatchObject({ status: 'imported' });
+        expect(rig.cli.transcriptCalls).toEqual([REC_A.id]);
         expect(rig.cli.audioUrlCalls).toEqual([REC_A.id]);
         rig.settings.importAs = 'transcript';
         rig.cli.failTranscript.set(REC_B.id, 'plaud-transcript-none');
