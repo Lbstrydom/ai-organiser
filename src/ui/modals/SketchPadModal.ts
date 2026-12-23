@@ -85,9 +85,7 @@ export class SketchPadModal extends Modal {
         const t = this.plugin.t.sketch;
         this.contentEl.empty();
         this.contentEl.addClass('ai-organiser-sketch-modal');
-        if (Platform.isMobile) {
-            this.modalEl.addClass('ai-organiser-sketch-mobile');
-        }
+        this.modalEl.addClass(Platform.isMobile ? 'ai-organiser-sketch-mobile' : 'ai-organiser-sketch-window');
 
         const header = this.contentEl.createEl('div', { cls: 'ai-organiser-sketch-toolbar' });
         this.createMainButtons(header);

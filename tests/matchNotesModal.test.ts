@@ -13,7 +13,7 @@ vi.mock('../src/ui/modals/MeetingDocumentsModal', () => ({ openMeetingDocuments:
 import { TFile } from 'obsidian';
 import { err, ok } from '../src/core/result';
 import { en } from '../src/i18n/en';
-import { wordsPointTo, type DayNote } from '../src/services/meetingPipeline/join/matchNotes';
+import { wordOwners, wordsPointTo, type DayNote } from '../src/services/meetingPipeline/join/matchNotes';
 import { MatchNotesModal } from '../src/ui/modals/MatchNotesModal';
 import { plural } from '../src/utils/plural';
 import { installObsidianDomShims } from './helpers/obsidianDom';
@@ -141,5 +141,5 @@ describe('words of a note beside those of the calls', () => {
         ['hedge and pump', null],
         ['Untitled', null],
         ['hedge plan, not pump', 'a'],
-    ])('%s', (words, expected) => { expect(wordsPointTo(words, calls)).toBe(expected); });
+    ])('%s', (words, expected) => { expect(wordsPointTo(words, wordOwners(calls))).toBe(expected); });
 });

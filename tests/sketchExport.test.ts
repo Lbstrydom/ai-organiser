@@ -88,6 +88,13 @@ describe('the picture with its strokes', () => {
 });
 
 describe('saving', () => {
+    it('the same words in a code example are no page in the note', async () => {
+        const w = world();
+        const code = `A line\n\n\`\`\`\n${buildSketchEmbed({ path: PATH })}\n\`\`\``;
+        w.files.set('Inbox/Untitled.md', code);
+        expect(await w.make().save(page())).toMatchObject({ value: { inNote: true } });
+        expect(w.note()).toBe(`${code}\n\n${buildSketchEmbed({ path: PATH })}\n`);
+    });
     it('writes the picture, puts it in the note once, and lets the draft go', async () => {
         const w = world();
         const pages = w.make();

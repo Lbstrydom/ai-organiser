@@ -25,10 +25,16 @@ export interface MatchDay { notes: DayNote[]; meetings: DayMeeting[]; /** Meetin
 const FIRST_MINUTES_SEC = 5 * 60;
 const wordsOf = (text: string): Set<string> => new Set(text.toLocaleLowerCase().match(/\p{L}{4,}/gu) ?? []);
 
-/** The one call whose words the note has more of than any other's. A word two calls share says nothing. */
-export function wordsPointTo(note: string, calls: ReadonlyArray<{ meetingId: string; text: string }>): string | null {
+export type WordOwners = ReadonlyMap<string, string | null>;
+/** Which call each word belongs to. A word two calls share says nothing (null). Made once for the calls of a day. */
+export function wordOwners(calls: ReadonlyArray<{ meetingId: string; text: string }>): WordOwners {
     const owner = new Map<string, string | null>();
     for (const c of calls) for (const w of wordsOf(c.text)) owner.set(w, owner.has(w) ? null : c.meetingId);
+    return owner;
+}
+
+/** The one call whose words the note has more of than any other's. */
+export function wordsPointTo(note: string, owner: WordOwners): string | null {
     const hits = new Map<string, number>();
     for (const w of wordsOf(note)) { const id = owner.get(w); if (id) hits.set(id, (hits.get(id) ?? 0) + 1); }
     const [first, second] = [...hits].sort((a, b) => b[1] - a[1]);
@@ -52,7 +58,7 @@ export async function readDay(plugin: AIOrganiserPlugin): Promise<MatchDay> {
     const [found, meetings] = [await shownPlaceholders(plugin), recentMeetings(plugin)];
     const notes: DayNote[] = [];
     const days = new Set<string>();
-    const calls = new Map<string, Promise<Array<{ meetingId: string; text: string }>>>();
+    const calls = new Map<string, Promise<WordOwners>>();
     const rows = [...found.suggested, ...found.waiting.map((w) => ({ path: w.path, title: w.title, meetingId: null, by: null, sameDay: undefined, sure: undefined, twoCalls: undefined }))];
     for (const p of rows) {
         const file = vault.getFileByPath(p.path);
@@ -63,7 +69,7 @@ export async function readDay(plugin: AIOrganiserPlugin): Promise<MatchDay> {
         let meetingId: string | null = p.meetingId;
         if (p.sure !== true) {
             const ofDay = meetings.filter((m) => m.day === day);
-            if (!calls.has(day)) calls.set(day, wordsOfCalls(plugin, ofDay));
+            if (!calls.has(day)) calls.set(day, wordsOfCalls(plugin, ofDay).then(wordOwners));
             meetingId = wordsPointTo(`${p.title}\n${body}`, await calls.get(day)!) ?? meetingId;
         }
         notes.push({

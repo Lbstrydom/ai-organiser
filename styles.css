@@ -6022,7 +6022,7 @@
 }
 
 /* Sketch pad modal */
-.ai-organiser-sketch-modal {
+.ai-organiser-sketch-window {
     width: min(96vw, 1200px);
     max-width: 1200px;
 }

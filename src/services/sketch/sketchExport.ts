@@ -9,6 +9,7 @@ import { assertWritable } from '../../core/protectedPaths';
 import { getSketchOutputFullPath } from '../../core/settings';
 import { insertAtCursor } from '../../utils/editorUtils';
 import { logger } from '../../utils/logger';
+import { blankCode } from '../../utils/markdownFences';
 import { ensureFolderExists } from '../../utils/minutesUtils';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { SketchDrafts, type SketchPage } from './sketchDraft';
@@ -53,7 +54,7 @@ async function render(strokes: readonly StoredStroke[], background: ImageBitmap 
 async function appendToNote(plugin: AIOrganiserPlugin, notePath: string, file: TFile): Promise<boolean> {
     const note = plugin.app.vault.getAbstractFileByPath(notePath);
     if (!(note instanceof TFile)) return false;
-    const shown = (text: string): boolean => [...text.matchAll(/!\[\[([^\]|#\n]+)/g)].some((m) => m[1].trim() === file.path || plugin.app.metadataCache.getFirstLinkpathDest(m[1].trim(), notePath)?.path === file.path);
+    const shown = (text: string): boolean => [...blankCode(text).matchAll(/!\[\[([^\]|#\n]+)/g)].some((m) => m[1].trim() === file.path || plugin.app.metadataCache.getFirstLinkpathDest(m[1].trim(), notePath)?.path === file.path);
     const done = await applyNoteEdit(plugin, {
         kind: 'composite', filePath: notePath, baseline: await plugin.app.vault.read(note),
         recompute: (current) => ok({ content: shown(current) ? current : `${current.replace(/\s+$/, '')}${current.trim() === '' ? '' : '\n\n'}${buildSketchEmbed(file)}\n` }),
