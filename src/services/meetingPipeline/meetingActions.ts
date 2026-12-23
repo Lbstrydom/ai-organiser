@@ -289,8 +289,8 @@ function linesOf(section: Held, levels: boolean, myNames: readonly string[], voi
  * be found or cannot move that way. `mine`: the person's own heading, which comes first when it has to be made. In a `levels` note nobody's
  * group is {@link NO_OWNER} and comes before it.
  */
-export function moveActions(text: string, moves: ReadonlyMap<string, string>, mine = ''): string | null {
-    return moves.size === 0 ? text : inOrderOne(text, [mine], (one) => moveInSection(one, moves, mine));
+export function moveActions(text: string, moves: ReadonlyMap<string, string>, mine = '', myNames: readonly string[] = [mine]): string | null {
+    return moves.size === 0 ? text : inOrderOne(text, myNames, (one) => moveInSection(one, moves, mine));
 }
 
 function moveInSection(text: string, moves: ReadonlyMap<string, string>, mine: string): string | null {

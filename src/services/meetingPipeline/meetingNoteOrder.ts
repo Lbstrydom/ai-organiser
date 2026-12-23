@@ -9,7 +9,7 @@
  */
 import { ACTIONS_HEADING, MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
 import {
-    DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, NO_ACTIONS, NO_OWNER, fencedLines, layoutEvidence, sectionEnd,
+    DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, NO_ACTIONS, NO_OWNER, fencedLines, layoutEvidence, sectionEnd,
 } from './meetingNoteFormat';
 import { ownerKindOf } from './meetingActions';
 
@@ -28,11 +28,15 @@ export function actionAreas(lines: readonly string[], fenced: readonly boolean[]
     return lines.flatMap((l, start) => {
         const kind = fenced[start] ? undefined : KIND_OF.get(l.trim());
         if (!kind) return [];
-        let end = sectionEnd(lines, fenced, start + 1);
-        const link = lines.findIndex((x, i) => i > start && i < end && !fenced[i] && TRANSCRIPT_LINE.test(x));
-        if (link >= 0) end = link;
-        return [{ start, end, kind }];
+        return [{ start, end: actionsEnd(lines, fenced, start + 1), kind }];
     });
+}
+
+/** Where a stretch of actions ends: as any section does, and before the transcript link */
+function actionsEnd(lines: readonly string[], fenced: readonly boolean[], from: number): number {
+    const end = sectionEnd(lines, fenced, from);
+    for (let i = from; i < end; i++) if (!fenced[i] && TRANSCRIPT_LINE.test(lines[i])) return i;
+    return end;
 }
 
 /** A note in levels that shows no `## Actions` section is in order two, also one with nothing to show in any area */
@@ -105,7 +109,7 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     const start = find(lines, ACTIONS_HEADING);
     if (start >= 0) {
         const fenced = fencedLines(lines);
-        const end = sectionEnd(lines, fenced, start + 1);
+        const end = actionsEnd(lines, fenced, start + 1);
         for (let i = start + 1; i < end; i++) {
             const h = fenced[i] ? null : OWNER_LINE.exec(lines[i]);
             if (h) groups.push({ heading: h[1], lines: [lines[i]] });
@@ -117,7 +121,9 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     // Decided and Still open out of the glance block
     const glance = find(lines, GLANCE_CLOSE);
     const fenced = fencedLines(lines);
-    const first = lines.findIndex((l, i) => i < glance && !fenced[i] && (l.trim() === '## Decided' || l.trim() === '## Still open'));
+    // Only inside the app's own block: a heading of the person's above it is theirs
+    const top = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN));
+    const first = top < 0 ? -1 : lines.findIndex((l, i) => i > top && i < glance && !fenced[i] && (l.trim() === '## Decided' || l.trim() === '## Still open'));
     if (glance >= 0 && first >= 0) {
         const inner = lines.splice(first, glance - first);
         const after = find(lines, GLANCE_CLOSE) + 1;
@@ -135,7 +141,10 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     const own = (g: Group): boolean => is(g, me) || is(g, unnamed);
     // Another of the reader's names keeps its line: only the first name, which the area implies, goes without
     const also = (g: Group): boolean => !own(g) && ownerKindOf(g.heading ?? '', myNames, false) === 'mine';
-    const mine = trimmed([...bare(named.filter(own)), ...whole(named.filter(also))]);
+    // In the order they stand. The first name's lines go without their line only while no other line of the reader's stands above them
+    const readers = named.filter((g) => own(g) || also(g));
+    const other = readers.findIndex(also);
+    const mine = trimmed(readers.flatMap((g, i) => (own(g) && (other < 0 || i < other) ? bare([g]) : whole([g]))));
     // A line under no name needs an owner as much as one under "No owner yet"
     const loose = trimmed(groups[0].lines).filter((l) => l.trim() !== NO_ACTIONS);
     const unowned = trimmed([...loose, '', ...bare(named.filter(nobody))]);

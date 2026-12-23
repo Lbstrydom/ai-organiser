@@ -1386,7 +1386,7 @@ export class ProcessingRuntime {
                     // Nobody was asked: an action whose present owner may be right stays.
                     const moves = w.request ? all : all?.filter((m) => !m.doubt) ?? null;
                     stayed = (all?.length ?? 0) - (moves?.length ?? 0);
-                    const content = moves === null ? null : moveActions(next, new Map(moves.map((m) => [m.id, m.to])), mine[0]);
+                    const content = moves === null ? null : moveActions(next, new Map(moves.map((m) => [m.id, m.to])), mine[0], mine);
                     // Nobody was shown anything: the summary does not fail over actions that cannot move.
                     if (content === null && w.request) return err(ACTIONS_CHANGED);
                     // The summary is new; open actions keep their words, so the ticked spellings are put into them here.

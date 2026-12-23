@@ -119,3 +119,26 @@ describe('whose area a line goes to', () => {
         expect(planLayout(twice, 'levels').refused).toBe('layout-unknown');
     });
 });
+
+describe('what the conversion leaves alone', () => {
+    it('a heading of the person\'s own above the app\'s block', () => {
+        const mine = one.replace('<!-- aio:meeting-glance', '## Decided\n\nMy own words.\n\n<!-- aio:meeting-glance');
+        const two = toOrderTwo(mine, ['Kim']);
+        expect(two.split('<!-- aio:meeting-decisions -->')[1]).not.toContain('My own words.');
+        expect(two).toContain('My own words.\n\n<!-- aio:meeting-glance');
+        expect(two.indexOf('## In short')).toBeLessThan(two.indexOf('<!-- /aio:meeting-glance'));
+        expect(toOrderOne(two, ['Kim'])).toBe(mine);
+    });
+    it('the transcript link, when the reader\'s actions stand last and there are no minutes', () => {
+        const note = one.replace(/### No owner yet[\s\S]*?(?=<!-- aio:meeting-minutes)/, '').replace(/<!-- aio:meeting-minutes -->[\s\S]*<!-- \/aio:meeting-minutes -->\n\n/, '');
+        const two = toOrderTwo(note, ['Kim']);
+        expect(two.indexOf('Transcript:')).toBeGreaterThan(two.indexOf('## Still open'));
+    });
+    it('the reader\'s second name, and its place, when another action moves', () => {
+        const names = ['Kim', 'Kim Alder'];
+        const two = toOrderTwo(one.replace('### Kim\n', '### Kim Alder\n- [ ] Rake ^aio-iiiiii\n\n### Kim\n'), names);
+        const moved = moveActions(two, new Map([['aio-cccccc', 'No owner yet']]), 'Kim', names)!;
+        const area = (md: string): string => md.slice(md.indexOf('## Your actions'), md.indexOf('## Decided'));
+        expect(area(moved)).toBe(area(two));
+    });
+});
