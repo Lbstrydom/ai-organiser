@@ -44,11 +44,8 @@ export function keepLevelsBrief(made: ExecBriefV1, kept: LevelsKept, note: strin
     const now = made.levels;
     if (!prior || !now || prior.kind !== now.kind) return made;
     const topicIn = (t: Topic): boolean => inChanged(t.title, t.at ?? t.bullets[0]?.at, kept.changed);
-    // Kept from the old making too: a reason merged into the note and then taken out by the person is known again at the next remake
-    const moved = [...new Set([...(prior.moved ?? []), ...(now.moved ?? [])])];
     const levels: LevelsV1 = {
         ...now,
-        ...(moved.length > 0 ? { moved } : {}),
         topics: [...prior.topics.filter((t) => !topicIn(t)), ...now.topics.filter(topicIn)],
         ...(prior.changes ? { changes: rebound(prior.changes, made) } : {}), ...(prior.meaning ? { meaning: prior.meaning } : {}),
         ...(prior.terms ? { terms: prior.terms } : {}),
@@ -124,7 +121,7 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
     // A reason the new making moved off an action line into a topic: the kept topics must hold it too. The note's own Why lines count
     // only while their list stays. One the old topics had and the note no longer shows was taken out by the person
     const held = note.filter((l) => listKept || !WHY_LINE.test(l)).map(textOf).filter((t) => t.trim() !== '')
-        .concat((kept.prior.levels?.topics ?? []).flatMap((t) => t.bullets.map((b) => b.text)), kept.prior.levels?.moved ?? []);
+        .concat((kept.prior.levels?.topics ?? []).flatMap((t) => t.bullets.map((b) => b.text)));
     const fresh = (line: string): boolean => { const t = textOf(line); return !heldBy(t, shown) && !heldBy(t, had); };
 
     const headings = [LEVELS_HEADING.topics, LEVELS_HEADING.changes, LEVELS_HEADING.meaning, LEVELS_HEADING.questions, LEVELS_HEADING.terms];

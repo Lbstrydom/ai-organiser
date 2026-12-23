@@ -50,7 +50,7 @@ describe('the short page as a summary', () => {
     it('starts a topic with how it ended, never a decision the reading does not have', () => {
         const md = body();
         expect(md).not.toContain('The budget is settled');
-        expect(md).toContain('> **No outcome stated.**');
+        expect(md).not.toContain('No outcome stated');
     });
     const one = (end: object, bullet: string) => {
         const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end, bullets: [{ lead: 'Anna', text: bullet, at: '1:00', ids: [] }] }] });

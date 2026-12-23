@@ -1,7 +1,7 @@
 /** The shorter short page: what stands on an action line and what a topic holds. Invented data. */
 import { describe, expect, it } from 'vitest';
 import { buildLevels, type LevelsInput } from '../src/services/meetingPipeline/levelsBuild';
-import { keepLevelsSections } from '../src/services/meetingPipeline/levelsKeep';
+import { keepLevelsBrief, keepLevelsSections } from '../src/services/meetingPipeline/levelsKeep';
 
 const talk = [
     { at: 60, speaker: 'Anna', text: 'The fence posts are rotten so we replace them before the frost.' },
@@ -67,6 +67,13 @@ describe('a remake that keeps the note\'s topics', () => {
         const out = keepLevelsSections(note(callout(['> - Water stood in the beds.'])), rendered, kept, false, [why.A2]);
         expect(out).toContain('> - Water stood in the beds.\n> - **Why:** ' + why.A2);
         expect(keepLevelsSections(out, rendered, kept, false, [why.A2]).split(why.A2)).toHaveLength(2);
+    });
+    it('loses no reason when the list is kept at one remake and replaced at the next', () => {
+        const made = build(reply([])).brief;
+        const moved = { ...made, levels: { ...made.levels!, moved: [why.A2] } };
+        const stored = keepLevelsBrief(moved, { prior, changed: [] }, note(callout(['> - Water stood in the beds.'])));
+        const out = keepLevelsSections(note(callout(['> - Water stood in the beds.'])), note(callout([`> - ${why.A2}`])), { prior: stored, changed: [] }, false, [why.A2]);
+        expect(out).toContain(why.A2);
     });
     it('keeps a reason that only an ordinary bullet of the new topics tells', () => {
         const rendered = note(callout([`> - ${why.A2}`]));
