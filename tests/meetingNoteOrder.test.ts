@@ -8,7 +8,7 @@ const one = [
     '<!-- aio:meeting-minutes -->', '## Topics', '', '> [!note]- Water', '> - Water stood.', '<!-- /aio:meeting-minutes -->', '', 'Transcript: [[t|Full transcript]]', '',
 ].join('\n');
 
-import { layoutGuard, moveActions, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { layoutGuard, moveActions, parseMeetingActions, withoutLevelsMarks } from '../src/services/meetingPipeline/meetingActions';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
 import { nameKeptActions } from '../src/services/meetingPipeline/keptActionNames';
@@ -168,5 +168,14 @@ describe('a line with no name under the others', () => {
         const owner = (md: string): unknown => parseMeetingActions(md, ['Kim'], false).lines.find((l) => l.blockId === 'aio-jjjjjj')?.ownerKind;
         expect(owner(two)).toBe('unassigned');
         expect(owner(toOrderOne(two, ['Kim']))).toBe('unassigned');
+    });
+});
+
+describe('the marks of the layouts in levels', () => {
+    it('are taken off in every area', () => {
+        const two = toOrderTwo(one.replace('- [ ] Order posts', '- [ ] **Order posts**').replace('- [ ] Fix the pump', '- [ ] **Fix the pump**'), ['Kim']);
+        expect(two).toContain('**Order posts**');
+        expect(withoutLevelsMarks(two)).not.toContain('**Order posts**');
+        expect(withoutLevelsMarks(two)).not.toContain('**Fix the pump**');
     });
 });

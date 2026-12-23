@@ -367,10 +367,8 @@ function moveInSection(text: string, moves: ReadonlyMap<string, string>, mine: s
 
 /** The note without what only the layouts in levels read on an action line: the bold round the whole of it, and "date needed". */
 export function withoutLevelsMarks(text: string): string {
-    const section = actionsSection(text);
-    if (!section) return text;
     const all = text.split('\n');
-    section.lines.forEach((l, i) => {
+    for (const section of actionPlaces(text, [])) section.lines.forEach((l, i) => {
         const m = section.fenced[i] ? null : LINE.exec(l);
         if (!m) return;
         const body = m[2].replace(/\s*\[due:: needed\]/g, '');

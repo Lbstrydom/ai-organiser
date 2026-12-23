@@ -8,7 +8,7 @@
  * way it is refused, so the person's later edits are never rewritten. Text and owner labels pass `actionText` / `ownerLabel` (C6), and ids,
  * due and at come only from trusted fields. The function is pure, so running it on the note as it is now checks the whole write set.
  */
-import { inOrderOne } from '../meetingNoteOrder';
+import { inOrderOne, toOrderOne } from '../meetingNoteOrder';
 import { Result, err, ok } from '../../../core/result';
 import { actionsSection, blockEnd, layoutGuard, layoutOf, moveActions, parseMeetingActions, sameOwnerHeading, type ActionLine } from '../meetingActions';
 import { AWAY_LINE, NO_ACTIONS, actionLine, ownerHeading, plainLine, validDue, type Layout } from '../meetingNoteFormat';
@@ -83,7 +83,8 @@ const tick = (raw: string): string => raw.replace(/^(\s*[-*+]\s+)\[ \]/, '$1[x]'
 const bare = (l: string): string => l.replace(/\r$/, '');
 
 /** The block of an action (its line and what is indented under it) as written, without line ends; null when it is not there once. */
-export function subtreeOf(text: string, blockId: string, myNames: readonly string[]): string[] | null {
+export function subtreeOf(shown: string, blockId: string, myNames: readonly string[]): string[] | null {
+    const text = toOrderOne(shown, myNames);
     const section = actionsSection(text);
     const parsed = parseMeetingActions(text, myNames, false);
     const found = parsed.lines.filter((l) => l.blockId === blockId);
@@ -93,7 +94,9 @@ export function subtreeOf(text: string, blockId: string, myNames: readonly strin
 }
 
 /** The block ids of the actions inside an action's block (what is indented under it, at any depth), in note order. */
-export function blockIdsUnder(text: string, blockId: string, myNames: readonly string[]): string[] {
+export function blockIdsUnder(shown: string, blockId: string, myNames: readonly string[]): string[] {
+    // Read in order one, where an action and what is under it stand in one section: line numbers below are of that text
+    const text = toOrderOne(shown, myNames);
     const parsed = parseMeetingActions(text, myNames, false);
     const block = subtreeOf(text, blockId, myNames);
     const at = parsed.lines.find((l) => l.blockId === blockId);
