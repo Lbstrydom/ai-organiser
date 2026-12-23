@@ -312,7 +312,7 @@ export class MeetingNamesModal extends Modal {
     /** On the field of the chosen speaker, but on a phone only on the speaker, so that no keyboard opens by itself. Without speakers the first thing to do is finding a person, unless what was found in an added transcript stands at the top. */
     private focusFirst(adds: boolean): void {
         const chosenSpeaker = this.body.querySelector<HTMLInputElement>('[role="radiogroup"] input:checked');
-        if (chosenSpeaker && this.focusField()) return;
+        if (chosenSpeaker && this.focusField()) { this.contentEl.ownerDocument.activeElement?.scrollIntoView?.({ block: 'nearest' }); return; }
         if (chosenSpeaker) chosenSpeaker.focus({ preventScroll: true }); else if (!adds) this.people.focus();
     }
 
