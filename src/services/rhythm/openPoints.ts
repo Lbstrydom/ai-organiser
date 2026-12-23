@@ -231,8 +231,13 @@ function* openListSteps(...[notes, standing, extra]: BuildArgs): Generator<undef
         for (const { row: { kind, key, text, under, anchor, owner, due }, sent } of open) {
             yield;
             const row: OpenRow = { kind, key, text, under, anchor, ...(owner === undefined ? {} : { owner }), ...(due === undefined ? {} : { due }), from: note.ref, sent, older: [], told: [] };
-            if (off.has(key)) { off_.push(row); continue; }
             const mine = words(row);
+            if (off.has(key)) {
+                // One matter taken off is one row, and Put back brings all of it back
+                const newer = gone.near(mine).find((g) => alike(g.item, row) && same(g.text, mine));
+                if (newer) newer.item.older.push({ from: note.ref, key, text }); else off_.push(row);
+                continue;
+            }
             if (closed.near(mine).some((c) => alike(c.item, row) && covers(c.text, mine))) continue;
             const was = gone.near(mine).find((g) => alike(g.item, row) && covers(g.text, mine));
             if (was) { was.item.older.push({ from: note.ref, key, text }); continue; }

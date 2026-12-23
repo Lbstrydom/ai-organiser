@@ -83,6 +83,7 @@ describe('the list', () => {
         button(host, 'Put back')!.click();
         await settle();
         expect(summaries(host)[0]).toBe('Open from last time (3)');
+        expect(Array.from(host.querySelectorAll('button')).filter((b) => b.textContent === 'Show more' && !b.hidden)).toEqual([]);
     });
     it('a write that fails is said and the row stays', async () => {
         const { w, mount } = world();

@@ -154,6 +154,19 @@ describe('taking off and putting back', () => {
         const after = await get(plugin);
         expect([openCount(after), after.earlier.length]).toEqual([1, 0]);
     });
+    it('a matter of several meetings is taken off as one row, and put back whole', async () => {
+        const { w, plugin } = world();
+        w.note('Old.md', { id: 1, day: '2026-12-09', open: ['Who pays for the water'] });
+        w.note('Older.md', { id: 6, day: '2026-12-02', props: SAME, open: ['Risk: Who pays for the water'] });
+        const before = new Map(w.disk);
+        const l = await get(plugin);
+        expect(l.rows[0].older).toHaveLength(2);
+        await takeOff(plugin, l.rows[0]);
+        const after = await get(plugin);
+        expect(after.takenOff.map((r) => r.older.length)).toEqual([2]);
+        expect((await putBack(plugin, after.takenOff[0])).ok).toBe(true);
+        expect(w.disk).toEqual(before);
+    });
     it('a note in a protected folder has no button and is not written', async () => {
         const { w, plugin } = world({ protectedFolders: ['Safe'] });
         const text = w.note('Safe/S.md', { id: 5, day: '2026-12-10', props: SAME, open: ['The fence leans over'] });

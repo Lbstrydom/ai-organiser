@@ -165,7 +165,8 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
         let n = 0;
         const more = (upTo: number): void => {
             for (; n < Math.min(rows.length, upTo); n++) rowEl(ul, rows[n], off);
-            shownRows.set(id, n);
+            // How far it was opened, not how many rows there were: a row that comes back is not behind the button
+            shownRows.set(id, Math.max(PAGE, upTo));
         };
         more(shownRows.get(id) ?? PAGE);
         if (n < rows.length) { const b = button(el, r.lastMetMore, () => { more(n + PAGE); b.hidden = n >= rows.length; options.drawn?.(); }); }
