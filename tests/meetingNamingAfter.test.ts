@@ -101,6 +101,13 @@ describe('"a speaker" that cannot be told', () => {
     it.each([['A speaker asked a speaker to wait', '0:20'], ['A speaker asked to wait', '0:40'], ['A speaker asked to wait', '0:55']])('keeps the words: %s at %s', (text, at) => {
         expect(speakersNamed(brief(text, at), said, renames)).toEqual([]);
     });
+    it.each(['We need a speaker for the hall', 'Buy a speaker system', 'Tom asked a speaker to send the list'])('keeps the words where "a speaker" is not who told the line: %s', (text) => {
+        expect(speakersNamed(brief(text, '0:20'), said, renames)).toEqual([]);
+    });
+    it('keeps the words that also open a longer line', () => {
+        const two = { bottom: [{ text: 'A speaker agreed', at: '0:20' }, { text: 'A speaker agreed to pay', at: '0:40' }] } as never;
+        expect(speakersNamed(two, said, renames)).toEqual([]);
+    });
     it('keeps the words when the same sentence stands for another speaker too', () => {
         const two = { bottom: [{ text: 'A speaker asked to wait', at: '0:20' }, { text: 'A speaker asked to wait', at: '0:40' }] } as never;
         expect(speakersNamed(two, said, renames)).toEqual([]);

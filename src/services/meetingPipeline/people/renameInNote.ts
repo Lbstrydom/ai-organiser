@@ -110,8 +110,10 @@ export function namesShown(note: string, names: readonly string[]): boolean {
 }
 
 /** The fields of a line of a brief where the model may have written "a speaker" for somebody who had no name */
-const SAYS_WHO = ['lead', 'text', 'question', 'answer', 'what'] as const;
+const SAYS_WHO = ['lead', 'text', 'q', 'what'] as const;
 const A_SPEAKER = /(?<![\p{L}\p{N}])[Aa] speaker(?![\p{L}\p{N}])/gu;
+/** Only a line that opens by telling what its speaker said is named. Anywhere else "a speaker" may be somebody else, or a thing. */
+const TELLS = /^A speaker (?:said|says|asked|asks|noted|added|explained|reported|suggested|proposed|argued|mentioned|stated|raised|wondered|warned|thought|wanted|offered|confirmed|agreed)(?![\p{L}\p{N}])/u;
 
 /** A line that said "a speaker", as it was and with the name put there */
 export type Naming = ReadonlyArray<readonly [string, string]>;
@@ -137,7 +139,7 @@ export function speakersNamed(brief: ExecBriefV1, lines: ReadonlyArray<{ at: num
         const there = at === null ? [] : [...speakersAt.get(at) ?? []];
         const name = there.length === 1 ? newName.get(there[0]) : undefined;
         const fields = SAYS_WHO.flatMap((k) => (typeof line[k] === 'string' && line[k] !== '' ? [line[k]] : []));
-        if (name !== undefined && fields.reduce((n, f) => n + (f.match(A_SPEAKER)?.length ?? 0), 0) === 1) {
+        if (name !== undefined && fields.reduce((n, f) => n + (f.match(A_SPEAKER)?.length ?? 0), 0) === 1 && fields.some((f) => TELLS.test(f))) {
             const naming = fields.map((f) => [f, f.replace(A_SPEAKER, () => name)] as const);
             for (const [from, to] of naming) { if ((put.get(from) ?? to) !== to) unclear.add(from); put.set(from, to); }
             out.push(naming);
@@ -147,7 +149,12 @@ export function speakersNamed(brief: ExecBriefV1, lines: ReadonlyArray<{ at: num
         Object.values(line).forEach(walk);
     };
     walk(brief);
-    return out.filter((n) => n.every(([from, to]) => from === to || (!kept.has(from) && !unclear.has(from))));
+    // The note is changed by the words of a line, so words that also stand inside a longer line are left
+    const all: string[] = [];
+    const gather = (v: unknown): void => { if (typeof v === 'string') all.push(v); else if (typeof v === 'object' && v !== null) Object.values(v).forEach(gather); };
+    gather(brief);
+    const inside = (from: string): boolean => all.some((s) => s !== from && s.includes(from));
+    return out.filter((n) => n.every(([from, to]) => from === to || (!kept.has(from) && !unclear.has(from) && !inside(from))));
 }
 
 const swapped = (text: string, pairs: Naming): string => pairs.reduce((t, [from, to]) => t.split(from).join(to), text);

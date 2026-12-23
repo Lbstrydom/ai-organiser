@@ -950,7 +950,8 @@ export class ProcessingRuntime {
         // The person's choice of kind stands only while the layouts in levels are wanted
         if (how.kind && wanted === 'levels') wanted = how.kind;
         const noteLayout = layoutOf(text.value);
-        if (how.ownLayout && entry.kind === 'meeting') wanted = noteLayout === 'info' ? 'levels' : noteLayout;
+        // A brief note without the functions cannot be written as a brief again; it takes the setting's layout, as before
+        if (how.ownLayout && entry.kind === 'meeting' && (noteLayout !== 'brief' || this.plugin.settings.meetingNoteFunctions)) wanted = noteLayout === 'info' ? 'levels' : noteLayout;
         let plan = how.kind === 'levels' && wanted === 'levels' && layoutOf(text.value) === 'info' ? planSwitch(text.value, 'levels') : planLayout(text.value, wanted);
         if (plan.refused === 'layout-unknown') return err('meeting-note-layout-unclear');
         // A brief note is not remade without the reading a brief is made from (plan D6 1b), and nothing is sent: when the target stays
