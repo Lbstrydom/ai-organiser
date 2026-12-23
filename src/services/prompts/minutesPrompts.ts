@@ -173,6 +173,8 @@ export interface MinutesStylePromptOptions {
      * by seniority, and set no limit on their number. Absent: the prompt is what it always was, byte for byte.
      */
     evidence?: true;
+    /** With `evidence`, for a note in levels: stricter about what is an action and when a time is a day. A second check follows that reading */
+    levels?: true;
     /** With `evidence`: first what the meeting was about, then only actions that serve it as main actions */
     meaning?: true;
     /** With `evidence`: what the meeting did with each matter (a decision made here or elsewhere, a point told or asked about) and its agenda point. Absent: the prompt is unchanged. */
@@ -205,13 +207,16 @@ function withoutLimits(core: string): string {
         .replace('- Cap decisions at 10 and actions at 15; consolidate where possible.\n', '');
 }
 
-const EVIDENCE_DEADLINE = `<<< DEADLINE INFERENCE >>>
+const evidenceDeadline = (levels: boolean): string => `<<< DEADLINE INFERENCE >>>
 
 due_date is one day, written as YYYY-MM-DD, or "TBC". Never a weekday or other words.
 - When a time was said ("on Wednesday", "the day after tomorrow", "in two weeks"), look the day up in the calendar below the transcript. This holds for every action, small ones too, also when another person named the day and the owner agreed.
-- A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter", "between the two holidays") take its last day, also when only the work was put in that period. The last day of "this week" or "next week" is its Friday; "the beginning of" a month ends on its 7th day and "the middle of" it on its 20th.
+${levels ? `- A day is written only when the words fix one day: a date, a weekday, "today", "tomorrow", "the day after tomorrow", "in two weeks", or the end of a period ("by the end of February", "before the end of the quarter", "by the end of the week"). A weekday is the first such day after the meeting.
+- A loose time stays loose: "in January", "next week", "next month", "early March", "over the summer" are no day. Then due_date is "TBC" and the words as said are kept in text ("... in January"). Never pick a day inside a period that nobody named.
+- "TBC" also when no time was said, or when it cannot be put on a day ("when it suits"); then keep those words in text.
+` : `- A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter", "between the two holidays") take its last day, also when only the work was put in that period. The last day of "this week" or "next week" is its Friday; "the beginning of" a month ends on its 7th day and "the middle of" it on its 20th.
 - "TBC" only when no time was said, or when it cannot be put on a day ("when it suits"); then keep those words in text.
-- No calendar below the transcript: the day of the meeting is not known. Then only a date that was said in full is a date; for "Saturday" or "tomorrow" write "TBC", keep the words in text, and never guess a date.
+`}- No calendar below the transcript: the day of the meeting is not known. Then only a date that was said in full is a date; for "Saturday" or "tomorrow" write "TBC", keep the words in text, and never guess a date.
 
 `;
 
@@ -234,33 +239,39 @@ export function meetingCalendar(date: string): string {
     return `\n\n<<< CALENDAR >>>\n\nThe meeting was on ${day(0)}.${weeks}${ends} The days after it:\n${Array.from({ length: 35 }, (_, i) => day(i + 1)).join('\n')}`;
 }
 
-const EVIDENCE_OWNER = `<<< OWNER INFERENCE >>>
+const evidenceOwner = (levels: boolean): string => `<<< OWNER INFERENCE >>>
 
 The owner is the person who will do it: who took it on, or who was asked and did not refuse.
 When someone says who will do it ("Maria will prepare the slides"), that person is the owner, also when they are not in the meeting and not among the participants. Never put the speaker who said it in their place. Write the name as it was said. Only for someone among the participants may you write the fuller name from that list; never add a surname from a dictionary, a document or your own knowledge.
 A person who is only mentioned ("we should ask Maria", "Maria said") is not the owner. When two people have that name and it is not clear which one is meant, the owner is "TBC".
 If nobody was named or it is not clear, the owner is "TBC". Never choose an owner by seniority, by role or by who talks most.
-If someone says they are waiting for another person to do something, the owner is that other person and state is "waiting".`;
+${levels ? `Two different results are two actions, also when one is a general ask and the other one instance of it. "underway" is only for work where nothing is left to do but what was already going on: where a next step is asked or agreed, list that step. Where the meeting goes through a list of cases (deals, projects, people, items), give for every case its own verdict and next step, none left out.
+When someone hands several tasks to one person or takes several on in one go ("Maria, can you take these", then one after the other), every one of them is that person's, though the name is said once. When it stays unclear who such a list was meant for, leave each owner "TBC" and write ONE open question that asks who takes the list on.
+` : ``}If someone says they are waiting for another person to do something, the owner is that other person and state is "waiting".`;
 
-const EVIDENCE_SECTION = `<<< THE WHOLE MEETING >>>
+const evidenceSection = (levels: boolean): string => `<<< THE WHOLE MEETING >>>
 
 The transcript is the whole meeting. People leave a subject and come back to it, so read to the end before you write.
 - What was said later counts over what was said earlier: a changed owner, date or decision is recorded in its final form only.
 - One action is one entry, however often it was mentioned.
 - List every agreed action and every decision. There is no maximum.
-- Every promise someone makes about their own next step is an action, also a small one said in passing or half way through a long answer ("I'll check who has access", "I'll try that button", "I'll ask finance").
-- A promise to stop, pause, wait with or not do something ("I'll stop changing it on Friday") is an action like any other, also when the others agreed to it.
+${levels ? `- An action needs someone who takes it on, is asked to do it, or agrees to it. Not an action: a wish or a hope ("it would be good if ..."), a worry ("we have to make sure that ..."), a problem only named ("we need to get this into the system"), thinking aloud, a possibility or an example, advice nobody took up, a report of work already being done ("I'm building that now", "we are working on it"), and something done during the meeting itself. Give such an item as state "proposed", "underway" or "withdrawn", or leave it as a notable point.
+- Every promise someone makes about their own next step is an action, also a small one said in passing or half way through a long answer ("I'll check who has access", "I'll try that button", "I'll ask finance"). A request to a person who does not refuse is an action too.
+` : `- Every promise someone makes about their own next step is an action, also a small one said in passing or half way through a long answer ("I'll check who has access", "I'll try that button", "I'll ask finance").
+`}- A promise to stop, pause, wait with or not do something ("I'll stop changing it on Friday") is an action like any other, also when the others agreed to it.
 - One matter has one place. What is an action is not a decision as well, and neither is told again as a risk, an open question or a deferred item. notable_points hold what the actions and decisions do not say and someone who was not there would want to know: reasons, facts, numbers and prices, how things stand, how someone sees it, praise and criticism. Each is one short sentence about one matter. Leave out a point when the note tells the reader the same without it: background that an action or decision makes clear, that something was discussed, an aside, who came or left. A long talk does not need more points, it needs the ones that matter. The date of the next meeting is a notable point, not a decision.
 - Write in a text only what was said. Never add that something was not said, not stated or not taken on: the fields show that.
 - Keep the names. When an action is to ask, contact, inform or hand over to a person, its text names that person as they were called, not only their role: "Ask Maria Berg, the system administrator, to ...". When the meeting was not sure who it is, or named someone else for it later, name everyone who was mentioned for it and say that it is not certain.
-- Work that the meeting said must be done but that nobody took on ("this must be repaired, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question.
+${levels ? `- Work that the meeting AGREED must be done but left open who does it ("this must be repaired, yes, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question. One person saying that something must or should happen, with nobody agreeing to do it, is not: that is "proposed".
+- open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action (but the one question about a handed-out list), and nothing about these minutes themselves. Give quote and source_timecodes as below.
+` : `- Work that the meeting said must be done but that nobody took on ("this must be repaired, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question.
 - open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action, and nothing about these minutes themselves. Give quote and source_timecodes as below.
-
+`}
 For every action and every decision give:
 - quote: 6 to 30 words copied exactly from the transcript, in its own language, without the time stamp and the speaker's name. For an action, the words in which someone takes it on or is asked to do it. When that is only a short answer ("I will."): copy that whole sentence and give its own time. Never translate, correct or shorten them.
 - source_timecodes: the time stamp of the line the quote is from, copied whole, with its hour when it has one: ["12:34"] or ["1:12:34"].
 - said_by: the speaker of that line, as the transcript writes it.
-- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`;
+${levels ? `- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (an idea, a wish or a worry that nobody took on or agreed), "underway" (work already being done, reported, with no new promise), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting, or done during it). For a decision "agreed", "proposed" or "withdrawn".` : `- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`}`;
 
 /** What the meeting did with each matter, so the minutes can follow it. Only in the whole reading, with functions on. */
 export const FUNCTIONS_SECTION = `<<< WHAT THE MEETING DID >>>
@@ -557,7 +568,7 @@ Only use TBC when absolutely no temporal reference exists.
 
 Assign the person explicitly asked or who volunteered.
 If no individual was named, default to the most senior operational person present and note "(owner not explicitly assigned)" in the action text.`;
-    const inferenceSection = options.evidence ? `${EVIDENCE_DEADLINE}${EVIDENCE_OWNER}` : inferenceStandard;
+    const inferenceSection = options.evidence ? `${evidenceDeadline(options.levels === true)}${evidenceOwner(options.levels === true)}` : inferenceStandard;
 
     // Terminology dictionary
     const dictionarySection = `<<< TERMINOLOGY DICTIONARY >>>
@@ -751,7 +762,7 @@ the instruction.`
         audienceSection,
         accuracySection,
         inferenceSection,
-        options.evidence ? EVIDENCE_SECTION : '',
+        options.evidence ? evidenceSection(options.levels === true) : '',
         options.evidence && options.meaning ? MEANING_SECTION : '',
         fn ? FUNCTIONS_SECTION : '',
         fn && options.agendaPoints ? AGENDA_POINTS_SECTION : '',

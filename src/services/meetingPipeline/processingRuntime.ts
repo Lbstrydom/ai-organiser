@@ -75,6 +75,7 @@ import { actionsForWrite, actionsHeadingFor, layoutGuard, layoutOf, moveActions,
 import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, planSwitch, remadeNote, renderRemake, swapForRemake, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
+import { inFull } from './fullNames';
 import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
@@ -983,7 +984,11 @@ export class ProcessingRuntime {
         // Actions nobody has touched are only the old reading's list: the remade note takes the new reading's list with its minutes. Saved
         // speaker names do not change that: the new reading already uses them. Only an answer given now in the names window keeps the list,
         // because that window moves the person's own actions.
-        const reviewed = (names && answer && request) || how.keepActions === true || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
+        // A change of the kind of note changes only that: the actions stay, and the last reading of the talk is used again
+        const switching = how.kind !== undefined && how.fresh !== true && layoutOf(text.value) !== how.kind;
+        // A note with no action yet has no list to keep: the other kind may give it one
+        const keepList = how.keepActions === true || (switching && parseMeetingActions(text.value, this.plugin.settings.meetingMyNames, false).lines.length > 0);
+        const reviewed = (names && answer && request) || keepList || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
         const written = reviewed?.ok ? await readWrittenLines(this.recordPorts().files, entry.meetingId) : null;
         const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, written) : null;
         // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
@@ -993,7 +998,7 @@ export class ProcessingRuntime {
         const reuse = how.fresh !== true && sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value, plan.target);
         this.partsMade.delete(entry.meetingId);
         const fresh = how.fresh === true;
-        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value, fresh, how.keepActions === true, how.kind);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true || switching, text.value, fresh, keepList, how.kind);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -2264,7 +2269,7 @@ export class ProcessingRuntime {
                             meetingContext: 'internal', outputAudience: 'internal', confidentialityLevel: 'internal', chair: '', location: '',
                             agenda: [...agenda], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
                         },
-                        participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '', abortSignal: sig,
+                        participantsRaw: inFull(present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), records !== null ? plugin.settings.meetingMyNames : null, plugin.settings.meetingKnownPeople ?? []), transcript: text, outputFolder: '', abortSignal: sig,
                     }, {
                         notify: (m) => logger.debug('MeetingPipeline', m),
                         allowed: async () => {

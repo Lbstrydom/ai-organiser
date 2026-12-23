@@ -181,7 +181,8 @@ describe('a meeting note in levels', () => {
         expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'levels' });
         expect(note(c)).toMatch(/^## Actions$/m);
         expect(note(c)).not.toContain('## Asked of you');
-        expect(note(c)).toContain('Order the hedge plants');
+        // The talk is not read again for a change of kind, so the switch adds no action
+        expect(note(c)).not.toContain('Order the hedge plants');
     });
 
     it('turns back into a classic note when the setting is off, with every action kept', async () => {

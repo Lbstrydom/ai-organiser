@@ -12,6 +12,7 @@ import { dueFor, isMyName, isNobody, validDue } from '../meetingPipeline/meeting
 import { formatClock, parseClock, type TranscriptLine } from '../meetingPipeline/transcriptFile';
 import { isRecord } from '../../utils/typeGuards';
 import { readParts, type MeetingPart } from '../meetingPipeline/meetingParts';
+import { looseTimeOf } from './looseTime';
 import { escapeRegExp } from '../../utils/smallHelpers';
 
 export type ActionState = 'agreed' | 'waiting';
@@ -411,6 +412,11 @@ const TOLD = /\b(?:said|says|say|told|tells|asked|asks|thought|promised|wrote)\b
 // English only. Other languages simply never match, so they stay `unclear` until they have rules of their own.
 const PROMISE = /\bI(?:['’]ll| will| shall|['’]m going to| am going to)\s+(?!(?:see|think|say|admit|try to remember)\b)(?!be\b(?!\s+\w+ing\b))\w+/i;
 
+/** A request put to someone */
+const REQUEST = /\b(?:can|could|would|will) you\b|\bplease\b/i;
+/** The words themselves take the task on or ask someone for it */
+export const commits = (e: ActionEvidence): boolean => e.ownerGround !== 'unclear' || (e.quote !== undefined && !DOUBT.test(e.quote) && (PROMISE.test(e.quote) || REQUEST.test(e.quote)));
+
 /** Somebody else who will do something in the same words: then the promise may be about another task. A name nobody listed counts too. */
 const OTHERS_WILL = /\b(?:you|he|she|they|we|somebody|someone)(?:['’]ll| will| shall|['’]re going to| are going to|['’]s going to| is going to)\b/i;
 const othersWill = (words: string, who: string, people: readonly string[]): boolean => OTHERS_WILL.test(words)
@@ -587,9 +593,15 @@ export const isSmall = (a: Record<string, unknown>, owner: string, due: string, 
     && due === '' && !isNobody(owner) && !isMyName(owner, myNames);
 
 /** `unowned`: the meeting said it must be done and nobody took it on. */
-type ItemState = ActionState | 'unowned' | 'proposed' | 'withdrawn';
+/** A point has no owner field of its own, so the words say that the work is going on and whose it is */
+export const underwayText = (text: string, owner: string, due = ''): string => {
+    const who = [owner && !/^tbc$/i.test(owner) ? owner : '', /^\d{4}-\d{2}-\d{2}$/.test(due) ? `due ${due}` : ''].filter((x) => x !== '').join(', ');
+    return `Under way: ${text}${who ? ` (${who})` : ''}`;
+};
+
+type ItemState = ActionState | 'unowned' | 'proposed' | 'underway' | 'withdrawn';
 /** Which state stands when the same item, from the same words, came back with two: taken back wins, a mere idea loses. */
-const STRENGTH: Record<ItemState, number> = { proposed: 0, unowned: 1, agreed: 2, waiting: 3, withdrawn: 4 };
+const STRENGTH: Record<ItemState, number> = { proposed: 0, underway: 1, unowned: 2, agreed: 3, waiting: 4, withdrawn: 5 };
 /** A missing or unknown state is null. The item is then listed like an agreed one and named in `unstated`: one too many is seen and struck out, a missed one is not seen. */
 const stateOf = (v: unknown): ItemState | null => {
     const s = str(v).toLowerCase();
@@ -606,8 +618,11 @@ const DAY = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g;
 function dueOf(item: Record<string, unknown>, meeting?: string): { day: string; words: string } {
     const said = str(item.due_date);
     const days = [...new Set(said.match(DAY) ?? [])];
-    const day = days.length === 1 ? dueFor(days[0], meeting) ?? '' : '';
-    const words = day !== '' ? '' : said.replace(/\b(?:date|day)?\s*(?:tbc|tbd)\b/gi, '').replace(/\(\s*\)/g, '').trim();
+    let day = days.length === 1 ? dueFor(days[0], meeting) ?? '' : '';
+    // A day picked inside a loose period is no day that was said
+    const loose = day !== '' ? looseTimeOf(str(item.quote)) : '';
+    if (loose !== '') day = '';
+    const words = day !== '' ? '' : loose !== '' ? loose : said.replace(/\b(?:date|day)?\s*(?:tbc|tbd)\b/gi, '').replace(/\(\s*\)/g, '').trim();
     return { day, words: /[\p{L}\p{N}]/u.test(words) && !/^(?:none|unknown|n\/a|null)$/i.test(words) ? words : '' };
 }
 const withWords = (text: string, words: string): string =>
@@ -628,7 +643,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
         if (!isRecord(item) || said === '') { counts.unusable++; continue; }
         const given = stateOf(item.state);
         // A decision that nobody owns is no state of a decision.
-        let state = o.decisions && given === 'unowned' ? null : given;
+        let state = o.decisions && (given === 'unowned' || given === 'underway') ? null : given;
         const due = dueOf(item, o.day);
         const text = o.decisions ? said : withWords(said, due.words);
         const proof = prove(ix, item.quote, item.source_timecodes);
@@ -700,6 +715,11 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         const ground = proof ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear';
         // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
         const promisedIdea = state === 'proposed' && ground === 'promised';
+        // Work already going on is no new task: it is told among the points, unless the owner's own words promise something.
+        if (state === 'underway' && ground !== 'promised') {
+            json.notable_points.push({ id: `N${json.notable_points.length + 1}`, agenda_item_ref: agendaRef(a.agenda_item_ref), text: underwayText(text, owner, due), confidence: confidence(a.confidence), ...partOf(a) } as MinutesJSON['notable_points'][number]);
+            continue;
+        }
         if (state === 'withdrawn' || (state === 'proposed' && !promisedIdea)) {
             aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, a.agenda_item_ref, a);
             if (state === 'proposed') nameAs(a.id, `O${out.apart.proposed.length}`);
