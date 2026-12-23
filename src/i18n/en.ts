@@ -6417,7 +6417,7 @@ export const en: Translations = {
         processingKindMeeting: "Meeting",
         processingKindVoice: "Voice note",
         processingHandedOff: "Handed to the capture inbox",
-        regenerateDone: "Meeting summary rewritten. {count} new action[s] in the transcript were not added; add them yourself if you want them.",
+        regenerateDone: "Meeting summary rewritten. New action[s] in the transcript not added: {count}. Add what you want yourself.",
         regenerateNoTranscript: "This note has no transcript on record to regenerate from.",
         regenerateNotMeeting: "This is not a meeting note written by the pipeline.",
         reviewTitle: "Review meeting actions",

@@ -102,8 +102,19 @@ export const normText = (s: string): string => s.toLowerCase().replace(/[^\p{L}\
 
 const NUMBER = /\d[\d.,]*\s?(?:%|€|\$|£|k|m|bn)?/gi;
 
-/** The numbers of a text, digits only. */
-const numbersOf = (t: string): string[] => (t.match(NUMBER) ?? []).map((n) => n.replace(/[^\d]/g, '')).filter((n) => n !== '');
+/** Groups of three after a non-zero start, and perhaps a decimal part behind the other mark */
+const GROUPED = /^[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?$/;
+
+/** A number in one form however it was written: no grouping marks, a point for the decimals, so 1.5 never reads as 15 */
+function canonNumber(said: string): string {
+    let s = said.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');
+    const group = GROUPED.exec(s)?.[1];
+    if (group) s = s.split(group).join('');
+    s = s.replace(',', '.');
+    return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
+}
+
+const numbersOf = (t: string): string[] => (t.match(NUMBER) ?? []).map(canonNumber).filter((n) => n !== '');
 
 /**
  * A key fact is kept only if its time exists in the transcript and every number it quotes occurs in the transcript within 60 seconds of
@@ -208,19 +219,22 @@ export function fitToBudget(lines: readonly TranscriptLine[], budgetChars: numbe
     let headUsed = 0;
     while (i <= j && headUsed + size(clipped[i]) <= budgetChars * 0.6) { headUsed += size(clipped[i]); head.push(clipped[i]); i++; }
     let tailUsed = 0;
-    while (j >= i && tailUsed + size(clipped[j]) <= budgetChars * 0.4) { tailUsed += size(clipped[j]); tail.unshift(clipped[j]); j--; }
-    return [...head, ...tail];
+    while (j >= i && tailUsed + size(clipped[j]) <= budgetChars * 0.4) { tailUsed += size(clipped[j]); tail.push(clipped[j]); j--; }
+    return [...head, ...tail.reverse()];
 }
 
 async function boundedCall<T>(
     lines: readonly TranscriptLine[], budgetChars: number, p: GenerateMeetingPorts, signal: AbortSignal,
     build: (transcript: string) => string, outChars: number, parse: (text: string) => T | null,
 ): Promise<Result<T>> {
+    // A cancel stops both ends of the call: nothing is sent after it, and a reply that still arrives is not used
+    if (signal.aborted) return err('plaud-cancelled');
     const kept = fitToBudget(lines, budgetChars);
     const text = linesToPrompt(kept);
     const left = linesToPrompt(lines).length - text.length;
     if (left > 0) p.log(`${left} characters of the transcript did not fit one call and were left out of the summary`);
     const reply = await p.callLlm(build(text), tokensFor(outChars), signal);
+    if (signal.aborted) return err('plaud-cancelled');
     if (!reply.ok) return err(reply.error);
     // A cut-off answer is never kept as if it were whole: retrying on half the transcript would silently drop the other half.
     if (reply.value.truncated) return err('plaud-process-generate-truncated');
@@ -346,13 +360,29 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: lean ? lean.render(new Set()) : minutes.value.markdown, ...asLean, ...(title ? { title } : {}), ...(lean && lean.outline.length > 0 ? { outline: [...lean.outline] } : {}) });
 }
 
+/** A line too long for one call, as several lines at the same time and speaker, cut between words. Nothing of it is left out. */
+function splitLine(line: TranscriptLine, budgetChars: number): TranscriptLine[] {
+    const room = Math.max(1, budgetChars - linesToPrompt([{ ...line, text: '' }]).length - 1);
+    if (line.text.length <= room) return [line];
+    const out: TranscriptLine[] = [];
+    let rest = line.text;
+    while (rest.length > room) {
+        const space = rest.lastIndexOf(' ', room);
+        const cut = space > 0 ? space : room;
+        out.push({ ...line, text: rest.slice(0, cut) });
+        rest = rest.slice(cut).trimStart();
+    }
+    if (rest !== '') out.push({ ...line, text: rest });
+    return out;
+}
+
 /** Lines split into parts that each fit one call (a part is never empty). */
 export function partition(lines: readonly TranscriptLine[], budgetChars: number): TranscriptLine[][] {
     const parts: TranscriptLine[][] = [];
     let cur: TranscriptLine[] = [];
     let size = 0;
-    for (const l of lines) {
-        const n = l.text.length + 24;
+    for (const l of lines.flatMap((line) => splitLine(line, budgetChars))) {
+        const n = linesToPrompt([l]).length + 1;
         if (cur.length > 0 && size + n > budgetChars) { parts.push(cur); cur = []; size = 0; }
         cur.push(l);
         size += n;

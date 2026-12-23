@@ -15,7 +15,7 @@ const KANA = /[\p{sc=Hiragana}\p{sc=Katakana}]/gu;
 const KANA_SHARE = 0.05;
 
 /** Other languages written in the script of one named above: a note in one of them cannot be told from the talk's own language */
-const SHARE_SCRIPT: Readonly<Record<string, readonly string[]>> = { ru: ['uk', 'bg', 'sr', 'mk', 'be', 'kk'], hi: ['mr', 'ne'], ar: ['fa', 'ur'], he: ['yi'] };
+const SHARE_SCRIPT: Readonly<Record<string, readonly string[]>> = { ru: ['uk', 'bg', 'sr', 'mk', 'be', 'kk', 'ky', 'tg', 'mn'], hi: ['mr', 'ne'], ar: ['fa', 'ur', 'ps', 'sd', 'ug', 'ku'], he: ['yi'] };
 
 /** Small words frequent in speech. A language not listed, and one a list does not tell apart, stays unknown. */
 const WORDS: Readonly<Record<string, readonly string[]>> = {
