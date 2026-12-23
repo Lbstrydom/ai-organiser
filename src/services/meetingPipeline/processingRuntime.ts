@@ -1362,8 +1362,9 @@ export class ProcessingRuntime {
                         const done = finishOne(out);
                         if (!done.ok) return done;
                         const target = now.layout?.plan.target;
-                        const two = (target === undefined || target === 'levels') && (isOrderTwo(raw) || (w.swap !== undefined && target === 'levels'));
-                        after = !two ? done.value.content : done.value.content === current ? raw : toOrderTwo(done.value.content, mine);
+                        // A remake in levels is in order two; actions only moved leave the order as it was
+                        const two = target === 'levels' || (target === undefined && isOrderTwo(raw));
+                        after = !two ? done.value.content : done.value.content === current && isOrderTwo(raw) ? raw : toOrderTwo(done.value.content, mine);
                         replaced = raw;
                         return ok({ content: after });
                     };

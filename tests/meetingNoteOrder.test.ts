@@ -89,8 +89,8 @@ describe('every reader and writer of actions, on a note in order two', () => {
         const places = (md: string): string => md.slice(md.indexOf('## Your actions'));
         expect(kept.ok && places(kept.value)).toBe(places(two));
         const old = remadeNote(one, one, { layout: { plan: planLayout(one, 'levels'), wanted: 'levels', brief }, lean: true, untouched: null }, me);
-        // A list someone acted on stays in the one section it stands in
-        expect(old.ok && old.value).toContain('## Actions');
+        // A list someone acted on comes into order two as well
+        expect(old.ok && old.value).toContain('## Your actions');
         expect(old.ok && ids(old.value)).toEqual(all);
     });
 });
