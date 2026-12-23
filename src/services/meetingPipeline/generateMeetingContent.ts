@@ -23,6 +23,7 @@ import { briefRequest, parseBriefReply } from './execBriefParse';
 import { joinPromptParts } from '../prompts/promptParts';
 import { cleanTitle, validDue } from './meetingNoteFormat';
 import { formatClock, linesToPrompt, parseClock, type TranscriptLine } from './transcriptFile';
+import { numbersIn } from './glanceSectionsParse';
 
 export interface LlmReply { text: string; truncated: boolean }
 
@@ -100,21 +101,8 @@ export const normText = (s: string): string => s.toLowerCase().replace(/[^\p{L}\
 
 // ---- grounding -----------------------------------------------------------------------------------------------------------------
 
-const NUMBER = /\d[\d.,]*\s?(?:%|€|\$|£|k|m|bn)?/gi;
-
-/** Groups of three after a non-zero start, and perhaps a decimal part behind the other mark */
-const GROUPED = /^[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?$/;
-
-/** A number in one form however it was written: no grouping marks, a point for the decimals, so 1.5 never reads as 15 */
-function canonNumber(said: string): string {
-    let s = said.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');
-    const group = GROUPED.exec(s)?.[1];
-    if (group) s = s.split(group).join('');
-    s = s.replace(',', '.');
-    return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
-}
-
-const numbersOf = (t: string): string[] => (t.match(NUMBER) ?? []).map(canonNumber).filter((n) => n !== '');
+/** The numbers of a text in one form however they were written: the shared reading of them, without the zeros that end a decimal part */
+const numbersOf = (t: string): string[] => numbersIn(t).map((n) => (n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n));
 
 /**
  * A key fact is kept only if its time exists in the transcript and every number it quotes occurs in the transcript within 60 seconds of
