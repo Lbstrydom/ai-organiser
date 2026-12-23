@@ -85,7 +85,7 @@ describe('the button in Live Preview', () => {
 describe('the right-click items of a meeting note', () => {
     const items = (fm: Record<string, unknown>, kind: 'file' | 'editor' = 'file', runtime: unknown = { names: { wanted: () => false } }, settings: Record<string, unknown> = {}): string[] => {
         const file = { path: 'Inbox/M.md', extension: 'md' };
-        const plugin = { t: en, settings, plaudImport: runtime, addCommand: () => {}, app: { vault: { on: () => ({}) }, metadataCache: { on: () => ({}), getFileCache: () => ({ frontmatter: fm }) } } };
+        const plugin = { t: en, settings, plaudImport: runtime, addCommand: () => {}, registerEvent: () => {}, app: { vault: { on: () => ({}) }, metadataCache: { on: () => ({}), getFileCache: () => ({ frontmatter: fm }) } } };
         registerPlaudImportCommands(plugin as never);
         return menuProviders(plugin).flatMap((p) => p({ kind, file, editor: {}, selection: '' } as never)).map((c) => c.id);
     };
