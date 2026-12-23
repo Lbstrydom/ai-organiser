@@ -458,7 +458,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     // A line under "Also said" that a kept bullet or a line above tells is not said again
     const stands = new Set(levels.topics.flatMap((t) => [t.end?.text ?? '', ...t.bullets.map((b) => b.text)]));
     const toldAbove = (l: Line): boolean => named.some((n) => stands.has(n.text) && l.id !== undefined && n.ids.includes(l.id) && keeps(l.text, n.text))
-        || [...brief.sections.decided, ...brief.sections.open].some((s) => coveredBy(l.text, s.text));
+        || [...brief.sections.decided, ...brief.sections.open, ...all].some((s) => coveredBy(l.text, s.text));
     const rest = [
         ...levels.also.filter((l) => !(l.label === ITEM_LABEL.later && [...brief.sections.open.filter((o) => o.label === undefined).map((o) => o.text), ...(levels.questions ?? []).map((q) => q.q)].some((q) => tellsMatter(q, l.text)))).filter((l) => (l.id !== undefined && actionIds.has(l.id))
             || (!(l.id !== undefined && changedIds.has(l.id)) && !toldAbove(l) && holdersOf(l.text, told).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
