@@ -1,9 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { SeriesWorld, uuid } from './helpers/seriesWorld';
 import { canTakeOff, openFromLastTime, putBack, takeAllOff, takeOff } from '../src/services/rhythm/lastTime';
 import { openCount, type OpenList } from '../src/services/rhythm/openPoints';
 import { actionFingerprint } from '../src/services/meetingPipeline/meetingActions';
 import { MeetingActionsService } from '../src/services/meetingPipeline/meetingActionsService';
+
+// A slow run gives the app a turn through window.setTimeout
+vi.stubGlobal('window', globalThis);
 
 const NOW = new Date('2026-12-16T12:00:00').getTime();
 const SAME = `aio-same-meeting: ${uuid(1)}`;
@@ -20,6 +23,15 @@ const rev = async (text: string, state: string, over: object = {}) => ({ rev: 1,
 const ledger = (entries: Record<string, unknown>) => ({ v: 1, lastSeq: 1, quarantine: [], entries: Object.fromEntries(Object.entries(entries).map(([k, r]) => [`${uuid(2)}#${k}`, { revisions: [r] }])) });
 
 describe('the list of a series', () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+    it('gives the app a turn when the list takes long, and is the same list', async () => {
+        const { plugin } = world();
+        const quick = await get(plugin);
+        let t = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => (t += 100));
+        expect(await get(plugin)).toEqual(quick);
+        expect(t).toBeGreaterThan(200);
+    });
     it('is the same from every note of the series, reads and never writes', async () => {
         const { w, plugin } = world();
         w.note('Next.md', { id: 3, day: '2026-12-23', props: SAME, open: ['Not said yet'] });
