@@ -318,14 +318,14 @@ describe('the minutes service', () => {
             actions: [{ text: 'Order the hedge plants (no agenda item ref)', owner: 'Ben', state: 'agreed' }],
             risks: [{ text: 'Frost may kill the plants [agenda_item_ref: null]', impact: 'Replanting; no agenda ref' }],
             open_questions: [{ text: 'Who waters it (confidence: low)?' }],
-            notable_points: [{ text: 'Ben (the one with the van) helps (see agenda item 2) (Kim or Jim in the transcript).' }],
+            notable_points: [{ text: 'Ben (the one with the van) helps (see agenda item 2) (no agenda items were cancelled) (check the figures in the transcript) (agenda_item_ref: A2).' }],
         });
         const { service } = make(() => ({ success: true, content: reply }));
         const made = (await service.generateMinutesContent(input(), hooks(whole()))).settled!.json;
         const all = JSON.stringify([made.decisions, made.actions, made.risks, made.open_questions, made.notable_points]);
-        expect(all).not.toMatch(/no agenda|agenda_item_ref:|confidence:|in the transcript/i);
+        expect(all).not.toMatch(/no agenda (ref|item ref)|agenda_item_ref: null|confidence:/i);
         expect(made.decisions[0].text).toBe('A hedge it is.');
-        expect(all).toContain('Ben (the one with the van) helps (see agenda item 2).');
+        expect(all).toContain('Ben (the one with the van) helps (see agenda item 2) (no agenda items were cancelled) (check the figures in the transcript) (agenda_item_ref: A2).');
     });
 
     describe('a later note keeps the item it is about (gate C5)', () => {

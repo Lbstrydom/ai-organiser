@@ -5,6 +5,7 @@ import { buildLevels, type LevelsInput } from '../src/services/meetingPipeline/l
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { renderLevelsBody } from '../src/services/meetingPipeline/levelsRender';
 import { renderActions } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { actionLine } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { meetingTaskWire } from '../src/services/meetingPipeline/reviewModel';
 import { readMeetingNote } from '../src/services/rhythm/openPoints';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
@@ -60,6 +61,16 @@ describe('the short page as a summary', () => {
         expect(md).toContain('> [!note]- Supplier (01:00)\n> - **Anna:** The move happens in spring.');
         expect(md).not.toContain('**Decided.**');
         expect(md.match(/The pilot site moves to the new supplier/g)).toHaveLength(1);
+    });
+    it('marks a decision the meeting was only told about, not one it took', () => {
+        const rows = [...ROWS, { id: 'D2', kind: 'announced' as const, text: 'The offer may go out with a disclaimer', at: '3:00' }];
+        const r = buildLevels(x(rows), null);
+        expect(r.ok && r.value.brief.sections.decided.map((l) => [l.id, l.label])).toEqual([['D1', undefined], ['D2', 'Decided before']]);
+    });
+    it('asks for no date where the action already says when', () => {
+        const line = (text: string) => actionLine({ text, owner: 'Ben', awaited: true }, 'abc123', 'levels').includes('[due:: needed]');
+        expect(['Map the sites, starting in January', 'Send the plan in Q3', 'Decide at the beginning of 2027', 'Call them next week'].map(line)).toEqual([false, false, false, false]);
+        expect(['Send the supplier list', 'Tell Ben who joins the February visit'].map(line)).toEqual([true, true]);
     });
     it('does not say a label twice', () => {
         const rows = [...ROWS, { id: 'P1', kind: 'proposed' as const, text: 'Proposed to hold the workshop in spring', at: '2:00' }, { id: 'R1', kind: 'risk' as const, text: 'Risk: the budget is unclear', at: '2:00' }];
