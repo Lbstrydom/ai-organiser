@@ -1484,13 +1484,13 @@ export class ProcessingRuntime {
     /** The long-recording path (desktop only): FFmpeg split, per-part provider calls, per-part durable results. */
     private longPorts(): LongRecordingPorts {
         const plugin = this.plugin;
+        const speechModel: LongRecordingPorts['model'] = () => (plugin.settings.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default');
         const snapshotAllowed: LongRecordingPorts['snapshotAllowed'] = async (snapshot, entry) => {
             const resolved = await resolveMeetingEgress(plugin);
             if (!sameRecipient(snapshot.recipient, resolved.diarization)) return err('plaud-process-consent-stale');
             // What the parts are asked for is pinned too: a setting changed since the plan would mix two recognitions in one transcript.
             const s = plugin.settings;
-            const model = s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default';
-            if (model !== snapshot.model) return err('plaud-process-split-settings-changed');
+            if (speechModel() !== snapshot.model) return err('plaud-process-split-settings-changed');
             if (this.speakerLimit(entry) !== snapshot.maxSpeakers) return err('plaud-process-split-settings-changed');
             // Planned before names and terms went to the default model: its parts go on without them.
             if (sendsHints(s) && snapshot.phraseRules === undefined) return ok(undefined);
@@ -1499,7 +1499,7 @@ export class ProcessingRuntime {
             return names !== null && (await phrasesSha(plugin, names)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
         };
         return {
-            model: () => (plugin.settings.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default'),
+            model: speechModel,
             probeDuration: (bytes, ext) => probeAudioDurationSec(bytes, ext),
             canSplit: () => checkSplitCapability(),
             makeSnapshot: async (entry) => {
@@ -1508,7 +1508,7 @@ export class ProcessingRuntime {
                 const { names, people } = await this.phraseNamesFor(entry);
                 return {
                     recipient: resolved.diarization ?? { provider: '', host: '', deployment: '' },
-                    model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
+                    model: speechModel(),
                     locale: null, maxSpeakers: this.speakerLimit(entry), timestamps: 'word', phrasesSha256: await phrasesSha(plugin, names),
                     ...(people === null ? {} : { phrasePeople: people }),
                     ...(sendsHints(s) ? { phraseRules: PHRASE_RULES } : {}),
@@ -1524,6 +1524,7 @@ export class ProcessingRuntime {
                 const audio = await this.vault.readAudio(entry.audioPath);
                 if (!audio.ok || !audio.value) return err('plaud-process-audio-changed');
                 if (!entry.split) return err('plaud-process-split-failed');
+                if ((await hashBytes(audio.value)) !== entry.audioSha256) return err('plaud-process-audio-changed');
                 return prepareSplit(audio.value, entry.audioPath.split('.').pop() ?? 'bin', entry.split.durationSec, signal);
             },
             dispose: (src) => disposeSplit(src),
@@ -1536,8 +1537,12 @@ export class ProcessingRuntime {
                     // Chosen after the names, which took time, and checked without another wait: the part goes to the recipient that was approved.
                     const sel = await resolveDiarizationFor(plugin);
                     if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
-                    const agreed = this.agreedTo('diarization', diarizationRecipient(sel, plugin.settings));
+                    const recipient = diarizationRecipient(sel, plugin.settings);
+                    const agreed = this.agreedTo('diarization', recipient);
                     if (!agreed.ok) return err(agreed.error);
+                    // Another model or recipient chosen since the plan would mix two recognitions in one transcript.
+                    const pinned = entry.split?.snapshot;
+                    if (pinned && (!sameRecipient(pinned.recipient, recipient) || pinned.model !== speechModel())) return err('plaud-process-split-settings-changed');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
                     const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: names, maxSpeakers: entry.maxSpeakers,

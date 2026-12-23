@@ -162,6 +162,18 @@ describe('the speech service takes too long over a whole recording', () => {
         expect(await run(h)).toEqual(err('plaud-process-consent-stale'));
         expect(h.routes).toEqual(['diarized']);
     });
+    it('plans the halves with the request the whole was sent with, and cuts nothing when that changed meanwhile', async () => {
+        let model: 'default' | 'mai-transcribe' = 'default';
+        const long: Partial<LongRecordingPorts> = {
+            model: () => model,
+            makeSnapshot: async () => ({ ...SNAP, model }),
+            snapshotAllowed: async (s) => (s.model === model ? ok(undefined) : err('plaud-process-split-settings-changed')),
+        };
+        const changed = harness(HOURS_4_50, { whole: async () => { model = 'mai-transcribe'; return tookTooLong(); }, long });
+        expect(await run(changed)).toEqual(err('plaud-process-transcribe-timeout'));
+        expect(changed.routes).toEqual(['diarized']);
+        expect(changed.saved.some((e) => e.split)).toBe(false);
+    });
     it('a half that takes too long is tried again alone: no new cut, and the finished half is kept', async () => {
         const store = new Map<number, PartResult>();
         let slow = true;

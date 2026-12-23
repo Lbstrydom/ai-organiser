@@ -10,7 +10,7 @@ import { Result, err, ok } from '../../core/result';
 import { parseTranscriptFile, renderTranscriptFile, type TranscriptLine, type TranscriptMade, type TranscriptMeta } from './transcriptFile';
 import { advance, isInboxKey, type JournalEntry, type SplitRecord } from './processingJournal';
 import { isTranscriptKey } from './transcriptImport';
-import { exceedsLimit, diarizedLimit, minBytesForLimit, planSplit, CUT_AFTER_TIMEOUT_SEC, SPLIT_MAX_TOTAL_SEC, SPLIT_OVERLAP_SEC, SPLIT_REFUSED_PART_SEC, type SpeechModelId } from '../azure/speechLimits';
+import { exceedsLimit, diarizedLimit, minBytesForLimit, planSplit, CUT_AFTER_TIMEOUT_SEC, MIN_PLAUSIBLE_BYTES_PER_SEC, SPLIT_MAX_TOTAL_SEC, SPLIT_OVERLAP_SEC, SPLIT_REFUSED_PART_SEC, type SpeechModelId } from '../azure/speechLimits';
 import { newSplitRecord, transcribeInParts, type LongPorts } from './longRecording';
 
 /** The providers' caps and the pipeline's own. */
@@ -179,9 +179,12 @@ async function splitRefused(entry: JournalEntry, audio: Uint8Array, long: LongRe
     return ok(newSplitRecord(uuid(), entry.audioSha256, probed.value, plan, await long.makeSnapshot(entry)));
 }
 
+/** Too small a file cannot hold a recording that is cut after a timeout, so nothing is looked up for it. */
+const canBeLong = (audio: Uint8Array): boolean => audio.byteLength >= CUT_AFTER_TIMEOUT_SEC * MIN_PLAUSIBLE_BYTES_PER_SEC;
+
 /** The length of a recording that is cut in two after a timeout, or null: it is short, its length is unknown, or nothing here can cut it. */
 export async function cutAfterTimeout(audio: Uint8Array, ext: string, long: Pick<LongRecordingPorts, 'canSplit' | 'probeDuration'>): Promise<number | null> {
-    if (!(await long.canSplit()).ok) return null;
+    if (!canBeLong(audio) || !(await long.canSplit()).ok) return null;
     const probed = await long.probeDuration(audio, ext);
     return probed.ok && probed.value > CUT_AFTER_TIMEOUT_SEC && probed.value <= SPLIT_MAX_TOTAL_SEC ? probed.value : null;
 }
@@ -189,12 +192,13 @@ export async function cutAfterTimeout(audio: Uint8Array, ext: string, long: Pick
 /**
  * The service took too long over the whole recording: cut it in two, at once. Another whole try could take as long again (11 to 14 minutes
  * each time it was measured), while a half is half the work. The error stays for a recording that is not cut, and the queue tries it again.
+ * `asked`: what the whole was sent with. The halves get the same; when the settings changed meanwhile nothing is cut, and the next try starts from them.
  */
-async function splitTimedOut(entry: JournalEntry, audio: Uint8Array, long: LongRecordingPorts, uuid: () => string): Promise<Result<SplitRecord>> {
+async function splitTimedOut(entry: JournalEntry, audio: Uint8Array, long: LongRecordingPorts, uuid: () => string, asked: SplitRecord['snapshot'] | undefined): Promise<Result<SplitRecord>> {
     const sec = await cutAfterTimeout(audio, entry.audioPath.split('.').pop() ?? 'bin', long);
-    if (sec === null) return err(TRANSCRIBE_TIMEOUT);
-    const plan = planSplit(sec, diarizedLimit(long.model()), Math.ceil((sec + SPLIT_OVERLAP_SEC) / 2));
-    return ok({ ...newSplitRecord(uuid(), entry.audioSha256, sec, plan, await long.makeSnapshot(entry)), oneAtATime: true });
+    if (sec === null || !asked || !(await long.snapshotAllowed(asked, entry)).ok) return err(TRANSCRIBE_TIMEOUT);
+    const plan = planSplit(sec, diarizedLimit(asked.model), Math.ceil((sec + SPLIT_OVERLAP_SEC) / 2));
+    return ok({ ...newSplitRecord(uuid(), entry.audioSha256, sec, plan, asked), oneAtATime: true });
 }
 
 export async function transcribeRecording(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed>> {
@@ -256,11 +260,12 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
     let working = intentEntry;
     // A split is only ever planned where the parts can be made (`p.long`).
     if (route !== 'diarized-split') {
+        const asked = p.long && route === 'diarized' && canBeLong(audio.value) ? await p.long.makeSnapshot(intentEntry) : undefined;
         const heard = await p.transcribe(route, audio.value, intentEntry, signal);
         if (heard.ok) ({ lines, made } = heard.value);
         else if (route !== 'diarized' || (heard.error !== 'plaud-process-audio-too-long' && heard.error !== TRANSCRIBE_TIMEOUT) || !p.long || signal.aborted) return err(heard.error);
         else {
-            const cut = await (heard.error === TRANSCRIBE_TIMEOUT ? splitTimedOut : splitRefused)(intentEntry, audio.value, p.long, () => p.uuid());
+            const cut = await (heard.error === TRANSCRIBE_TIMEOUT ? splitTimedOut(intentEntry, audio.value, p.long, () => p.uuid(), asked) : splitRefused(intentEntry, audio.value, p.long, () => p.uuid()));
             if (!cut.ok) return err(cut.error);
             if (signal.aborted) return err('plaud-cancelled');
             const again = await p.egressAllowed('diarized-split');
