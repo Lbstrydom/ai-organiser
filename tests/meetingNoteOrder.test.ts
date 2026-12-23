@@ -2,11 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { toOrderOne, toOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
 
 const one = [
-    '# Garden', '', '<!-- aio:meeting-glance layout=levels write=w1 -->', '## In short', '- The beds are wet.', '', '## Decided', '- Replace the posts.', '',
+    '---', 'aio-layout: levels', '---', '# Garden', '', '<!-- aio:meeting-glance layout=levels write=w1 -->', '## In short', '- The beds are wet.', '', '## Decided', '- Replace the posts.', '',
     '## Still open', '- Who buys seed?', '<!-- /aio:meeting-glance -->', '', '## Actions', '', '### Kim', '- [ ] Order posts ^aio-aaaaaa', '',
     '### No owner yet', '- [ ] Fix the pump ^aio-bbbbbb', '', '### Ben', '- [x] Call the supplier ^aio-cccccc', '  - Why: it is late', '',
     '<!-- aio:meeting-minutes -->', '## Topics', '', '> [!note]- Water', '> - Water stood.', '<!-- /aio:meeting-minutes -->', '', 'Transcript: [[t|Full transcript]]', '',
 ].join('\n');
+
+import { layoutGuard, moveActions, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
+import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
+import { nameKeptActions } from '../src/services/meetingPipeline/keptActionNames';
+import { applyActionChanges } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
+import type { NewAction } from '../src/services/meetingPipeline/noteChanges/readChanges';
+import { planLayout, remadeNote } from '../src/services/meetingPipeline/remakeActions';
+
+const brief = { v: 1, emphasis: 'default', bottom: [{ text: 'The beds are wet.', ids: [], by: 'code' }], sections: { decided: [], open: [], worth: [], added: [] }, aboutActions: [], detail: { header: [], byPoint: [], alsoDiscussed: [], dropped: [], small: [], checks: '', shape: '' }, levels: { kind: 'levels', topics: [], also: [] } } as never;
 
 describe('order two of a note in levels', () => {
     const two = toOrderTwo(one, ['Kim']);
@@ -31,5 +41,56 @@ describe('order two of a note in levels', () => {
         const out = toOrderTwo(one, []);
         expect(out).not.toContain('## Your actions');
         expect(out.slice(out.indexOf("## Other people's actions"))).toContain('### Kim');
+    });
+});
+
+describe('every reader and writer of actions, on a note in order two', () => {
+    const me = ['Kim'];
+    const two = toOrderTwo(one, me);
+    const ids = (md: string): string[] => parseMeetingActions(md, me, false).lines.map((l) => l.blockId!).sort();
+    const all = ['aio-aaaaaa', 'aio-bbbbbb', 'aio-cccccc'];
+    it('reads each action once, with whose it is', () => {
+        expect(ids(two)).toEqual(all);
+        expect(parseMeetingActions(two, me, false).lines.map((l) => [l.heading, l.ownerKind])).toEqual([['Kim', 'mine'], ['No owner yet', 'unassigned'], ['Ben', 'other']]);
+        expect(parseMeetingActions(two, [], false).lines[0].ownerKind).toBe('mine');
+        expect(layoutGuard(two)).toEqual({ ok: true, value: 'levels' });
+    });
+    it('refuses to write with both the one section and the areas, and still reads each once', () => {
+        const both = `${two}\n## Actions\n\n- [ ] x ^aio-dddddd\n`;
+        expect(layoutGuard(both).ok).toBe(false);
+        expect(ids(both)).toEqual([...all, 'aio-dddddd']);
+    });
+    it('moves an action to the area of its new owner, with its tick', () => {
+        const moved = moveActions(two, new Map([['aio-cccccc', 'Kim']]), 'Kim')!;
+        const mine = moved.slice(moved.indexOf('## Your actions'), moved.indexOf('## Decided'));
+        expect(mine).toContain('- [x] Call the supplier ^aio-cccccc\n  - Why: it is late');
+        expect(moved).not.toContain("## Other people's actions");
+        expect(ids(moved)).toEqual(all);
+    });
+    it('takes a quick change in the right area', () => {
+        const out = applyActionChanges(two, [], [{ blockId: 'aio-eeeeee', text: 'Buy a spade', owner: 'Ben' } as NewAction], me);
+        expect(out.ok && ids(out.value)).toEqual([...all, 'aio-eeeeee']);
+        expect(out.ok && out.value.indexOf('Buy a spade') > out.value.indexOf('## Topics')).toBe(true);
+    });
+    it('gives names after the fact', () => {
+        const unnamed = toOrderTwo(one.replace('### Ben', '### Speaker 2'), me);
+        const out = nameKeptActions(unnamed, [{ label: 'Speaker 2', name: 'Kim' }], me, new Set()).text;
+        expect(out.slice(out.indexOf('## Your actions'), out.indexOf('## Decided'))).toContain('Call the supplier');
+        expect(ids(out)).toEqual(all);
+    });
+    it('is read for the team copy and the export', () => {
+        const doc = parseMeetingDocument(two, { kind: 'meeting', basename: 'x', myNames: me });
+        expect(doc.ok && doc.value.sections.flatMap((s) => (s.id === 'actions' ? s.actions.map((a) => a.owner) : []))).toEqual(['Kim', 'No owner yet', 'Ben']);
+        expect(buildTeamCopy(two, me, false).plain).toContain('Call the supplier');
+    });
+    it('keeps its order through a remake, the list kept or written anew', () => {
+        const plan = planLayout(two, 'levels');
+        const kept = remadeNote(two, one, { layout: { plan, wanted: 'levels', brief }, lean: true, untouched: null }, me);
+        const places = (md: string): string => md.slice(md.indexOf('## Your actions'));
+        expect(kept.ok && places(kept.value)).toBe(places(two));
+        const old = remadeNote(one, one, { layout: { plan: planLayout(one, 'levels'), wanted: 'levels', brief }, lean: true, untouched: null }, me);
+        // A list someone acted on stays in the one section it stands in
+        expect(old.ok && old.value).toContain('## Actions');
+        expect(old.ok && ids(old.value)).toEqual(all);
     });
 });
