@@ -6,6 +6,7 @@ import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDoc
 import { renderLevelsBody } from '../src/services/meetingPipeline/levelsRender';
 import { renderActions } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { meetingTaskWire } from '../src/services/meetingPipeline/reviewModel';
+import { readMeetingNote } from '../src/services/rhythm/openPoints';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { LEVELS_HEAD } from '../src/services/prompts/meetingLevelsPrompts';
 import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
@@ -119,5 +120,19 @@ describe('the exported document', () => {
         const typed = parseMeetingDocument(note.replace('10 December 2026 ·', '### Private notes\n\n11 December 2026 · Mine alone\n\n10 December 2026 ·'), { kind: 'meeting', basename: 'x', myNames: ['Anna'] });
         expect(typed.ok && JSON.stringify(typed.value.sections)).not.toContain('Mine alone');
         expect(typed.ok && typed.value.leftOut).not.toEqual([]);
+    });
+});
+
+describe('open from last time reads the new page', () => {
+    it('gets the open points and the actions, and nothing from the top line or a topic', async () => {
+        const open = { id: 'Q1', kind: 'question' as const, text: 'Who pays for the workshop room', at: '2:00' };
+        const r = buildLevels(x([...ROWS, open]), REPLY);
+        if (!r.ok) throw new Error(r.error);
+        const actions = [{ text: 'Send the supplier list', owner: 'Anna' }, { text: 'Book the room', owner: '' }];
+        const note = `---\naio-layout: levels\n---\n# Pilot\n\n${renderLevelsBody({ layout: 'levels', brief: r.value.brief, actions }, { writeId: 'w1', myNames: ['Anna'] })}`;
+        const read = await readMeetingNote({ path: 'm.md', title: 'Pilot', day: '2026-12-10' }, 'm1', note);
+        expect(read.points.map((p) => p.text)).toEqual(['Who pays for the workshop room']);
+        expect(read.decided).toEqual(['The pilot site moves to the new supplier']);
+        expect(read.actions.map((a) => [a.text, a.owner])).toEqual([['Send the supplier list', 'Anna'], ['Book the room', '']]);
     });
 });
