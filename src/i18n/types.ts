@@ -5597,6 +5597,9 @@ export interface Translations {
         notPresent: string;
         openTranscript: string;
         filter: string;
+        nameFor: string;
+        typeName: string;
+        closeOnly: string;
         seenBefore: string;
         add: string;
         more: string;

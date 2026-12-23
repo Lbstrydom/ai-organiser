@@ -96,7 +96,7 @@ describe('pasting the invite into the naming window', () => {
         const w = await show(c, r);
         const el = w.contentEl;
         // From the top: the invite, who was there, the speakers.
-        const order = [control<HTMLElement>(el, 'invite-text'), control<HTMLElement>(el, 'filter'), control<HTMLElement>(el, 'speaker-Speaker 1')];
+        const order = [control<HTMLElement>(el, 'invite-text'), el.querySelector<HTMLElement>('.ai-organiser-names-people')!, control<HTMLElement>(el, 'speaker-Speaker 1')];
         expect(order[0].compareDocumentPosition(order[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(order[1].compareDocumentPosition(order[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

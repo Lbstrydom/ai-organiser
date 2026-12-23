@@ -7,3 +7,7 @@ export const ACTIONS_HEADING = '## Actions';
 export const NEXT_STEPS_HEADING = '## Next steps';
 /** The actions heading of an information meeting's note (`aio-layout: info`): only there when something was asked. */
 export const ASKED_HEADING = '## Asked of you';
+/** The three actions areas of a note in levels, order two (`meetingNoteOrder.ts`) */
+export const MINE_HEADING = '## Your actions';
+export const NOBODY_HEADING = '## Needs an owner';
+export const OTHERS_HEADING = "## Other people's actions";

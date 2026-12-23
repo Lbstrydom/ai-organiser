@@ -4,7 +4,7 @@
  * with those names put right: each old name becomes the new one, as a whole word, in the plugin's own blocks (the glance and the minutes)
  * and in the brief it was written with. The actions are left to the move that already exists for them. No model call.
  */
-import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN } from '../meetingNoteFormat';
+import { DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN } from '../meetingNoteFormat';
 import { secondsOf } from '../meetingFunctions';
 import { blockSpan } from '../meetingNoteWriter';
 import { isStoredExecBrief } from '../execBrief';
@@ -76,7 +76,7 @@ export function renameText(text: string, renames: readonly Rename[]): string {
     return text.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${pattern})(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), (m) => byFrom.get(m) ?? m);
 }
 
-const OWNED: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE]];
+const OWNED: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE], [DECISIONS_OPEN, DECISIONS_CLOSE]];
 
 /**
  * The note with the names put right in its owned blocks only, and the glance block marked with `writeId`, the write that changes it. The
