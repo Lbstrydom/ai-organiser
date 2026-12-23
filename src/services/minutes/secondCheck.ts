@@ -10,7 +10,7 @@ import { secondsOf } from '../meetingPipeline/meetingFunctions';
 import { hasTimeWord, talkOf, type Talk } from '../meetingPipeline/talkSupport';
 import type { TranscriptLine } from '../meetingPipeline/transcriptFile';
 import { isRecord } from '../../utils/typeGuards';
-import { settleEvidence, type ActionEvidence, type EvidenceOptions, type SettledMinutes } from './minutesEvidence';
+import { commits, settleEvidence, underwayText, type ActionEvidence, type EvidenceOptions, type SettledMinutes } from './minutesEvidence';
 
 /** Bounds on what one reply may change */
 const MAX_FIXES = 20;
@@ -20,16 +20,23 @@ const NUMBER_SECONDS = 60;
 
 export interface CheckFix { id: string; text: string; owner: string; due: string; quote: string; at: string }
 export interface CheckMissed { kind: 'action' | 'decision' | 'question'; text: string; owner: string; due: string; quote: string; at: string }
-export interface CheckReply { fix: CheckFix[]; missed: CheckMissed[] }
+export interface CheckDrop { id: string; state: 'proposed' | 'underway' }
+export interface CheckReply { fix: CheckFix[]; missed: CheckMissed[]; drop?: CheckDrop[] }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 const list = (v: unknown, max: number): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord).slice(0, max) : []);
 
-/** The reply as far as it is usable; null when it holds neither list */
+const MAX_DROPS = 30;
+
+/** The reply as far as it is usable; null when it holds no list */
 export function decodeCheck(raw: unknown): CheckReply | null {
-    if (!isRecord(raw) || (!Array.isArray(raw.fix) && !Array.isArray(raw.missed))) return null;
+    if (!isRecord(raw) || (!Array.isArray(raw.fix) && !Array.isArray(raw.missed) && !Array.isArray(raw.drop))) return null;
     const entry = (e: Record<string, unknown>): Omit<CheckFix, 'id'> => ({ text: str(e.text), owner: str(e.owner), due: str(e.due), quote: str(e.quote), at: str(e.at) });
     return {
+        drop: list(raw.drop, MAX_DROPS).flatMap((e) => {
+            const state = str(e.state);
+            return state === 'proposed' || state === 'underway' ? [{ id: str(e.id), state }] : [];
+        }),
         fix: list(raw.fix, MAX_FIXES).map((e) => ({ id: str(e.id), ...entry(e) })).filter((f) => f.id !== ''),
         missed: list(raw.missed, MAX_MISSED).flatMap((e) => {
             const kind = str(e.kind);
@@ -72,6 +79,7 @@ export function applyCheck(first: SettledMinutes, reply: CheckReply, lines: read
     const out: SettledMinutes = structuredClone(first);
     const talk = talkOf(lines);
     applyFixes(out, reply.fix, talk, lines, opts);
+    applyDrops(out, reply.drop ?? []);
     addMissed(out, reply.missed, talk, lines, opts);
     out.checked = true;
     return out;
@@ -112,6 +120,29 @@ function applyFixes(out: SettledMinutes, fixes: readonly CheckFix[], talk: Talk,
             const listed = out.json.open_questions.find((q) => q.text === old);
             if (listed) listed.text = text;
         }
+    }
+}
+
+/**
+ * Actions that are no task leave the list and are still told: as not agreed, or as a point. Never one whose own words take it on or ask
+ * for it, and never more than half the list (two of a short one): a reply that drops more has misread the task.
+ */
+function applyDrops(out: SettledMinutes, drops: readonly CheckDrop[]): void {
+    let room = Math.max(2, Math.floor(out.json.actions.length / 2));
+    for (const d of drops) {
+        const i = out.json.actions.findIndex((a) => a.id === d.id);
+        const e = out.evidence[d.id];
+        if (i < 0 || !e || commits(e) || room <= 0) continue;
+        room--;
+        const [a] = out.json.actions.splice(i, 1);
+        const own = (a as { part?: string }).part;
+        const part = own ? { part: own } : {};
+        if (d.state === 'underway') out.json.notable_points.push({ id: nextId('N', out.json.notable_points.map((n) => n.id)), agenda_item_ref: a.agenda_item_ref, text: underwayText(a.text, a.owner, a.due_date), confidence: a.confidence, ...part });
+        else out.apart.proposed.push({ text: a.text, ...(a.owner && a.owner !== 'TBC' ? { owner: a.owner } : {}), ...(e.at ? { at: e.at } : {}), ...part });
+        delete out.evidence[d.id];
+        out.unproven = out.unproven.filter((x) => x !== d.id);
+        out.unstated = out.unstated.filter((x) => x !== d.id);
+        out.ownerOpen = out.ownerOpen.filter((x) => x !== d.id);
     }
 }
 

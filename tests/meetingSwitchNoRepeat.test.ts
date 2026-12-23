@@ -105,4 +105,18 @@ describe('a switch of kind that keeps the action list', () => {
         expect(note(c)).toContain('- [x] ');
         expect(note(c).split('Order the forty hedge plants')).toHaveLength(2);
     });
+
+    it('reads the talk once: the switch uses the last reading', async () => {
+        const c = make({ meetingSummaryStyle: 'sections', meetingNoteFunctions: true, meetingLevelsLayout: true } as Partial<AIOrganiserSettings>);
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        const r = new ProcessingRuntime(c.plugin, ports());
+        await r.start(); await rest(r);
+        const before = ai.answer;
+        let read = 0;
+        ai.answer = (p, o) => { if (isWhole(o) && o?.stablePrefix !== CHECK_HEAD && o?.stablePrefix !== LEVELS_HEAD) read++; return before(p, o); };
+        const again = await r.regenerate(path, undefined, { kind: 'info' });
+        r.stop();
+        expect([again.ok, read]).toEqual([true, 0]);
+    });
 });

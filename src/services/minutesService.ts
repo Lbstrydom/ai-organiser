@@ -12,6 +12,7 @@ import { buildCheckPrompt } from './prompts/meetingCheckPrompts';
 import { stampsFor } from './meetingPipeline/transcriptFile';
 import { rejoinEvidence, settleEvidence, withDecisionTimes, type NoteSource, type SettledMinutes } from './minutes/minutesEvidence';
 import { presentOwners } from './minutes/presentOwners';
+import { fullNameMap, wholeSettled } from './meetingPipeline/fullNames';
 import type { TranscriptLine } from './meetingPipeline/transcriptFile';
 import {
     Action,
@@ -483,6 +484,7 @@ export class MinutesService {
 
         let settled = hooks.whole ? await this.readWholeMeeting(input, hooks.whole, outputLanguage, minutesStyle, useGTD, styleGuide, contextSummary) : null;
         if (settled && hooks.whole?.present && hooks.whole.present.length > 0) settled = presentOwners(settled, hooks.whole.present, hooks.whole.myNames ?? [], hooks.whole.levels);
+        if (settled && hooks.whole) settled = wholeSettled(settled, fullNameMap([...this.parseParticipants(input.participantsRaw).map((p) => p.name), ...(hooks.whole.myNames ?? [])]));
         if (settled) {
             parsed = { json: settled.json, markdown: '', markdownExternal: null };
             minutesStyle = wholeStyle(minutesStyle);

@@ -41,6 +41,17 @@ export interface LevelsInput {
 
 export interface LevelsMade { brief: ExecBriefV1; actions: MeetingAction[]; title?: string; dropped: number }
 
+/** Whether `stays` holds what `gone` says: every number, negation, condition and name of it, and four fifths of its longer words. In doubt, both lines stay. */
+function coveredBy(gone: string, stays: string): boolean {
+    const there = new Set(plainWordsOf(stays));
+    // A name may open a line, so every capitalised word counts but the ones a sentence starts with
+    const names = (gone.match(/\p{Lu}[\p{L}-]+/gu) ?? []).filter((w) => !/^(?:The|This|That|These|Those|It|We|They|There|An|Under)$/.test(w)).flatMap(plainWordsOf);
+    const must = plainWordsOf(gone).filter((w) => /\d/.test(w) || /^(?:no|not|never|without|unless|except|if|only|until|when|after|before)$|n't$/.test(w)).concat(names);
+    const words = [...new Set(plainWordsOf(gone).filter((w) => w.length > 3))];
+    const held = words.filter((w) => there.has(w)).length;
+    return must.every((w) => there.has(w)) && held >= 3 && held * 5 >= words.length * 4;
+}
+
 const BOUNDS = { why: 200, asks: 5, short: 2, shortChars: LEVELS_BOUNDS.text, fixedBySeconds: 60 } as const;
 
 const infoCounts = (news: number, open: number): string =>
@@ -112,7 +123,7 @@ function groundingOf(x: LevelsInput): Grounding {
 }
 
 /** The topics, each bullet at a line of the talk with numbers and words that were said there, and none that says a line shown above */
-function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding): Topic[] {
+function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding, named: Array<{ text: string; ids: string[] }> = []): Topic[] {
     const names = new Set([
         ...x.lines.flatMap((l) => plainWordsOf(`${l.speaker ?? ''} ${l.text}`)),
         ...[...x.input.header.attendees, ...x.input.reader].flatMap(plainWordsOf),
@@ -120,7 +131,7 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
     const most = kind === 'info' ? LEVELS_BOUNDS.bullets : WORKING_BULLETS;
     const read = list(raw, LEVELS_BOUNDS.topics).map((t) => ({
         title: clean(t.title, LEVELS_BOUNDS.title), at: g.talk.place(t.at),
-        bullets: list(t.bullets, most).map((b) => ({ lead: clean(b.lead, LEVELS_BOUNDS.lead).replace(/:$/, ''), text: clean(b.text, LEVELS_BOUNDS.text), at: g.talk.place(b.at) })),
+        bullets: list(t.bullets, most).map((b) => ({ lead: clean(b.lead, LEVELS_BOUNDS.lead).replace(/:$/, ''), text: clean(b.text, LEVELS_BOUNDS.text), at: g.talk.place(b.at), ids: Array.isArray(b.ids) ? b.ids.map(str) : [] })),
     })).filter((t) => t.title !== '');
     // A part told in brief has its own callout: what was said inside it is no topic's
     const briefed = (at: string | null): boolean => { const s = secondsOf(at ?? undefined); return s !== null && x.source.briefParts.some((p) => p.spans.some(([from, to]) => s >= from && s <= to)); };
@@ -133,11 +144,14 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
             if (briefed(b.at)) continue;
             const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && g.talk.wordsSaid(b.text, b.at);
             if (!good) { g.dropped++; continue; }
-            if (shown.some((s) => tellsMatter(b.text, s))) continue;
+            // Said once: not by a line shown above, and not by an earlier bullet, in either wording
+            if (shown.some((s) => tellsMatter(b.text, s) || repeatsLine(b.text, s))) continue;
+            if ([...out.flatMap((o) => o.bullets), ...bullets].some((s) => repeatsLine(b.text, s.text) || coveredBy(b.text, s.text))) continue;
             const lead = b.lead !== '' && plainWordsOf(b.lead).some((w) => names.has(w)) ? b.lead : '';
             // Without its lead, a bullet that opens on "it" or "they" no longer says what it is about
             if (b.lead !== '' && lead === '' && /^(?:it|this|that|these|those|they|he|she)\b/i.test(b.text)) continue;
             bullets.push({ ...(lead ? { lead } : {}), text: b.text, at: b.at! });
+            named.push({ text: b.text, ids: b.ids });
         }
         const at = briefed(t.at) ? bullets[0]?.at : t.at;
         if (bullets.length > 0) out.push({ title: t.title, ...(at ? { at } : {}), bullets });
@@ -315,10 +329,12 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         return said ? { ...l, under: [{ label: 'Why', text: said }, ...(l.under ?? [])] } : l;
     });
     const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text)).filter((t) => t !== '');
-    let topics = topicsOf(reply?.topics, x, kind, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g);
+    const named: Array<{ text: string; ids: string[] }> = [];
+    let topics = topicsOf(reply?.topics, x, kind, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g, named);
 
     if (kind === 'info') {
-        const changes = changesOf(reply?.changes, brief, g).filter((c) => !asks.texts.some((t) => tellsMatter(t, c.text)));
+        const changes = changesOf(reply?.changes, brief, g).filter((c) => !asks.texts.some((t) => tellsMatter(t, c.text)))
+            .filter((c, i, all) => !all.slice(0, i).some((e) => repeatsLine(c.text, e.text) || coveredBy(c.text, e.text)));
         const meaning = list(reply?.meaning, LEVELS_BOUNDS.meaning).flatMap((m) => {
             const text = clean(m.text, LEVELS_BOUNDS.text);
             const at = g.talk.place(m.at);
@@ -358,9 +374,13 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const changed = levels.changes ?? [];
     const changedIds = new Set(changed.map((c) => c.id));
     const told = toldBy.concat(changed.map((c) => c.text));
+    // A line under "Also said" that a kept bullet or a line above tells is not said again
+    const stands = new Set(levels.topics.flatMap((t) => t.bullets.map((b) => b.text)));
+    const toldAbove = (l: Line): boolean => named.some((n) => stands.has(n.text) && l.id !== undefined && n.ids.includes(l.id) && coveredBy(l.text, n.text))
+        || [...brief.sections.decided, ...brief.sections.open].some((s) => coveredBy(l.text, s.text));
     const rest = [
         ...levels.also.filter((l) => !(l.label === ITEM_LABEL.later && [...brief.sections.open.filter((o) => o.label === undefined).map((o) => o.text), ...(levels.questions ?? []).map((q) => q.q)].some((q) => tellsMatter(q, l.text)))).filter((l) => (l.id !== undefined && actionIds.has(l.id))
-            || (!(l.id !== undefined && changedIds.has(l.id)) && holdersOf(l.text, told).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
+            || (!(l.id !== undefined && changedIds.has(l.id)) && !toldAbove(l) && holdersOf(l.text, told).length === 0 && !calledOut.some((t) => l.text.startsWith(`**${t.title}**`)))),
     ];
     // A request to another person that the reading has as their action is one line: the action's, with the name and the day asked for
     const said = [...asks.said];
