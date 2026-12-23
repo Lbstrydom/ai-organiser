@@ -31,6 +31,8 @@ export interface TranscriptFileInfo {
     size?: number;
     /** Copied from the call instead of exported: there is no file. An empty title or date is worked out as for a file. */
     pasted?: { bytes: Uint8Array; title: string; recorded: string };
+    /** Chosen from the computer and already read. `path` is empty: where it lies is not kept. */
+    outside?: { bytes: ArrayBuffer | Uint8Array };
 }
 
 /** A transcript that is about to become a note, for {@link TranscriptImportPorts.sameCall} */
@@ -158,14 +160,15 @@ export function importMeetingTranscript(file: TranscriptFileInfo, p: TranscriptI
 async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Promise<Result<TranscriptImported>> {
     if (!p.enabled()) return err('meeting-transcript-off');
     if (!p.journal.isLoaded()) return err('plaud-process-journal-corrupt');
-    const { pasted } = file;
+    const { pasted, outside } = file;
     const format = pasted ? 'text' : formatOfExtension(file.extension);
     if (!format) return err('meeting-transcript-unreadable');
     // Judged by path before a byte is read: a transcript in a kept-out folder never reaches the parser, the vault or a model.
-    if (!pasted && !p.sourceAllowed(file.path)) return err('plaud-process-kept-out');
+    if (!pasted && !outside && !p.sourceAllowed(file.path)) return err('plaud-process-kept-out');
     if (file.size !== undefined && file.size > TRANSCRIPT_MAX_BYTES) return err('meeting-transcript-too-large');
 
-    const bytes = pasted ? ok(pasted.bytes) : await p.readSource(file.path);
+    const held = pasted?.bytes ?? (outside ? new Uint8Array(outside.bytes) : null);
+    const bytes = held ? ok(held) : await p.readSource(file.path);
     if (!bytes.ok) return err(bytes.error);
     if (bytes.value.byteLength > TRANSCRIPT_MAX_BYTES) return err('meeting-transcript-too-large');
     const sha = await p.sha256(bytes.value);
@@ -203,7 +206,7 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
 
     const now = p.now();
     const claim: JournalEntry = {
-        plaudId: key, meetingId, kind: 'meeting', kindSource: 'chosen', notePath, audioPath: pasted ? transcriptPath : file.path, audioSha256: sha,
+        plaudId: key, meetingId, kind: 'meeting', kindSource: 'chosen', notePath, audioPath: held ? transcriptPath : file.path, audioSha256: sha,
         stage: 'importing', attempts: 0, at: now.toISOString(), transcriptIntent: { path: transcriptPath, opId }, source,
     };
     // Checked again: a second import of the same bytes may have started meanwhile. The check reads a note, so the record is taken after

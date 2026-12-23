@@ -13,6 +13,7 @@ import { raiseAvailable } from './services/rhythm/raiseChoices';
 import { describeShortDay } from './services/rhythm/bringBackOn';
 import { dayString } from './services/filing/laterDate';
 import { isInsideOrEqual, normalisePath } from './core/protectedPaths';
+import { meetingLivePreviewExtension } from './ui/meetingLivePreview';
 import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
 import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
@@ -1444,6 +1445,7 @@ export default class AIOrganiserPlugin extends Plugin {
         };
         this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
         this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);
+        this.registerEditorExtension([meetingLivePreviewExtension()]);
         // "Last met" at the top of a person's note: drawn, never written. Nothing is drawn with the switch off or without a people folder.
         let blockWatched = false;
         const meetingsBlock: MeetingsBlockDeps = {

@@ -176,6 +176,13 @@ describe('audit round 1 guards', () => {
         expect(ownerKindOf('Louis Smith', ['Louis'], false)).toBe('other');
         expect(ownerKindOf('Louis', [], false)).toBe('other');
     });
+    it.each([
+        ['Nora and Nina', 'mine'], ['Nina, Ben and Nora', 'mine'], ['Nina & Nora Ekdal', 'mine'], ['Nora / Nina', 'mine'], ['Nora, Nina', 'mine'],
+        ['Ekdal, Nora', 'mine'], ['Nina, Nora', 'mine'], ['Berg, Nina', 'other'], ['Nina and Ben', 'other'], ['Nina and Nora Berg', 'other'], ['Noraline and Nina', 'other'],
+        ['Everybody who was asked about the plan and Nora', 'other'],
+    ])('a heading that names several: %s is %s', (heading, kind) => {
+        expect(ownerKindOf(heading, ['Nora Ekdal'], false)).toBe(kind);
+    });
     it('a quoted frontmatter key is still a claim', () => {
         const note = '---\n"aio-meeting-id": 123e4567-e89b-12d3-a456-426614174000\n\'aio-note-type\': meeting\n---\nbody';
         expect(hasMeetingClaim(note)).toBe(true);

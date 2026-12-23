@@ -64,7 +64,8 @@ async function readPaste(text: string, p: SourcePorts, signal: AbortSignal): Pro
     return signal.aborted ? err(ADD_CANCELLED) : parsed(text, 'text', p.pasted, sha256);
 }
 
-async function readFile(pick: { vaultPath: string } | { diskPath: string }, p: SourcePorts, signal: AbortSignal): Promise<Result<CallSource>> {
+/** A transcript file, read and held to the limits, for a meeting that is there or for a new note. */
+export async function readTranscriptFile(pick: { vaultPath: string } | { diskPath: string }, p: Pick<SourcePorts, 'fromVault' | 'fromDisk'>, signal: AbortSignal): Promise<Result<{ file: SourceFile; format: TranscriptFormat }>> {
     const path = 'vaultPath' in pick ? pick.vaultPath : pick.diskPath;
     const format = formatOfExtension(path.split('.').pop() ?? '');
     if (!format) return err('meeting-transcript-unreadable');
@@ -75,9 +76,16 @@ async function readFile(pick: { vaultPath: string } | { diskPath: string }, p: S
         const good = await checkWordFile(file.value.bytes, signal);
         if (!good.ok) return err(good.error);
     }
-    const text = await p.wordText(file.value.bytes, format);
+    return ok({ file: file.value, format });
+}
+
+async function readFile(pick: { vaultPath: string } | { diskPath: string }, p: SourcePorts, signal: AbortSignal): Promise<Result<CallSource>> {
+    const read = await readTranscriptFile(pick, p, signal);
+    if (!read.ok) return read;
+    const { file, format } = read.value;
+    const text = await p.wordText(file.bytes, format);
     if (signal.aborted) return err(ADD_CANCELLED);
-    return text.ok ? parsed(text.value, format, file.value.name, await p.sha256(file.value.bytes)) : err(text.error);
+    return text.ok ? parsed(text.value, format, file.name, await p.sha256(file.bytes)) : err(text.error);
 }
 
 function parsed(text: string, format: TranscriptFormat, label: string, sha256: string): Result<CallSource> {

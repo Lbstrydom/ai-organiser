@@ -5,6 +5,7 @@ import { displayName, nearName, sameFullName } from '../src/services/meetingPipe
 import { addPatch, applyPatch, combinePeople, keptPerson, matchInvitee, matchSuggestion, renamePatch, sameNameKey, answerPatch, presentNow } from '../src/services/meetingPipeline/people/meetingPeople';
 import { emptyPeopleFile, type PeopleFile } from '../src/services/meetingPipeline/people/peopleFile';
 import { idOf } from './helpers/testUtils';
+import { buildInvitePicturePrompt } from '../src/services/prompts/invitePrompts';
 
 function kept(...names: string[]): PeopleFile {
     let file = emptyPeopleFile('aaaaaaaaaaaaaaaa');
@@ -111,6 +112,10 @@ describe('lists written other ways', () => {
     it('keeps two full names with a comma between them as two people, whatever else is in the list', () => {
         expect(parseInvite('Required: Anna Berg, Bo Lund; Optional: Dora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
         expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional: Dora Falk, Eva Holm')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk', 'Eva Holm']);
+        expect(parseInvite('Anna Berg, Bo Lund\nCara Dahl, Dan Ek')).toEqual(['Anna Berg', 'Bo Lund', 'Cara Dahl', 'Dan Ek']);
+        expect(parseInvite('To: Anna Berg, Bo Lund <bo.lund@example.com>')).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(parseInvite('To: Berg, Anna <anna.berg@example.com>, Bo Lund')).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(parseInvite('To: Berg Lind, Anna Maria <anna.berg@example.com>')).toEqual(['Anna Maria Berg Lind']);
     });
     it('reads a labelled list as separate people even with role lines or headers around it', () => {
         expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional\nDora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
@@ -121,5 +126,34 @@ describe('lists written other ways', () => {
     it('ignores a title before the surname, and a hyphen in another order', () => {
         expect(sameFullName('Dr. Berg, Anna', 'Anna Berg')).toBe(true);
         expect(sameFullName('Anne-Marie Dubois-Holm', 'Dubois Holm Anne Marie')).toBe(true);
+    });
+});
+
+describe('two people or one, surname first', () => {
+    it.each([
+        ['Anna Berg, Bo Lund\nOrganizer', ['Anna Berg', 'Bo Lund']],
+        ['To: Anna Berg <anna.berg@example.com>, Bo Lund', ['Anna Berg', 'Bo Lund']],
+        ['Berg Lind, Anna Maria\nRequired\nLund, Bo\nRequired', ['Anna Maria Berg Lind', 'Bo Lund']],
+        ['Berg, Anna\nOrganizer', ['Anna Berg']],
+    ])('%j', (text, names) => { expect(parseInvite(text)).toEqual(names); });
+    it('a row\'s own "None" is no answer, also under "Accepted"', () => {
+        expect(readInvite('Accepted: 1\nLund, Bo\tOptional Attendee\tNone').rows).toEqual([{ name: 'Bo Lund', response: 'none' }]);
+    });
+});
+
+describe('who sent the invite', () => {
+    it.each([
+        'Mara Lind invited you', 'Mara Lind has invited you to Budget review', 'Sent by Mara Lind', 'Sent by: Mara Lind', 'Meeting organizer: Mara Lind',
+        'Organizer: Mara Lind', 'From: Lind, Mara', 'Mara Lind (Organizer)',
+    ])('is a person, and the header words are not: %s', (line) => {
+        expect(parseInvite(line)).toEqual(['Mara Lind']);
+    });
+
+    it('is one person when the list names them too', () => {
+        expect(parseInvite('Mara Lind invited you\nRequired: Mara Lind; Gus Holm\nSent by\nMeeting organizer')).toEqual(['Mara Lind', 'Gus Holm']);
+    });
+
+    it('is asked of the model too', () => {
+        expect(buildInvitePicturePrompt(1)).toContain('"Organizer: name"');
     });
 });

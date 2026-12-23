@@ -17,7 +17,7 @@ describe('the one "N waiting" item', () => {
     it('says the number, and the tooltip lists the parts', () => {
         const s = buildSnapshot(1, [row('meetings', 14), row('captures', 2), { group: 'recordings', items: [] }], { ...extras, newRecordings: 12 });
         const out = waitingStatus(s, t)!;
-        expect(out.text).toBe('28 waiting');
+        expect(out.text).toBe('28 waiting for you: 14 meetings, 12 recordings and more');
         expect(out.tip).toContain('12 recordings');
         expect(out.tip).toContain('14 meetings');
         expect(out.tip).toContain('2 captures');
@@ -40,7 +40,7 @@ describe('the one "N waiting" item', () => {
     it('a count above zero still names a part that failed, in the tooltip', () => {
         const s = buildSnapshot(1, [row('meetings', 1), { group: 'captures', items: [], error: 'unknown' }], extras);
         const out = waitingStatus(s, t)!;
-        expect(out.text).toBe('1 waiting');
+        expect(out.text).toBe('1 waiting for you: 1 meeting');
         expect(out.tip).toContain(t.statusIncomplete);
     });
 });
@@ -62,7 +62,7 @@ describe('the status item follows the store', () => {
         const b = mountBar({ groups: [row('meetings', 3)], ...extras });
         b.store.request({ immediate: true });
         await flush();
-        expect([b.el.hidden, b.el.text]).toEqual([false, '3 waiting']);
+        expect([b.el.hidden, b.el.text]).toEqual([false, '3 waiting for you: 3 meetings']);
         b.set({ groups: [row('meetings', 0)], ...extras });
         b.store.request({ immediate: true });
         await flush();

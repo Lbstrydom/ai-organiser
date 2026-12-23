@@ -23,15 +23,30 @@ function dayOf(f: TFile): string {
 
 export const madeFromTranscript = (frontmatter: Record<string, unknown> | undefined): boolean => typeof frontmatter?.source === 'string' && FROM_TRANSCRIPT.has(frontmatter.source);
 
+const fileIn = (plugin: AIOrganiserPlugin, path: string): TFile | null => { const f = plugin.app.vault.getAbstractFileByPath(path); return f instanceof TFile ? f : null; };
+
+/** One reader per plugin, so its cap on reads that hang holds for every caller */
+const readers = new WeakMap<AIOrganiserPlugin, DocumentSources>();
+
+export function transcriptSources(plugin: AIOrganiserPlugin): DocumentSources {
+    let sources = readers.get(plugin);
+    if (!sources) {
+        const { app } = plugin;
+        sources = new DocumentSources({
+            basePath: () => (app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? null,
+            size: (path) => fileIn(plugin, path)?.stat.size ?? null,
+            read: async (path) => { const f = fileIn(plugin, path); if (!f) throw new Error('gone'); return app.vault.readBinary(f); },
+        }, nodeDisk, () => sweepPolicy(plugin), TRANSCRIPT_MAX_BYTES);
+        readers.set(plugin, sources);
+    }
+    return sources;
+}
+
 export function callPorts(plugin: AIOrganiserPlugin, runtime: () => Pick<PlaudRuntime, 'names' | 'processing'>): CallPorts {
     const { app } = plugin;
-    const fileAt = (path: string): TFile | null => { const f = app.vault.getAbstractFileByPath(path); return f instanceof TFile ? f : null; };
+    const fileAt = (path: string): TFile | null => fileIn(plugin, path);
     const frontmatter = (f: TFile): Record<string, unknown> | undefined => app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
-    const sources = new DocumentSources({
-        basePath: () => (app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? null,
-        size: (path) => fileAt(path)?.stat.size ?? null,
-        read: async (path) => { const f = fileAt(path); if (!f) throw new Error('gone'); return app.vault.readBinary(f); },
-    }, nodeDisk, () => sweepPolicy(plugin), TRANSCRIPT_MAX_BYTES);
+    const sources = transcriptSources(plugin);
     return {
         fromVault: (path, signal) => sources.fromVault(path, signal),
         fromDisk: (path, signal) => sources.fromDisk(path, signal),

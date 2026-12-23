@@ -25,3 +25,37 @@ describe('settings search', () => {
         expect(planSearch(sections, 'zzz').visible.size).toBe(0);
     });
 });
+
+describe('settings search: where it goes', () => {
+    const many: SearchableSection[] = [
+        { id: 'capture', texts: ['Capture inbox', 'Folders'], children: [
+            { id: 'sub-web', texts: ['Web reader', 'Import a list of links'] },
+            { id: 'sub-voice', texts: ['Voice notes', 'Recordings from Plaud are transcribed'] },
+        ] },
+        { id: 'integrations', texts: ['Integrations'], children: [
+            { id: 'sub-kindle', texts: ['Kindle', 'Import highlights'] },
+            { id: 'sub-plaud', texts: ['Import Plaud meetings', 'Command line tool'] },
+        ] },
+    ];
+    it('leaves out sections where the words are only scattered, and picks the sub-section named by them', () => {
+        const plan = planSearch(many, 'import plaud');
+        expect([...plan.visible]).toEqual(['integrations']);
+        expect(plan.best).toBe('sub-plaud');
+        expect([...plan.hidden]).toEqual(['sub-kindle']);
+    });
+    it('keeps scattered matches when nothing holds the words in one place', () => {
+        const plan = planSearch(many, 'highlights command');
+        expect([...plan.visible]).toEqual(['integrations']);
+        expect(plan.hidden.size).toBe(0);
+        expect(plan.best).toBeNull();
+    });
+    it('hides nothing when the section title matches, and prefers a sub-section as best', () => {
+        const nested: SearchableSection[] = [
+            { id: 'tasks', texts: ['Tasks'], children: [] },
+            { id: 'more', texts: ['Tasks and more'], children: [{ id: 'sub-tasks', texts: ['Google Tasks'] }, { id: 'sub-other', texts: ['Other'] }] },
+        ];
+        const plan = planSearch(nested, 'tasks');
+        expect(plan.best).toBe('sub-tasks');
+        expect(plan.hidden.size).toBe(0);
+    });
+});

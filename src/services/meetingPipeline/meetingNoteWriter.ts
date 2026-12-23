@@ -41,7 +41,7 @@ export function isUntouchedImport(body: string): boolean {
  * The lines outside fenced code blocks: a marker shown there is an example. A fence that is never closed counts as plain text, so a
  * summary written below it is still found and is not written a second time.
  */
-function linesOutsideCode(text: string): string[] {
+export function linesOutsideCode(text: string): string[] {
     const out: string[] = [];
     let fence: { ch: string; len: number; from: number } | null = null;
     for (const line of text.split(/\r?\n/)) {

@@ -92,15 +92,17 @@ describe('a meeting with nothing to track', () => {
         expect(document.querySelector('.ai-organiser-meeting-cleared')).toBeNull();
     });
 
-    it('an unassigned action is ticked like the others, also by Select all, and sending it records it as the person\'s own', async () => {
+    it('an unassigned action can be ticked, and sending it records it as the person\'s own', async () => {
         const { modal, calls } = world();
         modal.open(); await flush(20);
         const group = groups()[0];
         expect(group.querySelectorAll('li input[type=checkbox]')).toHaveLength(2);
-        expect(group.textContent).toContain(t.noOwner);
-        const all = group.querySelector<HTMLInputElement>('.ai-organiser-meeting-all input')!;
-        all.checked = true; all.dispatchEvent(new Event('change')); await flush(5);
-        await click(button(`${t.sendSelected} (2)`));
+        expect(group.textContent).toContain(t.groupNoOwner.replace('{count}', '1'));
+        // Folded below the person's own, so it is opened first.
+        group.querySelector<HTMLDetailsElement>('.ai-organiser-meeting-fold')!.open = true;
+        const box = group.querySelector<HTMLInputElement>('.ai-organiser-meeting-fold li input')!;
+        box.checked = true; box.dispatchEvent(new Event('change')); await flush(5);
+        await click(button(t.sendSelected.replace('{count}', '2')));
         expect(calls.send[0].map((s) => [s.row.line.text, s.claimed === true])).toEqual([['Draft the plan', false], ['Invite the guests', true]]);
     });
 

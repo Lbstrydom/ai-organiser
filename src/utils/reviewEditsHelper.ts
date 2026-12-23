@@ -7,6 +7,7 @@ import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { computeLineDiff, getDiffStats, hasMeaningfulChanges } from './mermaidDiff';
 import { ReviewEditsModal, type ReviewAction } from '../ui/modals/ReviewEditsModal';
+import type { ResultOptions } from '../ui/components/ChangeResultView';
 export type { ReviewAction } from '../ui/modals/ReviewEditsModal';
 
 /**
@@ -16,29 +17,32 @@ export type { ReviewAction } from '../ui/modals/ReviewEditsModal';
  * Diff computation is deferred until after the setting check to avoid
  * O(m*n) LCS cost when the feature is disabled.
  */
-export function showReviewOrApply(
+export async function showReviewOrApply(
     plugin: AIOrganiserPlugin,
     oldContent: string,
     newContent: string,
     applyFn: () => void | Promise<void>,
-    note?: string
+    note?: string,
+    result?: ResultOptions
 ): Promise<ReviewAction> {
     // Fast exit — skip O(m*n) diff when feature is off
     if (!plugin.settings.enableReviewedEdits) {
-        void applyFn();
-        return Promise.resolve('accept');
+        // Awaited: the caller reads the outcome of the write next
+        await applyFn();
+        return 'accept';
     }
 
     const diff = computeLineDiff(oldContent, newContent);
 
     if (!hasMeaningfulChanges(diff)) {
-        void applyFn();
-        return Promise.resolve('accept');
+        // Awaited: the caller reads the outcome of the write next
+        await applyFn();
+        return 'accept';
     }
 
     const stats = getDiffStats(diff);
 
-    return new Promise<ReviewAction>((resolve) => {
+    return new Promise<ReviewAction>((resolve, reject) => {
         const modal = new ReviewEditsModal(
             plugin.app,
             plugin,
@@ -54,8 +58,9 @@ export function showReviewOrApply(
                 }
                 // 'reject' — do nothing
                 resolve(action);
-            })(); },
-            note
+            })().catch(reject); },
+            note,
+            result
         );
         modal.open();
     });
