@@ -9,7 +9,7 @@ import { countOf } from '../../utils/smallHelpers';
 import { codeOnlyBrief, isStoredExecBrief, storable, shortText, tellsMatter, repeatsLine, type BriefInput, type ExecBriefV1, ITEM_LABEL } from './execBrief';
 import { bulletGrounded } from './execBriefParse';
 import { LEVELS_BOUNDS, WORKING_BULLETS, type Change, type LevelsV1, type Line, type QA, type Term, type Topic, type TopicEnd } from './execBriefShape';
-import { matterWordsOf, plainWordsOf } from './heldTalk';
+import { heldAt, matterWordsOf, plainWordsOf } from './heldTalk';
 import { sameWord } from './execBriefFigure';
 import { secondsOf } from './meetingFunctions';
 import { cleanTitle, dueFor, isMyName, isNobody, ownerHeading, plainLine, type MeetingAction } from './meetingNoteFormat';
@@ -79,6 +79,13 @@ const infoCounts = (news: number, open: number): string =>
 
 /** Nothing records that somebody refused a proposal, so a short page never says it was not agreed */
 const asProposed = (l: Line): Line => (l.label === ITEM_LABEL.proposed ? { ...l, label: 'Proposed' } : l);
+/** A line that opens with its label's own word says it twice ("Proposed: Proposed to …") */
+const labelOnce = (l: Line): Line => {
+    const own = l.label ? new RegExp(`^${l.label}\\b[\\s:,–-]*`, 'i').exec(l.text) : null;
+    const rest = own ? l.text.slice(own[0].length) : '';
+    return rest === '' ? l : { ...l, text: rest[0].toUpperCase() + rest.slice(1) };
+};
+const levelsLine = (l: Line): Line => labelOnce(asProposed(l));
 
 /** `asked`: the ids of the actions an information meeting asked of the reader; every other action is a line of "Also said" there. */
 export function codeLevelsBrief(input: BriefInput, kind: LevelsV1['kind'], asked: ReadonlySet<string> = new Set()): Result<ExecBriefV1> {
@@ -104,9 +111,9 @@ export function codeLevelsBrief(input: BriefInput, kind: LevelsV1['kind'], asked
     }
     const brief: ExecBriefV1 = {
         ...made.value, bottom,
-        sections: { ...sections, open: open.map(asProposed), worth: [] },
+        sections: { ...sections, open: open.map(levelsLine), worth: [] },
         detail: { ...detail, alsoDiscussed: [], small: [], dropped: [] },
-        levels: { kind, day: '', topics: [], also: also.map(asProposed) },
+        levels: { kind, day: '', topics: [], also: also.map(levelsLine) },
     };
     return isStoredExecBrief(brief) ? ok(brief) : err('brief-invalid');
 }
@@ -132,7 +139,7 @@ function kindOfMeeting(said: unknown, x: LevelsInput): LevelsV1['kind'] {
 }
 
 /** `named`: a person or group the talk holds. Names are the same in a translation, so it is checked either way. */
-interface Grounding { talk: Talk; named: Talk['wordsSaid']; dropped: number }
+interface Grounding { talk: Talk; named: Talk['wordsSaid']; held: (text: string) => boolean; dropped: number }
 
 /**
  * A sentence is held against the talk by its time, its numbers and its words. In a note set to another language than the talk, its
@@ -142,7 +149,7 @@ interface Grounding { talk: Talk; named: Talk['wordsSaid']; dropped: number }
 function groundingOf(x: LevelsInput): Grounding {
     const talk = talkOf(x.lines, x.day ? Number(x.day.slice(0, 4)) : undefined);
     const named: Talk['wordsSaid'] = (...of) => talk.wordsSaid(...of);
-    return { talk: isTranslated(x.lines, x.noteLanguage ?? '') ? { ...talk, wordsSaid: () => true } : talk, named, dropped: 0 };
+    return { talk: isTranslated(x.lines, x.noteLanguage ?? '') ? { ...talk, wordsSaid: () => true } : talk, named, held: (text) => heldAt(text, x.lines) !== null, dropped: 0 };
 }
 
 /**
@@ -162,10 +169,17 @@ function endOf(raw: Record<string, unknown> | undefined, topicAt: string | null,
     // "Still open" that only says a decision again, with no word of doubt, is that decision
     const doubt = plainWordsOf(text).some((w) => /^(?:no|not|still|unclear|open|whether|if|pending|yet|undecided|nobody)$|n't$/.test(w));
     if (state === 'open' && !doubt && [...decided.keys()].some((id) => about(id) && matterWordsOf(decided.get(id)!).every((w) => matterWordsOf(text).some((t) => sameWord(t, w))))) return undefined;
-    if (borne) return { state, text };
+    if (borne || (text !== '' && g.held(text))) return { state, text };
     if (text !== '') g.dropped++;
     return state === 'info' ? { state } : undefined;
 }
+
+/** Whether one of the lines says this already */
+const saidIn = (text: string, lines: readonly string[]): boolean => lines.some((s) => tellsMatter(text, s) || repeatsLine(text, s) || coveredBy(text, s));
+const newNumber = (text: string, lines: readonly string[]): boolean => {
+    const there = new Set(lines.flatMap(plainWordsOf));
+    return plainWordsOf(text).some((w) => /\d/.test(w) && !there.has(w));
+};
 
 /** The topics, each bullet at a line of the talk with numbers and words that were said there, and none that says a line shown above */
 function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: readonly string[], g: Grounding, named: Array<{ text: string; ids: string[] }> = [], decided: ReadonlyMap<string, string> = new Map()): Topic[] {
@@ -187,21 +201,26 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const s = secondsOf(a ?? undefined); return s === null ? [] : [s]; });
         const span = times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : undefined;
         const bullets: Topic['bullets'] = [];
-        const end = endOf(t.end, t.at, span, decided, g);
+        const how = endOf(t.end, t.at, span, decided, g);
+        // The outcome is a sentence only when the page above does not say it: else the word alone ("Decided.")
+        const above = [...shown, ...out.flatMap((o) => [...(o.end?.text ? [o.end.text] : []), ...o.bullets.map((b) => b.text)])];
+        const said = how?.text !== undefined && (saidIn(how.text, above) || (how.state === 'decided' && !newNumber(how.text, above)));
+        const end = said ? { state: how!.state } : how;
         let saidByEnd = false;
         for (const b of t.bullets) {
             if (briefed(b.at)) continue;
             // The outcome line says it already
             if (end?.text && repeatsLine(b.text, end.text)) { saidByEnd = true; named.push({ text: end.text, ids: b.ids }); continue; }
-            const good = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && g.talk.wordsSaid(b.text, b.at);
-            if (!good) { g.dropped++; continue; }
+            const timed = b.text !== '' && b.at !== null && g.talk.numbersSaid(b.text, b.at, span) && g.talk.wordsSaid(b.text, b.at);
+            // Its time may be wrong while the talk holds it elsewhere: the words stay, the time goes
+            if (!timed && !(b.text !== '' && g.held(b.text))) { g.dropped++; continue; }
             // Said once: not by a line shown above, and not by an earlier bullet, in either wording
-            if (shown.some((s) => tellsMatter(b.text, s) || repeatsLine(b.text, s))) continue;
+            if (saidIn(b.text, shown)) continue;
             if ([...out.flatMap((o) => o.bullets), ...bullets].some((s) => s.lead === (b.lead || undefined) && (repeatsLine(b.text, s.text) || coveredBy(b.text, s.text)))) continue;
             const lead = b.lead !== '' && plainWordsOf(b.lead).some((w) => names.has(w)) ? b.lead : '';
             // Without its lead, a bullet that opens on "it" or "they" no longer says what it is about
             if (b.lead !== '' && lead === '' && /^(?:it|this|that|these|those|they|he|she)\b/i.test(b.text)) continue;
-            bullets.push({ ...(lead ? { lead } : {}), text: b.text, at: b.at! });
+            bullets.push({ ...(lead ? { lead } : {}), text: b.text, ...(timed ? { at: b.at! } : {}) });
             named.push({ text: b.text, ids: b.ids });
         }
         const at = briefed(t.at) ? bullets[0]?.at : t.at;
@@ -389,7 +408,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         const said = l.id === undefined ? undefined : why.get(l.id);
         return said ? { ...l, under: [{ label: 'Why', text: said }, ...(l.under ?? [])] } : l;
     });
-    const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text)).filter((t) => t !== '');
+    const shown = [...brief.sections.decided, ...brief.sections.open].map((l) => l.text).concat(x.actions.map((a) => a.text), [...why.values()]).filter((t) => t !== '');
     const named: Array<{ text: string; ids: string[] }> = [];
     let topics = topicsOf(reply?.topics, x, kind, kind === 'info' ? all.map((a) => a.text).concat(brief.sections.decided.map((l) => l.text)) : shown, g, named,
         new Map(brief.sections.decided.flatMap((l) => (l.id === undefined ? [] : [[l.id, l.text] as const]))));

@@ -48,7 +48,6 @@ describe('the short page as a summary', () => {
     });
     it('starts a topic with how it ended, never a decision the reading does not have', () => {
         const md = body();
-        expect(md).toContain('> [!note]- Supplier (01:00)\n> **Decided:** The pilot site moves to the new supplier.');
         expect(md).not.toContain('The budget is settled');
         expect(md).toContain('> **No outcome stated.**');
     });
@@ -56,6 +55,17 @@ describe('the short page as a summary', () => {
         const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end, bullets: [{ lead: 'Anna', text: bullet, at: '1:00', ids: [] }] }] });
         return r.ok ? r.value.brief.levels!.topics : [];
     };
+    it('says an outcome once: the word alone when the sentence stands above', () => {
+        const md = body();
+        expect(md).toContain('> [!note]- Supplier (01:00)\n> **Decided.**');
+        expect(md.match(/The pilot site moves to the new supplier/g)).toHaveLength(1);
+    });
+    it('does not say a label twice', () => {
+        const rows = [...ROWS, { id: 'P1', kind: 'proposed' as const, text: 'Proposed to hold the workshop in spring', at: '2:00' }, { id: 'R1', kind: 'risk' as const, text: 'Risk: the budget is unclear', at: '2:00' }];
+        const r = buildLevels(x(rows), null);
+        const lines = r.ok ? [...r.value.brief.sections.open, ...r.value.brief.levels!.also] : [];
+        expect(lines.map((l) => `${l.label}: ${l.text}`)).toEqual(expect.arrayContaining(['Proposed: To hold the workshop in spring', 'Risk: The budget is unclear']));
+    });
     it('keeps a topic whose only line is its outcome', () => {
         const end = { state: 'open', text: 'The budget for the workshop is still unclear.', at: '2:00' };
         expect(one(end, end.text).map((t) => [t.title, t.bullets.length, t.end?.state])).toEqual([['Supplier', 0, 'open']]);
