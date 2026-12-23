@@ -217,7 +217,10 @@ export function decodeWholeJson(answer: string): Decoded<Record<string, unknown>
         else if (c === '}' && --depth === 0) {
             try {
                 const value: unknown = parseJsonWithRepair(answer.slice(start, i + 1));
-                return typeof value === 'object' && value !== null && !Array.isArray(value) ? { value: value as Record<string, unknown> } : 'unreadable';
+                if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'unreadable';
+                // An empty object before the real one is a false start
+                const next = Object.keys(value).length === 0 ? decodeWholeJson(answer.slice(i + 1)) : 'unreadable';
+                return typeof next === 'string' ? { value: value as Record<string, unknown> } : next;
             } catch { return 'unreadable'; }
         }
     }

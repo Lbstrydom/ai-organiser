@@ -12,7 +12,7 @@ import { dueFor, isMyName, isNobody, validDue } from '../meetingPipeline/meeting
 import { formatClock, parseClock, type TranscriptLine } from '../meetingPipeline/transcriptFile';
 import { isRecord } from '../../utils/typeGuards';
 import { readParts, type MeetingPart } from '../meetingPipeline/meetingParts';
-import { looseTimeOf } from './looseTime';
+import { looseTimeOf, unsaidEdgeDay } from './looseTime';
 import { escapeRegExp } from '../../utils/smallHelpers';
 
 export type ActionState = 'agreed' | 'waiting';
@@ -311,7 +311,7 @@ function seconds(stamp: string): number | null {
     return long ? Number(long[1]) * 60 + Number(long[2]) : parseClock(stamp);
 }
 
-function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
+function prove(ix: Index, rawQuote: unknown, times: unknown, owner = ''): Proof | null {
     if (typeof rawQuote !== 'string' || ix.lines.length === 0) return null;
     // The model may copy a line with its stamp and speaker: those are not words anyone said.
     let said = rawQuote.normalize('NFC').replace(/\[(?:\d+:\d{1,2}|\d{1,3}):\d{2}\]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -363,8 +363,17 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
         return found.length === 1 ? found[0] : null;
     };
 
+    // "Dora will do / the north bed": too short and no whole sentence, but it names the one the task is for, and nothing near says no
+    const namingOwner = (time: number): Place | null => {
+        const who = fold(owner.split(/[\s,]+/)[0] ?? '').text;
+        if (who.length < 3 || !pieces[0].split(' ').includes(who)) return null;
+        const found = linesNear(time, SHORT_WINDOW_S).map((i) => nearestPlace(ix, pieces, ix.start[i], endOf(i), () => 0)).filter((p) => p !== null);
+        const next = found.length === 1 ? `${ix.lines[found[0].line].text} ${ix.lines[found[0].line + 1]?.text ?? ''}` : '';
+        return found.length === 1 && !/\b(?:not|never|no|cannot)\b|n['’]t\b/i.test(next) ? found[0] : null;
+    };
+
     let hit: Place | null;
-    if (short) hit = stated === null ? null : answerAt(Math.floor(stated));
+    if (short) hit = stated === null ? null : answerAt(Math.floor(stated)) ?? namingOwner(Math.floor(stated));
     else hit = (stated === null ? null : around(stated)) ?? nearestPlace(ix, pieces, 0, ix.folded.text.length, distance);
     if (!hit) return null;
 
@@ -494,6 +503,8 @@ function namedFor(words: string, h: Heard): string {
     if (DOUBT.test(words) || TOLD.test(words) || ALSO_WILL.test(words) || words.includes('?')) return '';
     const names: string[] = [];
     for (const m of words.matchAll(NAMED_WILL)) {
+        // A department in capitals ("HQS will close it") is no person who promises
+        if (/^\p{Lu}{2,}$/u.test(m[1])) continue;
         // "On Monday Maria will": only the name counts
         const said = m[1].split(' ');
         let from = said.length;
@@ -624,8 +635,10 @@ function dueOf(item: Record<string, unknown>, meeting?: string): { day: string; 
     let day = days.length === 1 ? dueFor(days[0], meeting) ?? '' : '';
     // A day picked inside a loose period is no day that was said
     const loose = day !== '' ? looseTimeOf(str(item.quote)) : '';
-    if (loose !== '') day = '';
-    const words = day !== '' ? '' : loose !== '' ? loose : said.replace(/\b(?:date|day)?\s*(?:tbc|tbd)\b/gi, '').replace(/\(\s*\)/g, '').trim();
+    // A period, or no time at all, written as the month's edge: no day, and nothing was said that could be written instead
+    const unsaid = day !== '' && str(item.quote) !== '' && unsaidEdgeDay(day, `${str(item.quote)} ${str(item.text)}`, meeting);
+    if (loose !== '' || unsaid) day = '';
+    const words = day !== '' || (unsaid && loose === '') ? '' : loose !== '' ? loose : said.replace(/\b(?:date|day)?\s*(?:tbc|tbd)\b/gi, '').replace(/\(\s*\)/g, '').trim();
     return { day, words: /[\p{L}\p{N}]/u.test(words) && !/^(?:none|unknown|n\/a|null)$/i.test(words) ? words : '' };
 }
 const withWords = (text: string, words: string): string =>
@@ -649,7 +662,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
         let state = o.decisions && (given === 'unowned' || given === 'underway') ? null : given;
         const due = dueOf(item, o.day);
         const text = o.decisions ? said : withWords(said, due.words);
-        const proof = prove(ix, item.quote, item.source_timecodes);
+        const proof = prove(ix, item.quote, item.source_timecodes, str(item.owner));
         const who = names ? settleOwner(state === 'unowned' ? '' : str(item.owner), proof, names) : { owner: str(item.owner), open: false, named: false };
         if (who.named && state === 'unowned') state = 'agreed';
         const owner = who.owner;
@@ -725,7 +738,13 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         }
         // Done while the meeting sat: no task, and not dropped. A small one (a link sent) is housekeeping and is not told at all.
         // A promise, or a thing with a day, stays a task whatever the state says. Only the short page asks for "done".
-        const done = state === 'done' && opts.levels === true && ground !== 'promised' && !due;
+        // Done there and then ("I'll do it immediately"): a small one with no later day is over, promise or not
+        const said = proof?.quote ?? '';
+        const atOnce = str(a.weight) === 'small' && (!due || (opts.day !== undefined && due <= opts.day))
+            && /\b(?:immediately|right now|as we speak)(?:\s+now)?[\s.!…]*$/i.test(said)
+            // "immediately after the call", "as soon as we hang up": a promise for later
+            && !/\b(?:after|as soon as|once|when|afterwards)\b/i.test(said) && !/\b(?:not|never|cannot)\b|n['’]t\b/i.test(said);
+        const done = state === 'done' && opts.levels === true && (atOnce || (ground !== 'promised' && !due));
         if (done) {
             if (str(a.weight) !== 'small') json.notable_points.push({ id: `N${json.notable_points.length + 1}`, agenda_item_ref: agendaRef(a.agenda_item_ref), text: `${text.replace(/[.\s]+$/, '')} (done in the meeting)`, confidence: confidence(a.confidence), ...partOf(a) } as MinutesJSON['notable_points'][number]);
             continue;

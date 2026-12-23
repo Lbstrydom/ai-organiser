@@ -2346,6 +2346,7 @@ export class ProcessingRuntime {
                         const levels: LevelsSource | undefined = brief && isLevels(layout) ? {
                             actionIds: (content.json.actions ?? []).filter((a) => shown === null || shown.has(a.id)).map((a) => a.id),
                             unsure: [...settled.unstated, ...settled.ownerOpen],
+                            mitigations: Object.fromEntries((settled?.json.risks ?? []).flatMap((r, i) => (r.mitigation ? [[`R${i + 1}`, r.mitigation]] : []))),
                             briefParts: (reconciled ?? []).flatMap((part) => (part.level === 'brief' && part.brief !== null ? [{ title: part.title, brief: part.brief, spans: part.spans }] : [])),
                         } : undefined;
                         return ok({ actions, markdown: lean.render(new Set()), lean, ...(brief ? { brief } : {}), ...(levels ? { levels } : {}) });

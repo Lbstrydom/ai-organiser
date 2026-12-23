@@ -25,6 +25,8 @@ export interface LevelsSource {
     unsure: string[];
     /** The parts the person tells in brief: each is one folded callout of its short version, and has no topics */
     briefParts: Array<{ title: string; brief: string; spans: ReadonlyArray<readonly [number, number]> }>;
+    /** What is to be done about a risk, by the risk's row id */
+    mitigations?: Readonly<Record<string, string>>;
 }
 
 export interface LevelsInput {
@@ -137,6 +139,9 @@ function kindOfMeeting(said: unknown, x: LevelsInput): LevelsV1['kind'] {
     const taken = x.actions.filter((a) => a.evidence?.state === 'agreed' && !isNobody(a.owner) && !/^(?:everyone|everybody|all)\b/i.test(a.owner)).length;
     return decided >= 2 || taken >= 3 ? 'levels' : 'info';
 }
+
+/** Longer than this is a plan of its own, and is not cut short */
+const MITIGATION_MAX = 160;
 
 /** `named`: a person or group the talk holds. Names are the same in a translation, so it is checked either way. */
 interface Grounding { talk: Talk; named: Talk['wordsSaid']; held: (text: string) => boolean; dropped: number }
@@ -478,6 +483,11 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         const by = /\s*\([^()]*\)$/.exec(ask.text)?.[0] ?? '';
         return { ...l, ...(ask.label ? { label: ask.label } : {}), text: `${l.text}${by}` };
     }).concat(said);
+    // Put on last, so nothing is taken for said above because of it. A risk carries what is done about it, when that was said and it is short
+    brief.sections.open = brief.sections.open.map((l) => {
+        const how = clean(x.source.mitigations?.[l.id ?? ''], MITIGATION_MAX);
+        return how !== '' && g.held(how) ? { ...l, text: `${l.text.replace(/[.\s]+$/, '')}. Mitigation: ${how.replace(/[.\s]+$/, '')}` } : l;
+    });
     levels.day = x.day ?? '';
     const next = nextDay(reply?.next_meeting, x, g.talk);
     if (next) levels.next = next;
