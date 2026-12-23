@@ -146,7 +146,7 @@ export class ProjectService {
                     if (!(note instanceof TFile)) return err('project-name-taken');
                     const text = await vault.read(note);
                     const plan = planAdoption(text, 'project');
-                    if (plan.ok || plan.error !== 'project-already-adopted' || !hasResultFor(text, origin)) return err('project-name-taken');
+                    if (plan.ok || plan.error !== 'project-already-adopted' || !hasResultFor(text, origin, note.path, (target, from) => this.plugin.app.metadataCache.getFirstLinkpathDest(target, from)?.path ?? null)) return err('project-name-taken');
                     const aioId = /^aio-id:[ \t]*["']?([0-9a-f-]{36})/im.exec(text)?.[1];
                     return aioId ? ok({ aioId: aioId.toLowerCase(), notePath: note.path }) : err('project-name-taken');
                 }

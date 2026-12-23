@@ -131,6 +131,7 @@ describe('a project', () => {
 
     it.each([
         ['another meeting\'s block of the same id', '## Wanted results\n\n- x [[0 Inbox/Other#^aio-aaaaaa|x]]\n'],
+        ['a namesake meeting in another folder', '## Wanted results\n\n- x [[Archive/Pilot review#^aio-aaaaaa|x]]\n'],
         ['a mention outside the section', 'See [[0 Inbox/Pilot review#^aio-aaaaaa|x]]\n'],
     ])('is not taken as written by %s', async (_name, extra) => {
         const h = await world();
@@ -199,6 +200,16 @@ describe('a new project', () => {
         const before = h.w.disk.get(NEW);
         expect((await h.send([h.sel('Run', project(STEP, { newName: 'Website renewal' }))])).sent).toBe(1);
         expect(h.w.disk.get(NEW)).toBe(before);
+    });
+
+    it('is checked against the keep-out rules when an earlier try made it', async () => {
+        const h = await world();
+        const service = getProjectService(h.plugin)!;
+        await service.createProject('Website renewal', { blockId: 'aio-aaaaaa', meetingPath: MEETING_PATH }, async (_p, t) => ({ ok: true, value: `${t}\n## Wanted results\n\n- x [[Pilot review#^aio-aaaaaa|m]]\n` }));
+        h.w.disk.set(NEW, h.w.disk.get(NEW)!.replace('status: active', 'status: active\ntags: [private]'));
+        h.w.settings.sweepExcludedTags = ['private'];
+        const out = await h.send([h.sel('Run', project(STEP, { newName: 'Website renewal' }))]);
+        expect([out.sent, out.refused?.[0].code]).toEqual([0, 'meeting-project-kept-out']);
     });
 
     it('takes an empty folder, and refuses a bad name, a taken one, no projects folder and a protected one', async () => {

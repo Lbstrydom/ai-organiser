@@ -12,7 +12,7 @@ import { insertItem } from '../../utils/noteSection';
 import { oneLine } from '../../utils/smallHelpers';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { getProjectService } from './projectService';
-import { RESULT_SECTION, hasResultFor, type ResultOrigin } from './resultLink';
+import { RESULT_SECTION, hasResultFor, type LinkResolver, type ResultOrigin } from './resultLink';
 
 export interface WantedResult extends ResultOrigin {
     /** The action's words */
@@ -39,9 +39,11 @@ function resultLine(plugin: AIOrganiserPlugin, input: WantedResult, projectPath:
     return `- ${words}${day ? `, by ${day}` : ''} ${link}`;
 }
 
+export const linkResolver = (plugin: AIOrganiserPlugin): LinkResolver => (target, from) => plugin.app.metadataCache.getFirstLinkpathDest(target, from)?.path ?? null;
+
 /** The note with the result in it (unchanged when it is there already). */
 export const withResult = (plugin: AIOrganiserPlugin, text: string, input: WantedResult, projectPath: string): string =>
-    hasResultFor(text, input) ? text : insertItem(text, RESULT_SECTION, resultLine(plugin, input, projectPath)).text;
+    hasResultFor(text, input, projectPath, linkResolver(plugin)) ? text : insertItem(text, RESULT_SECTION, resultLine(plugin, input, projectPath)).text;
 
 /** Add the result to an existing project note, on the live text, and read it back. */
 export async function writeResult(plugin: AIOrganiserPlugin, projectPath: string, input: WantedResult): Promise<Result<{ already: boolean }>> {
@@ -49,7 +51,7 @@ export async function writeResult(plugin: AIOrganiserPlugin, projectPath: string
         const file = plugin.app.vault.getAbstractFileByPath(projectPath);
         if (!(file instanceof TFile)) return err('project-not-found');
         const baseline = await plugin.app.vault.read(file);
-        if (hasResultFor(baseline, input)) return ok({ already: true });
+        if (hasResultFor(baseline, input, projectPath, linkResolver(plugin))) return ok({ already: true });
         if (!assertWritable(plugin.settings, 'modify', projectPath).ok) return err('protected-path');
         const edited = await applyNoteEdit(plugin, {
             kind: 'composite', filePath: projectPath, baseline,
@@ -57,7 +59,7 @@ export async function writeResult(plugin: AIOrganiserPlugin, projectPath: string
             // The person just chose this project and typed the step: a diff of one added line would be noise. The guards still apply.
         }, { review: false });
         if (!edited.ok) return err(edited.error);
-        return hasResultFor(await plugin.app.vault.read(file), input) ? ok({ already: false }) : err('write-failed');
+        return hasResultFor(await plugin.app.vault.read(file), input, projectPath, linkResolver(plugin)) ? ok({ already: false }) : err('write-failed');
     } catch (e) {
         logger.error('Projects', 'The result could not be written', e);
         return err('write-failed');

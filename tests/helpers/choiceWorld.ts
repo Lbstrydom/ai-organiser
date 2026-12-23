@@ -72,7 +72,11 @@ export class ChoiceWorld extends World {
         base.app.vault.modify = async (f: { path: string }, text: string) => { w.disk.set(f.path, text); };
         base.app.metadataCache = {
             getFileCache: (f: { path: string }) => ({ frontmatter: frontmatterOf(w.disk.get(f.path) ?? '') }),
-            getFirstLinkpathDest: () => null,
+            getFirstLinkpathDest: (target: string) => {
+                const wanted = `${target.replace(/\.md$/, '')}.md`;
+                const paths = [...w.files.keys()].filter((p) => p === wanted || p.endsWith(`/${wanted}`));
+                return paths.length === 1 ? { path: paths[0] } : null;
+            },
             on: () => ({}),
         } as never;
         (base.app as Record<string, unknown>).loadLocalStorage = () => DEVICE;

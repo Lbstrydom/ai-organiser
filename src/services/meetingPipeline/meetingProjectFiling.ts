@@ -34,7 +34,8 @@ export async function fileResult(plugin: AIOrganiserPlugin, pick: ProjectPick, i
         });
         if (!created.ok) return err(created.error);
         const project = { aioId: created.value.aioId, path: created.value.notePath, name: projectName(created.value.notePath) };
-        // An earlier try made it: the result is there already (that is how it was recognised)
+        // Also a note an earlier try made, which may have been kept out since
+        if (await checkSource(plugin, project.path, '', true) !== 'ok') return err('meeting-project-kept-out');
         made.set(pick.newName.trim().toLowerCase(), project);
         return ok(project);
     }
