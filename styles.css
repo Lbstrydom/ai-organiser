@@ -11123,6 +11123,19 @@
 .ai-organiser-person-meetings-all summary { cursor: pointer; }
 .ai-organiser-person-meetings-all ul { margin: var(--size-4-1) 0; padding-left: var(--size-4-5); }
 
+/* Open from last time: at the top of a meeting note, and under a row of the waiting page */
+.ai-organiser-last-time { margin: 0 0 var(--size-4-3); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.ai-organiser-last-time:empty, .ai-organiser-last-time-status:empty { display: none; }
+.ai-organiser-last-time-status, .ai-organiser-last-time-facts, .ai-organiser-last-time-under, .ai-organiser-last-time-note, .ai-organiser-last-time-from { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.ai-organiser-last-time summary { cursor: pointer; }
+.ai-organiser-last-time ul.ai-organiser-last-time-rows { list-style: none; margin: var(--size-4-1) 0; padding: 0; }
+.ai-organiser-last-time-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--size-4-1) var(--size-4-2); padding: var(--size-4-1) 0; border-bottom: 1px solid var(--background-modifier-border); }
+.ai-organiser-last-time-text { flex: 1 1 14em; min-width: 0; }
+.ai-organiser-last-time-under { margin-inline-start: var(--size-4-3); }
+.ai-organiser-last-time-fold .ai-organiser-last-time-fold { margin: var(--size-4-2) 0; }
+.ai-organiser-last-time-ask, .ai-organiser-last-time-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-block: var(--size-4-1); }
+.is-mobile .ai-organiser-last-time button { min-height: 44px; }
+
 /* Weekly rhythm, part 2: person picker, raised row, person agenda row, waiting fold, Link earlier meetings */
 .ai-organiser-person-picker { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); flex: 1 1 100%; width: 100%; margin-block: var(--size-4-1); text-align: start; }
 .ai-organiser-person-picker > div { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); width: 100%; }

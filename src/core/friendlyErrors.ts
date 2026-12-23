@@ -539,6 +539,13 @@ export const GUIDANCE_CODES = [
     'raise-undo-failed',
     'report-line-gone',
     'sweep-keys-moved',
+    // Open from last time
+    'same-meeting-shared-id',
+    'same-meeting-unfinished',
+    'meeting-property-unwritable',
+    'last-meeting-unreadable',
+    'series-note-unreadable',
+    'take-off-unfinished',
     // Own PowerPoint template
     'slide-template-unreadable',
     'slide-template-not-widescreen',

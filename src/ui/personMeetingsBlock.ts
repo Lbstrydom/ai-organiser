@@ -96,17 +96,21 @@ export function renderMeetingsBlock(doc: Document, deps: MeetingsBlockDeps, path
     return root;
 }
 
+/** Is this the first section after the properties, where a block at the top of a note goes. */
+export function isFirstSection(info: { text: string; lineStart: number }): boolean {
+    const lines = info.text.split(/\r?\n/);
+    let first = 0;
+    if (lines[0]?.trim() === '---') { const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---'); first = end === -1 ? 0 : end + 1; }
+    while (first < lines.length && lines[first].trim() === '') first++;
+    return info.lineStart === first;
+}
+
 /** Reading view: the block goes at the top of the first section after the properties. */
 export function personMeetingsPostProcessor(deps: MeetingsBlockDeps) {
     return (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
         if (!deps.isPerson(ctx.sourcePath)) return;
         const info = ctx.getSectionInfo(el);
-        if (!info) return;
-        const lines = info.text.split(/\r?\n/);
-        let first = 0;
-        if (lines[0]?.trim() === '---') { const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---'); first = end === -1 ? 0 : end + 1; }
-        while (first < lines.length && lines[first].trim() === '') first++;
-        if (info.lineStart !== first) return;
+        if (!info || !isFirstSection(info)) return;
         const block = renderMeetingsBlock(el.ownerDocument, deps, ctx.sourcePath);
         if (block) el.prepend(block);
     };
@@ -168,7 +172,7 @@ class BlockWidget extends WidgetType {
 }
 
 /** The end of the properties; the start of the note when it has none. Null only for properties that never close. */
-function afterProperties(doc: Text): number | null {
+export function afterProperties(doc: Text): number | null {
     if (doc.lines < 1 || doc.line(1).text.trim() !== '---') return 0;
     for (let i = 2; i <= doc.lines; i++) if (doc.line(i).text.trim() === '---') return doc.line(i).to;
     return null;

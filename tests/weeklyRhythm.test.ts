@@ -133,9 +133,10 @@ function plugin(settings: Record<string, unknown>, notes: Array<[string, Record<
         t: getTranslations('en'),
         settings: { ...DEFAULT_SETTINGS, featureFlags: { 'inbox-sweep': true }, sweepInboxFolders: ['0 Inbox'], ...settings },
         app: {
-            vault: { getMarkdownFiles: () => files, read: forbidden('vault.read'), cachedRead: forbidden('vault.cachedRead'), getAbstractFileByPath: () => null },
-            metadataCache: { getFileCache: (f: { path: string }) => ({ frontmatter: notes.find(([p]) => p === f.path)![1] }) },
+            vault: { on: () => ({}), getMarkdownFiles: () => files, read: forbidden('vault.read'), cachedRead: forbidden('vault.cachedRead'), getAbstractFileByPath: () => null },
+            metadataCache: { on: () => ({}), getFileCache: (f: { path: string }) => ({ frontmatter: notes.find(([p]) => p === f.path)![1] }) },
         },
+        register: () => undefined, registerEvent: () => undefined,
     };
 }
 const listed = async (p: ReturnType<typeof plugin>) => (await readWaiting(p as never)).groups.find((g) => g.group === 'backToday');

@@ -6,6 +6,8 @@ import { BringBackModal } from '../ui/modals/BringBackModal';
 import { LinkEarlierMeetingsModal } from '../ui/modals/LinkEarlierMeetingsModal';
 import { raiseAvailable } from '../services/rhythm/raiseChoices';
 import { openWaitingPage } from './processCommands';
+import { openSameMeeting } from '../ui/modals/SameMeetingModal';
+import { seriesNoteAt } from '../services/rhythm/meetingSeries';
 
 /** Open "Bring back on…" for one note (the command and anything that wants the same window come here). */
 export function openBringBackOn(plugin: AIOrganiserPlugin, path: string): void {
@@ -37,6 +39,18 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
         checkCallback: (checking) => {
             if (!weeklyRhythmOn(plugin.settings)) return false;
             if (!checking) openWaitingPage(plugin, 'review');
+            return true;
+        },
+    });
+    // Search-only (the tasks menu group is full). The note asks by itself when it finds a likely meeting; this is the way in when it does not.
+    plugin.addCommand({
+        id: 'same-meeting-as',
+        name: actionName(plugin.t, 'same-meeting-as'),
+        icon: 'repeat',
+        checkCallback: (checking) => {
+            const file = plugin.app.workspace.getActiveFile();
+            if (!(file instanceof TFile) || !weeklyRhythmOn(plugin.settings) || seriesNoteAt(plugin, file.path) === null) return false;
+            if (!checking) openSameMeeting(plugin, file.path);
             return true;
         },
     });

@@ -45,7 +45,9 @@ export interface ProcessItem {
     /** Listed but not counted as waiting (a note in a protected folder with a return date: the person changes it in the note itself) */
     uncounted?: boolean;
     /** A person's agenda, on the day of their next meeting (Back today): the one text, and the waiting lines it counts */
-    agenda?: { text: string; waiting: ReportItem[]; /** The newest meeting up to today, drawn (never written) */ lastMet?: { day: string; title: string } };
+    agenda?: { text: string; waiting: ReportItem[]; /** The newest meeting up to today, drawn (never written) */ lastMet?: { day: string; title: string; path: string } };
+    /** The meeting note whose "Open from last time" is drawn under this row (its day has come) */
+    lastTime?: string;
 }
 
 export interface ProcessGroupResult {
