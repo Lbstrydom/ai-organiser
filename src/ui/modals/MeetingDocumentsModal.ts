@@ -26,6 +26,7 @@ import { isMeetingNote } from '../../services/meetingPipeline/meetingClaim';
 import { recipientName } from '../../services/meetingPipeline/meetingEgress';
 import { TEXT_EXTENSIONS } from '../../services/meetingPipeline/meetingDocs/textReader';
 import { JoinSection } from '../components/JoinSection';
+import { joinedSays, undoneSays } from '../components/joinWords';
 import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
@@ -124,6 +125,8 @@ export interface MeetingDocumentsOptions {
     start?: string;
     /** The way to the call's transcript, where this meeting can take one */
     transcript?: () => void;
+    /** The window closed: what the caller shows may be out of date */
+    closed?: () => void;
 }
 
 export class MeetingDocumentsModal extends Modal {
@@ -228,8 +231,7 @@ export class MeetingDocumentsModal extends Modal {
         const back = await noteJoiner(this.plugin, runtime).undo(joined);
         this.sending = false;
         if (this.closed) return;
-        const t = this.plugin.t.meetingJoin;
-        this.joinNotice = !back.ok ? this.say(back.error) : [back.value.left > 0 ? plural(t.undoneLeft, back.value.left) : t.undone, back.value.kept ? t.undoneKept : ''].filter(Boolean).join(' ');
+        this.joinNotice = !back.ok ? this.say(back.error) : undoneSays(this.plugin.t, back.value);
         if (back.ok) {
             this.joined = null;
             this.started = true;
@@ -245,12 +247,8 @@ export class MeetingDocumentsModal extends Modal {
         const j = this.joined;
         if (this.joinNotice !== null) el.createEl('p', { text: this.joinNotice, attr: { role: 'status' } });
         if (!j) return;
-        const said = [
-            j.trashed ? t.joined.replace('{title}', () => j.title) : t.joinedKept.replace('{title}', () => j.title).replace('{reason}', () => this.say(j.why ?? '')),
-            ...(j.found === 0 ? [] : [j.tasks.length > 0 || this.opened?.waits === true ? j.tasks.length > 0 ? plural(t.joinedTasks, j.tasks.length) : plural(t.tasksInNotes, j.found) : plural(t.tasksLater, j.found)]),
-        ];
         const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line', attr: { role: 'status' } });
-        row.createSpan({ text: said.join(' ') });
+        row.createSpan({ text: joinedSays(this.plugin.t, j, this.opened?.waits === true).join(' ') });
         this.button(row, t.undo, 'undo-join', () => { void this.undoJoin(); }).disabled = this.sending || this.remake === 'running';
     }
 
@@ -342,6 +340,7 @@ export class MeetingDocumentsModal extends Modal {
         this.service.drop();
         for (const c of [...this.parts.splice(0), ...this.cleanups.splice(0)]) c();
         this.contentEl.empty();
+        this.options.closed?.();
     }
 
     private async load(): Promise<void> {

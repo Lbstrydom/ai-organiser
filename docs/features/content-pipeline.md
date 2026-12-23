@@ -177,6 +177,9 @@ Unified multimodal pipeline, image processing, smart digitisation of handwritten
 
 **SketchPadModal** (`src/ui/modals/SketchPadModal.ts`):
 - Canvas 2D drawing surface with `perfect-freehand` (1.2 KB, pressure-sensitive strokes)
+- For a whole call: **Next page** saves and starts a fresh one; closing or hiding the window saves. Every stroke goes to a draft in this device's
+  storage within 400 ms (`sketchDraft.ts`, one per page), and a page left unfinished by a crash is finished at the next start
+- After a pen touched the page, fingers pan and a resting palm draws nothing
 - Pointer Events API: pressure, tilt, `pointerType` discrimination
 - `touch-action: none` prevents iPadOS Scribble interference
 - Toolbar: colour picker (black/blue/red), pen width (thin/med/thick), undo/redo/eraser/clear
@@ -185,13 +188,19 @@ Unified multimodal pipeline, image processing, smart digitisation of handwritten
 - Stroke-level undo/redo stack
 - Eraser: distance-based hit test against stroke bounding boxes
 - `getStrokes()` returns shallow copies (immutable external interface)
+- Undo covers Clear and the eraser
+
+**Sketch page** (`src/services/sketch/sketchPage.ts`): the strokes travel inside the PNG (chunk `aiSK`, gzip, bounded on reading), so a saved page can be
+opened and written on again on any device. `sketchStart(path)` gives the time a page was begun, from its name; the meeting pipeline relies on it.
 
 **SketchExport** (`src/services/sketch/sketchExport.ts`):
+- One queue saves pages in turn: the picture first (`assertWritable`), then its embed
 - `canvas.toBlob()` → `vault.createBinary()` → embed `![[sketch-*.png]]` in note
 - "Done & Digitise" button: saves + digitises in one step
 
 **Commands** (`src/commands/sketchCommands.ts`):
-- `new-sketch`: Opens SketchPadModal, saves PNG, embeds in current note
+- `new-sketch`: Opens SketchPadModal, saves PNG, embeds in current note; on a phone or tablet also a pencil in the note's header
+- **Write on this page**: a tap (tablet) or right-click on a saved page opens it again
 
 **Settings**: `sketchOutputFolder`, `sketchAutoDigitise`, `sketchDefaultPenColour`, `sketchDefaultPenWidth`
 

@@ -103,11 +103,11 @@ export function readPlaceholders(plugin: AIOrganiserPlugin, now = Date.now()): M
 }
 
 /** The recorded meetings of the last days, newest first, for the person to choose from. */
-export function recentMeetings(plugin: AIOrganiserPlugin, now = Date.now()): Array<{ meetingId: string; path: string; title: string; day: string }> {
+export function recentMeetings(plugin: AIOrganiserPlugin, now = Date.now()): Array<{ meetingId: string; path: string; title: string; day: string; start: number | null }> {
     if (!meetingJoinOn(plugin.settings)) return [];
     return pass(plugin).meetings.filter((m) => isRecent(m, now))
         .sort((a, b) => b.day.localeCompare(a.day) || (b.start ?? 0) - (a.start ?? 0) || a.title.localeCompare(b.title))
-        .map(({ meetingId, path, title, day }) => ({ meetingId, path, title, day }));
+        .map(({ meetingId, path, title, day, start }) => ({ meetingId, path, title, day, start }));
 }
 
 export const canBePlaceholder = (plugin: AIOrganiserPlugin, file: TFile): boolean => meetingJoinOn(plugin.settings) && noteTest(plugin)(file) !== null;

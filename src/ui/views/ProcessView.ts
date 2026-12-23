@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance, isGuidanceCode } from '../../core/friendlyErrors';
 import { openHandbackReview } from '../../commands/aiWorkspaceCommands';
 import { joinNote, sayBelongs } from '../../commands/meetingJoinCommands';
+import { MatchNotesModal } from '../modals/MatchNotesModal';
 import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
@@ -158,6 +159,12 @@ export class ProcessView extends ItemView {
             if (found.error) {
                 el.createDiv({ text: `${t.groupFailed} ${formatGuidance(describeError(this.plugin.t, found.error))}`, cls: 'setting-item-description ai-organiser-capture-warning' });
                 continue;
+            }
+            // From two notes on: all of them and their meetings on one list, instead of a window for each
+            const own = group === 'meetings' ? found.items.filter((i) => i.route.type === 'join' && i.actions.includes('join')) : [];
+            if (own.length > 1 && own.some((i) => i.route.type === 'join' && i.route.meetingId !== null)) {
+                const btn = el.createEl('button', { text: plural(t.matchNotes, own.length), cls: 'ai-organiser-process-more' });
+                this.cleanups.push(listen(btn, 'click', () => new MatchNotesModal(this.app, this.plugin).open()));
             }
             const limit = this.limits.get(group) ?? WAITING_PAGE_SIZE;
             const { shown, more } = sliceRows(found.items, limit);

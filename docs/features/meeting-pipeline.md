@@ -127,8 +127,11 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 Part of `meetingDocuments`, no setting of its own; off is byte-identical. One window, **Add to this meeting**, takes everything around a
 meeting. Code: `meetingPipeline/join/`, `ui/components/JoinSection.ts`, `ui/meetingFilesLine.ts`, `commands/meetingJoinCommands.ts`.
 
-- **Which note** (`placeholders.ts`, pure): a plain inbox note whose pasted pictures, creation or last change fall between 10 minutes before
-  the recording and 60 minutes after it, strongest evidence first, last 14 days only. A recording known by its day alone gets a note of that
+- **Which note** (`placeholders.ts`, pure; one rule for the hold, the suggestions and the day window): the times in the names of its pictures and
+  handwritten pages, then the time between begun and last change that lies in a call, then nearness; 10 minutes before to 60 after, last 14
+  days only. A creation time later than the change or than a picture in the note is an arrival by sync and does not count. A note begun within
+  5 minutes before a call is for that call. `sure` = every time there is points to one call. Embed links are followed, never a folder. No file
+  is read. A recording known by its day alone gets a note of that
   day, only when no timed recording fits. It is only ever a suggestion; nothing joins without a click. **This note belongs to a meeting…**
   works from the note, also before the recording is there. The answer is one property in the note, `aio-for-meeting`.
 - **The hold** (`meetingHold.ts`): a suggested or marked note is left alone by the capture inbox (skip reason `for-meeting`), the sweep and
@@ -139,6 +142,14 @@ meeting. Code: `meetingPipeline/join/`, `ui/components/JoinSection.ts`, `ui/meet
   only then does the note go to the trash, and only while it is still the text that was read. There is no journal: the placeholder stays
   until all is in. A summary not made yet takes the tasks at its first write (`typedTasks`); joins and that write take turns (`perMeeting`).
   Undo makes the note again first, then takes back only what nobody touched since.
+- **A handwritten page** (a picture named by the sketch pad, or any picture the person says is one) is the person's own words, not a slide: read
+  to text (`buildHandwritingPrompt`; `[unreadable]` instead of a guess), shown beside the picture to correct, and only then written with the page
+  into My notes as typed lines are, its tasks among the actions once (`usePage`: words first, then tasks and the page's name in one edit). A
+  page used again takes the place of its own part while nobody edited that part. A page written on after it was used is not noticed by itself.
+- **The day in one window** (`MatchNotesModal.ts`, `matchNotes.ts`), from the waiting page with two notes or more: clear pairs filled in, the
+  others a question, one button. Words (title, invite, first five minutes said) are compared here only, on this computer, and only choose what
+  is offered first. A note is never split over two calls. Nothing is sent from it. Only the last join of a meeting can be undone.
+- The names window says which files and pages are not used yet, so the first summary has them.
 - **`aio-update`** in the meeting note says its summary has not read what was added. A remake takes off only the mark it started from.
 - **Not used yet** (`fileStates.ts`): files embedded in the note or in its My notes that no property names. `aio-other-files` lists those used
   another way or left out by the person. The quiet line under the title offers them; it is drawn, never written. A file dropped into a part the

@@ -37,6 +37,9 @@ const onlyGaps = (line: string): boolean => line.replace(/[…\s\-*+]/g, '') ===
 
 export interface PlaceholderParts { body: string; properties: Array<[string, string]>; tasks: TypedTask[]; /** Lines with words that are no task */ lines: number }
 
+/** Pictures and files in a text. */
+export const embedCount = (body: string): number => (body.match(/!\[\[|!\[[^\]\n]*\]\(/g) ?? []).length;
+
 export function readPlaceholderText(text: string): PlaceholderParts {
     const body = bodyOf(text);
     const tasks: TypedTask[] = [];

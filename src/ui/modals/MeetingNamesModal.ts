@@ -21,7 +21,7 @@ import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
 import { JoinSection } from '../components/JoinSection';
-import { openMeetingDocuments } from './MeetingDocumentsModal';
+import { openMeetingDocuments, type MeetingDocumentsOptions } from './MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
 import type { Result } from '../../core/result';
 import type { ConfirmPlan } from '../../services/meetingPipeline/confirmPlan';
@@ -844,10 +844,15 @@ export class MeetingNamesModal extends Modal {
     private joinSection(path: string): JoinSection {
         const id = this.queue[this.at];
         if (this.joins?.id !== id) {
-            this.joins = { id, section: new JoinSection(this.plugin, () => this.render(), (note, start) => openMeetingDocuments(this.plugin, path, { placeholder: note, start })) };
+            this.joins = { id, section: new JoinSection(this.plugin, () => this.render(), (note, start) => this.openDocuments(path, { placeholder: note, start }), { notePath: path, use: () => this.openDocuments(path) }) };
             void this.joins.section.load(id);
         }
         return this.joins.section;
+    }
+
+    /** The files window over this one; what waits is looked at again when it closes. */
+    private openDocuments(path: string, options: MeetingDocumentsOptions = {}): void {
+        openMeetingDocuments(this.plugin, path, { ...options, closed: () => { if (this.joins) void this.joins.section.load(this.joins.id); } });
     }
 
     /** "Documents: Add", while that is on: the same window as from the note, for the meeting shown here. */
@@ -856,7 +861,7 @@ export class MeetingNamesModal extends Modal {
         if (path === null) return;
         const row = el.createDiv({ cls: 'ai-organiser-names-line' });
         row.createSpan({ text: this.plugin.t.meetingDocs.namesRow });
-        this.button(row, this.plugin.t.meetingDocs.namesAdd, 'documents', () => openMeetingDocuments(this.plugin, path));
+        this.button(row, this.plugin.t.meetingDocs.namesAdd, 'documents', () => this.openDocuments(path));
         this.joinSection(path).draw(el, this.parts);
     }
 

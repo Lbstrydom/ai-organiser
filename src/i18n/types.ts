@@ -4791,6 +4791,7 @@ export interface Translations {
         copiedBoth: string;
     },
     process: {
+        matchNotes: string;
         title: string;
         refresh: string;
         nothingEnabled: string;
@@ -5403,7 +5404,17 @@ export interface Translations {
         partsSettingNeeds: string;
     };
     /** An inbox note made during a meeting, and the files dropped into a meeting note */
+    matchNotes: {
+        title: string; looking: string; notRead: string; none: string; clear: string; check: string; without: string; perhaps: string; twoCalls: string;
+        openNote: string; belongsTo: string; later: string; notForMeeting: string; whatHappens: string; add: string; save: string; adding: string;
+        nameSpeakers: string; update: string; close: string;
+    };
     meetingJoin: {
+        unusedFiles: string;
+        unusedPages: string;
+        and: string;
+        notUsedYet: string;
+        useThem: string;
         looksLike: string;
         sameDay: string;
         waits: string;
