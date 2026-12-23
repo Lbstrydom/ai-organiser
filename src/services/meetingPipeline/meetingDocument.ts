@@ -392,12 +392,15 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
     let lists = 0;
     const seen = new Set<string>();
     const around = new Map<Owned, string>();
+    // The day and the people of a note in levels stand above its first section, inside the glance block: the export opens In short with them
+    const inShort = known.get('In short');
+    const head = levels && inShort && inShort !== 'actions' ? parts[0].lines.filter((l) => !l.fenced && l.owned === inShort.owned && l.text.trim() !== '') : [];
     for (const part of parts) {
         const spec = part.level === 2 && !seen.has(part.heading) ? known.get(part.heading) : undefined;
         if (!spec) {
             const isTitle = part.level === 1 && title === '';
             if (isTitle) title = part.heading;
-            if (isTitle || part.level === 0) { if (hasText(part.lines)) leave('above', ''); } else leave('section', part.heading);
+            if (isTitle || part.level === 0) { if (hasText(part.level === 0 ? part.lines.filter((l) => !head.includes(l)) : part.lines)) leave('above', ''); } else leave('section', part.heading);
             // A heading typed inside the pipeline's own block cuts that section short: name the section too, so nobody sends half of it unaware.
             const cut = part.owned === null ? undefined : around.get(part.owned);
             if (cut !== undefined) leave('under', cut);
@@ -423,7 +426,7 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
         if (marked && hasText(part.lines.filter((l) => l.owned !== spec.owned))) leave('under', part.heading);
         around.set(spec.owned, part.heading);
         // Recording times are taken out of the summary at the top; a brief note's top has none, and its detail keeps them as the minutes do
-        const blocks = parseBlocks(own.map((l) => l.text), { times: spec.id === 'glance', nextList: () => lists++ });
+        const blocks = parseBlocks([...(spec === inShort && head.length > 0 ? [...head.map((l) => l.text), ''] : []), ...own.map((l) => l.text)], { times: spec.id === 'glance', nextList: () => lists++ });
         if (blocks.length > 0) sections.push({ id: spec.id, blocks });
     }
     if (hidden) leave('hidden', '');

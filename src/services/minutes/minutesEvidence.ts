@@ -31,6 +31,8 @@ export interface ActionEvidence {
     /** Only for a layout in levels: its owner was not at the meeting; a time was said that is no day */
     away?: true;
     dueSaid?: true;
+    /** With levels: somebody waits for it, or it holds up other work */
+    awaited?: true;
     /** The subject it serves and what exists when it is done (only when the prompt asked for meaning) */
     subject?: string;
     result?: string;
@@ -748,6 +750,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
             ...(proof ? { quote: proof.quote, at: proof.at, ...(proof.speaker ? { speaker: proof.speaker, speakerConfirmed: confirmed } : {}) } : {}),
             ...(subject ? { subject } : {}), ...(result ? { result } : {}),
             ...(opts.levels && dueSaid ? { dueSaid: true as const } : {}),
+            ...(opts.levels && (a.awaited === true || str(a.awaited).toLowerCase() === 'yes') ? { awaited: true as const } : {}),
         };
         if (!proof) out.unproven.push(id);
         if (!stated || promisedIdea || (state === 'done' && opts.levels !== true)) out.unstated.push(id);

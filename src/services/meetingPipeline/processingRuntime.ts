@@ -2322,7 +2322,7 @@ export class ProcessingRuntime {
                         const due = dueFor(a.due_date, date);
                         const at = a.source_timecodes?.[0];
                         const evidence = settled?.evidence[a.id];
-                        return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}), ...(evidence?.away ? { away: true as const } : {}), ...(evidence?.dueSaid ? { dueSaid: true as const } : {}) };
+                        return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}), ...(evidence?.away ? { away: true as const } : {}), ...(evidence?.dueSaid ? { dueSaid: true as const } : {}), ...(evidence?.awaited ? { awaited: true as const } : {}) };
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // (with a document added, the rows left out of the note as said already count too)
