@@ -192,3 +192,13 @@ describe('the name a line under "Your actions" stands under', () => {
         expect(toOrderOne(two, ['Sam'])).toContain('### Kim\n- [ ] Order posts');
     });
 });
+
+describe('a line that only looks like the name the app keeps', () => {
+    it('stays, under an action or in a code block', () => {
+        const two = toOrderTwo(one.replace('- [ ] Order posts ^aio-aaaaaa', '- [ ] Order posts ^aio-aaaaaa\n    <!-- aio-own-name Example -->'), ['Kim']);
+        const back = toOrderOne(two, ['Kim']);
+        expect(back).toContain('    <!-- aio-own-name Example -->');
+        expect(back).toContain('### Kim\n');
+        expect(toOrderTwo(back, ['Kim'])).toBe(two);
+    });
+});

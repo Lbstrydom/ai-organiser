@@ -52,7 +52,12 @@ export const isOrderTwo = (text: string): boolean => {
  * note. The setting may change later, and a line's record (and its Google task) is matched by the name it stood under.
  */
 const MINE_MARK = /^<!-- aio-own-name (.+) -->$/;
-export const mineName = (body: readonly string[]): string | null => body.map((l) => MINE_MARK.exec(l.trim())?.[1]).find((n) => n !== undefined) ?? null;
+/** Where it stands: a line of its own, at the margin and outside code. One like it typed under an action is the person's. */
+const markAt = (body: readonly string[]): number => {
+    const fenced = fencedLines(body);
+    return body.findIndex((l, i) => !fenced[i] && MINE_MARK.test(l.trimEnd()));
+};
+export const mineName = (body: readonly string[]): string | null => MINE_MARK.exec(body[markAt(body)]?.trimEnd() ?? '')?.[1] ?? null;
 
 const trimmed = (lines: readonly string[]): string[] => {
     let from = 0;
@@ -88,7 +93,8 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
     for (const a of areas) {
         const held = lines.slice(a.start + 1, a.end);
         const stored = a.kind === 'mine' ? mineName(held) : null;
-        const body = trimmed(stored === null ? held : held.filter((l) => !MINE_MARK.test(l.trim())));
+        const at = markAt(held);
+        const body = trimmed(stored === null ? held : held.filter((_, i) => i !== at));
         if (body.length === 0) continue;
         // Lines under no `###` line are nobody's, unless the area itself says whose: none takes the name above it
         const implied = (a.kind === 'mine' ? stored ?? ownHeading(myNames) : null) ?? NO_OWNER;
