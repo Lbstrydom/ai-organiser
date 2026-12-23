@@ -122,22 +122,32 @@ export type Naming = ReadonlyArray<readonly [string, string]>;
  */
 export function speakersNamed(brief: ExecBriefV1, lines: ReadonlyArray<{ at: number; speaker?: string }>, renames: readonly Rename[]): Naming[] {
     const newName = new Map(renames.filter((r) => isGenericSpeaker(r.from)).map((r) => [r.from, r.to]));
+    const speakersAt = new Map<number, Set<string>>();
+    for (const l of lines) speakersAt.set(l.at, (speakersAt.get(l.at) ?? new Set()).add(l.speaker ?? ''));
     const out: Naming[] = [];
+    // Words that some line keeps: the names are put in by text, so the same words must not be renamed anywhere
+    const kept = new Set<string>();
+    const put = new Map<string, string>();
+    const unclear = new Set<string>();
     const walk = (v: unknown): void => {
         if (Array.isArray(v)) return v.forEach(walk);
         if (typeof v !== 'object' || v === null) return;
         const line = v as Record<string, unknown>;
         const at = typeof line.at === 'string' ? secondsOf(line.at) : null;
-        const there = at === null ? [] : [...new Set(lines.filter((l) => l.at === at).map((l) => l.speaker ?? ''))];
+        const there = at === null ? [] : [...speakersAt.get(at) ?? []];
         const name = there.length === 1 ? newName.get(there[0]) : undefined;
-        const fields = SAYS_WHO.flatMap((k) => (typeof line[k] === 'string' && line[k] !== '' ? [line[k] as string] : []));
+        const fields = SAYS_WHO.flatMap((k) => (typeof line[k] === 'string' && line[k] !== '' ? [line[k]] : []));
         if (name !== undefined && fields.reduce((n, f) => n + (f.match(A_SPEAKER)?.length ?? 0), 0) === 1) {
-            out.push(fields.map((f) => [f, f.replace(A_SPEAKER, () => name)] as const));
+            const naming = fields.map((f) => [f, f.replace(A_SPEAKER, () => name)] as const);
+            for (const [from, to] of naming) { if ((put.get(from) ?? to) !== to) unclear.add(from); put.set(from, to); }
+            out.push(naming);
+        } else {
+            fields.filter((f) => f.match(A_SPEAKER)).forEach((f) => kept.add(f));
         }
         Object.values(line).forEach(walk);
     };
     walk(brief);
-    return out;
+    return out.filter((n) => n.every(([from, to]) => from === to || (!kept.has(from) && !unclear.has(from))));
 }
 
 const swapped = (text: string, pairs: Naming): string => pairs.reduce((t, [from, to]) => t.split(from).join(to), text);

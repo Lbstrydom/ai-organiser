@@ -101,4 +101,8 @@ describe('"a speaker" that cannot be told', () => {
     it.each([['A speaker asked a speaker to wait', '0:20'], ['A speaker asked to wait', '0:40'], ['A speaker asked to wait', '0:55']])('keeps the words: %s at %s', (text, at) => {
         expect(speakersNamed(brief(text, at), said, renames)).toEqual([]);
     });
+    it('keeps the words when the same sentence stands for another speaker too', () => {
+        const two = { bottom: [{ text: 'A speaker asked to wait', at: '0:20' }, { text: 'A speaker asked to wait', at: '0:40' }] } as never;
+        expect(speakersNamed(two, said, renames)).toEqual([]);
+    });
 });
