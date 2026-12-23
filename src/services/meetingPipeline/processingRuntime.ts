@@ -96,6 +96,7 @@ import { appLinesOf, keepAppLines } from './appLines';
 import { keepWrittenLines, linesAsWritten, readWrittenLines } from './writtenActions';
 import { loadInvite, saveInvite, speakerCap } from './people/inviteStore';
 import { inTalkTime } from './replyTimes';
+import { stripInnerNotes } from '../../utils/minutesUtils';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
@@ -2257,7 +2258,7 @@ export class ProcessingRuntime {
                 const allowed = await this.checkEgress('llm');
                 if (!allowed.ok) return err(allowed.error);
                 const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens, disableThinking: true, signal: sig, timeoutMs: 120_000 });
-                return r.success && r.content ? ok({ text: inTalkTime(r.content, lines), truncated: r.truncated === true }) : err('plaud-process-generate-failed');
+                return r.success && r.content ? ok({ text: inTalkTime(stripInnerNotes(r.content), lines), truncated: r.truncated === true }) : err('plaud-process-generate-failed');
             },
             minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; brief?: BriefInput; levels?: LevelsSource }>> => {
                 // Set when a send inside the minutes was refused: the person is told that, not that the model failed
@@ -2365,7 +2366,7 @@ export class ProcessingRuntime {
                             refused = allowed.error;
                             return { success: false, error: allowed.error };
                         },
-                        decode: (answer) => (answer.length > TOPICS_MAX_CHARS ? 'unreadable' : decodeWholeJson(inTalkTime(answer, lines))),
+                        decode: (answer) => (answer.length > TOPICS_MAX_CHARS ? 'unreadable' : decodeWholeJson(inTalkTime(stripInnerNotes(answer), lines))),
                         thinking: 'low', label: 'meeting-topics', budgetMs: TOPICS_MS, signal: sig,
                     });
                     logger.debug('MeetingPipeline', `The topics call took ${Math.round((Date.now() - started) / 1000)} s`);

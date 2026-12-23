@@ -51,7 +51,9 @@ import {
     getAvailableFilePath,
     renderMinutesFromJson,
     sanitizeFileName,
-    stripConfidenceAnnotations
+    stripConfidenceAnnotations,
+    stripInnerNotes,
+    withoutInnerNotes
 } from '../utils/minutesUtils';
 import { summarizeText, pluginContext } from './llmFacade';
 import { LongRunningOpController } from './longRunningOp/progressController';
@@ -604,11 +606,15 @@ export class MinutesService {
             parsed.json = settled.json;
         }
 
+        parsed.json = withoutInnerNotes(parsed.json);
+        if (settled) settled = { ...withoutInnerNotes(settled), json: parsed.json };
+        if (parsed.markdownExternal) parsed.markdownExternal = stripInnerNotes(parsed.markdownExternal);
+
         // Always render from our deterministic renderer for consistent, concise output.
         // LLM markdown is unreliable (verbose, unstructured) — only used for the external
         // (sanitized) version in dual output mode, never for the primary minutes.
         // Strip confidence annotations before validation — Phase 3 TRA.
-        const llmMarkdown = stripConfidenceAnnotations(parsed.markdown.trim());
+        const llmMarkdown = stripInnerNotes(stripConfidenceAnnotations(parsed.markdown.trim()));
         this.stopIfCancelled();
         const shown = settled ? withDecisionTimes(parsed.json, settled.decisionTimes) : parsed.json;
         const renderedMarkdown = renderMinutesFromJson(shown, minutesStyle, input.metadata.obsidianTasksFormat, llmMarkdown);

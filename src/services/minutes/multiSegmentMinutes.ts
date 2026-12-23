@@ -11,6 +11,7 @@
  */
 
 import type AIOrganiserPlugin from '../../main';
+import { stripInnerNotes } from '../../utils/minutesUtils';
 import { err, ok, type Result } from '../../core/result';
 import { logger } from '../../utils/logger';
 import { redactPII } from '../../utils/redactionUtils';
@@ -337,6 +338,7 @@ async function singleConsolidation(
         styleReference: input.styleReference,
     });
     const result = await plugin.llmService.summarizeText(prompt, CONSOLIDATION_OPTIONS);
+    result.content &&= stripInnerNotes(result.content);
     if (!result.success || !result.content) {
         return err(result.error || 'Consolidation LLM call failed');
     }

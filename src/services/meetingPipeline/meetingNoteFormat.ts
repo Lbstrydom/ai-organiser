@@ -7,6 +7,7 @@
  * person's once written.
  */
 import type { AgendaForCheck } from './meetingDocs/agendaCheck';
+import { looseTimeOf } from '../minutes/looseTime';
 import * as yaml from 'js-yaml';
 import type { ActionEvidence } from '../minutes/minutesEvidence';
 import type { AppliedNames } from './people/namesForMeeting';
@@ -249,10 +250,13 @@ export function isMyName(owner: string, myNames: readonly string[]): boolean {
     });
 }
 
+/** The action's own words say when ("in January", "next week", "in Q3"): no day can be set, and asking for one reads as if nothing was said */
+const saysWhen = (text: string): boolean => looseTimeOf(text).includes(' ') || /\b(?:(?:in|by|before|during) Q[1-4]|beginning of \d{4})\b/i.test(text);
+
 export function actionLine(a: MeetingAction, id: string, layout: Layout = 'classic'): string {
     const day = validDue(a.due);
     // Only a working meeting asks for a date: an information meeting tracks no gaps
-    const due = day ?? (layout === 'levels' && !a.dueSaid && a.awaited ? 'needed' : undefined);
+    const due = day ?? (layout === 'levels' && !a.dueSaid && a.awaited && !saysWhen(a.text) ? 'needed' : undefined);
     const at = a.at && /^(?:\d+:)?\d{1,2}:\d{2}$/.test(a.at) ? a.at : undefined;
     const text = plainLine(a.text);
     return `- [ ] ${isLevels(layout) ? `**${text}**` : text}${due ? ` [due:: ${due}]` : ''}${at ? ` [at:: ${at}]` : ''} ^aio-${id}`;
