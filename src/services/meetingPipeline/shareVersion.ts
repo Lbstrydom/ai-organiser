@@ -255,8 +255,9 @@ export function shareSnapshot(doc: MeetingDocument, labels: ShareLabels): ShareS
         else {
             const cleaned = clean(s.blocks, labels.formatDate);
             const blocks = id === 'inShort' ? withoutHeadDay(cleaned, doc.date) : doc.layout === 'brief' ? forOthers(cleaned) : cleaned;
-            // Word folds everything under a topic's title, so whatever is not a topic comes first: nothing is hidden under a title it does not belong to
-            children = nodes(id === 'topics' ? [...blocks.filter((b) => !isTopic(b)), ...blocks.filter(isTopic)] : blocks, row.id, 1);
+            // Word folds everything under a topic's title, so whatever is not a topic comes first: nothing is hidden under a title it does not belong to.
+            // The two parts are read apart, so a heading typed among the topics takes none of them under it
+            children = (id === 'topics' ? [blocks.filter((b) => !isTopic(b)), blocks.filter(isTopic)] : [blocks]).flatMap((part) => nodes(part, row.id, 1));
         }
         if (children.length === 0) rows.length = from;
         else sections.push({ row, id, details: DETAILS.includes(id), children });

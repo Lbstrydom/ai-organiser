@@ -157,6 +157,16 @@ describe('what the audit found', () => {
         expect(said).not.toMatch(/01:20|02:10/);
     });
 
+    it('a heading typed among the topics takes no topic under it, and can go alone', () => {
+        const body = '> [!note]- The hedge (01:00)\n> - Yew\n\n### My remark\n\n> [!note]- The water (02:00)\n> - Dear\n';
+        const snap = snapOf(parse(ONE.replace(/> \[!note\]- Also said[\s\S]*?(?=<!-- \/aio:meeting-minutes)/, `${body}\n`)));
+        const at = (text: string) => { const r = snap.rows.find((x) => x.runs.map((y) => y.text).join('') === text); if (!r) throw new Error(text); return r; };
+        for (const topic of ['The hedge', 'The water', 'My remark']) expect(at(topic).parent).toBe(at('Topics').id);
+        const said = buildShareCopy(selected(snap, { details: true, out: toggle(snap, new Set(), at('My remark').id, false) }), LABELS).plain;
+        expect(said).toMatch(/The hedge[\s\S]*The water/);
+        expect(said).not.toContain('My remark');
+    });
+
     it('a section that stands twice goes out whole', () => {
         const act = (owner: string, text: string) => ({ id: 'actions' as const, actions: [{ owner, runs: [{ text }], done: false }] });
         const twice = withPoints([{ text: 'First' }]);

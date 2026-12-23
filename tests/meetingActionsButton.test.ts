@@ -131,8 +131,11 @@ describe('the right-click items of a meeting note', () => {
         expect(transcriptOffered({ ...meeting, source: 'teams' }, 'file', { names }, on)).toBe(false);
     });
     it('are absent without a valid meeting id, and the review is absent where it cannot run', () => {
-        expect(items({ 'aio-note-type': 'meeting' })).not.toContain('review-meeting-actions');
-        expect(items({ 'aio-meeting-id': 'nope', 'aio-note-type': 'meeting' })).not.toContain('copy-meeting-actions');
+        expect(items({ 'aio-meeting-id': id, 'aio-note-type': 'meeting' })).toEqual(expect.arrayContaining(['review-meeting-actions', 'share-meeting']));
+        for (const fm of [{ 'aio-note-type': 'meeting' }, { 'aio-meeting-id': 'nope', 'aio-note-type': 'meeting' }]) {
+            expect(items(fm)).not.toContain('review-meeting-actions');
+            expect(items(fm)).not.toContain('share-meeting');
+        }
         expect(items({ 'aio-meeting-id': id, 'aio-note-type': 'meeting' }, 'file', null)).toEqual(expect.not.arrayContaining(['review-meeting-actions']));
     });
 });

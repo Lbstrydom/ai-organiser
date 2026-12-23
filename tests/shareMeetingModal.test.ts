@@ -59,6 +59,14 @@ describe('the share window', () => {
         expect(w.button(t.shareCopyButton).classList.contains('mod-cta')).toBe(true);
     });
 
+    it('says where to add the name when the app does not know whose actions they are', () => {
+        const own = { kind: 'meeting' as const, title: 'T', leftOut: [], sections: [{ id: 'actions' as const, actions: [{ owner: 'Your actions', runs: [{ text: 'Dig' }], done: false }] }] };
+        const w = open({ doc: own });
+        expect(w.text()).toContain(t.shareUnnamedHint);
+        expect(w.text()).not.toContain('Your actions');
+        expect(open().text()).not.toContain(t.shareUnnamedHint);
+    });
+
     it('opened for Word, saving is the main button', () => {
         const w = open({ main: 'word' });
         expect(w.el.querySelector('button')?.textContent).toBe(t.shareWordButton);
