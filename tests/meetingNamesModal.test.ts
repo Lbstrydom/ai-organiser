@@ -1242,6 +1242,9 @@ describe('a name typed at the speaker', () => {
         key(filter(w), 'Enter');
         expect([filter(w).value, button(w, 'Joonatan Berg').getAttribute('aria-pressed')]).toEqual(['Jonatan', 'false']);
         expect(button(w, 'Add “Jonatan”')).toBeTruthy();
+        expect(text(w)).toContain('Only close matches.');
+        type(w, 'Joo');
+        expect(text(w)).not.toContain('Only close matches.');
     });
 
     it('a new name is added by Enter when nobody is like it', async () => {
@@ -1293,6 +1296,17 @@ describe('a name typed at the speaker', () => {
         expect(options(w)).toHaveLength(13);
         for (let i = 0; i < 20; i++) key(filter(w), 'ArrowDown');
         expect(highlighted(w)).toBe('Add “an”');
+    });
+
+    it('a pick while the window is at work names nobody and keeps what was typed', async () => {
+        const { w } = await second(['Anna Berg']);
+        const inside = w as unknown as { busy: boolean; render(): void };
+        type(w, 'ann');
+        inside.busy = true;
+        key(filter(w), 'Enter');
+        inside.busy = false;
+        inside.render();
+        expect([slot(w, 'Speaker 1'), filter(w).value, highlighted(w)]).toEqual(['No name yet', 'ann', 'Anna Berg']);
     });
 
     it('a key held down names nobody', async () => {

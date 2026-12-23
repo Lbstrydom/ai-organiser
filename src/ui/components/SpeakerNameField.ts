@@ -12,8 +12,8 @@ const MOST_FOUND = 60;
 export interface NameFieldHost {
     /** Who the typed text finds, best first, with Add at the end */
     search(text: string): Found[];
-    /** `typing`: the field had the focus, so the next one gets it too */
-    pick(c: Choice, typing: boolean): void;
+    /** `typing`: the field had the focus, so the next one gets it too. False: not now, and what was typed stays */
+    pick(c: Choice, typing: boolean): boolean;
     say(text: string): void;
     /** Escape asks `first` until the returned function is called; the window closes only when that had nothing to clear */
     holdEscape(first: () => boolean): () => void;
@@ -50,8 +50,9 @@ export class SpeakerNameField {
         let at = -1;
         const pick = (c: Choice): void => {
             const typing = input.ownerDocument.activeElement === input;
+            const { label, text, marked } = this;
             this.reset();
-            this.host.pick(c, typing);
+            if (!this.host.pick(c, typing)) Object.assign(this, { label, text, marked });
         };
         const mark = (): void => {
             const all = Array.from(list.children);

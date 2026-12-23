@@ -120,7 +120,7 @@ export class MeetingNamesModal extends Modal {
         this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c), this.editing());
         this.field = new SpeakerNameField(plugin.t.meetingNames, {
             search: (text) => this.people.search(text),
-            pick: (c, typing) => { if (!this.busy) this.pick(c, typing ? 'typed' : 'clicked'); },
+            pick: (c, typing) => { if (this.busy) return false; this.pick(c, typing ? 'typed' : 'clicked'); return true; },
             say: (text) => this.live.setText(text),
             holdEscape: (first) => this.holdEscape(first),
         });

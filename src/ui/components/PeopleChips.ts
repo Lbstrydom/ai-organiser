@@ -219,7 +219,8 @@ export class PeopleChips {
     /** The people to offer at a speaker before anything is typed: who was ticked as there and has no speaker, then the invite, then the regulars. */
     likely(waiting: readonly Choice[], hasSpeaker: (key: string) => boolean): Choice[] {
         const rest = [...this.invited.filter((c) => !c.declined), ...this.order.map(chosen)];
-        return firstOfEach([...waiting, ...rest], (c) => c.key).filter((c) => !hasSpeaker(c.key)).slice(0, Math.max(LIKELY_PEOPLE, waiting.length));
+        const free = waiting.filter((c) => !hasSpeaker(c.key));
+        return firstOfEach([...free, ...rest], (c) => c.key).filter((c) => !hasSpeaker(c.key)).slice(0, Math.max(LIKELY_PEOPLE, free.length));
     }
     /** Best fit first, else in the order given; names nobody confirmed after the others; Add unless somebody has exactly this name. */
     private ranked(text: string, people: ReadonlyArray<{ c: Choice; names: string[] }>): Found[] {
@@ -266,6 +267,7 @@ export class PeopleChips {
             group(first, invited);
             el.createEl('strong', { text: t.notOnInvite });
         }
+        if (filtering && enterPick(all) === undefined) el.createDiv({ cls: 'setting-item-description', text: t.closeOnly, attr: { role: 'status' } });
         const main = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
         nameContainer(main, t.peopleHeading);
         main.addEventListener('keydown', (e) => this.arrows(e, main));
