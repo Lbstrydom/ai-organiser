@@ -96,13 +96,15 @@ describe('a part of a long recording', () => {
         Object.assign(r, { plugin: { settings: { ...settings, ...now }, app: {} }, agreedTo: () => ({ ok: true }), splitPhrases: async () => [], vault: { readAudio: async () => ({ ok: true, value: new TextEncoder().encode(audio) }) } });
         return r.longPorts();
     };
-    const entry = (sha = ''): JournalEntry => ({ audioPath: 'a.mp3', audioSha256: sha, split: { durationSec: 1, snapshot: { recipient: RECIPIENT, model: 'default' } } }) as unknown as JournalEntry;
+    const entry = (sha = ''): JournalEntry => ({ audioPath: 'a.mp3', audioSha256: sha, split: { durationSec: 1, snapshot: { recipient: RECIPIENT, model: 'default', maxSpeakers: 7 } } }) as unknown as JournalEntry;
     const send = (now: object) => ports(now).transcribePart(new Uint8Array([1]), 0, new AbortController().signal, entry(), async () => ({ ok: true, value: undefined }));
     beforeEach(() => { sent.calls = []; sent.first = 'timeout'; });
 
     it('goes to the recipient and model it was planned for, and a timeout is called one', async () => {
         expect(await send({})).toMatchObject({ ok: false, error: 'plaud-process-transcribe-timeout' });
         expect(sent.calls).toHaveLength(1);
+        // The speaker limit of the plan, not the one set now
+        expect(sent.calls[0].maxSpeakers).toBe(7);
     });
     it.each([[{ azureSpeechModel: 'mai-transcribe' }], [{ azureSpeechEndpoint: 'https://other.cognitiveservices.azure.com' }]])('is not sent when %o was chosen while it was being prepared', async (now) => {
         expect(await send(now)).toMatchObject({ ok: false, error: 'plaud-process-split-settings-changed' });

@@ -1545,7 +1545,7 @@ export class ProcessingRuntime {
                     if (pinned && (!sameRecipient(pinned.recipient, recipient) || pinned.model !== speechModel())) return err('plaud-process-split-settings-changed');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: names, maxSpeakers: entry.maxSpeakers,
+                    const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: SPEECH_LONG_TIMEOUT_MS, phraseNames: names, maxSpeakers: pinned?.maxSpeakers ?? entry.maxSpeakers,
                         withoutPhrases: bare, onPhrasesRefused: refused });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
