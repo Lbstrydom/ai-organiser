@@ -10,6 +10,7 @@ const LINES = [
     { at: 70, speaker: 'Ben', text: "I can't do it immediately" },
     { at: 75, speaker: 'Ben', text: "I'll do it immediately after the call" },
     { at: 80, speaker: 'Ben', text: "I'll send it right after this one" },
+    { at: 90, speaker: 'Ben', text: "I'll do it immediately following the call" },
     { at: 85, speaker: 'Ben', text: "I will do it right now as soon as we hang up" },
     { at: 100, speaker: 'Anna', text: 'I will post the link to the plan after the call ends today.' },
     { at: 200, speaker: 'Cara', text: 'So in Q4 we will take part in the garden fair with a stand.' },
@@ -29,7 +30,7 @@ describe('what was done while the meeting sat', () => {
     const shot = (over: object = {}) => act('Send Anna a picture of the label list', 'Ben', "Yeah, I'll do it immediately now.", '01:02', { state: 'done', weight: 'small', due_date: '2026-12-10', ...over });
     it('is no task when it was small and the words say it is done there and then', () => { expect(one(shot()).json.actions).toEqual([]); });
     it('stays a task when the words put it after something', () => {
-        for (const [quote, at] of [["I'll do it immediately after the call", '01:15'], ["I'll send it right after this one", '01:20'], ['I will do it right now as soon as we hang up', '01:25']]) {
+        for (const [quote, at] of [["I'll do it immediately after the call", '01:15'], ["I'll send it right after this one", '01:20'], ['I will do it right now as soon as we hang up', '01:25'], ["I'll do it immediately following the call", '01:30']]) {
             expect(one(shot({ quote, source_timecodes: [at] })).json.actions, quote).toHaveLength(1);
         }
     });
