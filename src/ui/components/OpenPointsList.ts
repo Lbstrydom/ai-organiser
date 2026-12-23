@@ -6,6 +6,7 @@
  */
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { logger } from '../../utils/logger';
 import { titleWithoutDay } from '../../utils/dateInTitle';
 import { dayString } from '../../services/filing/laterDate';
 import { describeShortDay } from '../../services/rhythm/bringBackOn';
@@ -124,7 +125,7 @@ export function mountLastTime(host: HTMLElement, plugin: AIOrganiserPlugin, path
         const wait = (on: boolean): void => { busy = on; for (const b of Array.from(box.querySelectorAll('button'))) b.disabled = on; };
         wait(true);
         status.setText('');
-        void work().catch((): Result<void> => err('write-failed')).then(async (res) => {
+        void work().catch((e: unknown): Result<void> => { logger.error('Rhythm', 'An answer or change on the list failed', e); return err('write-failed'); }).then(async (res) => {
             if (gone) return;
             status.setText(res.ok ? done : fail(res.error));
             wait(false);
