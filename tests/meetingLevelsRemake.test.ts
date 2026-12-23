@@ -22,6 +22,7 @@ import type { AIOrganiserSettings } from '../src/core/settings';
 import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { ProcessingRuntime, type NamesPort } from '../src/services/meetingPipeline/processingRuntime';
+import { isOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
 import type { NamedLines } from '../src/services/meetingPipeline/people/namesForMeeting';
 import type { RelabelRequest } from '../src/services/meetingPipeline/people/relabelActions';
 import { CHECK_HEAD } from '../src/services/prompts/meetingCheckPrompts';
@@ -229,5 +230,32 @@ describe('a remake that could not be written because actions changed', () => {
         r.stop();
         expect(ai.calls).toHaveLength(asked);
         expect(note(c)).toContain('The party is in the garden');
+    });
+});
+
+describe('a remake with names, on a note in order two', () => {
+    it('keeps one Decided, every action once and the order', async () => {
+        const { c, r, path } = await written();
+        const before = note(c);
+        expect(isOrderTwo(before)).toBe(true);
+        const deps = (r as unknown as { deps: { actions: () => unknown; names: () => unknown } }).deps;
+        deps.actions = () => ({
+            decided: async () => ok(new Set<string>()), rekeyCandidates: () => new Set<string>(), rekeyVerified: async () => new Set<string>(),
+            relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result,
+        });
+        const answer = { answers: ['a1'], labels: [{ label: 'Speaker 2', name: 'Anna' }], speakersSha256: 's', lines: LINES.map((l) => (l.speaker === 'Speaker 2' ? { ...l, speaker: 'Anna' } : l)), present: [] };
+        deps.names = () => ({
+            on: () => true, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null,
+            decideAgain: async () => ok({ do: 'go', named: answer }), keepReceipt: async () => ok([]), keepReceiptAgain: async () => ok([]), writeEnded: async () => undefined,
+            knownActions: () => ({ speakersOf: {}, filed: [], said: () => false }), keepActionNames: async () => ok(undefined),
+        });
+        const again = await r.regenerate(path, { moves: [], learned: [] });
+        r.stop();
+        expect(again.ok).toBe(true);
+        const text = note(c);
+        expect(text.match(/^## Decided$/gm)).toHaveLength(1);
+        expect(layoutGuard(text)).toEqual({ ok: true, value: 'levels' });
+        expect(isOrderTwo(text)).toBe(true);
+        expect(ids(text)).toEqual(ids(before));
     });
 });

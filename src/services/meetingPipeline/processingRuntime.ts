@@ -73,6 +73,7 @@ import { movesStillRight, planActions, type RelabelRequest } from './people/rela
 import { sameNameKey } from './people/meetingPeople';
 import { actionsForWrite, actionsHeadingFor, layoutGuard, layoutOf, moveActions, parseMeetingActions } from './meetingActions';
 import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, planSwitch, remadeNote, renderRemake, swapForRemake, untouchedActions, type RemakeLayout } from './remakeActions';
+import { isOrderTwo, toOrderOne, toOrderTwo } from './meetingNoteOrder';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { inFull } from './fullNames';
@@ -1344,21 +1345,27 @@ export class ProcessingRuntime {
             }
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
-                recompute: (current) => {
+                recompute: (raw) => {
                     const late = names.answerCounts(meetingId, answer) ?? w.addedCounts?.() ?? null;
                     if (late !== null) return err(late);
                     // The note on disk is still this meeting's: one replaced by another meeting's while the edit waited is left alone.
-                    if (isMeetingNote(current)?.meetingId !== meetingId) return err('plaud-process-note-changed');
+                    if (isMeetingNote(raw)?.meetingId !== meetingId) return err('plaud-process-note-changed');
                     // Kept out while the edit waited
                     if (!this.notePathAllowed(w.notePath)) return err('plaud-process-kept-out');
                     // Moving actions or remaking: a note that does not say clearly which heading holds its actions is not changed.
-                    if (!layoutGuard(current).ok) return err('meeting-note-layout-unclear');
+                    if (!layoutGuard(raw).ok) return err('meeting-note-layout-unclear');
+                    // Every change is made to the note in order one, and brought back to the order it had
+                    const current = toOrderOne(raw, mine);
                     // What a remake writes, for the note as it is now (a line taken out meanwhile is not written back)
                     const now = w.renderFor ? w.renderFor(current) : { rendered: w.rendered, layout: w.layout };
                     const finish = (out: string): Result<{ content: string }> => {
                         const done = finishOne(out);
-                        if (done.ok) { after = done.value.content; replaced = current; }
-                        return done;
+                        if (!done.ok) return done;
+                        const target = now.layout?.plan.target;
+                        const two = (target === undefined || target === 'levels') && (isOrderTwo(raw) || (w.swap !== undefined && target === 'levels'));
+                        after = !two ? done.value.content : done.value.content === current ? raw : toOrderTwo(done.value.content, mine);
+                        replaced = raw;
+                        return ok({ content: after });
                     };
                     const finishOne = (out: string): Result<{ content: string }> => {
                         // Actions moved without a remake: a brief note's "Your move" is made again from the stored brief; a Bottom line the
