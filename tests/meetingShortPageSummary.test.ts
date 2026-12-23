@@ -55,9 +55,10 @@ describe('the short page as a summary', () => {
         const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end, bullets: [{ lead: 'Anna', text: bullet, at: '1:00', ids: [] }] }] });
         return r.ok ? r.value.brief.levels!.topics : [];
     };
-    it('says an outcome once: the word alone when the sentence stands above', () => {
+    it('says an outcome once: no outcome line when the matter stands decided above', () => {
         const md = body();
-        expect(md).toContain('> [!note]- Supplier (01:00)\n> **Decided.**');
+        expect(md).toContain('> [!note]- Supplier (01:00)\n> - **Anna:** The move happens in spring.');
+        expect(md).not.toContain('**Decided.**');
         expect(md.match(/The pilot site moves to the new supplier/g)).toHaveLength(1);
     });
     it('does not say a label twice', () => {

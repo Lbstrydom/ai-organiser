@@ -9,6 +9,8 @@ import { matterWordsOf, plainWordsOf } from './heldTalk';
 
 type Line = { at: number; text: string };
 const CLOCK = /"\[?(\d{1,2}):([0-5]\d)\]?"/g;
+/** Where a reply names a time: an `at` field, or a list of times only (spans, source time codes). A title or a sentence is never one. */
+const TIME_FIELD = /"at"\s*:\s*"\[?\d{1,2}:[0-5]\d\]?"|\[\s*"\[?\d{1,2}:[0-5]\d\]?"(?:\s*,\s*"\[?\d{1,2}:[0-5]\d\]?")*\s*\]/g;
 /** A time in hours and minutes points to the start of its minute */
 const BEFORE_S = 30;
 const AFTER_S = 120;
@@ -28,7 +30,7 @@ function timedWords(value: unknown, out: Array<{ a: number; b: number; words: st
 export function inTalkTime(reply: string, lines: readonly Line[]): string {
     // A reply that writes any time with the hour in front uses the other two-part times as minutes:seconds
     if (lines.length === 0 || /"\[?\d+:\d{2}:\d{2}\]?"/.test(reply)) return reply;
-    const clocks = [...reply.matchAll(CLOCK)];
+    const clocks = [...reply.matchAll(TIME_FIELD)].flatMap((m) => [...m[0].matchAll(CLOCK)]);
     const end = Math.max(...lines.map((l) => l.at));
     if (clocks.length === 0 || clocks.some((m) => Number(m[1]) * 3600 + Number(m[2]) * 60 > end + AFTER_S)) return reply;
     const talk = lines.map((l) => ({ at: l.at, words: new Set(plainWordsOf(l.text)) }));
@@ -40,5 +42,5 @@ export function inTalkTime(reply: string, lines: readonly Line[]): string {
         return held >= Math.min(2, e.words.length) && held * 2 >= e.words.length;
     }).length;
     if (borne((e) => e.a * 3600 + e.b * 60) <= borne((e) => e.a * 60 + e.b)) return reply;
-    return reply.replace(CLOCK, (_all, h: string, min: string) => `"${Number(h)}:${min}:00"`);
+    return reply.replace(TIME_FIELD, (field) => field.replace(CLOCK, (_all, h: string, min: string) => `"${Number(h)}:${min}:00"`));
 }

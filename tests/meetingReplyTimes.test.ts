@@ -27,6 +27,11 @@ describe('the times of a reply', () => {
         expect(kept(inTalkTime(topics('00:40', '00:50'), LINES))).toEqual(['Crane', 'Drivers']);
         expect(inTalkTime(topics('00:40', '00:50'), LINES)).toContain('"0:40:00"');
     });
+    it('changes the time fields only, never a title or a sentence that looks like a time', () => {
+        const reply = JSON.stringify({ ...JSON.parse(topics('00:40', '00:50')), title: '09:00', note: 'at 00:30', source_timecodes: ['00:40'], spans: [['00:40', '00:50']] });
+        const got = JSON.parse(inTalkTime(reply, LINES));
+        expect([got.title, got.note, got.topics[0].at, got.source_timecodes, got.spans]).toEqual(['09:00', 'at 00:30', '0:40:00', ['0:40:00'], [['0:40:00', '0:50:00']]]);
+    });
     it('leaves minutes:seconds as written', () => {
         const reply = topics('40:10', '50:10');
         expect(inTalkTime(reply, LINES)).toBe(reply);

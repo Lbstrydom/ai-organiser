@@ -202,10 +202,11 @@ function topicsOf(raw: unknown, x: LevelsInput, kind: LevelsV1['kind'], shown: r
         const span = times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : undefined;
         const bullets: Topic['bullets'] = [];
         const how = endOf(t.end, t.at, span, decided, g);
-        // The outcome is a sentence only when the page above does not say it: else the word alone ("Decided.")
+        // An outcome line stands only when it says something the page above does not
         const above = [...shown, ...out.flatMap((o) => [...(o.end?.text ? [o.end.text] : []), ...o.bullets.map((b) => b.text)])];
         const said = how?.text !== undefined && (saidIn(how.text, above) || (how.state === 'decided' && !newNumber(how.text, above)));
-        const end = said ? { state: how!.state } : how;
+        // No bare word in its place: "Decided." over a topic that also holds views and status would claim more than was decided
+        const end = said ? undefined : how;
         let saidByEnd = false;
         for (const b of t.bullets) {
             if (briefed(b.at)) continue;
