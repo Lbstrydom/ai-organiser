@@ -52,6 +52,8 @@ export interface DiarizationOptions {
     withoutPhrases?: boolean;
     /** Azure Speech, default model: the list was refused. Awaited before the one request without it; an error stops there. */
     onPhrasesRefused?: () => Promise<Result<void>>;
+    /** Azure Speech: asked after a 504; true ends the request there, because the caller cuts the recording instead of sending it whole again. */
+    stopOnGatewayTimeout?: () => Promise<boolean>;
 }
 
 /**

@@ -394,6 +394,7 @@ export class PlaudPickerModal extends Modal {
             text.createEl('span', { text: e.notePath.slice(e.notePath.lastIndexOf('/') + 1).replace(/\.md$/i, '') });
             const line = text.createDiv({ cls: 'setting-item-description' });
             line.setText(this.stageText(e));
+            if (e.split) text.createDiv({ cls: 'setting-item-description', text: mp.processingCut.replace('{count}', String(e.split.partCount)) });
             if (e.stage === 'failed' && e.code) text.createDiv({ cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, e.code)) });
             const actions = li.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
             if (e.stage === 'failed' || e.stage === 'kept-out') {

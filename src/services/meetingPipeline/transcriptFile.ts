@@ -101,6 +101,13 @@ export function transcriptOrigin(text: string): 'plaud' | TranscriptMade | null 
     return { model, hints: count('hints'), ...(count('hints-left') > 0 ? { left: count('hints-left') } : {}), ...(/^\d{1,4}\/\d{1,4}$/.test(parts ?? '') ? { parts } : {}) };
 }
 
+/** Into how many parts the recording was cut to transcribe it; null when it went whole. */
+export function transcriptParts(text: string): number | null {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text)?.[1] ?? '';
+    const n = Number(/^aio-transcript-parts:[ \t]*(\d{1,4})[ \t]*\r?$/m.exec(fm)?.[1] ?? 0);
+    return n > 1 ? n : null;
+}
+
 export function parseTranscriptFile(text: string): ParsedTranscript | null {
     const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
     if (!fm) return null;

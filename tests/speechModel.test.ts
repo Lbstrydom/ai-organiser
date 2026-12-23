@@ -3,7 +3,7 @@
  * MAI-Transcribe opt-in for Azure Speech: the request definition (byte-identical when off), the MAI request, the phrase list,
  * the one-retry fallback and its once-per-generation latch, and the egress descriptor.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -121,6 +121,25 @@ describe('phrase list', () => {
         const base = { azureSpeechGlossary: ['x'], meetingMyNames: ['y'] };
         expect(resolveSpeechModelRequest({ ...base, azureSpeechModel: 'default' })).toEqual({});
         expect(resolveSpeechModelRequest({ ...base, azureSpeechModel: 'mai-transcribe' }).phrases).toEqual(['y', 'x']);
+    });
+});
+
+describe('a gateway timeout on a long recording', () => {
+    beforeEach(() => { mockRequestUrl.mockReset(); vi.useFakeTimers(); });
+    afterEach(() => vi.useRealTimers());
+    const send = async (status: number, stopOnGatewayTimeout?: () => Promise<boolean>): Promise<{ calls: number; error: string }> => {
+        mockRequestUrl.mockResolvedValue(fail(status, 'slow'));
+        const got = new AzureSpeechDiarizationAdapter(makePlugin()).transcribeWithDiarization(app, audio(), stopOnGatewayTimeout ? { stopOnGatewayTimeout } : {});
+        await vi.runAllTimersAsync();
+        const r = await got;
+        return { calls: mockRequestUrl.mock.calls.length, error: r.ok ? '' : String(r.error) };
+    };
+    it.each<[number, boolean | undefined, number]>([[504, true, 1], [504, false, 3], [504, undefined, 3], [503, true, 3], [429, true, 3], [408, undefined, 1], [401, true, 1]])('%s, stop %s: %s request(s)', async (status, stop, calls) => {
+        const asked = vi.fn(async () => stop === true);
+        const r = await send(status, stop === undefined ? undefined : asked);
+        expect(r.calls).toBe(calls);
+        expect(r.error).toContain(`http-${status}`);
+        if (status !== 504) expect(asked).not.toHaveBeenCalled();
     });
 });
 

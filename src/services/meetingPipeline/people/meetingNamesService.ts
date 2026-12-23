@@ -26,7 +26,7 @@ import { ANSWER_CHANGED, type NamesDecision } from '../processingQueue';
 import { cleanSpeakerName, isGenericSpeaker, labelledTranscript } from '../speakerLabels';
 import { correctLines, parseCorrections, rememberedLines } from '../transcriptCorrections';
 import type { SpellingFix } from '../transcriptDiff';
-import { distinctSpeakers, parseTranscriptFile, transcriptOrigin, type TranscriptMade, type TranscriptLine } from '../transcriptFile';
+import { distinctSpeakers, parseTranscriptFile, transcriptOrigin, transcriptParts, type TranscriptMade, type TranscriptLine } from '../transcriptFile';
 import {
     answerPatch, answerState, fullerName, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
     type CombinedPeople, type PeoplePatch, type Person,
@@ -73,6 +73,8 @@ export interface NamesView {
     audioPath: string | null;
     /** Where the words of the transcript come from, when its file says so */
     origin: 'plaud' | TranscriptMade | null;
+    /** The recording was cut into this many parts, so a voice may have two labels; null when it went whole */
+    cutInto: number | null;
     here: boolean;
     finished: boolean;
     canSuggest: boolean;
@@ -798,6 +800,7 @@ export class MeetingNamesService {
             folder: note && newest.has(note.folder) ? note.folder : null,
             audioPath: this.audioOf(path, entry, text.ok ? text.value : null),
             origin: source.ok && source.value !== null ? transcriptOrigin(source.value) : null,
+            cutInto: source.ok && source.value !== null ? transcriptParts(source.value) : null,
             here: entry !== undefined, finished, actions,
             canSuggest: entry !== undefined && isWaitingForNames(entry) && generic.length > 0 && distinctSpeakers(lines).length > 1,
             readOnly: this.store.health().readOnly,

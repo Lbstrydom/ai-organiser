@@ -398,6 +398,19 @@ describe('import as auto: Plaud transcript, audio only when it has none', () => 
         expect(rig.store.ledger.entries[REC_B.id]?.audio).toBeUndefined();
     });
 
+    it('fetches the audio when Plaud made no transcript at all, and "transcript" does not', async () => {
+        rig.cli.failTranscript.set(REC_A.id, 'plaud-transcript-none');
+        const r = await svc.importMany([REC_A]);
+        expect(r.ok && r.value.items[0]).toMatchObject({ status: 'imported' });
+        expect(rig.cli.transcriptCalls).toEqual([REC_A.id]);
+        expect(rig.cli.audioUrlCalls).toEqual([REC_A.id]);
+        rig.settings.importAs = 'transcript';
+        rig.cli.failTranscript.set(REC_B.id, 'plaud-transcript-none');
+        const t = await svc.importMany([REC_B]);
+        expect(t.ok && t.value.items[0]).toMatchObject({ status: 'failed', code: 'plaud-transcript-none' });
+        expect(rig.cli.audioUrlCalls).toEqual([REC_A.id]);
+    });
+
     it('says so when the people named before the import have no place, and only then', async () => {
         rig.cli.failTranscript.set(REC_A.id, 'plaud-transcript-empty');
         const r = await svc.importMany([REC_A, REC_B], { present: { [REC_A.id]: [{ name: 'Anna Berg' }], [REC_B.id]: [{ name: 'Anna Berg' }] } });

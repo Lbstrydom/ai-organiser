@@ -67,6 +67,23 @@ describe('parseTranscript', () => {
     it('is empty, not readable, with no segments', () => {
         expect(parseTranscript('Transcript: T\n\n')).toEqual({ ok: false, error: 'plaud-transcript-empty' });
     });
+    it.each([
+        ['No "transaction" transcript for this recording. Available: (none).', 'plaud-transcript-none'],
+        ['No "transaction" transcript for this recording. Available: outline, mark_memo.', 'plaud-transcript-none'],
+        ['The "transaction" transcript is not available for this recording.', 'plaud-transcript-empty'],
+    ])('says there is no transcript: %s', (line, error) => {
+        expect(parseTranscript(`${line}\n`)).toEqual({ ok: false, error });
+    });
+    it.each([
+        'No "outline" transcript for this recording. Available: (none).',
+        'No "transaction" transcript for this recording.',
+        'No "transaction" transcript for this recording. Available: (none).\nSomething else',
+        'Note: No "transaction" transcript for this recording. Available: (none).',
+        '✗ [FETCH_FAILED] Failed to fetch transcript.',
+        '',
+    ])('anything but those exact sentences stays unreadable: %s', (text) => {
+        expect(parseTranscript(`${text}\n`)).toEqual({ ok: false, error: 'plaud-output-unreadable' });
+    });
     it('refuses text that could open structure in a note', () => {
         expect(parseTranscript('Transcript: T\n\n[00:01 - 00:02] A: <!-- aio:capture -->\n').ok).toBe(false);
         expect(parseTranscript('Transcript: T\n\n[00:01 - 00:02] A: <% tp.file %>\n').ok).toBe(false);

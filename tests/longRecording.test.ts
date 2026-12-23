@@ -49,9 +49,16 @@ describe('journal split record', () => {
         expect(j.status).toBe('ok');
         if (j.status === 'ok') expect(j.journal.entries.p1.split?.done['0'].sha256).toBe('h');
     });
+    it('keeps that its parts go one at a time, over a restart', () => {
+        const j = decodeJournal({ v: 1, entries: { p1: baseEntry({ split: { ...rec, oneAtATime: true } }) } });
+        expect(j.status === 'ok' && j.journal.entries.p1.split?.oneAtATime).toBe(true);
+        const plain = decodeJournal({ v: 1, entries: { p1: baseEntry({ split: rec }) } });
+        expect(plain.status === 'ok' && plain.journal.entries.p1.split).toEqual(rec);
+    });
     it('anything off is corrupt, never repaired', () => {
         const bad = (s: unknown): string => decodeJournal({ v: 1, entries: { p1: { ...baseEntry(), split: s } } }).status;
         expect(bad({ ...rec, partCount: 0 })).toBe('corrupt');
+        expect(bad({ ...rec, oneAtATime: 'yes' })).toBe('corrupt');
         expect(bad({ ...rec, done: { '9': { sha256: 'h', model: 'default' } } })).toBe('corrupt');
         expect(bad({ ...rec, snapshot: { ...SNAP, model: 'gpt' } })).toBe('corrupt');
         expect(bad('x')).toBe('corrupt');

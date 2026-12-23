@@ -44,6 +44,10 @@ export function parseRecent(stdout: string): Result<PlaudRecording[]> {
     return ok(rows);
 }
 
+/** The CLI's two sentences for a recording without a transcript (it prints them as an answer, not as an error): none was made, or it is not ready. */
+const NO_TRANSCRIPT = /^No "transaction" transcript for this recording\. Available: (?:\(none\)|\w+(?:, \w+)*)\.$/;
+const NOT_READY = 'The "transaction" transcript is not available for this recording.';
+
 export interface ParsedTranscript {
     title: string;
     /** The segment lines exactly as printed */
@@ -56,6 +60,9 @@ export interface ParsedTranscript {
  * transcript: a half transcript would look complete.
  */
 export function parseTranscript(stdout: string): Result<ParsedTranscript> {
+    const said = stdout.trim();
+    if (NO_TRANSCRIPT.test(said)) return err('plaud-transcript-none');
+    if (said === NOT_READY) return err('plaud-transcript-empty');
     const all = lines(stdout);
     let i = 0;
     while (i < all.length && all[i].trim() === '') i++;
