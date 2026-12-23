@@ -553,8 +553,8 @@ export class MeetingActionsReviewModal extends Modal {
     private async run(sel: Selection[], what: 'send' | 'dismiss' | 'not-mine'): Promise<void> {
         const t = this.plugin.t.meetingPipeline;
         if (this.busy || sel.length === 0) return;
-        // The choices stay, unless the actions moved to other people since this window read them: then it reads them again.
-        const refused = (code: string): boolean => { new Notice(formatGuidance(describeError(this.plugin.t, code)), 9000); return code !== ACTIONS_CHANGED; };
+        // The choices stay. When the actions moved, or one was decided elsewhere, since this window read them, it reads them again.
+        const refused = (code: string): boolean => { new Notice(formatGuidance(describeError(this.plugin.t, code)), 9000); return code !== ACTIONS_CHANGED && code !== STATUS_CHANGED; };
         this.busy = true;
         const kept: string[] = [];
         try {

@@ -72,7 +72,7 @@ export function insertItem(text: string, spec: SectionSpec, raw: string): { text
         let under = false;
         while (at < read.end) {
             if (/^[ \t]+\S/.test(stripCr(lines[at]))) under = true;
-            else if (under && stripCr(lines[at]) === '') {
+            else if (under && !hidden[at] && stripCr(lines[at]) === '') {
                 // A blank line between two indented paragraphs of the same item stays inside it.
                 let next = at + 1;
                 while (next < read.end && stripCr(lines[next]) === '') next++;

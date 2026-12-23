@@ -169,7 +169,9 @@ describe('raise, then Undo', () => {
         const sel = await rowOf('aio-aaaaaa');
         const raised = await s.dismissForRaise(sel);
         if (!raised.ok) throw new Error(raised.error);
-        await s.settle([sel], 'not-mine');
+        // Undone, then decided again from the list as it now is: the raise is no longer the latest entry
+        expect((await s.undoRaise(sel, raised.value)).ok).toBe(true);
+        expect((await s.settle([await rowOf('aio-aaaaaa')], 'not-mine')).ok).toBe(true);
         expect(await s.undoRaise(sel, raised.value)).toEqual(err(STATUS_CHANGED));
         expect(await s.undoRaise(sel, { ...raised.value, rev: 9 })).toEqual(err(STATUS_CHANGED));
     });

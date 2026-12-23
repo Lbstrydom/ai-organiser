@@ -209,3 +209,36 @@ describe('on', () => {
         expect(partsOf(note(c))).toEqual({ kind: 'valid', parts: KEPT });
     });
 });
+
+describe('two remakes of one meeting at once', () => {
+    it('each writes back the parts of its own reading', async () => {
+        const c = make(ON);
+        await seedMeeting(c, 1, LINES);
+        const r = await run(c);
+        choose(c, KEPT);
+        const reading = (title: string) => ({ ...FOUND, parts: [{ ...PARTS[0], title }, PARTS[1]], risks: [{ text: `Rain on the day, ${title}`, part: 'T1' }] });
+        const inner = r as unknown as { generate(...a: unknown[]): Promise<unknown> };
+        const real = inner.generate.bind(r);
+        let started = 0;
+        let release = (): void => undefined;
+        const secondMade = new Promise<void>((done) => { release = done; });
+        let one: Promise<unknown> = Promise.resolve();
+        // The first remake goes on only after the second made its text, and writes first
+        inner.generate = async (...a: unknown[]) => {
+            const first = ++started === 1;
+            const out = await real(...a);
+            if (first) await secondMade; else { release(); await one.catch(() => undefined); }
+            return out;
+        };
+        found = reading('The hedge row');
+        one = r.regenerate(c.journal().rec1.notePath);
+        await vi.waitFor(() => expect(count(isWhole)).toBe(2));
+        found = reading('The boundary');
+        const two = r.regenerate(c.journal().rec1.notePath);
+        await Promise.all([one, two]);
+        r.stop();
+        const text = note(c);
+        expect(text).toContain('Rain on the day, The hedge row');
+        expect(text).toContain('00:00-00:40 The hedge row"');
+    });
+});

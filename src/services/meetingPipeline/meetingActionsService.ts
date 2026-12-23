@@ -28,7 +28,7 @@ import { ownerHeading } from './meetingNoteFormat';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { dropMeetingIndex } from '../rhythm/personMeetings';
-import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, rememberRemote, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decidedSince, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, rememberRemote, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -542,6 +542,8 @@ export class MeetingActionsService {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
         if (this.outdated(selected)) return err(ACTIONS_CHANGED);
         let ledger = this.store.get();
+        // Decided in another window since this one read: nothing of this press is written
+        if (selected.some(({ row }) => decidedSince(ledger, row.key, row.seen))) return err(STATUS_CHANGED);
         const logs: LogRecord[] = [];
         for (const sel of selected) {
             const made = await this.record(sel, decision, decision === 'dismiss' ? 'dismissed' : 'not-mine');
@@ -627,6 +629,14 @@ export class MeetingActionsService {
         return this.undoDismissed([{ sel, receipt }]);
     }
 
+    /** One export in flight per action; a line already sent is not sent again unless it changed since. */
+    private async alreadySent(ledger: MeetingActionsLedger, sel: Selection): Promise<boolean> {
+        const latest = currentRevision(ledger, sel.row.key);
+        if (!latest) return false;
+        if (latest.state === 'queued') return true;
+        return latest.state === 'sent' && latest.fingerprint === await actionFingerprint(sel.row.line, sel.kind ?? 'next_action', sel.claimed === true || latest.claimed === true);
+    }
+
     /** Send the selected actions: ledger first (queued, with export ids), then the outbox commit, then the send. */
     send(selected: readonly Selection[], today = new Date().toISOString().slice(0, 10)): Promise<Result<SendOutcome>> {
         return this.serial(() => this.sendNow(selected, today));
@@ -644,14 +654,17 @@ export class MeetingActionsService {
         const tasks: Array<Omit<ApprovedTask, 'state'>> = [];
         const refused: Array<{ key: string; code: string }> = [];
         const made = new Map<string, FiledProject>();
+        // An action on its way or sent as it stands is passed over below; any other decision made since this window read refuses the press,
+        // before anything is written.
+        for (const sel of selected) {
+            if (decidedSince(ledger, sel.row.key, sel.row.seen) && !await this.alreadySent(ledger, sel)) return err(STATUS_CHANGED);
+        }
         for (const sel of selected) {
             const { row, meeting } = sel;
             if (!meeting.meetingId || !row.line.blockId || row.key === '') continue;
             const kind: ActionKind = sel.kind ?? 'next_action';
-            // A stale window or a double submit must not queue a second export: the line as it is now already has a live or sent revision.
-            const latest = currentRevision(ledger, row.key);
-            // One export in flight per action; an already-sent line is not sent again unless it changed since.
-            if (latest && (latest.state === 'queued' || (latest.state === 'sent' && latest.fingerprint === await actionFingerprint(row.line, kind, sel.claimed === true || latest.claimed === true)))) continue;
+            // A stale window or a double submit must not queue a second export
+            if (await this.alreadySent(ledger, sel)) continue;
             const choice = sel.as;
             // The window offers a choice only while this is on and only on the person's own or unowned action; a caller that skips that is refused.
             if (choice && (!s.meetingActionChoices || kind !== 'next_action' || row.ownerKind === 'other')) { refused.push({ key: row.key, code: 'meeting-choices-off' }); continue; }
