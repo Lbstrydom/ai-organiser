@@ -9,6 +9,7 @@ import { ACTIONS_GUIDANCE, AWAY_LINE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, N
 import { replaceOwnedBlocks } from './meetingNoteWriter';
 import type { ExecBriefV1 } from './execBrief';
 import { keepLevelsSections, type LevelsKept } from './levelsKeep';
+import { isOrderTwo, toOrderOne, toOrderTwo } from './meetingNoteOrder';
 import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions, unbolded, withoutLevelsMarks } from './meetingActions';
 import { entryOf, partsOf, withParts, type StoredPart } from './meetingParts';
 
@@ -33,6 +34,7 @@ const sectionOf = (text: string, heading?: string): string | null => { const s =
  */
 export function untouchedActions(note: string, myNames: readonly string[], decided: ReadonlySet<string> | null, written: ReadonlyArray<{ person: string; line: string; under?: string[]; away?: true }> | null): string | null {
     if (decided === null || decided.size > 0) return null;
+    note = toOrderOne(note, myNames);
     // An information note with no section has no list to keep, whether or not an empty one was ever recorded
     const bare = layoutOf(note) === 'info' && sectionOf(note) === null && parseMeetingActions(note, myNames, false).lines.length === 0;
     if (written === null && !bare) return null;
@@ -129,7 +131,8 @@ function headingLines(lines: readonly string[], text: string): number[] {
  * note's own layout outside fenced code, and no line of the other one. Otherwise the note keeps its layout, and the plan says why. Two
  * layouts with one heading need no rename. A note whose layout is unclear is refused outright.
  */
-export function planLayout(note: string, wanted: Layout, switching = false): LayoutPlan {
+export function planLayout(shown: string, wanted: Layout, switching = false): LayoutPlan {
+    const note = toOrderOne(shown, []);
     const current = layoutOf(note);
     if (!layoutGuard(note).ok) return { current, target: current, edit: null, refused: 'layout-unknown' };
     if (current === 'info' && wanted === 'levels' && !switching) return { current, target: current, edit: null };
@@ -256,6 +259,14 @@ export const renderRemake = (content: NoteContent, plan: LayoutPlan, opts: Rende
  * then {@link finishRemake}. `plaud-process-note-changed`: the note no longer is what the remake was made for.
  */
 export function remadeNote(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {
+    const one = toOrderOne(current, myNames);
+    const done = remadeInOrderOne(one, rendered, how, myNames);
+    // Order two: a note that has it keeps it, and a list nobody acted on is written in it. A list someone acted on stays where it stands.
+    if (!done.ok || how.layout.plan.target !== 'levels' || !(isOrderTwo(current) || how.untouched !== null)) return done;
+    return ok(done.value === one ? current : toOrderTwo(done.value, myNames));
+}
+
+function remadeInOrderOne(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {
     const blocks = replaceOwnedBlocks(current, how.layout.keep ? keepLevelsSections(current, rendered, how.layout.keep, how.untouched === null, how.layout.brief?.levels?.moved) : rendered);
     const next = blocks === null ? null : how.untouched !== null ? swapForRemake(blocks, how.untouched, rendered, how.layout) : how.lean ? withoutGuidance(blocks) : blocks;
     return next === null ? err('plaud-process-note-changed') : finishRemake(current, next, how.layout, myNames);

@@ -3,6 +3,7 @@
  * person changed by hand is never replaced or removed, and nothing outside the block is rewritten.
  */
 import { err, ok, type Result } from '../../../core/result';
+import { actionAreas } from '../meetingNoteOrder';
 import { actionsBounds, actionsHeadingOf } from '../meetingActions';
 import { GLANCE_CLOSE, VOICE_CLOSE } from '../meetingNoteFormat';
 import { eolOf } from '../../../utils/smallHelpers';
@@ -138,7 +139,8 @@ function insertBlock(kind: BlockKind, lines: string[], block: readonly string[])
     const below = kind.below === undefined ? undefined : plain.find(([, l]) => l === kind.below);
     const above = kind.above === undefined ? undefined : plain.find(([, l]) => l.startsWith(kind.above!));
     const close = plain.find(([, l]) => l === GLANCE_CLOSE || l === VOICE_CLOSE);
-    const bounds = actionsBounds(lines, actionsHeadingOf(lines.join('\n')));
+    const areas = actionAreas(lines);
+    const bounds = areas.length > 0 ? { start: areas[0].start, end: areas[areas.length - 1].end } : actionsBounds(lines, actionsHeadingOf(lines.join('\n')));
     const at = above ? above[0] : kind.above !== undefined ? (bounds ? bounds.end : lines.length)
         : below ? below[0] + 1 : kind.below !== undefined ? lines.length : close ? close[0] + 1 : bounds ? bounds.start : lines.length;
     const before = lines.slice(0, at);

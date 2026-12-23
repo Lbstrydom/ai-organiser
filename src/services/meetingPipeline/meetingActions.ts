@@ -5,6 +5,8 @@
 import * as yaml from 'js-yaml';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { err, ok, type Result } from '../../core/result';
+import { MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
+import { actionAreas, inOrderOne, ownHeading } from './meetingNoteOrder';
 import { ACTIONS_HEADING, ASKED_HEADING, AWAY_LINE, LAYOUT_KEY, NEXT_STEPS_HEADING, NO_OWNER, fencedLines, hasStoredBrief, isLevels, isStoredLayout, layoutEvidence, plainLine, sectionEnd, withLayoutKey, type Layout } from './meetingNoteFormat';
 
 export type OwnerKind = 'mine' | 'other' | 'unassigned';
@@ -142,7 +144,13 @@ function headingLines(text: string, heading: string): number {
 export function layoutGuard(text: string): Result<Layout> {
     const p = layoutProperty(text);
     if (p.kind === 'unreadable') return err('meeting-note-layout-unclear');
-    if (p.kind === 'value' && isStoredLayout(p.value)) return headingLines(text, actionsHeadingFor(p.value)) > 1 ? err('meeting-note-layout-unclear') : ok(p.value);
+    if (p.kind === 'value' && isStoredLayout(p.value)) {
+        const own = headingLines(text, actionsHeadingFor(p.value));
+        const areas = p.value === 'levels' ? [MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING].map((h) => headingLines(text, h)) : [];
+        // One place or the areas, each once: with both, a write would reach only one of them
+        const unclear = own > 1 || areas.some((n) => n > 1) || (own > 0 && areas.some((n) => n > 0));
+        return unclear ? err('meeting-note-layout-unclear') : ok(p.value);
+    }
     if (p.kind === 'value' && p.value !== 'classic') return err('meeting-note-layout-unclear');
     return hasStoredBrief(layoutEvidence(text)) ? err('meeting-note-layout-unclear') : ok('classic');
 }
@@ -159,7 +167,9 @@ export function repairLayout(text: string): string | null {
     const own = headingLines(text, actionsHeadingFor(layout));
     // The heading of another layout beside it would leave two places the actions could be
     const other = headingLines(text, layout === 'levels' ? NEXT_STEPS_HEADING : ACTIONS_HEADING);
-    if ((layout === 'info' ? own > 1 : own !== 1) || other !== 0) return null;
+    // A levels note in order two has its areas in place of the one heading
+    const split = layout === 'levels' && own === 0 && [MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING].some((h) => headingLines(text, h) > 0);
+    if ((layout === 'info' ? own > 1 : own !== 1 && !split) || other !== 0) return null;
     const out = withLayoutKey(text, layout);
     // The actions under that heading must read, with no block id given twice (plan D6b)
     return out !== null && layoutGuard(out).ok && parseMeetingActions(out, [], false).duplicateIds.size === 0 ? out : null;
@@ -214,12 +224,34 @@ export function whyLineOf(lines: readonly string[], fenced: readonly boolean[], 
     return -1;
 }
 
+/** A stretch of the note that holds actions, and the owner its lines have before any `###` line: the areas of order two carry it */
+interface Held { lines: string[]; first: number; fenced: boolean[]; owner: string; mine: boolean }
+
+/** Every place actions stand, in note order: the `## Actions` section, and the areas of a note in order two. Reading takes them all. */
+function actionPlaces(text: string, myNames: readonly string[]): Held[] {
+    const all = text.split(/\r?\n/);
+    const one = actionsSection(text);
+    const places: Held[] = one ? [{ ...one, owner: '', mine: false }] : [];
+    if (layoutOf(text) !== 'levels' && layoutEvidence(text) !== 'levels') return places;
+    const fenced = fencedLines(all);
+    for (const a of actionAreas(all, fenced)) {
+        places.push({ lines: all.slice(a.start + 1, a.end), first: a.start + 2, fenced: fenced.slice(a.start + 1, a.end), owner: a.kind === 'mine' ? ownHeading(myNames) : a.kind === 'nobody' ? NO_OWNER : '', mine: a.kind === 'mine' });
+    }
+    return places.sort((a, b) => a.first - b.first);
+}
+
 export function parseMeetingActions(text: string, myNames: readonly string[], voice: boolean): ParsedActions {
-    const section = actionsSection(text);
     const levels = isLevels(layoutOf(text));
     const out: ActionLine[] = [];
-    if (!section) return { lines: out, duplicateIds: new Set() };
-    let heading = '';
+    for (const place of actionPlaces(text, myNames)) linesOf(place, levels, myNames, voice, out);
+    const seen = new Set<string>();
+    const dup = new Set<string>();
+    for (const l of out) if (l.blockId) { if (seen.has(l.blockId)) dup.add(l.blockId); seen.add(l.blockId); }
+    return { lines: out, duplicateIds: dup };
+}
+
+function linesOf(section: Held, levels: boolean, myNames: readonly string[], voice: boolean, out: ActionLine[]): void {
+    let heading = section.owner;
     let away = false;
     let top: { line: number; until: number } | null = null;
     section.lines.forEach((raw, i) => {
@@ -247,12 +279,8 @@ export function parseMeetingActions(text: string, myNames: readonly string[], vo
         if (clean === '') return;
         const k = levels ? whyLineOf(section.lines, section.fenced, i) : -1;
         const why = k < 0 ? undefined : WHY_LINE.exec(section.lines[k])![2].trim();
-        out.push({ ...(why ? { why } : {}), ...(dueNeeded ? { dueNeeded: true as const } : {}), ...(away ? { away: true as const } : {}), ...(id ? { blockId: id } : {}), text: clean, ...(due ? { due } : {}), ...(at ? { at } : {}), ticked: m[1] !== ' ', heading, ownerKind: ownerKindOf(heading, myNames, voice), line: section.first + i, ...(under === undefined ? {} : { under }) });
+        out.push({ ...(why ? { why } : {}), ...(dueNeeded ? { dueNeeded: true as const } : {}), ...(away ? { away: true as const } : {}), ...(id ? { blockId: id } : {}), text: clean, ...(due ? { due } : {}), ...(at ? { at } : {}), ticked: m[1] !== ' ', heading, ownerKind: section.mine && heading === section.owner ? 'mine' : ownerKindOf(heading, myNames, voice), line: section.first + i, ...(under === undefined ? {} : { under }) });
     });
-    const seen = new Set<string>();
-    const dup = new Set<string>();
-    for (const l of out) if (l.blockId) { if (seen.has(l.blockId)) dup.add(l.blockId); seen.add(l.blockId); }
-    return { lines: out, duplicateIds: dup };
 }
 
 /**
@@ -262,7 +290,10 @@ export function parseMeetingActions(text: string, myNames: readonly string[], vo
  * group is {@link NO_OWNER} and comes before it.
  */
 export function moveActions(text: string, moves: ReadonlyMap<string, string>, mine = ''): string | null {
-    if (moves.size === 0) return text;
+    return moves.size === 0 ? text : inOrderOne(text, [mine], (one) => moveInSection(one, moves, mine));
+}
+
+function moveInSection(text: string, moves: ReadonlyMap<string, string>, mine: string): string | null {
     const section = actionsSection(text);
     if (!section) return null;
     const all = text.split('\n');
@@ -353,7 +384,7 @@ export function withoutLevelsMarks(text: string): string {
 
 /** 1-based line of the Actions heading, or null when the note has no such section or nothing in it to decide on. */
 export function actionsHeadingLine(text: string): number | null {
-    return parseMeetingActions(text, [], false).lines.length > 0 ? (actionsSection(text)?.first ?? 0) - 1 : null;
+    return parseMeetingActions(text, [], false).lines.length > 0 ? (actionPlaces(text, [])[0]?.first ?? 0) - 1 : null;
 }
 
 const normaliseText = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim();

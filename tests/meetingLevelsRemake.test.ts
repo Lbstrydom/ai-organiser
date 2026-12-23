@@ -181,7 +181,8 @@ describe('a meeting note in levels', () => {
         r.stop();
         expect(again).toMatchObject({ ok: true });
         expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'levels' });
-        expect(note(c)).toMatch(/^## Actions$/m);
+        // Nothing to act on: order two leaves the empty parts out
+        expect(note(c)).not.toMatch(/^## (Actions|Your actions|Needs an owner|Other people's actions)$/m);
         expect(note(c)).not.toContain('## Asked of you');
         // The talk is not read again for a change of kind, so the switch adds no action
         expect(note(c)).not.toContain('Order the hedge plants');
@@ -189,7 +190,9 @@ describe('a meeting note in levels', () => {
 
     it('turns back into a classic note when the setting is off, with every action kept', async () => {
         const { c, r, path } = await written();
-        const before = note(c).replace('Call the neighbour', 'Call the neighbour on Monday');
+        // The action line itself: a topic says the same words earlier in the note
+        const before = note(c).replace(/^(- \[ \] .*)Call the neighbour/m, '$1Call the neighbour on Monday');
+        expect(before).not.toBe(note(c));
         c.files.set(path, before);
         c.plugin.settings.meetingLevelsLayout = false;
         const again = await r.regenerate(path);
