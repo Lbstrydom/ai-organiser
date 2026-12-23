@@ -17,6 +17,8 @@ export const LEVELS_HEADING = {
 /** What a stored brief holds more for the layouts in levels; its Decided, Still open and later notes stand where the brief's do. */
 export interface LevelsV1 {
     kind: 'levels' | 'info';
+    /** The day of the meeting, or '' when unknown. Absent in a brief made before the page carried it: that one renders as it always did */
+    day?: string;
     topics: Topic[];
     /** "Also said": every row nothing else shows */
     also: Line[];
@@ -31,12 +33,14 @@ export interface LevelsV1 {
     terms?: Term[];
 }
 export interface Term { term: string; text: string; at?: string }
-export interface Topic { title: string; at?: string; bullets: Array<{ lead?: string; text: string; at?: string }> }
+/** How a topic ended; `none`: no outcome was stated */
+export interface TopicEnd { state: 'decided' | 'open' | 'info' | 'none'; text?: string }
+export interface Topic { title: string; at?: string; end?: TopicEnd; bullets: Array<{ lead?: string; text: string; at?: string }> }
 export interface Change { id: string; text: string; from?: string; who?: string; at?: string }
 /** `id`: the open question of the reading it answers, which then has no line of its own */
 export interface QA { id?: string; q: string; a?: string; at?: string }
 /** `bullets`: the most under one topic of an information meeting that teaches; a working meeting takes {@link WORKING_BULLETS} */
-export const LEVELS_BOUNDS = { topics: 14, bullets: 8, changes: 8, meaning: 5, questions: 12, terms: 10, title: 80, lead: 40, text: 280 } as const;
+export const LEVELS_BOUNDS = { topics: 14, bullets: 8, changes: 8, meaning: 5, questions: 12, terms: 10, title: 80, lead: 40, text: 280, short: 5, shortWords: 120 } as const;
 export const WORKING_BULLETS = 6;
 
 export type SectionId = 'bottom' | 'decided' | 'open' | 'next' | 'agenda' | 'worth' | 'added' | 'detail';

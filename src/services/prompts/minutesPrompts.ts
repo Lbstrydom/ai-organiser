@@ -263,6 +263,8 @@ ${levels ? `- An action needs someone who takes it on, is asked to do it, or agr
 - Write in a text only what was said. Never add that something was not said, not stated or not taken on: the fields show that.
 - Keep the names. When an action is to ask, contact, inform or hand over to a person, its text names that person as they were called, not only their role: "Ask Maria Berg, the system administrator, to ...". When the meeting was not sure who it is, or named someone else for it later, name everyone who was mentioned for it and say that it is not certain.
 ${levels ? `- Work that the meeting AGREED must be done but left open who does it ("this must be repaired, yes, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question. One person saying that something must or should happen, with nobody agreeing to do it, is not: that is "proposed".
+- The text of an action is understood on its own, away from the meeting: it names the thing, the person or the project it is about, never only "it", "this" or "the list".
+- "awaited" of an action: "yes" when the talk shows that someone waits for it or that other work cannot go on without it; "no" otherwise.
 - open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action (but the one question about a handed-out list), and nothing about these minutes themselves. Give quote and source_timecodes as below.
 ` : `- Work that the meeting said must be done but that nobody took on ("this must be repaired, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question.
 - open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action, and nothing about these minutes themselves. Give quote and source_timecodes as below.
@@ -449,7 +451,7 @@ Language: ${outputLanguage}.`;
 /** The schema with the fields the evidence needs; with meaning, `understanding` comes first and `actions` last. */
 function evidenceSchema(schema: string, meaning: boolean, functions: boolean, levels: boolean): string {
     const fields = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | withdrawn"\n';
-    const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | unowned | proposed | waiting | withdrawn' + (levels ? ' | done' : '') + '"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
+    const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | unowned | proposed | waiting | withdrawn' + (levels ? ' | done' : '') + '"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + (levels ? ',\n      "awaited": "yes | no"' : '') + '\n';
     const plain = '      "source_timecodes": []\n';
     const at = schema.indexOf('  "actions": [');
     const end = schema.indexOf('  "risks": [');

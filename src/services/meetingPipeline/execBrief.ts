@@ -609,9 +609,11 @@ function isLevelsPart(x: unknown): x is NonNullable<ExecBriefV1['levels']> {
     const b = LEVELS_BOUNDS;
     const at = (v: unknown): boolean => v === undefined || (typeof v === 'string' && CLOCK.test(v));
     const opt = (v: unknown, max: number): boolean => v === undefined || plain(v, max);
+    const end = (v: unknown): boolean => v === undefined || (isRecord(v) && /^(?:decided|open|info|none)$/.test(String(v.state)) && opt(v.text, b.text));
+    if (x.day !== undefined && !(typeof x.day === 'string' && /^(?:\d{4}-\d{2}-\d{2})?$/.test(x.day))) return false;
     const list = (v: unknown, max: number, each: (r: Record<string, unknown>) => boolean): boolean => Array.isArray(v) && v.length <= max && v.every((r) => isRecord(r) && each(r));
     if (x.next !== undefined && !(typeof x.next === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.next))) return false;
-    if (!list(x.topics, b.topics, (t) => plain(t.title, b.title) && at(t.at) && list(t.bullets, b.bullets, (p) => opt(p.lead, b.lead) && plain(p.text, b.text) && at(p.at)))) return false;
+    if (!list(x.topics, b.topics, (t) => plain(t.title, b.title) && at(t.at) && end(t.end) && list(t.bullets, b.bullets, (p) => opt(p.lead, b.lead) && plain(p.text, b.text) && at(p.at)))) return false;
     if (x.changes !== undefined && !(list(x.changes, b.changes, (c) => typeof c.id === 'string' && ID.test(c.id) && plain(c.text, b.text) && opt(c.from, b.text) && opt(c.who, b.text) && at(c.at))
         && new Set((x.changes as Array<{ id: string }>).map((c) => c.id)).size === (x.changes as unknown[]).length)) return false;
     if (x.meaning !== undefined && !list(x.meaning, b.meaning, (m) => plain(m.text, b.text) && at(m.at))) return false;
@@ -630,7 +632,7 @@ export const isExecBrief = (v: unknown): v is ExecBriefV1 => isStoredExecBrief(v
  */
 export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     if (!isRecord(v) || v.v !== 1 || v.emphasis !== 'default') return false;
-    if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > BRIEF_BOUNDS.bullets) return false;
+    if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > (v.levels === undefined ? BRIEF_BOUNDS.bullets : LEVELS_BOUNDS.short)) return false;
     // A short page's bullet carries its reason, so it may run as long as a topic's line
     const chars = v.levels === undefined ? BRIEF_BOUNDS.bulletChars : LEVELS_BOUNDS.text;
     for (const b of v.bottom) {

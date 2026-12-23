@@ -67,34 +67,43 @@ export function plaudScheduleWanted(settings: FlagSettings & Pick<AIOrganiserSet
  */
 export function plaudTranscriptRoots(settings: AIOrganiserSettings): string[] {
     if (!plaudImportActive(settings)) return [];
-    return [plaudSidecarFolder(settings)];
+    return plaudSidecarHomes(settings);
 }
 
-type FolderSettings = Pick<AIOrganiserSettings, 'sweepInboxFolders'>;
+interface PlaudHome {
+    /** The folder under the normal output root */
+    usual(settings: AIOrganiserSettings): string;
+    /** The subfolder of the plugin folder used instead of a folder inside an inbox */
+    fallback: string;
+}
+
+const SIDECAR_HOME: PlaudHome = { usual: (s) => `${getTranscriptFullPath(s)}/${PLAUD_SIDECAR_SUBFOLDER}`, fallback: 'Plaud transcripts' };
+const AUDIO_HOME: PlaudHome = { usual: (s) => `${getOutputSubfolderPath(s, DEFAULT_RECORDING_FOLDER)}/${PLAUD_AUDIO_SUBFOLDER}`, fallback: 'Plaud recordings' };
 
 /**
- * Where a generated file may live: the usual output folder, unless that sits inside an inbox folder (a vault whose output root IS the inbox).
- * A file there would be read as a bare capture, so it goes under the plugin's own folder instead and the person is never asked to move anything.
+ * Every folder such a file may be read from, the one new files go to first. A usual folder inside an inbox folder is never one of them (a
+ * file there would be read as a bare capture); the plugin folder's fallback always is, so changing the output root leaves no file behind.
+ * `has` says the vault already holds the fallback folder: new files then keep going there, so they are not split over two folders.
  */
-function outsideInbox(settings: AIOrganiserSettings & FolderSettings, usual: string, fallbackName: string): string {
+function homes(settings: AIOrganiserSettings, home: PlaudHome, has?: (folder: string) => boolean): string[] {
     const inboxes = settings.sweepInboxFolders.map(normalisePath).filter((f) => f !== '');
-    const folder = normalisePath(usual);
-    if (!inboxes.some((f) => isInsideOrEqual(folder, f))) return folder;
-    return normalisePath(resolvePluginPath(settings, fallbackName, fallbackName));
+    const usual = normalisePath(home.usual(settings));
+    const fallback = normalisePath(resolvePluginPath(settings, home.fallback, home.fallback));
+    if (inboxes.some((f) => isInsideOrEqual(usual, f))) return [fallback];
+    return has?.(fallback) ? [fallback, usual] : [usual, fallback];
 }
 
-/** Plugin-folder fallbacks used when the normal output folder sits inside an inbox folder. */
-const PLAUD_SIDECAR_FALLBACK_FOLDER = 'Plaud transcripts';
-const PLAUD_AUDIO_FALLBACK_FOLDER = 'Plaud recordings';
+export const plaudSidecarHomes = (settings: AIOrganiserSettings, has?: (folder: string) => boolean): string[] => homes(settings, SIDECAR_HOME, has);
+export const plaudAudioHomes = (settings: AIOrganiserSettings, has?: (folder: string) => boolean): string[] => homes(settings, AUDIO_HOME, has);
 
-/** The folder of the linked transcript files (the transcript output folder, or the plugin folder when that is inside an inbox). */
-export function plaudSidecarFolder(settings: AIOrganiserSettings): string {
-    return `${outsideInbox(settings, `${getTranscriptFullPath(settings)}/${PLAUD_SIDECAR_SUBFOLDER}`, PLAUD_SIDECAR_FALLBACK_FOLDER)}`;
+/** The folder new linked transcript files go to. */
+export function plaudSidecarFolder(settings: AIOrganiserSettings, has?: (folder: string) => boolean): string {
+    return plaudSidecarHomes(settings, has)[0];
 }
 
-/** The folder of the downloaded audio files (the recordings output folder, or the plugin folder when that is inside an inbox). */
-export function plaudAudioFolder(settings: AIOrganiserSettings): string {
-    return outsideInbox(settings, `${getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER)}/${PLAUD_AUDIO_SUBFOLDER}`, PLAUD_AUDIO_FALLBACK_FOLDER);
+/** The folder new downloaded audio files go to. */
+export function plaudAudioFolder(settings: AIOrganiserSettings, has?: (folder: string) => boolean): string {
+    return plaudAudioHomes(settings, has)[0];
 }
 
 /** The vault folder for imported notes: a plain relative folder, not the config folder, not protected. Returns it normalised. */

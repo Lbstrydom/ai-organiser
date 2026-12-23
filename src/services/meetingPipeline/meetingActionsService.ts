@@ -674,7 +674,7 @@ export class MeetingActionsService {
             logs.push(entry.log);
             const linked = { linkOn: s.meetingActionsNoteLink, filingOn: noteFilingOn(s), vaultName: this.plugin.app.vault.getName() };
             const link = taskNoteLink(project ? { ...linked, meetingId: project.aioId, path: project.path } : { ...linked, meetingId: meeting.meetingId, path: meeting.notePath });
-            const wire = meetingTaskWire({ text: project ? step : row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: project || someday ? undefined : row.line.due, noteLink: link, today });
+            const wire = meetingTaskWire({ text: project ? step : row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: project || someday ? undefined : row.line.due, noteLink: link, today, why: row.line.why });
             const listId = someday ? someday.id : kind === 'waiting_for' ? waitList : mainList;
             const chosen = someday ? somedayTask(wire.title, meeting.notePath, wire) : project ? stepTask({ step, words: row.line.text, project, wire }) : { text: wire.title, kind, sourcePath: meeting.notePath, wire };
             tasks.push({

@@ -4,7 +4,7 @@
  * Turning the feature off or unloading aborts the running operation (the CLI child is told to stop; no write starts after that).
  */
 import { meetingDocuments } from '../meetingPipeline/meetingDocs/meetingDocumentsPorts';
-import { Notice } from 'obsidian';
+import { Notice, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
@@ -39,6 +39,9 @@ import { noticeWithAction } from '../../utils/noticeUtils';
 import { MeetingActionsService } from '../meetingPipeline/meetingActionsService';
 
 export type Ownership = 'this' | 'other' | 'none';
+
+/** Whether the vault holds a folder: new Plaud files keep going to a fallback folder it already has. */
+const hasFolder = (plugin: AIOrganiserPlugin) => (path: string): boolean => plugin.app.vault.getAbstractFileByPath(path) instanceof TFolder;
 
 export class PlaudRuntime {
     readonly store: PlaudLedgerStore;
@@ -122,7 +125,7 @@ export class PlaudRuntime {
             sameCall: (transcript) => this.calls.sameCall(transcript),
             actions: () => this.actions,
             plaudLedger: () => this.store.get(),
-            sidecarFolder: () => plaudSidecarFolder(plugin.settings),
+            sidecarFolder: () => plaudSidecarFolder(plugin.settings, hasFolder(plugin)),
             importFolder: () => plugin.settings.plaudImportFolder,
             ownsImport: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
             inboxStarted: (file) => { new Notice(plugin.t.meetingPipeline.inboxStarted.replace('{file}', () => file.basename), 6000); },
@@ -236,7 +239,7 @@ export class PlaudRuntime {
             ledger: this.store,
             importFolder: () => s().plaudImportFolder,
             lookbackDays: () => s().plaudLookbackDays,
-            sidecarFolder: () => plaudSidecarFolder(s()),
+            sidecarFolder: () => plaudSidecarFolder(s(), hasFolder(plugin)),
             transcriptRoots: () => plaudTranscriptRoots(s()),
             inboxFolders: () => s().sweepInboxFolders,
             configDir: () => plugin.app.vault.configDir,
@@ -257,7 +260,7 @@ export class PlaudRuntime {
             now: () => Date.now(),
             importAs: () => normaliseImportAs(s().plaudImportAs),
             audio: this.audio,
-            audioFolder: () => plaudAudioFolder(s()),
+            audioFolder: () => plaudAudioFolder(s(), hasFolder(plugin)),
             captureLimitBytes: () => s().captureMaxAttachmentMB * 1024 * 1024,
             hashBytes: (bytes) => sha256Hex(bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? (bytes.buffer as ArrayBuffer) : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)),
         };

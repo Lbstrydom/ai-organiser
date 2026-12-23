@@ -22,11 +22,9 @@ describe('default off', () => {
         expect(plaudImportActive(on)).toBe(true);
     });
 
-    it('gives the capture scan no transcript folder while off, and one folder while on', () => {
+    it('gives the capture scan no transcript folder while off; while on, the folder in use and the plugin folder fallback', () => {
         expect(plaudTranscriptRoots(DEFAULT_SETTINGS)).toEqual([]);
-        const roots = plaudTranscriptRoots(on);
-        expect(roots).toHaveLength(1);
-        expect(roots[0]).toMatch(/\/Plaud$/);
+        expect(plaudTranscriptRoots(on)).toEqual(['AI-Organiser/Transcripts/Plaud', 'AI-Organiser/Plaud transcripts']);
     });
 
     it('starts no runtime while off', () => {

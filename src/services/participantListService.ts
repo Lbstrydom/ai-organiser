@@ -1,11 +1,14 @@
 /**
  * Participant List Service
  * Manages persistent participant lists for meeting minutes.
- * Stored as markdown files in AI-Organiser/Meetings/participants/
+ * Stored as markdown files in `<minutes folder>/participants`, or under the plugin folder when minutes arrive in an inbox folder.
  */
 
 import { App, TFile, TFolder, normalizePath } from 'obsidian';
+import { isInsideOrEqual, normalisePath } from '../core/protectedPaths';
+import { getMinutesOutputFullPath, resolvePluginPath, type AIOrganiserSettings } from '../core/settings';
 import { logger } from '../utils/logger';
+import { ensureFolderExists } from '../utils/minutesUtils';
 
 export interface ParticipantList {
     id: string;
@@ -17,13 +20,31 @@ export interface ParticipantList {
 
 const PARTICIPANTS_FOLDER = 'participants';
 
+/**
+ * The folders whose `participants` subfolder holds saved lists, the one lists are saved to first. Lists never go into an inbox folder. The
+ * other places are still read (the plugin folder, and where they were while the output root was an inbox folder), so a change of minutes
+ * folder or output root loses none of them.
+ */
+export function participantListFolders(settings: AIOrganiserSettings): string[] {
+    const minutes = normalisePath(getMinutesOutputFullPath(settings));
+    const own = normalisePath(resolvePluginPath(settings, 'Meetings', 'Meetings'));
+    const inboxes = (settings.sweepInboxFolders ?? []).map(normalisePath).filter(Boolean);
+    const inAnInbox = (path: string): boolean => inboxes.some((f) => isInsideOrEqual(path, f));
+    const typed = normalisePath(settings.minutesOutputFolder ?? '') || 'Meetings';
+    const underAnInbox = inAnInbox(typed) ? [] : inboxes.map((f) => `${f}/${typed}`);
+    const inUse = inAnInbox(minutes) ? [own, minutes] : [minutes, own];
+    return [...new Set([...inUse, ...underAnInbox])];
+}
+
 export class ParticipantListService {
     private app: App;
     private configFolder: string;
+    private alsoRead: readonly string[];
 
-    constructor(app: App, configFolder: string) {
+    constructor(app: App, configFolder: string, alsoRead: readonly string[] = []) {
         this.app = app;
         this.configFolder = configFolder;
+        this.alsoRead = alsoRead;
     }
 
     getParticipantsFolder(): string {
@@ -35,7 +56,7 @@ export class ParticipantListService {
         const folder = this.app.vault.getAbstractFileByPath(folderPath);
         if (!folder) {
             try {
-                await this.app.vault.createFolder(folderPath);
+                await ensureFolderExists(this.app.vault, folderPath);
             } catch {
                 // Folder may already exist
             }
@@ -44,33 +65,36 @@ export class ParticipantListService {
 
     async listParticipantLists(): Promise<ParticipantList[]> {
         await this.ensureFolder();
-        const folderPath = this.getParticipantsFolder();
-        const folder = this.app.vault.getAbstractFileByPath(folderPath);
-
-        if (!folder || !(folder instanceof TFolder)) {
-            return [];
-        }
-
-        const lists: ParticipantList[] = [];
-        for (const child of folder.children) {
-            if (child instanceof TFile && child.extension === 'md') {
-                try {
-                    const list = await this.loadFromFile(child);
-                    if (list) lists.push(list);
-                } catch {
-                    logger.warn('Minutes', `Failed to load participant list: ${child.path}`);
+        // By id; a list saved to the folder in use replaces the one of the same id in an older place.
+        const lists = new Map<string, ParticipantList>();
+        for (const folderPath of this.readFolders()) {
+            const folder = this.app.vault.getAbstractFileByPath(folderPath);
+            if (!folder || !(folder instanceof TFolder)) continue;
+            for (const child of folder.children) {
+                if (child instanceof TFile && child.extension === 'md' && !lists.has(child.basename)) {
+                    try {
+                        const list = await this.loadFromFile(child);
+                        if (list) lists.set(list.id, list);
+                    } catch {
+                        logger.warn('Minutes', `Failed to load participant list: ${child.path}`);
+                    }
                 }
             }
         }
 
-        return lists.sort((a, b) => a.name.localeCompare(b.name));
+        return [...lists.values()].sort((a, b) => a.name.localeCompare(b.name));
     }
 
     async getById(id: string): Promise<ParticipantList | null> {
-        const path = normalizePath(`${this.getParticipantsFolder()}/${id}.md`);
-        const file = this.app.vault.getAbstractFileByPath(path);
-        if (!file || !(file instanceof TFile)) return null;
-        return this.loadFromFile(file);
+        for (const folder of this.readFolders()) {
+            const file = this.app.vault.getAbstractFileByPath(normalizePath(`${folder}/${id}.md`));
+            if (file instanceof TFile) return this.loadFromFile(file);
+        }
+        return null;
+    }
+
+    private readFolders(): string[] {
+        return [this.getParticipantsFolder(), ...this.alsoRead.map((f) => normalizePath(`${f}/${PARTICIPANTS_FOLDER}`))];
     }
 
     async createParticipantList(name: string, entries: string[]): Promise<ParticipantList> {

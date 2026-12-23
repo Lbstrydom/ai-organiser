@@ -127,9 +127,9 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
 }
 
 /** The exact payload sent to Google for one meeting action, frozen at approval. */
-export function meetingTaskWire(input: { text: string; owner: string; kind: ActionKind; title: string; recorded: string; at?: string; due?: string; noteLink: string | null; today: string }): { title: string; notes: string; due?: string } {
+export function meetingTaskWire(input: { text: string; owner: string; kind: ActionKind; title: string; recorded: string; at?: string; due?: string; noteLink: string | null; today: string; why?: string }): { title: string; notes: string; due?: string } {
     const clean = (s: string, n: number): string => s.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
     const title = input.kind === 'waiting_for' ? `Waiting for ${clean(input.owner, 60)}: ${clean(input.text, 220)} (since ${input.today})` : clean(input.text, 300);
-    const notes = [`From meeting: ${clean(input.title, 120)}${input.recorded ? ` (${input.recorded})` : ''}`, input.at ? `At ${input.at} in the recording` : '', input.noteLink ?? ''].filter(Boolean).join('\n');
+    const notes = [`From meeting: ${clean(input.title, 120)}${input.recorded ? ` (${input.recorded})` : ''}`, input.why ? `Why: ${clean(input.why, 300)}` : '', input.at ? `At ${input.at} in the recording` : '', input.noteLink ?? ''].filter(Boolean).join('\n');
     return { title, notes, ...(input.due && /^\d{4}-\d{2}-\d{2}$/.test(input.due) ? { due: input.due } : {}) };
 }

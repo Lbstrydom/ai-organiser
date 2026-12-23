@@ -352,7 +352,7 @@ export const en: Translations = {
             title: "Meeting minutes",
             description: "Generate structured meeting minutes from transcripts.",
             outputFolder: "Output folder",
-            outputFolderDesc: "Where to save generated meeting minutes",
+            outputFolderDesc: "Where to save generated meeting minutes. A folder inside one of your inbox folders is used as written.",
             defaultTimezone: "Default timezone",
             defaultTimezoneDesc: "IANA timezone (e.g., America/New_York)",
             obsidianTasks: "Obsidian tasks format",
@@ -612,7 +612,7 @@ export const en: Translations = {
         configuration: {
             title: "Advanced",
             outputRootFolder: "Output root folder",
-            outputRootFolderDesc: "Root folder for generated content (transcripts, exports, meetings, etc.). Leave empty to use the plugin folder.",
+            outputRootFolderDesc: "Root folder for generated content (transcripts, exports, meetings, etc.). Leave empty to use the plugin folder. Changing it moves no files: chats, projects and saved participant lists in the old folder can stop showing until you move them, and files left in an inbox folder count as new captures.",
             feedsFolder: "Feeds folder",
             feedsFolderDesc: "One folder for the newsletter, narration, Kindle and Web Reader folders, so they can live outside your inbox. Leave it empty to keep them under the output root. Notes already there are not moved.",
             useConfigFiles: "Use config files",

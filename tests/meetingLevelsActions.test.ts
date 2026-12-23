@@ -116,8 +116,10 @@ describe('5. an older version reads the actions and refuses to write', () => {
     });
 });
 
-describe('14. the line the code writes in In short', () => {
-    const brief = briefOf('levels');
+describe('14. the line the code writes in In short, for a brief stored before the page carried its day', () => {
+    const made = briefOf('levels');
+    const { day: _day, ...older } = made.levels!;
+    const brief = { ...made, levels: older };
     const store = withStoredBrief(null, ID, 'w1', brief);
     const inShort = (n: string): string => n.slice(n.indexOf('## In short'), n.indexOf('## Decided'));
 

@@ -1625,7 +1625,14 @@ export function getDictionariesFolderFullPath(settings: AIOrganiserSettings): st
 }
 
 export function getMinutesOutputFullPath(settings: AIOrganiserSettings): string {
-    return resolveOutputPath(settings, settings.minutesOutputFolder, 'Meetings');
+    return minutesFolderInInbox(settings) ?? resolveOutputPath(settings, settings.minutesOutputFolder, 'Meetings');
+}
+
+/** A minutes folder set to (or inside) an inbox folder is taken as written, so minutes can arrive there to be filed. */
+function minutesFolderInInbox(settings: AIOrganiserSettings): string | null {
+    const typed = normalisePath(settings.minutesOutputFolder ?? '');
+    const inboxes = (settings.sweepInboxFolders ?? []).map(normalisePath).filter(Boolean);
+    return typed !== '' && inboxes.some((f) => isInsideOrEqual(typed, f)) ? typed : null;
 }
 
 /**
@@ -1832,8 +1839,14 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
     // Context packs are plugin output, kept out of tagging and protected folders; only while the feature is on.
     const packs = isFeatureEnabled(settings, 'ai-workspaces') && settings.aiWorkspacePackFolder?.trim() ? [settings.aiWorkspacePackFolder.trim()] : [];
 
+    // An inbox folder itself is never managed, even when minutes are set to arrive in it (nor is a folder around an inbox).
+    const minutes = getMinutesOutputFullPath(settings);
+    const holdsInbox = (settings.sweepInboxFolders ?? []).map(normalisePath).filter(Boolean).some((f) => isInsideOrEqual(f, minutes));
+    const minutesManaged = holdsInbox ? [] : [minutes];
+
     if (outputRoot === pluginFolder) {
-        return [...new Set([pluginFolder, ...feedDestinations(settings), ...packs])]; // Same root — just exclude pluginFolder (and the Feeds folder's destinations, when one is in use)
+        const inboxMinutes = minutesFolderInInbox(settings) === null ? [] : minutesManaged;
+        return [...new Set([pluginFolder, ...inboxMinutes, ...feedDestinations(settings), ...packs])]; // Same root — just exclude pluginFolder (and the Feeds folder's destinations, when one is in use)
     }
 
     // When split, exclude config root + each managed output subfolder
@@ -1842,7 +1855,7 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
         getTranscriptFullPath(settings),
         getTranscriptOutputFullPath(settings),
         getAudioNarrationFullPath(settings),
-        getMinutesOutputFullPath(settings),
+        ...minutesManaged,
         getExportOutputFullPath(settings),
         getFlashcardFullPath(settings),
         getChatExportFullPath(settings),
