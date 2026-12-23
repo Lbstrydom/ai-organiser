@@ -38,7 +38,7 @@ describe('why lines', () => {
     });
     it('keeps a reason on the line when two topics were running then', () => {
         const topic = (title: string, from: string, to: string, text: string) => ({ title, at: from, bullets: [{ lead: '', text, at: to, ids: [] }] });
-        const m = build({ why, topics: [topic('Fence', '1:00', '8:20', 'The fence posts are rotten.'), topic('Seeds', '1:05', '8:20', 'The supplier moved warehouse.')] });
+        const m = build({ why, topics: [topic('Seed order', '1:00', '8:20', 'The seed order is late.'), topic('Warehouse', '1:05', '8:20', 'The supplier moved warehouse.')] });
         expect(m.actions[1].why).toBe(why.A2);
     });
     it('keeps a reason on the line when no topic fits', () => { expect(build(reply([{ lead: 'Ben', text: 'Water stood in the lower beds every night.', at: '1:10', ids: [] }])).actions[2].why).toBe(why.A3); });
@@ -71,7 +71,7 @@ describe('a remake that keeps the note\'s topics', () => {
     it('adds none that a kept action line says, nor one the reader took out', () => {
         const rendered = note(callout([`> - **Why:** ${why.A2}`]));
         const shown = note(callout(['> - Water stood in the beds.']));
-        expect(keepLevelsSections(`  - Why: ${why.A2}\n${shown}`, rendered, { prior, changed: [] }, true).split(why.A2)).toHaveLength(2);
+        expect(keepLevelsSections(`  - Why: ${why.A2}\n${shown}`, rendered, { prior, changed: [] }, true)).not.toContain(why.A2);
         const had = build(reply([{ lead: 'Ben', text: why.A2, at: '1:10', ids: [] }])).brief;
         expect(keepLevelsSections(shown, rendered, { prior: had, changed: [] })).not.toContain(why.A2);
     });

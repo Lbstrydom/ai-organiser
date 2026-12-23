@@ -382,10 +382,25 @@ const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p
 })).filter((t) => t.title !== '' && t.bullets[0].text !== '');
 
 /**
- * Each reason that stands on no action line goes into a topic: nothing when one says it already, else the topic with a bullet naming the
- * action, else the only one whose times surround the action's. Returns the ids no topic takes, whose reason stays on the line.
+ * Of the topics running at one time, the one the matter is about: the only one, or the one that shares clearly the most of its words,
+ * two at least. Of two that fit alike neither is known to be its own.
  */
-function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, string | undefined>, why: ReadonlyMap<string, string>, named: ReadonlyArray<{ text: string; ids: string[] }>, briefed: readonly Topic[]): Set<string> {
+function fitting(running: readonly Topic[], matter: string): Topic | undefined {
+    if (running.length < 2) return running[0];
+    const words = [...new Set(matterWordsOf(matter))];
+    const share = running.map((t) => {
+        const theirs = matterWordsOf([t.title, ...t.bullets.map((b) => b.text)].join(' '));
+        return words.filter((w) => theirs.some((o) => sameWord(o, w))).length;
+    });
+    const most = Math.max(...share);
+    return most >= 2 && share.filter((n) => n === most).length === 1 ? running[share.indexOf(most)] : undefined;
+}
+
+/**
+ * Each reason that stands on no action line goes into a topic: nothing when one says it already, else the topic with a bullet naming the
+ * action, else one that was running at the action's time (see {@link fitting}). Returns the ids no topic takes, whose reason stays on the line.
+ */
+function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, MeetingAction>, why: ReadonlyMap<string, string>, named: ReadonlyArray<{ text: string; ids: string[] }>, briefed: readonly Topic[]): Set<string> {
     const open = topics.filter((t) => !briefed.includes(t));
     const stays = new Set<string>();
     // Each topic's times as its own bullets give them, read before any reason is added: one reason must not widen it for the next
@@ -393,15 +408,13 @@ function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, string | und
         const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const v = secondsOf(a); return v === null ? [] : [v]; });
         return [t, times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : null] as const;
     }));
-    for (const [id, at] of reasons) {
+    for (const [id, { at, text }] of reasons) {
         const reason = why.get(id)!;
         if (topics.some((t) => (t.end?.text && coveredBy(reason, t.end.text)) || t.bullets.some((b) => coveredBy(reason, b.text)))) continue;
         const tells = new Set(named.filter((n) => n.ids.includes(id)).map((n) => n.text));
         const s = secondsOf(at);
         const around = (t: Topic): boolean => { const span = spans.get(t); return s !== null && !!span && s >= span.from && s <= span.to; };
-        // By time only when exactly one topic was running then: of two, neither is known to be its own
-        const running = open.filter(around);
-        const home = open.find((t) => t.bullets.some((b) => tells.has(b.text)) || (t.end?.text !== undefined && tells.has(t.end.text))) ?? (running.length === 1 ? running[0] : undefined);
+        const home = open.find((t) => t.bullets.some((b) => tells.has(b.text)) || (t.end?.text !== undefined && tells.has(t.end.text))) ?? fitting(open.filter(around), `${text} ${reason}`);
         if (home && home.bullets.length < LEVELS_BOUNDS.bullets) home.bullets.push({ lead: WHY_LEAD, text: reason, ...(at ? { at } : {}) });
         else stays.add(id);
     }
@@ -430,7 +443,7 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const why = whys(reply?.why, x, g);
     // A why stands on the reader's own actions and on decisions; any other action's reason belongs in its topic
     const me = x.input.reader[0]?.trim() ?? '';
-    const others = new Map(kept.filter(({ a, id }) => why.has(id) && !(me !== '' && ownerHeading(a.owner, x.input.reader) === me)).map(({ a, id }) => [id, a.at]));
+    const others = new Map(kept.filter(({ a, id }) => why.has(id) && !(me !== '' && ownerHeading(a.owner, x.input.reader) === me)).map(({ a, id }) => [id, a]));
     const actions = kept.map(({ a, id }) => (why.has(id) && !others.has(id) ? { ...a, why: why.get(id)! } : a));
     // An ask the reading has already as a task of the reader is that task
     const own = actions.map((a) => a.text);
