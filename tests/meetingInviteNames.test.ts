@@ -113,6 +113,9 @@ describe('lists written other ways', () => {
         expect(parseInvite('Required: Anna Berg, Bo Lund; Optional: Dora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);
         expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional: Dora Falk, Eva Holm')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk', 'Eva Holm']);
         expect(parseInvite('Anna Berg, Bo Lund\nCara Dahl, Dan Ek')).toEqual(['Anna Berg', 'Bo Lund', 'Cara Dahl', 'Dan Ek']);
+        expect(parseInvite('To: Anna Berg, Bo Lund <bo.lund@example.com>')).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(parseInvite('To: Berg, Anna <anna.berg@example.com>, Bo Lund')).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(parseInvite('To: Berg Lind, Anna Maria <anna.berg@example.com>')).toEqual(['Anna Maria Berg Lind']);
     });
     it('reads a labelled list as separate people even with role lines or headers around it', () => {
         expect(parseInvite('Required: Anna Berg, Bo Lund\nOptional\nDora Falk')).toEqual(['Anna Berg', 'Bo Lund', 'Dora Falk']);

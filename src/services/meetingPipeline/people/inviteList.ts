@@ -75,6 +75,12 @@ function oneName(entry: string): string | null {
     return !NOT_A_NAME.test(clean) && isPersonName(clean) ? clean : null;
 }
 
+/** Whether the address in the piece spells the second name alone: `Anna Berg, Bo Lund <bo.lund@x>` */
+const ofSecond = (piece: string, second: string): boolean => {
+    const local = /([^\s<(,]+)@/.exec(piece)?.[1].toLowerCase() ?? '';
+    return second.toLowerCase().split(/\s+/).every((w) => local.split(/[._-]/).includes(w));
+};
+
 /** A piece without `;` that may still hold several names with commas between them. */
 function splitCommas(piece: string, surnameFirst: boolean, sure = false): string[] {
     // `Jane Doe <j@x>, Richard Roe <r@x>`
@@ -86,10 +92,11 @@ function splitCommas(piece: string, surnameFirst: boolean, sure = false): string
     if (written.length > 1 && written.every((p) => p.includes('@'))) return written;
     if (parts.length < 2) return [piece];
     // `Jane Doe <j@x>, Richard Roe`: what stands after an address and a comma is somebody else.
-    if (/@[^,]*,\s*[^\s,]/.test(piece)) return piece.split(',');
+    // Up to the address it is one entry, maybe turned: `Berg, Anna <a@x>, Bo Lund`.
+    if (/@[^,]*,\s*[^\s,]/.test(piece)) return (piece.match(/[^@]*@[^,]*|[^@]+$/g) ?? [piece]).flatMap((p) => splitCommas(p.replace(/^\s*,/, ''), surnameFirst, sure));
     const [left, right] = parts.map((p) => p.split(/\s+/).length);
     // Two full names on one line: only a list that writes several names surname first makes them one person.
-    if (surnameFirst && !sure && left === 2 && right === 2 && !PARTICLE.test(parts[0]) && !piece.includes('@')) return piece.split(',');
+    if (surnameFirst && !sure && left === 2 && right === 2 && !PARTICLE.test(parts[0]) && (!piece.includes('@') || ofSecond(piece, parts[1]))) return piece.split(',');
     const oneReversed = parts.length === 2 && (surnameFirst || left === 1 || right === 1 || PARTICLE.test(parts[0]));
     return oneReversed ? [piece] : piece.split(',');
 }
