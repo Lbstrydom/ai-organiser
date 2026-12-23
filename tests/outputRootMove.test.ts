@@ -119,9 +119,14 @@ describe('saved participant lists', () => {
         expect(participantListFolders(s)).toEqual(['AI-Organiser/Meetings', '0 Inbox/Meetings']);
     });
 
+    it('are still found where they were while the root was the inbox, with the minutes setting unchanged', () => {
+        const s = base({ outputRootFolder: 'AI-Organiser', minutesOutputFolder: 'Meetings' });
+        expect(participantListFolders(s)).toEqual(['AI-Organiser/Meetings', '0 Inbox/Meetings', 'Clippings/Meetings']);
+    });
+
     it('are where they always were when minutes are outside the inbox', () => {
         const s = base({ outputRootFolder: '', minutesOutputFolder: 'Minutes' });
-        expect(participantListFolders(s)).toEqual(['AI-Organiser/Minutes', 'AI-Organiser/Meetings']);
+        expect(participantListFolders(s)).toEqual(['AI-Organiser/Minutes', 'AI-Organiser/Meetings', '0 Inbox/Minutes', 'Clippings/Minutes']);
     });
 
     it('are read from the old place too, saved to the new one, and the new copy wins', async () => {

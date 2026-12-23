@@ -364,7 +364,7 @@ without it every request and result is as before (`tests/minutesOffPath.test.ts`
 
 ### Where minutes and participant lists go
 
-`getMinutesOutputFullPath` puts `minutesOutputFolder` under the output root, except a folder that is, or lies inside, a configured inbox folder (`sweepInboxFolders`), which is taken as written so minutes can arrive there to be filed. An inbox folder itself is never a plugin-managed folder. Participant lists are `<minutes folder>/participants`, or under the plugin folder when minutes are in an inbox (`participantListFolders`); the other place is still read.
+`getMinutesOutputFullPath` puts `minutesOutputFolder` under the output root, except a folder that is, or lies inside, a configured inbox folder (`sweepInboxFolders`), which is taken as written so minutes can arrive there to be filed. An inbox folder itself is never a plugin-managed folder. Participant lists are `<minutes folder>/participants`, or under the plugin folder when minutes are in an inbox (`participantListFolders`); the other places are still read, including where they were while the output root was an inbox folder.
 
 ## Controller Architecture (MinutesCreationModal)
 

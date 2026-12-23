@@ -21,15 +21,19 @@ export interface ParticipantList {
 const PARTICIPANTS_FOLDER = 'participants';
 
 /**
- * The folders whose `participants` subfolder holds saved lists, the one lists are saved to first. Lists never go into an inbox folder;
- * the other place is still read, so a change of minutes folder or output root loses none that is there.
+ * The folders whose `participants` subfolder holds saved lists, the one lists are saved to first. Lists never go into an inbox folder. The
+ * other places are still read (the plugin folder, and where they were while the output root was an inbox folder), so a change of minutes
+ * folder or output root loses none of them.
  */
-export function participantListFolders(settings: AIOrganiserSettings): [string, string] | [string] {
+export function participantListFolders(settings: AIOrganiserSettings): string[] {
     const minutes = normalisePath(getMinutesOutputFullPath(settings));
     const own = normalisePath(resolvePluginPath(settings, 'Meetings', 'Meetings'));
-    if (minutes === own) return [own];
-    const inInbox = (settings.sweepInboxFolders ?? []).map(normalisePath).filter(Boolean).some((f) => isInsideOrEqual(minutes, f));
-    return inInbox ? [own, minutes] : [minutes, own];
+    const inboxes = (settings.sweepInboxFolders ?? []).map(normalisePath).filter(Boolean);
+    const inAnInbox = (path: string): boolean => inboxes.some((f) => isInsideOrEqual(path, f));
+    const typed = normalisePath(settings.minutesOutputFolder ?? '') || 'Meetings';
+    const underAnInbox = inAnInbox(typed) ? [] : inboxes.map((f) => `${f}/${typed}`);
+    const inUse = inAnInbox(minutes) ? [own, minutes] : [minutes, own];
+    return [...new Set([...inUse, ...underAnInbox])];
 }
 
 export class ParticipantListService {
