@@ -53,6 +53,7 @@ const READERS: Record<string, Reader> = {
     'src/services/rhythm/personNotes.ts': { count: 1, guarded: true },
     'src/services/rhythm/raiseTopic.ts': { count: 1, why: 'compares note paths to find a name taken in other capitals; reads no text, and a people file is not in the people folder' },
     'src/services/filing/noteLinkHandler.ts': { count: 1, why: BY_PROPERTY },
+    'src/services/inboxSweep/sweepCommit.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/callPorts.ts': { count: 2, why: 'takes transcript files by their extension and notes by a property; a people file has neither' },
     'src/services/meetingPipeline/meetingActionsService.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts.ts': { count: 2, why: 'takes only notes with a transcript marker, and documents by their extension; a people file is neither' },
