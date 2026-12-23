@@ -140,10 +140,10 @@ function kindOfMeeting(said: unknown, x: LevelsInput): LevelsV1['kind'] {
     return decided >= 2 || taken >= 3 ? 'levels' : 'info';
 }
 
-/** `named`: a person or group the talk holds. Names are the same in a translation, so it is checked either way. */
 /** Longer than this is a plan of its own, and is not cut short */
 const MITIGATION_MAX = 160;
 
+/** `named`: a person or group the talk holds. Names are the same in a translation, so it is checked either way. */
 interface Grounding { talk: Talk; named: Talk['wordsSaid']; held: (text: string) => boolean; dropped: number }
 
 /**
