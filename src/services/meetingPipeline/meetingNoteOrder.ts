@@ -41,7 +41,9 @@ function actionsEnd(lines: readonly string[], fenced: readonly boolean[], from: 
 
 /** A note in levels that shows no `## Actions` section is in order two, also one with nothing to show in any area */
 export const isOrderTwo = (text: string): boolean => {
-    if (!/^aio-layout:[ \t]*["']?levels\b/m.test(text) && layoutEvidence(text) !== 'levels') return false;
+    // The property in the note's frontmatter, or the app's own marker: the words in its text say nothing
+    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+    if (!/^aio-layout:[ \t]*["']?levels\b/m.test(front) && layoutEvidence(text) !== 'levels') return false;
     return find(text.split(/\r?\n/), ACTIONS_HEADING) < 0;
 };
 
@@ -55,6 +57,11 @@ const trimmed = (lines: readonly string[]): string[] => {
 const find = (lines: readonly string[], marker: string): number => {
     const fenced = fencedLines(lines);
     return lines.findIndex((l, i) => !fenced[i] && l.trim() === marker);
+};
+/** The note's transcript link, outside code; -1: it has none */
+const linkAt = (lines: readonly string[]): number => {
+    const fenced = fencedLines(lines);
+    return lines.findIndex((l, i) => !fenced[i] && TRANSCRIPT_LINE.test(l));
 };
 /** `block` and a blank line put at `at`, one blank line before it when text stands there */
 function insert(lines: string[], at: number, block: readonly string[]): void {
@@ -146,7 +153,8 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     const other = readers.findIndex(also);
     const mine = trimmed(readers.flatMap((g, i) => (own(g) && (other < 0 || i < other) ? bare([g]) : whole([g]))));
     // A line under no name needs an owner as much as one under "No owner yet"
-    const loose = trimmed(groups[0].lines).filter((l) => l.trim() !== NO_ACTIONS);
+    const above = fencedLines(groups[0].lines);
+    const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || l.trim() !== NO_ACTIONS));
     const unowned = trimmed([...loose, '', ...bare(named.filter(nobody))]);
     const others = trimmed(whole(named.filter((g) => !own(g) && !also(g) && !nobody(g))));
 
@@ -154,14 +162,14 @@ export function toOrderTwo(text: string, myNames: readonly string[]): string {
     // Before the first of `markers` the note has, else before its transcript line, else at its end
     const before = (...markers: string[]): number => {
         const at = markers.map((m) => find(lines, m)).find((i) => i >= 0);
-        const link = lines.findIndex((l) => TRANSCRIPT_LINE.test(l));
+        const link = linkAt(lines);
         return at ?? (link >= 0 ? link : lines.length);
     };
     if (mine.length > 0) insert(lines, before(DECISIONS_OPEN, MINUTES_OPEN), area(MINE_HEADING, mine));
     if (unowned.length > 0) insert(lines, before(MINUTES_OPEN), area(NOBODY_HEADING, unowned));
     if (others.length > 0) {
         const close = find(lines, MINUTES_CLOSE);
-        const link = lines.findIndex((l) => TRANSCRIPT_LINE.test(l));
+        const link = linkAt(lines);
         const at = close >= 0 ? close + 1 : link >= 0 ? link : lines.length;
         const block = [...area(OTHERS_HEADING, others), ''];
         const gap = at > 0 && lines[at - 1].trim() !== '' ? [''] : [];

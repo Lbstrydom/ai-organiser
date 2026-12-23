@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toOrderOne, toOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
+import { isOrderTwo, toOrderOne, toOrderTwo } from '../src/services/meetingPipeline/meetingNoteOrder';
 
 const one = [
     '---', 'aio-layout: levels', '---', '# Garden', '', '<!-- aio:meeting-glance layout=levels write=w1 -->', '## In short', '- The beds are wet.', '', '## Decided', '- Replace the posts.', '',
@@ -140,5 +140,23 @@ describe('what the conversion leaves alone', () => {
         const moved = moveActions(two, new Map([['aio-cccccc', 'No owner yet']]), 'Kim', names)!;
         const area = (md: string): string => md.slice(md.indexOf('## Your actions'), md.indexOf('## Decided'));
         expect(area(moved)).toBe(area(two));
+    });
+});
+
+describe('text in a code block, and a layout only mentioned', () => {
+    const fence = (text: string): string => ['```', text, '```'].join('\n');
+    it('is no transcript link', () => {
+        const note = one.replace(/<!-- aio:meeting-minutes -->[\s\S]*<!-- \/aio:meeting-minutes -->\n\n/, '').replace('# Garden', `# Garden\n\n${fence('Transcript: [[example]]')}`);
+        const two = toOrderTwo(note, ['Kim']);
+        expect(two).toContain(fence('Transcript: [[example]]'));
+        expect(two.indexOf('## Your actions')).toBeGreaterThan(two.indexOf('## In short'));
+    });
+    it('keeps every line of a code block among the actions', () => {
+        const note = one.replace('## Actions\n\n', `## Actions\n\n${fence('No actions.')}\n\n`);
+        expect(toOrderTwo(note, ['Kim'])).toContain(fence('No actions.'));
+    });
+    it('is in no other order because its text names the layout', () => {
+        const classic = `---\ntitle: x\n---\n# Garden\n\n${fence('aio-layout: levels')}\n`;
+        expect(isOrderTwo(classic)).toBe(false);
     });
 });
