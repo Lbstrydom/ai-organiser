@@ -127,11 +127,15 @@ describe('every layout gives the same short version', () => {
     });
 
     it('never "Your actions": without a name in the settings the group says so, and so does the window', () => {
-        const mine = TWO.replace("## Other people's actions", "## Other people's actions\n");
+        const mine = TWO.replace(/^<!-- aio-own-name .+ -->\n/m, '');
+        expect(mine).not.toBe(TWO);
         expect(short(mine, [])).toContain('Actions\n\nUnnamed owner\n- Order the hedge plants');
         expect(short(mine, [])).not.toMatch(/Your actions/);
         const at = (myNames: string[]): boolean => { const r = parseMeetingDocument(mine, { kind: 'meeting', basename: 'x', myNames }); return r.ok && snapOf(r.value).unnamed; };
         expect([at([]), at(MINE)]).toEqual([true, false]);
+        // A note that keeps the name says it, whatever the settings hold, and the kept line itself never goes out
+        expect(short(TWO, [])).toContain('Actions\n\nAnna Berg\n- Order the hedge plants');
+        expect(short(TWO, [])).not.toMatch(/aio-own-name|Unnamed owner/);
     });
 
     it('who was away stays with the name while any action of theirs goes out', () => {
