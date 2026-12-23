@@ -35,6 +35,15 @@ describe('how a typed text finds a person', () => {
         expect(fit('an an', 'Anna Berg')).toBeNull();
     });
 
+    it('two typed words that are nearly the same two words are found in any order', () => {
+        for (const [a, b, x, y] of [['Anna', 'Anne', 'Anne', 'Anya'], ['Alice', 'Alixe', 'Alixe', 'Alace']]) {
+            for (const typed of [`${a} ${b}`, `${b} ${a}`]) for (const name of [`${x} ${y}`, `${y} ${x}`]) expect([typed, name, fit(typed, name)]).toEqual([typed, name, 'close']);
+        }
+        expect(fit('a '.repeat(49) + 'b', 'A '.repeat(50))).toBeNull();
+    });
+
+    it('a doubled letter is enough for a word of three', () => { expect(fit('Ana', 'Anna Berg')).toBe('close'); });
+
     it('any of the names counts, and the best one decides', () => {
         expect(fit('Jonatan', 'Joonatan Holm', 'Jonatan')).toBe('exact');
         expect(fit('jo', 'Bo Lund', 'Jojo')).toBe('start');

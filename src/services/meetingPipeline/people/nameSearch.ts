@@ -16,7 +16,7 @@ export const fitRank = (fit: NameFit): number => FITS.indexOf(fit);
 const wordsOf = (name: string): string[] => nameWords(name).flatMap((w) => w.split('-')).filter((w) => w !== '');
 const oneOfEach = (w: string): string => w.replace(/(.)\1+/gu, '$1');
 
-/** One letter in a short word, two in a long one; a word of three letters is too short to be nearly another. */
+/** One letter in a short word, two in a long one, none in a word of three letters: there only a doubled letter may differ. */
 const slips = (length: number): number => (length < 4 ? 0 : length < 8 ? 1 : 2);
 
 /** Two letters side by side changed round, and nothing else */
@@ -38,14 +38,19 @@ function nearlyBegins(typed: string, word: string): boolean {
     return false;
 }
 
-/** Every typed word has a word of its own in the name. The longest first: a shorter one that fits it too can do with another. */
+/** Every typed word has a word of its own in the name. One that was given to an earlier typed word is free again when that one can do with another. */
 function eachFinds(typed: readonly string[], name: readonly string[], fits: (typed: string, word: string) => boolean): boolean {
-    const left = [...name];
-    return [...typed].sort((a, b) => b.length - a.length).every((t) => {
-        const at = left.findIndex((w) => fits(t, w));
-        if (at >= 0) left.splice(at, 1);
-        return at >= 0;
+    if (typed.length > name.length) return false;
+    const taken = new Map<number, string>();
+    const give = (t: string, tried: Set<number>): boolean => name.some((w, i) => {
+        if (tried.has(i) || !fits(t, w)) return false;
+        tried.add(i);
+        const other = taken.get(i);
+        if (other !== undefined && !give(other, tried)) return false;
+        taken.set(i, t);
+        return true;
     });
+    return typed.every((t) => give(t, new Set()));
 }
 
 function fitOf(typed: string, name: string): NameFit | null {

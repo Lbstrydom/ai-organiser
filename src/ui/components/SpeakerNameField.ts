@@ -21,12 +21,13 @@ export const nameFieldControl = (label: string): string => `name-${label}`;
 export class SpeakerNameField {
     private label = '';
     private text = '';
-    private at = -1;
+    /** The person highlighted with the arrow keys: it stays on them when others arrive, and goes when they do */
+    private marked: string | null = null;
 
     constructor(private readonly t: Translations['meetingNames'], private readonly host: NameFieldHost) {}
 
     /** Another meeting: nothing is being typed. */
-    reset(): void { this.label = ''; this.text = ''; this.at = -1; }
+    reset(): void { this.label = ''; this.text = ''; this.marked = null; }
 
     draw(el: HTMLElement, parts: Array<() => void>, label: string, likely: readonly Choice[]): void {
         const t = this.t;
@@ -43,6 +44,7 @@ export class SpeakerNameField {
         const hint = box.createDiv({ cls: 'setting-item-description', attr: { id: `${id}-hint` } });
         input.setAttribute('aria-describedby', hint.id);
         let options: Choice[] = [];
+        let at = -1;
         const pick = (c: Choice): void => {
             const typing = input.ownerDocument.activeElement === input;
             this.reset();
@@ -50,18 +52,18 @@ export class SpeakerNameField {
         };
         const mark = (): void => {
             const all = Array.from(list.children);
-            all.forEach((o, i) => { o.setAttribute('aria-selected', String(i === this.at)); o.toggleClass('is-active', i === this.at); });
-            const active = all[this.at];
+            all.forEach((o, i) => { o.setAttribute('aria-selected', String(i === at)); o.toggleClass('is-active', i === at); });
+            const active = all[at];
             if (active) { input.setAttribute('aria-activedescendant', active.id); active.scrollIntoView?.({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
         };
-        /** `again`: what is highlighted follows from what is typed now */
-        const show = (again: boolean): void => {
+        const show = (): void => {
             const found = this.text.trim() === '' ? null : this.host.search(this.text);
             const add = found?.filter((c) => c.add) ?? [];
             options = found === null ? [...likely] : [...found.filter((c) => !c.add).slice(0, MOST_FOUND), ...add];
             const enter = found === null ? undefined : enterPick(found);
-            if (again) this.at = enter === undefined ? -1 : options.findIndex((c) => c.key === enter.key);
-            if (this.at >= options.length) this.at = -1;
+            const place = (key: string | undefined): number => options.findIndex((c) => c.key === key);
+            at = this.marked === null ? -1 : place(this.marked);
+            if (at < 0) { this.marked = null; at = place(enter?.key); }
             list.empty();
             options.forEach((c, i) => {
                 const o = list.createDiv({ cls: 'ai-organiser-names-option', text: c.add ? t.add.replace('{name}', () => c.name) : c.name, attr: { id: `${id}-${i}`, role: 'option', 'data-control': `option-${c.key}` } });
@@ -73,28 +75,30 @@ export class SpeakerNameField {
             hint.setText(found !== null && enter === undefined ? t.closeOnly : '');
             mark();
         };
-        parts.push(listen(input, 'input', () => { this.text = input.value; show(true); }));
+        parts.push(listen(input, 'input', () => { this.text = input.value; this.marked = null; show(); }));
         parts.push(listen(input, 'keydown', (e) => {
             if (e.isComposing) return;
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
-                this.at = Math.max(Math.min(this.at + (e.key === 'ArrowDown' ? 1 : -1), options.length - 1), Math.min(0, options.length - 1));
+                at = Math.max(Math.min(at + (e.key === 'ArrowDown' ? 1 : -1), options.length - 1), Math.min(0, options.length - 1));
+                this.marked = options[at]?.key ?? null;
                 mark();
             } else if (e.key === 'Enter') {
                 e.preventDefault();
                 // A key held down does not go on naming the next speakers.
                 if (e.repeat) return;
-                const c = options[this.at];
+                const c = options[at];
                 if (c) pick(c); else if (this.text.trim() !== '') this.host.say(t.closeOnly);
-            } else if (e.key === 'Escape' && (this.text !== '' || this.at >= 0)) {
+            } else if (e.key === 'Escape' && (this.text !== '' || at >= 0)) {
                 // The first Escape clears what was typed; the next one is the window's.
                 e.preventDefault();
                 e.stopPropagation();
                 this.text = '';
+                this.marked = null;
                 input.value = '';
-                show(true);
+                show();
             }
         }));
-        show(false);
+        show();
     }
 }

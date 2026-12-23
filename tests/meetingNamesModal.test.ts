@@ -1291,6 +1291,19 @@ describe('a name typed at the speaker', () => {
         expect(filter(w).value).toBe('');
     });
 
+    it('a redraw keeps the person highlighted with the arrow keys; typing on starts again', async () => {
+        const { r, w } = await second(['Joonatan Berg', 'Joonas Ek']);
+        type(w, 'Jonata');
+        key(filter(w), 'ArrowDown');
+        const before = filter(w);
+        await know(r, 1, ['Jonattan Ask', 'Joonatan Berg', 'Joonas Ek']);
+        await settle(r);
+        expect(filter(w)).not.toBe(before);
+        expect(highlighted(w)).toBe('Joonatan Berg');
+        type(w, 'Jonatann');
+        expect(highlighted(w)).toBeUndefined();
+    });
+
     it('while people are edited their list has the field, and the speaker has none', async () => {
         const { w } = await second(['Anna Berg', 'Bo Lund']);
         button(w, 'Edit people').focus();
