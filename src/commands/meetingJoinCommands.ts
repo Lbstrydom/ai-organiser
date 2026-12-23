@@ -7,7 +7,7 @@ import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { answerForMeeting } from '../services/meetingPipeline/join/placeholderAnswer';
-import { canBePlaceholder, recentMeetings, readPlaceholders } from '../services/meetingPipeline/join/meetingHold';
+import { canBePlaceholder, forgetHeld, recentMeetings, readPlaceholders } from '../services/meetingPipeline/join/meetingHold';
 import { meetingDocumentsOn } from '../services/plaudImport/plaudGate';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
 import { PickActionModal, type PickOption } from '../ui/modals/PickActionModal';
@@ -48,6 +48,9 @@ export function chooseMeeting(plugin: AIOrganiserPlugin, path: string): void {
 
 export function registerMeetingJoin(plugin: AIOrganiserPlugin): void {
     const id = 'note-for-meeting';
+    // What a note is, is read from the metadata: a changed note is asked about again at once
+    plugin.registerEvent(plugin.app.metadataCache.on('changed', () => forgetHeld(plugin)));
+    plugin.registerEvent(plugin.app.vault.on('rename', () => forgetHeld(plugin)));
     plugin.addCommand({
         id,
         name: actionName(plugin.t, id),

@@ -49,7 +49,7 @@ function world(over: Partial<JoinPorts> = {}): NoteJoiner {
     return new NoteJoiner({
         enabled: () => true, readNote: read, allowed: () => true, mayTrash: () => true,
         meeting: (p) => (p === MEETING ? { meetingId: ID, transcriptPath: TRANSCRIPT } : null),
-        links: () => [], target: () => () => ({ from: null, to: null }), notesPathOf: () => NOTES, notes,
+        links: () => [], target: () => () => ({ from: null, to: null }), notes,
         editNote: (p, _b, recompute) => {
             if (fail('note')) return Promise.resolve(err('disk'));
             const r = recompute(files.get(p)!);
@@ -184,6 +184,53 @@ describe('undo', () => {
     });
 });
 
+describe('what a review found', () => {
+    const PROPS = (v: string): string => `---\nproject: ${v}\n---\nDiscuss the budget\n`;
+
+    it('keeps the properties of two notes with the same words, and of notes with no words at all', async () => {
+        for (const [i, text] of [PROPS('Garden'), PROPS('Nursery'), '---\nproject: Pond\n---\n', '---\nproject: Shed\n---\n'].entries()) {
+            files.set(`Inbox/N${i}.md`, text);
+            await good(world().join(MEETING, `Inbox/N${i}.md`));
+        }
+        for (const v of ['Garden', 'Nursery', 'Pond', 'Shed']) expect(files.get(NOTES)).toContain(`- project: ${v}`);
+    });
+
+    it('Undo leaves words that were added to the joined part since, and says so', async () => {
+        const w = world();
+        const j = await good(w.join(MEETING, OLD));
+        files.set(NOTES, files.get(NOTES)!.replace('Ask about the hedge', 'Ask about the hedge\nNursery confirmed Friday'));
+        expect(await w.undo(j)).toMatchObject({ value: { path: OLD, kept: true } });
+        expect(files.get(NOTES)).toContain('Nursery confirmed Friday');
+        expect(files.has(OLD)).toBe(true);
+    });
+
+    it.each(['note', 'notes'])('an Undo that stops at "%s" can be pressed again and makes no second note', async (at) => {
+        const w = world();
+        const j = await good(w.join(MEETING, OLD));
+        fail = (s) => s === at;
+        expect((await w.undo(j)).ok).toBe(false);
+        fail = () => false;
+        expect(await w.undo(j)).toEqual(ok({ path: OLD, left: 0 }));
+        expect([...files.keys()].filter((k) => k.startsWith('Inbox/Untitled'))).toEqual([OLD]);
+        expect(files.get(NOTES)).not.toContain('Ask about the hedge');
+        expect(actions()).toEqual(['Order the plants']);
+    });
+
+    it('waits when the links known are of an older text', async () => {
+        expect(await world({ links: () => null }).join(MEETING, OLD)).toEqual(err('meeting-join-note-changed'));
+        expect(files.has(NOTES)).toBe(false);
+    });
+
+    it('writes links for the place where the notes file really is', async () => {
+        files.set('Moved/mine.md', `---\naio-notes-of: ${ID}\n---\n`);
+        const to: string[] = [];
+        files.set(OLD, '![[p.png]]');
+        await good(world({ links: () => [{ start: 0, end: 10, original: '![[p.png]]', link: 'p.png' }], target: (_from, at) => () => { to.push(at); return { from: 'Inbox/p.png', to: 'Moved/p.png' }; } }).join(MEETING, OLD));
+        expect(to).toEqual(['Moved/mine.md']);
+        expect(files.get('Moved/mine.md')).toContain('![[Inbox/p.png]]');
+    });
+});
+
 describe('the small rules', () => {
     it('reads tasks as typed', () => {
         expect(typedTask('  * [ ] Do it [due:: 2026-12-31]')).toEqual({ text: 'Do it', due: '2026-12-31' });
@@ -200,7 +247,7 @@ describe('the small rules', () => {
 
     it('a part whose end is gone is not whole and is not cut out', () => {
         const cut = '## From "x"\n%% aio-note 0123456789ab %%\nwords\n';
-        expect(holdsArchive(cut, '0123456789ab', 'words')).toBe(false);
+        expect(holdsArchive(cut, '0123456789ab')).toBe(false);
         expect(withoutArchive(cut, '0123456789ab')).toBe(cut);
     });
 

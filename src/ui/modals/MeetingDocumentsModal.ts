@@ -219,7 +219,8 @@ export class MeetingDocumentsModal extends Modal {
         const back = await noteJoiner(this.plugin, runtime).undo(joined);
         this.sending = false;
         if (this.closed) return;
-        this.joinNotice = !back.ok ? this.say(back.error) : back.value.left > 0 ? plural(this.plugin.t.meetingJoin.undoneLeft, back.value.left) : this.plugin.t.meetingJoin.undone;
+        const t = this.plugin.t.meetingJoin;
+        this.joinNotice = !back.ok ? this.say(back.error) : [back.value.left > 0 ? plural(t.undoneLeft, back.value.left) : t.undone, back.value.kept ? t.undoneKept : ''].filter(Boolean).join(' ');
         if (back.ok) {
             this.joined = null;
             this.started = true;
@@ -342,23 +343,27 @@ export class MeetingDocumentsModal extends Modal {
         this.phase = 'choose';
         this.render();
         if (!opened.ok) return;
-        await this.takeWaiting();
-        this.startNow();
+        const listed = await this.takeWaiting();
+        if (this.closed) return;
+        if (listed) this.startNow();
+        // Going on by itself would make the note without files nobody was told about
+        else { this.started = true; this.error = 'meeting-docs-files-not-listed'; this.render(); }
     }
 
     /** The files put into the note, or into a note that joined it, and not used yet: they stand in the list, to be used or removed. */
-    private async takeWaiting(): Promise<void> {
-        if (!this.service.agendaWithMeeting()) return;
+    private async takeWaiting(): Promise<boolean> {
+        if (!this.service.agendaWithMeeting()) return true;
         try {
             const file = this.app.vault.getAbstractFileByPath(this.notePath);
-            if (!(file instanceof TFile)) return;
+            if (!(file instanceof TFile)) return true;
             const text = await this.app.vault.cachedRead(file);
             const meeting = isMeetingNote(text);
             const files = await filesNotUsed(this.plugin, this.notePath, text);
-            if (this.closed) return;
+            if (this.closed) return true;
             for (const path of files) this.addPick({ vaultPath: path }, path.split('/').pop() ?? path);
             if (meeting) await this.suggestions.load(meeting.meetingId);
-        } catch (error: unknown) { logger.warn('MeetingDocs', 'The files in the note could not be listed', error); }
+            return true;
+        } catch (error: unknown) { logger.warn('MeetingDocs', 'The files in the note could not be listed', error); return false; }
     }
 
     /** After the press that named the recipient: go on without a second one, unless something here needs the person's eye. */
@@ -1344,7 +1349,7 @@ export class MeetingDocumentsModal extends Modal {
         if (naming && this.service.agendaWithMeeting()) el.createEl('p', { text: t.remakeAfterAdd });
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         const add = this.button(buttons, t.addToNote, 'add', () => { void this.add(); }, true);
-        add.disabled = this.adding || (this.unticked.size === this.links.length && this.agendaFiles().length === 0 && !naming && !people && !this.lists.some((l) => l.adds));
+        add.disabled = this.adding || (this.unticked.size === this.links.length && this.agendaFiles().length === 0 && !naming && !people && this.noText.length === 0 && !this.lists.some((l) => l.adds));
         this.button(buttons, t.cancel, 'cancel', () => this.cancel()).disabled = this.adding;
     }
 

@@ -1614,6 +1614,12 @@ export interface Translations {
         noContent: string;
         saved: string;
         saveFailed: string;
+        nextPage: string;
+        writeOn: string;
+        writeHere: string;
+        readFailed: string;
+        notInNote: string;
+        recovered: string;
         thin: string;
         medium: string;
         thick: string;
@@ -5431,6 +5437,7 @@ export interface Translations {
         tasksLater: string;
         undo: string;
         undone: string;
+        undoneKept: string;
         undoneLeft: string;
         usedAfterNames: string;
         updateNote: string;

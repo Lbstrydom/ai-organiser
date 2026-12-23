@@ -5,19 +5,23 @@ import { err, ok } from '../../../core/result';
 import { isProtectedPath } from '../../../core/protectedPaths';
 import { randomId } from '../../../utils/smallHelpers';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
-import { readLive } from '../../filing/liveText';
 import { trashNoteIfUnchanged } from '../../filing/moveCore';
 import { buildSnapshot } from '../../inboxSweep/noteSnapshot';
 import { createPlaudVaultPort } from '../../plaudImport/plaudWriter';
 import { meetingDocumentsOn } from '../../plaudImport/plaudGate';
 import type { PlaudRuntime } from '../../plaudImport/plaudRuntime';
-import { notesPath } from '../noteChanges/myNotes';
 import { NoteJoiner, JOIN_FAILED, JOIN_NOTE_CHANGED, JOIN_PROTECTED, type JoinPorts } from './joinNote';
 import { forgetHeld } from './meetingHold';
 import type { FoundLink } from './placeholderText';
 
 function linksOf(cache: CachedMetadata | null): FoundLink[] {
     return [...(cache?.links ?? []), ...(cache?.embeds ?? [])].map((l) => ({ start: l.position.start.offset, end: l.position.end.offset, original: l.original, link: l.link }));
+}
+
+/** Whether the cache was read from this text: its last section ends where the text does. A picture pasted a moment ago is not in it yet. */
+function readFrom(cache: CachedMetadata | null, text: string): boolean {
+    const end = cache?.sections?.[cache.sections.length - 1]?.position.end.offset;
+    return end === undefined || (end <= text.length && text.slice(end).trim() === '');
 }
 
 function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts {
@@ -35,12 +39,11 @@ function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts 
             const transcriptPath = meetingId === null ? null : names.transcriptPathOf(meetingId);
             return meetingId === null || transcriptPath === null ? null : { meetingId, transcriptPath };
         },
-        links: (path) => { const f = file(path); return f ? linksOf(app.metadataCache.getFileCache(f)) : []; },
+        links: (path, text) => { const f = file(path); const cache = f ? app.metadataCache.getFileCache(f) : null; return readFrom(cache, text) ? linksOf(cache) : null; },
         target: (from, to) => (link) => {
             const dest = (at: string): string | null => app.metadataCache.getFirstLinkpathDest(link, at)?.path ?? null;
             return { from: dest(from), to: dest(to) };
         },
-        notesPathOf: (m) => notesPath(m.transcriptPath),
         notes: processing.myNotes,
         editNote: async (path, baseline, recompute) => {
             const done = await applyNoteEdit(plugin, {

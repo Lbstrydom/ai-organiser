@@ -31,11 +31,19 @@ describe('files not used yet', () => {
     it('keeps a value the person broke as it is', () => {
         const broken = NOTE.replace('aio-agenda', 'aio-other-files: [oops\naio-agenda');
         expect(withOtherFiles(broken, ['In/x.png'])).toBe(broken);
+        const many = Array.from({ length: 130 }, (_, i) => `In/${i}.png`);
+        const all = withOtherFiles(NOTE, many);
+        expect(withOtherFiles(all, [...many, 'In/last.png'])).toContain('In/last.png');
+        expect(all).toContain('In/129.png');
     });
     it('finds the parts the app writes', () => {
         const text = 'a\n<!-- aio:meeting-minutes -->\n![[x.png]]\n<!-- /aio:meeting-minutes -->\nb';
         expect(appRanges(text)).toHaveLength(1);
         expect(appRanges('<!-- aio:meeting-minutes -->\nno end')).toEqual([]);
+        const broken = '<!-- aio:meeting-minutes -->\n'.repeat(20_000);
+        const from = performance.now();
+        expect(appRanges(broken)).toEqual([]);
+        expect(performance.now() - from).toBeLessThan(500);
     });
 });
 
@@ -59,6 +67,7 @@ describe('text files', () => {
     const read = (name: string, b: Uint8Array) => readDocument(name, b, { notes: false, hidden: false }, {} as never);
     it('cuts Markdown at its headings and leaves its properties out', () => {
         expect(textSections('md', '---\nsecret: 1\n---\nIntro\n## Costs\nTen\n')).toEqual([{ title: '', text: 'Intro' }, { title: 'Costs', text: 'Ten' }]);
+        expect(textSections('md', '## A\n~~~sh\n# not a heading\n~~~\n')).toEqual([{ title: 'A', text: '~~~sh\n# not a heading\n~~~' }]);
     });
     it('reads txt, md and csv', async () => {
         for (const name of ['a.txt', 'a.md', 'a.CSV']) expect(await read(name, bytes('Name,Cost\nPump,10'))).toMatchObject({ ok: true, value: { kind: 'text', places: [{ n: 1 }] } });

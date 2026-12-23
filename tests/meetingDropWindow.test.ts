@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async (orig) => (await import('./helpers/domModal')).withDomModal(orig));
 vi.mock('../src/ui/utils/filePickers', () => ({ tryNativeFilePicker: vi.fn(async () => []), openVaultFilePicker: vi.fn() }));
-const there = vi.hoisted(() => ({ files: [] as string[], join: vi.fn(), undo: vi.fn(), suggested: [] as unknown[] }));
-vi.mock('../src/services/meetingPipeline/join/meetingFiles', () => ({ filesNotUsed: async () => there.files, leaveFilesOut: vi.fn() }));
+const there = vi.hoisted(() => ({ files: [] as string[], join: vi.fn(), undo: vi.fn(), suggested: [] as unknown[], broken: false }));
+vi.mock('../src/services/meetingPipeline/join/meetingFiles', () => ({ filesNotUsed: async () => { if (there.broken) throw new Error('x'); return there.files; }, leaveFilesOut: vi.fn() }));
 vi.mock('../src/services/meetingPipeline/join/joinPorts', () => ({ noteJoiner: () => ({ join: there.join, undo: there.undo }) }));
 vi.mock('../src/services/meetingPipeline/join/placeholderAnswer', () => ({ shownPlaceholders: async () => ({ suggested: there.suggested, waiting: [] }), answerForMeeting: vi.fn() }));
 
@@ -47,7 +47,7 @@ async function open(o: { options?: MeetingDocumentsOptions; picture?: string; re
     return { ...w, regenerate, invited, note: () => w.state.files.get(NOTE) ?? '' };
 }
 
-beforeEach(() => { installObsidianDomShims(); there.files = []; there.suggested = []; there.join.mockReset(); there.undo.mockReset(); });
+beforeEach(() => { installObsidianDomShims(); there.files = []; there.suggested = []; there.broken = false; there.join.mockReset(); there.undo.mockReset(); });
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe('files dropped into the note', () => {
@@ -94,6 +94,24 @@ describe('files dropped into the note', () => {
         await flush(120);
         expect(r.state.broughtIn).toEqual(['costs.csv']);
         expect(r.note()).toContain('[[Files/costs.csv]]');
+    });
+});
+
+describe('what a review found', () => {
+    it('does not update the note by itself when the files could not be listed, and says so', async () => {
+        there.join.mockResolvedValue(ok(JOINED));
+        there.broken = true;
+        const r = await open({ options: { placeholder: JOINED.path, start: START } });
+        expect(text()).toContain('could not be listed');
+        expect(r.regenerate).not.toHaveBeenCalled();
+    });
+    it('a picture without a word in it is dealt with by the same press, also when it is the only file', async () => {
+        there.files = ['In/shot.png'];
+        const r = await open({ options: { start: START }, picture: '' });
+        const add = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === en.meetingDocs.addToNote);
+        add?.click();
+        await flush(160);
+        expect(r.note()).toContain('aio-other-files: ["[[In/shot.png]]"]');
     });
 });
 

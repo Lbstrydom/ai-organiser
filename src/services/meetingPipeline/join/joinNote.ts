@@ -12,7 +12,7 @@ import { applyActionChanges, subtreeOf, type TargetPatch } from '../noteChanges/
 import { parseMeetingActions } from '../meetingActions';
 import { NOTES_PROPERTY } from '../noteChanges/myNotes';
 import type { MyNotesStore, NotesMeeting } from '../noteChanges/myNotesStore';
-import { archiveId, archiveSection, holdsArchive, readPlaceholderText, relink, withoutArchive, withTypedTasks, type FoundLink } from './placeholderText';
+import { archiveContent, archiveId, archiveSection, holdsArchive, readPlaceholderText, relink, withoutArchive, withTypedTasks, type FoundLink } from './placeholderText';
 import { answerText } from './answerText';
 import { withPending } from './pendingUpdate';
 
@@ -33,11 +33,11 @@ export interface JoinPorts {
     /** May the note be written over or go to the trash: asked before anything is written */
     mayTrash(path: string): boolean;
     meeting(notePath: string): NotesMeeting | null;
-    links(path: string): FoundLink[];
+    /** Null: what is known of the links is of an older text than this one */
+    links(path: string, text: string): FoundLink[] | null;
     /** Where a link leads from the note, and from the notes file */
     target(from: string, to: string): (link: string) => { from: string | null; to: string | null };
-    notesPathOf(m: NotesMeeting): string;
-    notes: Pick<MyNotesStore, 'rewrite'>;
+    notes: Pick<MyNotesStore, 'rewrite' | 'pathOf'>;
     editNote(path: string, baseline: string, recompute: (current: string) => Result<string>): Promise<Result<void>>;
     /** Only while the note still is this text */
     trash(path: string, text: string): Promise<Result<void>>;
@@ -70,12 +70,16 @@ export interface Joined {
     why?: string;
 }
 
+export interface Undone { path: string; left: number; /** The words were changed in My notes since, so they stay there too */ kept?: true }
+
 const titleOf = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 
 export class NoteJoiner {
     private readonly turn = oneAtATimeByKey();
     /** The joins of each meeting that can be taken back, in order: only the last one, so nothing a later join found there goes. */
     private readonly done = new Map<string, Joined[]>();
+    /** Where an Undo that stopped half way has put the note back already, so a second try makes no second note. */
+    private readonly restored = new Map<Joined, string>();
     constructor(private readonly p: JoinPorts, /** Shared with the first write of the note, so a task is never between the two */ private readonly perMeeting: <T>(meetingId: string, job: () => Promise<T>) => Promise<T>) {}
 
     join(notePath: string, path: string): Promise<Result<Joined>> {
@@ -106,24 +110,28 @@ export class NoteJoiner {
         const title = titleOf(path);
 
         const at = text.length - parts.body.length;
-        const links = p.links(path).filter((l) => l.start >= at).map((l) => ({ ...l, start: l.start - at, end: l.end - at }));
-        const body = relink(parts.body, links, p.target(path, p.notesPathOf(meeting)));
+        const known = p.links(path, text);
+        const notesPath = await p.notes.pathOf(meeting);
+        if (!notesPath.ok) return notesPath;
+        const links = known?.filter((l) => l.start >= at).map((l) => ({ ...l, start: l.start - at, end: l.end - at }));
+        const body = links === undefined ? null : relink(parts.body, links, p.target(path, notesPath.value));
         // The links Obsidian knows are of an older text: a moment later they are of this one
         if (body === null) return err(JOIN_NOTE_CHANGED);
-        const id = archiveId(parts.body);
+        const content = archiveContent(parts.properties, body);
+        const id = archiveId(content);
         let archived = false;
         if (parts.body.trim() !== '' || parts.properties.length > 0) {
             const kept = await p.notes.rewrite(meeting, (file) => {
-                if (file !== null && holdsArchive(file, id, body)) return null;
+                if (file !== null && holdsArchive(file, id)) return null;
                 archived = true;
                 const head = file === null ? `---\n${NOTES_PROPERTY}: ${meeting.meetingId}\n---` : file.replace(/\s+$/, '');
                 const again = file !== null && file.includes(`## ${p.headings().from.replace('{title}', () => title)}`);
-                const section = archiveSection(title, parts, id, body, p.headings(), again);
+                const section = archiveSection(title, content, p.headings(), again);
                 const eol = file?.includes('\r\n') ? '\r\n' : '\n';
                 return `${head}${eol}${eol}${eol === '\n' ? section.replace(/\r\n/g, '\n') : section.replace(/\r?\n/g, '\r\n')}${eol}`;
             });
             if (!kept.ok) return kept;
-            if (kept.value.text === null || !holdsArchive(kept.value.text, id, body)) return err(JOIN_FAILED);
+            if (kept.value.text === null || !holdsArchive(kept.value.text, id)) return err(JOIN_FAILED);
         }
 
         const note = await p.readNote(notePath);
@@ -152,21 +160,22 @@ export class NoteJoiner {
 
     /**
      * Takes a join back: the note is there again before anything else goes. `left`: what stays because the person worked with it since (a task
-     * that was sent, decided on or changed). The files' names are the documents window's to take back. Only the last join of a meeting.
+     * that was sent, decided on or changed); `kept`: the words stay in My notes too, because they were worked on there. The files' names are the documents window's to take back. Only the last join of a meeting.
      */
-    undo(j: Joined): Promise<Result<{ path: string; left: number }>> {
+    undo(j: Joined): Promise<Result<Undone>> {
         return this.safely(JOIN_UNDO_FAILED, () => this.turn(j.path, () => this.perMeeting(j.meeting.meetingId, () => this.undoNow(j))));
     }
 
-    private async undoNow(j: Joined): Promise<Result<{ path: string; left: number }>> {
+    private async undoNow(j: Joined): Promise<Result<Undone>> {
         const p = this.p;
         const stack = this.done.get(j.meeting.meetingId) ?? [];
         if (stack[stack.length - 1] !== j) return err(JOIN_UNDO_FAILED);
         // Its file times are new, so the rule may not find it again: the answer says it waits for a meeting
         const marked = answerText(j.text, true);
-        const back = j.trashed ? await p.restore(j.path, marked.ok ? marked.value : j.text) : ok(j.path);
+        const was = this.restored.get(j);
+        const back = was !== undefined ? ok(was) : j.trashed ? await p.restore(j.path, marked.ok ? marked.value : j.text) : ok(j.path);
         if (!back.ok) return back;
-        stack.pop();
+        this.restored.set(j, back.value);
         const decided = j.tasks.length > 0 ? await p.decided(j.meeting.meetingId) : new Set<string>();
         const note = await p.readNote(j.notePath);
         if (!note.ok) return note;
@@ -194,6 +203,10 @@ export class NoteJoiner {
         }
         const out = await p.notes.rewrite(j.meeting, (file) => (file === null || j.archive === null ? null : withoutArchive(file, j.archive)));
         p.changed();
-        return out.ok ? ok({ path: back.value, left }) : out;
+        if (!out.ok) return out;
+        // Only now is it taken back: until here a second press goes on where this one stopped
+        stack.pop();
+        this.restored.delete(j);
+        return ok({ path: back.value, left, ...(j.archive !== null && out.value.text?.includes(`%% aio-note ${j.archive} %%`) ? { kept: true as const } : {}) });
     }
 }

@@ -33,7 +33,7 @@ describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcr
         const plugin = {
             t: en, settings: { ...DEFAULT_SETTINGS }, register: vi.fn(), plaudImport: { names: { meetingOf: () => 'm1' } }, registerEvent: vi.fn(),
             addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => commands.set(c.id, c),
-            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': '11111111-1111-4111-8111-111111111111', 'aio-note-type': 'meeting', source: 'plaud' } }) } },
+            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, vault: { on: vi.fn() }, metadataCache: { on: vi.fn(), getFileCache: () => ({ frontmatter: { 'aio-meeting-id': '11111111-1111-4111-8111-111111111111', 'aio-note-type': 'meeting', source: 'plaud' } }) } },
         };
         registerPlaudImportCommands(plugin as never);
         expect(commands.get(ID)?.checkCallback?.(true)).toBe(false);

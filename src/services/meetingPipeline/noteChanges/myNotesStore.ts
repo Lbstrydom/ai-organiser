@@ -59,6 +59,12 @@ export class MyNotesStore {
         return ok(files[0] ?? null);
     }
 
+    /** Where the notes of a meeting stand, or will: links written into the file lead from there. */
+    async pathOf(m: NotesMeeting): Promise<Result<string>> {
+        const now = await this.read(m);
+        return now.ok ? ok(now.value?.path ?? notesPath(m.transcriptPath)) : err(now.error);
+    }
+
     /** Add entries at the end. One already there (by id) is skipped, so a retry adds nothing twice. `added`: how many were new. */
     append(m: NotesMeeting, entries: readonly MyNoteEntry[]): Promise<Result<{ added: number; path: string }>> {
         return this.inTurn(m, () => this.appendNow(m, entries));

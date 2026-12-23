@@ -86,12 +86,14 @@ export function pathListOf(note: string, key: string, most: number): string[] | 
             items.push(item[1]);
         }
     }
-    const paths: string[] = [];
+    const found = new Set<string>();
     for (const item of items) {
         const path = LINK.exec(item)?.[2];
         if (path === undefined || !isAgendaPath(path)) return 'invalid';
-        if (!paths.includes(path)) paths.push(path);
+        found.add(path);
+        if (found.size > most) return 'invalid';
     }
+    const paths = [...found];
     if (paths.length === 0) return 'none';
     return paths.length > most ? 'invalid' : paths;
 }

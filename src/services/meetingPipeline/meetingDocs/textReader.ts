@@ -4,6 +4,7 @@
  */
 import { err, ok, type Result } from '../../../core/result';
 import { bodyOf } from '../../../utils/frontmatterBlock';
+import { withFences } from '../../../utils/markdownFences';
 import type { ReadDocument } from './documentTypes';
 
 export const TEXT_EXTENSIONS = ['txt', 'md', 'csv'];
@@ -22,8 +23,8 @@ export function textSections(ext: string, whole: string): TextSection[] {
     const out: TextSection[] = [];
     let now: TextSection = { title: '', text: '' };
     const close = (): void => { if (now.text.trim() !== '' || now.title !== '') out.push({ title: now.title, text: now.text.trim() }); };
-    for (const line of text.split('\n')) {
-        const heading = ext === 'md' ? /^#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] : undefined;
+    for (const { line, code } of withFences(text.split('\n'))) {
+        const heading = ext === 'md' && !code ? /^#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] : undefined;
         if (heading !== undefined) { close(); now = { title: heading, text: '' }; continue; }
         // A long stretch is cut at a blank line, or for a table with none at any line
         if (now.text.length > SECTION && (line.trim() === '' || ext === 'csv')) { close(); now = { title: now.title, text: '' }; }

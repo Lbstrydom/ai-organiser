@@ -1,7 +1,7 @@
 /** What of a meeting is not used yet: files in its note or its My notes file, an addition its summary has not read, notes that look like its own. */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../../main';
-import { ok, type Result } from '../../../core/result';
+import { err, ok, type Result } from '../../../core/result';
 import { assertWritable } from '../../../core/protectedPaths';
 import { isRecord } from '../../../utils/typeGuards';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
@@ -11,8 +11,9 @@ import { AGENDA_KEY, DOCUMENTS_KEY, pathListOf } from '../agendaLink';
 import { isMeetingNote } from '../meetingClaim';
 import { meetingGuardPolicy } from '../meetingPolicy';
 import { notesPath } from '../noteChanges/myNotes';
-import { appRanges, unusedFiles, withOtherFiles, type NoteLink } from './fileStates';
+import { appRanges, OTHER_FILES_KEY, unusedFiles, withOtherFiles, type NoteLink } from './fileStates';
 
+export const LEAVE_OUT_FAILED = 'meeting-files-not-left-out';
 const WIKI = /(!?)\[\[([^\]|#^\n]+)[^\]\n]*\]\]/g;
 const MARKDOWN = /(!?)\[[^\]\n]*\]\(<?([^)>\n]+?)>?(?:\s+"[^"\n]*")?\)/g;
 
@@ -45,7 +46,7 @@ export async function filesNotUsed(plugin: AIOrganiserPlugin, notePath: string, 
         const cache = file instanceof TFile ? app.metadataCache.getFileCache(file) : null;
         const fm: unknown = cache?.frontmatter;
         if (!isRecord(fm) || fm['aio-document-of'] !== meeting.meetingId) return [];
-        return [path, ...(cache?.links ?? []).flatMap((l) => app.metadataCache.getFirstLinkpathDest(l.link, path)?.path ?? [])];
+        return [path, ...[...(cache?.links ?? []), ...(cache?.embeds ?? [])].flatMap((l) => app.metadataCache.getFirstLinkpathDest(l.link, path)?.path ?? [])];
     });
     const claimed = new Set(runtime.processing.entries().flatMap((e) => [e.transcriptPath, e.audioPath].filter((p): p is string => typeof p === 'string')));
     if (transcript !== null) claimed.add(transcript);
@@ -59,9 +60,16 @@ export async function leaveFilesOut(plugin: AIOrganiserPlugin, notePath: string,
     if (!may.ok) return may;
     const file = plugin.app.vault.getAbstractFileByPath(notePath);
     if (!(file instanceof TFile)) return ok(undefined);
+    let left = false;
     const done = await applyNoteEdit(plugin, {
         kind: 'composite', filePath: notePath, baseline: await plugin.app.vault.read(file),
-        recompute: (current) => ok({ content: withOtherFiles(current, paths) }),
+        recompute: (current) => {
+            const content = withOtherFiles(current, paths);
+            const now = pathListOf(content, OTHER_FILES_KEY, Infinity);
+            left = Array.isArray(now) && paths.every((p) => now.includes(p));
+            // A list the person broke is theirs to mend: said, instead of a line that comes back without a reason
+            return left ? ok({ content }) : err(LEAVE_OUT_FAILED);
+        },
     }, { review: false });
-    return done.ok ? ok(undefined) : done;
+    return done.ok ? ok(undefined) : err(left ? done.error : LEAVE_OUT_FAILED);
 }

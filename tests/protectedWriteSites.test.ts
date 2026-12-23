@@ -115,7 +115,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/pdfService.ts': { count: 2, cls: 'output-root', reason: 'PDF exports under the export output folder' },
 	'src/services/research/researchOrchestrator.ts': { count: 5, cls: 'output-root', reason: 'research notes under the research output folder' },
 	'src/services/research/researchUsageService.ts': { count: 4, cls: 'output-root', reason: 'usage log under the plugin folder' },
-	'src/services/sketch/sketchExport.ts': { count: 1, cls: 'output-root', reason: 'sketches under the sketch output folder' },
+	'src/services/sketch/sketchExport.ts': { count: 2, cls: 'guarded', reason: 'a page asks assertWritable for its picture right before it is created or written again' },
 	'src/services/webReaderService.ts': { count: 1, cls: 'output-root', reason: 'article lists under the web reader output folder' },
 	'src/ui/modals/AudioRecorderModal.ts': { count: 3, cls: 'output-root', reason: 'recordings under the recordings folder' },
 	'src/ui/modals/DashboardCreationModal.ts': { count: 1, cls: 'output-root', reason: 'dashboard folder under the output root' },

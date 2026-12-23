@@ -70,3 +70,9 @@ export class FenceTracker {
         return this.fence !== null;
     }
 }
+
+/** The lines, each with whether it is code: an example task or heading in a fenced block is neither. */
+export function* withFences(lines: readonly string[]): Generator<{ line: string; code: boolean }> {
+    const fence = new FenceTracker();
+    for (const line of lines) yield { line, code: fence.next(line) };
+}

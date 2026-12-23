@@ -25,6 +25,7 @@ const TITLE = /^# \S/;
 
 export class MeetingFilesLine {
     private readonly waiting = new Map<string, Waiting>();
+    private round = 0;
     private readonly look = debounce(() => { void this.refresh(); }, SETTLE_MS, true);
 
     constructor(private readonly plugin: AIOrganiserPlugin) {}
@@ -44,6 +45,7 @@ export class MeetingFilesLine {
 
     /** Works out the lines of the open meeting notes; only a changed one is drawn again. */
     private async refresh(): Promise<void> {
+        const round = ++this.round;
         const views = this.plugin.app.workspace.getLeavesOfType('markdown').flatMap((l) => (l.view instanceof MarkdownView && l.view.file ? [l.view] : []));
         try {
             const next = new Map<string, Waiting>();
@@ -60,6 +62,8 @@ export class MeetingFilesLine {
                     if (w.files.length > 0 || w.update || w.notes.length > 0) next.set(path, w);
                 }
             }
+            // A later look has begun: it saw the newer note
+            if (round !== this.round) return;
             const changed = views.filter((v) => { const p = v.file?.path ?? ''; return JSON.stringify(this.waiting.get(p)) !== JSON.stringify(next.get(p)); });
             this.waiting.clear();
             for (const [p, w] of next) this.waiting.set(p, w);

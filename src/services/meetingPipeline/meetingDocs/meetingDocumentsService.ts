@@ -876,7 +876,9 @@ export class MeetingDocumentsService {
             const vault = [...(named?.agenda ? [named.agenda] : []), ...(named?.documents ?? [])];
             const lists0 = run.files.filter((f) => f.attendees);
             const invited = lists0.flatMap((f) => attendeesIn(textOfPicture(f)));
-            if (chosen.length === 0 && lists.length === 0 && agendas.length === 0 && readOnly.length === 0 && lists0.length === 0 && vault.length === 0) return err('meeting-docs-run-ended');
+            // A picture nothing could be read from is dealt with too: it is not offered again
+            const empty = run.files.filter((f) => f.readOnly && !f.attendees && textOfPicture(f).trim() === '');
+            if (chosen.length === 0 && lists.length === 0 && agendas.length === 0 && readOnly.length === 0 && lists0.length === 0 && vault.length === 0 && empty.length === 0) return err('meeting-docs-run-ended');
             if (agendas.some((f) => !run.agendas.get(f)?.points.length)) return err('meeting-docs-run-ended');
             if (lists.length > 0 && (!run.lists?.found || lists.length !== run.lists.files.length)) return err('meeting-docs-run-ended');
             const links = chosen.map((id) => run.links?.[id]);
@@ -955,8 +957,6 @@ export class MeetingDocumentsService {
             // The names first: a stop after them leaves the picture as not used, and names already on the invite are not added again
             const kept = invited.length > 0 ? this.d.keepInvited?.(run.meetingId, invited) ?? null : 0;
             if (kept === null) return err('meeting-invite-not-kept');
-            // A picture nothing could be read from is dealt with too: it is not offered again
-            const empty = run.files.filter((f) => f.readOnly && !f.attendees && textOfPicture(f).trim() === '');
             const others = [...lists0, ...empty, ...(run.lists?.files ?? [])].flatMap((f) => (f.picked.vaultPath === undefined ? [] : [f.picked.vaultPath]));
             const written = await this.writeNote(run.notePath, note.value.text, (current) => { const next = apply(current); return next.ok && others.length > 0 ? ok(withOtherFiles(next.value, others)) : next; });
             if (!written.ok) return written;

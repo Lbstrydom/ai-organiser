@@ -45,8 +45,10 @@ const judgedOn = (plugin: AIOrganiserPlugin, f: TFile): string => {
 const isKeptOut = (plugin: AIOrganiserPlugin, f: TFile): boolean => { const was = keptOut.get(plugin)?.get(f.path); return was !== undefined && was === judgedOn(plugin, f); };
 export function rememberKeptOut(plugin: AIOrganiserPlugin, f: TFile, out: boolean): void {
     const map = keptOut.get(plugin) ?? new Map<string, string>();
-    if (out) { map.set(f.path, judgedOn(plugin, f)); forgetHeld(plugin); } else map.delete(f.path);
+    const was = isKeptOut(plugin, f);
+    if (out) map.set(f.path, judgedOn(plugin, f)); else map.delete(f.path);
     keptOut.set(plugin, map);
+    if (was !== out) forgetHeld(plugin);
 }
 
 interface Pass { files: PlaceholderFile[]; meetings: Array<RecordedMeeting & { path: string; title: string }> }
@@ -112,10 +114,12 @@ export const canBePlaceholder = (plugin: AIOrganiserPlugin, file: TFile): boolea
 
 /** Asked for every note a run looks at, so one answer serves for a moment. */
 const KEEP_MS = 1_500;
+const NOBODY: ReadonlySet<string> = new Set();
 const kept = new WeakMap<AIOrganiserPlugin, { at: number; paths: ReadonlySet<string> }>();
 
 /** The paths the capture inbox, the sweep and filing leave alone. */
 export function heldForMeeting(plugin: AIOrganiserPlugin): ReadonlySet<string> {
+    if (!meetingJoinOn(plugin.settings)) return NOBODY;
     const now = Date.now();
     const last = kept.get(plugin);
     if (last && now - last.at < KEEP_MS && now >= last.at) return last.paths;

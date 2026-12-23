@@ -15,7 +15,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 });
 
 import type { AIOrganiserSettings } from '../src/core/settings';
-import { archiveId, archiveSection, readPlaceholderText } from '../src/services/meetingPipeline/join/placeholderText';
+import { archiveContent, archiveSection, readPlaceholderText } from '../src/services/meetingPipeline/join/placeholderText';
 import { pendingOf, withPending } from '../src/services/meetingPipeline/join/pendingUpdate';
 import { notesPath } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import type { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
@@ -34,7 +34,7 @@ const ANSWER = {
 const BODY = 'Ask about the drainage\n- [ ] Call the nursery\n';
 const archive = (id: string): string => {
     const parts = readPlaceholderText(BODY);
-    return `---\naio-notes-of: ${id}\n---\n\n${archiveSection('Untitled', parts, archiveId(BODY), BODY, { from: 'From "{title}"', again: 'From "{title}"' }, false)}\n`;
+    return `---\naio-notes-of: ${id}\n---\n\n${archiveSection('Untitled', archiveContent(parts.properties, BODY), { from: 'From "{title}"', again: 'From "{title}"' }, false)}\n`;
 };
 const ON: Partial<AIOrganiserSettings> = { meetingDocuments: true };
 const count = (text: string, words: string): number => text.split(words).length - 1;

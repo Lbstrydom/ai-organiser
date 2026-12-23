@@ -5,6 +5,7 @@
  */
 import { err, ok, type Result } from '../../../core/result';
 import { oneLine } from '../../../utils/smallHelpers';
+import { withFences } from '../../../utils/markdownFences';
 import { normText } from '../generateMeetingContent';
 import { checksum } from '../meetingDocs/ownedBlock';
 import { bodyOf, splitFrontmatter } from '../../../utils/frontmatterBlock';
@@ -28,21 +29,6 @@ export function typedTask(line: string): TypedTask | null {
 }
 
 export const isEmbedOnly = (line: string): boolean => EMBED_ONLY.test(line);
-
-/** Lines with whether they stand in a code block, so an example task is not a task. */
-function* withFences(lines: readonly string[]): Generator<{ line: string; code: boolean }> {
-    let fence: string | null = null;
-    for (const line of lines) {
-        const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-        if (fence !== null) {
-            yield { line, code: true };
-            if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null;
-            continue;
-        }
-        if (mark) fence = mark;
-        yield { line, code: mark !== undefined };
-    }
-}
 
 export interface PlaceholderParts { body: string; properties: Array<[string, string]>; tasks: TypedTask[]; /** Lines with words that are no task */ lines: number }
 
@@ -79,33 +65,44 @@ export const taskBlockId = (meetingId: string, text: string): string => `aio-${c
 
 const OPEN = /^%% aio-note ([0-9a-f]{12}) %%$/;
 const closeLine = (id: string): string => `%% aio-note-end ${id} %%`;
-export const archiveId = (body: string): string => checksum(body);
-const flat = (t: string): string => t.replace(/\r\n/g, '\n');
-/** Whether the file holds this part whole: its mark, the words as they were written, and its end. */
-export const holdsArchive = (file: string, id: string, body: string): boolean => {
-    const text = flat(file);
-    const from = text.indexOf(`%% aio-note ${id} %%\n`);
-    return from >= 0 && text.slice(from).includes(`${flat(body).replace(/\s+$/, '')}\n${closeLine(id)}`);
-};
+const flat = (t: string): string => t.replace(/\r\n/g, '\n').replace(/\s+$/, '');
+/** All that is kept of a note: its properties and its body, the links as they are written in the notes file. */
+export const archiveContent = (properties: PlaceholderParts['properties'], body: string): string =>
+    flat(`${properties.length > 0 ? `${properties.map(([k, v]) => `- ${k}: ${v}`).join('\n')}\n\n` : ''}${body}`);
+/** The mark is the hash of all of it, so a part that was changed by hand no longer fits its own mark. */
+export const archiveId = (content: string): string => checksum(flat(content));
 
-/** The file without one joined note's part, from its heading to its end mark; as it was when the part is not whole. */
+/** Where the part stands as it was added: line numbers of its two marks. Null: not there, not whole, or changed since. */
+function wholePart(bare: readonly string[], lines: readonly string[], id: string): { open: number; close: number } | null {
+    for (let open = bare.indexOf(`%% aio-note ${id} %%`); open >= 0; open = bare.indexOf(`%% aio-note ${id} %%`, open + 1)) {
+        const close = bare.indexOf(closeLine(id), open);
+        if (close >= 0 && archiveId(lines.slice(open + 1, close).join('\n')) === id) return { open, close };
+    }
+    return null;
+}
+const bareLines = (lines: readonly string[]): string[] => lines.map((l) => l.replace(/\r$/, '').trim());
+
+/** Whether the file holds this part whole: its mark, the words as they were written, and its end. */
+export const holdsArchive = (file: string, id: string): boolean => { const lines = file.split('\n'); return wholePart(bareLines(lines), lines, id) !== null; };
+
+/** The file without one joined note's part, from its heading to its end mark. As it was when the part is not whole, or the person worked in it. */
 export function withoutArchive(file: string, id: string): string {
     const lines = file.split('\n');
-    const bare = lines.map((l) => l.replace(/\r$/, '').trim());
-    const open = bare.indexOf(`%% aio-note ${id} %%`);
-    const close = bare.indexOf(closeLine(id), open);
-    if (open < 0 || close < 0) return file;
+    const bare = bareLines(lines);
+    const part = wholePart(bare, lines, id);
+    if (!part) return file;
+    const { open, close } = part;
     const start = open > 0 && bare[open - 1].startsWith('## ') ? open - 1 : open;
     const before = lines.slice(0, start);
     while (before.length > 0 && before[before.length - 1].trim() === '' && bare[close + 1] === '') before.pop();
     return [...before, ...lines.slice(close + 1)].join('\n');
 }
 
-/** The part that is added to My notes. `body` is written as it is: only a link that would lead elsewhere was rewritten before (`relink`). */
-export function archiveSection(title: string, parts: Pick<PlaceholderParts, 'properties'>, id: string, body: string, headings: { from: string; again: string }, again: boolean): string {
+/** The part that is added to My notes. The words are written as they are: only a link that would lead elsewhere was rewritten before (`relink`). */
+export function archiveSection(title: string, content: string, headings: { from: string; again: string }, again: boolean): string {
     const heading = (again ? headings.again : headings.from).replace('{title}', () => oneLine(title));
-    const props = parts.properties.length > 0 ? `${parts.properties.map(([k, v]) => `- ${k}: ${v}`).join('\n')}\n\n` : '';
-    return `## ${heading}\n%% aio-note ${id} %%\n${props}${body.replace(/\s+$/, '')}\n${closeLine(id)}`;
+    const id = archiveId(content);
+    return `## ${heading}\n%% aio-note ${id} %%\n${content}\n${closeLine(id)}`;
 }
 
 export interface ArchiveLine { line: string; /** In a joined note's part */ from: string | null; code: boolean }

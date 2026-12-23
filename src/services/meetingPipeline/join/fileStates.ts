@@ -8,16 +8,15 @@ import { TEXT_EXTENSIONS } from '../meetingDocs/textReader';
 
 /** Files used for something other than the reading: an attendee list, a team's task list */
 export const OTHER_FILES_KEY = 'aio-other-files';
-const MAX_OTHER = 100;
 export const USABLE_EXTENSIONS: readonly string[] = ['pptx', 'docx', 'pdf', 'xlsx', ...TEXT_EXTENSIONS, ...PICTURE_EXTENSIONS];
 const extensionOf = (path: string): string => /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? '';
 
 export function withOtherFiles(note: string, paths: readonly string[]): string {
-    const had = pathListOf(note, OTHER_FILES_KEY, MAX_OTHER);
+    const had = pathListOf(note, OTHER_FILES_KEY, Infinity);
     // A value the person broke is theirs to fix: the file then only shows as not used
     if (had === 'invalid') return note;
     const before = had === 'none' ? [] : had;
-    const all = [...new Set([...before, ...paths.filter(isAgendaPath)])].slice(0, MAX_OTHER);
+    const all = [...new Set([...before, ...paths.filter(isAgendaPath)])];
     return all.length === before.length ? note : withProperty(note, OTHER_FILES_KEY, `${OTHER_FILES_KEY}: [${all.map((p) => `"[[${p}]]"`).join(', ')}]\n`);
 }
 
@@ -56,9 +55,13 @@ export function unusedFiles(f: FileFacts): string[] {
 /** Character ranges of the parts the app writes: from an `<!-- aio:` line to its closing line. */
 export function appRanges(text: string): Array<[number, number]> {
     const out: Array<[number, number]> = [];
-    for (const m of text.matchAll(/^<!-- aio:([\w-]+)[^\n]*-->[^\n]*$/gm)) {
-        const close = text.indexOf(`<!-- /aio:${m[1]}`, m.index);
-        if (close > 0) out.push([m.index, close]);
+    const open = new Map<string, number>();
+    for (const m of text.matchAll(/^<!-- aio:([\w-]+)[^\n]*-->[^\n]*$|<!-- \/aio:([\w-]+)/gm)) {
+        if (m[1] !== undefined) { if (!open.has(m[1])) open.set(m[1], m.index); continue; }
+        const from = open.get(m[2]);
+        if (from === undefined) continue;
+        open.delete(m[2]);
+        out.push([from, m.index]);
     }
-    return out;
+    return out.sort((a, b) => a[0] - b[0]);
 }
