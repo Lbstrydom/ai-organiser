@@ -385,6 +385,11 @@ written again while the change waited, a brief note whose brief is not on file, 
 (`namesShown`: someone present who never spoke, or a label it does not mention). Limit: a first name that the minutes use for somebody who
 is not a speaker changes with it.
 
+**A note in levels is never read again for names** (2026-12-23): a person the summary never names does not send it back to a model, since a
+second reading tells the same matters twice. Where a line of the brief says "a speaker", and the transcript line it rests on (`at`) is by
+a speaker who is named now, the name goes there (`speakersNamed`; a line that says it twice is left). Any rewrite that does come from the
+names keeps the layout the note has, whatever the setting says now (`ownLayout`).
+
 ## Reading the whole meeting at once (default off)
 
 `meetingReadWhole` (default off; anything but `true` is off, and then no request, file or note differs: `tests/minutesOffPath.test.ts`,

@@ -44,7 +44,7 @@ import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcripti
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, keepNoteCopyIn, parseBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
-import { namesShown, renamedBrief, renamedNote, renamesOf, writtenNames } from './people/renameInNote';
+import { briefWithSpeakers, namesShown, noteWithSpeakers, renamedBrief, renamedNote, renamesOf, speakersNamed, writtenNames, type Naming } from './people/renameInNote';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import type { LevelsSource } from './levelsBuild';
 import { keepLevelsBrief, type LevelsKept } from './levelsKeep';
@@ -928,11 +928,11 @@ export class ProcessingRuntime {
      * the Bottom line stays, and only a matter the note does not have is added.
      * Saved speaker names and spellings are still put right in it, as in every remake that keeps its actions.
      */
-    regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; /** The person's own choice of layout for a note in levels */ kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
+    regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; /** For new names: the note keeps the layout it has */ ownLayout?: true; /** The person's own choice of layout for a note in levels */ kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
         return contained('regenerate', 'plaud-process-generate-failed', () => this.regenerateNow(notePath, request, how));
     }
 
-    private async regenerateNow(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; /** The person's own choice of layout for a note in levels */ kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
+    private async regenerateNow(notePath: string, request?: RelabelRequest, how: { reuse?: true; fresh?: true; keepActions?: true; ownLayout?: true; kind?: 'levels' | 'info' } = {}): Promise<Result<Rewritten>> {
         // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
         const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
@@ -949,6 +949,8 @@ export class ProcessingRuntime {
         let wanted: Layout = entry.kind === 'meeting' ? wantedLayout(this.plugin.settings) : 'classic';
         // The person's choice of kind stands only while the layouts in levels are wanted
         if (how.kind && wanted === 'levels') wanted = how.kind;
+        const noteLayout = layoutOf(text.value);
+        if (how.ownLayout && entry.kind === 'meeting') wanted = noteLayout === 'info' ? 'levels' : noteLayout;
         let plan = how.kind === 'levels' && wanted === 'levels' && layoutOf(text.value) === 'info' ? planSwitch(text.value, 'levels') : planLayout(text.value, wanted);
         if (plan.refused === 'layout-unknown') return err('meeting-note-layout-unclear');
         // A brief note is not remade without the reading a brief is made from (plan D6 1b), and nothing is sent: when the target stays
@@ -1128,27 +1130,36 @@ export class ProcessingRuntime {
         if (renames === null) return null;
         const writeId = crypto.randomUUID();
         const wroteWith = glanceWriteId(text.value);
-        const rendered = renamedNote(text.value, renames, writeId);
+        // A note in levels is never read again for names alone: a second reading tells the same matters a second time in other words
+        const levels = ['levels', 'info'].includes(layoutOf(text.value));
         // Everyone named now must already stand in the summary under their old name: a person it never mentions needs a new reading
         const shown = [...answer.labels.filter((l) => !isGenericSpeaker(l.name)).map((l) => l.name), ...answer.present];
-        if (rendered === null || !namesShown(rendered, shown)) return null;
         // A brief note's Bottom line is made again from its brief, so the brief it was written with must be on file, and gets the names too
         let brief: ExecBriefV1 | undefined;
         let store: Result<ExecBriefStoreV1 | null> | undefined;
+        let namings: Naming[] = [];
         if (hasStoredBrief(layoutOf(text.value))) {
             const read = await this.briefStore(entry.meetingId);
             const stored = read.ok && read.value !== null && wroteWith !== undefined ? read.value.briefs.find((b) => b.writeId === wroteWith) : undefined;
-            brief = stored ? renamedBrief(stored.brief, renames) ?? undefined : undefined;
+            const before = stored ? renamedBrief(stored.brief, renames) : null;
+            namings = before ? speakersNamed(before, parsed.lines, renames) : [];
+            brief = before ? briefWithSpeakers(before, namings) ?? undefined : undefined;
             if (!brief || !read.ok || read.value === null) return null;
             store = ok(withStoredBrief(read.value, entry.meetingId, writeId, brief));
         }
+        const renamed = (current: string): string | null => {
+            const out = renamedNote(current, renames, writeId);
+            return out === null ? null : noteWithSpeakers(out, namings);
+        };
+        const rendered = renamed(text.value);
+        if (rendered === null || (!levels && !namesShown(rendered, shown))) return null;
         const done = await this.regenerateNamed(names, answer, entry.meetingId, {
             notePath, baseline: text.value, writeId, rendered, newActions: 0, heard: parsed.lines, request, fixes: [],
             // An added call transcript changed while the edit waited: the names alone may not be all that changed
             addedCounts: () => (this.added.counts(entry.meetingId, addedFile.value?.sha256) ? null : ANSWER_CHANGED),
             // The note as it is at the write; one whose glance block is gone, or was written again meanwhile (another brief), gets nothing:
             // no owned block is replaced, and the write is refused as changed
-            renderFor: (current) => ({ rendered: glanceWriteId(current) === wroteWith ? renamedNote(current, renames, writeId) ?? '' : '' }), ...(store ? { store } : {}),
+            renderFor: (current) => ({ rendered: glanceWriteId(current) === wroteWith ? renamed(current) ?? '' : '' }), ...(store ? { store } : {}),
         });
         if (done.ok && brief) await this.keepBrief(entry.meetingId, writeId, brief);
         if (done.ok && used !== undefined) await this.noteMade(entry, used, answer);
