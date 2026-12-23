@@ -60,7 +60,7 @@ describe('the short page as a summary', () => {
         expect(one(end, end.text).map((t) => [t.title, t.bullets.length, t.end?.state])).toEqual([['Supplier', 0, 'open']]);
     });
     it('keeps a topic that came with an outcome and no line', () => {
-        const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end: { state: 'open', text: 'The pilot site moves to the new supplier in spring.', at: '1:00' }, bullets: [] }] });
+        const r = buildLevels(x(ROWS), { topics: [{ title: 'Supplier', at: '1:00', end: { state: 'open', text: 'The budget for the workshop is still unclear.', at: '2:00' }, bullets: [] }] });
         expect(r.ok && r.value.brief.levels!.topics.map((t) => t.title)).toEqual(['Supplier']);
     });
     it('never calls open what only says a decision again', () => {
