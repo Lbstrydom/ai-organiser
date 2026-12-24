@@ -28,7 +28,10 @@ export function strokesMissing(a: PageContent, b: PageContent): StoredStroke[] {
 
 export function mergePages(a: PageContent, b: PageContent): PageContent {
     const gone = new Set([...a.gone, ...b.gone]);
-    return { strokes: [...a.strokes.filter((s) => !gone.has(strokeKey(s))), ...strokesMissing(a, b)], gone: [...gone].sort() };
+    // Which version lies below is told by the strokes themselves, so where two cross, every device draws the same one on top
+    const order = (p: PageContent): string => p.strokes.map(strokeKey).join();
+    const [below, above] = order(a) <= order(b) ? [a, b] : [b, a];
+    return { strokes: [...below.strokes.filter((s) => !gone.has(strokeKey(s))), ...strokesMissing(below, above)], gone: [...gone].sort() };
 }
 
 /** The same strokes and the same erasures; their order says nothing. */

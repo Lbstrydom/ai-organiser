@@ -83,11 +83,11 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
  */
 export function withPlaceholders(
     items: readonly ProcessItem[], notes: MeetingPlaceholders, titles: ReadonlyMap<string, string>,
-    text: { looksLike: string; sameDay: string; waits: string },
+    text: { looksLike: string; cameBack: string; sameDay: string; waits: string },
 ): ProcessItem[] {
     if (notes.suggested.length + notes.waiting.length === 0) return [...items];
     const line = (p: Placeholder, listed: boolean): ProcessItem => ({
-        sourceId: `note:${p.path}`, group: 'meetings', title: p.title, detail: (p.sameDay ? text.sameDay : text.looksLike).replace('{meeting}', () => titles.get(p.meetingId) ?? ''),
+        sourceId: `note:${p.path}`, group: 'meetings', title: p.title, detail: (p.by === 'returned' ? text.cameBack : p.sameDay ? text.sameDay : text.looksLike).replace('{meeting}', () => titles.get(p.meetingId) ?? ''),
         actions: ['join', 'notMeeting', 'open'], route: { type: 'join', path: p.path, meetingId: p.meetingId }, path: p.path, ...(listed ? { uncounted: true } : {}),
     });
     const out: ProcessItem[] = [];

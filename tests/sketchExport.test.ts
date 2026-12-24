@@ -6,7 +6,8 @@ import { ok } from '../src/core/result';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { SketchDrafts, type SketchPage } from '../src/services/sketch/sketchDraft';
 import { SketchPages, buildSketchEmbed } from '../src/services/sketch/sketchExport';
-import { packStrokes, sketchName, sketchStart, pageIn, unpackStrokes, withStrokes, writtenName, writtenOn, conflictOf } from '../src/services/sketch/sketchPage';
+import { packStrokes, sketchName, sketchStart, pageIn, unpackStrokes, withStrokes as putStrokes, writtenName, writtenOn, conflictOf } from '../src/services/sketch/sketchPage';
+import { mergePages } from '../src/services/sketch/sketchMerge';
 import { onPage, writtenPart } from '../src/services/sketch/sketchRender';
 import type { StoredStroke } from '../src/services/sketch/strokeManager';
 import { PNG_1PX } from './helpers/meetingDocFixtures';
@@ -22,6 +23,7 @@ vi.mock('../src/services/noteEdit/applyNoteEdit', () => ({
 
 const strokesIn = async (b: Uint8Array): Promise<StoredStroke[] | null> => (await pageIn(b))?.strokes ?? null;
 const png = new Uint8Array(Buffer.from(PNG_1PX, 'base64'));
+const withStrokes = async (...a: Parameters<typeof putStrokes>): Promise<Uint8Array> => (await putStrokes(...a))!;
 const stroke = (x: number): StoredStroke => ({ color: '#000000', width: 3, points: [{ x, y: 10, pressure: 0.5 }, { x: x + 20, y: 30, pressure: 0.75 }] });
 const START = 1798060399040;
 const page = (over: Partial<SketchPage> = {}): SketchPage => ({ start: START, strokes: [stroke(5)], note: 'Inbox/Untitled.md', gone: [], picture: null, on: null, embedded: false, ...over });
@@ -69,9 +71,12 @@ describe('the picture with its strokes', () => {
         expect(await strokesIn(good.slice(0, good.length - 20))).toBeNull();
         expect(await strokesIn(new Uint8Array([1, 2, 3]))).toBeNull();
     });
-    it('more points than reading takes back are not written: the page stays a picture', async () => {
+    it('more points than reading takes back are not written, and the caller is told', async () => {
         const many: StoredStroke = { color: '#000000', width: 3, points: Array.from({ length: 1_000_001 }, () => ({ x: 1, y: 1, pressure: 0.5 })) };
-        expect(await withStrokes(png, START, [many])).toBe(png);
+        expect(await putStrokes(png, START, [many])).toBeNull();
+        const w = world();
+        expect(await w.make().save(page({ strokes: [many] }))).toEqual({ ok: false, error: 'sketch-page-full' });
+        expect(w.files.has(PATH)).toBe(false);
     });
     it('never reads half a page', () => {
         const whole = packStrokes([stroke(1), stroke(2)]) as unknown[];
@@ -281,6 +286,24 @@ describe('one page on two devices', () => {
         expect(await w.make().check(PATH)).toEqual(ok(true));
         expect(await file(w)).toEqual(['a', 'y']);
         expect(await w.make().check(PATH)).toEqual(ok(false));
+    });
+    it('what another device erased is remembered, so an older version that comes later cannot bring it back', async () => {
+        const w = world();
+        await w.make().save(page({ strokes: [keyed(5, 'a'), keyed(7, 'b')] }));
+        w.files.set(PATH, await withStrokes(png, START, [keyed(7, 'b')], ['a']));
+        await w.make().check(PATH);
+        w.files.set(PATH, await withStrokes(png, START, [keyed(5, 'a'), keyed(7, 'b')]));
+        expect(await w.make().check(PATH)).toEqual(ok(true));
+        expect(await file(w)).toEqual(['b']);
+    });
+    it('both devices end with the same page, the same stroke on top', () => {
+        const [a, b] = [{ strokes: [keyed(1, 'k'), keyed(5, 'a')], gone: [] }, { strokes: [keyed(1, 'k'), keyed(9, 'b')], gone: ['x'] }];
+        expect(mergePages(a, b)).toEqual(mergePages(b, a));
+    });
+    it('a picture that is called conflict itself is no conflict copy', () => {
+        const name = writtenName('Files/Conflict map (conflict zones).png', START);
+        expect(conflictOf(name)).toBeNull();
+        expect(conflictOf(name.replace(/\.png$/, ' (Conflicted copy).png'))).toBe(name);
     });
     it('a conflict copy of a sync service goes into its page; a copy the person made does not', async () => {
         const w = world();

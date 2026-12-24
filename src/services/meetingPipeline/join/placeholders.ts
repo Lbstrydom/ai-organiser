@@ -134,7 +134,7 @@ function timesOf(f: PlaceholderFile, calls: readonly Call[]): Times {
         const times = timesIn(name);
         // Of two times, those that lie at a call: a slide of last week written on today, or a slide of today written on in the evening
         const at = times.length > 1 ? times.filter((t) => calls.some((c) => reaches(c, t))) : times;
-        return (at.length > 0 ? at : times.slice(0, 1)).map((t) => ({ at: t, page: sketchStart(name) !== null }));
+        return (at.length > 0 ? at : times).map((t) => ({ at: t, page: sketchStart(name) !== null }));
     });
     const changed = f.mtime > 0 ? f.mtime : null;
     // A sync service that keeps the time of the last change makes the file after it; one that keeps no time makes it after the pictures in it

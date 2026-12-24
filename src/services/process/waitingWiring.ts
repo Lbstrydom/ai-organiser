@@ -4,6 +4,8 @@
  */
 import type AIOrganiserPlugin from '../../main';
 import { registerWaitingStore } from '../../ui/views/processRefresh';
+import { SETTLED_MS } from '../meetingPipeline/join/latePages';
+import { isWrittenPage } from '../sketch/sketchPage';
 import { WaitingStore } from './waitingStore';
 import { readWaiting } from './waitingSources';
 import { processViewActive } from './processGate';
@@ -20,10 +22,18 @@ export function startWaitingStore(plugin: AIOrganiserPlugin): WaitingStore | nul
     if (plugin.plaudImport) store.follow((cb) => plugin.plaudImport!.subscribe(cb));
     plugin.app.workspace.onLayoutReady(() => {
         const request = (): void => store.request();
+        const timers = new Set<number>();
+        plugin.register(() => { for (const t of timers) window.clearTimeout(t); });
         // Undecided actions, hand-back notes and the inbox: the metadata cache, and the vault's own file events.
         plugin.registerEvent(plugin.app.metadataCache.on('changed', request));
         plugin.registerEvent(plugin.app.metadataCache.on('resolved', request));
-        plugin.registerEvent(plugin.app.vault.on('create', request));
+        plugin.registerEvent(plugin.app.vault.on('create', (file) => {
+            request();
+            // Nothing else happens when a page has lain about for long enough to be offered
+            if (!isWrittenPage(file.path)) return;
+            const again = window.setTimeout(() => { timers.delete(again); request(); }, SETTLED_MS + 5_000);
+            timers.add(again);
+        }));
         plugin.registerEvent(plugin.app.vault.on('rename', request));
         plugin.registerEvent(plugin.app.vault.on('delete', request));
         // A computer that slept or a window that was hidden reads again when it is seen.

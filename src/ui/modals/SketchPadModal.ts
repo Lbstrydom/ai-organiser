@@ -210,7 +210,7 @@ export class SketchPadModal extends Modal {
     private fit(): number {
         const { clientWidth, clientHeight } = this.wrapEl;
         if (!this.background || clientWidth === 0 || clientHeight === 0) return 1;
-        return Math.max(0.25, Math.min(2, clientWidth / (this.background.width / 2), clientHeight / (this.background.height / 2)));
+        return Math.max(0.1, Math.min(2, clientWidth / (this.background.width / 2), clientHeight / (this.background.height / 2)));
     }
 
     private showAtZoom(): void {

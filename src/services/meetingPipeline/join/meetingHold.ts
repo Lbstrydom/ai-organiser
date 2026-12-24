@@ -7,6 +7,7 @@ import type { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../../main';
 import { isPeopleFile } from '../../../core/peopleFiles';
 import { isInsideOrEqual, normalisePath, resolveProtectedFolders } from '../../../core/protectedPaths';
+import { logger } from '../../../utils/logger';
 import { isRecord } from '../../../utils/typeGuards';
 import { hasHandoffHeading } from '../../filing/inboxScan';
 import { meetingJoinOn } from '../../plaudImport/plaudGate';
@@ -19,7 +20,7 @@ import { forMeeting, isPlainNote, isRecent, startIn, suggestPlaceholders, type P
 
 export interface MeetingPlaceholders {
     suggested: Placeholder[];
-    /** Marked by the person, and no meeting fits yet */
+    /** Marked by the person, and no meeting fits yet; or at the place of a joined note, with words nobody has read yet */
     waiting: Array<{ path: string; title: string; ctime: number }>;
 }
 const NONE: MeetingPlaceholders = { suggested: [], waiting: [] };
@@ -104,40 +105,50 @@ function pass(plugin: AIOrganiserPlugin): Pass {
 /** The recorded meetings, with what this computer knows of their time and length. */
 export const recordedMeetings = (plugin: AIOrganiserPlugin): RecordedMeeting[] => (meetingJoinOn(plugin.settings) ? pass(plugin).meetings : []);
 
-/** Whether a note at the place of one that was joined is that note, for its state on disk; not yet known: undefined. */
-const returned = new WeakMap<AIOrganiserPlugin, Map<string, { mtime: number; meetingId: string | null }>>();
+/** Whether a note at the place of one that was joined is that note, for its state on disk. */
+type CameBack = { state: 'reading' | 'no' } | { state: 'yes'; meetingId: string };
+const returned = new WeakMap<AIOrganiserPlugin, Map<string, CameBack & { mtime: number }>>();
 /**
  * A note at the place where a joined one was: brought back by a sync, or a new one of that name ("Untitled"). Its words say which. Until they
- * are read, a moment later, it is held, so that its tasks are not taken a second time.
+ * are read, a moment later, it is held and belongs to no meeting yet, so that its tasks are not taken a second time.
  */
-function cameBack(plugin: AIOrganiserPlugin, f: PlaceholderFile): string | null {
+function cameBack(plugin: AIOrganiserPlugin, f: PlaceholderFile): CameBack {
     const joins = joinMemory(plugin).joinsAt(f.path);
-    if (joins.length === 0) return null;
-    const known = returned.get(plugin) ?? new Map<string, { mtime: number; meetingId: string | null }>();
+    if (joins.length === 0) return { state: 'no' };
+    const known = returned.get(plugin) ?? new Map<string, CameBack & { mtime: number }>();
     returned.set(plugin, known);
     const was = known.get(f.path);
-    if (was?.mtime === f.mtime) return was.meetingId;
+    if (was?.mtime === f.mtime) return was;
+    const now = { mtime: f.mtime, state: 'reading' as const };
+    known.set(f.path, now);
     const file = plugin.app.vault.getFileByPath(f.path);
     if (file) void plugin.app.vault.cachedRead(file).then((text) => {
         const lines = tellingLines(text).map(checksum);
-        known.set(f.path, { mtime: f.mtime, meetingId: joins.find((j) => sameNote(lines, j.lines))?.meetingId ?? null });
+        const meetingId = joins.find((j) => sameNote(lines, j.lines))?.meetingId;
+        if (known.get(f.path) === now) known.set(f.path, { mtime: f.mtime, ...(meetingId === undefined ? { state: 'no' } : { state: 'yes', meetingId }) });
         forgetHeld(plugin);
-    }, () => undefined);
-    return joins[joins.length - 1].meetingId;
+    }, (e: unknown) => {
+        logger.warn('MeetingPipeline', 'A note at the place of a joined one could not be read', e);
+        // The next look reads again; until then it stays held
+        if (known.get(f.path) === now) known.delete(f.path);
+    });
+    return now;
 }
 
 export function readPlaceholders(plugin: AIOrganiserPlugin, now = Date.now()): MeetingPlaceholders {
     if (!meetingJoinOn(plugin.settings) || !plugin.settings.sweepInboxFolders.some((f) => normalisePath(f) !== '')) return NONE;
     const { files, meetings } = pass(plugin);
+    const reading = new Set<string>();
     const back = files.flatMap((f): Placeholder[] => {
-        const id = forMeeting(f.frontmatter) === false ? null : cameBack(plugin, f);
-        return id !== null && meetings.some((m) => m.meetingId === id) ? [{ path: f.path, title: f.basename, meetingId: id, by: 'returned', sure: true }] : [];
+        const was: CameBack = forMeeting(f.frontmatter) === false ? { state: 'no' } : cameBack(plugin, f);
+        if (was.state === 'reading') reading.add(f.path);
+        return was.state === 'yes' && meetings.some((m) => m.meetingId === was.meetingId) ? [{ path: f.path, title: f.basename, meetingId: was.meetingId, by: 'returned', sure: true }] : [];
     });
-    const suggested = [...back, ...suggestPlaceholders(back.length === 0 ? files : files.filter((f) => !back.some((b) => b.path === f.path)), meetings, now)];
+    const suggested = [...back, ...suggestPlaceholders(back.length + reading.size === 0 ? files : files.filter((f) => !reading.has(f.path) && !back.some((b) => b.path === f.path)), meetings, now)];
     const taken = new Set(suggested.map((p) => p.path));
     return {
         suggested,
-        waiting: files.filter((f) => forMeeting(f.frontmatter) === true && !taken.has(f.path)).map((f) => ({ path: f.path, title: f.basename, ctime: f.ctime })),
+        waiting: files.filter((f) => (forMeeting(f.frontmatter) === true || reading.has(f.path)) && !taken.has(f.path)).map((f) => ({ path: f.path, title: f.basename, ctime: f.ctime })),
     };
 }
 

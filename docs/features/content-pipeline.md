@@ -208,8 +208,8 @@ after a sync changes a page this device wrote, or puts a conflict copy beside it
 - "Done & Digitise" button: saves + digitises in one step
 
 **Commands** (`src/commands/sketchCommands.ts`):
-- `new-sketch`: Opens SketchPadModal, saves PNG, embeds in current note; on a phone or tablet also a pencil in the note's header
-- A pencil in the top left corner of every picture (always on touch, on hover with a mouse), also **Write on this picture** / **Write on this page** in the
+- `new-sketch`: Opens SketchPadModal, saves PNG, embeds in current note; on a phone or tablet also a pen in the note's header
+- A pen in the top left corner of every picture (always on touch, on hover with a mouse), also **Write on this picture** / **Write on this page** in the
   right-click and long-press menu. A tap elsewhere on a picture does what it did; a page of the pad opens by a finger or pen anywhere
 
 **Settings**: `sketchOutputFolder`, `sketchAutoDigitise`, `sketchDefaultPenColour`, `sketchDefaultPenWidth`

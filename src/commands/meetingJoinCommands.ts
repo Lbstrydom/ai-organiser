@@ -9,7 +9,8 @@ import { actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { answerForMeeting } from '../services/meetingPipeline/join/placeholderAnswer';
 import { normalisePath } from '../core/protectedPaths';
-import { FOR_MEETING_KEY, forMeeting } from '../services/meetingPipeline/join/placeholders';
+import { answerText } from '../services/meetingPipeline/join/answerText';
+import { forMeeting } from '../services/meetingPipeline/join/placeholders';
 import { createPlaudVaultPort } from '../services/plaudImport/plaudWriter';
 import { doneSays } from '../ui/components/joinWords';
 import { isoDay, pad2 } from '../utils/smallHelpers';
@@ -64,9 +65,11 @@ async function startMeetingNote(plugin: AIOrganiserPlugin): Promise<void> {
     const now = new Date();
     const name = `Meeting ${isoDay(now)} ${pad2(now.getHours())}-${pad2(now.getMinutes())}`;
     const vault = createPlaudVaultPort(plugin);
+    const text = answerText('\n', true);
+    if (!text.ok) return;
     for (let n = 1; n <= 20; n++) {
         const path = `${folder}/${name}${n === 1 ? '' : ` ${n}`}.md`;
-        const made = await vault.createNote(path, `---\n${FOR_MEETING_KEY}: true\n---\n\n`);
+        const made = await vault.createNote(path, text.value);
         if (!made.ok && made.error === 'exists') continue;
         if (!made.ok) { new Notice(formatGuidance(describeError(plugin.t, made.error)), 9000); return; }
         const file = plugin.app.vault.getFileByPath(path);

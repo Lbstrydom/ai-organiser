@@ -23,12 +23,12 @@ function linksOf(cache: CachedMetadata | null): FoundLink[] {
     return [...(cache?.links ?? []), ...(cache?.embeds ?? [])].map((l) => ({ start: l.position.start.offset, end: l.position.end.offset, original: l.original, link: l.link }));
 }
 
-/** Whether the cache was read from this text: its last section ends where the text does. A picture pasted a moment ago is not in it yet. */
+/** Whether the cache was read from this text: its last section ends where the text does, and each link stands where it says. A picture pasted a moment ago is not in it yet. */
 function readFrom(cache: CachedMetadata | null, text: string): boolean {
     const end = cache?.sections?.[cache.sections.length - 1]?.position.end.offset;
     // Not read yet, or read while it was empty: only a text without any link can be trusted then
     if (end === undefined) return !/\[\[|\]\(/.test(text);
-    return end <= text.length && text.slice(end).trim() === '';
+    return end <= text.length && text.slice(end).trim() === '' && linksOf(cache).every((l) => text.slice(l.start, l.end) === l.original);
 }
 
 function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts {

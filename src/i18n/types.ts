@@ -5421,6 +5421,7 @@ export interface Translations {
         and: string;
         notUsedYet: string;
         useThem: string;
+        cameBack: string;
         looksLike: string;
         sameDay: string;
         waits: string;

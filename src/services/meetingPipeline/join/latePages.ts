@@ -15,7 +15,7 @@ import { recordedMeetings } from './meetingHold';
 import { meetingAt, RECENT_DAYS, timesIn } from './placeholders';
 
 /** A page saved a moment ago is about to be put into its note */
-const SETTLED_MS = 2 * 60_000;
+export const SETTLED_MS = 2 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** Pictures of the last days that no note shows or names. */

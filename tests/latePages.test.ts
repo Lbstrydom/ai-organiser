@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TFile } from 'obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { latePages, lyingPictures } from '../src/services/meetingPipeline/join/latePages';
-import { joinMemory } from '../src/services/meetingPipeline/join/joinMemory';
+import { joinMemory, JoinMemory } from '../src/services/meetingPipeline/join/joinMemory';
 import { readPlaceholders, filesOf } from '../src/services/meetingPipeline/join/meetingHold';
 import { unusedFiles } from '../src/services/meetingPipeline/join/fileStates';
 import { linesBeyond, sameNote, standAlone, tellingLines } from '../src/services/meetingPipeline/join/cameBack';
@@ -115,9 +115,26 @@ describe('a note that a sync brought back', () => {
         joinMemory(p).joined(ID, 'Inbox/Untitled.md', TEXT, []);
         // Its times say nothing: it was made by the sync just now
         files.set('Inbox/Untitled.md', { text: `${TEXT}\nOne more line from the tablet`, ctime: NOW, mtime: NOW });
-        expect(readPlaceholders(p, NOW).suggested).toHaveLength(1);
+        // Not said to be that note before its words are read, and no other reader may take it meanwhile
+        const first = readPlaceholders(p, NOW);
+        expect(first.suggested).toEqual([]);
+        expect(first.waiting.map((w) => w.path)).toEqual(['Inbox/Untitled.md']);
         await flush();
         expect(readPlaceholders(p, NOW).suggested).toMatchObject([{ meetingId: ID, by: 'returned', sure: true }]);
+    });
+    it('that cannot be read stays held, and is read again at the next look', async () => {
+        const p = plugin();
+        joinMemory(p).joined(ID, 'Inbox/Untitled.md', TEXT, []);
+        files.set('Inbox/Untitled.md', { text: TEXT, ctime: NOW, mtime: NOW });
+        const vault = (p as unknown as { app: { vault: { cachedRead: (f: TFile) => Promise<string> } } }).app.vault;
+        const read = vault.cachedRead;
+        vault.cachedRead = async () => { throw new Error('busy'); };
+        readPlaceholders(p, NOW);
+        await flush();
+        vault.cachedRead = read;
+        expect(readPlaceholders(p, NOW)).toMatchObject({ suggested: [], waiting: [{ path: 'Inbox/Untitled.md' }] });
+        await flush();
+        expect(readPlaceholders(p, NOW).suggested).toMatchObject([{ meetingId: ID, by: 'returned' }]);
     });
     it('a new note of that name is let go as soon as its words are read', async () => {
         const p = plugin();
@@ -130,6 +147,18 @@ describe('a note that a sync brought back', () => {
 });
 
 describe('the rules', () => {
+    it('what a join left behind is forgotten after two weeks, also while the app stays open', () => {
+        let now = NOW;
+        const m = new JoinMemory({ load: () => null, save: () => undefined }, () => now);
+        m.joined(ID, 'Inbox/Untitled.md', 'Ask about the hedge', []);
+        expect(m.joinsAt('Inbox/Untitled.md')).toHaveLength(1);
+        now += 15 * 24 * 60 * 60_000;
+        expect(m.joinsAt('Inbox/Untitled.md')).toEqual([]);
+    });
+    it('a line break made of blanks is kept as it was written', () => {
+        expect(linesBeyond('a\nfirst line  \nsecond', 'a')).toEqual(['first line  ', 'second']);
+        expect(linesBeyond('a  ', 'a')).toBeNull();
+    });
     it('short lines and headings do not make two notes the same', () => {
         expect(sameNote(tellingLines('# Notes\nTodo\nBudget is fine now'), tellingLines('# Notes\nTodo\nThe hedge is tall'))).toBe(false);
         expect(sameNote(tellingLines('![[a.png]]'), tellingLines('![[a.png]]\nmore words over here'))).toBe(true);

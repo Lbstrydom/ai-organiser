@@ -7,13 +7,17 @@ import type AIOrganiserPlugin from '../../main';
 import { isFeatureEnabled } from '../featureService';
 import { logger } from '../../utils/logger';
 import { sketchPages } from './sketchExport';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { conflictOf } from './sketchPage';
 
 /** Long enough for a sync service to be done with the file, and for one notice where several pages come at once */
 const WAIT_MS = 3000;
+/** A file that a sync service still holds is free a moment later */
+const TRIES = 3;
 
 export function watchPages(plugin: AIOrganiserPlugin): void {
     const waiting = new Set<string>();
+    const failed = new Map<string, number>();
     let timer: number | null = null;
     const on = (): boolean => isFeatureEnabled(plugin.settings, 'sketch');
     const look = async (): Promise<void> => {
@@ -24,8 +28,12 @@ export function watchPages(plugin: AIOrganiserPlugin): void {
         let both = 0;
         for (const path of paths) {
             const done = await sketchPages(plugin).check(path);
-            if (!done.ok) logger.warn('Sketch', 'A page of two devices could not be put together', done.error);
-            else if (done.value) both++;
+            if (done.ok) { failed.delete(path); if (done.value) both++; continue; }
+            logger.warn('Sketch', 'A page of two devices could not be put together', done.error);
+            const times = (failed.get(path) ?? 0) + 1;
+            failed.set(path, times);
+            // The strokes are still kept on this device: tried again when the file changes, and at the next start
+            if (times < TRIES) add([path]); else { failed.delete(path); new Notice(formatGuidance(describeError(plugin.t, 'sketch-not-joined')), 12_000); }
         }
         if (both > 0) new Notice(plugin.t.sketch.bothKept, 9000);
     };

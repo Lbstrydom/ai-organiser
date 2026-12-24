@@ -22,16 +22,16 @@ export function sameNote(a: readonly string[], b: readonly string[]): boolean {
     return both >= Math.min(2, least) && both * 2 >= least;
 }
 
-/** What the content has and the part does not, each line as often as it is more there. Null: nothing with words or a file in it. */
+/** What the content has and the part does not, each line as often as it is more there and as it was written; blanks at its end make no other line. Null: nothing with words or a file in it. */
 export function linesBeyond(content: string, part: string): string[] | null {
     const had = new Map<string, number>();
-    for (const l of part.split(/\r?\n/)) had.set(l.trimEnd(), (had.get(l.trimEnd()) ?? 0) + 1);
+    for (const l of part.split(/\r?\n/).map((x) => x.trimEnd())) had.set(l, (had.get(l) ?? 0) + 1);
     const out: string[] = [];
-    for (const line of content.split(/\r?\n/)) {
-        const l = line.trimEnd();
-        const n = had.get(l) ?? 0;
-        if (n > 0 && l !== '') had.set(l, n - 1);
-        else if (l !== '' || (out.length > 0 && out[out.length - 1] !== '')) out.push(l);
+    for (const l of content.split(/\r?\n/)) {
+        const [key, empty] = [l.trimEnd(), l.trim() === ''];
+        const n = had.get(key) ?? 0;
+        if (n > 0 && !empty) had.set(key, n - 1);
+        else if (!empty || (out.length > 0 && out[out.length - 1] !== '')) out.push(empty ? '' : l);
     }
     while (out[out.length - 1] === '') out.pop();
     return out.some((l) => l !== '') ? out : null;
@@ -39,6 +39,6 @@ export function linesBeyond(content: string, part: string): string[] | null {
 
 /** Whether lines can stand on their own: a row of a table or a line of code cannot. */
 export function standAlone(content: string, lines: readonly string[]): boolean {
-    const inCode = new Set([...withFences(content.split(/\r?\n/))].filter((l) => l.code).map((l) => l.line.trimEnd()));
+    const inCode = new Set([...withFences(content.split(/\r?\n/))].filter((l) => l.code).map((l) => l.line));
     return !lines.some((l) => l !== '' && (inCode.has(l) || /^\s*(?:\||```|~~~)/.test(l)));
 }

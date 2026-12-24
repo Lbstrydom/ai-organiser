@@ -23,21 +23,25 @@ export class JoinMemory {
     constructor(private readonly storage: { load(): unknown; save(v: unknown): void }, private readonly now: () => number = () => Date.now()) {}
 
     private read(): Memory {
-        if (this.was) return this.was;
+        if (this.was) return this.was = this.fresh(this.was);
         let v: unknown = null;
         try { v = this.storage.load(); } catch { /* read as empty */ }
         const r = isRecord(v) ? v : {};
         const strings = (x: unknown): boolean => Array.isArray(x) && x.every((s) => typeof s === 'string');
-        return this.was = {
+        return this.was = this.fresh({
             joins: listOf<JoinedOnce>(r.joins, (j) => typeof j.path === 'string' && strings(j.lines)),
             lying: listOf<Memory['lying'][number]>(r.lying, (j) => strings(j.paths)),
             used: listOf<Memory['used'][number]>(r.used, (j) => typeof j.path === 'string' && typeof j.mtime === 'number'),
-        };
+        });
+    }
+
+    private fresh(m: Memory): Memory {
+        const rows = <T extends { at: number }>(all: T[]): T[] => all.filter((x) => this.now() - x.at < KEEP_MS).slice(-MOST_ROWS);
+        return { joins: rows(m.joins), lying: rows(m.lying), used: rows(m.used) };
     }
 
     private write(next: Memory): void {
-        const fresh = <T extends { at: number }>(rows: T[]): T[] => rows.filter((x) => this.now() - x.at < KEEP_MS).slice(-MOST_ROWS);
-        this.was = { joins: fresh(next.joins), lying: fresh(next.lying), used: fresh(next.used) };
+        this.was = this.fresh(next);
         try { this.storage.save(this.was); } catch { /* no room on the device: kept until the app is closed */ }
     }
 

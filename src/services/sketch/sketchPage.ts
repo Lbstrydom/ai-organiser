@@ -34,13 +34,15 @@ export function writtenOn(path: string): { start: number; original: string } | n
 }
 /** A page of the pad, or a picture that was written on. */
 export const isWrittenPage = (path: string): boolean => sketchStart(path) !== null || writtenOn(path) !== null;
+/** What sync services add: "(conflicted copy 2026-12-24)", "(Robin's conflicted copy)", ".sync-conflict-20261224-101500", "(1) (Conflict)" */
+const CONFLICT = /conflicted copy|sync-conflict|\([^)]*conflict[^)]*\)/i;
 /** Of a copy that a sync service made of a page it could not join: the page itself. A copy the person made has no such word in its name. */
 export function conflictOf(path: string): string | null {
-    if (!/conflict/i.test(path.slice(path.lastIndexOf('/')))) return null;
     const start = sketchStart(path);
-    if (start !== null) return `${path.slice(0, path.lastIndexOf('/') + 1)}${sketchName(start)}`;
     const copy = writtenOn(path);
-    return copy && writtenName(copy.original, copy.start);
+    const page = start !== null ? `${path.slice(0, path.lastIndexOf('/') + 1)}${sketchName(start)}` : copy && writtenName(copy.original, copy.start);
+    // Only what stands after the page's own name says it: a picture may be called "conflict" itself
+    return page && CONFLICT.test(path.slice(page.length - '.png'.length)) ? page : null;
 }
 /** Pictures the pad can lie on: what every Obsidian can draw, and nothing that moves or has no size of its own. */
 export const PICTURE_FORMS = ['png', 'jpg', 'jpeg', 'webp', 'bmp'] as const;
@@ -94,14 +96,13 @@ function chunks(png: Uint8Array): Array<{ type: string; from: number; data: numb
     return null;
 }
 
-/** The picture with its strokes inside. A picture that is no whole PNG is given back as it is: it is shown, and written on as a background. */
-export async function withStrokes(png: Uint8Array, start: number, strokes: readonly StoredStroke[], gone: readonly string[] = []): Promise<Uint8Array> {
+/** The picture with its strokes inside. Null: no whole PNG, or more strokes than reading takes back; the caller says so, since strokes that are only drawn could not be joined with another device's or erased again. */
+export async function withStrokes(png: Uint8Array, start: number, strokes: readonly StoredStroke[], gone: readonly string[] = []): Promise<Uint8Array | null> {
     const parts = chunks(png);
-    // More than reading takes back: the page stays a picture, and is written on as one
-    if (!parts || strokes.reduce((n, s) => n + s.points.length, 0) > MAX_POINTS) return png;
+    if (!parts || strokes.reduce((n, s) => n + s.points.length, 0) > MAX_POINTS) return null;
     const json = new TextEncoder().encode(JSON.stringify({ v: 1, start, strokes: packStrokes(strokes), ...(gone.length > 0 ? { gone } : {}) }));
     const packed = await streamThrough(json, new CompressionStream('gzip'));
-    if (json.length > MAX_JSON || packed.length > MAX_CHUNK) return png;
+    if (json.length > MAX_JSON || packed.length > MAX_CHUNK) return null;
     const body = joined([new TextEncoder().encode(CHUNK), packed]);
     const end = parts[parts.length - 1].from;
     const kept = parts.filter((p) => p.type !== CHUNK && p.type !== 'IEND').map((p) => png.subarray(p.from, p.to));

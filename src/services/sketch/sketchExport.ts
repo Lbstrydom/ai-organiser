@@ -38,8 +38,16 @@ export function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 export const buildSketchEmbed = (file: Pick<TFile, 'path'>): string => `![[${file.path}]]`;
 
+const TOO_LARGE = 'sketch-picture-too-large';
+/** Asked before it is decoded, which is what takes the memory */
+function tooLarge(bytes: ArrayBuffer): boolean {
+    const size = pictureSize(new Uint8Array(bytes));
+    return size !== null && size.width * size.height > MOST_PIXELS;
+}
+
 /** A picture from its bytes, to draw or to write on; one larger than the page as large as the page takes it. */
 async function pictureOf(bytes: ArrayBuffer): Promise<ImageBitmap> {
+    if (tooLarge(bytes)) throw new Error(TOO_LARGE);
     const whole = await createImageBitmap(new Blob([bytes]));
     const { width, height } = onPage(whole);
     if (width === whole.width && height === whole.height) return whole;
@@ -156,6 +164,8 @@ export class SketchPages {
         if (!may.ok) return may;
         const drawn = await this.draw(page.strokes, under ? await pictureOf(under) : null);
         const bytes = await withStrokes(drawn, start, page.strokes, page.gone);
+        // The page is kept on this device, and the pad says it
+        if (!bytes) return err('sketch-page-full');
         const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         let file = old;
         if (file) await vault.modifyBinary(file, data);
@@ -201,7 +211,11 @@ export class SketchPages {
             if (!there) return ok(false);
             const now = mergePages(there, mine);
             // Also when only an erasure was lost: the stroke is there again, and nobody put it back
-            if (samePage(there, now)) return ok(false);
+            if (samePage(there, now)) {
+                // What another device erased or drew is kept here too: a still older version may come after this one
+                if (path === at && !samePage(mine, now)) this.saved.remember(path, now);
+                return ok(false);
+            }
             const copy = writtenOn(path);
             const under = copy ? await this.bytesOf(this.fileAt(copy.original)) : null;
             // The picture under it is still on its way: looked at again at the next change or start
@@ -220,8 +234,7 @@ export class SketchPages {
             // Said before anything is written, not after
             const may = assertWritable(this.plugin.settings, 'modify', page || note === null ? [file.path] : [file.path, note]);
             if (!may.ok) return may;
-            const size = pictureSize(new Uint8Array(bytes));
-            if (size && size.width * size.height > MOST_PIXELS) return err('sketch-picture-too-large');
+            if (tooLarge(bytes)) return err(TOO_LARGE);
             const copy = writtenOn(file.path);
             const first = page && copy ? this.fileAt(copy.original) : null;
             if (page && (!copy || first)) {

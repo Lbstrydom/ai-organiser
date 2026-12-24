@@ -168,7 +168,7 @@ describe('undo', () => {
         const before = files.get(MEETING)!;
         const j = await good(w.join(MEETING, OLD));
         expect(await w.undo(j)).toEqual(ok({ path: OLD, left: 0 }));
-        expect(files.get(OLD)).toBe(`---\naio-for-meeting: "true"\n---\n${BODY}`);
+        expect(files.get(OLD)).toBe(`---\naio-for-meeting: true\n---\n${BODY}`);
         expect(withoutPending(files.get(MEETING)!, pendingOf(files.get(MEETING)!))).toBe(before);
         expect(files.get(NOTES)).not.toContain('Ask about the hedge');
     });

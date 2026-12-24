@@ -24,7 +24,7 @@ async function openPage(plugin: AIOrganiserPlugin, file: TFile, note: string | n
     new SketchPadModal(plugin, { note, place: view && note !== null && view.file?.path === note ? { view, editor: view.editor } : null, saved: opened.value }).open();
 }
 
-/** The pencil in the corner of a picture, drawn by the style sheet: this large for a finger */
+/** The pen in the corner of a picture, drawn by the style sheet: this large for a finger */
 const CORNER = 44;
 
 /** The picture of a note under this event, and the note whose text shows it. */
@@ -44,7 +44,10 @@ function pictureAt(plugin: AIOrganiserPlugin, event: MouseEvent): { file: TFile;
     return { file, note: note?.path ?? null, corner: event.clientX - box.left <= CORNER && event.clientY - box.top <= CORNER };
 }
 
-/** The pencil in the corner of any picture opens it for writing. A tap elsewhere does what it always did, but for a page of the pad: that one opens by a pen or a finger. */
+/** The windows notes are open in */
+const documentsOf = (plugin: AIOrganiserPlugin): Document[] => [...new Set([activeDocument, ...plugin.app.workspace.getLeavesOfType('markdown').map((l) => l.view.containerEl.ownerDocument)])];
+
+/** The pen in the corner of any picture opens it for writing. A tap elsewhere does what it always did, but for a page of the pad: that one opens by a pen or a finger. */
 function openOnTap(plugin: AIOrganiserPlugin): void {
     const wanted = (event: MouseEvent): ReturnType<typeof pictureAt> => {
         if (!isFeatureEnabled(plugin.settings, 'sketch') || event.button !== 0) return null;
@@ -54,20 +57,25 @@ function openOnTap(plugin: AIOrganiserPlugin): void {
     };
     const stop = (event: MouseEvent): void => { event.preventDefault(); event.stopPropagation(); };
     // The editor shows the link instead of the picture as soon as the button goes down
-    plugin.registerDomEvent(activeDocument, 'mousedown', (event) => { if (wanted(event)?.corner) stop(event); }, { capture: true });
-    plugin.registerDomEvent(activeDocument, 'click', (event) => {
-        const at = wanted(event);
-        if (!at) return;
-        stop(event);
-        void openPage(plugin, at.file, at.note);
-    }, { capture: true });
+    const listenIn = (doc: Document): void => {
+        plugin.registerDomEvent(doc, 'mousedown', (event) => { if (wanted(event)?.corner) stop(event); }, { capture: true });
+        plugin.registerDomEvent(doc, 'click', (event) => {
+            const at = wanted(event);
+            if (!at) return;
+            stop(event);
+            void openPage(plugin, at.file, at.note);
+        }, { capture: true });
+    };
+    documentsOf(plugin).forEach(listenIn);
+    // A note moved to a window of its own
+    plugin.registerEvent(plugin.app.workspace.on('window-open', (win) => listenIn(win.doc)));
 }
 
-/** The style sheet draws the pencils while the pad is on. */
+/** The style sheet draws the pens while the pad is on. */
 function markBody(plugin: AIOrganiserPlugin): void {
-    const mark = (): void => { activeDocument.body.toggleClass('ai-organiser-write-on-pictures', isFeatureEnabled(plugin.settings, 'sketch')); };
+    const mark = (): void => { for (const doc of documentsOf(plugin)) doc.body.toggleClass('ai-organiser-write-on-pictures', isFeatureEnabled(plugin.settings, 'sketch')); };
     plugin.registerEvent(plugin.app.workspace.on('layout-change', mark));
-    plugin.register(() => activeDocument.body.removeClass('ai-organiser-write-on-pictures'));
+    plugin.register(() => { for (const doc of documentsOf(plugin)) doc.body.removeClass('ai-organiser-write-on-pictures'); });
     plugin.app.workspace.onLayoutReady(mark);
 }
 
@@ -94,10 +102,10 @@ export function registerSketchCommands(plugin: AIOrganiserPlugin): void {
             // From the list of files, or from a note shown in this one: this note does not show it, so nothing in it changes
             return openPage(plugin, file, note !== null && plugin.app.metadataCache.resolvedLinks[note]?.[file.path] ? note : null);
         };
-        return [{ id: 'open-sketch-page', title: isWrittenPage(file.path) ? t.writeOn : t.writeOnPicture, icon: 'pencil-line', priority: 'cursor' as const, run }];
+        return [{ id: 'open-sketch-page', title: isWrittenPage(file.path) ? t.writeOn : t.writeOnPicture, icon: 'pen-tool', priority: 'cursor' as const, run }];
     });
-    // One tap from any open note, on a phone or tablet, where the command list is a long way off
-    if (Platform.isMobile) addHeaderAction(plugin, { icon: 'pencil-line', title: plugin.t.sketch.writeHere, wants: () => isFeatureEnabled(plugin.settings, 'sketch'), run: (view) => newPage(plugin, view) });
+    // Not the pencil: that is Obsidian's own button for editing, right beside it. One tap from any open note, on a phone or tablet, where the command list is a long way off
+    if (Platform.isMobile) addHeaderAction(plugin, { icon: 'pen-tool', title: plugin.t.sketch.writeHere, wants: () => isFeatureEnabled(plugin.settings, 'sketch'), run: (view) => newPage(plugin, view) });
     markBody(plugin);
     watchPages(plugin);
     // Pages that were being written when the app went away
