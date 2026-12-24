@@ -41,6 +41,9 @@ export class TextMarks {
     /** Counts what was remembered per file, so a slow read never replaces what a later change said. */
     private readonly turn = new WeakMap<TFile, number>();
 
+    /** Notes being read for the first time: a change that comes meanwhile counts, and a second opening does not read again. */
+    private readonly reading = new WeakSet<TFile>();
+
     of(file: TFile): NoteTextMarks | null { return this.known.get(file) ?? null; }
 
     remember(file: TFile, text: string): void {
@@ -50,10 +53,15 @@ export class TextMarks {
 
     /** Read a note that was just opened, once. Rejects when the file cannot be read; it then stays unknown. */
     async opened(file: TFile, read: (file: TFile) => Promise<string>): Promise<void> {
-        if (file.extension !== 'md' || this.known.has(file)) return;
+        if (file.extension !== 'md' || this.known.has(file) || this.reading.has(file)) return;
         const turn = this.turn.get(file);
-        const text = await read(file);
-        if (this.turn.get(file) === turn) this.remember(file, text);
+        this.reading.add(file);
+        try {
+            const text = await read(file);
+            if (this.turn.get(file) === turn) this.remember(file, text);
+        } finally {
+            this.reading.delete(file);
+        }
     }
 
     /** Follow what is opened and changed for as long as the plugin runs; the note open at the start is read when the layout is ready. */
@@ -63,7 +71,7 @@ export class TextMarks {
             if (file) void this.opened(file, (f) => vault.cachedRead(f)).catch((e: unknown) => logger.debug('Menu', 'A note could not be read for the menu', e));
         };
         // Obsidian reports a change for every note it indexes, thousands after a sync: only notes somebody opened are followed
-        plugin.registerEvent(metadataCache.on('changed', (file, data) => { if (this.known.has(file) || workspace.getActiveFile() === file) this.remember(file, data); }));
+        plugin.registerEvent(metadataCache.on('changed', (file, data) => { if (this.known.has(file) || this.reading.has(file) || workspace.getActiveFile() === file) this.remember(file, data); }));
         plugin.registerEvent(workspace.on('file-open', open));
         workspace.onLayoutReady(() => open(workspace.getActiveFile()));
     }

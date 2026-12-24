@@ -11,6 +11,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Platform } from 'obsidian';
+import { inert } from './helpers/inert';
 import { ACTIONS, ACTION_BY_ID, HIDDEN_COMMANDS, actionName } from '../src/core/actionRegistry';
 import { REGISTER_BY_FEATURE } from '../src/commands/index';
 import { registerProcessCommands } from '../src/commands/processCommands';
@@ -25,17 +26,6 @@ import { TABLE_IDS } from '../src/core/noteKind';
 import { snapshotPickerTree, type LeafRow } from './helpers/pickerTreeSnapshot';
 
 type Registrar = (plugin: never) => void;
-
-/** A stand-in for anything the registrars touch besides addCommand: every property and call is a no-op. */
-function inert(): unknown {
-    const fn = function () { return proxy; };
-    const proxy: unknown = new Proxy(fn, {
-        get: (_t, key) => (key === Symbol.toPrimitive ? () => '' : key === 'then' ? undefined : proxy),
-        apply: () => proxy,
-        construct: () => proxy as object,
-    });
-    return proxy;
-}
 
 /** Run registrars against a fake plugin and record every addCommand call, duplicates included. */
 function collectAll(registrars: readonly Registrar[]): Array<{ id: string; name: string }> {

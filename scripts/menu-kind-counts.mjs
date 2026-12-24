@@ -74,22 +74,30 @@ function* notes(root, skip, dir = '') {
     }
 }
 
+/** Carries no path and no message of the failure. */
+export class RulesFailed extends Error { constructor() { super('The rules failed on a note, so there are no counts.'); } }
+
 const add = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
 const listed = (map) => [...map].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).map(([k, n]) => `  ${String(n).padStart(6)}  ${k}`);
 
-export async function countKinds({ vault, inbox = [], people = '', skip = [] }) {
-    const r = await loadRules();
+export async function countKinds({ vault, inbox = [], people = '', skip = [] }, load = loadRules) {
+    const r = await load();
     const settings = { ...r.DEFAULT_SETTINGS, sweepInboxFolders: inbox, peopleNotesFolder: people, weeklyRhythm: true, featureFlags: { ...r.DEFAULT_SETTINGS.featureFlags, 'capture-inbox': true, newsletter: true } };
     const [kinds, pairs, beside] = [new Map(), new Map(), new Map()];
     const count = { notes: 0, unread: 0, properties: 0, inbox: 0, large: 0, links: 0, differ: 0 };
     const MARKS = ['meeting', 'coming-meeting', 'handback', 'empty', 'mostly-link', 'person', 'project', 'inbox', 'minutes', 'brief', 'episode'];
     for (const path of notes(vault, skip)) {
         count.notes++;
+        let text;
+        let size;
         try {
-            const text = readFileSync(join(vault, path), 'utf8');
+            text = readFileSync(join(vault, path), 'utf8');
+            size = statSync(join(vault, path)).size;
+        } catch { count.unread++; continue; }
+        // A rule that fails makes every count worthless, so it ends the run instead of passing for a file that could not be read
+        try {
             const { cache, broken } = cacheOf(text);
             if (broken) count.properties++;
-            const size = statSync(join(vault, path)).size;
             if (size > 1_000_000) count.large++;
             const file = { path, name: path.split('/').pop(), extension: 'md', stat: { size } };
             const roles = r.resolveRoles({ kind: 'file', path, extension: 'md', frontmatter: cache.frontmatter ?? null }, settings);
@@ -109,7 +117,7 @@ export async function countKinds({ vault, inbox = [], people = '', skip = [] }) 
                 const n = r.textBesideLinks(text);
                 add(beside, STEPS.find((s) => n <= s) ?? Infinity);
             }
-        } catch { count.unread++; }
+        } catch { throw new RulesFailed(); }
     }
     const steps = [...STEPS, Infinity].filter((s) => beside.has(s)).map((s) => `  ${String(beside.get(s)).padStart(6)}  ${s === Infinity ? `more than ${STEPS[STEPS.length - 1]}` : `at most ${s}`}`);
     return [
@@ -128,9 +136,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     try {
         if (!vault || !statSync(vault).isDirectory()) throw new Error('vault');
         console.log(await countKinds({ vault, inbox: many(arg('inbox')), people: many(arg('people'))[0] ?? '', skip: many(arg('protected')) }));
-    } catch {
+    } catch (e) {
         // No message of the system here: it would name a path
-        console.error('Could not count. Give an existing vault folder: --vault <folder>');
+        console.error(e instanceof RulesFailed ? e.message : 'Could not count. Give an existing vault folder: --vault <folder>');
         process.exitCode = 1;
     }
 }

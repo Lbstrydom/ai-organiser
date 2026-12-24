@@ -12,6 +12,7 @@ vi.mock('obsidian', async (importOriginal) => {
     return { ...await importOriginal<typeof import('obsidian')>(), Menu: class extends Fake { constructor() { super(); shown.menus.push(this); } } };
 });
 
+import { inert } from './helpers/inert';
 import AIOrganiserPlugin from '../src/main';
 import { registerCommands } from '../src/commands/index';
 import { ACTION_BY_ID, actionName } from '../src/core/actionRegistry';
@@ -26,14 +27,6 @@ const MEETING = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio
 const VIDEO = 'https://www.youtube.com/watch?v=abc123def45';
 const LONG = 'Some words of a long note.\n'.repeat(200_000);
 
-function inert(): unknown {
-    const fn = function () { return proxy; };
-    const proxy: unknown = new Proxy(fn, {
-        get: (_t, key) => (key === Symbol.toPrimitive ? () => '' : key === 'then' ? undefined : key === Symbol.iterator ? () => [][Symbol.iterator]() : proxy),
-        apply: () => proxy, construct: () => proxy as object,
-    });
-    return proxy;
-}
 const over = (own: object, base: unknown): never => new Proxy(own, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : (base as Record<string | symbol, unknown>)[k]) }) as never;
 
 interface Note { path: string; fm?: Record<string, unknown>; text?: string; sections?: string[] }

@@ -2363,7 +2363,9 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     private menuHost(): MenuHost {
-        const vaultHas = this.activeRequirement();
+        // Asked only when an action needs it, once per menu: it lists the notes of the vault
+        let known: ((kind: RequirementKind) => boolean) | null = null;
+        const vaultHas = (kind: RequirementKind): boolean => (known ??= this.activeRequirement())(kind);
         // What a note must be is the menu plan's question (it knows the clicked file); what the vault must have is asked here.
         const ready = this.availabilityWith((kind) => (kind === 'vault' || kind === 'semantic-search' ? vaultHas(kind) : true));
         return {

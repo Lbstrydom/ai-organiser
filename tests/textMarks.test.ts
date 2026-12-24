@@ -62,6 +62,23 @@ describe('TextMarks', () => {
         await marks.opened(a, async () => VIDEO);
         expect(marks.of(a)?.webLinks).toBe(true);
     });
+    it('keeps a change made to a note that was left while its first reading was still going on', async () => {
+        const on: Record<string, (...x: never[]) => void> = {};
+        const listen = (n: string, fn: (...x: never[]) => void) => { on[n] = fn; return {}; };
+        const [a, b] = [file('A.md'), file('B.md')];
+        let done: (text: string) => void = () => {};
+        const cachedRead = vi.fn(() => new Promise<string>((r) => { done = r; }));
+        const marks = new TextMarks();
+        marks.watch({ registerEvent: vi.fn(), app: { vault: { cachedRead }, metadataCache: { on: listen }, workspace: { on: listen, onLayoutReady: () => {}, getActiveFile: () => b } } } as never);
+        const open = on['file-open'] as unknown as (f: TFile) => void;
+        open(a);
+        open(a);
+        expect(cachedRead).toHaveBeenCalledTimes(1);
+        (on.changed as unknown as (f: TFile, t: string) => void)(a, VIDEO);
+        done('old words');
+        await new Promise((r) => setTimeout(r, 0));
+        expect(marks.of(a)?.mostlyLink).toBe(true);
+    });
     it('follows what is opened and changed, and starts with the open note', async () => {
         const on: Record<string, (...x: never[]) => void> = {};
         const listen = (n: string, fn: (...x: never[]) => void) => { on[n] = fn; return {}; };
