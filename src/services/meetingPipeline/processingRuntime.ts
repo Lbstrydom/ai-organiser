@@ -538,7 +538,7 @@ export class ProcessingRuntime {
 
     /** One owned line on a note that waits for names, with a link that opens the naming window for it. With the setting off, never written. */
     private showNamesLine(entry: JournalEntry): Promise<void> {
-        return this.leftOutInTurn(async () => {
+        return this.inTurn(async () => {
             if (!this.plugin.settings.meetingNamesFirst || !this.stillWaits(entry.plaudId) || !this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
             if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== entry.meetingId) return;
@@ -561,7 +561,7 @@ export class ProcessingRuntime {
     }
 
     private removeNamesLine(entry: JournalEntry): Promise<void> {
-        return this.leftOutInTurn(async () => {
+        return this.inTurn(async () => {
             if (!this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
             if (!text.ok || text.value === null) return;
