@@ -2,6 +2,7 @@ import * as obsidianModule from 'obsidian';
 import { Notice, setIcon, Setting } from 'obsidian';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { labelSearchKey } from '../../services/apiKeyHelpers';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
@@ -16,6 +17,10 @@ export interface ApiKeyFieldOptions {
     placeholder?: string;
     onChange: (value: string) => void;
     testCallback?: () => Promise<boolean>;
+    /** Where the row goes; the section's own element when left out. */
+    container?: HTMLElement;
+    /** False when the stored key cannot be used here, because it is of another company. */
+    usable?: boolean;
 }
 
 export abstract class BaseSettingSection {
@@ -93,11 +98,11 @@ export abstract class BaseSettingSection {
      * Uses OS keychain (SecretComponent) on Obsidian 1.11+ or falls back to password field
      */
     protected renderApiKeyField(options: ApiKeyFieldOptions): Setting {
-        const { name, desc, secretId, currentValue, onChange, testCallback, placeholder } = options;
+        const { name, desc, secretId, currentValue, onChange, testCallback, placeholder, container, usable } = options;
         const t = this.plugin.t.settings;
         const secretStorage = this.plugin.secretStorageService;
 
-        const setting = new Setting(this.containerEl)
+        const setting = new Setting(container ?? this.containerEl)
             .setName(name)
             .setDesc(desc);
 
@@ -106,7 +111,8 @@ export abstract class BaseSettingSection {
 
         if (useSecretStorage) {
             // Check key status asynchronously
-            void secretStorage.hasSecret(secretId).then((hasKey) => {
+            void secretStorage.hasSecret(secretId).then((stored) => {
+                const hasKey = stored && usable !== false;
                 // Add status indicator
                 const statusEl = setting.nameEl.createSpan({
                     cls: hasKey ? 'ai-organiser-key-status-set' : 'ai-organiser-key-status-empty',
@@ -136,52 +142,39 @@ export abstract class BaseSettingSection {
 
             text.inputEl.type = 'password';
 
-            // Handle Enter key to save immediately
-            text.inputEl.addEventListener('keydown', (e) => { void (async () => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const value = text.getValue();
-                    if (value && useSecretStorage) {
-                        await secretStorage.setSecret(secretId, value);
-                        if (secretId === PLUGIN_SECRET_IDS.EMBEDDING) await labelSearchKey(this.plugin, true);
-                        onChange('');
-                        text.setValue('');
-
-                        // Update status indicator
-                        const existingStatus = setting.nameEl.querySelector('.ai-organiser-key-status-set, .ai-organiser-key-status-empty');
-                        if (existingStatus) {
-                            existingStatus.className = 'ai-organiser-key-status-set';
-                            existingStatus.textContent = t.secretStorage.keyConfigured;
-                        }
-
-                        // Show confirmation
-                        new Notice(t.secretStorage.keySaved || 'API key saved securely');
-                    } else if (value && !useSecretStorage) {
-                        onChange(value);
-                    }
-                }
-            })(); });
-
-            // Also save on blur (when clicking away)
-            text.inputEl.addEventListener('blur', () => { void (async () => {
+            const save = async (): Promise<void> => {
                 const value = text.getValue();
-                if (value && useSecretStorage) {
+                if (!value) return;
+                try {
                     await secretStorage.setSecret(secretId, value);
                     if (secretId === PLUGIN_SECRET_IDS.EMBEDDING) await labelSearchKey(this.plugin, true);
-                    onChange('');
-                    text.setValue('');
-
-                    // Update status indicator
-                    const existingStatus = setting.nameEl.querySelector('.ai-organiser-key-status-set, .ai-organiser-key-status-empty');
-                    if (existingStatus) {
-                        existingStatus.className = 'ai-organiser-key-status-set';
-                        existingStatus.textContent = t.secretStorage.keyConfigured;
-                    }
-
-                    // Show confirmation
-                    new Notice(t.secretStorage.keySaved || 'API key saved securely');
+                } catch (error) {
+                    logger.error('Settings', 'A key could not be stored', error);
+                    new Notice(formatGuidance(describeError(this.plugin.t, 'key-not-saved')));
+                    return;
                 }
-            })(); });
+                onChange('');
+                text.setValue('');
+
+                // Update status indicator
+                const existingStatus = setting.nameEl.querySelector('.ai-organiser-key-status-set, .ai-organiser-key-status-empty');
+                if (existingStatus) {
+                    existingStatus.className = 'ai-organiser-key-status-set';
+                    existingStatus.textContent = t.secretStorage.keyConfigured;
+                }
+                new Notice(t.secretStorage.keySaved || 'API key saved securely');
+            };
+
+            // Enter saves at once
+            text.inputEl.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                if (useSecretStorage) void save();
+                else if (text.getValue()) onChange(text.getValue());
+            });
+
+            // Also save on blur (when clicking away)
+            text.inputEl.addEventListener('blur', () => { if (useSecretStorage) void save(); });
         });
 
         // Add "Test Key" button if callback provided

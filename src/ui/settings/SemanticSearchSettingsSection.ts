@@ -268,6 +268,8 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     desc: t.settings.semanticSearch.embeddingApiKey.description,
                     secretId: PLUGIN_SECRET_IDS.EMBEDDING,
                     currentValue: plugin.settings.embeddingApiKey,
+                    container: sectionEl,
+                    usable: false,
                     placeholder: 'sk-...',
                     onChange: (value) => {
                         plugin.settings.embeddingApiKey = value;

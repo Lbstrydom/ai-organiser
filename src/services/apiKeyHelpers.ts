@@ -165,8 +165,9 @@ async function keysOfOtherCompanies(plugin: AIOrganiserPlugin, settings: AIOrgan
     const keys = new Set<string>();
     for (const p of others) {
         const stored = PROVIDER_TO_SECRET_ID[p] ? await plugin.secretStorageService.getProviderKey(p) : null;
-        const main = settings.cloudServiceType === p ? settings.cloudApiKey : null;
-        for (const key of [stored, settings.providerSettings?.[p]?.apiKey, main]) if (key) keys.add(key);
+        // What the lookup finds first, and the main key behind it: the two can differ. With Azure as the main AI that field holds a personal key.
+        const main = settings.cloudServiceType === p && !isAzureMode(settings) ? settings.cloudApiKey : null;
+        for (const key of [stored, resolvePlainTextKey(settings, p), main]) if (key) keys.add(key);
     }
     if (target === 'azure-openai' && settings.cloudApiKey) keys.add(settings.cloudApiKey);
     return keys;

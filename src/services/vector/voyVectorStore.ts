@@ -66,6 +66,9 @@ export class VoyVectorStore implements IVectorStore {
     private app: App;
     private storagePath: string;
 
+    /** Told when a search changed what must be saved: the model of an older index. */
+    onChange: (() => void) | null = null;
+
     constructor(app: App, embeddingDims: number = 1536, storagePath: string = '.ai-organiser/vector-index') {
         this.app = app;
         this.metadata.embeddingDims = embeddingDims;
@@ -286,9 +289,11 @@ export class VoyVectorStore implements IVectorStore {
     }
 
     async confirmModel(service: import('../embeddings/types').IEmbeddingService | null | undefined, vector: number[]): Promise<boolean> {
+        const known = this.metadata.builtWith;
         const match = this.model.confirm(this.metadata, this.documents.values(), service, vector);
         // Notes with vectors of another model leave with their hash, so the next update takes them in properly.
         if (match.ok) for (const path of match.odd) await this.removeFile(path);
+        if (this.metadata.builtWith !== known) this.onChange?.();
         return match.ok;
     }
 

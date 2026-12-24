@@ -4641,6 +4641,7 @@ export const en: Translations = {
         "search-index-other-model": { message: "The search index was made with another AI model, so nothing was sent or searched.", nextStep: "Run \"Manage index\" and press Build to index your notes with the present one, or choose the earlier model again in settings, under semantic search." },
         "index-notes-unreadable": { message: "The search index could not be checked for long notes.", nextStep: "Close this window and open it again. If it keeps happening, restart Obsidian." },
         "search-key-missing": { message: "Search by meaning has no key for its provider, so nothing was sent.", nextStep: "In settings, under semantic search, add a key for the chosen provider, or choose a search that runs on this computer." },
+        "key-not-saved": { message: "The key could not be stored safely on this device.", nextStep: "Your text is still in the field. Press Enter in it to try again, or restart Obsidian first." },
         "index-rebuild-failed": { message: "The search index could not be rebuilt after your change.", nextStep: "Check the search settings and your embedding key, then rebuild the index from the command palette." },
         "setting-not-saved": { message: "The setting could not be saved, so the old one is back.", nextStep: "Try again, and check that the disk is not full." },
         "filing-busy": { message: "Another filing is still running.", nextStep: "Wait a moment and try again." },

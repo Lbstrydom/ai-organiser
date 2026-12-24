@@ -75,10 +75,10 @@ describe('AIOrganiserPlugin.saveSettings', () => {
         expect(clearSpy).not.toHaveBeenCalled();
     });
 
-    it('clears index when embedding settings change', async () => {
+    it.each([[true, 1], [false, 0]])('clears index when embedding settings change; automatic indexing %s builds it again %i times', async (autoIndexNewNotes, builds) => {
         const app = new App();
         const plugin = new AIOrganiserPlugin(app as any, { id: 'test', version: '1.0.0', name: 'Test', author: 'Test', minAppVersion: '0.0.0', description: 'Test' });
-        plugin.settings = { ...DEFAULT_SETTINGS, enableSemanticSearch: true };
+        plugin.settings = { ...DEFAULT_SETTINGS, enableSemanticSearch: true, featureFlags: { 'semantic-search': true }, autoIndexNewNotes };
         (plugin as any).lastEmbeddingConfig = {
             provider: plugin.settings.embeddingProvider,
             model: plugin.settings.embeddingModel,
@@ -103,6 +103,7 @@ describe('AIOrganiserPlugin.saveSettings', () => {
 
         expect(updateEmbeddingService).toHaveBeenCalled();
         expect(clearSpy).toHaveBeenCalled();
+        expect(rebuildVault).toHaveBeenCalledTimes(builds);
     });
 });
 

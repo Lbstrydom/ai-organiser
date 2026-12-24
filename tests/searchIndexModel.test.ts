@@ -113,6 +113,15 @@ describe('an index of an older version, which does not say it', () => {
         expect((await h.store.getMetadata()).builtWith).toBe('openai/cloud-model');
     });
 
+    it('a search alone is enough to keep the model on disk', async () => {
+        const h = await olderIndex({ 'a.md': 'Apples and pears.' });
+        await h.start(CLOUD);
+        await h.store.searchByContent('apples', h.serviceFor(CLOUD) as never);
+        await h.service.saveIndex();
+        await h.start(CLOUD);
+        expect((await h.store.getMetadata()).builtWith).toBe('openai/cloud-model');
+    });
+
     it('takes nothing of another size: the first answer shows it, and after that nothing is sent', async () => {
         const h = await olderIndex({ 'a.md': 'Apples and pears.' });
         await h.start(LOCAL);

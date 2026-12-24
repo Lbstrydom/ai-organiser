@@ -36,15 +36,15 @@ export function renderWholeNotesRow(el: HTMLElement, plugin: AIOrganiserPlugin):
         row.setDesc(plural(count ? t.wholeNotesDesc : t.wholeNotesNone, count).replace('{where}', destination(plugin)));
         row.addButton((button) => button.setButtonText(t.wholeNotesButton).onClick(async () => {
             button.setDisabled(true).setButtonText(t.wholeNotesBusy);
-            const run = await service.includeWholeNotes();
+            const run = await service.includeWholeNotes(async () => {
+                if (!plugin.settings.askBeforeWholeNotes) return;
+                plugin.settings.askBeforeWholeNotes = false;
+                await plugin.saveSettings();
+            });
             if (!run.ok) {
                 row.setDesc(formatGuidance(describeError(plugin.t, run.error)));
                 button.setDisabled(false).setButtonText(t.wholeNotesButton);
                 return;
-            }
-            if (plugin.settings.askBeforeWholeNotes) {
-                plugin.settings.askBeforeWholeNotes = false;
-                await plugin.saveSettings();
             }
             place.empty();
             const { indexed, failed, stopped } = run.value;

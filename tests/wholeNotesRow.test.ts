@@ -29,7 +29,7 @@ import { err, ok } from '../src/core/result';
 import { renderWholeNotesRow } from '../src/ui/settings/wholeNotesRow';
 
 const t = en.modals.manageIndex;
-async function draw(over: { cut?: number | null; provider?: string; main?: string; service?: object; run?: unknown } = {}) {
+async function draw(over: { cut?: number | null; provider?: string; main?: string; service?: object; run?: unknown; plugin?: object; settings?: object } = {}) {
     h.rows.length = 0;
     const said: string[] = [];
     const place = { empty: () => { h.rows.length = 0; }, createEl: (_tag: string, o: { text: string }) => { said.push(o.text); } };
@@ -43,7 +43,9 @@ async function draw(over: { cut?: number | null; provider?: string; main?: strin
     const plugin = {
         t: en, vectorStoreService: service, settings: { embeddingProvider: 'openai', cloudServiceType: over.main ?? 'claude' },
         embeddingService: { getModelInfo: () => ({ provider: over.provider ?? 'openai', model: 'm' }) },
+        ...over.plugin,
     };
+    if (over.settings) plugin.settings = over.settings as never;
     renderWholeNotesRow({ createDiv: () => place } as never, plugin as never);
     await new Promise((r) => setTimeout(r, 0));
     return { row: h.rows[0] as Row | undefined, said, service };
@@ -76,6 +78,15 @@ describe('the row for whole long notes', () => {
         const part = await draw({ run: ok({ indexed: 1, failed: 1 }) });
         await part.row?.button?.press();
         expect(part.said[0]).toBe('1 note could not be indexed. Run "Update changed files" to try again.');
+    });
+
+    it('the settings no longer ask once the choice is made', async () => {
+        const saveSettings = vi.fn(async () => undefined);
+        const settings = { askBeforeWholeNotes: true };
+        const { row } = await draw({ service: { includeWholeNotes: async (agreed: () => Promise<void>) => { await agreed(); return ok({ indexed: 1, failed: 0 }); } }, plugin: { saveSettings }, settings });
+        await row?.button?.press();
+        expect(settings.askBeforeWholeNotes).toBe(false);
+        expect(saveSettings).toHaveBeenCalledTimes(1);
     });
 
     it('stays, with the reason, when nothing could be agreed', async () => {

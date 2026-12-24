@@ -169,7 +169,8 @@ export class RelatedNotesModal extends Modal {
             if (superseded()) return;
             this.results = results;
             if (this.results.length === 0) {
-                this.statusEl.setText(this.plugin.t.messages.noRelatedNotes);
+                // The first search of a session can be what shows that another model made the index.
+                this.statusEl.setText(searchProblem(this.plugin, this.plugin.t.messages.vectorStoreFailed) ?? this.plugin.t.messages.noRelatedNotes);
                 return;
             }
 

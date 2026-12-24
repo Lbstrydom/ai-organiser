@@ -117,6 +117,14 @@ describe('search never borrows the main key of another company', () => {
             { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN }))).toBe('FAKE-OWN');
     });
 
+    it('with Azure as the main AI: a personal key left in the main field may still be the search key, a copy of the Azure key may not', async () => {
+        const azure = { cloudServiceType: 'azure-claude', embeddingProvider: 'gemini' } as const;
+        expect(await getEmbeddingApiKey(makePlugin({ ...azure, cloudApiKey: 'FAKE-GEMINI', embeddingApiKey: 'FAKE-GEMINI' }))).toBe('FAKE-GEMINI');
+        expect(await getEmbeddingApiKey(makePlugin({ ...azure, azureApiKey: MAIN, embeddingApiKey: MAIN }))).toBeNull();
+        // It never reaches Azure.
+        expect(await getEmbeddingApiKey(makePlugin({ ...azure, embeddingProvider: 'openai', cloudApiKey: 'FAKE-GEMINI', embeddingApiKey: 'FAKE-GEMINI' }))).toBeNull();
+    });
+
     it('such a copy is still recognised after the keys move to secret storage, where the two keys become one', async () => {
         const plugin = makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, providerSettings: { claude: { apiKey: 'FAKE-OTHER-CLAUDE' } }, embeddingApiKey: MAIN, embeddingProvider: 'openai' });
         await plugin.secretStorageService.migrateFromPlainText();

@@ -110,7 +110,7 @@ export class ManageIndexModal extends Modal {
         const t = this.plugin.t.messages;
         const msg = result.stopped ? t.indexBuildStopped
             : t.indexBuildComplete.replace('{indexed}', String(result.indexed)).replace('{failed}', String(result.failed));
-        this.setStatus(msg, result.stopped ? 'info' : 'success');
+        this.setStatus(msg, result.stopped ? 'info' : result.failed ? 'error' : 'success');
         new Notice(msg);
     }
 
@@ -149,6 +149,7 @@ export class ManageIndexModal extends Modal {
         this.setStatus(this.plugin.t.messages.updatingIndex);
         try {
             const result = await this.plugin.vectorStoreService.indexVault();
+            await this.onOpen(); // The run can show that another model made the index.
             this.showRunResult(result);
         } catch (error) {
             const msg = `${this.plugin.t.messages.indexUpdateFailed}: ${(error instanceof Error ? error.message : String(error))}`;

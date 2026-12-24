@@ -194,6 +194,14 @@ class SemanticSearchResultsModal extends Modal {
                 this.plugin.embeddingService ||
                 (this.plugin.llmService as { getEmbeddingService?: () => import('../services/embeddings/types').IEmbeddingService | null | undefined }).getEmbeddingService?.();
 
+            // Before the question goes anywhere, also not to the main AI below.
+            const known = this.plugin.embeddingService ? searchProblem(this.plugin, '') : null;
+            if (known) {
+                this.resultsDiv.empty();
+                this.resultsDiv.createEl('p', { text: known, cls: 'ai-organiser-warning' });
+                return;
+            }
+
             // Determine search query: optionally expand with LLM
             let searchQuery = this.query.trim();
             if (this.expandToggle.checked) {

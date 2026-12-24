@@ -223,7 +223,9 @@ export class VectorStoreService implements AttachmentConsumer {
             }
 
             // Create Voy WASM vector store (production)
-            this.vectorStore = new VoyVectorStore(this.app, dims, storagePath);
+            const voyStore = new VoyVectorStore(this.app, dims, storagePath);
+            voyStore.onChange = () => this.saveLater(); // Windows search the store directly, and a first search can record the model.
+            this.vectorStore = voyStore;
 
             // Set embedding metadata
             (this.vectorStore as IVectorStore & { setEmbeddingMetadata?: (dims: number, model: string) => void }).setEmbeddingMetadata?.(
@@ -669,7 +671,7 @@ export class VectorStoreService implements AttachmentConsumer {
      * The person agreed: take in whole notes from now on, and the notes that were cut off now. The consent and the list of what is left (notes
      * without a hash) are saved together before anything is sent, so an interrupted run is finished by the next update.
      */
-    public async includeWholeNotes(): Promise<Result<IndexRunResult>> {
+    public async includeWholeNotes(agreed?: () => Promise<void>): Promise<Result<IndexRunResult>> {
         // A run under way would be joined, and it may be past these notes already.
         await this.bulk?.done.catch(() => undefined);
         const found = await this.longNotesCutOff();
@@ -686,6 +688,8 @@ export class VectorStoreService implements AttachmentConsumer {
                 store.setWholeNotes(false);
                 throw error;
             });
+            // Before the long run, which can be cut short. The index itself holds the choice already.
+            await agreed?.().catch((error: unknown) => logger.error('Search', 'The choice for whole notes could not be saved in the settings', error));
             return ok(await this.indexVault());
         } catch (error) {
             logger.error('Search', 'Including whole notes failed', error);

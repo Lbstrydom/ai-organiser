@@ -265,6 +265,45 @@ describe('the index on disk', () => {
         expect(h.store.getFileChangeTracker?.().getTrackedFiles().size).toBe(0);
     });
 
+    it.each(['clearIndex', 'rebuildVault'] as const)('a note on its way into the index when %s comes writes nothing after it', async (interrupt) => {
+        const h = makeIndex();
+        await h.start();
+        const file = h.setNote('a.md', 'About apples.');
+        const real = h.store.getDocumentsByFile.bind(h.store);
+        let release = (): void => undefined;
+        const writing = new Promise<void>((started) => {
+            h.store.getDocumentsByFile = async (path) => {
+                h.store.getDocumentsByFile = real;
+                await new Promise<void>((done) => { release = done; started(); });
+                return real(path);
+            };
+        });
+        const late = h.service.indexNote(file as never);
+        await writing;
+        h.files.clear();
+        await h.service[interrupt]();
+        release();
+        await late;
+        expect((await h.store.getMetadata()).totalDocuments).toBe(0);
+        expect(h.store.getFileChangeTracker().getTrackedFiles().size).toBe(0);
+    });
+
+    it('the choice is passed on before the long run, and not when it could not be saved', async () => {
+        const h = await olderIndex({ 'long.md': LONG });
+        await h.start();
+        let sentThen = -1;
+        await h.service.includeWholeNotes(async () => { sentThen = h.sent.length; throw new Error('disk'); });
+        expect(sentThen).toBe(0);
+        expect(holdsEnd(h.texts())).toBe(true);
+
+        const full = await olderIndex({ 'long.md': LONG });
+        await full.start();
+        full.app.vault.adapter.write = async () => { throw new Error('disk'); };
+        const agreed = vi.fn(async () => undefined);
+        expect((await full.service.includeWholeNotes(agreed)).ok).toBe(false);
+        expect(agreed).not.toHaveBeenCalled();
+    });
+
     it('a new index of a person who already used search asks first, and one with a part missing does too', async () => {
         const h = makeIndex({ askBeforeWholeNotes: true });
         h.setNote('long.md', LONG);

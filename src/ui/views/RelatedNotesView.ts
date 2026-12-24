@@ -367,7 +367,6 @@ export class RelatedNotesView extends ItemView {
 
         try {
             this.state.isLoading = true;
-            this.state.currentFilePath = currentFile.path;
             this.state.error = undefined;
             this.renderLoadingState();
 
@@ -392,6 +391,14 @@ export class RelatedNotesView extends ItemView {
             );
             if (mine !== this.searchToken) return;
 
+            // The first search of a session can be what shows that another model made the index.
+            const found = results.length === 0 ? searchProblem(this.plugin, 'Embedding service not configured - check API key in settings') : null;
+            if (found) {
+                this.renderDisabledState(found);
+                return;
+            }
+
+            this.state.currentFilePath = currentFile.path;
             this.state.results = results;
             this.state.timestamp = Date.now();
             this.state.lastFetchedScope = scope;

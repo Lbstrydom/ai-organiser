@@ -551,6 +551,7 @@ export const GUIDANCE_CODES = [
     'settings-not-applied',
     'index-rebuild-failed',
     'search-key-missing',
+    'key-not-saved',
     'search-index-other-model',
     'index-notes-unreadable',
     'filing-undecided-actions',

@@ -678,11 +678,11 @@ export default class AIOrganiserPlugin extends Plugin {
             if (this.vectorStoreService) {
                 await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
             }
+            if (stale()) return true;
             // A key that arrives later can bring another model than the one that made the index: the index is kept, and the person is told once.
             if (surfaceDenials && this.vectorStoreService?.madeByOtherModel) {
                 new Notice(formatGuidance(describeError(this.t, 'search-index-other-model')), 12000);
             }
-            if (stale()) return true;
             // A deliberate no-service state (not consented, no key, unsupported model) is "nothing to build": recorded, no
             // retry, no notice. Only a genuine failure (load failed, factory threw) keeps the retry and is reported.
             if (!service && (unavailableReason === 'local-onnx-load-failed' || unavailableReason === 'creation-failed')) return false;

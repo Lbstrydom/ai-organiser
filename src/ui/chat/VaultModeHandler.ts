@@ -206,9 +206,10 @@ export class VaultModeHandler implements ChatModeHandler {
                 sources: context.sources
             };
         }
+        // The first question of a session can be what shows that another model made the index.
         return {
             prompt: buildVaultFallbackPrompt(query, history),
-            systemNotice: t.noContextFallback
+            systemNotice: searchProblem(ctx.fullPlugin, t.embeddingMissing) ?? t.noContextFallback
         };
     }
 
