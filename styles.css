@@ -1825,9 +1825,16 @@
     overflow-x: auto;
 }
 .is-phone .ai-organiser-picker-stage-chip { flex: none; }
-/* A phone on its side: with the keyboard open there is room for the search box and a result, not for the stages too */
+/* A phone on its side: with the keyboard open there is room for the search box and a result, so the heading and the stages go
+   (the window keeps its name, which is read from the heading) and the close button stands next to the search box */
 @media (max-height: 500px) {
+    .is-phone .ai-organiser-command-picker-container { --picker-top: calc(var(--safe-area-inset-top, 0px) + var(--size-4-1)); --picker-below: calc(max(var(--keyboard-height, 0px), var(--safe-area-inset-bottom, 0px)) + var(--size-4-1)); }
+    .is-phone .ai-organiser-command-picker-box { padding: var(--size-4-1) var(--size-4-3); }
+    .is-phone .ai-organiser-command-picker-header,
     .is-phone .ai-organiser-command-picker-box .ai-organiser-picker-stage-chips { display: none; }
+    .is-phone .ai-organiser-command-picker-search { margin-bottom: 0; margin-inline-end: 44px; }
+    .is-phone .ai-organiser-command-picker-list { padding-block: var(--size-4-1); }
+    .is-phone .ai-organiser-command-picker-close { top: var(--size-4-2); }
 }
 
 .is-mobile .ai-organiser-command-picker-modal .prompt-instructions {
