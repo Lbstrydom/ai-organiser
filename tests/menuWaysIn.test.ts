@@ -73,7 +73,7 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     const reads = { read: vi.fn(async () => ''), cachedRead: vi.fn(async () => ''), getValue: vi.fn(() => files.get(open ?? '')?.note.text ?? '') };
     let selection = '';
     const lines = (files.get(open ?? '')?.note.text ?? '').split('\n');
-    const editor = { getSelection: () => selection, somethingSelected: () => selection !== '', getCursor: () => ({ line: 0, ch: 0 }), setCursor: () => {}, getLine: (i: number) => lines[i] ?? '', lineCount: () => lines.length, getValue: reads.getValue };
+    const editor = { getSelection: () => selection, somethingSelected: () => selection !== '', getCursor: () => ({ line: 0, ch: 0 }), setCursor: () => {}, scrollTo: () => {}, getLine: (i: number) => lines[i] ?? '', lineCount: () => lines.length, getValue: reads.getValue };
     const view = Object.assign(new (MarkdownView as unknown as new () => object)(), { file: openFile, editor, getMode: () => 'source' });
     const leaf = { view, loadIfDeferred: async () => {}, getViewState: () => ({ state: { file: view.file?.path } }), openFile: async (f: TFile) => { openFile = f; view.file = f; } };
     const handlers: Record<string, (...a: unknown[]) => void> = {};

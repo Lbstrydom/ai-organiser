@@ -33,6 +33,8 @@ function cursorToEnd(view: MarkdownView): void {
     if (at.line !== 0 || at.ch !== 0) return;
     const line = Math.max(0, editor.lineCount() - 1);
     editor.setCursor({ line, ch: editor.getLine(line).length });
+    // The person sees the start of the note, as when they open it themselves
+    editor.scrollTo(null, 0);
 }
 
 export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: () => void): Promise<Result<void>> {

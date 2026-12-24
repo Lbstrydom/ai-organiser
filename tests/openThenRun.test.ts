@@ -16,7 +16,7 @@ function world(tabs: Array<{ file: TFile | null; deferred?: boolean; mode?: stri
     const show = (leaf: Leaf, f: TFile): void => {
         const lines = ['---', 'a: b', '---', 'Last words'];
         if (!cursors.has(f)) cursors.set(f, { line: 0, ch: 0 });
-        const editor = { getCursor: () => cursors.get(f)!, lineCount: () => lines.length, getLine: (i: number) => lines[i], setCursor: (p: { line: number; ch: number }) => cursors.set(f, p) };
+        const editor = { getCursor: () => cursors.get(f)!, lineCount: () => lines.length, getLine: (i: number) => lines[i], setCursor: (p: { line: number; ch: number }) => cursors.set(f, p), scrollTo: vi.fn() };
         leaf.path = f.path;
         leaf.view = Object.assign(new (MarkdownView as unknown as new () => object)(), { file: f, editor, getMode: () => leaf.mode });
     };

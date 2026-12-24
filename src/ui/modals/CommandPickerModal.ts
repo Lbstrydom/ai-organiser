@@ -939,7 +939,7 @@ export function buildCommandCategories(
 			icon: 'crosshair',
 			commands: options.context.items.map((item) => {
 				const def = ACTION_BY_ID.get(item.id);
-				const description = [def ? leaves.get(def.id)?.description : undefined, item.note].filter(Boolean).join(' ');
+				const description = [def ? leaves.get(def.id)?.description : undefined, item.note].filter(Boolean).join('. ').replace(/([.!?])\. /g, '$1 ');
 				return {
 					id: `context:${item.id}`,
 					name: item.title,
