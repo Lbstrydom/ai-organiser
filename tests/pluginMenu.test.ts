@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { TFile, TFolder } from 'obsidian';
 import {
     planMenuSection, renderPluginSection, renderRibbonMenu, registerPluginMenu, showRibbonMenu, addMenuProvider, fileTarget, filesTarget,
-    MENU_SECTION, type MenuContribution, type MenuDeps,
+    MENU_SECTION, mobileSection, type MenuContribution, type MenuDeps,
 } from '../src/ui/pluginMenu';
 import type { MenuPlan } from '../src/ui/menuPlan';
 import { en } from '../src/i18n/en';
@@ -64,6 +64,29 @@ describe('renderPluginSection', () => {
         (menu.items[0] as FakeItem).click!();
         expect(onSearch).toHaveBeenCalled();
         expect(makePlan).not.toHaveBeenCalled();
+    });
+    it('mobile: the item stands directly under the label and the quick buttons, whatever menu it is', () => {
+        const orders: [string[] | undefined, string, string[] | undefined][] = [
+            [['title', 'quick', 'file', 'open'], MENU_SECTION, ['title', 'quick', MENU_SECTION, 'file', 'open']],
+            [['title', 'correction', 'open'], MENU_SECTION, ['title', MENU_SECTION, 'correction', 'open']],
+            [['action', 'open'], 'open', ['action', 'open']],
+            [undefined, 'open', undefined],
+        ];
+        for (const [sections, section, after] of orders) {
+            const given = sections ? [...sections] : undefined;
+            const menu = Object.assign(new FakeMenu(), { sections });
+            renderPluginSection(menu as never, () => plan([]), labels, vi.fn(), true);
+            expect(menu.items.map((i) => i !== 'separator' && i.section)).toEqual([section]);
+            expect(menu.sections).toEqual(after);
+            expect(sections).toEqual(given); // Obsidian's own list is not changed
+            expect(mobileSection(menu as never)).toBe(section); // and asked again, it stays there once
+            expect(menu.sections).toEqual(after);
+        }
+    });
+    it('desktop: the order of the menu is left alone', () => {
+        const menu = Object.assign(new FakeMenu(), { sections: ['title', 'open'] });
+        renderPluginSection(menu as never, () => plan(['a']), labels, vi.fn(), false);
+        expect(menu.sections).toEqual(['title', 'open']);
     });
     it('renders once per menu instance, however many events reach it', () => {
         const menu = new FakeMenu();

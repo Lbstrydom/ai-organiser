@@ -30,6 +30,20 @@ export type MenuTarget =
 export type MenuProvider = (target: MenuTarget) => readonly MenuContribution[];
 
 export const MENU_SECTION = 'ai-organiser';
+/**
+ * The section of the item on a phone or tablet. A section Obsidian does not know comes last, below the edge of the screen, so ours is put
+ * in the menu's own order, directly under the label ("title") and the row of quick buttons ("quick"). Never IN those two: Obsidian adds the
+ * label only while "title" is empty, and a phone draws "quick" as small buttons. The order is not in the public typings: without it, "open".
+ */
+export function mobileSection(menu: Menu): string {
+    const known = menu as unknown as { sections?: unknown };
+    const order: unknown[] = Array.isArray(known.sections) ? known.sections : [];
+    if (order.includes(MENU_SECTION)) return MENU_SECTION;
+    const under = Math.max(order.indexOf('title'), order.indexOf('quick'));
+    if (under < 0) return 'open';
+    known.sections = [...order.slice(0, under + 1), MENU_SECTION, ...order.slice(under + 1)];
+    return MENU_SECTION;
+}
 
 const providersByPlugin = new WeakMap<object, MenuProvider[]>();
 
@@ -101,7 +115,7 @@ export function renderPluginSection(
     if (rendered.has(menu)) return;
     rendered.add(menu);
     if (isMobile) {
-        menu.addItem((item) => item.setSection(MENU_SECTION).setTitle(labels.mobileTitle).setIcon('ai-organiser').onClick(onSearch));
+        menu.addItem((item) => item.setSection(mobileSection(menu)).setTitle(labels.mobileTitle).setIcon('ai-organiser').onClick(onSearch));
         return;
     }
     const plan = makePlan();
