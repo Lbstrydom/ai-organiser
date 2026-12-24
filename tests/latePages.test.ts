@@ -94,6 +94,9 @@ describe('pages in no note', () => {
         expect(late(p)).toEqual([]);
         files.set(page(10, 20), { mtime: at(11, 0) });
         expect(late(p)).toEqual([page(10, 20)]);
+        // Once, also when no note names it any more
+        files.get(MEETING)!.names = [];
+        expect(late(p)).toEqual([page(10, 20)]);
     });
 });
 

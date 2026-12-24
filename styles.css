@@ -6038,6 +6038,12 @@
     position: relative;
 }
 
+/* In the reading view it is a piece of a line, lower than the picture: the pen belongs to the picture's own corner */
+.ai-organiser-write-on-pictures .workspace-leaf-content[data-type="markdown"] span.image-embed {
+    display: inline-block;
+    max-width: 100%;
+}
+
 .ai-organiser-write-on-pictures .workspace-leaf-content[data-type="markdown"] .image-embed:is([src$=".png" i], [src$=".jpg" i], [src$=".jpeg" i], [src$=".webp" i], [src$=".bmp" i])::after {
     content: "";
     position: absolute;

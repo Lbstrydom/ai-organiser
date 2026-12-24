@@ -52,7 +52,7 @@ export function latePages(plugin: AIOrganiserPlugin, now = Date.now()): Map<stri
     const found = lyingAbout(plugin, now).filter((f) => now - f.stat.mtime > SETTLED_MS);
     const memory = joinMemory(plugin);
     const policy = meetingGuardPolicy(plugin);
-    const add = (id: string, path: string): void => { const had = out.get(id); if (had) had.push(path); else out.set(id, [path]); };
+    const add = (id: string, path: string): void => { const had = out.get(id); if (!had) out.set(id, [path]); else if (!had.includes(path)) had.push(path); };
     const meetings = recordedMeetings(plugin);
     for (const f of found) {
         const id = meetingAt(f.name, meetings, now);
