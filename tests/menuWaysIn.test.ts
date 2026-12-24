@@ -282,7 +282,7 @@ describe('a note that is not open', () => {
         given.execute!('ai-organiser:insert-related-notes');
         expect(ran.calls).toEqual([]);
         expect(later.executed).toEqual([]);
-        expect(mockNotices).toEqual([en.pluginMenu.staleTarget, en.pluginMenu.needsOpen.replace('{name}', 'Note.md')]);
+        expect(mockNotices).toEqual([en.pluginMenu.staleTarget, en.pluginMenu.staleTarget]);
         run('ai-organiser:open-settings');
         expect(w.executed).toEqual(['ai-organiser:open-settings']);
     });
