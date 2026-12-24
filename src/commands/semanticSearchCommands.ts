@@ -768,6 +768,9 @@ export function registerSemanticSearchCommands(plugin: AIOrganiserPlugin): void 
                 return;
             }
 
+            // Taken before the first wait: the window is about the note it was asked for
+            const note = plugin.app.workspace.getActiveFile();
+
             // Check if index has any documents and notify if empty
             try {
                 const metadata = await plugin.vectorStore.getMetadata();
@@ -780,7 +783,7 @@ export function registerSemanticSearchCommands(plugin: AIOrganiserPlugin): void 
 
             if (Platform.isMobile) {
                 const { RelatedNotesModal } = await import('../ui/modals/RelatedNotesModal');
-                new RelatedNotesModal(plugin.app, plugin).open();
+                new RelatedNotesModal(plugin.app, plugin, note).open();
                 return;
             }
 

@@ -866,6 +866,8 @@ export interface PickerContextItem {
 	readonly title: string;
 	readonly icon: string;
 	readonly run: () => void;
+	/** Said after the action's own description, such as that the note is opened first. */
+	readonly note?: string;
 }
 
 /**
@@ -937,13 +939,15 @@ export function buildCommandCategories(
 			icon: 'crosshair',
 			commands: options.context.items.map((item) => {
 				const def = ACTION_BY_ID.get(item.id);
+				const description = [def ? leaves.get(def.id)?.description : undefined, item.note].filter(Boolean).join(' ');
 				return {
 					id: `context:${item.id}`,
 					name: item.title,
 					icon: item.icon,
 					callback: item.run,
 					contextItem: true as const,
-					...(def ? { feature: def.feature, stage: def.stage, description: leaves.get(def.id)?.description } : {}),
+					...(def ? { feature: def.feature, stage: def.stage } : {}),
+					...(description ? { description } : {}),
 				};
 			}),
 		});

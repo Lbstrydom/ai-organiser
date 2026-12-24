@@ -68,6 +68,8 @@ export interface SectionLabels {
     readonly title: string;
     readonly mobileTitle: string;
     readonly searchAll: string;
+    /** Under the rows, when one of them opens the clicked note. */
+    readonly opensNote: string;
     readonly groups: Readonly<Record<MenuGroupId, string>>;
 }
 
@@ -119,6 +121,7 @@ export function renderPluginSection(
         }
         item.setTitle(labels.title).setIcon('ai-organiser');
         for (const a of top) sub.addItem((i) => fill(i, a));
+        if (top.some((a) => a.opens)) sub.addItem((i) => i.setTitle(labels.opensNote).setIsLabel(true));
         if (top.length > 0) sub.addSeparator();
         addGroups(sub, groups, labels);
         if (groups.length > 0) sub.addSeparator();

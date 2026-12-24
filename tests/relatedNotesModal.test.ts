@@ -98,6 +98,16 @@ describe('RelatedNotesModal requests', () => {
         expect(rendered).toEqual([]);
     });
 
+    it('is about the note it was asked for, also when another one is open by then', async () => {
+        const { app, plugin } = makeModal();
+        const asked = createTFile('Notes/Asked.md');
+        const modal = new RelatedNotesModal(app, plugin as never, asked) as any;
+        const getRelatedNotes = vi.fn(async () => []);
+        Object.assign(modal, { ragService: { getRelatedNotes }, statusEl: { setText: () => {} }, listEl: { empty: () => {} }, renderResults: () => {} });
+        await modal.fetchRelatedNotes();
+        expect(getRelatedNotes.mock.calls[0]).toContain(asked);
+    });
+
     it('reports a note that fails to open', async () => {
         const { app, modal } = makeModal();
         app.vault.getFileByPath = () => createTFile('a.md');

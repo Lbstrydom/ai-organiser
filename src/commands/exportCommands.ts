@@ -1,7 +1,12 @@
 import { actionName } from '../core/actionRegistry';
-import { Notice } from 'obsidian';
+import { Notice, type TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { ExportModal } from '../ui/modals/ExportModal';
+
+/** The export window with this note chosen. */
+export function openExport(plugin: AIOrganiserPlugin, file: TFile): void {
+    new ExportModal(plugin.app, plugin, [file]).open();
+}
 
 export function registerExportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({

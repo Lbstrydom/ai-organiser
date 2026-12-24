@@ -7371,6 +7371,9 @@ export const en: Translations = {
             export: "Export and share",
         },
         staleTarget: "That note, file or selection changed, so nothing was run. Right-click it again.",
+        opensNote: "Opens this note when it needs to",
+        opensFirst: "Opens this note first.",
+        needsOpen: "This works in the note that is open. Open {name} first, then try again.",
     },
     activation: {
         title: "Turn on {feature}",

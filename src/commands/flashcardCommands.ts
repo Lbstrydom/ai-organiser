@@ -50,6 +50,8 @@ export function registerFlashcardCommands(plugin: AIOrganiserPlugin): void {
 export function exportFlashcards(plugin: AIOrganiserPlugin): void {
     const visionService = new VisionService(plugin);
     const visionSupported = visionService.canDigitise().supported;
+    // The note the window was opened for, whatever is open when it is confirmed
+    const note = plugin.app.workspace.getActiveFile();
 
     new FlashcardExportModal(
         plugin.app,
@@ -58,7 +60,7 @@ export function exportFlashcards(plugin: AIOrganiserPlugin): void {
         async (result: FlashcardExportResult) => {
             switch (result.source) {
                 case 'current-note':
-                    await handleCurrentNoteSource(plugin, result);
+                    await handleCurrentNoteSource(plugin, note, result);
                     break;
                 case 'multiple-notes':
                     await handleMultiNoteSource(plugin, result);
@@ -79,9 +81,9 @@ export function exportFlashcards(plugin: AIOrganiserPlugin): void {
  */
 async function handleCurrentNoteSource(
     plugin: AIOrganiserPlugin,
+    activeFile: TFile | null,
     result: FlashcardExportResult & { source: 'current-note' }
 ): Promise<void> {
-    const activeFile = plugin.app.workspace.getActiveFile();
     if (!activeFile || !notPeopleFile(activeFile)) {
         new Notice(plugin.t.messages.openNoteFirst || 'Please open a note first');
         return;

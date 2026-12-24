@@ -21,7 +21,7 @@ vi.mock('obsidian', async (importOriginal) => {
 
 const c = (id: string): MenuContribution => ({ id, title: id, icon: 'x', run: vi.fn() });
 const a = (id: string) => ({ id, title: id, icon: 'x', run: vi.fn() });
-const labels = { title: 'AI organiser', mobileTitle: 'AI organiser…', searchAll: 'Search all', groups: en.pluginMenu.groups };
+const labels = { title: 'AI organiser', mobileTitle: 'AI organiser…', searchAll: 'Search all', opensNote: 'Opens it', groups: en.pluginMenu.groups };
 const titles = (m: FakeMenu) => m.titles();
 const plan = (top: string[], groups: MenuPlan['groups'] = []): MenuPlan => ({ top: top.map(a), more: [], groups });
 const twoGroups: MenuPlan['groups'] = [
@@ -48,6 +48,13 @@ describe('renderPluginSection', () => {
         expect(titles(root.sub!.item('Find and chat').sub!)).toEqual(['any-3']);
         root.sub!.item('Search all').click!();
         expect(onSearch).toHaveBeenCalled();
+    });
+    it('says under the rows that the note is opened, only when a row does that', () => {
+        const root = (rows: object[]) => { const menu = new FakeMenu(); renderPluginSection(menu as never, () => ({ top: rows, more: [], groups: twoGroups }) as never, labels, vi.fn(), false); return (menu.items[0] as FakeItem).sub!; };
+        const sub = root([{ ...a('t1'), opens: true }, a('t2')]);
+        expect(titles(sub).slice(0, 4)).toEqual(['t1', 't2', 'Opens it', '—']);
+        expect(sub.item('Opens it')).toMatchObject({ label: true });
+        expect(titles(root([a('t1')]))).not.toContain('Opens it');
     });
     it('desktop with nothing to offer still shows the search, with no stray separator', () => {
         const menu = new FakeMenu();

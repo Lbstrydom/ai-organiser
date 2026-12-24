@@ -10,6 +10,7 @@ import { ok } from '../src/core/result';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { registerSketchCommands } from '../src/commands/sketchCommands';
+import { collectContributions, fileTarget, menuProviders } from '../src/ui/pluginMenu';
 import { buildScreenshotPrompt } from '../src/services/prompts/meetingDocumentPrompts';
 import { screenshot } from './helpers/longMeeting';
 import { NOTE, signal, world } from './helpers/meetingDocWorld';
@@ -67,6 +68,38 @@ describe('a press on a picture', () => {
         await press(note(PIC, false).embed, 120, 220, 'touch');
         await press(note('a.gif').embed, 120, 220, 'touch');
         expect(pad.opened).toEqual([]);
+    });
+});
+
+describe('Write on this picture, from the menu', () => {
+    const [ONE, TWO] = ['Inbox/one.md', 'Inbox/two.md'];
+    function menu(open: string, showIn: string[]) {
+        installObsidianDomShims();
+        vi.stubGlobal('activeDocument', document);
+        pad.opened.length = 0;
+        const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { file: file(open), containerEl: document.createElement('div'), editor: {} });
+        const plugin = {
+            t: en, settings: { ...DEFAULT_SETTINGS, featureFlags: { sketch: true } }, addCommand: vi.fn(), registerEvent: vi.fn(), register: vi.fn(), registerDomEvent: vi.fn(),
+            app: { workspace: { on: vi.fn(), getLeavesOfType: () => [{ view }], getActiveViewOfType: () => view, onLayoutReady: (f: () => void) => f() }, vault: { on: vi.fn(), getFiles: () => [] }, metadataCache: { resolvedLinks: Object.fromEntries(showIn.map((n) => [n, { [PIC]: 1 }])) } },
+        };
+        registerSketchCommands(plugin as never);
+        const item = (source: string) => collectContributions(menuProviders(plugin), fileTarget(file(PIC), source)!, (e) => { throw e; }).find((c) => c.id === 'open-sketch-page')!;
+        return { item, go: (path: string) => { view.file = file(path); } };
+    }
+    it('from the list of files changes no note, also when the open note shows that picture', async () => {
+        await menu(ONE, [ONE]).item('file-explorer-context-menu').run();
+        expect(pad.opened).toEqual([`${PIC} in null`]);
+    });
+    it('on the picture in a note is about the note of the click, whatever is open when it is chosen', async () => {
+        const m = menu(ONE, [ONE, TWO]);
+        const item = m.item('link-context-menu');
+        m.go(TWO);
+        await item.run();
+        expect(pad.opened).toEqual([`${PIC} in ${ONE}`]);
+    });
+    it('in a note shown inside the open one changes no note: the open one does not hold the picture', async () => {
+        await menu(ONE, []).item('link-context-menu').run();
+        expect(pad.opened).toEqual([`${PIC} in null`]);
     });
 });
 

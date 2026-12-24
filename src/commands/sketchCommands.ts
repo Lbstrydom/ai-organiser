@@ -97,11 +97,11 @@ export function registerSketchCommands(plugin: AIOrganiserPlugin): void {
         const file = target.kind === 'file' ? target.file : null;
         if (!file || !canWriteOn(file.path) || !isFeatureEnabled(plugin.settings, 'sketch')) return [];
         const t = plugin.t.sketch;
-        const run = (): Promise<void> => {
-            const note = plugin.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path ?? null;
-            // From the list of files, or from a note shown in this one: this note does not show it, so nothing in it changes
-            return openPage(plugin, file, note !== null && plugin.app.metadataCache.resolvedLinks[note]?.[file.path] ? note : null);
-        };
+        // Only a click on the picture in a note is about that note, and it is the note of the click, whatever is open when the item is chosen
+        const at = target.kind === 'file' && target.link ? plugin.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path ?? null : null;
+        // A note shown in this one: this note does not show the picture itself, so nothing in it changes
+        const note = at !== null && plugin.app.metadataCache.resolvedLinks[at]?.[file.path] ? at : null;
+        const run = (): Promise<void> => openPage(plugin, file, note);
         return [{ id: 'open-sketch-page', title: isWrittenPage(file.path) ? t.writeOn : t.writeOnPicture, icon: 'pen-tool', run }];
     });
     // Not the pencil: that is Obsidian's own button for editing, right beside it. One tap from any open note, on a phone or tablet, where the command list is a long way off

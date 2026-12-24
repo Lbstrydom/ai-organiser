@@ -34,11 +34,13 @@ import { resolveRoles } from './core/contextResolver';
 import { runAction, type RunContext } from './services/actionRunner';
 import { TextMarks } from './services/textMarks';
 import { planForTarget, planRows, showRibbonMenu, targetLabel, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
+import type { PlannedAction } from './ui/menuPlan';
+import { openThenRun } from './ui/openThenRun';
 import { planMenu } from './ui/menuPlan';
-import { menuPortsFor, type MenuHost } from './ui/menuPorts';
+import { commandReady, menuPortsFor, needsEditing, type MenuHost } from './ui/menuPorts';
 import type { PickerContextItem } from './ui/modals/CommandPickerModal';
 import type { RequirementKind } from './core/actionRegistry';
-import { ACTION_BY_ID, actionName, type ActionDef } from './core/actionRegistry';
+import { ACTION_BY_ID, readsOpenNote, actionName, type ActionDef } from './core/actionRegistry';
 import { buildContext, checkRequirement } from './ui/modals/pickerRequirements';
 import { noticeWithAction, openSettingsSection } from './utils/noticeUtils';
 import { GuidedJobModal } from './ui/modals/GuidedJobModal';
@@ -2164,9 +2166,17 @@ export default class AIOrganiserPlugin extends Plugin {
      * Open the picker. With a scope (from a right-click), "For this context" lists that target's
      * items; without one it lists the same for what is open.
      */
-    public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[] }, openSections: readonly string[] = []): void {
+    public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[]; closed?: boolean }, openSections: readonly string[] = []): void {
         const context = scope ?? this.openContext();
         const categories = buildCommandCategories(this.t, (commandId: string) => {
+            // Opened for a note that is not the open one: an action found by searching works on that note too, or says why it does not
+            if (scope?.closed) {
+                const id = commandId.replace(/^ai-organiser:/, '');
+                const own = scope.items.find((i) => i.id === id);
+                if (own) { own.run(); return; }
+                const def = ACTION_BY_ID.get(id);
+                if (def && readsOpenNote(def)) { new Notice(this.t.pluginMenu.needsOpen.replace('{name}', () => scope.label), 8000); return; }
+            }
             // Execute the command via Obsidian's command system
             // @ts-ignore - commands API is internal but stable
             (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(commandId);
@@ -2298,7 +2308,11 @@ export default class AIOrganiserPlugin extends Plugin {
     private openContext(): { label: string; items: PickerContextItem[] } | undefined {
         const target = this.openTarget();
         const items = target ? planRows(planForTarget(this, target, this.menuDeps())) : [];
-        return target && items.length > 0 ? { label: targetLabel(target), items: items.map((a) => ({ id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); } })) } : undefined;
+        return target && items.length > 0 ? { label: targetLabel(target), items: this.contextItems(items) } : undefined;
+    }
+
+    private contextItems(items: readonly PlannedAction[]): PickerContextItem[] {
+        return items.map((a) => ({ id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); }, ...(a.opens ? { note: this.t.pluginMenu.opensFirst } : {}) }));
     }
 
     /** Open a guided job. Its rows are evaluated against the live settings every time it renders. */
@@ -2360,8 +2374,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** What the one right-click section needs from the plugin. */
     public menuDeps(): MenuDeps {
         return {
-            openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: items.map((c) => ({ id: c.id, title: c.title, icon: c.icon, run: () => { void c.run(); } })) }),
-            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, searchAll: this.t.pluginMenu.searchAll, groups: this.t.pluginMenu.groups }),
+            openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: this.contextItems(items), closed: target.kind === 'file' && this.app.workspace.getActiveFile() !== target.file }),
+            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, searchAll: this.t.pluginMenu.searchAll, opensNote: this.t.pluginMenu.opensNote, groups: this.t.pluginMenu.groups }),
             openPicker: () => this.openCommandPicker(),
             openTarget: () => this.openTarget(),
             planFor: (target, contributions) => planMenu(menuPortsFor(this.menuHost(), target, contributions)),
@@ -2385,6 +2399,10 @@ export default class AIOrganiserPlugin extends Plugin {
             knowledgeOf: (file) => ({ marks: this.textMarks.of(file), namesWaiting: this.plaudImport?.names.namesWaitFor(file.path) ?? false }),
             runOnFile: (id, file) => runAction(this, id, { kind: 'file', file }, this.runContext()),
             runOnOpen: (id, file, selection) => this.runOnActive(id, file, selection),
+            runOpening: (id, file) => {
+                void openThenRun(this.app, file, { editing: needsEditing(this.app, id), ready: () => commandReady(this.app, id) }, () => this.runOnActive(id, file))
+                    .then((r) => { if (!r.ok) new Notice(r.error === 'changed' ? this.t.pluginMenu.staleTarget : this.t.messages.failedToGenerate, 6000); });
+            },
             runCommand: (id) => runAction(this, id, { kind: 'active' }, this.runContext()),
             stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },
         };

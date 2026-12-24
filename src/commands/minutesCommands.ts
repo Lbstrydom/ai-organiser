@@ -1,5 +1,5 @@
 import { actionName } from '../core/actionRegistry';
-import { Notice, Platform } from 'obsidian';
+import { Notice, Platform, type TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
 import { MinutesCreationModal } from '../ui/modals/MinutesCreationModal';
@@ -31,7 +31,7 @@ export function registerMinutesCommands(plugin: AIOrganiserPlugin): void {
             if (!file || file.extension !== 'md') return false;
             if (checking) return true;
 
-            exportMinutesToDocx(plugin).catch(err => {
+            exportMinutesToDocx(plugin, file).catch(err => {
                 logger.error('Minutes', 'Minutes DOCX export error:', err);
                 new Notice(plugin.t.minutes.exportDocxFailed || 'Failed to export minutes');
             });
@@ -40,10 +40,7 @@ export function registerMinutesCommands(plugin: AIOrganiserPlugin): void {
     });
 }
 
-async function exportMinutesToDocx(plugin: AIOrganiserPlugin): Promise<void> {
-    const file = plugin.app.workspace.getActiveFile();
-    if (!file) return;
-
+export async function exportMinutesToDocx(plugin: AIOrganiserPlugin, file: TFile): Promise<void> {
     const content = await plugin.app.vault.cachedRead(file);
     const json = extractMinutesJsonFromNote(content);
 

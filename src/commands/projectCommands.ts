@@ -9,6 +9,23 @@ import { getProjectService } from '../services/projects/projectService';
 import { ProjectPickerModal } from '../ui/components/ProjectPicker';
 import { showGuidance } from '../ui/utils/guidanceNotice';
 
+/** Make this note a project, by the one reviewed insertion of the project service. */
+export function adoptAsProject(plugin: AIOrganiserPlugin, file: TFile): Promise<void> {
+    const service = getProjectService(plugin);
+    if (!service) { showGuidance(plugin, 'unknown'); return Promise.resolve(); }
+    return service.adoptProject(file.path).then((res) => {
+        if (res.ok) {
+            const { notePath, replacedMark } = res.value;
+            const text = replacedMark
+                ? plugin.t.projects.adoptedReplacedMarkNotice.replace('{path}', notePath).replace('{mark}', replacedMark)
+                : plugin.t.projects.adoptedNotice.replace('{path}', notePath);
+            new Notice(text, 6000);
+        }
+        // A reviewer who declines the edit is not an error to shout about.
+        else if (res.error !== 'rejected') showGuidance(plugin, res.error);
+    });
+}
+
 export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
     plugin.addCommand({
@@ -16,21 +33,9 @@ export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
         name: actionName(t, 'adopt-project'),
         icon: 'folder-kanban',
         callback: () => {
-            const service = getProjectService(plugin);
             const file = plugin.app.workspace.getActiveFile();
-            if (!service) { showGuidance(plugin, 'unknown'); return; }
-            if (!file || file.extension !== 'md') { new Notice(t.projects.noActiveNote, 5000); return; }
-            void service.adoptProject(file.path).then((res) => {
-                if (res.ok) {
-                    const { notePath, replacedMark } = res.value;
-                    const text = replacedMark
-                        ? t.projects.adoptedReplacedMarkNotice.replace('{path}', notePath).replace('{mark}', replacedMark)
-                        : t.projects.adoptedNotice.replace('{path}', notePath);
-                    new Notice(text, 6000);
-                }
-                // A reviewer who declines the edit is not an error to shout about.
-                else if (res.error !== 'rejected') showGuidance(plugin, res.error);
-            });
+            if (getProjectService(plugin) && (!file || file.extension !== 'md')) { new Notice(t.projects.noActiveNote, 5000); return; }
+            if (file) void adoptAsProject(plugin, file); else showGuidance(plugin, 'unknown');
         },
     });
     plugin.addCommand({

@@ -71,6 +71,16 @@ export function commandReady(app: App, id: string): boolean {
     }
 }
 
+/** The registered command, when all it needs is its note: one that asks more questions first (a check of its own) is judged on the open note only. */
+function plainCommand(app: App, id: string): RegisteredCommand | null {
+    const manager = (app as unknown as { commands?: { commands?: Record<string, RegisteredCommand | undefined> } }).commands;
+    const command = manager?.commands?.[`ai-organiser:${id}`];
+    return command && (typeof command.editorCallback === 'function' || (typeof command.callback === 'function' && !command.checkCallback && !command.editorCheckCallback)) ? command : null;
+}
+export const canOpenFor = (app: App, id: string): boolean => plainCommand(app, id) !== null;
+/** The command works only while its note is being edited. */
+export const needsEditing = (app: App, id: string): boolean => typeof plainCommand(app, id)?.editorCallback === 'function';
+
 /** What the metadata cache and the path do not say. */
 export interface NoteKnowledge {
     /** Remembered from when the note was opened or changed (src/services/textMarks.ts); null while not known. */
@@ -139,6 +149,7 @@ export interface MenuHost {
     runOnFile: (id: string, file: TFile) => void;
     /** Runs on the open note only while it is still `file` (and the selection unchanged). */
     runOnOpen: (id: string, file: TFile, selection?: string) => void;
+    runOpening: (id: string, file: TFile) => void;
     runCommand: (id: string) => void;
     /** Say that what was offered no longer fits. */
     stale: () => void;
@@ -162,6 +173,8 @@ export function menuPortsFor(host: MenuHost, target: MenuTarget | null, contribu
         acceptsFile: (id) => acceptsTarget(id, 'file'),
         label: (def) => host.label(def.id),
         runOnFile: (id) => { if (file) host.runOnFile(id, file); },
+        canOpenFor: (id) => canOpenFor(app, id),
+        runOpening: (id) => { if (file) host.runOpening(id, file); },
         runOnOpen: (id) => {
             if (!file) return;
             if (app.workspace.getActiveFile() === file) focusOpenNote(app);

@@ -1,5 +1,5 @@
 /** A recording stand-in for Obsidian's `Menu`, with or without submenus. */
-export interface FakeItem { title: string; section?: string; icon?: string; click?: () => void; sub?: FakeMenu }
+export interface FakeItem { title: string; section?: string; icon?: string; click?: () => void; sub?: FakeMenu; label?: boolean }
 export class FakeMenu {
     items: Array<FakeItem | 'separator'> = [];
     shownAt: unknown = null;
@@ -10,6 +10,7 @@ export class FakeMenu {
             setTitle: (t: string) => { it.title = t; return api; },
             setIcon: (i: string) => { it.icon = i; return api; },
             setSection: (s: string) => { it.section = s; return api; },
+            setIsLabel: (on: boolean) => { it.label = on; return api; },
             onClick: (fn: () => void) => { it.click = fn; return api; },
         };
         if (this.submenus) api.setSubmenu = () => { it.sub = new FakeMenu(); return it.sub; };
