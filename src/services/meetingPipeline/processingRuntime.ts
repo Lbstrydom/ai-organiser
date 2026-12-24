@@ -2308,7 +2308,7 @@ export class ProcessingRuntime {
         const noteKind = chosen ?? (isLevels(onNote) ? onNote : again && keeps && noteText !== null && parseMeetingActions(noteText, plugin.settings.meetingMyNames, false).lines.length > 0 ? 'levels' as const : undefined);
         // The reader's own spellings go to the calls of a note in levels
         const knownTerms = isLevels(layout)
-            ? [...new Set([...(plugin.settings.azureSpeechGlossary ?? []), ...parseCorrections(plugin.settings.meetingTranscriptCorrections ?? []).hints, ...(plugin.settings.meetingKnownPeople ?? [])])].slice(0, 200)
+            ? [...new Set([...(plugin.settings.azureSpeechGlossary ?? []), ...parseCorrections(plugin.settings.meetingTranscriptCorrections ?? []).hints])].slice(0, 200)
             : [];
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
