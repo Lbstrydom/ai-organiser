@@ -343,6 +343,21 @@ The Azure settings' Default model, GPT model, Embedding model and deployment-nam
 
 **Option capability table and fidelity (llm-option-fidelity, Cluster A).** `src/services/llm/optionCapabilities.ts` is the one table of which per-call options a provider honours (`modelOverride`: `per-call` / `service-config` (Bedrock) / `deployment` (azure-openai) / `none` (local); unknown provider fails closed). `CloudLLMService.summarizeText` returns an optional `fidelity` (`requestedModel` vs `reportedModel` never merged, `routing`, `dropped`, `adjusted`); `reportedModel` is read from a top-level string `model` in the response body. Gemini now honours `modelOverride` and clamps `max_tokens` to `getModelOutputLimit`. Streaming, local and web-search parity are Cluster B.
 
+## Which AI can do which job
+
+`src/services/aiJobs.ts` is the one list: eleven jobs (text, pictures, PDF, recordings, who is speaking, YouTube, search, read aloud, podcast,
+web research, pictures in PDFs), per job the ways to do it (company, the value the setting stores, what it needs), the Azure part, the names of
+companies, and one line of text per answer (`t.aiJobs`). It holds data and pure functions, no key and no plugin.
+
+- `readAiFacts(plugin)` (`src/services/aiJobFacts.ts`) asks the real key routes once and keeps only yes and no. When a look-up fails it returns
+  `ai-facts-unreadable`: a failed look-up does not mean that a key is missing.
+- `answerJob(job, facts)` then answers without waiting: `now` (what would do it as things are set), `ready` (every way that has what it needs),
+  `add` (every other allowed way) and `azure` (how far Azure can do it, and what is missing). It says what is filled in, never that it worked.
+- The features keep their own routes and read their companies here. The guard for sound (`audioProviderPolicy`) and `AZURE_CAPABILITIES` stay
+  separate: the list asks them. With strict sound no outside company is named for sound.
+- **To add a company or a job**: the entry in `WAYS`, the route of the feature, and a case in `tests/aiJobsContract.test.ts`, which runs the
+  routes with fake keys in about 13,000 situations and compares. Pictures and documents per adapter are in `PROVIDER_READS`.
+
 ## Which company a key belongs to
 
 - The search key can be a key of any search company. `labelSearchKey` (`apiKeyHelpers.ts`) stores its company beside it on the device (`EMBEDDING_COMPANY`, with a hash of the key, so a key that an older version writes later counts as unlabelled). It runs at load, when the key is typed and when the keys move out of the settings. `getEmbeddingApiKey` uses the key only for that company; the key is never deleted, so going back works.

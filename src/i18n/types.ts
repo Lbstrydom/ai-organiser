@@ -2297,6 +2297,7 @@ export interface Translations {
             oldFilesDesc: string;
             oldFilesButton: string;
             oldFilesDone: string;
+            oldFilesUnreadable: string;
             wholeNotesBusy: string;
             wholeNotesFailed: string;
             indexOutdated: string;
@@ -3631,6 +3632,19 @@ export interface Translations {
     };
 
     // Dropdown options
+    /** Names of the jobs an AI does, and what they need: the one place for them (src/services/aiJobs.ts). */
+    aiJobs: {
+        names: Record<import('../services/aiJobs').AiJobId, string>;
+        worksWithKey: string;
+        worksHere: string;
+        worksInAzure: string;
+        /** {companies}: "Gemini (Google) or OpenAI" */
+        needsKey: string;
+        needsMain: string;
+        needsAzure: string;
+        notAvailable: string;
+        or: string;
+    };
     dropdowns: {
         localLLM: string;
         cloudService: string;

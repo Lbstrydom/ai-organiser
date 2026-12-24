@@ -7,6 +7,7 @@
 
 import { Setting } from 'obsidian';
 import { BaseSettingSection } from './BaseSettingSection';
+import { companyName, wayByRoute, waysFor } from '../../services/aiJobs';
 import { PLUGIN_SECRET_IDS, PROVIDER_TO_SECRET_ID } from '../../core/secretIds';
 import type { AdapterType } from '../../services/adapters';
 import { buildProviderOptions, PROVIDER_DEFAULT_MODEL } from '../../services/adapters/providerRegistry';
@@ -247,7 +248,7 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         const pdf = this.plugin.t.settings.pdf;
         const sp = this.plugin.t.settings.specialistProviders;
         const secretStorage = this.plugin.secretStorageService;
-        const isPdfCapableMainProvider = mainProvider === 'claude' || mainProvider === 'gemini';
+        const isPdfCapableMainProvider = !!wayByRoute('pdf', mainProvider);
         const selectedPdfProvider = this.plugin.settings.pdfProvider || 'auto';
 
         let hasClaudeSecret = false;
@@ -294,8 +295,7 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                 .addDropdown(dropdown => {
                     dropdown
                         .addOption('auto', pdf?.providerAuto || 'Auto (use available key)')
-                        .addOption('claude', 'Claude (Anthropic)')
-                        .addOption('gemini', 'Gemini (Google)')
+                        .addOptions(Object.fromEntries(waysFor('pdf').map((way) => [way.route, companyName(way.company, true)])))
                         .setValue(selectedPdfProvider)
                         .onChange((value) => {
                             // A model name belongs to one vendor: it does not follow the provider.
@@ -429,8 +429,7 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
             .setDesc(at?.providerDesc || 'Choose which whisper API to use for audio transcription')
             .addDropdown(dropdown => {
                 dropdown
-                    .addOption('openai', ['OpenAI whisper'].join(''))
-                    .addOption('groq', ['Groq whisper'].join(''))
+                    .addOptions(Object.fromEntries(waysFor('recordings').map((way) => [way.route, `${companyName(way.company)} Whisper`])))
                     // gpt-audio is deliberately NOT offered here (user feedback
                     // 2026-06-11: two OpenAI options confused the picker). For
                     // TRANSCRIPTION, Whisper is strictly better (timestamps, any

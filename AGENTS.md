@@ -37,6 +37,8 @@ so treat them as more than style.
   (`src/core/azureDefaults.ts`, the only place).
 - **Don't test a model's name at a call site.** Family and version rules live in
   `modelCapabilities.ts`, written as "this generation and later", so a new model inherits them.
+- **Which AI can do a job, and what it needs, is in `src/services/aiJobs.ts` only.** A screen or menu asks `answerJob`; it never lists companies itself.
+  What is not in the list is not available. Change it together with the route: `tests/aiJobsContract.test.ts` compares them. -> [azure-and-llm](docs/features/azure-and-llm.md#which-ai-can-do-which-job)
 - **`useMainKeyFallback: false` for every specialist provider** with no main-LLM
   equivalent (Deepgram, Cohere visual, the narration enhancers). Without it the resolver
   silently hands out the user's main LLM key and the call 401s somewhere confusing.

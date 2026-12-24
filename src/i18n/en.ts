@@ -2332,6 +2332,7 @@ export const en: Translations = {
             oldFilesDesc: "{size} that this version no longer needs. Keep them while another computer still has an older version of this plugin: without them it sends all your notes again.",
             oldFilesButton: "Move to trash",
             oldFilesDone: "The files of the older index are in the trash.",
+            oldFilesUnreadable: 'It could not be checked whether such files are there. Open this page again to try once more.',
             wholeNotesBusy: "Including whole notes…",
             wholeNotesFailed: "{count} note[s] could not be indexed. Run \"Update changed files\" to try again.",
             indexOutdated: "Index was built with an older version. Rebuild recommended for best results.",
@@ -3655,6 +3656,29 @@ export const en: Translations = {
     },
 
     // Dropdown options
+    aiJobs: {
+        names: {
+            text: 'Notes, summaries and chat',
+            pictures: 'Read handwriting and photos',
+            pdf: 'Read PDFs',
+            recordings: 'Recordings to text',
+            speakers: 'Who is speaking',
+            youtube: 'YouTube videos',
+            search: 'Find notes by meaning',
+            'read-aloud': 'Listen to notes',
+            podcast: 'Listen to the newsletter brief',
+            'web-research': 'Research on the web',
+            'page-pictures': 'Find pictures inside PDFs',
+        },
+        worksWithKey: 'Works with your key',
+        worksHere: 'Works on this computer or your own server',
+        worksInAzure: 'Works with your Azure',
+        needsKey: 'Needs a key from {companies}',
+        needsMain: 'Needs {companies} as your main AI',
+        needsAzure: 'Not set up in your Azure yet',
+        notAvailable: 'Not available',
+        or: 'or',
+    },
     dropdowns: {
         localLLM: "Local LLM",
         cloudService: "Cloud service",

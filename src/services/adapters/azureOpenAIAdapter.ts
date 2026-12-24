@@ -1,5 +1,6 @@
 import { AZURE_DEFAULT_GPT_MODEL } from '../../core/azureDefaults';
 import { BaseAdapter } from './baseAdapter';
+import { PROVIDER_READS } from './providerRegistry';
 import { AdapterConfig, ContentPart, MultimodalCapability } from './types';
 import { openaiUsesReasoningParams } from './modelCapabilities';
 
@@ -49,7 +50,7 @@ export class AzureOpenAIAdapter extends BaseAdapter {
     }
 
     getMultimodalCapability(): MultimodalCapability {
-        return 'image';
+        return PROVIDER_READS['azure-openai'];
     }
 
     formatMultimodalRequest(parts: ContentPart[], options?: { maxTokens?: number }): Record<string, unknown> {

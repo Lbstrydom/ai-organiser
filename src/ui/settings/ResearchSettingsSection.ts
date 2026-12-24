@@ -9,6 +9,7 @@ import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
+import { companyName, waysFor } from '../../services/aiJobs';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { ResearchSearchService } from '../../services/research/researchSearchService';
@@ -30,9 +31,9 @@ export class ResearchSettingsSection extends BaseSettingSection {
             .setName(rt.provider || 'Search provider')
             .setDesc(rt.providerDesc || 'Which search API to use for web research')
             .addDropdown(dd => {
-                dd.addOption('claude-web-search', rt.claudeWebSearch || 'Claude web search ($0.01/search)');
-                dd.addOption('tavily', 'Tavily');
-                dd.addOption('brightdata-serp', 'Bright data serp');
+                for (const way of waysFor('web-research')) {
+                    dd.addOption(way.route, way.company === 'claude' ? rt.claudeWebSearch : companyName(way.company));
+                }
                 dd.setValue(this.plugin.settings.researchProvider)
                     .onChange(async v => {
                         this.plugin.settings.researchProvider = v as typeof this.plugin.settings.researchProvider;

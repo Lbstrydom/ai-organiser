@@ -9,11 +9,11 @@ import { err, ok } from '../src/core/result';
 import { renderOldIndexRow } from '../src/ui/settings/oldIndexRow';
 
 const t = en.modals.manageIndex;
-async function draw(size: number, moved: unknown = ok(undefined), canIndexHere = true) {
+async function draw(size: number | Error, moved: unknown = ok(undefined), canIndexHere = true) {
     const said: string[] = [];
     const place = { empty: () => { settingRows.length = 0; }, createEl: (_tag: string, o: { text: string }) => { said.push(o.text); } };
     const trash = vi.fn(async () => moved);
-    renderOldIndexRow({ createDiv: () => place } as never, { t: en, vectorStoreService: { canIndexHere, oldFiles: { size: async () => size, trash } } } as never);
+    renderOldIndexRow({ createDiv: () => place } as never, { t: en, vectorStoreService: { canIndexHere, oldFiles: { size: async () => { if (size instanceof Error) throw size; return size; }, trash } } } as never);
     await new Promise((r) => setTimeout(r, 0));
     return { row: settingRows[0], said, trash };
 }
@@ -39,4 +39,10 @@ it('says why they stay, and can be pressed again', async () => {
 it('is not there without such files, or on a phone that only searches', async () => {
     expect((await draw(0)).row).toBeUndefined();
     expect((await draw(5, ok(undefined), false)).row).toBeUndefined();
+});
+
+it('says so when the files cannot be looked at, and offers nothing to press', async () => {
+    const { row } = await draw(new Error('locked'));
+    expect(row.desc).toBe(t.oldFilesUnreadable);
+    expect(row.button).toBeUndefined();
 });

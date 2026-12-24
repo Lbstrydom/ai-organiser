@@ -21,6 +21,7 @@ import type {
     ResearchPhase, SearchResult, SiteScope, SearchProviderType,
     SourceMetadata, PerspectiveQuery, SearchConstraintReport,
 } from '../../services/research/researchTypes';
+import { companyName, wayByRoute } from '../../services/aiJobs';
 import { PERSPECTIVE_PRESETS } from '../../services/prompts/researchPrompts';
 import { ensurePrivacyConsent } from '../../services/privacyNotice';
 import { ensureNoteStructureIfEnabled } from '../../utils/noteStructure';
@@ -58,6 +59,11 @@ function extractHighlightSpans(content: string): string[] {
         }
     }
     return spans;
+}
+
+/** The name of the company behind a search provider. */
+function searchCompany(route: SearchProviderType): string {
+    return companyName(wayByRoute('web-research', route)?.company ?? route);
 }
 
 export class ResearchModeHandler implements ChatModeHandler {
@@ -351,11 +357,8 @@ export class ResearchModeHandler implements ChatModeHandler {
             const fallbackUsed = this.searchService.fallbackProviderUsed;
             let fallbackNotice: string | undefined;
             if (fallbackUsed) {
-                const PROVIDER_LABELS: Record<string, string> = {
-                    'tavily': 'Tavily', 'brightdata-serp': 'Bright Data', 'claude-web-search': 'Claude Web Search',
-                };
                 fallbackNotice = (t.researchProviderFallback || 'Primary provider returned no results — used {provider} instead')
-                    .replace('{provider}', PROVIDER_LABELS[fallbackUsed] || fallbackUsed);
+                    .replace('{provider}', searchCompany(fallbackUsed));
             }
 
             if (results.length === 0) {
@@ -1117,21 +1120,16 @@ export class ResearchModeHandler implements ChatModeHandler {
         // Provider dropdown (populated dynamically from configured providers)
         row.createEl('span', { text: t.providerLabel || 'Search:', cls: 'ai-organiser-research-control-label' });
         const providerSelect = row.createEl('select');
-        const PROVIDER_LABELS: Record<SearchProviderType, string> = {
-            'tavily': 'Tavily',
-            'brightdata-serp': 'Bright Data SERP',
-            'claude-web-search': 'Claude Web Search',
-        };
         // Async population — show active provider immediately, then add available ones
         const activeProv = ctx.fullPlugin.settings.researchProvider as SearchProviderType;
-        providerSelect.createEl('option', { text: PROVIDER_LABELS[activeProv] || activeProv, value: activeProv });
+        providerSelect.createEl('option', { text: searchCompany(activeProv), value: activeProv });
         providerSelect.value = activeProv;
         void this.searchService.getAvailableProviders().then(available => {
             providerSelect.empty();
             const toShow = new Set<SearchProviderType>(available);
             toShow.add(activeProv); // Always include the current setting
             for (const pType of toShow) {
-                const opt = providerSelect.createEl('option', { text: PROVIDER_LABELS[pType] || pType, value: pType });
+                const opt = providerSelect.createEl('option', { text: searchCompany(pType), value: pType });
                 if (pType === activeProv) opt.selected = true;
             }
         });

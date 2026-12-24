@@ -1,4 +1,5 @@
 import { BaseAdapter } from './baseAdapter';
+import { PROVIDER_READS } from './providerRegistry';
 import { AdapterConfig, ContentPart, MultimodalCapability } from './types';
 import * as endpoints from './cloudEndpoints.json';
 
@@ -31,7 +32,7 @@ export class GeminiAdapter extends BaseAdapter {
     }
 
     getMultimodalCapability(): MultimodalCapability {
-        return 'image+document';
+        return PROVIDER_READS.gemini;
     }
 
     formatMultimodalRequest(parts: ContentPart[], options?: { maxTokens?: number }): Record<string, unknown> {
