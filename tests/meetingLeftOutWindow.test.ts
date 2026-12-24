@@ -33,7 +33,7 @@ async function open(w: ReturnType<typeof world>): Promise<{ el: HTMLElement; pre
     const el = document.createElement('div');
     new LeftOutSection(el, { t: en } as never, w.offer);
     await settle();
-    return { el, press: async (name) => { const b = [...el.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') ?? x.textContent) === name)!; b.click(); await settle(); } };
+    return { el, press: async (name) => { const b = Array.from(el.querySelectorAll('button')).find((x) => (x.getAttribute('aria-label') ?? x.textContent) === name)!; b.click(); await settle(); } };
 }
 
 describe('found but not added', () => {
