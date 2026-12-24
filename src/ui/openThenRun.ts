@@ -44,8 +44,8 @@ export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: 
     try {
         if (!same()) return err('changed');
         let leaf = leafOf(app, file);
-        // Nobody has put a cursor in a note that is loaded only now
-        const fresh = !leaf || leaf.isDeferred;
+        // Nobody has put a cursor in a note that is loaded only now, or that was open for reading
+        let fresh = !leaf || leaf.isDeferred;
         if (leaf) await leaf.loadIfDeferred();
         else {
             const target = workspace.getLeaf(false);
@@ -57,6 +57,7 @@ export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: 
         if (!same() || !viewOf(leaf, file) || (now !== before && now !== file)) return err('changed');
         workspace.setActiveLeaf(leaf, { focus: true });
         if (needs.editing && viewOf(leaf, file)?.getMode() !== 'source') {
+            fresh = true;
             const state = leaf.getViewState();
             await leaf.setViewState({ ...state, state: { ...state.state, mode: 'source' } }, { focus: true });
         }

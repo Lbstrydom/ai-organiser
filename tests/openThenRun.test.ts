@@ -88,6 +88,11 @@ describe('openThenRun', () => {
         expect(w.leaves[1].mode).toBe('preview');
         await openThenRun(w.app, B, { ...needs, editing: true }, vi.fn());
         expect(w.leaves[1].mode).toBe('source');
+        expect(w.cursors.get(B)).toEqual({ line: 3, ch: 'Last words'.length });
+        // A place somebody chose before stays
+        const chosen = world([{ file: A }, { file: B, mode: 'preview', cursor: [3, 2] }]);
+        await openThenRun(chosen.app, B, { ...needs, editing: true }, vi.fn());
+        expect(chosen.cursors.get(B)).toEqual({ line: 3, ch: 2 });
         expect(w.leaves[0].setViewState).not.toHaveBeenCalled();
     });
     it.each([
