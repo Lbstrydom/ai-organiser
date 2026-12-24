@@ -356,7 +356,7 @@ companies, and one line of text per answer (`t.aiJobs`). It holds data and pure 
 - The features keep their own routes and read their companies here. The guard for sound (`audioProviderPolicy`) and `AZURE_CAPABILITIES` stay
   separate: the list asks them. With strict sound no outside company is named for sound.
 - **To add a company or a job**: the entry in `WAYS`, the route of the feature, and a case in `tests/aiJobsContract.test.ts`, which runs the
-  routes with fake keys in about 13,000 situations and compares. Pictures and documents per adapter are in `PROVIDER_READS`.
+  routes with fake keys in about 20,000 situations and compares. Pictures and documents per adapter are in `PROVIDER_READS`.
 
 ## Which company a key belongs to
 
