@@ -54,6 +54,16 @@ export const randomId = (): string => Array.from({ length: 6 }, () => Math.floor
 /** The bytes as a buffer of their own, without what else the array's buffer holds. */
 export const bufferOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 
+/** The host (with port) of a URL, or '' when it is not a URL. */
+export function extractHost(url: string): string {
+    if (!url) return '';
+    try {
+        return new URL(url).host;
+    } catch {
+        return '';
+    }
+}
+
 /** True for an endpoint on this machine. `URL.hostname` keeps the brackets of an IPv6 literal, so `[::1]` is what it reports. */
 export function isLikelyLocalEndpoint(endpoint: string): boolean {
     try {

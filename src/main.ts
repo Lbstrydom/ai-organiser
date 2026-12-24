@@ -216,6 +216,8 @@ export default class AIOrganiserPlugin extends Plugin {
     public secretStorageService: SecretStorageService;
     public basesService: BasesService;
     public embeddingService: IEmbeddingService | null = null;
+    /** True while search has no service because its provider has no key (set with `embeddingService`). */
+    public embeddingKeyMissing = false;
     public vectorStore: IVectorStore | null = null;
     public vectorStoreService: VectorStoreService | null = null;
     /** The single attachment-event ingress (azure-capability-completion-v2 C16); dispatches
@@ -644,6 +646,8 @@ export default class AIOrganiserPlugin extends Plugin {
                 return true;
             }
             this.embeddingService = service;
+            // The factory gives this reason for a missing key too, when search on this computer is not turned on.
+            this.embeddingKeyMissing = unavailableReason === 'local-onnx-not-consented' && snap.embeddingProvider !== 'local-onnx';
 
             // This is the settings-change reinit path (vs. plugin-load) — the
             // one place a newly-introduced denial should be surfaced visibly,
@@ -1049,6 +1053,8 @@ export default class AIOrganiserPlugin extends Plugin {
         let cloudType = this.settings.cloudServiceType;
         let cloudEndpoint = this.settings.cloudEndpoint;
         let cloudModel = this.settings.cloudModel;
+        // Read with the provider it belongs to: a change made during the lookup below must not pair it with another one.
+        const plainMainKey = this.settings.cloudApiKey;
 
         // Defense-in-depth: detect stale cloudEndpoint carried over from a
         // previous provider (can happen via settings migrations, hand-edited
@@ -1061,7 +1067,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
         // Get API key from SecretStorage first, fallback to settings
         let cloudApiKey = await this.secretStorageService.getProviderKey(cloudType) ||
-                          this.settings.cloudApiKey;
+                          plainMainKey;
 
         // Azure providers are plain HTTPS (via requestUrl) — they work identically
         // on mobile, so there is NO mobile fallback in Azure mode: the main Azure

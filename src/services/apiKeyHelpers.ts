@@ -1,8 +1,9 @@
 import type AIOrganiserPlugin from '../main';
-import { PLUGIN_SECRET_IDS, PROVIDER_TO_SECRET_ID, STANDARD_SECRET_IDS } from '../core/secretIds';
+import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../core/secretIds';
 import type { AdapterType } from './adapters';
 import { PROVIDER_DEFAULT_MODEL, PROVIDER_ENDPOINT } from './adapters/providerRegistry';
 import type { AIOrganiserSettings } from '../core/settings';
+import { extractHost } from '../utils/smallHelpers';
 import { getOpenAIChatEndpoint, getClaudeMessagesEndpoint, isAzureMode } from './azure/endpointResolver';
 import { getAzureApiKey } from './azure/azureKey';
 import { resolveAzureCapability, capabilityChoice } from './azure/resolveAzureCapability';
@@ -151,7 +152,7 @@ export function resolvePlainTextKey(
  * AI IS that company. Null when there is none. In Azure mode OpenAI embeddings use the Azure key and nothing else.
  *
  * Versions without secret storage copied the main key into the search key, whatever its company. Such a copy is skipped.
- * Not for a compatible service: it has no company of its own, so one key for both can be right.
+ * It is no copy when both are one company: a compatible service at the search company's own address, or Vertex and Gemini.
  */
 export async function getEmbeddingApiKey(
     plugin: AIOrganiserPlugin,
@@ -164,21 +165,23 @@ export async function getEmbeddingApiKey(
     const main = settings.cloudServiceType;
     // Voyage has no chat provider, so it is not an AdapterType; the lookups below then find nothing for it.
     const target = provider as AdapterType;
-    const resolve = (withSearchKey: boolean): Promise<string | null> => secrets.resolveApiKey({
-        primaryId: withSearchKey ? PLUGIN_SECRET_IDS.EMBEDDING : undefined,
+    const resolve = (skip?: string): Promise<string | null> => secrets.resolveApiKey({
+        primaryId: skip ? undefined : PLUGIN_SECRET_IDS.EMBEDDING,
         providerFallback: target,
         useMainKeyFallback: main === target,
         plainTextFallback: {
-            primaryKey: withSearchKey ? settings.embeddingApiKey : undefined,
+            primaryKey: settings.embeddingApiKey === skip ? undefined : settings.embeddingApiKey,
             providerKey: settings.providerSettings?.[target]?.apiKey,
             mainCloudKey: settings.cloudApiKey,
         },
     });
 
-    const key = await resolve(true);
-    if (!key || main === target || main === 'openai-compatible' || !PROVIDER_TO_SECRET_ID[main]) return key;
+    const key = await resolve();
+    const sameCompany = main === target || (main === 'vertex' && target === 'gemini')
+        || (main === 'openai-compatible' && !!PROVIDER_ENDPOINT[target] && extractHost(settings.cloudEndpoint) === extractHost(PROVIDER_ENDPOINT[target]));
+    if (!key || sameCompany) return key;
     const mainKey = await secrets.getProviderKey(main) || resolvePlainTextKey(settings, main);
-    return key === mainKey ? await resolve(false) : key;
+    return key === mainKey ? await resolve(key) : key;
 }
 
 /**

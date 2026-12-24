@@ -2,6 +2,7 @@ import type AIOrganiserPlugin from '../main';
 import type { AdapterType } from './adapters';
 import { isAzureMode } from './azure/endpointResolver';
 import { getAzureApiKey, resolveEndpoint } from './apiKeyHelpers';
+import { extractHost } from '../utils/smallHelpers';
 
 /**
  * Provider profile — the single source of truth (D1) for "which provider is
@@ -52,20 +53,6 @@ const PROVIDER_LABELS: Partial<Record<string, string>> = {
 
 function providerLabel(provider: string): string {
     return PROVIDER_LABELS[provider] ?? (provider.charAt(0).toUpperCase() + provider.slice(1));
-}
-
-/**
- * Extract the host (incl. port) from a URL for the badge tooltip.
- * Returns `''` on a malformed URL (R1-L1) — the caller treats an empty host
- * on a cloud profile as "no usable endpoint".
- */
-export function extractHost(url: string): string {
-    if (!url) return '';
-    try {
-        return new URL(url).host;
-    } catch {
-        return '';
-    }
 }
 
 /** True only for a well-formed `https:` URL — Azure endpoints must be HTTPS

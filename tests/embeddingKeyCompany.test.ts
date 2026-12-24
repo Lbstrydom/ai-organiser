@@ -34,6 +34,7 @@ interface Inner {
     initializeEmbeddingService(clearIndex?: boolean, surfaceDenials?: boolean): Promise<boolean>;
     applyEmbeddingSettings(changed: boolean): Promise<void>;
     getProviderApiKey(type: string): Promise<string>;
+    initializeLLMService(): Promise<void>;
 }
 
 function makePlugin(settings: Partial<AIOrganiserSettings>, secrets: Record<string, string> = {}, storage = true): AIOrganiserPlugin {
@@ -97,6 +98,9 @@ describe('search never borrows the main key of another company', () => {
         await embedNote(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' },
             { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN }));
         await embedNote(makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingApiKey: MAIN, embeddingProvider: 'openai' }));
+        for (const [cloudServiceType, cloudEndpoint] of [['openai-compatible', 'https://gateway.example.com/v1/chat/completions'], ['requesty', '']] as const) {
+            await embedNote(makePlugin({ cloudServiceType, cloudEndpoint, cloudApiKey: MAIN, embeddingApiKey: MAIN, embeddingProvider: 'openai' }));
+        }
         expect(h.requests).toEqual([]);
         // The search company's own key behind the copy is still found.
         await embedNote(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' },
@@ -104,6 +108,9 @@ describe('search never borrows the main key of another company', () => {
         expect(h.requests).toHaveLength(1);
         expect(h.requests[0].headers?.Authorization).toBe('Bearer FAKE-OPENAI');
         expect(sentAnywhere()).not.toContain(MAIN);
+        // So is a real search key in the settings behind a stored copy.
+        expect(await getEmbeddingApiKey(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai', embeddingApiKey: 'FAKE-OWN' },
+            { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN }))).toBe('FAKE-OWN');
     });
 
     it('a main company changed during the key lookup does not hand its key over', async () => {
@@ -121,7 +128,7 @@ describe('what already worked still works', () => {
         ['search has its own key (secret)', { cloudServiceType: 'claude', cloudApiKey: MAIN }, { [PLUGIN_SECRET_IDS.EMBEDDING]: 'FAKE-OK' }],
         ['search has its own key (plain)', { cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingApiKey: 'FAKE-OK' }, {}],
         ['a key of the search company is stored', { cloudServiceType: 'claude', cloudApiKey: MAIN, providerSettings: { openai: { apiKey: 'FAKE-OK' } } }, {}],
-        ['a compatible service shares one key with search', { cloudServiceType: 'openai-compatible', cloudApiKey: 'FAKE-OK', embeddingApiKey: 'FAKE-OK' }, {}],
+        ['a compatible service at the address of the search company shares its key', { cloudServiceType: 'openai-compatible', cloudEndpoint: 'https://api.openai.com/v1/chat/completions', cloudApiKey: 'FAKE-OK', embeddingApiKey: 'FAKE-OK' }, {}],
     ] as Array<[string, Partial<AIOrganiserSettings>, Record<string, string>]>)('%s', async (_name, settings, secrets) => {
         await embedNote(makePlugin({ embeddingProvider: 'openai', ...settings }, secrets));
         expect(h.requests.map((r) => [r.url, r.headers?.Authorization])).toEqual([['https://api.openai.com/v1/embeddings', 'Bearer FAKE-OK']]);
@@ -185,11 +192,20 @@ describe('without a usable key the person is told once', () => {
         expect(h.notices).toHaveLength(1);
     });
 
-    it('the search windows show the same advice, and keep their own text for other causes', () => {
-        const advice = `${en.guidance['search-key-missing'].message} ${en.guidance['search-key-missing'].nextStep}`;
-        expect(embeddingUnavailableText(affected(), 'other')).toBe(advice);
-        expect(embeddingUnavailableText(makePlugin({ embeddingProvider: 'ollama' }), 'other')).toBe('other');
-        expect(embeddingUnavailableText(makePlugin({ cloudServiceType: 'azure-openai', embeddingProvider: 'openai' }), 'other')).toBe('other');
+    it('the search windows show the same advice, and keep their own text for other causes', async () => {
+        const said = async (plugin: AIOrganiserPlugin): Promise<string> => {
+            await (plugin as unknown as Inner).initializeEmbeddingService(false, false);
+            return embeddingUnavailableText(plugin, 'other');
+        };
+        expect(await said(affected())).toBe(`${en.guidance['search-key-missing'].message} ${en.guidance['search-key-missing'].nextStep}`);
+        expect(await said(makePlugin({ embeddingProvider: 'local-onnx' }))).toBe('other');
+        expect(await said(makePlugin({ cloudServiceType: 'azure-openai', embeddingProvider: 'openai' }))).toBe('other');
+        expect(await said(makePlugin({ embeddingProvider: 'unknown' as never, embeddingApiKey: 'FAKE-OK' }))).toBe('other');
+        // A key added later ends the advice.
+        const plugin = affected();
+        await said(plugin);
+        plugin.settings.embeddingApiKey = 'FAKE-OK';
+        expect(await said(plugin)).toBe('other');
     });
 });
 
@@ -207,6 +223,20 @@ describe('the same rule elsewhere: a plain-text main key stays with its company'
         const plugin = makePlugin(plainClaude) as unknown as Inner;
         expect(await plugin.getProviderApiKey('openai')).toBe('');
         expect(await plugin.getProviderApiKey('claude')).toBe(MAIN);
+    });
+
+    it('the main AI: a provider changed during the key lookup does not get its key sent to the old one', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', cloudApiKey: '' });
+        let answer: (k: null) => void = () => undefined;
+        vi.spyOn(plugin.secretStorageService, 'getProviderKey').mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const run = (plugin as unknown as Inner).initializeLLMService();
+        await vi.waitFor(() => expect(plugin.secretStorageService.getProviderKey).toHaveBeenCalled());
+        plugin.settings.cloudServiceType = 'openai';
+        plugin.settings.cloudApiKey = MAIN;
+        answer(null);
+        await run;
+        const adapter = (plugin.llmService as unknown as { adapter: { config: { apiKey: string } } }).adapter;
+        expect(adapter.config.apiKey).toBe('');
     });
 
     it('the same company still gets its key', async () => {

@@ -4,7 +4,8 @@
  * azureMode.test.ts; this file covers the resolver's value-object correctness.
  */
 import { describe, it, expect } from 'vitest';
-import { resolveProviderProfile, extractHost } from '../src/services/providerProfile';
+import { resolveProviderProfile } from '../src/services/providerProfile';
+import { extractHost } from '../src/utils/smallHelpers';
 
 const AI_ENDPOINT = 'https://my-resource.services.ai.azure.com';
 const OAI_ENDPOINT = 'https://my-resource.openai.azure.com';

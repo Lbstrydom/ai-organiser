@@ -182,7 +182,10 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
         if (availability === 'local-onnx-not-consented') {
             const bannerEl = sectionEl.createDiv({ cls: 'ai-organiser-settings-banner' });
             bannerEl.createEl('p', {
-                text: embeddingUnavailableText(plugin, t.settings.semanticSearch.localOnnxNotConsentedBanner),
+                text: embeddingUnavailableText(
+                    { t, embeddingKeyMissing: plugin.settings.embeddingProvider !== 'local-onnx' },
+                    t.settings.semanticSearch.localOnnxNotConsentedBanner,
+                ),
                 cls: 'setting-item-description'
             });
             const reviewBtn = bannerEl.createEl('button', {
