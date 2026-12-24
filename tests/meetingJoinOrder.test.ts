@@ -30,6 +30,19 @@ describe('a typed task in a note whose actions stand in three places', () => {
         const out = applyActionChanges(put.value.text, [{ blockId: line.blockId!, end: 'cancel', expect: { text: line.text, heading: line.heading, ticked: false }, subtree }], [], ME);
         expect(out).toMatchObject({ ok: true, value: two });
     });
+    it.each([[['Robin', 'Kim']], [['Robin']]])('is the person\'s own, once, in a note that keeps another own name than the first in the settings (%j)', (names) => {
+        const two = toOrderTwo(one(['### Kim', '- [ ] Order posts ^aio-aaaaaa', '', '### Ben', '- [ ] Call the supplier ^aio-cccccc']), ME);
+        expect(two).toContain('<!-- aio-own-name Kim -->');
+        const put = withTypedTasks(two, 'm1', [{ text: 'Buy string' }, { text: 'Order posts' }], names);
+        if (!put.ok) throw new Error(put.error);
+        // The one that is there under the other own name is not added again
+        expect(put.value.added).toHaveLength(1);
+        const kinds = parseMeetingActions(put.value.text, names, false).lines.map((l) => [l.text, l.ownerKind]);
+        expect(kinds.filter(([t]) => t === 'Buy string')).toEqual([['Buy string', 'mine']]);
+        expect(kinds).toContainEqual(['Order posts', 'mine']);
+        expect(put.value.text.slice(put.value.text.indexOf('## Other people'))).not.toContain('Buy string');
+        expect(withTypedTasks(put.value.text, 'm1', [{ text: 'Buy string' }], names)).toMatchObject({ value: { added: [] } });
+    });
     it('is put into an information note that has no list of actions', () => {
         const info = one([]).replace('aio-layout: levels', 'aio-layout: info').replace('layout=levels', 'layout=info').replace('## Actions\n\n\n', '');
         const put = withTypedTasks(info, 'm1', [{ text: 'Buy string' }], ME);

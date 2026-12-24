@@ -44,7 +44,7 @@ async function open(o: { options?: MeetingDocumentsOptions; picture?: string; re
     const plugin = { t: en, app, settings: { serviceType: 'cloud', cloudServiceType: 'claude', cloudModel: 'm', cloudEndpoint: '' }, plaudImport: { names: { meetingOf: () => ID }, processing: { regenerate, agendaProblemOf: () => null } } };
     new MeetingDocumentsModal(app as never, plugin as never, w.service, NOTE, o.options).open();
     await flush(260);
-    return { ...w, regenerate, invited, note: () => w.state.files.get(NOTE) ?? '' };
+    return { ...w, app, plugin, regenerate, invited, note: () => w.state.files.get(NOTE) ?? '' };
 }
 
 beforeEach(() => { installObsidianDomShims(); there.files = []; there.suggested = []; there.broken = false; there.join.mockReset(); there.undo.mockReset(); there.usePage.mockReset(); there.usePage.mockResolvedValue(ok({ tasks: 1 })); there.leave.mockReset(); there.leave.mockResolvedValue(ok(undefined)); });
@@ -75,6 +75,18 @@ describe('files dropped into the note', () => {
         const r = await open({ options: { start: START }, ...o });
         expect(r.regenerate).not.toHaveBeenCalled();
         expect(button(/^Send to /)).toBeTruthy();
+    });
+    it('the same picture in two places is dealt with once, at one press or at two', async () => {
+        there.files = ['In/Pasted image 1.png', 'In/Pasted image 2.png'];
+        const r = await open({ options: { start: START }, picture: 'Budget 2027 plan\n1 | Hedge | 4.2 kEUR' });
+        expect(r.note()).toContain('aio-other-files: ["[[In/Pasted image 1.png]]"]');
+        expect(r.note().match(/aio-documents: (.*)/)?.[1].match(/\[\[/g)).toHaveLength(1);
+        document.body.replaceChildren();
+        there.files = ['In/Pasted image 3.png'];
+        new MeetingDocumentsModal(r.app as never, r.plugin as never, r.service, NOTE, { start: START }).open();
+        await flush(260);
+        // The text file names the last one now, the two before it are named as dealt with
+        expect(r.note()).toContain('aio-other-files: ["[[In/Pasted image 1.png]]", "[[In/Pasted image 2.png]]"]');
     });
     it('keep their names while the meeting waits for its speakers', async () => {
         there.files = ['In/costs.txt'];

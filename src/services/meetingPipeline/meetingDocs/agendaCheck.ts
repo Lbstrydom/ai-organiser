@@ -213,6 +213,9 @@ export function documentFileText(meetingId: string, id: string, title: string, b
     return `${head}aio-document-sum: ${checksum(`${head}---\n${rest}`)}\n---\n${rest}`;
 }
 
+/** The file of the vault it says it was read from (see `documentFileText`) */
+export const documentSourceOf = (text: string): string | null => /^Source: \[\[([^\]\n]+)\]\]\r?$/m.exec(text)?.[1] ?? null;
+
 /** The properties of a document file read as frontmatter (the first block only), and whether its text still is what the app wrote. */
 export function readDocumentFile(text: string): { id: string; of: string; whole: boolean } | null {
     const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);

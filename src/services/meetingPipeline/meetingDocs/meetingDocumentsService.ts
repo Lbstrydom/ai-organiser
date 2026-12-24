@@ -26,8 +26,8 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import { cleanTitle, documentFileName, documentFileText, documentLabel, reflectedLines, type AgendaForCheck, type AgendaRead } from './agendaCheck';
-import { AGENDA_KEY, agendaPathOf, documentListOf, DOCUMENTS_KEY, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths, withoutProperty } from '../agendaLink';
+import { cleanTitle, documentFileName, documentFileText, documentLabel, documentSourceOf, readDocumentFile, reflectedLines, type AgendaForCheck, type AgendaRead } from './agendaCheck';
+import { AGENDA_KEY, agendaPathOf, documentListOf, DOCUMENTS_KEY, MAX_MEETING_DOCUMENTS, pathListOf, withAgendaPath, withDocumentPaths, withoutProperty } from '../agendaLink';
 import { isRawPictureName, pictureAgenda, pictureName } from './pictureAgenda';
 import { pictureDocument, pictureFile, type PictureFile } from './pictureFile';
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaPointsOf, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
@@ -909,6 +909,21 @@ export class MeetingDocumentsService {
                 const own = (links as FoundLink[]).filter((l) => l.file === file);
                 return own.length === 0 ? [] : [{ part: this.partFor(run, file, own), replaceId: replace[file] }];
             });
+            // The same picture in two places is one text file, which names one of them: the other is dealt with too, or it would be offered for good
+            const twins: string[] = [];
+            const read = parts.flatMap((x) => (x.role && x.part.link !== undefined ? [{ id: x.part.id, link: x.part.link }] : []));
+            const earlierFrom = new Map<string, string>();
+            for (const path of read.length === 0 ? [] : [AGENDA_KEY, DOCUMENTS_KEY].flatMap((k) => { const v = pathListOf(note.value.text, k, Infinity); return typeof v === 'string' ? [] : v; })) {
+                const raw = path.endsWith('.md') ? await this.d.readText(path) : null;
+                const own = raw?.ok && raw.value !== null ? readDocumentFile(raw.value) : null;
+                const from = raw?.ok && raw.value !== null ? documentSourceOf(raw.value) : null;
+                if (own?.of === run.meetingId && from !== null) earlierFrom.set(own.id, from);
+            }
+            for (const [i, x] of read.entries()) {
+                if (read.some((y, j) => j > i && y.id === x.id && y.link !== x.link)) twins.push(x.link);
+                const from = earlierFrom.get(x.id);
+                if (from !== undefined && from !== x.link) twins.push(from);
+            }
             // The extracts go into the document's own file first: nothing the note used to carry is lost when the note says less.
             for (const x of parts) {
                 const made = await this.saveFile(x.part.name, x.part.id, run.meetingId, note.value.transcript, documentBody(x.part), x.part.link);
@@ -964,7 +979,7 @@ export class MeetingDocumentsService {
             // The names first: a stop after them leaves the picture as not used, and names already on the invite are not added again
             const kept = invited.length > 0 ? this.d.keepInvited?.(run.meetingId, invited) ?? null : 0;
             if (kept === null) return err('meeting-invite-not-kept');
-            const others = [...lists0, ...empty, ...(run.lists?.files ?? [])].flatMap((f) => (f.picked.vaultPath === undefined ? [] : [f.picked.vaultPath]));
+            const others = [...twins, ...[...lists0, ...empty, ...(run.lists?.files ?? [])].flatMap((f) => (f.picked.vaultPath === undefined ? [] : [f.picked.vaultPath]))];
             const written = await this.writeNote(run.notePath, note.value.text, (current) => { const next = apply(current); return next.ok && others.length > 0 ? ok(withOtherFiles(next.value, others)) : next; });
             if (!written.ok) return written;
             run.used = true;
