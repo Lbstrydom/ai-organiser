@@ -4,7 +4,7 @@
  * or its consent is missing; existing entries then simply wait where they are.
  */
 import { afterRemake, pruned, stillMissing, type LeftOutItem, type Remade, type ShownItem } from './leftOut';
-import { LEFT_OUT_NOT_SAVED, readLeftOut, writeLeftOut } from './leftOutStore';
+import { readLeftOut, writeLeftOut } from './leftOutStore';
 import { Platform, TFile } from 'obsidian';
 import { agendaPathOf, documentListOf } from './agendaLink';
 import { documentKeys, wordsOf, type ContextDocument } from './meetingDocs/documentContext';
@@ -538,7 +538,7 @@ export class ProcessingRuntime {
 
     /** One owned line on a note that waits for names, with a link that opens the naming window for it. With the setting off, never written. */
     private showNamesLine(entry: JournalEntry): Promise<void> {
-        return this.inTurn(async () => {
+        return this.leftOutInTurn(async () => {
             if (!this.plugin.settings.meetingNamesFirst || !this.stillWaits(entry.plaudId) || !this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
             if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== entry.meetingId) return;
@@ -561,7 +561,7 @@ export class ProcessingRuntime {
     }
 
     private removeNamesLine(entry: JournalEntry): Promise<void> {
-        return this.inTurn(async () => {
+        return this.leftOutInTurn(async () => {
             if (!this.notePathAllowed(entry.notePath)) return;
             const text = await this.vault.readText(entry.notePath);
             if (!text.ok || text.value === null) return;
@@ -1110,36 +1110,53 @@ export class ProcessingRuntime {
         return ok({ newActions, ...(leftOut > 0 ? { leftOut } : {}) });
     }
 
-    private async keepLeftOut(meetingId: string, run: Remade): Promise<Result<void>> {
-        const files = this.recordPorts().files;
-        const stored = await readLeftOut(files, meetingId);
-        if (!stored.ok) return err(stored.error);
-        return writeLeftOut(files, meetingId, afterRemake(stored.value, run, this.plugin.settings.meetingMyNames, leftOutId));
+    /** One change of a kept list at a time, whoever asks: each is a read and a write of the whole file */
+    private leftOutTurn: Promise<unknown> = Promise.resolve();
+    private leftOutInTurn<T>(step: () => Promise<T>): Promise<T> {
+        const next = this.leftOutTurn.then(step, step);
+        this.leftOutTurn = next.catch(() => undefined);
+        return next;
+    }
+
+    private keepLeftOut(meetingId: string, run: Remade): Promise<Result<void>> {
+        return this.leftOutInTurn(async () => {
+            const files = this.recordPorts().files;
+            const stored = await readLeftOut(files, meetingId);
+            if (!stored.ok) return err(stored.error);
+            return writeLeftOut(files, meetingId, afterRemake(stored.value, run, this.plugin.settings.meetingMyNames, leftOutId));
+        });
     }
 
     /** After a remake: what the note now has is forgotten as an offer; returns how many stay left out */
-    private async countLeftOut(meetingId: string, notePath: string): Promise<number> {
-        const note = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
-        const files = this.recordPorts().files;
-        const stored = await readLeftOut(files, meetingId);
-        if (!note.ok || note.value === null || !stored.ok) return 0;
-        const kept = pruned(stored.value, note.value, this.plugin.settings.meetingMyNames);
-        await writeLeftOut(files, meetingId, kept);
-        return stillMissing(kept, note.value, this.plugin.settings.meetingMyNames).length;
+    private countLeftOut(meetingId: string, notePath: string): Promise<number> {
+        return this.leftOutInTurn(async () => {
+            const note = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
+            const files = this.recordPorts().files;
+            const stored = await readLeftOut(files, meetingId);
+            if (!stored.ok) return 0;
+            // A note that cannot be read just now: every offer counts, and the window shows what is true when it opens
+            if (!note.ok || note.value === null) return stored.value.filter((i) => i.state === 'offered').length;
+            const kept = pruned(stored.value, note.value, this.plugin.settings.meetingMyNames);
+            const saved = await writeLeftOut(files, meetingId, kept);
+            if (!saved.ok) logger.warn('MeetingPipeline', 'What the note now has could not be taken off the kept list');
+            return stillMissing(kept, note.value, this.plugin.settings.meetingMyNames).length;
+        });
     }
 
     /** What the last remakes found and `note` does not have */
-    async leftOut(meetingId: string, note: string): Promise<ShownItem[]> {
-        const stored = await readLeftOut(this.recordPorts().files, meetingId);
-        return stored.ok ? stillMissing(stored.value, note, this.plugin.settings.meetingMyNames) : [];
+    async leftOut(meetingId: string, note: string): Promise<Result<ShownItem[]>> {
+        const stored = await this.leftOutInTurn(() => readLeftOut(this.recordPorts().files, meetingId));
+        return stored.ok ? ok(stillMissing(stored.value, note, this.plugin.settings.meetingMyNames)) : err(stored.error);
     }
 
     /** The person added these, or does not want them */
-    async settleLeftOut(meetingId: string, ids: readonly string[], state: Exclude<LeftOutItem['state'], 'offered'>): Promise<Result<void>> {
-        const files = this.recordPorts().files;
-        const stored = await readLeftOut(files, meetingId);
-        if (!stored.ok) return err(LEFT_OUT_NOT_SAVED);
-        return writeLeftOut(files, meetingId, stored.value.map((i) => (ids.includes(i.id) ? { ...i, state } : i)));
+    settleLeftOut(meetingId: string, ids: readonly string[], state: Exclude<LeftOutItem['state'], 'offered'>): Promise<Result<void>> {
+        return this.leftOutInTurn(async () => {
+            const files = this.recordPorts().files;
+            const stored = await readLeftOut(files, meetingId);
+            if (!stored.ok) return err(stored.error);
+            return writeLeftOut(files, meetingId, stored.value.map((i) => (ids.includes(i.id) ? { ...i, state } : i)));
+        });
     }
 
     /**

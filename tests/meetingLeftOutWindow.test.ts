@@ -22,7 +22,7 @@ function world(fail = false) {
         meeting: () => ({ meetingId: 'm1', transcriptPath: 't.md', day: '' }),
         myNames: () => ['Anna'],
     }, {
-        leftOut: async (_m, text) => stored.filter((i) => i.state === 'offered' && !text.includes(i.text)) as ShownItem[],
+        leftOut: async (_m, text) => ok(stored.filter((i) => i.state === 'offered' && !text.includes(i.text)) as ShownItem[]),
         settleLeftOut: async (_m, ids, state) => { stored = stored.map((i) => (ids.includes(i.id) ? { ...i, state } : i)); return ok(undefined); },
     }, 'M/garden.md');
     return { offer, note: () => note, stored: () => stored };

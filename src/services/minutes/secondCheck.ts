@@ -272,7 +272,7 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
     for (const d of found.json.decisions) {
         const at = found.decisionTimes[d.id];
         const quote = d.verbatim_quote ?? '';
-        if (!at || !supported(d.text, d.due_date ?? '', at, quote) || told(d.text, [...out.json.decisions, ...out.json.open_questions].map((x) => x.text))) continue;
+        if (!at || !supported(d.text, d.due_date ?? '', at, quote) || told(d.text, out.json.decisions.map((x) => x.text))) continue;
         const id = nextId('D', out.json.decisions.map((x) => x.id));
         out.json.decisions.push({ ...d, id, agenda_item_ref: null, ...partAt(at) });
         out.decisionTimes[id] = at;

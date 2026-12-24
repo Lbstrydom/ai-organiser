@@ -1,9 +1,10 @@
-/** The kept left-out items of a meeting, one file beside its other work files. An unreadable file is set aside, never overwritten. */
+/** The kept left-out items of a meeting, one file beside its other work files. An unreadable file is left as it is and never overwritten. */
 import { err, ok, type Result } from '../../core/result';
 import { parseObject, writeWhole, type WorkFiles } from './meetingRecord';
 import type { LeftOutItem } from './leftOut';
 
 export const LEFT_OUT_NOT_SAVED = 'meeting-left-out-not-saved';
+export const LEFT_OUT_UNREADABLE = 'meeting-left-out-unreadable';
 const nameOf = (meetingId: string): string => `${meetingId}.leftout.json`;
 
 const isItem = (v: unknown): v is LeftOutItem => {
@@ -18,9 +19,8 @@ export async function readLeftOut(files: WorkFiles, meetingId: string): Promise<
         if (text === null) return ok([]);
         const r = parseObject(text);
         if (r?.v === 1 && Array.isArray(r.items) && r.items.every(isItem)) return ok(r.items);
-        await files.rename(nameOf(meetingId), `${meetingId}.leftout.${Date.now()}.bad.json`);
-        return ok([]);
-    } catch { return err(LEFT_OUT_NOT_SAVED); }
+        return err(LEFT_OUT_UNREADABLE);
+    } catch { return err(LEFT_OUT_UNREADABLE); }
 }
 
 export async function writeLeftOut(files: WorkFiles, meetingId: string, items: readonly LeftOutItem[]): Promise<Result<void>> {

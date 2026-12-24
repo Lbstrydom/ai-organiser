@@ -309,7 +309,8 @@ describe('what a remake leaves out', () => {
         const again = await r.regenerate(path);
         expect(again.ok && again.value.leftOut).toBe(1);
         expect(note(c)).not.toContain('accordion');
-        const offered = await r.leftOut(c.journal().rec1.meetingId!, note(c));
+        const listed = await r.leftOut(c.journal().rec1.meetingId!, note(c));
+        const offered = listed.ok ? listed.value : [];
         expect(offered.map((i) => [i.text, i.person])).toEqual([['Book the accordion player for the evening', 'Ben']]);
 
         const { addLeftOut } = await import('../src/services/meetingPipeline/leftOut');

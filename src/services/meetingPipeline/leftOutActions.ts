@@ -4,12 +4,12 @@ import { addLeftOut, type ShownItem } from './leftOut';
 import type { NoteChangesPorts } from './noteChanges/noteChangesService';
 
 export interface LeftOutStorePort {
-    leftOut(meetingId: string, note: string): Promise<ShownItem[]>;
+    leftOut(meetingId: string, note: string): Promise<Result<ShownItem[]>>;
     settleLeftOut(meetingId: string, ids: readonly string[], state: 'added' | 'declined'): Promise<Result<void>>;
 }
 
 export interface LeftOutOffer {
-    list(): Promise<ShownItem[]>;
+    list(): Promise<Result<ShownItem[]>>;
     add(ids: readonly string[]): Promise<Result<void>>;
     decline(ids: readonly string[]): Promise<Result<void>>;
 }
@@ -18,10 +18,11 @@ export type LeftOutPorts = Pick<NoteChangesPorts, 'readNote' | 'editNote' | 'gua
 
 export function leftOutOffer(p: LeftOutPorts, store: LeftOutStorePort, notePath: string): LeftOutOffer {
     const read = async (): Promise<string | null> => { const r = await p.readNote(notePath); return r.ok ? r.value : null; };
-    const list = async (): Promise<ShownItem[]> => {
+    const list = async (): Promise<Result<ShownItem[]>> => {
         const meeting = p.meeting(notePath);
-        const note = meeting ? await read() : null;
-        return meeting && note !== null ? store.leftOut(meeting.meetingId, note) : [];
+        if (!meeting) return ok([]);
+        const note = await read();
+        return note === null ? err('plaud-process-note-changed') : store.leftOut(meeting.meetingId, note);
     };
     return {
         list,
@@ -31,7 +32,9 @@ export function leftOutOffer(p: LeftOutPorts, store: LeftOutStorePort, notePath:
             if (!meeting || note === null) return err('plaud-process-note-changed');
             return p.guarded(meeting.meetingId, [], async () => {
                 // Listed again inside the lock: an item the note has by now is not written twice
-                const chosen = (await list()).filter((i) => ids.includes(i.id));
+                const listed = await list();
+                if (!listed.ok) return err(listed.error);
+                const chosen = listed.value.filter((i) => ids.includes(i.id));
                 if (chosen.length === 0) return ok(undefined);
                 const edit = await p.editNote(notePath, note, (current) => addLeftOut(current, chosen, chosen.filter((i) => i.kind === 'action').map((i) => i.id), p.myNames()));
                 if (!edit.ok) return err(edit.error);

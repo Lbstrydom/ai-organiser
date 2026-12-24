@@ -7,7 +7,8 @@ const COMMON = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'wi
 const NEGATION = new Set(['not', 'no', 'never', 'without', 'none', 'nor', 'cannot', 'neither']);
 /** What a line carries besides what it says: its time, its fields, its block id, its bold */
 const bare = (text: string): string => text.replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^[\w-]+\s*$/, '').replace(/\s*\((?:\d+:)?\d{1,2}:\d{2}\)\s*$/, '').replace(/\*\*/g, '').trim();
-const tokens = (text: string): string[] => bare(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+// "Don't" says "not"
+const tokens = (text: string): string[] => bare(text).replace(/n['’]t\b/gi, ' not').match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /** The words as written, for an exact match */
 export const sayingKey = (text: string): string => tokens(text).map((w) => w.toLowerCase()).join(' ');

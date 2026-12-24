@@ -96,6 +96,12 @@ describe('what a remake found and the note does not have', () => {
 });
 
 describe('one saying', () => {
+    it('tells a negation written short, and one task for two people apart', () => {
+        expect(sameSaying('Send the final budget report to Ben', "Don't send the final budget report to Ben")).toBe(false);
+        const mine = note(`${OLD}\n### Carla\n- [ ] Share the photos of last summer with the group. ^aio-photo9\n`);
+        expect(stillMissing(run(mine), mine, NAMES).find((i) => i.kind === 'action')).toMatchObject({ person: 'Ben', similar: 'Share the photos of last summer with the group.' });
+    });
+
     it('is one only when the longer line holds all of the shorter', () => {
         expect(sameSaying('Column colour by role is set in the front end.', 'Column colour by role is set in the front end rather than in the store.')).toBe(true);
         expect(sameSaying('Anna approved the final party budget for release', 'Anna rejected the final party budget for release')).toBe(false);

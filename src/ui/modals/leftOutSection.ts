@@ -26,8 +26,9 @@ export class LeftOutSection {
     }
 
     private async refresh(problem: string | null): Promise<void> {
-        const items = await this.offer.list().catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not list what was left out', e); return [] as ShownItem[]; });
-        if (!this.gone) this.render(items, problem);
+        const listed = await this.offer.list().catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not list what was left out', e); return { ok: false as const, error: 'meeting-left-out-unreadable' }; });
+        // A list that cannot be read is said, never shown as nothing left out
+        if (!this.gone) this.render(listed.ok ? listed.value : [], problem ?? (listed.ok ? null : listed.error));
     }
 
     private render(items: ShownItem[], problem: string | null): void {

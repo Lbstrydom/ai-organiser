@@ -5,10 +5,10 @@
 import { err, ok, type Result } from '../../core/result';
 import { LEVELS_HEADING } from './execBriefShape';
 import { GLANCE_CLOSE, MINUTES_OPEN, NO_ACTIONS, fencedLines } from './meetingNoteFormat';
-import { actionsBounds, actionsHeadingOf, blockEnd, layoutGuard, layoutOf, moveActions, parseMeetingActions, unbolded } from './meetingActions';
+import { actionsBounds, actionsHeadingOf, blockEnd, layoutGuard, layoutOf, moveActions, parseMeetingActions, sameOwnerHeading, unbolded } from './meetingActions';
 import { inOrderOne, toOrderOne } from './meetingNoteOrder';
 import { heldBy } from './priorMatters';
-import { sameSaying, sayingKey } from './sameSaying';
+import { sameSaying } from './sameSaying';
 
 export type LeftOutKind = 'action' | 'decision';
 /** One line of a note, as it is compared and, when added, written: `lines` without a block id, the first one the line itself */
@@ -58,11 +58,12 @@ export function itemsOf(text: string, myNames: readonly string[]): NoteItem[] {
     return out;
 }
 
-const sameItem = (a: NoteItem, b: NoteItem): boolean => a.kind === b.kind && sameSaying(a.text, b.text);
-const sameOwner = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** One task for two people is two tasks */
+const sameItem = (a: NoteItem, b: NoteItem): boolean => a.kind === b.kind && sameSaying(a.text, b.text) && sameOwner(a.person, b.person);
+const sameOwner = (a: string, b: string): boolean => a === b || sameOwnerHeading(a, b);
 /** The note has it: the very words, or the same saying under the same owner */
 const inNote = (item: NoteItem, note: readonly NoteItem[]): boolean =>
-    note.some((n) => n.kind === item.kind && (sayingKey(n.text) === sayingKey(item.text) || (sameSaying(n.text, item.text) && sameOwner(n.person, item.person))));
+    note.some((n) => sameItem(n, item));
 
 /** The offered items the note still lacks, each with the line of the note that may say the same */
 export function stillMissing(stored: readonly LeftOutItem[], note: string, myNames: readonly string[]): ShownItem[] {
