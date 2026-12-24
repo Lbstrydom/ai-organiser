@@ -10,6 +10,7 @@ import { logger } from '../../utils/logger';
 import AIOrganiserPlugin from '../../main';
 import { RAGService } from '../../services/ragService';
 import { isFeatureEnabled } from '../../services/featureService';
+import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { SearchResult } from '../../services/vector/types';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
 
@@ -334,7 +335,7 @@ export class RelatedNotesView extends ItemView {
         }
 
         if (!this.plugin.embeddingService) {
-            this.renderDisabledState('Embedding service not configured - check API key in settings');
+            this.renderDisabledState(embeddingUnavailableText(this.plugin, 'Embedding service not configured - check API key in settings'));
             return;
         }
 

@@ -151,6 +151,9 @@ export class SecretStorageService implements ISecretStorageService {
      * 2. Provider-specific secret (e.g., STANDARD_SECRET_IDS.OPENAI)
      * 3. Main cloud provider secret (from settings.cloudServiceType)
      * 4. Plain-text fallback (backward compatibility)
+     *
+     * The main key (steps 3 and 4) is used only when `useMainKeyFallback` allows it AND the main provider is the one
+     * asked for: a key of one company is never returned for another.
      */
     async resolveApiKey(options: KeyResolutionOptions): Promise<string | null> {
         const {
@@ -159,6 +162,9 @@ export class SecretStorageService implements ISecretStorageService {
             useMainKeyFallback = true,
             plainTextFallback,
         } = options;
+
+        const mainProvider = this.plugin.settings.cloudServiceType;
+        const mainKeyAllowed = useMainKeyFallback && (!providerFallback || providerFallback === mainProvider);
 
         // 1. Check primary plugin-specific secret
         if (primaryId) {
@@ -173,8 +179,7 @@ export class SecretStorageService implements ISecretStorageService {
         }
 
         // 3. Check main cloud provider secret
-        if (useMainKeyFallback) {
-            const mainProvider = this.plugin.settings.cloudServiceType;
+        if (mainKeyAllowed) {
             const key = await this.getProviderKey(mainProvider);
             if (key) return key;
         }
@@ -183,7 +188,7 @@ export class SecretStorageService implements ISecretStorageService {
         if (plainTextFallback) {
             if (plainTextFallback.primaryKey) return plainTextFallback.primaryKey;
             if (plainTextFallback.providerKey) return plainTextFallback.providerKey;
-            if (plainTextFallback.mainCloudKey) return plainTextFallback.mainCloudKey;
+            if (mainKeyAllowed && plainTextFallback.mainCloudKey) return plainTextFallback.mainCloudKey;
         }
 
         return null;

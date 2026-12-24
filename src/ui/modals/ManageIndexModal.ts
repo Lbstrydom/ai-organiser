@@ -2,6 +2,7 @@ import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { INDEX_SCHEMA_VERSION, type IndexRunResult } from '../../services/vector/vectorStoreService';
 import { isFeatureEnabled } from '../../services/featureService';
+import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { noticeWithSettingsLink } from '../../utils/noticeUtils';
 
 export class ManageIndexModal extends Modal {
@@ -40,7 +41,7 @@ export class ManageIndexModal extends Modal {
         const hasEmbedding = !!this.plugin.embeddingService;
         if (!hasEmbedding) {
             contentEl.createEl('p', {
-                text: 'Embedding service not configured. Set an embedding provider and API key in semantic search settings before building.',
+                text: embeddingUnavailableText(this.plugin, 'Embedding service not configured. Set an embedding provider and API key in semantic search settings before building.'),
                 cls: 'ai-organiser-warning'
             });
         }
@@ -120,7 +121,7 @@ export class ManageIndexModal extends Modal {
         }
 
         if (!this.plugin.embeddingService) {
-            this.setStatus('Embedding service not configured. Set an embedding provider and API key first.', 'error');
+            this.setStatus(embeddingUnavailableText(this.plugin, 'Embedding service not configured. Set an embedding provider and API key first.'), 'error');
             return;
         }
 
@@ -141,7 +142,7 @@ export class ManageIndexModal extends Modal {
         }
 
         if (!this.plugin.embeddingService) {
-            this.setStatus('Embedding service not configured. Set an embedding provider and API key first.', 'error');
+            this.setStatus(embeddingUnavailableText(this.plugin, 'Embedding service not configured. Set an embedding provider and API key first.'), 'error');
             return;
         }
 

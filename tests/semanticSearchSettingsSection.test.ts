@@ -37,6 +37,7 @@ beforeAll(() => {
 
 import { SemanticSearchSettingsSection } from '../src/ui/settings/SemanticSearchSettingsSection';
 import { en } from '../src/i18n/en';
+import { SecretStorageService } from '../src/services/secretStorageService';
 
 interface Harness {
     section: SemanticSearchSettingsSection;
@@ -72,14 +73,11 @@ function makeSection(settings: Record<string, unknown> = {}, saveImpl?: () => Pr
         },
         t: en,
         saveSettings: vi.fn(saveImpl ?? (async () => { /* success */ })),
-        secretStorageService: {
-            isAvailable: () => false,
-            getSecret: async () => null,
-            resolveApiKey: async () => null,
-            hasSecret: async () => false,
-        },
+        secretStorageService: null as unknown,
         app: {},
     };
+    // The real chain without a key store: keys come from the settings above.
+    plugin.secretStorageService = new SecretStorageService({} as never, plugin as never);
     const container = document.createElement('div');
     const settingTab = { display: vi.fn(), expandedSections: new Set<string>() };
     const section = new SemanticSearchSettingsSection(plugin as never, container as never, settingTab as never);
@@ -139,4 +137,26 @@ describe('SemanticSearchSettingsSection — applyLocalOnnxConsentChange rollback
     // cluster) exercise the real logic directly; `npx tsc` confirms the
     // file compiles and wires correctly against the real Setting/Modal
     // Obsidian API types.
+});
+
+describe('SemanticSearchSettingsSection — is there a key for search?', () => {
+    async function render(settings: Record<string, unknown>): Promise<{ text: string; askedForKey: boolean }> {
+        const { section } = makeSection({ embeddingApiKey: '', ...settings });
+        const field = vi.spyOn(section as any, 'renderApiKeyField').mockImplementation(() => undefined);
+        await section.display();
+        return { text: (section as any).sectionEl.textContent as string, askedForKey: field.mock.calls.length > 0 };
+    }
+
+    it('a main key of another company does not count: the page says what to do and asks for a key', async () => {
+        const { text, askedForKey } = await render({ cloudServiceType: 'claude', cloudApiKey: 'FAKE-MAIN' });
+        expect(text).not.toContain('Using your');
+        expect(text).toContain(en.guidance['search-key-missing'].message);
+        expect(askedForKey).toBe(true);
+    });
+
+    it('the main key of the same company counts', async () => {
+        const { text, askedForKey } = await render({ cloudServiceType: 'openai', cloudApiKey: 'FAKE-MAIN' });
+        expect(text).toContain('Using your');
+        expect(askedForKey).toBe(false);
+    });
 });

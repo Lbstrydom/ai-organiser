@@ -550,6 +550,7 @@ export const GUIDANCE_CODES = [
     'settings-unsaved',
     'settings-not-applied',
     'index-rebuild-failed',
+    'search-key-missing',
     'filing-undecided-actions',
     'filing-busy',
     'filing-ai-out-protected',

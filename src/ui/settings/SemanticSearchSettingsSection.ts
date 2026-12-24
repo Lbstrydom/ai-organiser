@@ -2,7 +2,9 @@ import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { BaseSettingSection } from './BaseSettingSection';
 import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
-import { PLUGIN_SECRET_IDS, EMBEDDING_PROVIDER_TO_SECRET_ID, PROVIDER_TO_SECRET_ID } from '../../core/secretIds';
+import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
+import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { classifyEmbeddingAvailability } from '../../services/embeddings/embeddingServiceFactory';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { LocalOnnxConsentModal } from '../modals/LocalOnnxConsentModal';
@@ -16,7 +18,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
     async display(): Promise<void> {
         const { containerEl, plugin } = this;
         const t = plugin.t;
-        const hasSecretStorage = plugin.secretStorageService.isAvailable();
         if (!this.sectionEl) {
             this.sectionEl = containerEl.createDiv({ cls: 'ai-organiser-semantic-search-settings-section' });
         }
@@ -118,14 +119,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                         plugin.settings.embeddingModel = newDefault;
                     }
 
-                    // Auto-fill embedding API key if blank, using provider-specific or cloud key
-                    if (!hasSecretStorage && !plugin.settings.embeddingApiKey) {
-                        const fallbackKey = this.getDefaultEmbeddingApiKey(value, plugin);
-                        if (fallbackKey) {
-                            plugin.settings.embeddingApiKey = fallbackKey;
-                        }
-                    }
-
                     void plugin.saveSettings();
                     void this.display(); // Refresh to show provider-specific settings
                 }));
@@ -168,7 +161,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
         // never drift from the actual resolution logic).
         const hasApiKeyForBanner = plugin.settings.embeddingProvider !== 'ollama'
             && plugin.settings.embeddingProvider !== 'local-onnx'
-            && (!!plugin.settings.embeddingApiKey || await this.checkEmbeddingKeyAvailable(plugin));
+            && !!(await getEmbeddingApiKey(plugin));
         const availability = classifyEmbeddingAvailability(
             plugin.settings.embeddingProvider,
             hasApiKeyForBanner,
@@ -178,7 +171,10 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
         if (availability === 'local-onnx-not-consented') {
             const bannerEl = sectionEl.createDiv({ cls: 'ai-organiser-settings-banner' });
             bannerEl.createEl('p', {
-                text: t.settings.semanticSearch.localOnnxNotConsentedBanner,
+                text: embeddingUnavailableText(
+                    { t, embeddingKeyMissing: plugin.settings.embeddingProvider !== 'local-onnx' },
+                    t.settings.semanticSearch.localOnnxNotConsentedBanner,
+                ),
                 cls: 'setting-item-description'
             });
             const reviewBtn = bannerEl.createEl('button', {
@@ -253,7 +249,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
         const noKeyProvider = plugin.settings.embeddingProvider === 'ollama'
             || plugin.settings.embeddingProvider === 'local-onnx';
         if (!noKeyProvider) {
-            const hasInheritedKey = await this.checkEmbeddingKeyAvailable(plugin);
+            const hasInheritedKey = hasApiKeyForBanner;
 
             if (hasInheritedKey) {
                 // Key available via inheritance chain — show green status like Audio does
@@ -544,47 +540,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
 
     private getEmbeddingModelsForProvider(provider: string): Array<{ value: string; label: string }> {
         return getEmbeddingModelOptions(provider as EmbeddingProvider);
-    }
-
-    private getDefaultEmbeddingApiKey(provider: string, plugin: AIOrganiserPlugin): string {
-        // Prefer existing embedding key, then provider-specific key, then general cloud key
-        const providerKey = plugin.settings.providerSettings?.[provider as keyof typeof plugin.settings.providerSettings]?.apiKey;
-        return plugin.settings.embeddingApiKey
-            || providerKey
-            || plugin.settings.cloudApiKey
-            || '';
-    }
-
-    /**
-     * Check if any key in the embedding API key inheritance chain is available.
-     * Mirrors the runtime resolution in main.ts resolveEmbeddingApiKey().
-     * Chain: dedicated embedding secret → provider secret → main cloud secret → plaintext settings
-     */
-    private async checkEmbeddingKeyAvailable(plugin: AIOrganiserPlugin): Promise<boolean> {
-        const secretStorage = plugin.secretStorageService;
-        const provider = plugin.settings.embeddingProvider;
-
-        if (secretStorage.isAvailable()) {
-            // 1. Dedicated embedding secret
-            if (await secretStorage.hasSecret(PLUGIN_SECRET_IDS.EMBEDDING)) return true;
-
-            // 2. Provider-specific secret (e.g., OpenAI key used for embeddings)
-            const providerSecretId = EMBEDDING_PROVIDER_TO_SECRET_ID[provider as keyof typeof EMBEDDING_PROVIDER_TO_SECRET_ID];
-            if (providerSecretId && await secretStorage.hasSecret(providerSecretId)) return true;
-
-            // 3. Main cloud provider secret
-            const mainProvider = plugin.settings.cloudServiceType;
-            const mainSecretId = PROVIDER_TO_SECRET_ID[mainProvider];
-            if (mainSecretId && await secretStorage.hasSecret(mainSecretId)) return true;
-        }
-
-        // 4. Plaintext fallback chain
-        if (plugin.settings.embeddingApiKey) return true;
-        const providerKey = plugin.settings.providerSettings?.[provider as keyof typeof plugin.settings.providerSettings]?.apiKey;
-        if (providerKey) return true;
-        if (plugin.settings.cloudApiKey) return true;
-
-        return false;
     }
 
     /** Opens the local-ONNX consent disclosure. `callback` receives the
