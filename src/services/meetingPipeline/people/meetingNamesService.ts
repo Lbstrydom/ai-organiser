@@ -136,7 +136,7 @@ export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** The notice for a remake that changed nothing the person can see: 'kept' = their reviewed actions were kept, 'swapped' = the untouched list was renewed and is the same. */
 export const upToDateText = (t: { upToDate: string; upToDateNow: string }, kind: 'kept' | 'swapped'): string => (kind === 'kept' ? t.upToDate : t.upToDateNow);
 
-export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped' }
+export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped'; /** How many found actions and decisions the note does not have; absent when none */ leftOut?: number }
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }

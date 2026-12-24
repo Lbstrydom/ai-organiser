@@ -677,7 +677,7 @@ export class MeetingNamesModal extends Modal {
                 if (r.error === ACTIONS_CHANGED) noticeWithAction(text, plugin.t.meetingPipeline.namesOpen, () => openMeetingNames(plugin, id)); else new Notice(text, 9000);
                 return;
             }
-            new Notice(onlyActions ? t.actionsMoved : r.value.unchanged ? upToDateText(t, r.value.unchanged) : r.value.named ? `${t.rewritten} ${t.namesInKeptActions}` : t.rewritten, 9000);
+            new Notice(r.value.leftOut ? plural(this.plugin.t.noteChanges.leftOutNotice, r.value.leftOut) : onlyActions ? t.actionsMoved : r.value.unchanged ? upToDateText(t, r.value.unchanged) : r.value.named ? `${t.rewritten} ${t.namesInKeptActions}` : t.rewritten, 9000);
             const mp = plugin.t.meetingPipeline;
             if (r.value.bottomKept) new Notice(r.value.bottomKept === 'edited' ? mp.bottomLineEdited : mp.bottomLineUnchecked, 9000);
             if (r.value.left !== undefined && request && request.moves.length > 0) new Notice(`${t.actionsLeft} ${formatGuidance(describeError(plugin.t, r.value.left))}`, 9000);

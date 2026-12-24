@@ -3,6 +3,7 @@
  * topics, what is new, the questions and the terms as the note shows them. A line the person changed stays changed, a topic they took out
  * stays out; only a part now told in full instead of brief, or the other way, takes the new topics, and only what the note never had is added.
  */
+import { sayingKey } from './sameSaying';
 import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
 import { LEVELS_HEADING, type LevelsV1, type Topic } from './execBriefShape';
 import { WHY_LINE } from './meetingActions';
@@ -122,7 +123,9 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
     // only while their list stays. One the old topics had and the note no longer shows was taken out by the person
     const held = note.filter((l) => listKept || !WHY_LINE.test(l)).map(textOf).filter((t) => t.trim() !== '')
         .concat((kept.prior.levels?.topics ?? []).flatMap((t) => t.bullets.map((b) => b.text)));
-    const fresh = (line: string): boolean => { const t = textOf(line); return !heldBy(t, shown) && !heldBy(t, had); };
+    // The very words first: a line of two or three words is too short for the matter test, and was added again at every remake
+    const there = new Set([...note.map(textOf), ...had].map(sayingKey));
+    const fresh = (line: string): boolean => { const t = textOf(line); return !there.has(sayingKey(t)) && !heldBy(t, shown) && !heldBy(t, had); };
 
     const headings = [LEVELS_HEADING.topics, LEVELS_HEADING.changes, LEVELS_HEADING.meaning, LEVELS_HEADING.questions, LEVELS_HEADING.terms];
     for (const heading of headings) {

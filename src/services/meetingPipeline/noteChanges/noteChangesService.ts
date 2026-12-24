@@ -17,6 +17,8 @@ import { actionsForWrite, ownerKindOf, type ActionLine } from '../meetingActions
 import { isMeetingNote } from '../meetingClaim';
 import { STATUS_CHANGED, type DecisionReceipt, type LineCheck, type LineStatus, type NoteDecision } from '../meetingActionsService';
 import { NOTE_CHANGED, applyActionChanges, blockIdsUnder, headingOf, patchedLine, subtreeOf, type NewAction, type Patch, type TargetPatch } from './applyActionChanges';
+import { addLeftOut, itemsOf, type NoteItem } from '../leftOut';
+import { sayingKey } from '../sameSaying';
 import { ownerHeading } from '../meetingNoteFormat';
 import { refreshFromStore, type BottomKept, type ExecBriefStoreV1 } from '../execBriefFinish';
 import { cardReady, checkChanges, patchOf, type ActionCard, type Checked, type NewCard } from './checkChanges';
@@ -107,6 +109,8 @@ export interface Prepared {
     readonly news: readonly NewAction[];
     readonly decisions: readonly NoteDecision[];
     readonly entries: readonly MyNoteEntry[];
+    /** Texts the person added as decisions */
+    readonly decided?: readonly string[];
 }
 
 export interface SaveOutcome {
@@ -259,16 +263,16 @@ export class NoteChangesService {
      * The accepted cards as one operation. Err when a card still waits for a choice, when no id can be drawn for a new action, or when the
      * batch cannot be written into the note the cards were made from (two changes in conflict, say): then nothing is prepared at all.
      */
-    prepare(s: Snapshot, cards: readonly ActionCard[], news: readonly NewCard[], notes: readonly string[]): Result<Prepared> {
+    prepare(s: Snapshot, cards: readonly ActionCard[], news: readonly NewCard[], notes: readonly string[], decided: readonly string[] = []): Result<Prepared> {
         try {
-            return this.prepareNow(s, cards, news, notes);
+            return this.prepareNow(s, cards, news, notes, decided);
         } catch (e) {
             logger.warn('MeetingPipeline', `The accepted changes could not be prepared: ${describe(e)}`);
             return err(CHANGES_SAVE_FAILED);
         }
     }
 
-    private prepareNow(s: Snapshot, cards: readonly ActionCard[], news: readonly NewCard[], notes: readonly string[]): Result<Prepared> {
+    private prepareNow(s: Snapshot, cards: readonly ActionCard[], news: readonly NewCard[], notes: readonly string[], decided: readonly string[] = []): Result<Prepared> {
         if ([...cards, ...news].some((c) => !cardReady(c))) return err(CHANGES_NOT_READY);
         const taken = new Set(s.lines.flatMap((l) => (l.blockId ? [l.blockId] : [])));
         const patches: TargetPatch[] = [];
@@ -313,7 +317,7 @@ export class NoteChangesService {
         if (!fits.ok) return err(fits.error);
         const today = this.p.today();
         const entries = notes.flatMap((n) => makeEntry(today, n) ?? []);
-        return ok(Object.freeze({ meetingId: s.meeting.meetingId, snapshot: s, checks: Object.freeze(checks), patches: Object.freeze(patches), news: Object.freeze(added), decisions: Object.freeze(decisions), entries: Object.freeze(entries) }));
+        return ok(Object.freeze({ meetingId: s.meeting.meetingId, snapshot: s, checks: Object.freeze(checks), patches: Object.freeze(patches), news: Object.freeze(added), decisions: Object.freeze(decisions), entries: Object.freeze(entries), ...(decided.length > 0 ? { decided: Object.freeze(decided.map((d) => d.replace(/\s+/g, ' ').trim()).filter((d) => d !== '')) } : {}) }));
     }
 
     /** A free block id, or null when the generator gives none in ID_ATTEMPTS draws. */
@@ -342,7 +346,8 @@ export class NoteChangesService {
         const stop = (code: string): Result<SaveOutcome> => ok({ done: [...finished], pending: STEPS.filter((x) => !finished.includes(x)), code, added: 0, written: [...receipts], ...notice() });
         try {
             if (!finished.includes('note')) {
-                if (plan.patches.length === 0 && plan.news.length === 0) {
+                const decided: NoteItem[] = (plan.decided ?? []).map((d) => ({ kind: 'decision', text: d, person: '', lines: [`- ${d}`] }));
+                if (plan.patches.length === 0 && plan.news.length === 0 && decided.length === 0) {
                     for (const step of ['decisions', 'note'] as const) if (!finished.includes(step)) finished.push(step);
                 } else {
                     // A line this save already decided must still carry exactly the revision it wrote.
@@ -367,7 +372,8 @@ export class NoteChangesService {
                         const w = await this.p.editNote(plan.snapshot.notePath, now.value, (current) => {
                             const same = this.sameMeeting(plan, current);
                             if (!same.ok) return err(same.error);
-                            const changed = applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames);
+                            let changed = plan.patches.length + plan.news.length === 0 ? ok(current) : applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames);
+                            if (changed.ok && decided.length > 0) changed = addLeftOut(changed.value, decided.filter((d) => !itemsOf(changed.ok ? changed.value : current, plan.snapshot.myNames).some((i) => i.kind === 'decision' && sayingKey(i.text) === sayingKey(d.text))), [], plan.snapshot.myNames);
                             if (!changed.ok) return changed;
                             // The action change is always written; a Bottom line the person edited is left as it is, and the window says so
                             const bottom = refreshFromStore(changed.value, store, plan.snapshot.myNames, current);

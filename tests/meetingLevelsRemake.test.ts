@@ -296,3 +296,28 @@ describe('a note with reviewed actions, remade with the levels layout', () => {
         expect(text).toContain('## My notes\n\nKeep the pond idea.');
     });
 });
+
+describe('what a remake leaves out', () => {
+    const WHOLE = { ...ON, meetingReadWhole: true, meetingNoteChanges: true } as Partial<AIOrganiserSettings>;
+
+    it('one hand-added line keeps the list, and every new action is offered and can be added', async () => {
+        const { c, r, path } = await written(WHOLE);
+        c.files.set(path, note(c).replace(/^(- \[ \] .*hedge plants.*)$/m, '$1\n- [ ] Buy candles ^aio-candle1'));
+        const more = { ...FOUND, actions: [...FOUND.actions, { text: 'Book the accordion player for the evening', owner: 'Ben', quote: 'Perhaps somebody could build a pond one day', source_timecodes: ['01:10'], state: 'agreed', serves: 'S1', weight: 'main' }] };
+        const usual = ai.answer;
+        ai.answer = (p, o) => (isWhole(o) ? reply(more) : usual(p, o));
+        const again = await r.regenerate(path);
+        expect(again.ok && again.value.leftOut).toBe(1);
+        expect(note(c)).not.toContain('accordion');
+        const offered = await r.leftOut(c.journal().rec1.meetingId!, note(c));
+        expect(offered.map((i) => [i.text, i.person])).toEqual([['Book the accordion player for the evening', 'Ben']]);
+
+        const { addLeftOut } = await import('../src/services/meetingPipeline/leftOut');
+        const added = addLeftOut(note(c), offered, offered.map((i) => i.id), ['Anna']);
+        expect(added.ok && added.value).toContain('accordion');
+        expect((await r.settleLeftOut(c.journal().rec1.meetingId!, offered.map((i) => i.id), 'declined')).ok).toBe(true);
+        const third = await r.regenerate(path);
+        r.stop();
+        expect(third.ok && third.value.leftOut).toBeUndefined();
+    });
+});

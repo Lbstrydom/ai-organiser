@@ -3,6 +3,7 @@
  * explains where it runs.
  */
 import { upToDateText } from '../services/meetingPipeline/people/meetingNamesService';
+import { leftOutOffer } from '../services/meetingPipeline/leftOutActions';
 import { MeetingActionsReviewModal } from '../ui/modals/MeetingActionsReviewModal';
 import { Notice, Platform, type TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
@@ -24,7 +25,7 @@ import { levelsLayoutOn } from '../services/meetingPipeline/meetingFunctions';
 import { openMeetingNoteChanges, type RemakeOffer } from '../ui/modals/MeetingNoteChangesModal';
 import type { NoteChangesService } from '../services/meetingPipeline/noteChanges/noteChangesService';
 import { meetingDocuments } from '../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
-import { noteChangesFor } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
+import { noteChangesFor, noteChangesPorts } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
 import { AddTranscriptModal } from '../ui/modals/AddTranscriptModal';
 import { SameCallModal } from '../ui/modals/SameCallModal';
 import { ADD_CANCELLED, readTranscriptFile, type SourcePick } from '../services/meetingPipeline/addedSources';
@@ -103,6 +104,8 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         if (meeting !== null) openMeetingNames(plugin, meeting);
         return;
     }
+    // Never "up to date" while something found was left out: the list opens
+    if (res.value.leftOut) { new Notice(plural(plugin.t.noteChanges.leftOutNotice, res.value.leftOut), 9000); updateMeetingNote(plugin, file.path); return; }
     if (res.value.unchanged) { new Notice(upToDateText(plugin.t.meetingNames, res.value.unchanged), 8000); return; }
     new Notice([plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), ...(res.value.named ? [plugin.t.meetingNames.namesInKeptActions] : []), ...(res.value.stayed ? [plural(plugin.t.meetingNames.actionsStayed, res.value.stayed)] : [])].join(' '), 8000);
 }
@@ -237,7 +240,8 @@ export function updateMeetingNote(plugin: AIOrganiserPlugin, notePath: string): 
     const runtime = plugin.plaudImport;
     if (!runtime) return;
     const service = noteChangesFor(plugin, runtime);
-    openMeetingNoteChanges(plugin, service, notePath, remakeOfferFor(plugin, notePath, service), partCoverageOn(plugin.settings) ? partsOfferFor(plugin, notePath) : undefined);
+    const leftOut = leftOutOffer(noteChangesPorts(plugin, runtime), runtime.processing, notePath);
+    openMeetingNoteChanges(plugin, service, notePath, remakeOfferFor(plugin, notePath, service), partCoverageOn(plugin.settings) ? partsOfferFor(plugin, notePath) : undefined, leftOut);
 }
 
 /**

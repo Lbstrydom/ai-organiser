@@ -12,6 +12,8 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
+import { LeftOutSection } from './leftOutSection';
+import type { LeftOutOffer } from '../../services/meetingPipeline/leftOutActions';
 import { listen } from '../utils/domUtils';
 import { cardReady, type ActionCard, type ChangeCard, type NewCard } from '../../services/meetingPipeline/noteChanges/checkChanges';
 import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, committed, linesOf, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
@@ -26,7 +28,7 @@ import { renderKindSection, type KindOffer } from './meetingKindSection';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
-interface NoteCard { text: string }
+interface NoteCard { text: string; decision?: boolean; }
 
 export type NoteChangesWindowService = Pick<NoteChangesService, 'read' | 'prepare' | 'save' | 'refresh'>;
 
@@ -88,10 +90,11 @@ export class MeetingNoteChangesModal extends Modal {
     private freshWarning: HTMLElement | null = null;
     /** Full or brief by part, only when offered */
     private partsSection: MeetingPartsSection | null = null;
+    private leftOutSection: LeftOutSection | null = null;
     /** The notes file has entries, or this window saved some */
     private notesThere = false;
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: NoteChangesWindowService, private readonly notePath: string, private readonly remake?: RemakeOffer, private readonly parts?: PartsOffer) { super(app); }
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: NoteChangesWindowService, private readonly notePath: string, private readonly remake?: RemakeOffer, private readonly parts?: PartsOffer, private readonly leftOut?: LeftOutOffer) { super(app); }
 
     private get t(): AIOrganiserPlugin['t']['noteChanges'] { return this.plugin.t.noteChanges; }
 
@@ -100,6 +103,8 @@ export class MeetingNoteChangesModal extends Modal {
         const el = this.contentEl;
         this.modalEl.addClass(CLS);
         this.setTitle(t.title);
+        // First, so that a window opened after a remake shows it without scrolling
+        if (this.leftOut) this.leftOutSection = new LeftOutSection(el, this.plugin, this.leftOut);
         el.createEl('label', { text: t.label, cls: `${CLS}-label`, attr: { for: `${CLS}-said` } });
         el.createEl('p', { cls: 'setting-item-description', text: t.hint });
         this.box = el.createEl('textarea', { cls: `${CLS}-said`, attr: { id: `${CLS}-said`, rows: '7', 'aria-label': t.label, maxlength: String(SAID_MAX), placeholder: t.hint } });
@@ -151,6 +156,8 @@ export class MeetingNoteChangesModal extends Modal {
         this.repairAsk++;
         this.reading?.abort();
         this.stop.abort();
+        this.leftOutSection?.destroy();
+        this.leftOutSection = null;
         this.partsSection?.destroy();
         this.partsSection = null;
         for (const c of this.footerCleanups.splice(0)) c();
@@ -421,6 +428,12 @@ export class MeetingNoteChangesModal extends Modal {
         const card = list.createDiv({ cls: `${CLS}-card` });
         const area = card.createEl('textarea', { cls: `${CLS}-note`, attr: { rows: '2', 'aria-label': this.t.noteLabel, maxlength: '400' } });
         area.value = note.text;
+        const as = card.createEl('label', { cls: `${CLS}-as-decision` });
+        const box = as.createEl('input', { attr: { type: 'checkbox' } });
+        box.checked = note.decision === true;
+        box.disabled = this.busy();
+        as.createSpan({ text: this.t.addAsDecision });
+        this.cardCleanups.push(listen(box, 'change', () => { if (this.busy()) return; note.decision = box.checked; this.plan = null; this.done = []; this.written = []; this.bottomKept = undefined; }));
         area.disabled = this.busy();
         this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.edited = true; this.plan = null; this.done = []; this.written = []; this.bottomKept = undefined; this.drawFooter(); }));
         this.choiceButtons(card, note, true);
@@ -457,7 +470,7 @@ export class MeetingNoteChangesModal extends Modal {
         const t = this.t;
         if (!this.plan) {
             const cards = this.accepted(this.cards);
-            const prepared = this.service.prepare(this.result.snapshot, cards.filter((c): c is ActionCard => c.kind === 'action'), cards.filter((c): c is NewCard => c.kind === 'new'), this.accepted(this.notes).map((n) => n.text));
+            const prepared = this.service.prepare(this.result.snapshot, cards.filter((c): c is ActionCard => c.kind === 'action'), cards.filter((c): c is NewCard => c.kind === 'new'), this.accepted(this.notes).filter((n) => !n.decision).map((n) => n.text), this.accepted(this.notes).filter((n) => n.decision).map((n) => n.text));
             if (!prepared.ok) { this.say(prepared.error); return; }
             this.plan = prepared.value;
             this.done = [];
@@ -538,6 +551,6 @@ export class MeetingNoteChangesModal extends Modal {
 }
 
 /** Open the window for a meeting note. */
-export function openMeetingNoteChanges(plugin: AIOrganiserPlugin, service: NoteChangesWindowService, notePath: string, remake?: RemakeOffer, parts?: PartsOffer): void {
-    new MeetingNoteChangesModal(plugin.app, plugin, service, notePath, remake, parts).open();
+export function openMeetingNoteChanges(plugin: AIOrganiserPlugin, service: NoteChangesWindowService, notePath: string, remake?: RemakeOffer, parts?: PartsOffer, leftOut?: LeftOutOffer): void {
+    new MeetingNoteChangesModal(plugin.app, plugin, service, notePath, remake, parts, leftOut).open();
 }

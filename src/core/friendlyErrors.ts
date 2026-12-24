@@ -423,6 +423,7 @@ export const GUIDANCE_CODES = [
     'meeting-tasks-block-changed',
     'meeting-tasks-nothing-ticked',
     'plaud-process-note-changed',
+    'meeting-left-out-not-saved',
     'plaud-process-note-has-actions',
     'plaud-process-render-invalid',
     'plaud-process-audio-too-large',
