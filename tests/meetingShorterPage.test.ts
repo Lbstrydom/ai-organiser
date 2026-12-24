@@ -26,10 +26,10 @@ const build = (r: Record<string, unknown>) => { const m = buildLevels(input(), r
 const topicText = (m: ReturnType<typeof build>) => m.brief.levels!.topics.flatMap((t) => t.bullets.map((b) => `${b.lead ?? ''}|${b.text}`));
 
 describe('why lines', () => {
-    it('stand on the reader\'s own actions, and on others move into their topic', () => {
+    it('stand on the action they explain, never as a bullet of a topic', () => {
         const m = build(reply([{ lead: 'Ben', text: 'Water stood in the lower beds every night.', at: '1:10', ids: ['A2'] }]));
-        expect(m.actions.map((a) => a.why)).toEqual([why.A1, undefined, why.A3]);
-        expect(topicText(m)).toContain(`Why|${why.A2}`);
+        expect(m.actions.map((a) => a.why)).toEqual([why.A1, why.A2, why.A3]);
+        expect(topicText(m).filter((t) => t.startsWith('Why|'))).toEqual([]);
     });
     it('adds nothing when a bullet says the reason already', () => {
         const m = build(reply([{ lead: 'Ben', text: why.A2, at: '1:10', ids: [] }]));

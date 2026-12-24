@@ -182,17 +182,11 @@ describe('what a real meeting showed', () => {
     });
 });
 
-describe('a reason that stands on no action line', () => {
-    const reason = 'The nursery quoted before the frost.';
-    const why = { A1: reason };
-    const other = { input: { ...INPUT, reader: ['Carla'] } };
-    it('stays on the action line when no bullet tells the action, never loose in a topic that only ran then', () => {
-        const got = made({ why, topics: [topic([bullet('The hedge plants are wanted from the nursery.', '2:00'), bullet('The hedge plants go in by the wall.', '2:00')])] }, other);
-        expect(got.brief.levels!.topics.flatMap((t) => t.bullets).filter((b) => b.lead === 'Why')).toEqual([]);
-    });
-    it('follows the bullet that tells the action', () => {
-        const got = made({ why, topics: [topic([{ ...bullet('Ben takes the hedge plants on.'), ids: ['A1'] }, bullet('The old wall keeps flooding the path.', '1:00')])] }, other);
-        const leads = got.brief.levels!.topics[0]?.bullets.map((b) => b.lead);
-        expect(leads?.[leads.indexOf('Carla') + 1]).toBe('Why');
+describe('the reason of another person\'s action', () => {
+    it('stands on the action line, never loose in a topic', () => {
+        const reason = 'The nursery quoted before the frost.';
+        const got = made({ why: { A1: reason }, topics: [topic([{ ...bullet('Ben takes the hedge plants on.'), ids: ['A1'] }])] }, { input: { ...INPUT, reader: ['Carla'] } });
+        expect(got.actions[0].why).toBe(reason);
+        expect(got.brief.levels!.topics.flatMap((t) => t.bullets).map((b) => b.text)).not.toContain(reason);
     });
 });
