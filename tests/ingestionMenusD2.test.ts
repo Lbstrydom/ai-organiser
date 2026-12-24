@@ -58,11 +58,11 @@ describe('File this note is offered only where it runs', () => {
     });
     const ports = (contributions: MenuPorts['contributions']): MenuPorts => ({
         kind: 'file', facts: new Set<MenuFact>(['meeting', 'note']), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => true,
-        offered: () => true, label: (d) => d.id, runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(),
+        offered: () => true, label: (d) => d.id, marked: false, touch: false, runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(),
     });
-    it('a filed meeting note has the same top items as with filing off; the inbox case is in ingestionMenusD3.test.ts with the real provider priorities', () => {
+    it('a filed meeting note does not offer to be filed; the inbox case is in ingestionMenusD3.test.ts with the real providers', () => {
         const outside = planMenu(ports([]));
-        expect(outside.top.map((a) => a.id)).toEqual(['review-meeting-actions', 'regenerate-meeting-summary']);
+        expect(outside.top.map((a) => a.id)).toEqual(['regenerate-meeting-summary']);
         expect(outside.groups.flatMap((g) => g.onItem.map((a) => a.id))).not.toContain('file-note');
     });
     it('the action is bound to its contribution, and Ctrl+P keeps it', () => {

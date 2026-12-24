@@ -43,7 +43,6 @@ export function registerDashboardCommands(plugin: AIOrganiserPlugin) {
             id: 'create-bases-dashboard',
             title: plugin.t.commands.createBasesDashboardHere || actionName(plugin.t, 'create-bases-dashboard'),
             icon: 'layout-dashboard',
-            priority: 'ranked',
             run: () => new DashboardCreationModal(plugin.app, plugin, folder).open(),
         }];
     });

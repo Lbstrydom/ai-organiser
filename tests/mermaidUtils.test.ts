@@ -351,29 +351,36 @@ describe('buildBlockFingerprint', () => {
 
 // ── cursorInsideMermaidFence ──────────────────────────────────────────────────
 
+const readerOf = (text: string) => { const l = text.split('\n'); return { getLine: (i: number) => l[i], lineCount: () => l.length }; };
+
 describe('cursorInsideMermaidFence', () => {
+    it('is false between two other fences and in a diagram that is never closed', () => {
+        expect(cursorInsideMermaidFence(readerOf('```mermaid\nA\n```\ntext\n```mermaid\nB\n```'), 3)).toBe(false);
+        expect(cursorInsideMermaidFence(readerOf('```mermaid\nA\nB'), 1)).toBe(false);
+    });
+
     const content = 'line0\n```mermaid\nflowchart TD\n  A-->B\n```\nline5';
     //                line:  0         1             2            3       4     5
 
     it('returns true when cursor is on a code line inside fence', () => {
-        expect(cursorInsideMermaidFence(content, 2)).toBe(true);
-        expect(cursorInsideMermaidFence(content, 3)).toBe(true);
+        expect(cursorInsideMermaidFence(readerOf(content), 2)).toBe(true);
+        expect(cursorInsideMermaidFence(readerOf(content), 3)).toBe(true);
     });
 
     it('returns false when cursor is on the opening fence line', () => {
-        expect(cursorInsideMermaidFence(content, 1)).toBe(false);
+        expect(cursorInsideMermaidFence(readerOf(content), 1)).toBe(false);
     });
 
     it('returns false when cursor is on the closing fence line', () => {
-        expect(cursorInsideMermaidFence(content, 4)).toBe(false);
+        expect(cursorInsideMermaidFence(readerOf(content), 4)).toBe(false);
     });
 
     it('returns false when cursor is outside any fence', () => {
-        expect(cursorInsideMermaidFence(content, 0)).toBe(false);
-        expect(cursorInsideMermaidFence(content, 5)).toBe(false);
+        expect(cursorInsideMermaidFence(readerOf(content), 0)).toBe(false);
+        expect(cursorInsideMermaidFence(readerOf(content), 5)).toBe(false);
     });
 
     it('returns false when there are no mermaid blocks', () => {
-        expect(cursorInsideMermaidFence('no blocks here', 0)).toBe(false);
+        expect(cursorInsideMermaidFence(readerOf('no blocks here'), 0)).toBe(false);
     });
 });

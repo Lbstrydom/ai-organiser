@@ -581,6 +581,11 @@ export class MeetingNamesService {
         return null;
     }
 
+    /** This note waits for the person to say who was there; the menu of the note then starts with it. */
+    namesWaitFor(notePath: string): boolean {
+        return this.wanted() && this.list().some((r) => r.notePath === notePath && (r.state === 'waiting' || r.state === 'answer-missing' || r.state === 'two-answers' || r.state === 'without-names'));
+    }
+
     // ---- what waits ----------------------------------------------------------------------------------------------------------------
 
     /** Every meeting that needs the person or waits for a computer, oldest recording first. */

@@ -43,7 +43,7 @@ describe('Digitise on a right-clicked picture', () => {
     it('is offered first for a picture in the open note, and digitises that one', async () => {
         const s = setup();
         const [item] = s.offered(TWO);
-        expect(item).toMatchObject({ id: 'digitise-image', priority: 'cursor' });
+        expect(item).toMatchObject({ id: 'digitise-image' });
         await item.run();
         expect(digitise.mock.calls).toEqual([[TWO]]);
         // The result goes to the cursor: after the picture that was clicked.

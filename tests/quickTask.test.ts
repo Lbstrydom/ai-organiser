@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { inInbox, startingText } from '../src/commands/quickTaskCommands';
+import { startingText } from '../src/commands/quickTaskCommands';
+import { inAnyFolder as inInbox } from '../src/core/protectedPaths';
 
 describe('quick task helpers', () => {
 	it('takes the selection as one trimmed line, capped', () => {

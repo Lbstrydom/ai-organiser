@@ -102,7 +102,7 @@ export function registerSketchCommands(plugin: AIOrganiserPlugin): void {
             // From the list of files, or from a note shown in this one: this note does not show it, so nothing in it changes
             return openPage(plugin, file, note !== null && plugin.app.metadataCache.resolvedLinks[note]?.[file.path] ? note : null);
         };
-        return [{ id: 'open-sketch-page', title: isWrittenPage(file.path) ? t.writeOn : t.writeOnPicture, icon: 'pen-tool', priority: 'cursor' as const, run }];
+        return [{ id: 'open-sketch-page', title: isWrittenPage(file.path) ? t.writeOn : t.writeOnPicture, icon: 'pen-tool', run }];
     });
     // Not the pencil: that is Obsidian's own button for editing, right beside it. One tap from any open note, on a phone or tablet, where the command list is a long way off
     if (Platform.isMobile) addHeaderAction(plugin, { icon: 'pen-tool', title: plugin.t.sketch.writeHere, wants: () => isFeatureEnabled(plugin.settings, 'sketch'), run: (view) => newPage(plugin, view) });

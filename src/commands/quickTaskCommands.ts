@@ -11,7 +11,7 @@ import { Notice, TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
-import { normalisePath, isInsideOrEqual } from '../core/protectedPaths';
+import { inAnyFolder, normalisePath } from '../core/protectedPaths';
 import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
 import { buildSnapshot } from '../services/inboxSweep/noteSnapshot';
@@ -29,12 +29,6 @@ const MAX_START = 300;
 export function startingText(selection: string | null | undefined): string {
     const line = (selection ?? '').replace(/\s+/g, ' ').trim();
     return line.length > MAX_START ? line.slice(0, MAX_START).trimEnd() : line;
-}
-
-/** A note in one of the sweep's inbox folders. */
-export function inInbox(path: string, folders: readonly string[]): boolean {
-    const p = normalisePath(path);
-    return folders.map(normalisePath).filter((f) => f !== '').some((f) => isInsideOrEqual(p, f));
 }
 
 /** Why a quick task cannot start, as a guidance code, or null. Checked before the note is read. */
@@ -66,7 +60,7 @@ export async function runQuickTask(plugin: AIOrganiserPlugin, file: TFile, selec
         const note: NoteProposals = { path: file.path, contentHash: snap.contentHash, items: [], dropped: 0, truncated: false };
         await review(plugin, [note], resolveSweepContexts(plugin.settings), undefined, {
             text: startingText(selection),
-            allowSwept: inInbox(file.path, plugin.settings.sweepInboxFolders),
+            allowSwept: inAnyFolder(file.path, plugin.settings.sweepInboxFolders),
         });
     } catch (e) {
         logger.error('Sweep', 'Quick task failed', e);
@@ -100,6 +94,6 @@ export function registerQuickTask(plugin: AIOrganiserPlugin): void {
         const file = target.kind === 'file' ? target.file : target.kind === 'editor' ? target.file : null;
         if (!file || !offered(plugin, file)) return [];
         const selection = target.kind === 'editor' ? target.selection : undefined;
-        return [{ id: 'make-google-task', title: actionName(t, 'make-google-task'), icon: 'list-plus', priority: 'ranked', run: () => { void runQuickTask(plugin, file, selection); } }];
+        return [{ id: 'make-google-task', title: actionName(t, 'make-google-task'), icon: 'list-plus', run: () => { void runQuickTask(plugin, file, selection); } }];
     });
 }

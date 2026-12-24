@@ -19,6 +19,7 @@ import { meetingDocumentsOn, meetingJoinOn } from '../services/plaudImport/plaud
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
 import { PickActionModal, type PickOption } from '../ui/modals/PickActionModal';
 import { addHeaderAction } from '../ui/headerAction';
+import { isEmptyNote } from '../ui/menuPorts';
 import { addMenuProvider } from '../ui/pluginMenu';
 
 /** Write the person's answer and say it. */
@@ -107,7 +108,7 @@ export function registerMeetingJoin(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
-        return file && canBePlaceholder(plugin, file) ? [{ id, title: actionName(plugin.t, id), icon: 'link-2', priority: 'cursor' as const, run: () => doneWith(plugin, file.path) }] : [];
+        return file && canBePlaceholder(plugin, file) ? [{ id, title: actionName(plugin.t, id), icon: 'link-2', run: () => doneWith(plugin, file.path) }] : [];
     });
     const start = 'new-meeting-note';
     plugin.addCommand({
@@ -119,6 +120,12 @@ export function registerMeetingJoin(plugin: AIOrganiserPlugin): void {
             if (!checking) void startMeetingNote(plugin);
             return true;
         },
+    });
+    // Offered on an empty note only: it starts a new note and leaves the clicked one alone
+    addMenuProvider(plugin, (target) => {
+        const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
+        if (file?.extension !== 'md' || !meetingJoinOn(plugin.settings) || !isEmptyNote(file, plugin.app.metadataCache.getFileCache(file))) return [];
+        return [{ id: start, title: actionName(plugin.t, start), icon: 'notebook-pen', run: () => { void startMeetingNote(plugin); } }];
     });
 }
 
