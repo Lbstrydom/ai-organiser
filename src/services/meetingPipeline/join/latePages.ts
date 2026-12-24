@@ -45,15 +45,16 @@ function lyingAbout(plugin: AIOrganiserPlugin, now: number): TFile[] {
 
 /** `look` once a picture that came or changed has lain about for long enough to be offered: nothing else happens then. */
 export function whenPicturesSettle(plugin: AIOrganiserPlugin, look: () => void): void {
-    let timer = 0;
+    // Each picture has its own: one that keeps changing does not hold up another
+    const timers = new Map<string, number>();
     const again = (file: { path: string }): void => {
         if (!canWriteOn(file.path)) return;
-        window.clearTimeout(timer);
-        timer = window.setTimeout(look, SETTLED_MS + 5_000);
+        window.clearTimeout(timers.get(file.path));
+        timers.set(file.path, window.setTimeout(() => { timers.delete(file.path); look(); }, SETTLED_MS + 5_000));
     };
     plugin.registerEvent(plugin.app.vault.on('create', again));
     plugin.registerEvent(plugin.app.vault.on('modify', again));
-    plugin.register(() => window.clearTimeout(timer));
+    plugin.register(() => { for (const t of timers.values()) window.clearTimeout(t); timers.clear(); });
 }
 
 /** What to remember when a note joins: ordinary pictures that lie about already are no late ones. */

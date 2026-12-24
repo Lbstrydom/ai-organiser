@@ -44,6 +44,9 @@ export function appRanges(whole: string): Array<[number, number]> {
     return out.sort((a, b) => a[0] - b[0]);
 }
 
+/** A path as the target of a Markdown link: what would end it, or start a place in the file, is written as a code. */
+const asDestination = (path: string, angled: boolean): string => (angled ? path.replace(/[%#?<>]/g, encodeURIComponent) : encodeURI(path).replace(/[()#?]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`));
+
 /** The note with each embed of one picture showing another instead, its size and form as they were. A part the app writes is left alone. Null: it is not shown. */
 export function swapEmbeds(note: string, isIt: (name: string) => boolean, to: string): string | null {
     const ranges = appRanges(note);
@@ -54,7 +57,7 @@ export function swapEmbeds(note: string, isIt: (name: string) => boolean, to: st
         const link = note.slice(l.start, l.end);
         const at = link.indexOf(l.written, l.wiki ? 0 : link.indexOf('](') + 2);
         const angled = link[at - 1] === '<';
-        const target = l.wiki || angled ? to : encodeURI(to).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
+        const target = l.wiki ? to : asDestination(to, angled);
         out = out.slice(0, l.start) + link.slice(0, at) + target + link.slice(at + l.written.length) + out.slice(l.end);
     }
     return out;

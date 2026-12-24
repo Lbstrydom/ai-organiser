@@ -40,16 +40,19 @@ export function sameNote(a: readonly string[], b: readonly string[]): boolean {
 export function linesBeyond(content: string, part: string, fileOf: (name: string) => string = (name) => name): string[] | null {
     const had = new Map<string, number>();
     for (const l of part.split(/\r?\n/).map((x) => x.trimEnd())) had.set(l, (had.get(l) ?? 0) + 1);
-    // The marked-up copy shows its picture too; the other way round the copy is news
-    const copies = new Set(part.split(/\r?\n/).filter((l) => EMBED.test(l)).map((l) => pictured(l, fileOf)).flatMap((p) => (p.copy ? [p.text] : [])));
-    const isShown = (l: string): boolean => { const p = pictured(l, fileOf); return !p.copy && copies.has(p.text); };
+    const taken = (from: Map<string, number>, key: string): boolean => { const n = from.get(key) ?? 0; if (n > 0) from.set(key, n - 1); return n > 0; };
+    const lines = content.split(/\r?\n/).map((l) => ({ l, empty: l.trim() === '', there: l.trim() !== '' && taken(had, l.trimEnd()) }));
+    // A marked-up copy that is left over shows its picture too, once; the other way round the copy is news
+    const copies = new Map<string, number>();
+    for (const [l, n] of had) {
+        const p = n > 0 && EMBED.test(l) ? pictured(l, fileOf) : null;
+        if (p?.copy) copies.set(p.text, (copies.get(p.text) ?? 0) + n);
+    }
+    const isShown = (l: string): boolean => { const p = pictured(l, fileOf); return !p.copy && taken(copies, p.text); };
     const out: string[] = [];
-    for (const l of content.split(/\r?\n/)) {
-        const [key, empty] = [l.trimEnd(), l.trim() === ''];
-        const n = had.get(key) ?? 0;
-        if (n > 0 && !empty) had.set(key, n - 1);
-        else if (copies.size > 0 && EMBED.test(l) && isShown(l)) continue;
-        else if (!empty || (out.length > 0 && out[out.length - 1] !== '')) out.push(empty ? '' : l);
+    for (const { l, empty, there } of lines) {
+        if (there || (copies.size > 0 && EMBED.test(l) && isShown(l))) continue;
+        if (!empty || (out.length > 0 && out[out.length - 1] !== '')) out.push(empty ? '' : l);
     }
     while (out[out.length - 1] === '') out.pop();
     return out.some((l) => l !== '') ? out : null;

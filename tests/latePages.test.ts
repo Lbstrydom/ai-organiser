@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
-import { latePages, lyingPictures } from '../src/services/meetingPipeline/join/latePages';
+import { latePages, lyingPictures, whenPicturesSettle } from '../src/services/meetingPipeline/join/latePages';
 import { joinMemory, JoinMemory } from '../src/services/meetingPipeline/join/joinMemory';
 import { shownPlaceholders } from '../src/services/meetingPipeline/join/placeholderAnswer';
 import { readPlaceholders, filesOf } from '../src/services/meetingPipeline/join/meetingHold';
@@ -165,6 +165,26 @@ describe('the rules', () => {
         expect(m.joinsAt('Inbox/Untitled.md')).toHaveLength(1);
         now += 15 * 24 * 60 * 60_000;
         expect(m.joinsAt('Inbox/Untitled.md')).toEqual([]);
+    });
+    it('a marked-up copy stands for its picture once', () => {
+        const [pic, copy] = ['![[a.jpg]]', '![[a.jpg written-1798099330829.png]]'];
+        expect(linesBeyond(`${pic}\n${pic}`, copy)).toEqual([pic]);
+        expect(linesBeyond(`${pic}\n${copy}`, copy)).toEqual([pic]);
+        expect(linesBeyond(`${pic}\n${pic}`, `${copy}\n${pic}`)).toBeNull();
+        expect(linesBeyond(`${copy}\n${copy}`, copy)).toEqual([copy]);
+    });
+    it('a picture that keeps changing does not hold up the look at another', () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('window', globalThis);
+        const on = new Map<string, (f: { path: string }) => void>();
+        const look = vi.fn();
+        const plugin = { app: { vault: { on: (n: string, f: (x: { path: string }) => void) => { on.set(n, f); return {}; } } }, registerEvent: vi.fn(), register: vi.fn() };
+        whenPicturesSettle(plugin as never, look);
+        on.get('create')!({ path: 'a.png' });
+        for (let i = 0; i < 40; i++) { vi.advanceTimersByTime(4_000); on.get('modify')!({ path: 'b.png' }); }
+        expect(look).toHaveBeenCalledTimes(1);
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
     });
     it('a picture and its marked-up copy make two versions one note, and only the copy is news', () => {
         const [pic, copy] = ['![[Pasted image 1.png]]', '![[Files/Pasted image 1.png written-1798099330829.png]]'];

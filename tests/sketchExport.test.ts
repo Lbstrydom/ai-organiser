@@ -326,6 +326,14 @@ describe('the note a page goes into', () => {
         expect(swapEmbeds(row, (n) => n === 'photo.jpg', 'photo.jpg written-1.png')).toBe('| ![[photo.jpg written-1.png\\|300]] | words |');
         expect(writtenLinks('[[Note#Part|name]] [[Note^b]] [[Plain]]').map((l) => l.name)).toEqual(['Note', 'Note', 'Plain']);
     });
+    it('a Markdown embed stays a link that works, whatever the name', () => {
+        const to = 'Files/photo #1 100% (a).png';
+        for (const from of ['![](x%20y.jpg)', '![](<x y.jpg>)']) {
+            const now = swapEmbeds(from, (n) => n === 'x y.jpg', to)!;
+            expect(writtenLinks(now)).toMatchObject([{ name: to, embed: true }]);
+            expect(now).not.toContain('#');
+        }
+    });
     it('a line stays as thick on a page that is shown small', () => {
         const widths = [3, 5, 8].map((w) => { const m = new StrokeManager(); m.startStroke(1, 1, 0.5, '#000000', w / 0.1); return m.commitStroke()?.width; });
         expect(new Set(widths).size).toBe(3);
