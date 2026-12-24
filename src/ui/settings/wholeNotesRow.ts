@@ -24,7 +24,7 @@ export function renderWholeNotesRow(el: HTMLElement, plugin: AIOrganiserPlugin):
     const service = plugin.vectorStoreService;
     if (!service || !plugin.embeddingService || service.madeByOtherModel || !service.canIndexHere) return;
     const t = plugin.t.modals.manageIndex;
-    const place = el.createDiv();
+    const place = el.createDiv({ cls: 'ai-organiser-whole-notes' });
     void service.longNotesCutOff().then((found) => {
         if (found.ok && !found.value) return;
         const row = new Setting(place).setName(t.wholeNotesName);

@@ -264,6 +264,12 @@
     min-height: 1.5em;
 }
 
+/* The row stands in a box of its own, where Obsidian drops the line and the space of a first and last row. */
+.ai-organiser-manage-index-modal .ai-organiser-whole-notes > .setting-item {
+    border-top: 1px solid var(--background-modifier-border);
+    padding: var(--size-4-3) 0;
+}
+
 .ai-organiser-index-status:empty {
     display: none;
 }
