@@ -19,6 +19,8 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { LLMSettingsSection } from '../src/ui/settings/LLMSettingsSection';
 import { SpecialistProvidersSettingsSection } from '../src/ui/settings/SpecialistProvidersSettingsSection';
+import { ResearchSettingsSection } from '../src/ui/settings/ResearchSettingsSection';
+import { PLUGIN_SECRET_IDS } from '../src/core/secretIds';
 import { AIOrganiserSettingTab } from '../src/ui/settings/AIOrganiserSettingTab';
 
 const DEPS = { Plugin: AIOrganiserPlugin, defaults: DEFAULT_SETTINGS, t: en };
@@ -156,5 +158,36 @@ describe('the lines "Using your … key" name the company that the feature uses'
         const said = await lines({ audioTranscriptionProvider: 'openai-gpt-audio', providerSettings: { openai: { apiKey: 'k' } } });
         expect(said).toContain(en.settings.audioTranscription.usingOpenAIKey);
         expect(said).not.toContain(en.settings.audioTranscription.usingGroqKey);
+    });
+});
+
+describe('"Use main Claude API key"', () => {
+    async function press(over: Record<string, unknown>, stored: string | null) {
+        const setSecret = vi.fn(async () => {});
+        const plugin = {
+            settings: { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType: 'claude', researchProvider: 'claude-web-search', ...over }, t: en, saveSettings: vi.fn(async () => {}),
+            secretStorageService: {
+                isAvailable: () => true, hasSecret: async () => true, setSecret,
+                getSecret: async (id: string) => (id === PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY ? 'old-research-key' : null),
+                getProviderKey: async () => stored,
+            },
+        };
+        await new ResearchSettingsSection(plugin as never, document.createElement('div'), { display: vi.fn() } as never).display();
+        await flushRender();
+        const button = recordedSettings.flatMap((r) => r.controls).find((c) => c.buttonText === en.settings.research.useMainClaudeKey);
+        await button!.click!();
+        return setSecret.mock.calls;
+    }
+
+    it('copies the main key over an older research key', async () => {
+        expect(await press({}, 'main-key')).toEqual([[PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, 'main-key']]);
+    });
+
+    it('also finds a main key that is only in the settings', async () => {
+        expect(await press({ providerSettings: { claude: { apiKey: 'plain-key' } } }, null)).toEqual([[PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, 'plain-key']]);
+    });
+
+    it('copies nothing when there is no main key', async () => {
+        expect(await press({}, null)).toEqual([]);
     });
 });

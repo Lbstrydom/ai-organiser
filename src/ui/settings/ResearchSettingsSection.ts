@@ -10,7 +10,7 @@ import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { companyName, waysFor } from '../../services/aiJobs';
-import { getClaudeWebSearchKey } from '../../services/apiKeyHelpers';
+import { resolvePlainTextKey } from '../../services/apiKeyHelpers';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { ResearchSearchService } from '../../services/research/researchSearchService';
@@ -93,7 +93,8 @@ export class ResearchSettingsSection extends BaseSettingSection {
                     .addButton(btn => btn
                         .setButtonText(rt.useMainClaudeKey || 'Use main claude API key')
                         .onClick(async () => {
-                            const mainKey = await getClaudeWebSearchKey(this.plugin);
+                            // The main key itself: the research key's own route would find the old research key first.
+                            const mainKey = await this.plugin.secretStorageService.getProviderKey('claude') || resolvePlainTextKey(this.plugin.settings, 'claude');
                             if (mainKey) {
                                 await this.plugin.secretStorageService.setSecret(
                                     PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, mainKey,
