@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
-vi.mock('voy-search/voy_search_bg.wasm', async () => ({ default: (await import('node:fs')).readFileSync('node_modules/voy-search/voy_search_bg.wasm') }));
 
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { Platform } from './mocks/obsidian';
@@ -48,7 +47,7 @@ describe('a new index', () => {
     });
 });
 
-it('a note that repeats itself does not break the search engine', async () => {
+it('a note that repeats itself is sent once', async () => {
     const h = makeIndex({ chunkOverlap: 0 });
     h.setNote('table.md', `${'-'.repeat(100 * 60)}${END}`);
     await h.start();
@@ -117,12 +116,12 @@ describe('an index of an older version', () => {
         await h.start();
         const real = h.app.vault.read;
         // Obsidian is closed at the first note: what is on disk then is all that is left.
-        let onDisk: Map<string, string> | null = null;
+        let onDisk: typeof h.disk | null = null;
         h.app.vault.read = async () => { onDisk ??= new Map(h.disk); throw new Error('closed'); };
         await h.service.includeWholeNotes();
         h.app.vault.read = real;
         h.disk.clear();
-        for (const [p, d] of onDisk as unknown as Map<string, string>) h.disk.set(p, d);
+        for (const [p, d] of onDisk as unknown as typeof h.disk) h.disk.set(p, d);
         h.sent.length = 0;
         await h.start();
         await h.service.indexVault();
@@ -164,7 +163,7 @@ describe('an index of an older version', () => {
 
     it('a file that cannot be read is not taken for a new index', async () => {
         const h = await olderIndex({ 'long.md': LONG });
-        const path = [...h.disk.keys()].find((p) => p.endsWith('/index.voy')) as string;
+        const path = [...h.disk.keys()].find((p) => p.endsWith('/meta.json')) as string;
         h.disk.set(path, 'broken');
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await h.start();
@@ -174,8 +173,6 @@ describe('an index of an older version', () => {
 });
 
 describe('the index on disk', () => {
-    const meta = (h: ReturnType<typeof makeIndex>): string | undefined => [...h.disk.keys()].find((p) => p.endsWith('/meta.json'));
-
     it('is there after a build, so the next start sends nothing again', async () => {
         for (const run of ['indexVault', 'rebuildVault'] as const) {
             const h = makeIndex();
@@ -324,7 +321,6 @@ describe('the index on disk', () => {
             await broken.service.indexVault();
             expect(holdsEnd(broken.texts())).toBe(false);
         }
-        expect(meta(h)).toBeDefined();
     });
 
     it('the settings remember who used search before: once, from either switch', () => {

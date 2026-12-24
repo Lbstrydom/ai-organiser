@@ -1,8 +1,8 @@
 /**
  * Visual index repository (plan Phase 6 — D2/C8/C14/C19).
  *
- * Owns the SECOND Voy lane at `.ai-organiser/vector-index-visual` (D2: Cohere v4 dim ≠
- * the text index's — Voy enforces the dim boundary at insert) plus a registry sidecar:
+ * Owns the SECOND index at `.ai-organiser/vector-index-visual` (D2: Cohere v4 dim ≠
+ * the text index's) plus a registry sidecar:
  * `host note → { pdfPath → { cacheKey, contentHash, ids } }`. The registry is BOTH the
  * C9/C13 fingerprint cache (skip-unchanged) AND the C19 scope index.
  *
@@ -20,13 +20,14 @@
  * swap is meaningless for an hours-long paced re-embed — documented deviation from C8's
  * letter, same safety outcome: no mixed-dim state is ever readable).
  *
- * C14 — `deleteAll()` removes the WHOLE visual namespace: Voy index + meta sidecar +
+ * C14 — `deleteAll()` removes the WHOLE visual namespace: index files + meta sidecar +
  * registry (the visual cache + diagnostics) + temp rebuild paths.
  */
 import type { App } from 'obsidian';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
-import { VoyVectorStore } from '../vector/voyVectorStore';
+import { IndexFiles } from '../vector/indexFiles';
+import { SimpleVectorStore } from '../vector/simpleVectorStore';
 import type { VectorDocument } from '../vector/types';
 import { cosineSimilarity } from '../vector/vectorMath';
 import { logger } from '../../utils/logger';
@@ -60,7 +61,7 @@ interface PdfRegistryEntry {
     cacheKey: string;
     /** Durable content hash (lazy — set when computed). */
     contentHash: string;
-    /** Voy document ids for this (host, pdf). */
+    /** Document ids for this (host, pdf). */
     ids: string[];
     /** Diagnostics (C7): pages indexed. */
     pages: number[];
@@ -76,7 +77,7 @@ export function visualDocId(hostPath: string, pdfPath: string, page: number): st
     return `${hostPath}::vis::${encodeURIComponent(pdfPath)}#${page}`;
 }
 
-/** The slice of the Voy store the repository uses — injectable so tests avoid real WASM. */
+/** The slice of the store the repository uses, injectable for tests. */
 export interface VisualStorePort {
     load(): Promise<void>;
     save(): Promise<void>;
@@ -89,7 +90,11 @@ export interface VisualStorePort {
 
 export type VisualStoreFactory = (app: App, dim: number, storagePath: string) => VisualStorePort;
 
-const defaultStoreFactory: VisualStoreFactory = (app, dim, storagePath) => new VoyVectorStore(app, dim, storagePath);
+const defaultStoreFactory: VisualStoreFactory = (app, dim, storagePath) => {
+    const store = new SimpleVectorStore(new IndexFiles(app, storagePath));
+    store.setEmbeddingMetadata(dim, 'unknown');
+    return store;
+};
 
 export class VisualIndexRepository {
     private store: VisualStorePort;
@@ -331,7 +336,7 @@ export class VisualIndexRepository {
         try {
             const entry = this.registry[oldPath];
             if (!entry) return ok(undefined);
-            // Voy doc ids embed the host path — rebuild the docs under the new key.
+            // Doc ids embed the host path — rebuild the docs under the new key.
             const docs = await this.store.getDocumentsByFile(oldPath);
             await this.store.removeFile(oldPath);
             const rekeyed = docs.map((d) => ({

@@ -3,7 +3,7 @@
  */
 
 /** Cosine similarity between two vectors. Returns 0 on dimension mismatch or zero magnitude. */
-export function cosineSimilarity(a: number[], b: number[]): number {
+export function cosineSimilarity(a: ArrayLike<number>, b: ArrayLike<number>): number {
     if (a.length !== b.length) return 0;
 
     let dot = 0;

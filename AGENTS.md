@@ -285,8 +285,8 @@ implement in `en.ts` -> reference as `t.section.key`.
 
 ### RAG & Semantic Search
 
-- **Vector store** (`src/services/vector/`): `VoyVectorStore` (Voy WASM) behind an
-  `IVectorStore` interface; chunk-based indexing with configurable size and overlap.
+- **Vector store** (`src/services/vector/`): `SimpleVectorStore` (exact search in memory) behind an
+  `IVectorStore` interface, kept on disk in small parts by `IndexFiles`; chunk-based indexing with configurable size and overlap.
 - **RAG service** (`src/services/ragService.ts`): `getRelatedNotes()`,
   `retrieveContext()`, `buildRAGPrompt()`, `formatSources()`.
 - **Embedding services** (`src/services/embeddings/`): `IEmbeddingService` with

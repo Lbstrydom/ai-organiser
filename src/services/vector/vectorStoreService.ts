@@ -5,7 +5,7 @@
 
 import { App, TFile, EventRef, Notice, Platform, loadPdfJs } from 'obsidian';
 import { IVectorStore, VectorDocument, SearchResult, FileChangeTracker, INDEX_SCHEMA_VERSION } from './types';
-import { VoyVectorStore } from './voyVectorStore';
+import { IndexFiles } from './indexFiles';
 import { SimpleVectorStore } from './simpleVectorStore';
 import { AIOrganiserSettings, getPluginManagedFolders } from '../../core/settings';
 import { createContentHash } from './hashUtils';
@@ -144,7 +144,7 @@ export class VectorStoreService implements AttachmentConsumer {
     private static readonly METADATA_PREFIX_MAX_CHARS = 200;
     private static readonly BULK_RENAME_THRESHOLD = 10;
     private static readonly RENAME_DEBOUNCE_MS = 500;
-    /** The index is one large file: while notes change it is written at most this often, and when Obsidian closes. */
+    /** While notes change, what changed is written at most this often, and when Obsidian closes. */
     private static readonly SAVE_EVERY_MS = 5 * 60_000;
     private vectorStore: IVectorStore | null = null;
     private embeddingService: IEmbeddingService | null;
@@ -206,7 +206,7 @@ export class VectorStoreService implements AttachmentConsumer {
             }
 
             if (Platform.isMobile) {
-                const indexSizeBytes = await this.getIndexSizeBytes(storagePath);
+                const indexSizeBytes = await new IndexFiles(this.app, storagePath).size();
                 const limitBytes = Math.max(1, this.settings.mobileIndexSizeLimit) * 1024 * 1024;
                 if (indexSizeBytes > limitBytes) {
                     const sizeMb = Math.ceil(indexSizeBytes / (1024 * 1024));
@@ -222,10 +222,9 @@ export class VectorStoreService implements AttachmentConsumer {
                 }
             }
 
-            // Create Voy WASM vector store (production)
-            const voyStore = new VoyVectorStore(this.app, dims, storagePath);
-            voyStore.onChange = () => this.saveLater(); // Windows search the store directly, and a first search can record the model.
-            this.vectorStore = voyStore;
+            const store = new SimpleVectorStore(new IndexFiles(this.app, storagePath));
+            store.onChange = () => this.saveLater(); // Windows search the store directly, and a first search can record the model.
+            this.vectorStore = store;
 
             // Set embedding metadata
             (this.vectorStore as IVectorStore & { setEmbeddingMetadata?: (dims: number, model: string) => void }).setEmbeddingMetadata?.(
@@ -240,9 +239,9 @@ export class VectorStoreService implements AttachmentConsumer {
                 await this.loadStore(this.vectorStore);
             }
 
-            logger.debug('Search', 'VoyVectorStore initialized successfully');
+            logger.debug('Search', 'Search index ready');
         } catch (error) {
-            logger.error('Search', 'Failed to initialize VoyVectorStore, falling back to SimpleVectorStore', error);
+            logger.error('Search', 'The search index on disk cannot be used; it is kept in memory only', error);
             
             // Fallback to simple in-memory store
             this.vectorStore = new SimpleVectorStore();
@@ -612,7 +611,7 @@ export class VectorStoreService implements AttachmentConsumer {
         if (!(await this.vectorStore?.getMetadata())?.wholeNotes) return this.splitIntoChunks(text, size, overlap).slice(0, most);
         const longest = Math.max(WHOLE_NOTE_MAX_CHARS, most * size);
         // An overlap of nearly a whole piece would send the note many times over.
-        // A piece that is there already adds nothing to find, and the search engine breaks on more than 32 equal vectors.
+        // A piece that is there already adds nothing to find.
         const pieces = [...new Set(this.splitIntoChunks(text.slice(0, longest), size, Math.min(overlap, Math.floor(size / 2))))];
         const kept = pieces.slice(0, Math.max(WHOLE_NOTE_MAX_PIECES, most));
         if (text.length > longest || kept.length < pieces.length) logger.warn('Search', `Only the first part of a note of ${text.length} characters is indexed (${kept.length} pieces)`);
@@ -992,12 +991,16 @@ export class VectorStoreService implements AttachmentConsumer {
         return save;
     }
 
-    /** Without a saved index every note is sent again at the next start; a failure is tried again with the next change. */
+    /** Without a saved index every note is sent again at the next start; a failure is tried again later. */
     private async saveQuietly(): Promise<void> {
-        await this.saveIndex().catch((error: unknown) => logger.error('Search', 'The search index could not be saved', error));
+        await this.saveIndex().catch((error: unknown) => {
+            logger.error('Search', 'The search index could not be saved', error);
+            this.saveLater();
+        });
     }
 
     private saveLater(): void {
+        if (!this.canIndexHere) return; // A phone that only searches never writes the index, which other devices use too.
         this.unsaved = true;
         this.saveTimer ??= window.setTimeout(() => void this.saveQuietly(), VectorStoreService.SAVE_EVERY_MS);
     }
@@ -1107,23 +1110,6 @@ export class VectorStoreService implements AttachmentConsumer {
                 new Notice(msg, 10000);
             }
         }
-    }
-
-    private async getIndexSizeBytes(storagePath: string): Promise<number> {
-        const adapter = this.app.vault.adapter;
-        const indexPath = `${storagePath}/index.voy`;
-        const metadataPath = `${storagePath}/meta.json`;
-        const legacyMetadataPath = `${storagePath}/metadata.json`;
-        let total = 0;
-
-        for (const path of [indexPath, metadataPath, legacyMetadataPath]) {
-            if (await adapter.exists(path)) {
-                const stat = await adapter.stat(path);
-                total += stat?.size || 0;
-            }
-        }
-
-        return total;
     }
 
     private splitIntoChunks(content: string, chunkSize: number, overlap: number): string[] {

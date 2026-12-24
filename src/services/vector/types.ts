@@ -19,7 +19,7 @@ export interface VectorDocument {
     filePath: string;                  // Path to original note
     chunkIndex: number;                // Index of chunk within file
     content: string;                   // Actual text content
-    embedding?: number[];              // Vector embedding (optional for storage)
+    embedding?: ArrayLike<number>;     // Vector embedding; the index holds it as 32-bit floats
     metadata: {
         title: string;                 // Note title
         createdTime: number;          // Creation time (ms)
@@ -65,7 +65,7 @@ export interface IndexMetadata {
 
 /**
  * Core vector store interface
- * Implementations: VoyVectorStore, etc.
+ * Implementation: SimpleVectorStore
  */
 export interface IVectorStore {
     /**

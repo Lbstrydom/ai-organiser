@@ -773,7 +773,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     /**
-     * Lazily initialize the visual-search lane (Phase 6): repository (second Voy index) +
+     * Lazily initialize the visual-search lane (Phase 6): repository (second index) +
      * pointer queue + index service, registered as a consumer on the Phase-1 lifecycle
      * coordinator (C16) and on host-note events (C24). No-op unless the feature is enabled
      * AND the DP-2 selector reports a ready backend (probe green / BYO key present).

@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
-vi.mock('voy-search/voy_search_bg.wasm', async () => ({ default: (await import('node:fs')).readFileSync('node_modules/voy-search/voy_search_bg.wasm') }));
 
 import { en } from '../src/i18n/en';
 import { searchProblem } from '../src/services/embeddings/embeddingUnavailable';
@@ -93,7 +92,7 @@ it('the same model name with another vector size is another model', async () => 
     expect(h.sent).toHaveLength(1);
 });
 
-it('the number of notes follows a removal, in both stores', async () => {
+it('the number of notes follows a removal, also in memory only', async () => {
     const h = await builtIndex(CLOUD);
     const before = (await h.store.getMetadata()).totalNotes;
     await h.store.removeFile('a.md');
@@ -149,7 +148,7 @@ describe('an index of an older version, which does not say it', () => {
 
     it('a version without this rule that builds a shared index again leaves no false record', async () => {
         const h = await builtIndex(CLOUD);
-        await h.store.save();
+        await h.toOldForm();
         // What an older version writes when it empties an index: a new record without the facts it does not know.
         h.editMeta((d) => { d.metadata = { totalDocuments: 1, totalNotes: 1, lastUpdated: 1, embeddingDims: 8, embeddingModel: 'x', version: d.metadata.version }; });
         await h.start(OTHER);

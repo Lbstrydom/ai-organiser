@@ -1,0 +1,273 @@
+/** The search index on disk: small writes, a write that is cut off, two computers, the form of older versions, and a phone. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', async () => await import('./mocks/obsidian'));
+
+import { Platform } from './mocks/obsidian';
+import { makeIndex, olderIndex } from './helpers/searchIndexHarness';
+
+type Harness = ReturnType<typeof makeIndex>;
+const DAY = 24 * 3_600_000;
+const parts = (h: Harness): string[] => [...h.disk.keys()].filter((p) => p.endsWith('.bin'));
+const lists = (h: Harness): string[] => [...h.disk.keys()].filter((p) => /notes-[ab]\.json$/.test(p));
+const oldFiles = (h: Harness): string[] => [...h.disk.keys()].filter((p) => p.endsWith('index.voy') || p.endsWith('meta.json'));
+/** The words of the notes start with other letters, so each has a place of its own. */
+const WORDS = ['apples', 'bananas', 'cherries', 'dates', 'elderberries', 'figs'];
+
+async function built(count = 3, settings = {}): Promise<Harness> {
+    const h = makeIndex(settings);
+    for (const word of WORDS.slice(0, count)) h.setNote(`${word}.md`, `${word} ${word} ${word}`);
+    await h.start();
+    await h.service.indexVault();
+    h.sent.length = 0;
+    return h;
+}
+async function change(h: Harness, path: string, text: string): Promise<void> {
+    await h.service.indexNote(h.setNote(path, text) as never);
+    await h.service.saveIndex();
+}
+
+beforeEach(() => { Platform.isMobile = false; vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(1_700_000_000_000); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('what a save writes', () => {
+    it('only the note that changed; the other parts stay as they are', async () => {
+        const h = await built();
+        const [first] = parts(h);
+        const before = h.disk.get(first);
+        const written = vi.spyOn(h.app.vault.adapter as { writeBinary: (p: string, d: ArrayBuffer) => Promise<void> }, 'writeBinary');
+        await change(h, 'apples.md', 'apples again');
+        expect(written).toHaveBeenCalledTimes(1);
+        expect(new TextDecoder().decode(written.mock.calls[0][1])).not.toContain('bananas');
+        expect(h.disk.get(first)).toBe(before);
+        await h.start();
+        expect((await h.store.getDocumentsByFile('apples.md')).map((d) => d.content)).toEqual(['apples again']);
+        expect((await h.store.getMetadata()).totalNotes).toBe(3);
+        await h.service.indexVault();
+        expect(h.texts()).toHaveLength(1);
+    });
+
+    it('the vectors come back as they were, and a note without text or a removed one stays that way', async () => {
+        const h = await built();
+        h.setNote('empty.md', '');
+        await h.service.indexVault();
+        const before = (await h.store.getDocumentsByFile('bananas.md'))[0].embedding;
+        await h.service.removeNote(h.files.get('dates.md') ?? h.files.get('cherries.md') as never);
+        await h.service.saveIndex();
+        await h.start();
+        expect((await h.store.getDocumentsByFile('bananas.md'))[0].embedding).toEqual(before);
+        expect(before).toBeInstanceOf(Float32Array);
+        expect(await h.store.getDocumentsByFile('cherries.md')).toEqual([]);
+        expect(h.store.getFileChangeTracker().getTrackedFiles().has('empty.md')).toBe(true);
+    });
+
+    it('many saves leave few files, and nothing is lost', async () => {
+        const h = await built(6);
+        for (let i = 0; i < 40; i++) await change(h, `${WORDS[i % 6]}.md`, `${WORDS[i % 6]} number ${i}`);
+        for (let i = 0; i < 30; i++) await change(h, `more${i}.md`, `more ${i}`);
+        expect(parts(h).length).toBeLessThanOrEqual(20);
+        await h.start();
+        expect((await h.store.getMetadata()).totalNotes).toBe(36);
+        expect((await h.store.getDocumentsByFile('figs.md'))[0].content).toBe('figs number 35');
+    });
+
+    it('a note that changes during a save is in the next one', async () => {
+        const h = await built();
+        const adapter = h.app.vault.adapter as { writeBinary: (p: string, d: ArrayBuffer) => Promise<void> };
+        const real = adapter.writeBinary;
+        adapter.writeBinary = async (p, d) => {
+            adapter.writeBinary = real;
+            await h.service.indexNote(h.setNote('apples.md', 'apples third') as never);
+            await real(p, d);
+        };
+        await change(h, 'apples.md', 'apples second');
+        await h.service.saveIndex();
+        await h.start();
+        expect((await h.store.getDocumentsByFile('apples.md'))[0].content).toBe('apples third');
+    });
+});
+
+describe('a save that is cut off', () => {
+    /** Every place where a save can stop: before, in the middle of, and after each write. */
+    it('leaves the state before it or the new state, never something in between', async () => {
+        const total = await (async () => { const h = await built(); let n = 0; count(h, () => { n++; return 'go'; }); await change(h, 'apples.md', 'apples new'); return n; })();
+        expect(total).toBeGreaterThan(1);
+        for (let stop = 0; stop < total; stop++) for (const half of [false, true]) {
+            const h = await built();
+            let n = 0;
+            count(h, () => (n++ < stop ? 'go' : half && n === stop + 1 ? 'half' : 'dead'));
+            await h.service.indexNote(h.setNote('apples.md', 'apples new') as never);
+            await h.service.saveIndex().catch(() => undefined);
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            await h.start();
+            const found = (await h.store.getDocumentsByFile('apples.md'))[0]?.content;
+            const hash = h.store.getFileChangeTracker().getTrackedFiles().get('apples.md');
+            expect(['apples apples apples', 'apples new']).toContain(found);
+            expect(hash).toBeDefined();
+            expect((await h.store.getMetadata()).totalNotes).toBe(3);
+            expect(await h.store.getDocumentsByFile('bananas.md')).toHaveLength(1);
+        }
+    });
+
+    function count(h: Harness, step: () => 'go' | 'half' | 'dead'): void {
+        const adapter = h.app.vault.adapter as unknown as Record<string, (p: string, d?: string | ArrayBuffer) => Promise<void>>;
+        for (const name of ['write', 'writeBinary', 'remove']) {
+            const real = adapter[name];
+            adapter[name] = async (p, d) => {
+                const go = step();
+                if (go === 'go') return real(p, d);
+                if (go === 'half' && d !== undefined) await real(p, d.slice(0, Math.floor((typeof d === 'string' ? d.length : d.byteLength) / 2)));
+                throw new Error('cut off');
+            };
+        }
+    }
+
+    it('a damaged list: the one before it still has all its parts', async () => {
+        const h = await built();
+        await change(h, 'apples.md', 'apples second');
+        await change(h, 'apples.md', 'apples third');
+        const at = (p: string): number => (JSON.parse(String(h.disk.get(p))) as { savedAt: number }).savedAt;
+        const newest = lists(h).sort((a, b) => at(a) - at(b)).pop() as string;
+        h.disk.set(newest, '{"form":1,');
+        await h.start();
+        expect((await h.store.getDocumentsByFile('apples.md'))[0].content).toBe('apples second');
+        expect((await h.store.getMetadata()).totalNotes).toBe(3);
+    });
+
+    it('a save that failed is made up for by the next one', async () => {
+        const h = await built();
+        const adapter = h.app.vault.adapter as { writeBinary: unknown };
+        const real = adapter.writeBinary;
+        adapter.writeBinary = async () => { throw new Error('disk full'); };
+        await h.service.indexNote(h.setNote('apples.md', 'apples new') as never);
+        await expect(h.service.saveIndex()).rejects.toThrow('disk full');
+        adapter.writeBinary = real;
+        await h.service.saveIndex();
+        await h.start();
+        expect((await h.store.getDocumentsByFile('apples.md'))[0].content).toBe('apples new');
+    });
+
+    it.each([20, -8])('a part that is damaged (cut at %i): only its notes are taken in again', async (cut) => {
+        const h = await built();
+        await change(h, 'apples.md', 'apples new');
+        const newest = parts(h).sort((a, b) => Number(new TextDecoder().decode(h.disk.get(a) as ArrayBuffer).includes('apples new')) - Number(new TextDecoder().decode(h.disk.get(b) as ArrayBuffer).includes('apples new'))).pop() as string;
+        h.disk.set(newest, (h.disk.get(newest) as ArrayBuffer).slice(0, cut));
+        h.sent.length = 0;
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await h.start();
+        await h.service.indexVault();
+        expect(h.texts()).toHaveLength(1);
+        expect(h.texts()[0]).toContain('apples new');
+    });
+});
+
+describe('two computers and one folder', () => {
+    it('the index saved last counts, and what one removed the other writes again', async () => {
+        const one = await built();
+        const two = makeIndex();
+        // The same folder, through a sync service.
+        for (const [path, file] of one.files) two.setNote(path, one.notes.get(file.path) ?? '');
+        two.app.vault.adapter = one.app.vault.adapter;
+        await two.start();
+        expect((await two.store.getMetadata()).totalNotes).toBe(3);
+        await change(one, 'apples.md', 'apples from one');
+        await change(two, 'bananas.md', 'bananas from two');
+        for (const path of parts(one)) one.disk.delete(path);
+        await change(one, 'cherries.md', 'cherries from one');
+        await one.start();
+        expect((await one.store.getMetadata()).totalNotes).toBe(3);
+        expect((await one.store.getDocumentsByFile('apples.md'))[0].content).toBe('apples from one');
+        expect((await one.store.getDocumentsByFile('cherries.md'))[0].content).toBe('cherries from one');
+    });
+
+    it('a part of another computer whose list is not there yet stays for a day', async () => {
+        const h = await built();
+        const foreign = `AI-Organiser/search-index/${Date.now().toString(36)}-other.bin`;
+        const folder = parts(h)[0].replace(/[^/]+$/, '');
+        const path = folder + foreign.split('/').pop();
+        h.disk.set(path, new ArrayBuffer(8));
+        await change(h, 'apples.md', 'one');
+        expect(h.disk.has(path)).toBe(true);
+        vi.setSystemTime(Date.now() + 2 * DAY);
+        await change(h, 'apples.md', 'two');
+        expect(h.disk.has(path)).toBe(false);
+    });
+});
+
+describe('the form of older versions', () => {
+    it('is carried over without sending anything, and stays for a week for a way back', async () => {
+        const h = await olderIndex({ 'a.md': 'Apples and pears.', 'b.md': 'Bananas.' });
+        const old = oldFiles(h).map((p) => h.disk.get(p));
+        await h.start();
+        expect(lists(h)).toEqual([]);
+        await h.service.dispose(); // Closing writes the new form, although no note changed.
+        expect(lists(h)).toHaveLength(1);
+        expect(oldFiles(h).map((p) => h.disk.get(p))).toEqual(old);
+        await h.start();
+        await h.service.indexVault();
+        expect(h.sent).toEqual([]);
+        expect(await h.search('apples')).toContain('a.md');
+
+        vi.setSystemTime(Date.now() + 8 * DAY);
+        await h.start();
+        await h.service.dispose();
+        expect(oldFiles(h)).toEqual([]);
+        // An older version on another computer writes its own again: that one is left alone, and not read.
+        h.disk.set('AI-Organiser/meta.json', '{}');
+        vi.setSystemTime(Date.now() + 8 * DAY);
+        await h.start();
+        await change(h, 'a.md', 'Apples.');
+        expect(h.disk.has('AI-Organiser/meta.json')).toBe(true);
+        expect((await h.store.getMetadata()).totalNotes).toBe(2);
+    });
+
+    it('goes at once when the person clears the index', async () => {
+        const h = await olderIndex({ 'a.md': 'Apples and pears.' });
+        await h.start();
+        await h.service.clearIndex();
+        expect(oldFiles(h)).toEqual([]);
+        expect(parts(h)).toEqual([]);
+        await h.start();
+        expect((await h.store.getMetadata()).totalDocuments).toBe(0);
+    });
+});
+
+describe('a phone that only searches', () => {
+    const phone = async (h: Harness): Promise<void> => { Platform.isMobile = true; await h.start(); await h.service.search('apples'); };
+
+    it('does not load an index over its limit, in either form', async () => {
+        for (const h of [await built(3, { mobileIndexSizeLimit: 1 }), await olderIndex({ 'a.md': 'Apples.' }, { mobileIndexSizeLimit: 1 })]) {
+            const list = lists(h)[0];
+            if (list) h.disk.set(list, String(h.disk.get(list)).replace(/(\.bin":)\d+/, '$12000000'));
+            else h.disk.set(oldFiles(h)[0], 'x'.repeat(2_000_000));
+            const read = vi.spyOn(h.app.vault.adapter as { readBinary: (p: string) => Promise<ArrayBuffer> }, 'readBinary');
+            await phone(h);
+            expect(read).not.toHaveBeenCalled();
+            expect((await h.store.getMetadata()).totalDocuments).toBe(0);
+            Platform.isMobile = false;
+        }
+    });
+
+    it('reads one within the limit, and writes nothing', async () => {
+        for (const h of [await built(), await olderIndex({ 'apples.md': 'apples apples' })]) {
+            const before = new Map(h.disk);
+            await phone(h);
+            expect(await h.search('apples')).toContain('apples.md');
+            await h.service.dispose();
+            expect(h.disk).toEqual(before);
+            Platform.isMobile = false;
+        }
+    });
+});
+
+it('a failed save is tried again by itself', async () => {
+    const h = await built();
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const save = vi.spyOn(h.store, 'save').mockRejectedValueOnce(new Error('disk'));
+    await h.service.indexNote(h.setNote('apples.md', 'apples new') as never);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(save).toHaveBeenCalledTimes(2);
+});
