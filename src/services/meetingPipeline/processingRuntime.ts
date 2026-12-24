@@ -2186,6 +2186,9 @@ export class ProcessingRuntime {
         const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>)
             .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople' && k !== 'meetingActionChoices') || k === 'summaryLanguage') && !((k === 'meetingPartCoverage' || k === 'meetingLevelsLayout') && v !== true))
             .sort(([a], [b]) => (a < b ? -1 : 1));
+        // The glossary goes to the calls of a note in levels only: a change to it makes such a note anew
+        const s = this.plugin.settings;
+        if (s.meetingLevelsLayout === true && (s.azureSpeechGlossary?.length ?? 0) > 0) settings.push(['azureSpeechGlossary', s.azureSpeechGlossary]);
         // Earlier matters count only when there are some, so a note without them keeps the digest it always had
         return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : []), ...(prior.length > 0 || shown.length > 0 ? [shown.length > 0 ? { prior, shown } : { prior }] : [])]));
     }
@@ -2305,7 +2308,7 @@ export class ProcessingRuntime {
         const noteKind = chosen ?? (isLevels(onNote) ? onNote : again && keeps && noteText !== null && parseMeetingActions(noteText, plugin.settings.meetingMyNames, false).lines.length > 0 ? 'levels' as const : undefined);
         // The reader's own spellings go to the calls of a note in levels
         const knownTerms = isLevels(layout)
-            ? [...new Set([...(plugin.settings.azureSpeechGlossary ?? []), ...parseCorrections(plugin.settings.meetingTranscriptCorrections ?? []).hints])].slice(0, 200)
+            ? [...new Set([...(plugin.settings.azureSpeechGlossary ?? []), ...parseCorrections(plugin.settings.meetingTranscriptCorrections ?? []).hints, ...(plugin.settings.meetingKnownPeople ?? [])])].slice(0, 200)
             : [];
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {

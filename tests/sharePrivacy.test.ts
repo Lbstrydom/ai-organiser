@@ -36,6 +36,7 @@ describe('private lines', () => {
 
     it('counts nothing as checked when the reply is not the shape asked for', () => {
         expect(decodePrivacy('I see no problem.', [])).toBeNull();
-        expect(decodePrivacy('{"private":[{"n":9}]}', [])?.size).toBe(0);
+        expect(decodePrivacy('{"private":[{"n":9}]}', [])).toBeNull();
+        expect(decodePrivacy('{"private":[]}', [])?.size).toBe(0);
     });
 });

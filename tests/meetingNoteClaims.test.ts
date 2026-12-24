@@ -53,6 +53,19 @@ describe('a wish is not a task', () => {
     });
 });
 
+describe('what the audit found', () => {
+    it('takes a dated wish as proposed, and keeps a proposal that says it was not agreed out of Decided', () => {
+        const dated = action({ text: 'Show a garden plan', quote: 'It would be nice if I could see a garden plan from each of you', source_timecodes: ['3:20'], due: '2026-03-06', state: 'agreed' });
+        expect(settle({ actions: [dated] }).json.actions).toEqual([]);
+        expect(settle({ decisions: [decision('It was proposed to wait with the pond, but it was not agreed', 'I would not push the pond idea this year', '1:40')] }).json.decisions).toEqual([]);
+    });
+    it('keeps a figure whose number an unrelated line holds', () => {
+        const first = settle({ actions: [action({ text: 'Interview 400 visitors', quote: 'Together with the school', source_timecodes: ['6:40'] })] });
+        const after = check(first, { figures: [{ text: 'A seed budget of 400 euros was proposed', quote: 'The seed budget I would propose is 400 euros', at: '5:00' }] });
+        expect(after.json.notable_points).toHaveLength(1);
+    });
+});
+
 describe('a figure no entry has', () => {
     const figure = { text: 'A seed budget of 400 euros, plus or minus 10 percent, was proposed', quote: 'The seed budget I would propose is 400 euros, plus or minus 10 percent', at: '5:00' };
     it('is read from the reply and added as a point, once', () => {

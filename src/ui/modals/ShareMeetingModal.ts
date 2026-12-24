@@ -96,7 +96,7 @@ export class ShareMeetingModal extends Modal {
 
     /** The buttons wait for the check, so nothing goes out before the private lines are unticked. */
     private async finishCheck(privacy: NonNullable<ShareMeetingOptions['privacy']>): Promise<void> {
-        const found = await privacy.check().catch(() => null);
+        const found = await Promise.resolve().then(() => privacy.check()).catch(() => null);
         if (this.closed) return;
         const m = this.options.t.meetingPipeline;
         this.checking = false;

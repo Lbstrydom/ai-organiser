@@ -191,7 +191,9 @@ function addFigures(out: SettledMinutes, figures: readonly CheckFigure[], talk: 
         if (!at || !talk.numbersSaid(f.text, at, undefined, NUMBER_SECONDS)) continue;
         const rows = [...out.json.actions, ...out.json.decisions, ...out.json.notable_points, ...out.json.risks, ...out.apart.open, ...out.apart.proposed];
         const numbers = numbersOf(f.text);
-        if (rows.some((r) => { const has = new Set(numbersOf(r.text)); return numbers.every((n) => has.has(n)); })) continue;
+        // The same numbers are the same figure only where the words speak of the same thing
+        const words = matterWordsOf(f.text).filter((w) => !/\d/.test(w));
+        if (rows.some((r) => { const has = new Set(numbersOf(r.text)); const there = matterWordsOf(r.text); return numbers.every((n) => has.has(n)) && words.filter((w) => there.some((t) => sameWord(t, w))).length >= Math.min(2, words.length); })) continue;
         out.json.notable_points.push({ id: nextId('N', out.json.notable_points.map((n) => n.id)), agenda_item_ref: null, text: f.text, confidence: 'medium', ...partAtTime(out, at) } as SettledMinutes['json']['notable_points'][number]);
     }
 }

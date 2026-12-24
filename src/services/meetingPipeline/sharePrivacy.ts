@@ -21,9 +21,9 @@ export const privateByWords = (text: string): PrivateReason | null => RULES.find
 
 export interface ShareLine { id: string; text: string }
 
-/** The lines that can go out, as they read in the window */
+/** The lines and titles that can go out, as they read in the window */
 export const shareLines = (snapshot: ShareSnapshot): ShareLine[] =>
-    snapshot.rows.filter((r) => r.kind === 'line').map((r) => ({ id: r.id, text: r.runs.map((x) => x.text).join('').replace(/\s+/g, ' ').trim() }));
+    snapshot.rows.filter((r) => r.kind === 'line' || r.kind === 'group').map((r) => ({ id: r.id, text: r.runs.map((x) => x.text).join('').replace(/\s+/g, ' ').trim() }));
 
 export function codeFlags(lines: readonly ShareLine[]): Map<string, PrivateReason> {
     return new Map(lines.flatMap((l) => { const why = privateByWords(l.text); return why ? [[l.id, why] as const] : []; }));
@@ -53,9 +53,10 @@ export function decodePrivacy(reply: string, lines: readonly ShareLine[]): Map<s
     if (from < 0 || !isRecord(raw) || !Array.isArray(raw.private)) return null;
     const out = new Map<string, PrivateReason>();
     for (const e of raw.private) {
-        if (!isRecord(e)) continue;
-        const line = lines[Number(e.n) - 1];
-        if (line) out.set(line.id, PRIVATE_REASONS.find((r) => r === e.reason) ?? 'personal');
+        const line = isRecord(e) ? lines[Number(e.n) - 1] : undefined;
+        // A finding that names no line cannot be acted on: nothing then counts as checked
+        if (!isRecord(e) || !line) return null;
+        out.set(line.id, PRIVATE_REASONS.find((r) => r === e.reason) ?? 'personal');
     }
     return out;
 }
