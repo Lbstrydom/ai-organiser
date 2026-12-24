@@ -21,7 +21,7 @@ import { en } from '../src/i18n/en';
 import { parseMeetingDocument, type MeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { buildShareCopy } from '../src/services/meetingPipeline/shareCopy';
 import { shareSnapshot } from '../src/services/meetingPipeline/shareVersion';
-import { ShareMeetingModal, type ShareHow } from '../src/ui/modals/ShareMeetingModal';
+import { ShareMeetingModal, type ShareHow, type ShareMeetingOptions } from '../src/ui/modals/ShareMeetingModal';
 import { levelsNote, MINE } from './helpers/levelsNote';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 
@@ -30,10 +30,11 @@ const LABELS = shareLabels({ t: en } as never);
 const parsed = (text: string): MeetingDocument => { const r = parseMeetingDocument(text, { kind: 'meeting', basename: 'x', myNames: MINE }); if (!r.ok) throw new Error(r.error); return r.value; };
 
 type Sent = { how: ShareHow; plain: string };
-function open(over: { doc?: MeetingDocument; leftOut?: string; main?: 'copy' | 'word'; answer?: () => Promise<boolean> } = {}) {
+function open(over: { privacy?: ShareMeetingOptions["privacy"]; doc?: MeetingDocument; leftOut?: string; main?: 'copy' | 'word'; answer?: () => Promise<boolean> } = {}) {
     const sent: Sent[] = [];
     const modal = new ShareMeetingModal({} as never, {
-        t: en, snapshot: shareSnapshot(over.doc ?? parsed(levelsNote()), LABELS), day: '10 December 2026', leftOut: over.leftOut ?? '', main: over.main ?? 'copy',
+        t: en, snapshot: shareSnapshot(over.doc ?? parsed(levelsNote()), LABELS), ...(over.privacy ? { privacy: over.privacy } : {}),
+        day: '10 December 2026', leftOut: over.leftOut ?? '', main: over.main ?? 'copy',
         run: (how, doc) => { sent.push({ how, plain: buildShareCopy(doc, LABELS).plain }); return over.answer ? over.answer() : Promise.resolve(true); },
     });
     modal.open();
@@ -156,5 +157,30 @@ describe('the share window', () => {
         const w = open({ doc: { kind: 'meeting', title: '<b>T</b>', leftOut: [], sections: [{ id: 'glance', blocks: [{ type: 'paragraph', runs: [{ text: '<img src=x>' }] }] }] } });
         expect(w.el.querySelector('img, b')).toBeNull();
         expect(w.text()).toContain('<img src=x>');
+    });
+});
+
+describe('private lines in the share window', () => {
+    beforeEach(() => { document.body.replaceChildren(); });
+    const snapshotIds = () => shareSnapshot(parsed(levelsNote()), LABELS).rows.filter((r) => r.kind === 'line');
+
+    it('waits for the check, unticks what it finds with the reason, and lets the person tick it again', async () => {
+        const line = snapshotIds()[0];
+        const text = line.runs.map((r) => r.text).join('');
+        const w = open({ privacy: { flags: new Map(), check: () => Promise.resolve(new Map([[line.id, 'criticism' as const]])) } });
+        expect(w.button(t.shareCopyButton).disabled).toBe(true);
+        await settle();
+        expect(w.button(t.shareCopyButton).disabled).toBe(false);
+        expect(w.box(text).checked).toBe(false);
+        expect(w.label(text).textContent).toContain(t.sharePrivate.criticism);
+        w.click(text);
+        expect(w.box(text).checked).toBe(true);
+    });
+
+    it('says so when the check cannot run', async () => {
+        const w = open({ privacy: { flags: new Map(), check: () => Promise.resolve(null) } });
+        await settle();
+        expect(w.text()).toContain(t.shareCheckFailed);
+        expect(w.button(t.shareCopyButton).disabled).toBe(false);
     });
 });

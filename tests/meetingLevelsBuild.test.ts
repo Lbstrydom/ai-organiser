@@ -181,3 +181,12 @@ describe('what a real meeting showed', () => {
         expect(got.brief.levels!.topics[0].bullets.map((b) => b.text)).toEqual(['The old wall keeps flooding the path.']);
     });
 });
+
+describe('the reason of another person\'s action', () => {
+    it('stands on the action line, never loose in a topic', () => {
+        const reason = 'The nursery quoted before the frost.';
+        const got = made({ why: { A1: reason }, topics: [topic([{ ...bullet('Ben takes the hedge plants on.'), ids: ['A1'] }])] }, { input: { ...INPUT, reader: ['Carla'] } });
+        expect(got.actions[0].why).toBe(reason);
+        expect(got.brief.levels!.topics.flatMap((t) => t.bullets).map((b) => b.text)).not.toContain(reason);
+    });
+});

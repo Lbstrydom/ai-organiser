@@ -8,7 +8,7 @@ import type { MultiSegmentInput } from './minutes/minutesTypes';
 import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
 import { decodeMinutes, decodeWholeJson, modelRoom, partsRoom, readWhole } from './minutes/wholeReading';
 import { applyCheck, decodeCheck, firstReadingRows } from './minutes/secondCheck';
-import { buildCheckPrompt } from './prompts/meetingCheckPrompts';
+import { buildCheckPrompt, knownTermsBlock, KNOWN_TERMS_RULE } from './prompts/meetingCheckPrompts';
 import { stampsFor } from './meetingPipeline/transcriptFile';
 import { rejoinEvidence, settleEvidence, withDecisionTimes, type NoteSource, type SettledMinutes } from './minutes/minutesEvidence';
 import { presentOwners } from './minutes/presentOwners';
@@ -265,6 +265,8 @@ export interface WholeMinutesRequest {
     myNames?: readonly string[];
     /** Who the person said was at the meeting: only they take on an action in it (see presentOwners); absent: not asked */
     present?: readonly string[];
+    /** The reader's own spellings of names and terms (layouts in levels) */
+    knownTerms?: readonly string[];
     /** Ask what the meeting was about and keep small follow-ups apart */
     meaning: boolean;
     /** Ask what the meeting did with each matter (see FUNCTIONS_SECTION) */
@@ -661,7 +663,8 @@ export class MinutesService {
             ...(whole.functions && whole.agendaPoints ? { agendaPoints: true as const } : {}),
         });
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
-        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words) + myNotesSection(whole.notes);
+        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words) + myNotesSection(whole.notes)
+            + (whole.levels && whole.knownTerms && whole.knownTerms.length > 0 ? `\n\n${KNOWN_TERMS_RULE}\n${knownTermsBlock(whole.knownTerms)}` : '');
         const notes = whole.notes && whole.notes.length > 0 ? whole.notes : null;
         // The notes are part of what was given: a changed note reads anew. None: the input is what it always was.
         const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines, ...(notes ? [notes] : []), ...(whole.functions && whole.agendaPoints ? [{ agendaPoints: whole.agendaPoints }] : []), ...(whole.levels ? [{ levels: true }] : [])]);
@@ -716,7 +719,7 @@ export class MinutesService {
         const budgetMs = Math.min(CHECK_MS, (this.bounds?.end ?? Infinity) - Date.now() - CHECK_SPARE_MS);
         if (budgetMs < CHECK_LEAST_MS) return failed('no time left');
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript.map((s) => s.text).join('\n');
-        const prompt = buildCheckPrompt({ language: outputLanguage, date: input.metadata.date, firstReading: firstReadingRows(first), transcript });
+        const prompt = buildCheckPrompt({ language: outputLanguage, date: input.metadata.date, firstReading: firstReadingRows(first), transcript, ...(whole.knownTerms ? { knownTerms: whole.knownTerms } : {}) });
         const started = Date.now();
         const read = await readWhole({
             ...prompt,

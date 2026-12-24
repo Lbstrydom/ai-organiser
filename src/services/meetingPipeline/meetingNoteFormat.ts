@@ -254,7 +254,8 @@ export function isMyName(owner: string, myNames: readonly string[]): boolean {
 }
 
 /** The action's own words say when ("in January", "next week", "in Q3"): no day can be set, and asking for one reads as if nothing was said */
-const saysWhen = (text: string): boolean => looseTimeOf(text).includes(' ') || /\b(?:(?:in|by|before|during) Q[1-4]|beginning of \d{4})\b/i.test(text);
+const PART_OF_TIME = /\b(?:(?:first|second|third|fourth|last) (?:week|half)|(?:start|beginning|middle|end) of|early|mid|late)[ -](?:of )?(?:January|February|March|April|May|June|July|August|September|October|November|December|next (?:week|month|quarter|year)|the year)\b/i;
+const saysWhen = (text: string): boolean => looseTimeOf(text).includes(' ') || PART_OF_TIME.test(text) || /\b(?:(?:in|by|before|during) Q[1-4]|beginning of \d{4})\b/i.test(text);
 
 export function actionLine(a: MeetingAction, id: string, layout: Layout = 'classic'): string {
     const day = validDue(a.due);

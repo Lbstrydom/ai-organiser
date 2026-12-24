@@ -75,9 +75,6 @@ function keeps(line: string, bullet: string): boolean {
 }
 
 const BOUNDS = { fixedBySeconds: 60 } as const;
-/** The lead of a reason that stands in a topic and not on its action's line */
-const WHY_LEAD = 'Why';
-
 const infoCounts = (news: number, open: number): string =>
     [news > 0 ? `${news} new or changing` : '', open > 0 ? countOf(open, 'question not answered', 'questions not answered') : ''].filter((x) => x !== '').join(' · ') || 'Nothing new or open';
 
@@ -382,46 +379,6 @@ const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p
 })).filter((t) => t.title !== '' && t.bullets[0].text !== '');
 
 /**
- * Of the topics running at one time, the one the matter is about: the only one, or the one that shares clearly the most of its words,
- * two at least. Of two that fit alike neither is known to be its own.
- */
-function fitting(running: readonly Topic[], matter: string): Topic | undefined {
-    if (running.length < 2) return running[0];
-    const words = [...new Set(matterWordsOf(matter))];
-    const share = running.map((t) => {
-        const theirs = matterWordsOf([t.title, ...t.bullets.map((b) => b.text)].join(' '));
-        return words.filter((w) => theirs.some((o) => sameWord(o, w))).length;
-    });
-    const most = Math.max(...share);
-    return most >= 2 && share.filter((n) => n === most).length === 1 ? running[share.indexOf(most)] : undefined;
-}
-
-/**
- * Each reason that stands on no action line goes into a topic: nothing when one says it already, else the topic with a bullet naming the
- * action, else one that was running at the action's time (see {@link fitting}). Returns the ids no topic takes, whose reason stays on the line.
- */
-function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, MeetingAction>, why: ReadonlyMap<string, string>, named: ReadonlyArray<{ text: string; ids: string[] }>, briefed: readonly Topic[]): Set<string> {
-    const open = topics.filter((t) => !briefed.includes(t));
-    const stays = new Set<string>();
-    // Each topic's times as its own bullets give them, read before any reason is added: one reason must not widen it for the next
-    const spans = new Map(open.map((t) => {
-        const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const v = secondsOf(a); return v === null ? [] : [v]; });
-        return [t, times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : null] as const;
-    }));
-    for (const [id, { at, text }] of reasons) {
-        const reason = why.get(id)!;
-        if (topics.some((t) => (t.end?.text && coveredBy(reason, t.end.text)) || t.bullets.some((b) => coveredBy(reason, b.text)))) continue;
-        const tells = new Set(named.filter((n) => n.ids.includes(id)).map((n) => n.text));
-        const s = secondsOf(at);
-        const around = (t: Topic): boolean => { const span = spans.get(t); return s !== null && !!span && s >= span.from && s <= span.to; };
-        const home = open.find((t) => t.bullets.some((b) => tells.has(b.text)) || (t.end?.text !== undefined && tells.has(t.end.text))) ?? fitting(open.filter(around), `${text} ${reason}`);
-        if (home && home.bullets.length < LEVELS_BOUNDS.bullets) home.bullets.push({ lead: WHY_LEAD, text: reason, ...(at ? { at } : {}) });
-        else stays.add(id);
-    }
-    return stays;
-}
-
-/**
  * The note in levels from the checked reading and the topics call's reply; `reply` null: what code makes alone. The action list is the
  * reading's, each with its why; an information meeting keeps only what was asked of the reader.
  */
@@ -441,10 +398,10 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
     const putOff = brief.sections.open.filter((l) => l.label === ITEM_LABEL.later);
     brief.sections.open = brief.sections.open.filter((l) => l.label !== undefined || !putOff.some((p) => tellsMatter(l.text, p.text)));
     const why = whys(reply?.why, x, g);
-    // A why stands on the reader's own actions and on decisions; any other action's reason belongs in its topic
+    // A reason stands on the line it explains, never loose in a topic. Another person's is left off where a topic says it already
     const me = x.input.reader[0]?.trim() ?? '';
-    const others = new Map(kept.filter(({ a, id }) => why.has(id) && !(me !== '' && ownerHeading(a.owner, x.input.reader) === me)).map(({ a, id }) => [id, a]));
-    const actions = kept.map(({ a, id }) => (why.has(id) && !others.has(id) ? { ...a, why: why.get(id)! } : a));
+    const others = new Set(kept.filter(({ a, id }) => why.has(id) && !(me !== '' && ownerHeading(a.owner, x.input.reader) === me)).map(({ id }) => id));
+    const actions = kept.map(({ a, id }) => (why.has(id) ? { ...a, why: why.get(id)! } : a));
     // An ask the reading has already as a task of the reader is that task
     const own = actions.map((a) => a.text);
     const all = [...actions, ...asks.actions.filter((a) => holdersOf(a.text, own).length === 0)];
@@ -526,11 +483,8 @@ export function buildLevels(x: LevelsInput, reply: Record<string, unknown> | nul
         const how = clean(x.source.mitigations?.[l.id ?? ''], LEVELS_BOUNDS.text);
         return how !== '' && g.held(how) ? { ...l, text: `${l.text.replace(/[.\s]+$/, '')}. Mitigation: ${how.replace(/[.\s]+$/, '')}` } : l;
     });
-    // Put into the topics last, so no line above is taken for told because of a reason
-    const stays = placeReasons(levels.topics, others, why, named, briefed);
-    const listed = stays.size === 0 ? all : all.map((a, i) => (i < kept.length && stays.has(kept[i].id) ? { ...a, why: why.get(kept[i].id)! } : a));
-    const moved = [...others.keys()].flatMap((id) => (stays.has(id) ? [] : [why.get(id)!]));
-    if (moved.length > 0) levels.moved = moved;
+    const topicSays = (reason: string): boolean => levels.topics.some((t) => (t.end?.text && coveredBy(reason, t.end.text)) || t.bullets.some((b) => coveredBy(reason, b.text)));
+    const listed = all.map((a, i) => (i < kept.length && others.has(kept[i].id) && a.why && topicSays(a.why) ? { ...a, why: undefined } : a));
     levels.day = x.day ?? '';
     const next = nextDay(reply?.next_meeting, x, g.talk);
     if (next) levels.next = next;
