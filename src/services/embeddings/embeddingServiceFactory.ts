@@ -15,6 +15,8 @@ import { GeminiEmbeddingService } from './geminiEmbeddingService';
 import { CohereEmbeddingService } from './cohereEmbeddingService';
 import { VoyageEmbeddingService } from './voyageEmbeddingService';
 import { getOpenAIEmbeddingsEndpoint, isAzureMode } from '../azure/endpointResolver';
+import { resolvePlainTextKey } from '../apiKeyHelpers';
+import type { AdapterType } from '../adapters';
 import { Result, ok, err } from '../../core/result';
 
 // EmbeddingProvider type is imported from embeddingRegistry.ts
@@ -203,7 +205,7 @@ export interface EmbeddingServiceResolution {
  * Handles API key inheritance and defaults
  *
  * @param settings - Plugin settings
- * @param apiKeyOverride - Optional API key from SecretStorage (takes precedence over settings)
+ * @param apiKeyOverride - The key the caller resolved (`getEmbeddingApiKey`); '' means it found none, and none is looked for here
  * @param cooldown - Optional shared cooldown circuit breaker (D4.2), injected into network providers
  */
 export async function createEmbeddingServiceFromSettings(
@@ -222,15 +224,9 @@ export async function createEmbeddingServiceFromSettings(
     try {
         const provider = settings.embeddingProvider;
 
-        // API key inheritance chain:
-        // 1. apiKeyOverride (from SecretStorage, resolved by caller)
-        // 2. settings.embeddingApiKey (dedicated embedding key in settings)
-        // 3. providerSettings[provider].apiKey (provider-specific key in settings)
-        // 4. cloudApiKey (main LLM key - last resort)
-        const providerKey = (provider in (settings.providerSettings || {}))
-            ? settings.providerSettings?.[provider as keyof typeof settings.providerSettings]?.apiKey
-            : undefined;
-        const apiKey = apiKeyOverride || settings.embeddingApiKey || providerKey || settings.cloudApiKey || '';
+        // Without a caller's answer: the search key, then the search company's key, then the main key ONLY when the
+        // main AI is that same company. The request carries note text, so a key of another company must never start one.
+        const apiKey = apiKeyOverride ?? resolvePlainTextKey(settings, provider as AdapterType, 'embeddingApiKey') ?? '';
 
         // Azure embeddings ride the `openai` provider with an Azure endpoint
         // + 'api-key' auth (plan §3). In Azure mode (any azure-* main provider)
@@ -307,8 +303,8 @@ export async function createEmbeddingServiceFromSettings(
             return { service: result.value, unavailableReason: 'none' };
         }
 
-        // Endpoint for Ollama only (other providers use defaults)
-        const endpoint = provider === 'ollama' ? settings.localEndpoint : undefined;
+        // Endpoint for Ollama only (other providers use defaults). The setting holds the chat address; the service adds its own path.
+        const endpoint = provider === 'ollama' ? settings.localEndpoint?.trim().replace(/(\/(v1|api)(\/.*)?)?\/*$/, '') : undefined;
 
         const service = createEmbeddingService({
             provider,

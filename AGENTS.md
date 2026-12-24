@@ -581,10 +581,10 @@ Read frontmatter through `metadataCache`. Commands write through `applyNoteEdit`
 - Verify `plugin.vectorStore` exists before calling RAG methods
 - Provide graceful fallback if RAG unavailable
 
-**API Key Inheritance Chain**:
-1. `plugin.settings.embeddingApiKey` (explicit embedding key)
-2. `plugin.settings.providerSettings[provider]?.apiKey` (provider-specific key)
-3. `plugin.settings.cloudApiKey` (main LLM API key)
+**API Key Inheritance Chain** (`getEmbeddingApiKey`, SecretStorage first, then the settings):
+1. The search key (`embeddingApiKey`)
+2. A key of the search company (`providerSettings[provider]?.apiKey`)
+3. The main key, only when the main AI is that same company. Never one company's key for another; without a key nothing is sent
 
 
 ## Testing Approach

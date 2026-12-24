@@ -9,6 +9,7 @@ import AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
 import { noticeWithSettingsLink } from '../utils/noticeUtils';
+import { embeddingUnavailableText } from '../services/embeddings/embeddingUnavailable';
 import { ManageIndexModal } from '../ui/modals/ManageIndexModal';
 import { FolderScopePickerModal } from '../ui/modals/FolderScopePickerModal';
 import { SearchResult } from '../services/vector/types';
@@ -713,6 +714,12 @@ export function registerSemanticSearchCommands(plugin: AIOrganiserPlugin): void 
 
             if (!plugin.vectorStore) {
                 new Notice(plugin.t.messages.vectorStoreFailed);
+                return;
+            }
+
+            // Without a service a search finds nothing and would read as "no results".
+            if (!plugin.embeddingService) {
+                noticeWithSettingsLink(plugin, embeddingUnavailableText(plugin, plugin.t.modals.unifiedChat.embeddingMissing));
                 return;
             }
 

@@ -164,18 +164,6 @@ exports[`request fidelity golden > direct claude 1`] = `
     ],
     "url": "https://api.anthropic.com/v1/messages",
   },
-  "embeddings": {
-    "body": {
-      "encoding_format": "float",
-      "input": "hello",
-      "model": "text-embedding-3-small",
-    },
-    "headers": [
-      "Authorization: Bearer sk-ant-key",
-      "Content-Type: application/json",
-    ],
-    "url": "https://api.openai.com/v1/embeddings",
-  },
 }
 `;
 

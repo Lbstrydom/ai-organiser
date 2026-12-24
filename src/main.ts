@@ -95,8 +95,9 @@ import { ALL_DOCUMENT_EXTENSIONS } from './core/constants';
 import { IEmbeddingService, createEmbeddingServiceFromSettings } from './services/embeddings';
 import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
-import { EMBEDDING_PROVIDER_TO_SECRET_ID, PLUGIN_SECRET_IDS } from './core/secretIds';
-import { getAzureApiKey, resolveEndpoint } from './services/apiKeyHelpers';
+import { PLUGIN_SECRET_IDS } from './core/secretIds';
+import { getAzureApiKey, getEmbeddingApiKey, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
+import { embeddingUnavailableText } from './services/embeddings/embeddingUnavailable';
 import { isAzureMode, getOpenAIEmbeddingsEndpoint } from './services/azure/endpointResolver';
 import { ProviderProfile, resolveProviderProfile } from './services/providerProfile';
 import { NullLLMService } from './services/llm/nullLLMService';
@@ -636,7 +637,7 @@ export default class AIOrganiserPlugin extends Plugin {
             const apiKey = await this.resolveEmbeddingApiKey(snap);
             // A different provider, model or endpoint now: abandon without publishing (the save that changed it re-inits).
             if (stale()) return true;
-            const { service, unavailableReason } = await createEmbeddingServiceFromSettings(snap, apiKey || undefined, this.embeddingCooldown);
+            const { service, unavailableReason } = await createEmbeddingServiceFromSettings(snap, apiKey ?? '', this.embeddingCooldown);
             // Abandoned: a newer call, an unload, or the settings changed meanwhile. The service built for it is not left running.
             if (stale()) {
                 await service?.dispose();
@@ -651,7 +652,7 @@ export default class AIOrganiserPlugin extends Plugin {
             if (!surfaceDenials) {
                 // no notice
             } else if (!service && unavailableReason === 'local-onnx-not-consented') {
-                new Notice(this.t.messages.localOnnxNotConsented);
+                new Notice(embeddingUnavailableText(this, this.t.messages.localOnnxNotConsented), 12000);
             } else if (!service && unavailableReason === 'local-onnx-load-failed') {
                 // audit-caught (M7): this is a DIFFERENT failure than not-consented
                 // — the user already granted consent, but the package/model itself
@@ -719,36 +720,12 @@ export default class AIOrganiserPlugin extends Plugin {
      * Resolve embedding API key via SecretStorage inheritance chain
      */
     private async resolveEmbeddingApiKey(settings: AIOrganiserPlugin['settings'] = this.settings): Promise<string | null> {
-        const provider = settings.embeddingProvider;
-
-        // Azure embeddings ride the `openai` provider but use the shared Azure
-        // Foundry key (never the personal OpenAI key). Plan §3 — any azure-*
-        // main provider routes openai-embeddings to Azure. No silent fallback:
-        // in Azure mode return the Azure key (or null), never the personal-key
-        // chain below — the factory surfaces "Azure embeddings not configured".
-        if (provider === 'openai' && isAzureMode(settings)) {
-            return await getAzureApiKey(this, 'azure-openai');
-        }
-
-        const secretId = EMBEDDING_PROVIDER_TO_SECRET_ID[provider];
-
-        return await this.secretStorageService.resolveApiKey({
-            primaryId: PLUGIN_SECRET_IDS.EMBEDDING,
-            providerFallback: secretId ? provider as AdapterType : undefined,
-            useMainKeyFallback: true,
-            plainTextFallback: {
-                primaryKey: settings.embeddingApiKey,
-                providerKey: settings.providerSettings?.[provider as keyof typeof settings.providerSettings]?.apiKey,
-                mainCloudKey: settings.cloudApiKey
-            }
-        });
+        return await getEmbeddingApiKey(this, settings);
     }
 
     private async getProviderApiKey(type: AdapterType): Promise<string> {
-        // First check SecretStorage, then fallback to settings
-        const secretKey = await this.secretStorageService.getProviderKey(type);
-        if (secretKey) return secretKey;
-        return this.settings.providerSettings?.[type]?.apiKey || this.settings.cloudApiKey;
+        // SecretStorage first, then the settings. The main key only for the main provider: never one company's key for another.
+        return await this.secretStorageService.getProviderKey(type) || resolvePlainTextKey(this.settings, type) || '';
     }
 
     /**

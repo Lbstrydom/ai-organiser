@@ -1,0 +1,217 @@
+/**
+ * A key of one company never reaches another company.
+ *
+ * Every case builds the real plugin wiring (settings, key store, embedding factory, network adapter) with fake keys and
+ * looks at the requests themselves: which address was called, and whether a key or the note text was in it.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ requests: [] as Array<{ url: string; headers?: Record<string, string>; body?: string }>, notices: [] as string[] }));
+vi.mock('obsidian', async () => ({
+    ...await import('./mocks/obsidian'),
+    Notice: class { constructor(m: unknown) { h.notices.push(String(m)); } hide(): void { /* not shown in a test */ } },
+    requestUrl: (p: { url: string }) => {
+        h.requests.push(p);
+        return Promise.resolve({ status: 401, json: {}, text: '', headers: {} });
+    },
+}));
+
+import { App } from 'obsidian';
+import AIOrganiserPlugin from '../src/main';
+import { en } from '../src/i18n/en';
+import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
+import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../src/core/secretIds';
+import { SecretStorageService } from '../src/services/secretStorageService';
+import { createEmbeddingServiceFromSettings } from '../src/services/embeddings';
+import { getAudioTranscriptionApiKey, getEmbeddingApiKey, getFlashcardProviderConfig, getQuickPeekProviderConfig } from '../src/services/apiKeyHelpers';
+import { embeddingUnavailableText } from '../src/services/embeddings/embeddingUnavailable';
+import { MockSecretStorage } from './mocks/mockSecretStorage';
+
+const NOTE = 'PRIVATE NOTE TEXT';
+const MAIN = 'FAKE-MAIN-KEY';
+
+interface Inner {
+    initializeEmbeddingService(clearIndex?: boolean, surfaceDenials?: boolean): Promise<boolean>;
+    applyEmbeddingSettings(changed: boolean): Promise<void>;
+    getProviderApiKey(type: string): Promise<string>;
+}
+
+function makePlugin(settings: Partial<AIOrganiserSettings>, secrets: Record<string, string> = {}, storage = true): AIOrganiserPlugin {
+    const app = new App();
+    const store = new MockSecretStorage();
+    for (const [id, value] of Object.entries(secrets)) void store.setSecret(id, value);
+    if (storage) (app as unknown as { secretStorage: unknown }).secretStorage = store;
+    const plugin = new AIOrganiserPlugin(app as never, { id: 't', version: '1.0.0', name: 'T', author: 'T', minAppVersion: '0.0.0', description: 'T' });
+    plugin.settings = { ...structuredClone(DEFAULT_SETTINGS), featureFlags: { 'semantic-search': true }, ...settings };
+    plugin.t = en;
+    plugin.secretStorageService = new SecretStorageService(app as never, plugin as never);
+    return plugin;
+}
+
+/** Start the search service the way the plugin does and embed one note with it. */
+async function embedNote(plugin: AIOrganiserPlugin): Promise<void> {
+    await (plugin as unknown as Inner).initializeEmbeddingService();
+    await plugin.embeddingService?.generateEmbedding(NOTE);
+}
+const sentAnywhere = (): string => JSON.stringify(h.requests);
+
+beforeEach(() => { h.requests.length = 0; h.notices.length = 0; });
+
+describe('search never borrows the main key of another company', () => {
+    const mains = [['claude', STANDARD_SECRET_IDS.ANTHROPIC], ['gemini', STANDARD_SECRET_IDS.GOOGLE_AI]] as const;
+
+    it.each(mains)('main %s with the key in secret storage, search on OpenAI: no request', async (main, secretId) => {
+        const plugin = makePlugin({ cloudServiceType: main, embeddingProvider: 'openai' }, { [secretId]: MAIN });
+        await embedNote(plugin);
+        expect(plugin.embeddingService).toBeNull();
+        expect(h.requests).toEqual([]);
+    });
+
+    it.each(mains)('main %s with the key in plain settings, search on OpenAI: no request, with or without secret storage', async (main) => {
+        for (const storage of [true, false]) {
+            const plugin = makePlugin({ cloudServiceType: main, cloudApiKey: MAIN, embeddingProvider: 'openai' }, {}, storage);
+            await embedNote(plugin);
+            expect(plugin.embeddingService).toBeNull();
+        }
+        expect(h.requests).toEqual([]);
+    });
+
+    it('the factory on its own does not take the main key either', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingProvider: 'openai' });
+        expect((await createEmbeddingServiceFromSettings(plugin.settings)).service).toBeNull();
+    });
+
+    it('main OpenAI, search on Cohere, Voyage, Gemini or OpenRouter: no request', async () => {
+        for (const embeddingProvider of ['cohere', 'voyage', 'gemini', 'openrouter'] as const) {
+            await embedNote(makePlugin({ cloudServiceType: 'openai', cloudApiKey: MAIN, embeddingProvider }, { [STANDARD_SECRET_IDS.OPENAI]: MAIN }));
+        }
+        expect(h.requests).toEqual([]);
+    });
+
+    it('company Azure with search on Gemini: the Azure key does not go to Google', async () => {
+        await embedNote(makePlugin({ cloudServiceType: 'azure-claude', embeddingProvider: 'gemini' }, { [PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY]: MAIN }));
+        expect(h.requests).toEqual([]);
+    });
+
+    it('a copy of the main key that an older version stored as the search key is not used', async () => {
+        await embedNote(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' },
+            { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN }));
+        await embedNote(makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingApiKey: MAIN, embeddingProvider: 'openai' }));
+        expect(h.requests).toEqual([]);
+        // The search company's own key behind the copy is still found.
+        await embedNote(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' },
+            { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN, [STANDARD_SECRET_IDS.OPENAI]: 'FAKE-OPENAI' }));
+        expect(h.requests).toHaveLength(1);
+        expect(h.requests[0].headers?.Authorization).toBe('Bearer FAKE-OPENAI');
+        expect(sentAnywhere()).not.toContain(MAIN);
+    });
+
+    it('a main company changed during the key lookup does not hand its key over', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'openai', embeddingProvider: 'openai' }, { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN });
+        const lookup = getEmbeddingApiKey(plugin);
+        plugin.settings.cloudServiceType = 'claude';
+        expect(await lookup).toBeNull();
+    });
+});
+
+describe('what already worked still works', () => {
+    it.each([
+        ['the main AI is the search company (secret)', { cloudServiceType: 'openai' }, { [STANDARD_SECRET_IDS.OPENAI]: 'FAKE-OK' }],
+        ['the main AI is the search company (plain)', { cloudServiceType: 'openai', cloudApiKey: 'FAKE-OK' }, {}],
+        ['search has its own key (secret)', { cloudServiceType: 'claude', cloudApiKey: MAIN }, { [PLUGIN_SECRET_IDS.EMBEDDING]: 'FAKE-OK' }],
+        ['search has its own key (plain)', { cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingApiKey: 'FAKE-OK' }, {}],
+        ['a key of the search company is stored', { cloudServiceType: 'claude', cloudApiKey: MAIN, providerSettings: { openai: { apiKey: 'FAKE-OK' } } }, {}],
+        ['a compatible service shares one key with search', { cloudServiceType: 'openai-compatible', cloudApiKey: 'FAKE-OK', embeddingApiKey: 'FAKE-OK' }, {}],
+    ] as Array<[string, Partial<AIOrganiserSettings>, Record<string, string>]>)('%s', async (_name, settings, secrets) => {
+        await embedNote(makePlugin({ embeddingProvider: 'openai', ...settings }, secrets));
+        expect(h.requests.map((r) => [r.url, r.headers?.Authorization])).toEqual([['https://api.openai.com/v1/embeddings', 'Bearer FAKE-OK']]);
+        expect(h.notices).toEqual([]);
+    });
+
+    it('company Azure uses its own key and address', async () => {
+        await embedNote(makePlugin({ cloudServiceType: 'azure-claude', embeddingProvider: 'openai', cloudApiKey: MAIN, azureOpenAIEndpoint: 'https://example.openai.azure.com' },
+            { [PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY]: 'FAKE-AZURE' }));
+        expect(h.requests).toHaveLength(1);
+        expect(new URL(h.requests[0].url).host).toBe('example.openai.azure.com');
+        expect(h.requests[0].headers?.['api-key']).toBe('FAKE-AZURE');
+        expect(sentAnywhere()).not.toContain(MAIN);
+    });
+
+    it('company Azure without an Azure key sends nothing', async () => {
+        await embedNote(makePlugin({ cloudServiceType: 'azure-claude', embeddingProvider: 'openai', cloudApiKey: MAIN, azureOpenAIEndpoint: 'https://example.openai.azure.com' },
+            { [STANDARD_SECRET_IDS.OPENAI]: 'FAKE-PERSONAL' }));
+        expect(h.requests).toEqual([]);
+    });
+
+    it('Ollama needs no key and is asked at its own address, not under the chat address', async () => {
+        await embedNote(makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingProvider: 'ollama', embeddingModel: 'nomic-embed-text' }));
+        expect(h.requests.map((r) => r.url)).toEqual(['http://localhost:11434/api/embeddings']);
+        expect(sentAnywhere()).not.toContain(MAIN);
+    });
+
+    it('built-in search on this computer needs no key', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingProvider: 'local-onnx', embeddingModel: 'Xenova/all-MiniLM-L6-v2', enableLocalOnnxEmbeddings: true });
+        const { service } = await createEmbeddingServiceFromSettings(plugin.settings, '');
+        expect(service).not.toBeNull();
+        expect(h.requests).toEqual([]);
+    });
+});
+
+describe('without a usable key the person is told once', () => {
+    const affected = (): AIOrganiserPlugin => makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' }, { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN });
+
+    it('a changed search setting shows one message that says what to do; starting and unrelated saves show none', async () => {
+        const plugin = affected();
+        await (plugin as unknown as Inner).initializeEmbeddingService(false, false); // plugin start
+        await (plugin as unknown as Inner).applyEmbeddingSettings(false);            // an unrelated save
+        await (plugin as unknown as Inner).applyEmbeddingSettings(false);
+        expect(h.notices).toEqual([]);
+        await (plugin as unknown as Inner).applyEmbeddingSettings(true);
+        expect(h.notices).toHaveLength(1);
+        expect(h.notices[0]).toContain(en.guidance['search-key-missing'].nextStep);
+    });
+
+    it('losing the key by a change of main AI keeps the stored index', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'openai', cloudApiKey: 'FAKE-OK', embeddingProvider: 'openai' });
+        await (plugin as unknown as Inner).initializeEmbeddingService(false, false);
+        const updateEmbeddingService = vi.fn(async (_service: unknown, _clear: boolean) => undefined);
+        plugin.vectorStoreService = { updateEmbeddingService } as never;
+        plugin.settings.cloudServiceType = 'claude';
+        plugin.settings.cloudApiKey = MAIN;
+        await (plugin as unknown as Inner).applyEmbeddingSettings(false);
+        expect(updateEmbeddingService.mock.calls).toEqual([[null, false]]);
+        expect(h.notices).toHaveLength(1);
+        await (plugin as unknown as Inner).applyEmbeddingSettings(false);
+        expect(h.notices).toHaveLength(1);
+    });
+
+    it('the search windows show the same advice, and keep their own text for other causes', () => {
+        const advice = `${en.guidance['search-key-missing'].message} ${en.guidance['search-key-missing'].nextStep}`;
+        expect(embeddingUnavailableText(affected(), 'other')).toBe(advice);
+        expect(embeddingUnavailableText(makePlugin({ embeddingProvider: 'ollama' }), 'other')).toBe('other');
+        expect(embeddingUnavailableText(makePlugin({ cloudServiceType: 'azure-openai', embeddingProvider: 'openai' }), 'other')).toBe('other');
+    });
+});
+
+describe('the same rule elsewhere: a plain-text main key stays with its company', () => {
+    const plainClaude = { cloudServiceType: 'claude', cloudApiKey: MAIN } as const;
+
+    it('transcription, flashcards and Quick peek', async () => {
+        const plugin = makePlugin({ ...plainClaude, audioTranscriptionProvider: 'openai', flashcardProvider: 'openai', quickPeekProvider: 'gemini' });
+        expect(await getAudioTranscriptionApiKey(plugin)).toBeNull();
+        expect(await getFlashcardProviderConfig(plugin)).toBeNull();
+        expect(await getQuickPeekProviderConfig(plugin)).toBeNull();
+    });
+
+    it('the phone fallback', async () => {
+        const plugin = makePlugin(plainClaude) as unknown as Inner;
+        expect(await plugin.getProviderApiKey('openai')).toBe('');
+        expect(await plugin.getProviderApiKey('claude')).toBe(MAIN);
+    });
+
+    it('the same company still gets its key', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'openai', cloudApiKey: 'FAKE-OK', audioTranscriptionProvider: 'openai', flashcardProvider: 'openai' });
+        expect((await getAudioTranscriptionApiKey(plugin))?.key).toBe('FAKE-OK');
+        expect((await getFlashcardProviderConfig(plugin))?.apiKey).toBe('FAKE-OK');
+    });
+});

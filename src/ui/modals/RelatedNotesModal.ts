@@ -5,6 +5,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import type AIOrganiserPlugin from '../../main';
 import { RAGService } from '../../services/ragService';
 import { isFeatureEnabled } from '../../services/featureService';
+import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { SearchResult } from '../../services/vector/types';
 
 export class RelatedNotesModal extends Modal {
@@ -129,7 +130,13 @@ export class RelatedNotesModal extends Modal {
             return;
         }
 
-        if (!this.plugin.embeddingService || !this.plugin.vectorStore || !this.ragService) {
+        if (!this.plugin.embeddingService) {
+            this.statusEl.setText(embeddingUnavailableText(this.plugin, this.plugin.t.messages.vectorStoreFailed));
+            this.listEl.empty();
+            return;
+        }
+
+        if (!this.plugin.vectorStore || !this.ragService) {
             this.statusEl.setText(this.plugin.t.messages.vectorStoreFailed);
             this.listEl.empty();
             return;

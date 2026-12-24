@@ -1,5 +1,5 @@
 import type AIOrganiserPlugin from '../main';
-import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../core/secretIds';
+import { PLUGIN_SECRET_IDS, PROVIDER_TO_SECRET_ID, STANDARD_SECRET_IDS } from '../core/secretIds';
 import type { AdapterType } from './adapters';
 import { PROVIDER_DEFAULT_MODEL, PROVIDER_ENDPOINT } from './adapters/providerRegistry';
 import type { AIOrganiserSettings } from '../core/settings';
@@ -129,7 +129,7 @@ interface ResolveOptions {
 }
 
 /** Resolve API key via plain-text settings fallback chain (no SecretStorage). */
-function resolvePlainTextKey(
+export function resolvePlainTextKey(
     settings: AIOrganiserSettings,
     provider: AdapterType,
     primaryPlainTextKey?: keyof AIOrganiserSettings
@@ -144,6 +144,41 @@ function resolvePlainTextKey(
         return settings.cloudApiKey;
     }
     return null;
+}
+
+/**
+ * The key for search (text embeddings): the search key, then a key of the search company, then the main key when the main
+ * AI IS that company. Null when there is none. In Azure mode OpenAI embeddings use the Azure key and nothing else.
+ *
+ * Versions without secret storage copied the main key into the search key, whatever its company. Such a copy is skipped.
+ * Not for a compatible service: it has no company of its own, so one key for both can be right.
+ */
+export async function getEmbeddingApiKey(
+    plugin: AIOrganiserPlugin,
+    settings: AIOrganiserSettings = plugin.settings,
+): Promise<string | null> {
+    const provider = settings.embeddingProvider;
+    if (provider === 'openai' && isAzureMode(settings)) return await getAzureApiKey(plugin, 'azure-openai');
+
+    const secrets = plugin.secretStorageService;
+    const main = settings.cloudServiceType;
+    // Voyage has no chat provider, so it is not an AdapterType; the lookups below then find nothing for it.
+    const target = provider as AdapterType;
+    const resolve = (withSearchKey: boolean): Promise<string | null> => secrets.resolveApiKey({
+        primaryId: withSearchKey ? PLUGIN_SECRET_IDS.EMBEDDING : undefined,
+        providerFallback: target,
+        useMainKeyFallback: main === target,
+        plainTextFallback: {
+            primaryKey: withSearchKey ? settings.embeddingApiKey : undefined,
+            providerKey: settings.providerSettings?.[target]?.apiKey,
+            mainCloudKey: settings.cloudApiKey,
+        },
+    });
+
+    const key = await resolve(true);
+    if (!key || main === target || main === 'openai-compatible' || !PROVIDER_TO_SECRET_ID[main]) return key;
+    const mainKey = await secrets.getProviderKey(main) || resolvePlainTextKey(settings, main);
+    return key === mainKey ? await resolve(false) : key;
 }
 
 /**
