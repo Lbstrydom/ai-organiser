@@ -20,6 +20,8 @@ import { lintLevels } from './levelsRender';
 import { putDocuments, takeDocuments } from './meetingDocs/documentBlock';
 import { putTaskLists, takeTaskLists } from './meetingDocs/taskBlock';
 import { stripNamesWaiting } from './namesWaitingBlock';
+import { withTypedTasks, type TypedTask } from './join/placeholderText';
+import { withoutPending } from './join/pendingUpdate';
 
 export const MEETING_CSS_CLASS = 'ai-organiser-meeting';
 
@@ -88,7 +90,7 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     const adds: Record<string, string> = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
     // The brief layout is bound to the note by its property, written together with its content (plan D5, D6), through the one YAML-aware
     // seam for that property; then "Your move" is made from the action lines as written
-    const done = (text: string): WritePlan => {
+    const finish = (text: string): WritePlan => {
         if (layout === 'levels') text = toOrderTwo(text, opts.myNames);
         if (!brief) {
             // A note that already names another layout (a template, a copied note) would have its actions looked for under another heading
@@ -99,8 +101,17 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
         }
         const keyed = withLayoutKey(text, layout);
         if (keyed === null) return { kind: 'refuse', code: 'plaud-process-note-changed' };
-        const made = finalizeBrief(keyed, brief, opts.myNames);
+        const typed = withTypedTasks(keyed, entry.meetingId, opts.typedTasks ?? [], opts.myNames);
+        if (!typed.ok) return { kind: 'refuse', code: typed.error };
+        const made = finalizeBrief(typed.value.text, brief, opts.myNames);
         return made.ok ? { kind: 'write', text: made.value } : { kind: 'refuse', code: made.error };
+    };
+    // Tasks typed in a note that was joined before the summary: in the list from its first writing, before "Your move" is made from it
+    const done = (text: string): WritePlan => {
+        const plan = finish(text);
+        if (plan.kind !== 'write') return plan;
+        const typed = brief ? ok({ text: plan.text }) : withTypedTasks(plan.text, entry.meetingId, opts.typedTasks ?? [], opts.myNames);
+        return typed.ok ? { kind: 'write', text: withoutPending(typed.value.text, opts.seenUpdate ?? null) } : { kind: 'refuse', code: typed.error };
     };
     if (isUntouchedImport(body)) {
         // Keep the title and the audio embed, then the rendered sections. The importer's heading (a bare timestamp without a Plaud
@@ -121,7 +132,7 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
 }
 
 /** `documents`: meeting documents are on here, so a documents block in the note is not the person's own text. */
-export type WriteOptions = RenderOptions & { documents?: boolean; /** The same for shared task lists. */ taskLists?: boolean };
+export type WriteOptions = RenderOptions & { documents?: boolean; /** The same for shared task lists. */ taskLists?: boolean; /** Open tasks of the notes that joined this meeting */ typedTasks?: readonly TypedTask[]; /** The `aio-update` the content was made with */ seenUpdate?: string | null };
 
 export interface WriterPorts {
     readText(path: string): Promise<Result<string | null>>;
@@ -180,7 +191,7 @@ export async function writeMeetingNote(entry: JournalEntry, content: NoteContent
 
 // ---- regenerate: only the two owned blocks -----------------------------------------------------------------------------------------
 
-const BLOCKS: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE]];
+export const BLOCKS: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE]];
 
 /** The span of one owned block (open marker line through close marker), or null when the note lacks it. */
 export function blockSpan(text: string, open: string, close: string): { start: number; end: number } | null {

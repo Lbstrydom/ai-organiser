@@ -49,7 +49,7 @@ import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetCh
 import type { LevelsSource } from './levelsBuild';
 import { keepLevelsBrief, type LevelsKept } from './levelsKeep';
 import { decodeWholeJson, modelRoom, readWhole } from '../minutes/wholeReading';
-import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
+import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriteOptions, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { removePropertyText } from '../../utils/frontmatterBlock';
 import { dueFor, fencedLines, hasStoredBrief, isLevels, isStoredLayout, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
@@ -109,7 +109,10 @@ import type { SameCall } from './callTranscripts';
 import { transcriptText } from './transcriptSourceText';
 import { checkImportFolder, meetingDocumentsOn, meetingTaskListOn } from '../plaudImport/plaudGate';
 import { isRecord } from '../../utils/typeGuards';
-import { bufferOf, isoDay } from '../../utils/smallHelpers';
+import { bufferOf, isoDay, oneAtATimeByKey } from '../../utils/smallHelpers';
+import { archivedTasks } from './join/placeholderText';
+import { pendingOf, withoutPending } from './join/pendingUpdate';
+import { keepEmbeds } from './join/keepEmbeds';
 
 /** A remake with saved names that replaces an untouched Actions list; `committed` is the note as written. */
 interface NamedSwap { untouched: string; written: ReadonlyArray<{ person: string; line: string }> | null; committed?: string }
@@ -1055,6 +1058,7 @@ export class ProcessingRuntime {
             return done;
         }
         const myNames = this.plugin.settings.meetingMyNames;
+        const seen = pendingOf(text.value);
         let committed: string | null = null;
         const baseline = text.value;
         const own = await appLinesOf(this.recordPorts(), entry.meetingId, baseline);
@@ -1070,9 +1074,9 @@ export class ProcessingRuntime {
                 if (swap && !stillUntouched(current)) return err('plaud-process-note-changed');
                 const now = renderFor(current);
                 const done = remadeNote(current, now.rendered, { layout: now.layout, lean, untouched: swap ? untouched : null }, myNames);
-                committed = done.ok ? done.value : null;
+                committed = done.ok ? this.withDropped(current, done.value, seen) : null;
                 replaced = current;
-                return done.ok ? ok({ content: done.value }) : err(done.error);
+                return done.ok && committed !== null ? ok({ content: committed }) : err(done.ok ? 'plaud-process-note-changed' : done.error);
             },
         }, { result: { own } });
         // A swap runs inside the review's lock, so no decision is taken on these actions while they are replaced.
@@ -1373,7 +1377,7 @@ export class ProcessingRuntime {
                         // person edited is left as it is, and the move still goes ahead
                         if (!now.layout) { const moved = refreshFromStore(out, store, mine, current); bottomKept = moved.kept; return ok({ content: moved.text }); }
                         const done = finishRemake(current, out, now.layout, mine);
-                        return done.ok ? ok({ content: done.value }) : err(done.error);
+                        return done.ok ? ok({ content: this.withDropped(current, done.value, w.rendered === undefined ? null : pendingOf(w.baseline)) }) : err(done.error);
                     };
                     const next = now.rendered === undefined ? current : replaceOwnedBlocks(current, now.rendered);
                     if (next === null) return err('plaud-process-note-changed');
@@ -1959,7 +1963,34 @@ export class ProcessingRuntime {
         return written;
     }
 
-    private writeContent(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt'>): Promise<Result<JournalEntry>> {
+    /** What the person dropped into a part the app writes stays, and what was added is no longer waiting when this summary has read it. */
+    private withDropped(current: string, next: string, seen: string | null): string {
+        return meetingDocumentsOn(this.plugin.settings) ? withoutPending(keepEmbeds(current, next), seen) : next;
+    }
+
+    /** Joins and the first write of one meeting's note take turns, so a typed task never falls between them. */
+    readonly perMeeting = oneAtATimeByKey();
+    /** The `aio-update` each meeting's note had when its content was made: only that one is answered by writing it */
+    private readonly seenUpdate = new Map<string, string | null>();
+
+    /** Before anything is read for the first summary: what is added later waits for the next one. */
+    private async seeUpdate(entry: JournalEntry, noteText: string | null): Promise<void> {
+        const read = noteText === null ? await this.vault.readText(entry.notePath) : ok(noteText);
+        this.seenUpdate.set(entry.meetingId, read.ok && read.value !== null ? pendingOf(read.value) : null);
+    }
+
+    private async writeContent(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt'>): Promise<Result<JournalEntry>> {
+        if (!meetingDocumentsOn(this.plugin.settings) || !entry.transcriptPath) return this.writeContentNow(entry, content, names, {});
+        const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
+        return this.perMeeting(entry.meetingId, async () => {
+            const file = await this.myNotes.read(meeting);
+            // A notes file that cannot be read may hold tasks: the note waits, as it does when it is made
+            if (!file.ok) return err('meeting-notes-remake-unreadable');
+            return this.writeContentNow(entry, content, names, { typedTasks: file.value ? archivedTasks(file.value.text) : [], seenUpdate: this.seenUpdate.get(entry.meetingId) ?? null });
+        });
+    }
+
+    private writeContentNow(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt'>, joined: Pick<WriteOptions, 'typedTasks' | 'seenUpdate'>): Promise<Result<JournalEntry>> {
         const plugin = this.plugin;
         const tp = (): TranscribePorts => this.transcribePorts();
         // The heading the importer wrote, from its own record: only that heading may be replaced by the generated title.
@@ -1982,7 +2013,7 @@ export class ProcessingRuntime {
             now: () => new Date(),
             ...names,
         }, {
-            myNames: plugin.settings.meetingMyNames,
+            myNames: plugin.settings.meetingMyNames, ...joined,
             ...(meetingDocumentsOn(plugin.settings) ? { documents: true } : {}), ...(meetingTaskListOn(plugin.settings) ? { taskLists: true } : {}),
             ...(entry.transcriptPath ? { transcriptPath: entry.transcriptPath } : {}),
             // Today's rendering and the one before 2026-12-14, so a recording imported earlier is still retitled.
@@ -2103,11 +2134,11 @@ export class ProcessingRuntime {
     }
 
     /**
-     * The person's notes after the meeting, for the reading: only while Tell this note what changed is on. No file: none, and the note is
+     * The person's notes after the meeting, for the reading: only while Tell this note what changed or Add to this meeting is on. No file: none, and the note is
      * made as it always was. A file that is there but cannot be read is an error, never taken for none.
      */
     private async notesOf(entry: JournalEntry): Promise<Result<MyNoteEntry[]>> {
-        if (entry.kind !== 'meeting' || !entry.transcriptPath || !noteChangesOn(this.plugin.settings)) return ok([]);
+        if (entry.kind !== 'meeting' || !entry.transcriptPath || !(noteChangesOn(this.plugin.settings) || meetingDocumentsOn(this.plugin.settings))) return ok([]);
         const file = await this.myNotes.read({ meetingId: entry.meetingId, transcriptPath: entry.transcriptPath });
         if (!file.ok) { logger.warn('MeetingPipeline', `The notes of a meeting could not be read for its remake (${file.error})`); return err('meeting-notes-remake-unreadable'); }
         if (file.value === null) return ok([]);
@@ -2227,6 +2258,7 @@ export class ProcessingRuntime {
         // A note that cannot be read is no note without an agenda: stop, as any other read failure does.
         if (noteNow && !noteNow.ok) return err(noteNow.error);
         const noteText = noteNow?.ok ? noteNow.value : null;
+        if (!again && meetingDocumentsOn(plugin.settings)) await this.seeUpdate(entry, noteText);
         const layout = entry.kind !== 'meeting' ? 'classic' : target ?? firstWriteLayout(plugin.settings, noteText);
         const agendaRead = functions ? await this.agendaOf(entry.notePath, noteText, signal) : { points: [] };
         const agenda = agendaRead.points;

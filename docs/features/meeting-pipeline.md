@@ -123,9 +123,51 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 - **Nothing is cut so that it reads as whole.** The prompt asks for shorter headings and figure values (`SECTIONS_ASKS`) than the stored bounds allow. Longer text ends at its last whole sentence or with an ellipsis; a figure value stops at its first clause or the figure is dropped.
 - **Detailed minutes** lose the title they were generated with (the imported file's name, `withoutMinutesTitle`) and header fields that are only `TBC` (`defuseMinutes`).
 
+### A note made during the meeting, and files dropped into the meeting note (2026-12-23)
+
+Part of `meetingDocuments`, no setting of its own; off is byte-identical. One window, **Add to this meeting**, takes everything around a
+meeting. Code: `meetingPipeline/join/`, `ui/components/JoinSection.ts`, `ui/meetingFilesLine.ts`, `commands/meetingJoinCommands.ts`.
+
+- **Which note** (`placeholders.ts`, pure; one rule for the hold, the suggestions and the day window): the times in the names of its pictures and
+  handwritten pages, then the time between begun and last change that lies in a call, then nearness; 10 minutes before to 60 after, last 14
+  days only. A creation time later than the change or than a picture in the note is an arrival by sync and does not count. A note begun within
+  5 minutes before a call is for that call. `sure` = every time there is points to one call. Embed links are followed, never a folder. No file
+  is read. A recording known by its day alone gets a note of that
+  day, only when no timed recording fits. It is only ever a suggestion; nothing joins without a click. **This note belongs to a meeting…**
+  works from the note, also before the recording is there. The answer is one property in the note, `aio-for-meeting`.
+- **The hold** (`meetingHold.ts`): a suggested or marked note is left alone by the capture inbox (skip reason `for-meeting`), the sweep and
+  filing until the person decides, and it is always listed on the waiting page, on a phone too. A note the keep-out rules cover is neither
+  shown nor held. **A new reader of inbox notes must ask `heldForMeeting`.**
+- **Joining** (`joinNote.ts`), in this order, each step repeatable: the body goes whole, as typed, into My notes between two marks that hold
+  its hash; the open tasks go into the note's actions (identity: the meeting and the words, so a second try adds none); both are read back;
+  only then does the note go to the trash, and only while it is still the text that was read. There is no journal: the placeholder stays
+  until all is in. A summary not made yet takes the tasks at its first write (`typedTasks`); joins and that write take turns (`perMeeting`).
+  Undo makes the note again first, then takes back only what nobody touched since.
+- **A handwritten page** (a picture named by the sketch pad, or any picture the person says is one) is the person's own words, not a slide: read
+  to text (`buildHandwritingPrompt`; `[unreadable]` instead of a guess), shown beside the picture to correct, and only then written with the page
+  into My notes as typed lines are, its tasks among the actions once (`usePage`: words first, then tasks and the page's name in one edit). A
+  page used again takes the place of its own part while nobody edited that part. A page written on after it was used is not noticed by itself.
+- **The day in one window** (`MatchNotesModal.ts`, `matchNotes.ts`), from the waiting page with two notes or more: clear pairs filled in, the
+  others a question, one button. Words (title, invite, first five minutes said) are compared here only, on this computer, and only choose what
+  is offered first. A note is never split over two calls. Nothing is sent from it. Only the last join of a meeting can be undone.
+- The names window says which files and pages are not used yet, so the first summary has them.
+- **`aio-update`** in the meeting note says its summary has not read what was added. A remake takes off only the mark it started from.
+- **Not used yet** (`fileStates.ts`; only while `meetingNoteFunctions` is on, because without it no summary reads them): files embedded in the note or in its My notes that no property names. `aio-other-files` lists those used
+  another way or left out by the person. The quiet line under the title offers them; it is drawn, never written. A file dropped into a part the
+  app writes moves below that part when it is written again (`keepEmbeds`).
+- **What a file is**: a picture with an attendee heading and at least two people goes to the invite as pending (`attendeeText.ts`), nobody is
+  ticked or renamed. Agenda and task list as below, anything else is read with the meeting. One click changes a guess.
+- **The press is the consent**: the line and the join button name who reads the files. The window sends by itself only for that same provider,
+  only plain context, and never a picture while keep-out words are set.
+- Text files (`.txt`, `.md`, `.csv`) are read here (`textReader.ts`); a note the app owns is refused. `.xls`, `.heic` and `.gif` are not read:
+  the window says what to save them as. A file from outside the vault is copied to the attachment folder when it is sent.
+- On a phone the note can be made, marked, opened and let go; joining needs the desktop.
+- **A slide is not read for its structure.** Tested on two meetings (2026-12-23): numbered rows helped where the talk names rows by number, and
+  a spoken action was lost in the other, so documents still help with names and figures only.
+
 ### Slides and documents as meeting context (2026-12-16)
 
-Setting `meetingDocuments`, default off, desktop only. **Add documents to this meeting** (command, right-click on a meeting note, or
+Setting `meetingDocuments`, default off, desktop only. **Add to this meeting** (command, right-click on a meeting note, or
 "Documents: Add" in the names window) takes PowerPoint, Word and PDF files, a downloaded Google Slides or Docs file, or pictures
 (PNG, JPEG, WebP, and a screenshot pasted with Ctrl+V), or Excel workbooks (`.xlsx`), and puts
 into the note only the extracts that were spoken about and that the person ticked. Code: `meetingPipeline/meetingDocs/`,
@@ -148,7 +190,7 @@ once off, the window then stops to show the choice before it compares the agenda
 named with the meeting (`aio-agenda`, `aio-documents`) and the Regenerate path runs, which keeps actions, ticks and hand edits. A picture
 is never saved: what is named is the app's own document file with the text read from it (`meetingDocs/pictureFile.ts`; only a whole,
 unchanged file of this meeting is accepted, and keep-out and protected rules apply). A picture that is not the agenda is read for names
-and figures only, never pointed to or copied. If the remake fails or must wait for names, the naming is taken back (`undoNamed`, only
+and figures only, never pointed to or copied. If the remake fails, the naming is taken back; when the meeting still waits for its speakers' names it stays, for the first summary (`undoNamed`, only
 while the note is unchanged) and the window says the note was not changed. The window says before the press that the transcript is sent
 again. A picture that was added earlier has the same choice under "Already in the note"; choosing the agenda there renames its link,
 sets the frontmatter (`changeRoles`) and runs the same remake, without reading the picture again.
@@ -473,7 +515,7 @@ model or the call fails, today's way runs.
     It says nothing for a meeting under 15 minutes, with fewer than six timed items, with fewer than half of its items placed, with less than half of it clear, or where one thing fills it all. It never measures who spoke how long.
     **Brief notes have no How it went line** (2026-12-21): it came and went between remakes of one recording. A brief stores `detail.shape` as '' and never renders one, a brief stored with one included; the classic minutes keep the line (`leanMinutes` outline).
   - *Documents read with the meeting* (`documentContext.ts`): with the setting on, a deck, report or PDF in **Add documents to
-    this meeting** is not compared or copied, and a picture is named by its own text file. It is named in the note (`aio-documents`, a list of up to 6 vault links, beside `aio-agenda`) in one
+    this meeting** is not compared or copied, and a picture is named by its own text file. It is named in the note (`aio-documents`, a list of up to 20 vault links (`MAX_MEETING_DOCUMENTS`), beside `aio-agenda`) in one
     `applyNoteEdit` write, which also takes out an unchanged earlier part of that file, and the window runs the remake. At every remake the files are
     read as text (no pictures, no model call) and used three bounded ways, while the minutes still come only from the talk:
     the names, terms and figures (`wordsOf`, at most 6,000 characters) go into the reading after the cached system prompt, only to spell
@@ -481,7 +523,7 @@ model or the call fails, today's way runs.
     the talk around its time, weighted by how few places share them, named only with a clear margin), as `(12:40, slide 7)`; and where such a
     line's percentage, amount or day differs from the only one of that kind on its slide, "Check these" lists it (`differences`: "Said 15%,
     slide 7 shows 50%"). Names are not compared. The glance shows one `**Documents:**` line with links. A document that cannot be read is
-    left out with a notice (`meeting-documents-unreadable`); a seventh is refused (`meeting-documents-too-many`). A picture's file gives
+    left out with a notice (`meeting-documents-unreadable`); one more is refused (`meeting-documents-too-many`). A picture's file gives
     names and figures only: no pointer, figure check or Documents line comes from it. Spreadsheets and shared task lists keep their own flow.
 - **A person named for a task owns it** (`settleOwner`), also when they were not in the meeting: "Maria will prepare the slides" comes before the owner in the answer, and no speaker takes their place. The name stays as it was said. Code acts on plain words only and only in English; whether "I asked Maria" gives her the task is the model's to judge, because a word list took tasks away from people who had said yes. Two people with that name leave the owner open. Those, and an answer that named someone else, are in `ownerOpen` and under "Check these".
 

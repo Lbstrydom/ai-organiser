@@ -17,6 +17,10 @@ export interface SketchStroke {
     };
 }
 
+/** A stroke as it is kept: what was drawn, without what is worked out from it. */
+export type StoredStroke = Pick<SketchStroke, 'color' | 'width' | 'points'>;
+const MAX_UNDO = 500;
+
 /** Squared distance from point (px,py) to line segment (ax,ay)→(bx,by) */
 function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
     const dx = bx - ax;
@@ -42,7 +46,10 @@ function clampPressure(value: number): number {
 
 export class StrokeManager {
     private strokes: SketchStroke[] = [];
-    private redoStack: SketchStroke[] = [];
+    /** The page before each change, and after each one taken back: Clear and the eraser are undone like a stroke. */
+    private past: SketchStroke[][] = [];
+    private future: SketchStroke[][] = [];
+    private erasing = false;
     private currentStroke: SketchStroke | null = null;
     private nextId = 1;
 
@@ -73,13 +80,35 @@ export class StrokeManager {
         if (!this.currentStroke) return null;
         const stroke = this.currentStroke;
         this.currentStroke = null;
-        this.strokes.push(stroke);
-        this.redoStack = [];
+        this.change([...this.strokes, stroke]);
         return stroke;
     }
 
     cancelCurrentStroke(): void {
         this.currentStroke = null;
+    }
+
+    private change(next: SketchStroke[]): void {
+        this.past.push(this.strokes);
+        if (this.past.length > MAX_UNDO) this.past.shift();
+        this.future = [];
+        this.strokes = next;
+    }
+
+    /** What the eraser takes in one movement is one step to undo. */
+    endErase(): void {
+        this.erasing = false;
+    }
+
+    /** A page read from its file or kept on the device: nothing to undo yet. */
+    load(strokes: readonly StoredStroke[]): void {
+        this.clear();
+        this.past = [];
+        this.strokes = strokes.filter((s) => s.points.length > 0).map((s) => ({
+            ...s, id: this.nextId++,
+            bounds: s.points.reduce((b, p) => ({ minX: Math.min(b.minX, p.x), minY: Math.min(b.minY, p.y), maxX: Math.max(b.maxX, p.x), maxY: Math.max(b.maxY, p.y) }),
+                { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }),
+        }));
     }
 
     eraseAt(x: number, y: number, padding = 12): boolean {
@@ -95,8 +124,9 @@ export class StrokeManager {
 
             // Point-level hit test: check distance to each segment
             if (this.hitTestStroke(stroke, x, y, padding)) {
-                this.strokes.splice(i, 1);
-                this.redoStack = [];
+                const next = this.strokes.filter((_, at) => at !== i);
+                if (this.erasing) this.strokes = next; else this.change(next);
+                this.erasing = true;
                 return true;
             }
         }
@@ -123,26 +153,27 @@ export class StrokeManager {
         return false;
     }
 
-    undo(): SketchStroke | null {
-        const stroke = this.strokes.pop() || null;
-        if (stroke) {
-            this.redoStack.push(stroke);
-        }
-        return stroke;
+    undo(): boolean {
+        const before = this.past.pop();
+        if (!before) return false;
+        this.future.push(this.strokes);
+        this.strokes = before;
+        return true;
     }
 
-    redo(): SketchStroke | null {
-        const stroke = this.redoStack.pop() || null;
-        if (stroke) {
-            this.strokes.push(stroke);
-        }
-        return stroke;
+    redo(): boolean {
+        const after = this.future.pop();
+        if (!after) return false;
+        this.past.push(this.strokes);
+        this.strokes = after;
+        return true;
     }
 
     clear(): void {
-        this.strokes = [];
-        this.redoStack = [];
         this.currentStroke = null;
+        this.erasing = false;
+        if (this.strokes.length > 0) this.change([]);
+        this.future = [];
     }
 
     hasContent(): boolean {
@@ -150,11 +181,11 @@ export class StrokeManager {
     }
 
     canUndo(): boolean {
-        return this.strokes.length > 0;
+        return this.past.length > 0;
     }
 
     canRedo(): boolean {
-        return this.redoStack.length > 0;
+        return this.future.length > 0;
     }
 
     getStrokes(): readonly SketchStroke[] {
@@ -165,20 +196,5 @@ export class StrokeManager {
         return this.currentStroke;
     }
 
-    /** Bounding box of all committed strokes, or null if empty. */
-    getContentBounds(): { minX: number; minY: number; maxX: number; maxY: number } | null {
-        if (this.strokes.length === 0) return null;
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        for (const stroke of this.strokes) {
-            minX = Math.min(minX, stroke.bounds.minX);
-            minY = Math.min(minY, stroke.bounds.minY);
-            maxX = Math.max(maxX, stroke.bounds.maxX);
-            maxY = Math.max(maxY, stroke.bounds.maxY);
-        }
-        return { minX, minY, maxX, maxY };
-    }
 }
 

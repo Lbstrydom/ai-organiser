@@ -94,9 +94,10 @@ function agendaLines(agenda: NonNullable<DocPart['agenda']>, notRead: number): s
     return out;
 }
 
-const PLACE: Record<DocumentKind, string> = { pptx: 'Slide', docx: 'Section', pdf: 'Page', image: 'Picture', xlsx: 'Sheet' };
-const PLACES: Record<DocumentKind, string> = { pptx: 'slides', docx: 'sections', pdf: 'pages', image: 'pictures', xlsx: 'sheets' };
+const PLACE: Record<DocumentKind, string> = { pptx: 'Slide', docx: 'Section', pdf: 'Page', image: 'Picture', xlsx: 'Sheet', text: 'Part' };
+const PLACES: Record<DocumentKind, string> = { pptx: 'slides', docx: 'sections', pdf: 'pages', image: 'pictures', xlsx: 'sheets', text: 'parts' };
 const IN_SHEET = 'In the sheet';
+const IN_FILE = 'In the file';
 const FROM_PICTURE = 'Read by AI from the picture';
 const LABEL: Record<DocumentKind, Record<PartKind, string>> = {
     pptx: {
@@ -111,6 +112,7 @@ const LABEL: Record<DocumentKind, Record<PartKind, string>> = {
         text: 'On the page', table: 'In a table on the page', chart: 'In a chart on the page', diagram: 'In a diagram on the page',
         picture: 'Read by AI from a picture of the page', notes: 'In the notes (may not have been shown)',
     },
+    text: { text: IN_FILE, table: IN_FILE, chart: IN_FILE, diagram: IN_FILE, picture: IN_FILE, notes: IN_FILE },
     xlsx: { text: IN_SHEET, table: IN_SHEET, chart: IN_SHEET, diagram: IN_SHEET, picture: IN_SHEET, notes: IN_SHEET },
     image: { text: FROM_PICTURE, table: FROM_PICTURE, chart: FROM_PICTURE, diagram: FROM_PICTURE, picture: FROM_PICTURE, notes: FROM_PICTURE },
 };

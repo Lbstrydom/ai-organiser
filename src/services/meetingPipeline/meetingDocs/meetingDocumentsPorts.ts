@@ -14,6 +14,9 @@ import { getMaxContentCharsForModel, getModelOutputLimit } from '../../tokenLimi
 import { describeLlm, egressMismatch, resolveMeetingEgress } from '../meetingEgress';
 import { meetingGuardPolicy } from '../meetingPolicy';
 import { meetingFunctionsOn } from '../meetingFunctions';
+import { createPlaudVaultPort } from '../../plaudImport/plaudWriter';
+import { loadInvite, saveInvite } from '../people/inviteStore';
+import { sameFullName } from '../people/personName';
 import { DocumentSources, nodeDisk } from './documentSources';
 import { drawPieces } from './picturePieces';
 import { inAnyFolder, MeetingDocumentsService, type DocumentsPorts } from './meetingDocumentsService';
@@ -105,6 +108,19 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
         saveDocumentFile: async (near, name, text) => {
             const runtime = plugin.plaudImport?.processing;
             return runtime ? runtime.saveDocumentFile(near, name, text) : err('meeting-docs-file-not-saved');
+        },
+        keepInvited: (meetingId, rows) => {
+            const invite = loadInvite(app, meetingId);
+            const had = [...invite.invited, ...invite.pending].map((i) => i.name);
+            const fresh = rows.filter((r, i) => !had.some((h) => sameFullName(h, r.name)) && !rows.slice(0, i).some((x) => sameFullName(x.name, r.name)));
+            return fresh.length === 0 || saveInvite(app, meetingId, { ...invite, pending: [...invite.pending, ...fresh] }) ? fresh.length : null;
+        },
+        bringIn: async (name, bytes, notePath) => {
+            try {
+                const path = await app.fileManager.getAvailablePathForAttachment(name, notePath);
+                const made = await createPlaudVaultPort(plugin).createAudio(path, bytes);
+                return made.ok ? ok(path) : err('meeting-docs-copy-failed');
+            } catch { return err('meeting-docs-copy-failed'); }
         },
         recipient: () => describeLlm(plugin.settings),
         consentStale: async () => {

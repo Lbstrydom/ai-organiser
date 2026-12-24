@@ -20,7 +20,7 @@ const NOT_SAID: Readonly<Partial<Record<AgendaState, string>>> = { discussed: 'd
 const CHECK_POINT_CHARS = 80;
 
 const PAGES: Record<DocumentKind, [string, string]> = {
-    pptx: ['slide', 'slides'], docx: ['section', 'sections'], pdf: ['page', 'pages'], image: ['picture', 'pictures'], xlsx: ['sheet', 'sheets'],
+    pptx: ['slide', 'slides'], docx: ['section', 'sections'], pdf: ['page', 'pages'], image: ['picture', 'pictures'], xlsx: ['sheet', 'sheets'], text: ['part', 'parts'],
 };
 
 /** A line without its case, punctuation, spacing and leading bullet: two lines that read the same are the same text. */
@@ -212,6 +212,9 @@ export function documentFileText(meetingId: string, id: string, title: string, b
     const head = `---\naio-document-of: ${meetingId}\naio-document-id: ${id}\n`;
     return `${head}aio-document-sum: ${checksum(`${head}---\n${rest}`)}\n---\n${rest}`;
 }
+
+/** The file of the vault it says it was read from (see `documentFileText`) */
+export const documentSourceOf = (text: string): string | null => /^Source: \[\[([^\]\n]+)\]\]\r?$/m.exec(text)?.[1] ?? null;
 
 /** The properties of a document file read as frontmatter (the first block only), and whether its text still is what the app wrote. */
 export function readDocumentFile(text: string): { id: string; of: string; whole: boolean } | null {

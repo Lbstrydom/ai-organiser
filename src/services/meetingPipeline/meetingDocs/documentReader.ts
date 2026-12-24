@@ -13,6 +13,7 @@ import { MAX_PICTURE_PIXELS, pictureSize } from './documentPictures';
 import { PICTURE_EXTENSIONS } from './documentSources';
 import { planPieces } from './picturePieces';
 import { readWorkbook } from './sheetReader';
+import { readText, TEXT_EXTENSIONS, type TextSection } from './textReader';
 import { choosePictures, MAX_PICTURES_PER_RUN, MIN_DOC_HEIGHT_PX, MIN_DOC_WIDTH_PX, type PictureCandidate } from './pictureChoice';
 
 export const MAX_PLACES = 500;
@@ -37,6 +38,7 @@ export interface ReaderPorts {
 export function documentKindOf(name: string): DocumentKind | null {
     const ext = name.split('.').pop()?.toLowerCase();
     if (ext !== undefined && PICTURE_EXTENSIONS.includes(ext)) return 'image';
+    if (ext !== undefined && TEXT_EXTENSIONS.includes(ext)) return 'text';
     return ext === 'pptx' || ext === 'docx' || ext === 'pdf' || ext === 'xlsx' ? ext : null;
 }
 
@@ -70,6 +72,7 @@ export async function readDocument(name: string, bytes: Uint8Array, options: Rea
     if (!kind) return err('meeting-docs-unreadable');
     if (bytes.length > (ports.zipLimits ?? ZIP_LIMITS).maxFileBytes) return err('meeting-docs-too-large');
     if (kind === 'image') return readPicture(bytes);
+    if (kind === 'text') return readText(name, bytes, textDocument);
     if (kind === 'xlsx') return readWorkbook(bytes, options.signal, ports.zipLimits ?? ZIP_LIMITS);
     try {
         const read = kind === 'pdf' ? await readPdf(bytes, options, ports) : await readOffice(kind, bytes, options, ports);
@@ -124,6 +127,14 @@ function capPlace(place: Place, counts: ReadCounts): void {
     }
     place.parts = out;
     if (cut) counts.shortened++;
+}
+
+/** A text file's parts, capped as every other document's; what did not fit is counted. */
+function textDocument(sections: readonly TextSection[]): ReadDocument {
+    const counts: ReadCounts = { ...emptyCounts(), total: sections.length, unread: Math.max(0, sections.length - MAX_PLACES) };
+    const places = sections.slice(0, MAX_PLACES).map((s, i): Place => ({ n: i + 1, title: s.title.slice(0, MAX_PART_CHARS), parts: s.text === '' ? [] : [{ kind: 'text', text: s.text }] }));
+    for (const p of places) capPlace(p, counts);
+    return { kind: 'text', places, pictures: [], counts, hasNotes: false };
 }
 
 /** Chooses the pictures, loads their bytes and removes the parts of the others. */

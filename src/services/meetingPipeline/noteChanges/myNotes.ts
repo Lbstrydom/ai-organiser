@@ -5,6 +5,7 @@
  * once. The person may edit the file: a line without a day or an id is read with day '' and an id from its text. Pure.
  */
 import { plainLine } from '../meetingNoteFormat';
+import { archiveLines, isEmbedOnly, typedTask } from '../join/placeholderText';
 
 export const NOTES_PROPERTY = 'aio-notes-of';
 /** One entry, at most this long */
@@ -79,9 +80,10 @@ export function makeEntry(day: string, raw: string): MyNoteEntry | null {
 
 const entryLine = (e: MyNoteEntry): string => `- ${e.day === '' ? '' : `${e.day}${SEP}`}${e.text} ^${e.id}`;
 
-function readEntry(raw: string): MyNoteEntry | null {
-    const line = raw.trim();
-    if (line === '' || /^#/.test(line)) return null;
+/** `typed`: a line of a note that joined the meeting, where a heading or a line that begins with a tag is the person's words too. */
+function readEntry(raw: string, typed = false): MyNoteEntry | null {
+    const line = typed ? raw.trim().replace(/^#{1,6}\s+/, '') : raw.trim();
+    if (line === '' || (!typed && /^#/.test(line))) return null;
     let body = line.replace(/^[-*+]\s+/, '');
     const id = ID.exec(` ${body}`)?.[1];
     if (id) body = ` ${body}`.replace(ID, '').trim();
@@ -100,14 +102,19 @@ function frontmatterOf(text: string): { meetingId: string; end: number } | null 
     return value === '' ? null : { meetingId: value, end: fm[0].length };
 }
 
-/** Null: not a notes file. Every line of the body that says something is an entry; an id seen twice counts once. */
+/**
+ * Null: not a notes file. Every line of the body that says something is an entry; an id seen twice counts once. In the part of a note that was
+ * joined to the meeting, a picture's own line says nothing to a reader of words and an open task is an action of the note already: neither is one.
+ */
 export function parseMyNotes(text: string): MyNotes | null {
     const fm = frontmatterOf(text);
     if (!fm) return null;
     const seen = new Set<string>();
     const entries: MyNoteEntry[] = [];
-    for (const raw of text.slice(fm.end).split(/\r?\n/)) {
-        const e = readEntry(raw);
+    for (const { line, from, code } of archiveLines(text.slice(fm.end))) {
+        if (from !== null && (isEmbedOnly(line) || (!code && typedTask(line) !== null))) continue;
+        const e = readEntry(line, from !== null);
+        if (from !== null && e?.text.replace(/[…\s]/g, '') === '') continue;
         if (!e || seen.has(e.id)) continue;
         seen.add(e.id);
         entries.push(e);

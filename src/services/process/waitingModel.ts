@@ -8,6 +8,8 @@ import { startsWithDate } from '../../utils/dateInTitle';
 import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
 import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
 import { plural } from '../../utils/plural';
+import type { MeetingPlaceholders } from '../meetingPipeline/join/meetingHold';
+import type { Placeholder } from '../meetingPipeline/join/placeholders';
 import type { ProcessGroup, ProcessGroupResult, ProcessItem } from './processProjection';
 
 /** Rows drawn per group before "Show more". */
@@ -73,6 +75,33 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
     // Newest first; the title keeps equal days in a stable order.
     out.sort((a, b) => b.sort.localeCompare(a.sort) || a.title.localeCompare(b.title) || (a.sourceId < b.sourceId ? -1 : 1));
     return out.map(({ sort: _sort, ...item }) => item);
+}
+
+/**
+ * The notes made during a meeting, each right under its meeting. One meeting is one thing to do, so such a line is counted only when its
+ * meeting has no row of its own. A note the person marked and no recording has come for stands at the end, so nothing is held unseen.
+ */
+export function withPlaceholders(
+    items: readonly ProcessItem[], notes: MeetingPlaceholders, titles: ReadonlyMap<string, string>,
+    text: { looksLike: string; sameDay: string; waits: string },
+): ProcessItem[] {
+    if (notes.suggested.length + notes.waiting.length === 0) return [...items];
+    const line = (p: Placeholder, listed: boolean): ProcessItem => ({
+        sourceId: `note:${p.path}`, group: 'meetings', title: p.title, detail: (p.sameDay ? text.sameDay : text.looksLike).replace('{meeting}', () => titles.get(p.meetingId) ?? ''),
+        actions: ['join', 'notMeeting', 'open'], route: { type: 'join', path: p.path, meetingId: p.meetingId }, path: p.path, ...(listed ? { uncounted: true } : {}),
+    });
+    const out: ProcessItem[] = [];
+    const placed = new Set<string>();
+    for (const item of items) {
+        out.push(item);
+        for (const p of notes.suggested) if (p.meetingId === item.sourceId) { out.push(line(p, true)); placed.add(p.path); }
+    }
+    for (const p of notes.suggested) if (!placed.has(p.path)) out.push(line(p, false));
+    for (const w of notes.waiting) out.push({
+        sourceId: `note:${w.path}`, group: 'meetings', title: w.title, detail: text.waits, actions: ['join', 'notMeeting', 'open'],
+        route: { type: 'join', path: w.path, meetingId: null }, path: w.path, uncounted: true,
+    });
+    return out;
 }
 
 export interface FileRef { path: string; basename: string; ctime: number }

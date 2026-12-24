@@ -65,6 +65,8 @@ export interface CaptureDeps {
     isSwept(path: string, text: string): Promise<boolean>;
     /** AI hand-backs are left to their own review (see `ScanDeps.skipHandbacks`). */
     skipHandbacks?(): boolean;
+    /** A note that waits for its meeting (see `ScanDeps.forMeeting`). */
+    forMeeting?(path: string): boolean;
     /** Import Plaud meetings is on: a linked transcript is read only while it is (omitted: never) */
     plaudActive?(): boolean;
     /** The folders a linked Plaud transcript is read from (omitted or empty: none) */
@@ -340,6 +342,7 @@ async function stillAllowed(deps: CaptureDeps, cap: ScannedCapture, extra?: stri
         if (exclusionReason(cap.id, read.value, policy)) return 'excluded';
         if (deps.skipHandbacks?.() === true && looksLikeHandback(read.value)) return 'handback';
         if (hasMeetingClaim(read.value)) return 'meeting-pipeline';
+        if (deps.forMeeting?.(cap.id) === true) return 'for-meeting';
     }
     if (extra !== undefined && machineTextExclusion(cap.id, extra, policy)) return 'excluded';
     return null;

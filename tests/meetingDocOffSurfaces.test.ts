@@ -20,7 +20,7 @@ describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcr
         // One entry for adding to a meeting: the command itself stays out of search, and goes with its setting
         expect(picker(true, true)).not.toContain(ID);
         expect(picker(true, true)).toContain('add-to-meeting');
-        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== 'add-to-meeting'));
+        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== 'add-to-meeting' && x !== 'note-for-meeting'));
     });
 
     it('is not announced when its feature is turned on', () => {
@@ -33,7 +33,7 @@ describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcr
         const plugin = {
             t: en, settings: { ...DEFAULT_SETTINGS }, register: vi.fn(), plaudImport: { names: { meetingOf: () => 'm1' } }, registerEvent: vi.fn(),
             addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => commands.set(c.id, c),
-            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': '11111111-1111-4111-8111-111111111111', 'aio-note-type': 'meeting', source: 'plaud' } }) } },
+            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, vault: { on: vi.fn() }, metadataCache: { on: vi.fn(), getFileCache: () => ({ frontmatter: { 'aio-meeting-id': '11111111-1111-4111-8111-111111111111', 'aio-note-type': 'meeting', source: 'plaud' } }) } },
         };
         registerPlaudImportCommands(plugin as never);
         expect(commands.get(ID)?.checkCallback?.(true)).toBe(false);

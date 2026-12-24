@@ -36,6 +36,9 @@ export function describeLlm(s: Pick<AIOrganiserPlugin['settings'], 'serviceType'
     return { provider: s.cloudServiceType, host: hostOf(s.cloudEndpoint) || '', deployment: s.cloudModel };
 }
 
+/** A recipient as a button or a line names it. */
+export const recipientName = (r: Recipient): string => [r.provider, r.deployment].filter((x) => x !== '').join(' · ');
+
 /** Who a plain transcription with this key and endpoint goes to (pure). */
 export function transcriptionRecipient(stt: { provider: string; azureEndpoint?: string } | null): Recipient | null {
     return stt ? { provider: stt.provider, host: hostOf(stt.azureEndpoint) || FIXED_HOSTS[stt.provider] || '', deployment: '' } : null;

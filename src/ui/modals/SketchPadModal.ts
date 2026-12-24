@@ -1,20 +1,37 @@
-import { Editor, Modal, Notice, Platform, TFile, setIcon } from 'obsidian';
-import getStroke from 'perfect-freehand';
+/**
+ * The sketch pad: a page to write on with a pen, a finger or a mouse. It saves as you go: after each stroke on this device, and into the
+ * picture file on closing, on the next page and when the app goes to the background. There is no way out of it that loses what was written.
+ */
+import { Modal, Notice, Platform, TFile, setIcon } from 'obsidian';
 import AIOrganiserPlugin from '../../main';
-import { getSketchOutputFullPath } from '../../core/settings';
-import { insertAtCursor } from '../../utils/editorUtils';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { withBusyIndicator } from '../../utils/busyIndicator';
-import { StrokeManager, type SketchStroke } from '../../services/sketch/strokeManager';
-import { buildSketchEmbed, cropCanvasToContent, exportSketchToVault } from '../../services/sketch/sketchExport';
+import { StrokeManager } from '../../services/sketch/strokeManager';
+import { sketchPages, type SavedPage, type SketchPages, type SketchPlace } from '../../services/sketch/sketchExport';
+import type { SketchPage } from '../../services/sketch/sketchDraft';
+import { drawPage, drawStroke, PAGE_HEIGHT, PAGE_WIDTH } from '../../services/sketch/sketchRender';
+import type { Result } from '../../core/result';
 import { VisionService } from '../../services/visionService';
 
 type SketchTool = 'pen' | 'eraser';
 
-const CANVAS_WIDTH = 4096;
-const CANVAS_HEIGHT = 3072;
 /** CSS display size = half backing for retina-quality rendering */
-const CANVAS_CSS_WIDTH = CANVAS_WIDTH / 2;
-const CANVAS_CSS_HEIGHT = CANVAS_HEIGHT / 2;
+const CANVAS_CSS_WIDTH = PAGE_WIDTH / 2;
+const CANVAS_CSS_HEIGHT = PAGE_HEIGHT / 2;
+/** At most one write to the device in this time */
+const KEEP_MS = 400;
+/** The hand lies on the page for a moment after the pen was lifted */
+const PALM_MS = 700;
+/** A pen that was seen once is there for good: the next pad does not have to learn it again. */
+let penSeen = false;
+
+export interface SketchTarget {
+    /** The note new pages go into; null for a saved page opened on its own */
+    note: string | null;
+    place: SketchPlace | null;
+    /** A saved page to write on */
+    saved?: { page: SketchPage; background: ImageBitmap | null };
+}
 
 interface ToolButtonRefs {
     undo?: HTMLButtonElement;
@@ -25,21 +42,41 @@ interface ToolButtonRefs {
 
 export class SketchPadModal extends Modal {
     private canvasEl!: HTMLCanvasElement;
+    private wrapEl!: HTMLElement;
     private ctx!: CanvasRenderingContext2D;
+    /** The finished strokes, so that a frame draws only the one under the pen */
+    private base!: CanvasRenderingContext2D;
+    private repaint = true;
+    private readonly pages: SketchPages;
+    private page: SketchPage | null;
+    private background: ImageBitmap | null;
+    private keepTimer: number | null = null;
+    /** Written on since the last save */
+    private dirty = false;
+    /** The last save of this page, under way or done: closing waits for it also when nothing was written since */
+    private saving: Promise<Result<SavedPage>> | null = null;
+    private penAt = 0;
+    private pan: { id: number; x: number; y: number } | null = null;
+    private digitise = false;
+    private readonly cleanups: Array<() => void> = [];
     private strokeManager = new StrokeManager();
     private pointerId: number | null = null;
     private activeTool: SketchTool = 'pen';
     private activeColor: string;
     private activeWidth: number;
-    private stylusSeen = false;
+    private pointerType = '';
     private renderQueued = false;
     private buttonRefs: ToolButtonRefs = {};
 
     constructor(
         private plugin: AIOrganiserPlugin,
-        private editor: Editor
+        private target: SketchTarget
     ) {
         super(plugin.app);
+        this.pages = sketchPages(plugin);
+        this.page = target.saved?.page ?? null;
+        this.background = target.saved?.background ?? null;
+        if (this.page) this.strokeManager.load(this.page.strokes);
         this.activeColor = plugin.settings.sketchDefaultPenColour;
         this.activeWidth = plugin.settings.sketchDefaultPenWidth;
     }
@@ -48,55 +85,134 @@ export class SketchPadModal extends Modal {
         const t = this.plugin.t.sketch;
         this.contentEl.empty();
         this.contentEl.addClass('ai-organiser-sketch-modal');
-        if (Platform.isMobile) {
-            this.modalEl.addClass('ai-organiser-sketch-mobile');
-        }
+        this.modalEl.addClass(Platform.isMobile ? 'ai-organiser-sketch-mobile' : 'ai-organiser-sketch-window');
 
         const header = this.contentEl.createEl('div', { cls: 'ai-organiser-sketch-toolbar' });
         this.createMainButtons(header);
         this.createStyleButtons(header);
 
-        const canvasWrap = this.contentEl.createEl('div', { cls: 'ai-organiser-sketch-canvas-wrap' });
-        this.canvasEl = canvasWrap.createEl('canvas', { cls: 'ai-organiser-sketch-canvas' });
-        this.canvasEl.width = CANVAS_WIDTH;
-        this.canvasEl.height = CANVAS_HEIGHT;
+        this.wrapEl = this.contentEl.createEl('div', { cls: 'ai-organiser-sketch-canvas-wrap' });
+        this.canvasEl = this.wrapEl.createEl('canvas', { cls: 'ai-organiser-sketch-canvas' });
+        this.canvasEl.width = PAGE_WIDTH;
+        this.canvasEl.height = PAGE_HEIGHT;
         this.canvasEl.setCssProps({ '--dynamic-width': `${CANVAS_CSS_WIDTH}px` });
         this.canvasEl.setCssProps({ '--dynamic-height': `${CANVAS_CSS_HEIGHT}px` });
         this.canvasEl.addClass('ai-organiser-touch-none');
 
+        const under = this.contentEl.ownerDocument.createElement('canvas');
+        under.width = PAGE_WIDTH;
+        under.height = PAGE_HEIGHT;
         const ctx = this.canvasEl.getContext('2d');
-        if (!ctx) {
+        const base = under.getContext('2d');
+        if (!ctx || !base) {
             new Notice(t.saveFailed || 'Failed to initialize sketch canvas');
             this.close();
             return;
         }
         this.ctx = ctx;
+        this.base = base;
         this.bindPointerEvents();
+        const doc = this.contentEl.ownerDocument;
+        const hidden = (): void => { if (doc.visibilityState !== 'hidden') return; this.finishStroke(); void this.save(); };
+        doc.addEventListener('visibilitychange', hidden);
+        this.cleanups.push(() => doc.removeEventListener('visibilitychange', hidden));
         this.render();
     }
 
+    /** Every way out comes here: Done, Escape, a tap outside, the back gesture. */
     onClose(): void {
-        if (this.canvasEl) {
-            this.canvasEl.removeEventListener('pointerdown', this.onPointerDown);
-            this.canvasEl.removeEventListener('pointermove', this.onPointerMove);
-            this.canvasEl.removeEventListener('pointerup', this.onPointerUpOrCancel);
-            this.canvasEl.removeEventListener('pointercancel', this.onPointerUpOrCancel);
-            this.canvasEl.removeEventListener('pointerleave', this.onPointerUpOrCancel);
-        }
+        this.finishStroke();
+        const page = this.snapshot();
+        const saving = this.save();
+        const digitise = this.digitise;
+        for (const c of this.cleanups.splice(0)) c();
         this.contentEl.empty();
+        if (!saving && page) this.pages.closed(page.start);
+        void saving?.then(async (saved) => {
+            if (page) this.pages.closed(page.start);
+            if (!saved.ok) return;
+            if (saved.value.inNote) new Notice(this.plugin.t.sketch.saved);
+            if (digitise || (this.plugin.settings.sketchAutoDigitise && this.target.saved === undefined)) await this.digitiseFile(saved.value.file);
+        });
+    }
+
+    // ---- keeping what was written ------------------------------------------------------------------------------------------------
+
+    /** The page as it stands now, for the device and for the file. Null: nothing was written yet. */
+    private snapshot(): SketchPage | null {
+        const strokes = this.strokeManager.getStrokes();
+        if (!this.page) {
+            if (strokes.length === 0) return null;
+            this.page = { start: this.begun ?? Date.now(), strokes, note: this.target.note, picture: null, flat: false, embedded: false };
+        }
+        this.page = { ...this.page, strokes };
+        return this.page;
+    }
+    private begun: number | null = null;
+
+    private changed(): void {
+        this.dirty = true;
+        this.keepTimer ??= window.setTimeout(() => this.keep(), KEEP_MS);
+        this.updateButtonStates();
+    }
+
+    private keep(): void {
+        if (this.keepTimer !== null) window.clearTimeout(this.keepTimer);
+        this.keepTimer = null;
+        const page = this.snapshot();
+        // No room on the device: the file is the only safe place left
+        if (page && !this.pages.drafts.keep(page)) void this.save();
+    }
+
+    /** Into the picture and the note. Null: nothing to save. */
+    private save(): Promise<Result<SavedPage>> | null {
+        if (!this.dirty) return this.saving;
+        if (this.keepTimer !== null) window.clearTimeout(this.keepTimer);
+        this.keepTimer = null;
+        const page = this.snapshot();
+        this.dirty = false;
+        if (!page) return null;
+        if (page.strokes.length === 0 && this.pages.isNew(page)) { this.pages.drafts.letGo(page); return null; }
+        this.pages.drafts.keep(page);
+        this.saving = this.pages.save(page, this.target.place).then((saved) => {
+            const t = this.plugin.t.sketch;
+            if (!saved.ok) { this.dirty = true; new Notice(formatGuidance(describeError(this.plugin.t, saved.error)), 12_000); }
+            else if (!saved.value.inNote) new Notice(t.notInNote.replace('{path}', () => saved.value.file.path), 12_000);
+            return saved;
+        });
+        return this.saving;
+    }
+
+    private nextPage(): void {
+        this.finishStroke();
+        if (!this.strokeManager.hasContent() && !this.background) return;
+        const page = this.snapshot();
+        void this.save()?.then(() => { if (page) this.pages.closed(page.start); });
+        this.page = null;
+        this.begun = null;
+        this.background = null;
+        this.dirty = false;
+        this.saving = null;
+        this.strokeManager = new StrokeManager();
+        this.wrapEl.scrollTo({ left: 0, top: 0 });
+        this.repaint = true;
+        this.requestRender();
+        this.updateButtonStates();
     }
 
     private createMainButtons(container: HTMLElement): void {
         const t = this.plugin.t.sketch;
         this.buttonRefs.undo = this.makeButton(container, 'undo-2', t.undo || 'Undo', () => {
             this.strokeManager.undo();
+            this.repaint = true;
             this.requestRender();
-            this.updateButtonStates();
+            this.changed();
         });
         this.buttonRefs.redo = this.makeButton(container, 'redo-2', t.redo || 'Redo', () => {
             this.strokeManager.redo();
+            this.repaint = true;
             this.requestRender();
-            this.updateButtonStates();
+            this.changed();
         });
 
         this.buttonRefs.pen = this.makeButton(container, 'pen-tool', t.pen || 'Pen', () => {
@@ -110,11 +226,13 @@ export class SketchPadModal extends Modal {
 
         this.makeButton(container, 'trash-2', t.clear || 'Clear', () => {
             this.strokeManager.clear();
+            this.repaint = true;
             this.requestRender();
-            this.updateButtonStates();
+            this.changed();
         });
-        this.makeButton(container, 'check', t.done || 'Done', () => void this.saveAndClose(false), 'mod-cta');
-        this.makeButton(container, 'sparkles', t.doneAndDigitise || 'Done & Digitise', () => void this.saveAndClose(true), 'mod-cta');
+        if (this.target.note !== null) this.makeButton(container, 'file-plus', t.nextPage, () => this.nextPage());
+        this.makeButton(container, 'check', t.done || 'Done', () => this.close(), 'mod-cta');
+        this.makeButton(container, 'sparkles', t.doneAndDigitise || 'Done & Digitise', () => { this.digitise = true; this.dirty ||= this.strokeManager.hasContent(); this.close(); });
         this.updateButtonStates();
     }
 
@@ -196,64 +314,80 @@ export class SketchPadModal extends Modal {
     }
 
     private onPointerDown = (event: PointerEvent): void => {
-        if (event.pointerType === 'pen' && !this.stylusSeen) {
-            this.stylusSeen = true;
-            // Stylus detected: let touch gestures scroll the canvas wrapper instead of drawing
-            this.canvasEl.addClass('ai-organiser-sketch-canvas-stylus');
+        if (event.pointerType === 'pen') {
+            this.sawPen();
+            // The hand came down before the pen: that is no stroke
+            if (this.pointerId !== null && this.pointerType === 'touch') { this.strokeManager.cancelCurrentStroke(); this.pointerId = null; this.repaint = true; }
         }
-        if (this.stylusSeen && event.pointerType === 'touch') {
+        if (penSeen && event.pointerType === 'touch') {
+            // With a pen the finger moves the page, and the hand beside a writing pen does nothing
+            event.preventDefault();
+            if (this.pointerId === null && this.pan === null && Date.now() - this.penAt > PALM_MS) this.pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
             return;
         }
-        if (event.pointerType === 'mouse' && event.button !== 0) {
-            return;
-        }
+        if (this.pointerId !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
 
         event.preventDefault();
+        this.begun ??= Date.now();
         this.pointerId = event.pointerId;
+        this.pointerType = event.pointerType;
         this.canvasEl.setPointerCapture?.(event.pointerId);
         const point = this.getCanvasPoint(event);
-
-        if (this.activeTool === 'eraser') {
-            this.strokeManager.eraseAt(point.x, point.y, this.activeWidth * 6);
-        } else {
-            this.strokeManager.startStroke(
-                point.x,
-                point.y,
-                point.pressure,
-                this.activeColor,
-                this.activeWidth
-            );
-        }
+        if (this.activeTool === 'eraser') this.eraseAt(point);
+        else this.strokeManager.startStroke(point.x, point.y, point.pressure, this.activeColor, this.activeWidth);
         this.requestRender();
         this.updateButtonStates();
     };
 
+    private sawPen(): void {
+        this.penAt = Date.now();
+        this.pan = null;
+        penSeen = true;
+    }
+
+    private eraseAt(point: { x: number; y: number }): void {
+        if (!this.strokeManager.eraseAt(point.x, point.y, this.activeWidth * 6)) return;
+        this.repaint = true;
+        this.changed();
+    }
+
     private onPointerMove = (event: PointerEvent): void => {
+        // A pen is known while it is still above the page, before the hand comes down
+        if (event.pointerType === 'pen') this.sawPen();
+        if (this.pan?.id === event.pointerId) {
+            this.wrapEl.scrollLeft -= event.clientX - this.pan.x;
+            this.wrapEl.scrollTop -= event.clientY - this.pan.y;
+            this.pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
+            return;
+        }
         if (this.pointerId === null || event.pointerId !== this.pointerId) return;
         if (event.buttons === 0 && event.pointerType !== 'pen') return;
-        if (this.stylusSeen && event.pointerType === 'touch') return;
         event.preventDefault();
 
         const point = this.getCanvasPoint(event);
-        if (this.activeTool === 'eraser') {
-            this.strokeManager.eraseAt(point.x, point.y, this.activeWidth * 6);
-        } else {
-            this.strokeManager.addPoint(point.x, point.y, point.pressure);
-        }
+        if (this.activeTool === 'eraser') this.eraseAt(point);
+        else this.strokeManager.addPoint(point.x, point.y, point.pressure);
         this.requestRender();
     };
 
     private onPointerUpOrCancel = (event: PointerEvent): void => {
+        if (this.pan?.id === event.pointerId) { this.pan = null; return; }
         if (this.pointerId === null || event.pointerId !== this.pointerId) return;
         event.preventDefault();
-
-        if (this.activeTool === 'pen') {
-            this.strokeManager.commitStroke();
-        }
-        this.pointerId = null;
+        if (event.pointerType === 'pen') this.penAt = Date.now();
+        this.finishStroke();
         this.requestRender();
         this.updateButtonStates();
     };
+
+    private finishStroke(): void {
+        this.pointerId = null;
+        this.strokeManager.endErase();
+        const stroke = this.strokeManager.commitStroke();
+        if (!stroke) return;
+        if (this.base) drawStroke(this.base, stroke);
+        this.changed();
+    }
 
     private getCanvasPoint(event: PointerEvent): { x: number; y: number; pressure: number } {
         const rect = this.canvasEl.getBoundingClientRect();
@@ -275,82 +409,33 @@ export class SketchPadModal extends Modal {
     }
 
     private render(): void {
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.fillRect(0, 0, this.canvasEl.width, this.canvasEl.height);
-
-        for (const stroke of this.strokeManager.getStrokes()) {
-            this.renderStroke(stroke);
+        if (this.repaint) {
+            this.repaint = false;
+            drawPage(this.base, this.strokeManager.getStrokes(), this.background);
         }
+        this.ctx.drawImage(this.base.canvas, 0, 0);
         const current = this.strokeManager.getCurrentStroke();
-        if (current) {
-            this.renderStroke(current);
-        }
+        if (current) drawStroke(this.ctx, current, true);
     }
 
-    private renderStroke(stroke: SketchStroke): void {
-        const points = stroke.points;
-        if (points.length === 0) return;
-
-        const inputPoints = points.map(p => [p.x, p.y, p.pressure] as [number, number, number]);
-        const outlinePoints = getStroke(inputPoints, {
-            size: stroke.width * 3,
-            thinning: 0.5,
-            smoothing: 0.5,
-            streamline: 0.5,
-            simulatePressure: false
-        });
-
-        if (outlinePoints.length < 2) return;
-
-        this.ctx.fillStyle = stroke.color;
-        this.ctx.beginPath();
-        this.ctx.moveTo(outlinePoints[0][0], outlinePoints[0][1]);
-        for (let i = 1; i < outlinePoints.length; i++) {
-            this.ctx.lineTo(outlinePoints[i][0], outlinePoints[i][1]);
-        }
-        this.ctx.closePath();
-        this.ctx.fill();
-    }
-
-    private async saveAndClose(forceDigitise: boolean): Promise<void> {
-        const t = this.plugin.t.sketch;
-        if (!this.strokeManager.hasContent()) {
-            new Notice(t.noContent || 'Draw something before saving');
-            return;
-        }
-
+    private async digitiseFile(file: TFile): Promise<void> {
         try {
-            const bounds = this.strokeManager.getContentBounds();
-            const exportCanvas = bounds
-                ? cropCanvasToContent(this.canvasEl, bounds)
-                : this.canvasEl;
-            const file = await exportSketchToVault(
-                this.plugin.app,
-                exportCanvas,
-                getSketchOutputFullPath(this.plugin.settings)
-            );
-            insertAtCursor(this.editor, buildSketchEmbed(file));
-            new Notice(t.saved || 'Sketch saved');
-            this.close();
-
-            if (forceDigitise || this.plugin.settings.sketchAutoDigitise) {
-                await withBusyIndicator(this.plugin, async () => {
-                    const visionService = new VisionService(this.plugin);
-                    const digitiseResult = await visionService.digitise(file);
-                    const imageDataUrl = await this.loadImageDataUrl(file);
-                    const { VisionPreviewModal } = await import('./VisionPreviewModal');
-                    new VisionPreviewModal(this.plugin, digitiseResult, imageDataUrl, (action) => {
-                        if (action === 'insert') {
-                            new Notice(this.plugin.t.digitisation?.inserted || 'Digitised content inserted');
-                        } else if (action === 'copy') {
-                            new Notice(this.plugin.t.digitisation?.copied || 'Copied to clipboard');
-                        }
-                    }).open();
-                }, this.plugin.t.digitisation?.digitising || 'Digitising image...');
-            }
+            await withBusyIndicator(this.plugin, async () => {
+                const visionService = new VisionService(this.plugin);
+                const digitiseResult = await visionService.digitise(file);
+                const imageDataUrl = await this.loadImageDataUrl(file);
+                const { VisionPreviewModal } = await import('./VisionPreviewModal');
+                new VisionPreviewModal(this.plugin, digitiseResult, imageDataUrl, (action) => {
+                    if (action === 'insert') {
+                        new Notice(this.plugin.t.digitisation?.inserted || 'Digitised content inserted');
+                    } else if (action === 'copy') {
+                        new Notice(this.plugin.t.digitisation?.copied || 'Copied to clipboard');
+                    }
+                }).open();
+            }, this.plugin.t.digitisation?.digitising || 'Digitising image...');
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            new Notice(`${t.saveFailed || 'Failed to save sketch'}: ${message}`);
+            new Notice(`${this.plugin.t.sketch.readFailed}: ${message}`);
         }
     }
 

@@ -1483,6 +1483,7 @@ export interface Translations {
         addMeetingDocuments: string;
         shareMeeting: string;
         addToMeeting: string;
+        noteForMeeting: string;
         addCallTranscript: string;
         tellNoteChanges: string;
         updateMeetingNote: string;
@@ -1613,6 +1614,12 @@ export interface Translations {
         noContent: string;
         saved: string;
         saveFailed: string;
+        nextPage: string;
+        writeOn: string;
+        writeHere: string;
+        readFailed: string;
+        notInNote: string;
+        recovered: string;
         thin: string;
         medium: string;
         thick: string;
@@ -3281,6 +3288,7 @@ export interface Translations {
                 addMeetingDocuments: string;
                 shareMeeting: string;
                 addToMeeting: string;
+                noteForMeeting: string;
                 addCallTranscript: string;
                 tellNoteChanges: string;
                 updateMeetingNote: string;
@@ -4783,6 +4791,7 @@ export interface Translations {
         copiedBoth: string;
     },
     process: {
+        matchNotes: string;
         title: string;
         refresh: string;
         nothingEnabled: string;
@@ -4818,7 +4827,7 @@ export interface Translations {
         inboxFind: string;
         inboxEmpty: string;
         groups: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday', string>;
-        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done', string>;
+        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting', string>;
     };
     claudeImport: {
         sectionTitle: string;
@@ -5394,6 +5403,59 @@ export interface Translations {
         partsSettingDesc: string;
         partsSettingNeeds: string;
     };
+    /** An inbox note made during a meeting, and the files dropped into a meeting note */
+    matchNotes: {
+        title: string; looking: string; notRead: string; none: string; clear: string; check: string; without: string; perhaps: string; twoCalls: string;
+        openNote: string; belongsTo: string; later: string; notForMeeting: string; whatHappens: string; add: string; save: string; adding: string;
+        nameSpeakers: string; update: string; close: string;
+    };
+    meetingJoin: {
+        unusedFiles: string;
+        unusedPages: string;
+        and: string;
+        notUsedYet: string;
+        useThem: string;
+        looksLike: string;
+        sameDay: string;
+        waits: string;
+        notHere: string;
+        notHereDesc: string;
+        chooseTitle: string;
+        marked: string;
+        released: string;
+        archiveHeading: string;
+        archiveHeadingAgain: string;
+        pageHeading: string;
+        pageHeadingAt: string;
+        fileCount: string;
+        lineCount: string;
+        taskCount: string;
+        madeSameDay: string;
+        section: string;
+        sectionMany: string;
+        addAndTrash: string;
+        notThis: string;
+        readBy: string;
+        filesAdded: string;
+        useFiles: string;
+        leaveOut: string;
+        noteAdded: string;
+        updateNow: string;
+        noteLooks: string;
+        look: string;
+        joined: string;
+        joinedKept: string;
+        joinedTasks: string;
+        tasksInNotes: string;
+        tasksLater: string;
+        undo: string;
+        undone: string;
+        undoneKept: string;
+        undoneLeft: string;
+        usedAfterNames: string;
+        updateNote: string;
+        by: { picture: string; page: string; created: string; changed: string };
+    };
     meetingDocs: {
         title: string;
         opening: string;
@@ -5469,7 +5531,6 @@ export interface Translations {
         documentsSave: string;
         documentsRemaking: string;
         notChanged: string;
-        notChangedNames: string;
         keptAdded: string;
         pictureSort: string;
         goOn: string;
@@ -5508,6 +5569,26 @@ export interface Translations {
         pdfOrder: string;
         sharePointHint: string;
         hiddenMark: string;
+        asAttendees: string;
+        asOwn: string;
+        asOwnHelp: string;
+        ownPage: string;
+        ownWords: string;
+        ownHow: string;
+        ownGaps: string;
+        ownNotRead: string;
+        ownUse: string;
+        ownLeft: string;
+        ownNot: string;
+        ownAdded: string;
+        attendeesFound: string;
+        attendeesHow: string;
+        attendeesNone: string;
+        invitedAdded: string;
+        invitedNone: string;
+        checkNames: string;
+        copySaved: string;
+        addTranscript: string;
         namesAdd: string;
         added: string;
         settingName: string;
@@ -6262,7 +6343,7 @@ export interface Translations {
         failedHelp: Record<'stability' | 'read' | 'transcribe' | 'digitise' | 'classify' | 'write' | 'organise', string>;
         skippedTitle: string;
         skippedExcluded: string;
-        skipHelp: Record<'excluded' | 'too-large' | 'unsupported' | 'invalid-media' | 'already-swept' | 'already-captured' | 'older-than-setup' | 'nothing-to-process' | 'digitisation-off' | 'attachment-missing' | 'handback' | 'meeting-pipeline', string>;
+        skipHelp: Record<'excluded' | 'too-large' | 'unsupported' | 'invalid-media' | 'already-swept' | 'already-captured' | 'older-than-setup' | 'nothing-to-process' | 'digitisation-off' | 'attachment-missing' | 'handback' | 'meeting-pipeline' | 'for-meeting', string>;
         skipRetry: string;
         skipRetryNotice: string;
         skipMore: string;

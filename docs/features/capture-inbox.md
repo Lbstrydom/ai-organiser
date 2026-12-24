@@ -148,3 +148,5 @@ A second Gmail label through the newsletter script (captures need their own cons
 ## Meeting-pipeline notes
 
 The scanner and the processor skip a note whose frontmatter carries `aio-meeting-id` (reason `meeting-pipeline`, key-based): the pipeline transcribes it itself, so it is never read here a second time. A vault with no such note is byte-identical. See [meeting-pipeline](meeting-pipeline.md).
+
+A note made during a recorded meeting is held too (reason `for-meeting`, `ScanDeps.forMeeting`) until it joins that meeting or the person says it belongs to none: see [meeting-pipeline](meeting-pipeline.md#a-note-made-during-the-meeting-and-files-dropped-into-the-meeting-note-2026-12-23).

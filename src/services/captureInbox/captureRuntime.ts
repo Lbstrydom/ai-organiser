@@ -183,6 +183,7 @@ export class CaptureRuntime {
             isSwept: (path, text) => deps.isSwept(path, text),
             skipHandbacks: deps.skipHandbacks ? () => deps.skipHandbacks?.() === true : undefined,
             ...(deps.transcriptRoots ? { transcriptRoots: () => deps.transcriptRoots?.() ?? [] } : {}),
+            ...(deps.forMeeting ? { forMeeting: (path: string) => deps.forMeeting?.(path) === true } : {}),
             includeExisting,
         });
     }

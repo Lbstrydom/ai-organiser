@@ -5,25 +5,28 @@
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { logger } from '../../utils/logger';
 import { getCaptureController } from '../../commands/captureInboxCommands';
 import { isInsideOrEqual, normalisePath, resolveProtectedFolders } from '../../core/protectedPaths';
-import { ok } from '../../core/result';
+import { err, ok } from '../../core/result';
 import { isFeatureEnabled } from '../featureService';
+import { heldForMeeting, recentMeetings } from '../meetingPipeline/join/meetingHold';
+import { shownPlaceholders } from '../meetingPipeline/join/placeholderAnswer';
 import { handbackActive } from '../aiWorkspaces/handbackService';
-import { plaudImportActive, meetingNamesActive } from '../plaudImport/plaudGate';
+import { meetingDocumentsOn, meetingJoinOn, plaudImportActive, meetingNamesActive } from '../plaudImport/plaudGate';
 import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
 import { isUnderWay } from '../meetingPipeline/processingJournal';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
 import { queueCounts } from '../captureInbox/captureQueueModel';
 import { captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, type ProcessAdapter, type ProcessItem } from './processProjection';
-import { collectMeetingNotes, meetingItems, recordingItems } from './waitingModel';
+import { collectMeetingNotes, meetingItems, recordingItems, withPlaceholders } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { backTodayItems, withAgendas } from '../rhythm/backToday';
 import { lastMeetingFor } from '../rhythm/lastTime';
 import { dayString } from '../filing/laterDate';
-import { isPlainInboxNote, scanInbox, type InboxScan, type ScanFile } from '../filing/inboxScan';
+import { hasHandoffHeading, isPlainInboxNote, scanInbox, type InboxScan, type ScanFile } from '../filing/inboxScan';
 import type { InboxCounts } from './inboxStrip';
 import { isInsideOrEqual as inside } from '../../core/protectedPaths';
 
@@ -51,7 +54,7 @@ function inboxHandbacks(plugin: AIOrganiserPlugin): Array<{ path: string }> {
     const { vault, metadataCache } = plugin.app;
     return vault.getMarkdownFiles()
         .filter((f) => folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder)))
-        .filter((f) => (metadataCache.getFileCache(f)?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff'))
+        .filter((f) => hasHandoffHeading(metadataCache.getFileCache(f)?.headings))
         .map((f) => ({ path: f.path }));
 }
 
@@ -63,7 +66,7 @@ function scanFiling(plugin: AIOrganiserPlugin, excluded: (path: string) => boole
         return {
             path: f.path, basename: f.basename, ctime: f.stat.ctime, mtime: f.stat.mtime,
             frontmatter: cache?.frontmatter as Record<string, unknown> | undefined,
-            hasHandoff: (cache?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff'),
+            hasHandoff: hasHandoffHeading(cache?.headings),
         };
     });
     return scanInbox(files, { inboxFolders: plugin.settings.sweepInboxFolders, now: Date.now(), filingOn, ...(rhythmOn ? { rhythmOn: true, isProtected: protectedTester(plugin) } : {}), claimed, excluded });
@@ -85,7 +88,7 @@ function countInbox(plugin: AIOrganiserPlugin, excluded: (path: string) => boole
         const frontmatter = cache?.frontmatter as Record<string, unknown> | undefined;
         // The same strict test the meeting rows use, so the strip never counts a note the page would not list.
         if (frontmatter && meetingIdentityOf(frontmatter)) { meetings++; continue; }
-        const file: ScanFile = { path: f.path, basename: f.basename, ctime: f.stat.ctime, mtime: f.stat.mtime, frontmatter, hasHandoff: (cache?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff') };
+        const file: ScanFile = { path: f.path, basename: f.basename, ctime: f.stat.ctime, mtime: f.stat.mtime, frontmatter, hasHandoff: hasHandoffHeading(cache?.headings) };
         if (isPlainInboxNote(file, inInbox, { claimed, excluded })) other++;
     }
     return { meetings, captures, other };
@@ -103,12 +106,17 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     const ctl = isFeatureEnabled(s, 'capture-inbox') ? getCaptureController(plugin) : null;
 
     const filingOn = noteFilingOn(s);
+    // First of all: a note the rules keep out by its words must not count as held in the lists below.
+    // Failing to find them is said at the meetings, and hides nothing else that waits
+    const joinFailed: { error?: true } = {};
+    const joinNotes = meetingJoinOn(s) ? await shownPlaceholders(plugin).catch((e: unknown) => { logger.warn('Process', 'Notes made during a meeting could not be listed', e); joinFailed.error = true; return null; }) : null;
     const rhythmOn = weeklyRhythmOn(s);
     // Paths another owner already lists: captures still in the queue, the sweep's report, transcripts and recordings.
     const claimed = new Set<string>();
     if (filingOn) {
         if (ctl) for (const e of Object.values(ctl.store.get().entries)) if (!['accepted', 'organised', 'skipped_by_user'].includes(e.state)) claimed.add(e.id);
         if (s.sweepReportPath) claimed.add(s.sweepReportPath);
+        for (const p of heldForMeeting(plugin)) claimed.add(p);
         if (plaud) for (const e of runtime.processing.entries()) for (const p of [e.transcriptPath, e.audioPath]) if (typeof p === 'string') claimed.add(p);
     }
     const scan = filingOn || rhythmOn ? scanFiling(plugin, pathExcluder(plugin), claimed, filingOn, rhythmOn) : null;
@@ -116,6 +124,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     const stripClaimed = new Set<string>(claimed);
     if (ctl) for (const e of Object.values(ctl.store.get().entries)) if (!['accepted', 'organised', 'skipped_by_user'].includes(e.state)) stripClaimed.add(e.id);
     if (s.sweepReportPath) stripClaimed.add(s.sweepReportPath);
+    for (const p of heldForMeeting(plugin)) stripClaimed.add(p);
     const toRead = ctl ? queueCounts(ctl.store.get()).waiting : 0;
     const inbox = countInbox(plugin, pathExcluder(plugin), stripClaimed, toRead);
     const inboxFolders = s.sweepInboxFolders.map(normalisePath).filter(Boolean);
@@ -126,6 +135,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
         adapters.push({
             group: 'meetings',
             read: () => {
+                if (joinFailed.error) return err('unknown');
                 const names = runtime.names;
                 const excluded = pathExcluder(plugin);
                 // A meeting whose note sits where the review does not look is left out of both sources.
@@ -136,13 +146,17 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
                     (f) => metadataCache.getFileCache(f.file)?.frontmatter as Record<string, unknown> | undefined,
                     (p) => excluded(p) || (scan?.setAsidePaths.has(p) ?? false),
                 );
-                return ok(meetingItems({
+                const rows = meetingItems({
                     notes, names: namesRows, text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId },
                     ...(filingOn ? { filing: { on: true, inInbox: (path: string) => inboxFolders.some((f) => inside(normalisePath(path), f)) } } : {}),
-                }));
+                });
+                return ok(joinNotes && meetingDocumentsOn(s) ? withPlaceholders(rows, joinNotes, new Map(notes.map((n) => [n.meetingId, n.title])), t.meetingJoin) : rows);
             },
         });
     }
+    // Where recordings are not handled (a phone), a held note is still listed, to open or to let go.
+    else if (joinNotes) adapters.push({ group: 'meetings', read: () => ok(withPlaceholders([], joinNotes, new Map(recentMeetings(plugin).map((m) => [m.meetingId, m.title])), t.meetingJoin).map((i) => ({ ...i, actions: i.actions.filter((a) => a !== 'join') }))) });
+    else if (joinFailed.error) adapters.push({ group: 'meetings', read: () => err('unknown') });
     if (ctl) adapters.push({ group: 'captures', read: () => ok(captureItems(ctl.store.get(), Date.now(), ctl.stabilityMs())) });
     if (handbackActive(plugin)) adapters.push({ group: 'handbacks', read: () => ok([...handbackItems(s.aiHandbacks, (p) => plugin.app.vault.getAbstractFileByPath(p) instanceof TFile), ...newHandbackItems(inboxHandbacks(plugin), s.aiHandbacks)]) });
     // Held rows are about the Google export and their Retry is its command, so the group exists only while that export does.

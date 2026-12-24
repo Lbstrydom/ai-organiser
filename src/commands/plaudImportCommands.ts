@@ -35,6 +35,7 @@ import type { TranscriptFileInfo } from '../services/meetingPipeline/transcriptI
 import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
 import { plural } from '../utils/plural';
+import { registerMeetingJoin } from './meetingJoinCommands';
 import { currentNoteText } from './meetingWordExport';
 import { openShareMeeting } from './shareMeetingCommand';
 import { isoDay } from '../utils/smallHelpers';
@@ -213,7 +214,10 @@ export function addOptions(plugin: AIOrganiserPlugin, file: TFile | null): PickO
     return out;
 }
 
+/** One window for everything around a meeting; only where documents are off does the call's transcript open by itself. */
 export function addToMeeting(plugin: AIOrganiserPlugin, file: TFile): void {
+    const meeting = recordedMeeting(plugin, file);
+    if (meetingDocumentsOn(plugin.settings) && isMeetingFile(plugin, file)) { openMeetingDocuments(plugin, file.path, meeting === null ? {} : { transcript: () => openMeetingNames(plugin, meeting, true) }); return; }
     pickAndRun(plugin.app, actionName(plugin.t, 'add-to-meeting'), addOptions(plugin, file));
 }
 
@@ -285,6 +289,7 @@ export function reviewMeetingActions(plugin: AIOrganiserPlugin, notePath?: strin
 }
 
 export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
+    registerMeetingJoin(plugin);
     plugin.addCommand({
         id: 'copy-meeting-actions',
         name: actionName(plugin.t, 'copy-meeting-actions'),

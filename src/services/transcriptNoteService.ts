@@ -32,6 +32,7 @@
  * that drift from the type definitions.
  */
 
+import { streamThrough } from '../utils/byteStream';
 import { z } from 'zod';
 import { stringifyYaml, parseYaml } from 'obsidian';
 import type { Result } from '../core/result';
@@ -279,15 +280,4 @@ async function decodeGzipBase64(base64: string): Promise<Uint8Array> {
     return streamThrough(compressed, new DecompressionStream('gzip'));
 }
 
-async function streamThrough(
-    input: Uint8Array,
-    transform: GenericTransformStream
-): Promise<Uint8Array> {
-    // Response() accepts ArrayBuffer/Blob but not Uint8Array directly in
-    // strict TS lib defs; wrap via Blob (zero copy in practice).
-    const stream = new Response(new Blob([input as BlobPart])).body;
-    if (!stream) throw new Error('streamThrough: input has no ReadableStream body');
-    const piped = stream.pipeThrough(transform as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
-    const ab = await new Response(piped).arrayBuffer();
-    return new Uint8Array(ab);
-}
+

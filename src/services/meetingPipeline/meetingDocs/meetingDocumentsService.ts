@@ -5,6 +5,7 @@
  */
 import { err, ok, type Result } from '../../../core/result';
 import { logger } from '../../../utils/logger';
+import { FOR_MEETING_KEY } from '../join/placeholders';
 import { isInsideOrEqual, normalisePath } from '../../../core/protectedPaths';
 import { pathExclusion } from '../../captureInbox/capturePolicy';
 import { exclusionReason, type SweepPolicy } from '../../inboxSweep/sweepGuard';
@@ -25,8 +26,8 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import { cleanTitle, documentFileName, documentFileText, documentLabel, reflectedLines, type AgendaForCheck, type AgendaRead } from './agendaCheck';
-import { AGENDA_KEY, agendaPathOf, documentListOf, DOCUMENTS_KEY, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths, withoutProperty } from '../agendaLink';
+import { cleanTitle, documentFileName, documentFileText, documentLabel, documentSourceOf, readDocumentFile, reflectedLines, type AgendaForCheck, type AgendaRead } from './agendaCheck';
+import { AGENDA_KEY, agendaPathOf, documentListOf, DOCUMENTS_KEY, MAX_MEETING_DOCUMENTS, pathListOf, withAgendaPath, withDocumentPaths, withoutProperty } from '../agendaLink';
 import { isRawPictureName, pictureAgenda, pictureName } from './pictureAgenda';
 import { pictureDocument, pictureFile, type PictureFile } from './pictureFile';
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaPointsOf, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
@@ -37,6 +38,11 @@ import { plainLine } from '../meetingNoteFormat';
 import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type Rows, type TaskPart, type Tool } from './taskBlock';
 import { CUT_OFF, MAX_REQUESTS_EVER, spokenPassages, type NoteAction, type Spoken } from './taskCompare';
 import { eligible, guessColumns, isDone, looksLikePlanner, rowsFromSheet, wordsOfRow, type ListChoice, type ListColumns, type TaskList, type TaskRow } from './taskList';
+import { readFrontmatterRecord } from '../../../utils/frontmatterKeys';
+import { attendeesIn } from '../join/attendeeText';
+import { withOtherFiles } from '../join/fileStates';
+import { updateWaits } from '../join/pendingUpdate';
+import type { InviteRow } from '../people/inviteList';
 import { planLists, TaskListRun, type ListPlan, type ListRequest, type ListSource, type ListStep } from './taskListRun';
 import { withAnswers, type ActionResult, type Answer, type ListResult, type TaskResult } from './taskVerdict';
 
@@ -82,6 +88,10 @@ export interface DocumentsPorts {
      * Writes a document's own file beside `near` (the meeting's transcript): created, or written again while it still is the app's own.
      * Gives the vault path. Left out: the note names the document without a link.
      */
+    /** Puts names on the meeting's invite, for the person to check. How many were new; null: they could not be kept. */
+    keepInvited?(meetingId: string, rows: readonly InviteRow[]): number | null;
+    /** A file from outside the vault, copied into it so that every computer finds it. Gives the vault path. */
+    bringIn?(name: string, bytes: Uint8Array, notePath: string): Promise<Result<string>>;
     saveDocumentFile?(near: string, name: string, text: string): Promise<Result<string>>;
 }
 
@@ -102,6 +112,8 @@ export interface Opened {
     pictures: boolean;
     /** Keep-out words are set, which a picture cannot be checked against before it is sent. */
     keepOutWords: boolean;
+    /** Something was added that the summary has not read yet */
+    waits: boolean;
     /** Only with shared task lists on: the lists the note has. `older`: compared with a transcript or names that have changed since. */
     lists?: { sources: Array<ExistingSource & { older: boolean }> };
 }
@@ -111,6 +123,8 @@ export interface PickedDocument {
     name: string;
     vaultPath?: string;
     doc: ReadDocument;
+    /** Of a file outside the vault that is read with the meeting: it is copied in before it is named */
+    bytes?: Uint8Array;
     options: { notes: boolean; hidden: boolean };
     /** Set for a picture's own document file read back: the part of the note it belongs to. */
     partId?: string;
@@ -126,6 +140,10 @@ export interface Chosen {
     agenda?: true;
     /** A picture that is only read here, not compared: the note's remake reads its text, as the agenda or as context. */
     readOnly?: true;
+    /** A picture of an invite or an attendee list: its names go to the invite, never into the note. */
+    attendees?: true;
+    /** A page the person wrote by hand: their own words, which go into My notes after they saw them, never to a file of the app's */
+    own?: true;
 }
 export interface ListOptions extends ListChoice {
     /** The sheet with the list, by its number; without meaning for a picture. */
@@ -176,7 +194,7 @@ export interface Named { picked: PickedDocument; replaceId?: string }
 export interface NamedFiles { agenda?: Named; documents: readonly Named[] }
 /** An edit that named files with the meeting: the note before and after, so it can be taken back when the remake does not happen. */
 export interface NamedEdit { before: string; after: string; agenda: boolean; documents: boolean }
-export interface Added { added: number; lists?: number; named?: NamedEdit }
+export interface Added { added: number; /** Names added to the meeting's invite, to be checked by the person */ invited?: number; lists?: number; named?: NamedEdit }
 /** What was read from one picture of the run. */
 export interface ReadPicture {
     /** Its number among the run's files */
@@ -190,6 +208,11 @@ export interface ReadPicture {
     topics: string[];
     /** Some text was read from it */
     read: boolean;
+    /** The person or the app says it is the attendee list; `people`: who stands on it */
+    attendees: boolean;
+    people: string[];
+    /** The person's own page: its words as they were read, and the page itself to compare them with */
+    own?: { text: string; images: PictureImage[] };
 }
 
 export type DocumentPick = { vaultPath: string } | { diskPath: string } | { pasted: Pasted };
@@ -251,6 +274,8 @@ interface Run {
 }
 interface RunListFile { picked: PickedDocument; options: ListOptions; tool: Tool; place?: Place }
 
+/** Read whole with the meeting, never compared line by line here */
+const CONTEXT_KINDS: readonly ReadDocument['kind'][] = ['pptx', 'docx', 'pdf', 'text'];
 const hex12 = (s: string): string => s.slice(0, 12);
 
 export class MeetingDocumentsService {
@@ -284,6 +309,7 @@ export class MeetingDocumentsService {
                 passages: passagesOf(note.value.lines).length,
                 suggestions: recorded === null ? [] : suggestDocuments(files.filter((f) => pathExclusion(f.path, this.d.policy()) === null), recorded, claimed),
                 pictures: this.d.canReadImages(),
+                waits: updateWaits(note.value.text),
                 keepOutWords: this.d.policy().excludedTerms.length > 0,
                 ...(note.value.lists ? { lists: this.openedLists(note.value) } : {}),
             });
@@ -296,13 +322,14 @@ export class MeetingDocumentsService {
             const file: Result<SourceFile> = 'pasted' in pick ? this.d.sources.fromBytes(pick.pasted.name, pick.pasted.bytes)
                 : 'vaultPath' in pick ? await this.d.sources.fromVault(pick.vaultPath, signal) : await this.d.sources.fromDisk(pick.diskPath, signal);
             if (!file.ok) return file;
-            if (!documentKindOf(file.value.name)) return err('meeting-docs-protected-file');
+            if (!documentKindOf(file.value.name)) return err(/\.(?:pptm?|docm?|xls[mb]?|od[tps]|rtf)$/i.test(file.value.name) ? 'meeting-docs-protected-file' : 'meeting-docs-format');
+            if (/\.md$/i.test(file.value.name) && ownedByApp(new TextDecoder().decode(file.value.bytes))) return err('meeting-docs-own-note');
             const hash = await this.d.sha256(file.value.bytes);
             const read = await readDocument(file.value.name, file.value.bytes, { ...options, signal }, this.d.reader);
             if (!read.ok) return read;
             return ok({
                 hash, name: file.value.name, doc: read.value, options: { notes: options.notes, hidden: options.hidden },
-                ...(file.value.vaultPath !== undefined ? { vaultPath: file.value.vaultPath } : {}),
+                ...(file.value.vaultPath !== undefined ? { vaultPath: file.value.vaultPath } : CONTEXT_KINDS.includes(read.value.kind) ? { bytes: file.value.bytes } : {}),
             });
         });
     }
@@ -641,7 +668,7 @@ export class MeetingDocumentsService {
                     const may = await this.maySend(run);
                     if (!may.ok) return may;
                     if (signal.aborted) return err('meeting-docs-cancelled');
-                    const answer = await this.d.askPictures(pictureRequest(prepared), maxTokens);
+                    const answer = await this.d.askPictures(pictureRequest(prepared, file.own), maxTokens);
                     if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                     if (!answer.success && !answer.truncated) return err('meeting-docs-pictures-failed');
                     const parsed = parsePictureAnswer(answer.content ?? '', prepared.map((p) => p.id), answer.truncated === true,
@@ -718,7 +745,7 @@ export class MeetingDocumentsService {
             }
             run.links = this.foundLinks(run);
             const agendas = [...run.agendas].map(([file, a]) => ({ file, name: run.files[file].picked.name, ...a }));
-            const noText = run.files.filter((f) => f.doc.kind === 'image' && f.doc.places.every((p) => renderPlace(p, f.texts) === '')).map((f) => f.picked.name);
+            const noText = run.files.filter((f) => f.doc.kind === 'image' && !f.own && f.doc.places.every((p) => renderPlace(p, f.texts) === '')).map((f) => f.picked.name);
             return ok({ links: run.links, compared: run.plan.compared, noText, ...(agendas.length > 0 ? { agendas } : {}) });
         });
     }
@@ -766,7 +793,9 @@ export class MeetingDocumentsService {
             if (f.doc.kind !== 'image') return [];
             const text = textOfPicture(f);
             const read = pictureAgenda(text);
-            return [{ file: i, name: this.partName(run, i), agenda: f.agenda === true, looks: read.looks, topics: read.topics.map((t) => t.topic), read: text.trim() !== '' }];
+            const images = [...f.prepared.values()].flatMap((p): PictureImage[] => [p, ...(p.more ?? [])]);
+            if (f.own) return [{ file: i, name: f.picked.name, agenda: false, looks: false, topics: [], read: text.trim() !== '', attendees: false, people: [], own: { text, images } }];
+            return [{ file: i, name: this.partName(run, i), agenda: f.agenda === true, looks: read.looks, topics: read.topics.map((t) => t.topic), read: text.trim() !== '', attendees: f.attendees === true, people: attendeesIn(text).map((r) => r.name) }];
         });
     }
 
@@ -774,10 +803,10 @@ export class MeetingDocumentsService {
      * Which picture of the run is the agenda (`null`: none), said after the pictures were read and before anything else is sent. The
      * requests are planned again: an agenda picture is not compared as a document.
      */
-    sortPictures(handle: ComparisonRun, agenda: number | null): Result<void> {
+    sortPictures(handle: ComparisonRun, agenda: number | null, attendees: readonly number[] = [], own: readonly number[] = []): Result<void> {
         const run = this.live(handle);
         if (!run) return err('meeting-docs-run-ended');
-        const files = run.files.map((f, i) => (f.doc.kind === 'image' ? { ...f, agenda: i === agenda ? true as const : undefined } : f));
+        const files = run.files.map((f, i) => (f.doc.kind === 'image' ? { ...f, agenda: i === agenda ? true as const : undefined, attendees: f.readOnly && attendees.includes(i) ? true as const : undefined, own: f.readOnly && own.includes(i) ? true as const : undefined } : f));
         // Pictures that are only read are in no request: their part can be said until the note is written.
         if (files.every((f) => f.doc.kind !== 'image' || f.readOnly)) { run.files = files; return ok(undefined); }
         if (run.answers.size > 0 || run.agendas.size > 0 || run.links !== null) return err('meeting-docs-run-ended');
@@ -850,9 +879,13 @@ export class MeetingDocumentsService {
         return guard(async () => {
             const run = this.live(handle);
             if (!run || (!run.links && run.files.length > 0)) return err('meeting-docs-run-ended');
-            const readOnly = run.files.flatMap((f, i) => (f.readOnly && textOfPicture(f).trim() !== '' ? [i] : []));
+            const readOnly = run.files.flatMap((f, i) => (f.readOnly && !f.attendees && !f.own && textOfPicture(f).trim() !== '' ? [i] : []));
             const vault = [...(named?.agenda ? [named.agenda] : []), ...(named?.documents ?? [])];
-            if (chosen.length === 0 && lists.length === 0 && agendas.length === 0 && readOnly.length === 0 && vault.length === 0) return err('meeting-docs-run-ended');
+            const lists0 = run.files.filter((f) => f.attendees);
+            const invited = lists0.flatMap((f) => attendeesIn(textOfPicture(f)));
+            // A picture nothing could be read from is dealt with too: it is not offered again
+            const empty = run.files.filter((f) => f.readOnly && !f.attendees && !f.own && textOfPicture(f).trim() === '');
+            if (chosen.length === 0 && lists.length === 0 && agendas.length === 0 && readOnly.length === 0 && lists0.length === 0 && vault.length === 0 && empty.length === 0) return err('meeting-docs-run-ended');
             if (agendas.some((f) => !run.agendas.get(f)?.points.length)) return err('meeting-docs-run-ended');
             if (lists.length > 0 && (!run.lists?.found || lists.length !== run.lists.files.length)) return err('meeting-docs-run-ended');
             const links = chosen.map((id) => run.links?.[id]);
@@ -876,6 +909,21 @@ export class MeetingDocumentsService {
                 const own = (links as FoundLink[]).filter((l) => l.file === file);
                 return own.length === 0 ? [] : [{ part: this.partFor(run, file, own), replaceId: replace[file] }];
             });
+            // The same picture in two places is one text file, which names one of them: the other is dealt with too, or it would be offered for good
+            const twins: string[] = [];
+            const read = parts.flatMap((x) => (x.role && x.part.link !== undefined ? [{ id: x.part.id, link: x.part.link }] : []));
+            const earlierFrom = new Map<string, string>();
+            for (const path of read.length === 0 ? [] : [AGENDA_KEY, DOCUMENTS_KEY].flatMap((k) => { const v = pathListOf(note.value.text, k, Infinity); return typeof v === 'string' ? [] : v; })) {
+                const raw = path.endsWith('.md') ? await this.d.readText(path) : null;
+                const own = raw?.ok && raw.value !== null ? readDocumentFile(raw.value) : null;
+                const from = raw?.ok && raw.value !== null ? documentSourceOf(raw.value) : null;
+                if (own?.of === run.meetingId && from !== null) earlierFrom.set(own.id, from);
+            }
+            for (const [i, x] of read.entries()) {
+                if (read.some((y, j) => j > i && y.id === x.id && y.link !== x.link)) twins.push(x.link);
+                const from = earlierFrom.get(x.id);
+                if (from !== undefined && from !== x.link) twins.push(from);
+            }
             // The extracts go into the document's own file first: nothing the note used to carry is lost when the note says less.
             for (const x of parts) {
                 const made = await this.saveFile(x.part.name, x.part.id, run.meetingId, note.value.transcript, documentBody(x.part), x.part.link);
@@ -928,11 +976,15 @@ export class MeetingDocumentsService {
                 }
                 return text === current && lists.length > 0 && parts.length === 0 && listsAdded === 0 ? err('meeting-tasks-nothing-ticked') : ok(text);
             };
-            const written = await this.writeNote(run.notePath, note.value.text, apply);
+            // The names first: a stop after them leaves the picture as not used, and names already on the invite are not added again
+            const kept = invited.length > 0 ? this.d.keepInvited?.(run.meetingId, invited) ?? null : 0;
+            if (kept === null) return err('meeting-invite-not-kept');
+            const others = [...twins, ...[...lists0, ...empty, ...(run.lists?.files ?? [])].flatMap((f) => (f.picked.vaultPath === undefined ? [] : [f.picked.vaultPath]))];
+            const written = await this.writeNote(run.notePath, note.value.text, (current) => { const next = apply(current); return next.ok && others.length > 0 ? ok(withOtherFiles(next.value, others)) : next; });
             if (!written.ok) return written;
             run.used = true;
             if (this.run === run) this.drop();
-            return ok({ added: chosen.length, ...(lists.length > 0 ? { lists: listsAdded } : {}), ...(edit ? { named: edit } : {}) });
+            return ok({ added: chosen.length, ...(lists0.length > 0 ? { invited: kept } : {}), ...(lists.length > 0 ? { lists: listsAdded } : {}), ...(edit ? { named: edit } : {}) });
         });
     }
 
@@ -1055,8 +1107,10 @@ export class MeetingDocumentsService {
     }
 
     private async readNamedFile(vaultPath: string, notes: boolean, signal: AbortSignal, meetingId?: string): Promise<Result<PickedDocument>> {
-        // The only Markdown file that is read with a meeting is one the app wrote for a picture of that meeting.
-        if (/\.md$/i.test(vaultPath)) {
+        // A Markdown file the app keeps itself is read only when it is a picture's own file of that meeting; any other one is a document
+        const text0 = /\.md$/i.test(vaultPath) ? await this.d.readText(vaultPath) : null;
+        if (text0 && (!text0.ok || text0.value === null)) return err('meeting-docs-unreadable');
+        if (text0?.ok && ownedByApp(text0.value ?? '')) {
             if (!this.d.enabled() || meetingId === undefined) return err('meeting-docs-unreadable');
             const read = await this.readPictureFile(vaultPath, meetingId);
             if (!read.ok) return read;
@@ -1126,10 +1180,32 @@ export class MeetingDocumentsService {
         });
     }
 
+    /** The files from outside the vault that will be named are copied into it, so every computer finds the same ones. */
+    async bringIn(notePath: string, named: NamedFiles): Promise<Result<NamedFiles>> {
+        return guard(async () => {
+            const one = async (n: Named): Promise<Result<Named>> => {
+                const { bytes, ...picked } = n.picked;
+                if (picked.vaultPath !== undefined) return ok(n);
+                if (!bytes || !this.d.bringIn || !this.d.enabled()) return err('meeting-docs-agenda-not-in-vault');
+                const path = await this.d.bringIn(picked.name, bytes, notePath);
+                if (!path.ok) return path;
+                // Kept on the row's own file as well: a second press does not copy it again
+                delete n.picked.bytes;
+                n.picked.vaultPath = path.value;
+                return ok(n);
+            };
+            const agenda = named.agenda ? await one(named.agenda) : null;
+            if (agenda && !agenda.ok) return agenda;
+            const documents: Named[] = [];
+            for (const n of named.documents) { const r = await one(n); if (!r.ok) return r; documents.push(r.value); }
+            return ok({ ...(agenda ? { agenda: agenda.value } : {}), documents });
+        });
+    }
+
     /** Whether a file is read with the meeting as context (a deck, a report) rather than compared here. */
     contextDocument(picked: PickedDocument): boolean {
         const kind = picked.doc.kind;
-        return this.agendaWithMeeting() && (kind === 'pptx' || kind === 'docx' || kind === 'pdf');
+        return this.agendaWithMeeting() && CONTEXT_KINDS.includes(kind);
     }
 
     /**
@@ -1233,6 +1309,9 @@ const textOfPicture = (f: RunFile): string => (f.doc.kind === 'image' ? [...f.te
 const agendaDocument = (f: RunFile): ReadDocument => (f.doc.kind === 'image'
     ? pictureDocument(pictureAgenda(textOfPicture(f)).topics.map((t) => `- ${t.topic}`).join('\n'))
     : f.doc);
+
+/** A Markdown file with a property of the app's is one the app keeps: a transcript, a picture's text, a meeting. */
+const ownedByApp = (text: string): boolean => Object.keys(readFrontmatterRecord(text) ?? {}).some((k) => k.startsWith('aio-') && k !== 'aio-later' && k !== FOR_MEETING_KEY);
 
 /** The note with a file no longer named with the meeting. A list of documents the person wrote wrongly stays as it is. */
 function unnamed(note: string, path: string): string {

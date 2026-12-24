@@ -106,6 +106,25 @@ describe('StrokeManager', () => {
         expect(manager.hasContent()).toBe(false);
     });
 
+    it('takes back Clear, and all the eraser took in one movement', () => {
+        const manager = new StrokeManager();
+        for (const at of [0, 100, 200]) { manager.startStroke(at, at, 0.5, '#000000', 3); manager.commitStroke(); }
+        manager.eraseAt(0, 0, 5);
+        manager.eraseAt(100, 100, 5);
+        manager.endErase();
+        expect(manager.getStrokes()).toHaveLength(1);
+        manager.undo();
+        expect(manager.getStrokes()).toHaveLength(3);
+        manager.clear();
+        expect(manager.hasContent()).toBe(false);
+        manager.undo();
+        expect(manager.getStrokes()).toHaveLength(3);
+        const before = manager.getStrokes();
+        manager.startStroke(9, 9, 0.5, '#000000', 3);
+        manager.commitStroke();
+        expect(before).toHaveLength(3);
+    });
+
     it('clamps pressure to valid range', () => {
         const manager = new StrokeManager();
         manager.startStroke(10, 10, -5, '#000000', 3);
