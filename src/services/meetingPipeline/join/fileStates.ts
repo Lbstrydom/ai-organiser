@@ -2,6 +2,7 @@
  * Which files of a meeting note were not used yet (pure): those the person put into the note, or into a note that joined it, and that no
  * property and no app part of the note names. Nothing is remembered elsewhere, so every computer sees the same.
  */
+import { writtenOn } from '../../sketch/sketchPage';
 import { AGENDA_KEY, DOCUMENTS_KEY, isAgendaPath, pathListOf, withProperty } from '../agendaLink';
 import { PICTURE_EXTENSIONS } from '../meetingDocs/documentSources';
 import { TEXT_EXTENSIONS } from '../meetingDocs/textReader';
@@ -42,26 +43,14 @@ export interface FileFacts {
 export function unusedFiles(f: FileFacts): string[] {
     const named = [AGENDA_KEY, DOCUMENTS_KEY, OTHER_FILES_KEY].flatMap((k) => { const v = pathListOf(f.note, k, Infinity); return typeof v === 'string' ? [] : v; });
     const used = new Set([...named, ...f.sources, ...f.claimed, ...f.links.filter((l) => l.inApp && !l.embed).map((l) => l.path)]);
+    // The copy a picture was written on in stands for it: never both
+    const written = new Set([...f.links.map((l) => l.path), ...used].flatMap((p) => writtenOn(p)?.original ?? []));
     const out = new Set<string>();
     for (const l of f.links) {
         const ext = extensionOf(l.path);
         // A link to another note is a reference, not a file added; a note shown whole in this one is
-        if (used.has(l.path) || !USABLE_EXTENSIONS.includes(ext) || (ext === 'md' && !l.embed)) continue;
+        if (used.has(l.path) || written.has(l.path) || !USABLE_EXTENSIONS.includes(ext) || (ext === 'md' && !l.embed)) continue;
         out.add(l.path);
     }
     return [...out];
-}
-
-/** Character ranges of the parts the app writes: from an `<!-- aio:` line to its closing line. */
-export function appRanges(text: string): Array<[number, number]> {
-    const out: Array<[number, number]> = [];
-    const open = new Map<string, number>();
-    for (const m of text.matchAll(/^<!-- aio:([\w-]+)[^\n]*-->[^\n]*$|<!-- \/aio:([\w-]+)/gm)) {
-        if (m[1] !== undefined) { if (!open.has(m[1])) open.set(m[1], m.index); continue; }
-        const from = open.get(m[2]);
-        if (from === undefined) continue;
-        open.delete(m[2]);
-        out.push([from, m.index]);
-    }
-    return out.sort((a, b) => a[0] - b[0]);
 }

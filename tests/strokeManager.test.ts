@@ -138,15 +138,15 @@ describe('StrokeManager', () => {
         expect(stroke.points[1].pressure).toBe(1);
     });
 
-    it('clamps width to 1-8 range', () => {
+    it('keeps the width within what a page can hold: up to 8 on the screen is up to 64 on a page shown small', () => {
         const manager = new StrokeManager();
         manager.startStroke(10, 10, 0.5, '#000000', 0);
         manager.commitStroke();
         expect(manager.getStrokes()[0].width).toBe(1);
 
-        manager.startStroke(10, 10, 0.5, '#000000', 15);
+        manager.startStroke(10, 10, 0.5, '#000000', 150);
         manager.commitStroke();
-        expect(manager.getStrokes()[1].width).toBe(8);
+        expect(manager.getStrokes()[1].width).toBe(64);
     });
 
     it('tracks bounds correctly as points are added', () => {

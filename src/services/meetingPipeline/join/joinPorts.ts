@@ -4,6 +4,7 @@ import type AIOrganiserPlugin from '../../../main';
 import { err, ok } from '../../../core/result';
 import { isProtectedPath } from '../../../core/protectedPaths';
 import { pad2, randomId } from '../../../utils/smallHelpers';
+import { writtenLinks } from '../../../utils/embedLinks';
 import { sketchStart } from '../../sketch/sketchPage';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { trashNoteIfUnchanged } from '../../filing/moveCore';
@@ -12,6 +13,8 @@ import { createPlaudVaultPort } from '../../plaudImport/plaudWriter';
 import { meetingDocumentsOn } from '../../plaudImport/plaudGate';
 import type { PlaudRuntime } from '../../plaudImport/plaudRuntime';
 import { NoteJoiner, JOIN_FAILED, JOIN_NOTE_CHANGED, JOIN_PROTECTED, type JoinPorts } from './joinNote';
+import { joinMemory } from './joinMemory';
+import { lyingPictures } from './latePages';
 import { forgetHeld } from './meetingHold';
 import type { FoundLink } from './placeholderText';
 
@@ -21,12 +24,18 @@ function linksOf(cache: CachedMetadata | null): FoundLink[] {
     return [...(cache?.links ?? []), ...(cache?.embeds ?? [])].map((l) => ({ start: l.position.start.offset, end: l.position.end.offset, original: l.original, link: l.link }));
 }
 
-/** Whether the cache was read from this text: its last section ends where the text does. A picture pasted a moment ago is not in it yet. */
+/** Whether the cache was read from this text: its last section ends where the text does, and each link stands where it says. A picture pasted a moment ago is not in it yet. */
 function readFrom(cache: CachedMetadata | null, text: string): boolean {
     const end = cache?.sections?.[cache.sections.length - 1]?.position.end.offset;
     // Not read yet, or read while it was empty: only a text without any link can be trusted then
     if (end === undefined) return !/\[\[|\]\(/.test(text);
-    return end <= text.length && text.slice(end).trim() === '';
+    return end <= text.length && text.slice(end).trim() === '' && linksOf(cache).every((l) => text.slice(l.start, l.end) === l.original);
+}
+
+/** With the links that are written in the text and that the cache does not know: typed a moment ago in a text of the same length. */
+export function withWritten(known: readonly FoundLink[], text: string): FoundLink[] {
+    const more = writtenLinks(text).filter((w) => !known.some((l) => l.start < w.end && w.start < l.end));
+    return [...known, ...more.map((w) => ({ start: w.start, end: w.end, original: text.slice(w.start, w.end), link: w.name }))];
 }
 
 function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts {
@@ -44,7 +53,7 @@ function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts 
             const transcriptPath = meetingId === null ? null : names.transcriptPathOf(meetingId);
             return meetingId === null || transcriptPath === null ? null : { meetingId, transcriptPath };
         },
-        links: (path, text) => { const f = file(path); const cache = f ? app.metadataCache.getFileCache(f) : null; return readFrom(cache, text) ? linksOf(cache) : null; },
+        links: (path, text) => { const f = file(path); const cache = f ? app.metadataCache.getFileCache(f) : null; return readFrom(cache, text) ? withWritten(linksOf(cache), text) : null; },
         target: (from, to) => (link) => {
             const dest = (at: string): string | null => app.metadataCache.getFirstLinkpathDest(link, at)?.path ?? null;
             return { from: dest(from), to: dest(to) };
@@ -81,6 +90,7 @@ function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts 
         pageHeading: (path) => { const at = sketchStart(path); return at === null ? plugin.t.meetingJoin.pageHeading : plugin.t.meetingJoin.pageHeadingAt.replace('{time}', clockOf(new Date(at))); },
         revision: () => randomId(),
         changed: () => forgetHeld(plugin),
+        remember: (meetingId, path, text) => joinMemory(plugin).joined(meetingId, path, text, lyingPictures(plugin)),
     };
 }
 

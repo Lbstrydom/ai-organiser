@@ -1,3 +1,5 @@
+import { randomId } from '../../utils/smallHelpers';
+
 export interface SketchPoint {
     x: number;
     y: number;
@@ -9,6 +11,8 @@ export interface SketchStroke {
     color: string;
     width: number;
     points: SketchPoint[];
+    /** Its own name on every device, given when it is drawn; pages of an earlier version have none */
+    key?: string;
     bounds: {
         minX: number;
         minY: number;
@@ -18,7 +22,7 @@ export interface SketchStroke {
 }
 
 /** A stroke as it is kept: what was drawn, without what is worked out from it. */
-export type StoredStroke = Pick<SketchStroke, 'color' | 'width' | 'points'>;
+export type StoredStroke = Pick<SketchStroke, 'color' | 'width' | 'points' | 'key'>;
 const MAX_UNDO = 500;
 
 /** Squared distance from point (px,py) to line segment (ax,ay)→(bx,by) */
@@ -55,13 +59,14 @@ export class StrokeManager {
 
     startStroke(x: number, y: number, pressure: number, color: string, width: number): void {
         const clampedPressure = clampPressure(pressure);
-        const safeWidth = Math.max(1, Math.min(8, Math.round(width)));
+        const safeWidth = Math.max(1, Math.min(64, Math.round(width)));
 
         this.currentStroke = {
             id: this.nextId++,
             color,
             width: safeWidth,
             points: [{ x, y, pressure: clampedPressure }],
+            key: randomId(),
             bounds: { minX: x, minY: y, maxX: x, maxY: y }
         };
     }
@@ -104,11 +109,24 @@ export class StrokeManager {
     load(strokes: readonly StoredStroke[]): void {
         this.clear();
         this.past = [];
-        this.strokes = strokes.filter((s) => s.points.length > 0).map((s) => ({
+        this.strokes = strokes.filter((s) => s.points.length > 0).map((s) => this.whole(s));
+    }
+
+    private whole(s: StoredStroke): SketchStroke {
+        return {
             ...s, id: this.nextId++,
             bounds: s.points.reduce((b, p) => ({ minX: Math.min(b.minX, p.x), minY: Math.min(b.minY, p.y), maxX: Math.max(b.maxX, p.x), maxY: Math.max(b.maxY, p.y) }),
                 { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }),
-        }));
+        };
+    }
+
+    /** Strokes that came from another device while the page is open. They are in every state Undo and Redo lead to: taking back one's own work never takes them. */
+    addFromElsewhere(strokes: readonly StoredStroke[]): void {
+        const added = strokes.filter((s) => s.points.length > 0).map((s) => this.whole(s));
+        const all = (state: SketchStroke[]): SketchStroke[] => [...state, ...added];
+        this.strokes = all(this.strokes);
+        this.past = this.past.map(all);
+        this.future = this.future.map(all);
     }
 
     eraseAt(x: number, y: number, padding = 12): boolean {
@@ -186,6 +204,17 @@ export class StrokeManager {
 
     canRedo(): boolean {
         return this.future.length > 0;
+    }
+
+    /** Strokes that were saved as erased and are back through Undo or Redo: new ones to every other device, which would take the old ones away again. */
+    renew(erased: ReadonlySet<string>, keyOf: (s: StoredStroke) => string): void {
+        const fresh = new Map<SketchStroke, SketchStroke>();
+        for (const s of this.strokes) if (erased.has(keyOf(s))) fresh.set(s, { ...s, key: randomId() });
+        if (fresh.size === 0) return;
+        const all = (state: SketchStroke[]): SketchStroke[] => state.map((s) => fresh.get(s) ?? s);
+        this.strokes = all(this.strokes);
+        this.past = this.past.map(all);
+        this.future = this.future.map(all);
     }
 
     getStrokes(): readonly SketchStroke[] {

@@ -7,14 +7,14 @@ import type AIOrganiserPlugin from '../../../main';
 import { isoDay } from '../../../utils/smallHelpers';
 import { parseTranscriptFile } from '../transcriptFile';
 import { loadInvite } from '../people/inviteStore';
-import { recentMeetings } from './meetingHold';
+import { filesOf, recentMeetings } from './meetingHold';
 import type { Evidence } from './placeholders';
 import { shownPlaceholders } from './placeholderAnswer';
 import { embedCount, readPlaceholderText } from './placeholderText';
 
 export type DayMeeting = ReturnType<typeof recentMeetings>[number];
 export interface DayNote {
-    path: string; title: string; files: number; lines: number; tasks: number;
+    path: string; title: string; files: number; missing?: number; lines: number; tasks: number;
     /** The call it looks like, offered first; null: none does */
     meetingId: string | null;
     by: Evidence | null;
@@ -77,7 +77,7 @@ export async function readDay(plugin: AIOrganiserPlugin): Promise<MatchDay> {
             if (byWords !== null && (timed === null || worded === null || Math.abs(timed - worded) <= CLOSE_MS)) meetingId = byWords;
         }
         notes.push({
-            path: p.path, title: p.title, files: embedCount(body), lines, tasks: tasks.length,
+            path: p.path, title: p.title, files: embedCount(body), missing: filesOf(plugin, file).missing, lines, tasks: tasks.length,
             meetingId, by: p.by, sameDay: p.sameDay === true, sure: p.sure === true, twoCalls: p.twoCalls === true,
         });
     }

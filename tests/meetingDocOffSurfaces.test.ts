@@ -20,7 +20,7 @@ describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcr
         // One entry for adding to a meeting: the command itself stays out of search, and goes with its setting
         expect(picker(true, true)).not.toContain(ID);
         expect(picker(true, true)).toContain('add-to-meeting');
-        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== 'add-to-meeting' && x !== 'note-for-meeting'));
+        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== 'add-to-meeting' && x !== 'note-for-meeting' && x !== 'new-meeting-note'));
     });
 
     it('is not announced when its feature is turned on', () => {

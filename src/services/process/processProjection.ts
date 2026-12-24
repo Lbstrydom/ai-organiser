@@ -17,7 +17,7 @@ import type { ReportItem } from '../inboxSweep/sweepReport';
 export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday';
 export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing', 'backToday'];
 
-export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting';
+export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late';
 
 /** Where a row leads. The owner's own window opens; the view never reimplements it. */
 export type ProcessRoute =
@@ -30,6 +30,8 @@ export type ProcessRoute =
     | { type: 'recordings' }
     /** An inbox note and the meeting it looks like it belongs to; null: the person chooses */
     | { type: 'join'; path: string; meetingId: string | null }
+    /** A meeting note with pages or pictures that came later: the window that uses them */
+    | { type: 'late'; path: string }
     | { type: 'plaud-setup' };
 
 export interface ProcessItem {

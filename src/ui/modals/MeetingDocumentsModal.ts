@@ -18,8 +18,8 @@ import type {
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { filesNotUsed } from '../../services/meetingPipeline/join/meetingFiles';
-import { leaveFilesOut } from '../../services/meetingPipeline/join/meetingFiles';
-import { sketchStart } from '../../services/sketch/sketchPage';
+import { leaveFilesOut, noteUsed } from '../../services/meetingPipeline/join/meetingFiles';
+import { isWrittenPage, sketchStart } from '../../services/sketch/sketchPage';
 import { noteJoiner } from '../../services/meetingPipeline/join/joinPorts';
 import type { Joined } from '../../services/meetingPipeline/join/joinNote';
 import { isMeetingNote } from '../../services/meetingPipeline/meetingClaim';
@@ -394,6 +394,9 @@ export class MeetingDocumentsModal extends Modal {
     /** Words of the person that joined and are not in the summary yet. */
     private wordsWait(): boolean { return this.joined !== null || this.pagesUsed > 0 || this.opened?.waits === true; }
 
+    /** When the handwritten pages were last changed as they were read here */
+    private readonly mtimes = new Map<string, number>();
+
     // ---- choosing files ----------------------------------------------------------------------------------------------------------
 
     private addPick(pick: Pick, name: string): void {
@@ -419,13 +422,15 @@ export class MeetingDocumentsModal extends Modal {
         this.render();
         this.stopSlowTimer();
         this.slowTimer = window.setTimeout(() => { if (this.reading === stop) { this.slow = true; this.render(); } }, SLOW_FILE_MS);
+        const vaultPath = 'vaultPath' in row.pick ? row.pick.vaultPath : '';
+        const mtime = isWrittenPage(vaultPath) ? this.app.vault.getFileByPath(vaultPath)?.stat.mtime : undefined;
         const read = await this.service.read(row.pick, { ...row.options, signal: stop.signal });
         // A later read took over, or the window is gone.
         if (this.closed || this.reading !== stop) return;
         this.stopSlowTimer();
         this.reading = null;
         this.slow = false;
-        if (read.ok) { row.picked = read.value; row.shown = read.value; } else row.error = read.error;
+        if (read.ok) { row.picked = read.value; row.shown = read.value; if (mtime !== undefined) this.mtimes.set(vaultPath, mtime); } else row.error = read.error;
         if (read.ok && this.opened?.lists && (read.value.doc.kind === 'xlsx' || read.value.doc.kind === 'image') && !row.list) {
             const list = this.service.suggestList(read.value);
             if (list) row.list = { on: list.planner, options: list.options };
@@ -804,6 +809,7 @@ export class MeetingDocumentsModal extends Modal {
     }
 
     private async finished(added: Added, agenda: boolean): Promise<void> {
+        noteUsed(this.plugin, this.notePath, [...this.mtimes.keys()].filter((p) => this.runRows.some((r) => r.picked?.vaultPath === p)), this.mtimes);
         this.added = added.added;
         this.listsAdded = added.lists ?? 0;
         this.agendaAdded = agenda;

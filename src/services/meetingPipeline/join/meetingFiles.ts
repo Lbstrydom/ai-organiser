@@ -4,33 +4,27 @@ import type AIOrganiserPlugin from '../../../main';
 import { err, ok, type Result } from '../../../core/result';
 import { assertWritable } from '../../../core/protectedPaths';
 import { isRecord } from '../../../utils/typeGuards';
-import { blankCode } from '../../../utils/markdownFences';
+import { appRanges, writtenLinks } from '../../../utils/embedLinks';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
+import { isWrittenPage } from '../../sketch/sketchPage';
 import { pathExclusion } from '../../captureInbox/capturePolicy';
 import { meetingDocumentsOn } from '../../plaudImport/plaudGate';
 import { meetingFunctionsOn } from '../meetingFunctions';
 import { AGENDA_KEY, DOCUMENTS_KEY, pathListOf } from '../agendaLink';
 import { isMeetingNote } from '../meetingClaim';
 import { meetingGuardPolicy } from '../meetingPolicy';
-import { appRanges, OTHER_FILES_KEY, unusedFiles, withOtherFiles, type NoteLink } from './fileStates';
+import { joinMemory } from './joinMemory';
+import { latePages } from './latePages';
+import { OTHER_FILES_KEY, unusedFiles, withOtherFiles, type NoteLink } from './fileStates';
 
 export const LEAVE_OUT_FAILED = 'meeting-files-not-left-out';
-const WIKI = /(!?)\[\[([^\]|#^\n]+)[^\]\n]*\]\]/g;
-// A name may have brackets of its own: `Report (1).pdf`
-const MARKDOWN = /(!?)\[[^\]\n]*\]\((?:<([^>\n]+)>|((?:[^()<\n]|\([^()\n]*\))+?))(?:\s+"[^"\n]*")?\)/g;
 
-function linksIn(plugin: AIOrganiserPlugin, whole: string, from: string): NoteLink[] {
-    // An example in a code block is no link and no part of the app's
-    const text = blankCode(whole);
+function linksIn(plugin: AIOrganiserPlugin, text: string, from: string): NoteLink[] {
     const ranges = appRanges(text);
-    const out: NoteLink[] = [];
-    for (const m of [...text.matchAll(WIKI), ...text.matchAll(MARKDOWN)]) {
-        let name = (m[2] ?? m[3]).trim();
-        try { name = decodeURIComponent(name); } catch { /* a percent sign of its own */ }
-        const path = plugin.app.metadataCache.getFirstLinkpathDest(name, from)?.path;
-        if (path !== undefined) out.push({ path, embed: m[1] === '!', inApp: ranges.some(([a, b]) => m.index > a && m.index < b) });
-    }
-    return out;
+    return writtenLinks(text).flatMap((l): NoteLink[] => {
+        const path = plugin.app.metadataCache.getFirstLinkpathDest(l.name, from)?.path;
+        return path === undefined ? [] : [{ path, embed: l.embed, inApp: ranges.some(([a, b]) => l.start > a && l.start < b) }];
+    });
 }
 
 /** Files of a meeting not used yet, as the note stands in `text`. Nothing is read from the files themselves. */
@@ -59,7 +53,12 @@ export async function filesNotUsed(plugin: AIOrganiserPlugin, notePath: string, 
     const claimed = new Set(runtime.processing.entries().flatMap((e) => [e.transcriptPath, e.audioPath].filter((p): p is string => typeof p === 'string')));
     if (transcript !== null) claimed.add(transcript);
     const policy = meetingGuardPolicy(plugin);
-    return unusedFiles({ note: text, links, sources, claimed }).filter((p) => pathExclusion(p, policy) === null);
+    const unused = unusedFiles({ note: text, links, sources, claimed }).filter((p) => pathExclusion(p, policy) === null);
+    const other = pathListOf(text, OTHER_FILES_KEY, Infinity);
+    const used = joinMemory(plugin).usedIn(meeting.meetingId);
+    // A page that was used is offered again only when it changed since; one that is not needed stays so
+    const late = (latePages(plugin).get(meeting.meetingId) ?? []).filter((p) => used.has(p) || !(Array.isArray(other) && other.includes(p)));
+    return [...new Set([...unused, ...late])];
 }
 
 /** The person says these files are not for the summary: they are named as dealt with, and nothing else changes. */
@@ -79,5 +78,18 @@ export async function leaveFilesOut(plugin: AIOrganiserPlugin, notePath: string,
             return left ? ok({ content }) : err(LEAVE_OUT_FAILED);
         },
     }, { review: false });
-    return done.ok ? ok(undefined) : err(left ? done.error : LEAVE_OUT_FAILED);
+    if (!done.ok) return err(left ? done.error : LEAVE_OUT_FAILED);
+    noteUsed(plugin, notePath, paths);
+    return ok(undefined);
+}
+
+/** How the handwritten pages among these files stand now that they were dealt with: one that changes later is offered again on this computer. */
+export function noteUsed(plugin: AIOrganiserPlugin, notePath: string, paths: readonly string[], /** As they were when they were read */ mtimes?: ReadonlyMap<string, number>): void {
+    const pages = paths.filter(isWrittenPage);
+    const meetingId = pages.length === 0 ? null : plugin.plaudImport?.names.meetingOf(notePath) ?? null;
+    if (meetingId === null) return;
+    for (const path of pages) {
+        const mtime = mtimes?.get(path) ?? plugin.app.vault.getFileByPath(path)?.stat.mtime;
+        if (mtime !== undefined) joinMemory(plugin).use(meetingId, path, mtime);
+    }
 }

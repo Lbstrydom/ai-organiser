@@ -133,8 +133,11 @@ meeting. Code: `meetingPipeline/join/`, `ui/components/JoinSection.ts`, `ui/meet
   days only. A creation time later than the change or than a picture in the note is an arrival by sync and does not count. A note begun within
   5 minutes before a call is for that call. `sure` = every time there is points to one call. Embed links are followed, never a folder. No file
   is read. A recording known by its day alone gets a note of that
-  day, only when no timed recording fits. It is only ever a suggestion; nothing joins without a click. **This note belongs to a meeting…**
-  works from the note, also before the recording is there. The answer is one property in the note, `aio-for-meeting`.
+  day, only when no timed recording fits. It is only ever a suggestion; nothing joins without a click. The answer is one property in the note, `aio-for-meeting`.
+- **Start and done** (`meetingJoinCommands.ts`), one press each and the same words on every device: **Start a meeting note** (side bar, command)
+  makes a marked note in the first inbox folder, named by the time, and the name counts as the time it was begun. **Done: this note goes to a
+  meeting** (a check mark in the note's header, the menu, the command) marks the note and says how many of its pictures are on this device and
+  how many are still on their way; on a computer with a recording it fits, it asks which meeting at once.
 - **The hold** (`meetingHold.ts`): a suggested or marked note is left alone by the capture inbox (skip reason `for-meeting`), the sweep and
   filing until the person decides, and it is always listed on the waiting page, on a phone too. A note the keep-out rules cover is neither
   shown nor held. **A new reader of inbox notes must ask `heldForMeeting`.**
@@ -146,7 +149,17 @@ meeting. Code: `meetingPipeline/join/`, `ui/components/JoinSection.ts`, `ui/meet
 - **A handwritten page** (a picture named by the sketch pad, or any picture the person says is one) is the person's own words, not a slide: read
   to text (`buildHandwritingPrompt`; `[unreadable]` instead of a guess), shown beside the picture to correct, and only then written with the page
   into My notes as typed lines are, its tasks among the actions once (`usePage`: words first, then tasks and the page's name in one edit). A
-  page used again takes the place of its own part while nobody edited that part. A page written on after it was used is not noticed by itself.
+  page used again takes the place of its own part while nobody edited that part. A page written on after it was used is offered again on the computer that used it.
+- **A picture that was written on** (`… written-<ms>.png`, see the sketch pad) has two times, the picture's and the writing's; the one that
+  lies in a call counts. It stands for its original: only the copy is offered, and where the original was used, the copy takes its part's
+  place unless the person worked in that part. It is read as a slide, with the handwriting on lines that start `Written by hand:`.
+- **Late pages** (`latePages.ts`): pages and pictures of the last 14 days that no note shows and no meeting note names, whose name puts them
+  in a call. They are offered with the files not used yet, and on one line of the waiting page; never joined without a click. An ordinary
+  picture is offered only when a note joined that meeting on this computer and the picture was not there then. What this computer remembers
+  (`joinMemory.ts`: joins, pictures lying about, pages used) is in local storage for 14 days; losing it loses an offer, never a word.
+- **A note that a sync brings back** (`cameBack.ts`) is known by its place and its words (half of the shorter one's telling lines), held at
+  once and offered to its meeting. Joined again, nothing new only trashes it; more words take the place of its part while that part is as
+  written and loses nothing by it; else only the new lines go in as a part of their own. A new note of the same name is let go.
 - **The day in one window** (`MatchNotesModal.ts`, `matchNotes.ts`), from the waiting page with two notes or more: clear pairs filled in, the
   others a question, one button. Words (title, invite, first five minutes said) are compared here only, on this computer, and only choose what
   is offered first. A note is never split over two calls. Nothing is sent from it. Only the last join of a meeting can be undone.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forMeeting, isPlainNote, madeAt, startIn, suggestPlaceholders, type PlaceholderFile, type RecordedMeeting } from '../src/services/meetingPipeline/join/placeholders';
+import { forMeeting, isPlainNote, madeAt, meetingAt, startIn, timesIn, suggestPlaceholders, type PlaceholderFile, type RecordedMeeting } from '../src/services/meetingPipeline/join/placeholders';
 import { answerText } from '../src/services/meetingPipeline/join/answerText';
 
 const at = (day: number, h: number, m = 0): number => new Date(2031, 4, day, h, m).getTime();
@@ -117,5 +117,29 @@ describe('the answer in the note', () => {
         expect(no.ok && no.value.match(/^aio-for-meeting:.*$/gm)).toHaveLength(text.startsWith('aio') ? 2 : 1);
         const off = answerText(yes.value, null);
         expect(off.ok && off.value).toBe(text);
+    });
+});
+
+describe('a picture that was written on, and a note begun with one press', () => {
+    const copy = (writtenAt: number): string => `Pasted image 20310508101106.png written-${writtenAt}.png`;
+    it('has the time of the picture and of the writing', () => {
+        expect(timesIn(copy(at(8, 17)))).toEqual([new Date(2031, 4, 8, 10, 11, 6).getTime(), at(8, 17)]);
+        expect(timesIn(`photo.png written-${at(8, 17)}.png`)).toEqual([at(8, 17)]);
+    });
+    it('a slide of the call written on in the evening goes to the call', () => {
+        expect(found(note({ embeds: [copy(at(8, 17))] }), [meeting('a')])).toBe('a:picture');
+    });
+    it('an older slide written on in the call goes to the call', () => {
+        expect(found(note({ embeds: [copy(at(8, 14, 10))] }), [meeting('b', { start: at(8, 14) })])).toBe('b:picture');
+    });
+    it('goes by the time in its name when sync made the file later', () => {
+        expect(found(note({ path: 'Inbox/Meeting 2031-05-08 10-02.md', basename: 'Meeting 2031-05-08 10-02', ctime: at(8, 17), mtime: at(8, 17), frontmatter: { 'aio-for-meeting': true } }), [meeting('a')])).toBe('a:created');
+    });
+    it('a file alone: the call it was made in, else the only one of that day whose time nobody knows', () => {
+        const page = `sketch-${at(8, 10, 20)}.png`;
+        expect(meetingAt(page, [meeting('a')], NOW)).toBe('a');
+        expect(meetingAt(page, [meeting('a', { start: null, lengthMs: null })], NOW)).toBe('a');
+        expect(meetingAt(page, [meeting('a', { start: null, lengthMs: null }), meeting('b', { start: null, lengthMs: null })], NOW)).toBeNull();
+        expect(meetingAt('budget.png', [meeting('a')], NOW)).toBeNull();
     });
 });

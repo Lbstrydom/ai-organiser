@@ -4,6 +4,7 @@ import { err, ok, type Result } from '../src/core/result';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { JOIN_FAILED, JOIN_NOT_A_PLACEHOLDER, JOIN_PROTECTED, JOIN_UNDO_FAILED, NoteJoiner, type JoinPorts, type Joined } from '../src/services/meetingPipeline/join/joinNote';
 import { pendingOf, withoutPending, withPending } from '../src/services/meetingPipeline/join/pendingUpdate';
+import { withWritten } from '../src/services/meetingPipeline/join/joinPorts';
 import { archivedTasks, holdsArchive, readPlaceholderText, relink, typedTask, withoutArchive } from '../src/services/meetingPipeline/join/placeholderText';
 import { keepEmbeds } from '../src/services/meetingPipeline/join/keepEmbeds';
 import { notesPath, parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
@@ -168,7 +169,7 @@ describe('undo', () => {
         const before = files.get(MEETING)!;
         const j = await good(w.join(MEETING, OLD));
         expect(await w.undo(j)).toEqual(ok({ path: OLD, left: 0 }));
-        expect(files.get(OLD)).toBe(`---\naio-for-meeting: "true"\n---\n${BODY}`);
+        expect(files.get(OLD)).toBe(`---\naio-for-meeting: true\n---\n${BODY}`);
         expect(withoutPending(files.get(MEETING)!, pendingOf(files.get(MEETING)!))).toBe(before);
         expect(files.get(NOTES)).not.toContain('Ask about the hedge');
     });
@@ -270,6 +271,10 @@ describe('the small rules', () => {
         const to = (link: string) => (link === 'same' ? { from: 'x/same.md', to: 'x/same.md' } : { from: `in/${link}`, to: null });
         expect(relink(text, links, to)).toBe('a ![[in/pic.png|200]] b [[same]] c [d](in/my%20file.pdf)');
         expect(relink(`!${text}`, links, to)).toBeNull();
+        const from = (path: string) => () => ({ from: path, to: null });
+        expect(relink('![[p.png|200]]', withWritten([], '![[p.png|200]]'), from('In #1/p.png'))).toBe('![200](In%20%231/p.png)');
+        expect(relink('[P](p.png)', withWritten([], '[P](p.png)'), from('In #1/p.png'))).toBe('[P](In%20%231/p.png)');
+        expect(withWritten([{ start: 0, end: 5, original: '[[a]]', link: 'a' }], '[[a]] [[b]]').map((l) => l.link)).toEqual(['a', 'b']);
     });
 
     it('a picture dropped into the summary stands below it after a remake', () => {
@@ -326,5 +331,68 @@ describe('a handwritten page', () => {
         await use('<!-- aio:actions -->\n%% aio-note-end 0123456789ab %%\nrest');
         expect(parseMyNotes(files.get(NOTES)!)!.entries.map((e) => e.text).join('|')).toContain('rest');
         expect(files.get(NOTES)).not.toContain('<!-- aio');
+    });
+});
+
+describe('a note that comes back after it was joined', () => {
+    const section = (): number => (files.get(NOTES)!.match(/^%% aio-note [0-9a-f]/gm) ?? []).length;
+    it('with nothing new adds nothing and goes to the trash', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        const [mine, meeting] = [files.get(NOTES), actions()];
+        files.set(OLD, BODY.replace('\n\nlast line  \n', '\n'));
+        expect(await good(w.join(MEETING, OLD))).toMatchObject({ again: 'nothing', archive: null, trashed: true });
+        expect(files.get(NOTES)).toBe(mine);
+        expect(actions()).toEqual(meeting);
+    });
+    it('with more in it takes the place of its part, and Undo puts the earlier words back', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        const mine = files.get(NOTES);
+        files.set(OLD, `${BODY}\nWritten on the tablet later\n- [ ] Buy the soil\n`);
+        const j = await good(w.join(MEETING, OLD));
+        expect(j.again).toBe('more');
+        expect(section()).toBe(1);
+        expect(files.get(NOTES)!.split('Ask about the hedge')).toHaveLength(2);
+        expect(files.get(NOTES)).toContain('Written on the tablet later');
+        expect(actions().sort()).toEqual(['Buy the soil', 'Call the nursery', 'Order the plants']);
+        expect((await w.undo(j)).ok).toBe(true);
+        expect(files.get(NOTES)).toBe(mine);
+    });
+    it('when the person worked in the part, only the new line goes in, and theirs stay', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        files.set(NOTES, files.get(NOTES)!.replace('Ask about the hedge', 'Ask about the tall hedge'));
+        files.set(OLD, `${BODY.replace('Ask about the hedge\n', '')}\nWritten on the tablet later\n`);
+        await good(w.join(MEETING, OLD));
+        const now = files.get(NOTES)!;
+        expect(now).toContain('Ask about the tall hedge');
+        expect(section()).toBe(2);
+        expect(now.split('Pasted image')).toHaveLength(2);
+        expect(now).toContain('Written on the tablet later');
+    });
+    it('that comes back once more, also after a stop, adds nothing twice', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        files.set(NOTES, files.get(NOTES)!.replace('Ask about the hedge', 'Ask about the tall hedge'));
+        const later = `${BODY.replace('Ask about the hedge\n', '')}\nWritten on the tablet later\nThe gate is too small\nSoil\n`;
+        files.set(OLD, later);
+        fail = (s) => s === 'note';
+        expect((await w.join(MEETING, OLD)).ok).toBe(false);
+        fail = () => false;
+        const once = files.get(NOTES)!;
+        expect(once.split('The gate is too small')).toHaveLength(2);
+        expect((await good(w.join(MEETING, OLD))).again).toBe('nothing');
+        expect(files.get(NOTES)).toBe(once);
+        files.set(OLD, later);
+        expect((await good(w.join(MEETING, OLD))).again).toBe('nothing');
+        expect(files.get(NOTES)).toBe(once);
+    });
+    it('another note of the same name is a note of its own', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        files.set(OLD, 'Something else was said here\nAnd one more thing about soil\n');
+        expect((await good(w.join(MEETING, OLD))).again).toBeUndefined();
+        expect(section()).toBe(2);
     });
 });
