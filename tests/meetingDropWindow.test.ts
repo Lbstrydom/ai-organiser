@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async (orig) => (await import('./helpers/domModal')).withDomModal(orig));
 vi.mock('../src/ui/utils/filePickers', () => ({ tryNativeFilePicker: vi.fn(async () => []), openVaultFilePicker: vi.fn() }));
 const there = vi.hoisted(() => ({ files: [] as string[], join: vi.fn(), undo: vi.fn(), usePage: vi.fn(), leave: vi.fn(), suggested: [] as unknown[], broken: false }));
-vi.mock('../src/services/meetingPipeline/join/meetingFiles', () => ({ filesNotUsed: async () => { if (there.broken) throw new Error('x'); return there.files; }, leaveFilesOut: there.leave }));
+vi.mock('../src/services/meetingPipeline/join/meetingFiles', () => ({ filesNotUsed: async () => { if (there.broken) throw new Error('x'); return there.files; }, leaveFilesOut: there.leave, noteUsed: vi.fn() }));
 vi.mock('../src/services/meetingPipeline/join/joinPorts', () => ({ noteJoiner: () => ({ join: there.join, undo: there.undo, usePage: there.usePage }) }));
 vi.mock('../src/services/meetingPipeline/join/placeholderAnswer', () => ({ shownPlaceholders: async () => ({ suggested: there.suggested, waiting: [] }), answerForMeeting: vi.fn() }));
 
@@ -40,7 +40,7 @@ async function open(o: { options?: MeetingDocumentsOptions; picture?: string; re
     if (o.terms) w.state.terms = o.terms;
     const regenerate = vi.fn(async () => o.remake ?? ok({ newActions: 0 }));
     const file = Object.assign(new TFile(), { path: NOTE });
-    const app = { vault: { getAbstractFileByPath: () => file, cachedRead: async () => w.state.files.get(NOTE) ?? '', getFileByPath: () => file } };
+    const app = { metadataCache: { getFileCache: () => null }, vault: { getAbstractFileByPath: () => file, cachedRead: async () => w.state.files.get(NOTE) ?? '', getFileByPath: () => file } };
     const plugin = { t: en, app, settings: { serviceType: 'cloud', cloudServiceType: 'claude', cloudModel: 'm', cloudEndpoint: '' }, plaudImport: { names: { meetingOf: () => ID }, processing: { regenerate, agendaProblemOf: () => null } } };
     new MeetingDocumentsModal(app as never, plugin as never, w.service, NOTE, o.options).open();
     await flush(260);

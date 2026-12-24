@@ -1484,6 +1484,7 @@ export interface Translations {
         shareMeeting: string;
         addToMeeting: string;
         noteForMeeting: string;
+        newMeetingNote: string;
         addCallTranscript: string;
         tellNoteChanges: string;
         updateMeetingNote: string;
@@ -1610,12 +1611,16 @@ export interface Translations {
         eraser: string;
         clear: string;
         done: string;
+        backToNote: string;
         doneAndDigitise: string;
         noContent: string;
         saved: string;
         saveFailed: string;
         nextPage: string;
         writeOn: string;
+        writeOnPicture: string;
+        savedAt: string;
+        bothKept: string;
         writeHere: string;
         readFailed: string;
         notInNote: string;
@@ -3288,6 +3293,7 @@ export interface Translations {
                 addMeetingDocuments: string;
                 shareMeeting: string;
                 addToMeeting: string;
+                newMeetingNote: string;
                 noteForMeeting: string;
                 addCallTranscript: string;
                 tellNoteChanges: string;
@@ -4827,7 +4833,7 @@ export interface Translations {
         inboxFind: string;
         inboxEmpty: string;
         groups: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday', string>;
-        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting', string>;
+        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late', string>;
     };
     claudeImport: {
         sectionTitle: string;
@@ -5415,18 +5421,26 @@ export interface Translations {
         and: string;
         notUsedYet: string;
         useThem: string;
+        cameBack: string;
         looksLike: string;
         sameDay: string;
         waits: string;
         notHere: string;
         notHereDesc: string;
         chooseTitle: string;
-        marked: string;
         released: string;
         archiveHeading: string;
         archiveHeadingAgain: string;
         pageHeading: string;
         pageHeadingAt: string;
+        notHereYet: string;
+        done: string;
+        doneHere: string;
+        doneMissing: string;
+        cameLater: string;
+        cameLaterRow: string;
+        joinedMore: string;
+        joinedNothing: string;
         fileCount: string;
         lineCount: string;
         taskCount: string;
@@ -5454,7 +5468,7 @@ export interface Translations {
         undoneLeft: string;
         usedAfterNames: string;
         updateNote: string;
-        by: { picture: string; page: string; created: string; changed: string };
+        by: { returned: string; picture: string; page: string; created: string; changed: string };
     };
     meetingDocs: {
         title: string;

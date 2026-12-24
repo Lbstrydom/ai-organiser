@@ -6,7 +6,8 @@ import { Modal, Notice, Platform, TFile, setIcon } from 'obsidian';
 import AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { withBusyIndicator } from '../../utils/busyIndicator';
-import { StrokeManager } from '../../services/sketch/strokeManager';
+import { StrokeManager, type StoredStroke } from '../../services/sketch/strokeManager';
+import { strokeKey } from '../../services/sketch/sketchMerge';
 import { sketchPages, type SavedPage, type SketchPages, type SketchPlace } from '../../services/sketch/sketchExport';
 import type { SketchPage } from '../../services/sketch/sketchDraft';
 import { drawPage, drawStroke, PAGE_HEIGHT, PAGE_WIDTH } from '../../services/sketch/sketchRender';
@@ -47,6 +48,8 @@ export class SketchPadModal extends Modal {
     /** The finished strokes, so that a frame draws only the one under the pen */
     private base!: CanvasRenderingContext2D;
     private repaint = true;
+    /** How large the page is shown; a line is as thick on the screen at any size */
+    private zoom = 1;
     private readonly pages: SketchPages;
     private page: SketchPage | null;
     private background: ImageBitmap | null;
@@ -76,7 +79,7 @@ export class SketchPadModal extends Modal {
         this.pages = sketchPages(plugin);
         this.page = target.saved?.page ?? null;
         this.background = target.saved?.background ?? null;
-        if (this.page) this.strokeManager.load(this.page.strokes);
+        if (this.page) { this.strokeManager.load(this.page.strokes); this.inFile = new Set(this.page.strokes.map(strokeKey)); }
         this.activeColor = plugin.settings.sketchDefaultPenColour;
         this.activeWidth = plugin.settings.sketchDefaultPenWidth;
     }
@@ -95,8 +98,8 @@ export class SketchPadModal extends Modal {
         this.canvasEl = this.wrapEl.createEl('canvas', { cls: 'ai-organiser-sketch-canvas' });
         this.canvasEl.width = PAGE_WIDTH;
         this.canvasEl.height = PAGE_HEIGHT;
-        this.canvasEl.setCssProps({ '--dynamic-width': `${CANVAS_CSS_WIDTH}px` });
-        this.canvasEl.setCssProps({ '--dynamic-height': `${CANVAS_CSS_HEIGHT}px` });
+        this.zoom = this.fit();
+        this.showAtZoom();
         this.canvasEl.addClass('ai-organiser-touch-none');
 
         const under = this.contentEl.ownerDocument.createElement('canvas');
@@ -130,8 +133,10 @@ export class SketchPadModal extends Modal {
         if (!saving && page) this.pages.closed(page.start);
         void saving?.then(async (saved) => {
             if (page) this.pages.closed(page.start);
-            if (!saved.ok) return;
-            if (saved.value.inNote) new Notice(this.plugin.t.sketch.saved);
+            if (!saved.ok) { if (page && !this.kept) this.pages.saveLater(page); return; }
+            const t = this.plugin.t.sketch;
+            // In the note the page is seen at once, and on a phone a notice would lie over the buttons of its header
+            if (saved.value.inNote && page?.note === null) new Notice(page.on !== null ? t.savedAt.replace('{path}', () => saved.value.file.path) : t.saved);
             if (digitise || (this.plugin.settings.sketchAutoDigitise && this.target.saved === undefined)) await this.digitiseFile(saved.value.file);
         });
     }
@@ -140,15 +145,23 @@ export class SketchPadModal extends Modal {
 
     /** The page as it stands now, for the device and for the file. Null: nothing was written yet. */
     private snapshot(): SketchPage | null {
+        const had = this.page;
+        if (had) this.strokeManager.renew(new Set(had.gone), strokeKey);
         const strokes = this.strokeManager.getStrokes();
-        if (!this.page) {
+        if (!had) {
             if (strokes.length === 0) return null;
-            this.page = { start: this.begun ?? Date.now(), strokes, note: this.target.note, picture: null, flat: false, embedded: false };
+            return this.page = { start: this.begun ?? Date.now(), strokes, gone: [], note: this.target.note, picture: null, on: null, embedded: false };
         }
-        this.page = { ...this.page, strokes };
+        // What a file holds and the page no longer does was erased, also for the other devices
+        const now = new Set(strokes.map(strokeKey));
+        this.page = { ...had, strokes, gone: [...new Set([...had.gone, ...[...this.inFile].filter((k) => !now.has(k))])] };
         return this.page;
     }
+    /** Whether the device has the last state of the page */
+    private kept = true;
     private begun: number | null = null;
+    /** Keys of the strokes that a file of this page holds or held */
+    private inFile = new Set<string>();
 
     private changed(): void {
         this.dirty = true;
@@ -173,24 +186,51 @@ export class SketchPadModal extends Modal {
         this.dirty = false;
         if (!page) return null;
         if (page.strokes.length === 0 && this.pages.isNew(page)) { this.pages.drafts.letGo(page); return null; }
-        this.pages.drafts.keep(page);
+        this.kept = this.pages.drafts.keep(page);
+        // Before it is there: what is erased while it is being written must not come back
+        for (const s of page.strokes) this.inFile.add(strokeKey(s));
         this.saving = this.pages.save(page, this.target.place).then((saved) => {
             const t = this.plugin.t.sketch;
-            if (!saved.ok) { this.dirty = true; new Notice(formatGuidance(describeError(this.plugin.t, saved.error)), 12_000); }
+            if (saved.ok && saved.value.added.length > 0) this.takeIn(page.start, saved.value.added);
+            if (!saved.ok) { this.dirty = true; new Notice(formatGuidance(describeError(this.plugin.t, this.kept ? saved.error : 'sketch-in-memory')), 12_000); }
             else if (!saved.value.inNote) new Notice(t.notInNote.replace('{path}', () => saved.value.file.path), 12_000);
             return saved;
         });
         return this.saving;
     }
 
+    /** Another device wrote on this page as well: its strokes are in the file, and from now on here. */
+    private takeIn(start: number, strokes: readonly StoredStroke[]): void {
+        new Notice(this.plugin.t.sketch.bothKept, 8000);
+        if (this.page?.start !== start) return;
+        for (const s of strokes) this.inFile.add(strokeKey(s));
+        this.strokeManager.addFromElsewhere(strokes);
+        this.repaint = true;
+        this.requestRender();
+    }
+
+    /** A picture is shown whole, whatever its size. An empty page is shown as it always was. */
+    private fit(): number {
+        const { clientWidth, clientHeight } = this.wrapEl;
+        if (!this.background || clientWidth === 0 || clientHeight === 0) return 1;
+        return Math.max(0.1, Math.min(2, clientWidth / (this.background.width / 2), clientHeight / (this.background.height / 2)));
+    }
+
+    private showAtZoom(): void {
+        this.canvasEl.setCssProps({ '--dynamic-width': `${CANVAS_CSS_WIDTH * this.zoom}px`, '--dynamic-height': `${CANVAS_CSS_HEIGHT * this.zoom}px` });
+    }
+
     private nextPage(): void {
         this.finishStroke();
-        if (!this.strokeManager.hasContent() && !this.background) return;
+        if (!this.strokeManager.hasContent() && !this.page) return;
         const page = this.snapshot();
         void this.save()?.then(() => { if (page) this.pages.closed(page.start); });
         this.page = null;
         this.begun = null;
         this.background = null;
+        this.zoom = 1;
+        this.showAtZoom();
+        this.inFile = new Set();
         this.dirty = false;
         this.saving = null;
         this.strokeManager = new StrokeManager();
@@ -202,6 +242,9 @@ export class SketchPadModal extends Modal {
 
     private createMainButtons(container: HTMLElement): void {
         const t = this.plugin.t.sketch;
+        // First what is needed in a call: the next page, and the way back. These two keep their words on a small screen
+        if (this.target.note !== null) this.makeButton(container, 'file-plus', t.nextPage, () => this.nextPage(), 'has-words');
+        this.makeButton(container, 'check', this.target.note === null ? t.done : t.backToNote, () => this.close(), 'mod-cta has-words');
         this.buttonRefs.undo = this.makeButton(container, 'undo-2', t.undo || 'Undo', () => {
             this.strokeManager.undo();
             this.repaint = true;
@@ -230,8 +273,6 @@ export class SketchPadModal extends Modal {
             this.requestRender();
             this.changed();
         });
-        if (this.target.note !== null) this.makeButton(container, 'file-plus', t.nextPage, () => this.nextPage());
-        this.makeButton(container, 'check', t.done || 'Done', () => this.close(), 'mod-cta');
         this.makeButton(container, 'sparkles', t.doneAndDigitise || 'Done & Digitise', () => { this.digitise = true; this.dirty ||= this.strokeManager.hasContent(); this.close(); });
         this.updateButtonStates();
     }
@@ -293,7 +334,8 @@ export class SketchPadModal extends Modal {
         const btn = container.createEl('button', { cls: `ai-organiser-sketch-btn ${cls || ''}`.trim() });
         const iconEl = btn.createEl('span', { cls: 'ai-organiser-sketch-btn-icon' });
         setIcon(iconEl, icon);
-        btn.createEl('span', { text: label });
+        btn.createEl('span', { text: label, cls: 'ai-organiser-sketch-btn-label' });
+        btn.setAttribute('aria-label', label);
         btn.onclick = onClick;
         return btn;
     }
@@ -334,7 +376,7 @@ export class SketchPadModal extends Modal {
         this.canvasEl.setPointerCapture?.(event.pointerId);
         const point = this.getCanvasPoint(event);
         if (this.activeTool === 'eraser') this.eraseAt(point);
-        else this.strokeManager.startStroke(point.x, point.y, point.pressure, this.activeColor, this.activeWidth);
+        else this.strokeManager.startStroke(point.x, point.y, point.pressure, this.activeColor, Math.max(1, Math.min(8, this.activeWidth)) / this.zoom);
         this.requestRender();
         this.updateButtonStates();
     };
@@ -346,7 +388,7 @@ export class SketchPadModal extends Modal {
     }
 
     private eraseAt(point: { x: number; y: number }): void {
-        if (!this.strokeManager.eraseAt(point.x, point.y, this.activeWidth * 6)) return;
+        if (!this.strokeManager.eraseAt(point.x, point.y, this.activeWidth * 6 / this.zoom)) return;
         this.repaint = true;
         this.changed();
     }

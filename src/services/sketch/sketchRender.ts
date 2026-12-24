@@ -2,6 +2,8 @@
 import getStroke from 'perfect-freehand';
 import type { StoredStroke } from './strokeManager';
 
+interface Size { width: number; height: number }
+
 export const PAGE_WIDTH = 4096;
 export const PAGE_HEIGHT = 3072;
 const PADDING = 60;
@@ -30,21 +32,32 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: StoredStroke, 
     ctx.fill(path);
 }
 
-export function drawPage(ctx: CanvasRenderingContext2D, strokes: readonly StoredStroke[], background: CanvasImageSource | null): void {
+/** The size a picture has on the page: its own, or smaller when it is larger than the page. */
+export function onPage(picture: Size): Size {
+    const by = Math.min(1, PAGE_WIDTH / picture.width, PAGE_HEIGHT / picture.height);
+    return { width: Math.round(picture.width * by), height: Math.round(picture.height * by) };
+}
+
+export function drawPage(ctx: CanvasRenderingContext2D, strokes: readonly StoredStroke[], background: ImageBitmap | null): void {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-    if (background) ctx.drawImage(background, 0, 0);
+    if (background) { const { width, height } = onPage(background); ctx.drawImage(background, 0, 0, width, height); }
     for (const s of strokes) drawStroke(ctx, s);
 }
 
 export interface Box { left: number; top: number; width: number; height: number }
 
-/** The part of the page that is written on, with a margin. An empty page is a small white one. */
-export function writtenPart(strokes: readonly StoredStroke[], background: { width: number; height: number } | null): Box {
-    let [minX, minY, maxX, maxY] = background ? [0, 0, background.width, background.height] : [Infinity, Infinity, -Infinity, -Infinity];
+/** The part of the page that is written on, with a margin, and the whole of a picture under it. An empty page is a small white one. */
+export function writtenPart(strokes: readonly StoredStroke[], background: Size | null): Box {
+    if (strokes.length === 0 && !background) return { left: 0, top: 0, width: 400, height: 300 };
+    let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const s of strokes) for (const p of s.points) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
-    if (maxX < minX) return { left: 0, top: 0, width: 400, height: 300 };
-    const left = Math.max(0, Math.floor(minX - PADDING));
-    const top = Math.max(0, Math.floor(minY - PADDING));
-    return { left, top, width: Math.max(1, Math.min(PAGE_WIDTH, Math.ceil(maxX + PADDING)) - left), height: Math.max(1, Math.min(PAGE_HEIGHT, Math.ceil(maxY + PADDING)) - top) };
+    const under = background ? onPage(background) : null;
+    const left = under ? 0 : Math.max(0, Math.floor(minX - PADDING));
+    const top = under ? 0 : Math.max(0, Math.floor(minY - PADDING));
+    const right = Math.max(under?.width ?? 0, Math.min(PAGE_WIDTH, Math.ceil(maxX + PADDING)));
+    const bottom = Math.max(under?.height ?? 0, Math.min(PAGE_HEIGHT, Math.ceil(maxY + PADDING)));
+    // Writing that stays on the picture leaves its size alone
+    const inside = under !== null && maxX <= under.width && maxY <= under.height;
+    return inside ? { left, top, ...under } : { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }

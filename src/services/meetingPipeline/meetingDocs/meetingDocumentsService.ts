@@ -8,6 +8,7 @@ import { logger } from '../../../utils/logger';
 import { FOR_MEETING_KEY } from '../join/placeholders';
 import { isInsideOrEqual, normalisePath } from '../../../core/protectedPaths';
 import { pathExclusion } from '../../captureInbox/capturePolicy';
+import { isWrittenPage, writtenOn } from '../../sketch/sketchPage';
 import { exclusionReason, type SweepPolicy } from '../../inboxSweep/sweepGuard';
 import type { ContentPart } from '../../adapters/types';
 import type { LLMCallResult } from '../../llmFacade';
@@ -668,7 +669,7 @@ export class MeetingDocumentsService {
                     const may = await this.maySend(run);
                     if (!may.ok) return may;
                     if (signal.aborted) return err('meeting-docs-cancelled');
-                    const answer = await this.d.askPictures(pictureRequest(prepared, file.own), maxTokens);
+                    const answer = await this.d.askPictures(pictureRequest(prepared, file.own ? 'page' : file.picked.vaultPath !== undefined && writtenOn(file.picked.vaultPath) ? 'written' : undefined), maxTokens);
                     if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                     if (!answer.success && !answer.truncated) return err('meeting-docs-pictures-failed');
                     const parsed = parsePictureAnswer(answer.content ?? '', prepared.map((p) => p.id), answer.truncated === true,
@@ -911,13 +912,24 @@ export class MeetingDocumentsService {
             });
             // The same picture in two places is one text file, which names one of them: the other is dealt with too, or it would be offered for good
             const twins: string[] = [];
+            /** Files of the app whose picture was written on, or written on again: the new one takes their place */
+            const outdated: string[] = [];
+            const agendaNow = agendaPathOf(note.value.text);
+            const blockParts = findBlock(note.value.text.split(/\r?\n/));
             const read = parts.flatMap((x) => (x.role && x.part.link !== undefined ? [{ id: x.part.id, link: x.part.link }] : []));
             const earlierFrom = new Map<string, string>();
             for (const path of read.length === 0 ? [] : [AGENDA_KEY, DOCUMENTS_KEY].flatMap((k) => { const v = pathListOf(note.value.text, k, Infinity); return typeof v === 'string' ? [] : v; })) {
                 const raw = path.endsWith('.md') ? await this.d.readText(path) : null;
                 const own = raw?.ok && raw.value !== null ? readDocumentFile(raw.value) : null;
                 const from = raw?.ok && raw.value !== null ? documentSourceOf(raw.value) : null;
-                if (own?.of === run.meetingId && from !== null) earlierFrom.set(own.id, from);
+                if (own?.of !== run.meetingId || from === null) continue;
+                const newer = parts.find((x) => x.role && x.part.link !== undefined && x.part.id !== own.id && isWrittenPage(x.part.link) && (from === x.part.link || from === writtenOn(x.part.link)?.original));
+                if (!newer) { earlierFrom.set(own.id, from); continue; }
+                outdated.push(path);
+                if (from !== newer.part.link) twins.push(from);
+                if (path === agendaNow) newer.role = 'agenda';
+                // One the person worked in stays beside the new one
+                if (blockParts.state === 'ok' && blockParts.parts.some((p) => p.id === own.id && !p.changed)) newer.replaceId ??= own.id;
             }
             for (const [i, x] of read.entries()) {
                 if (read.some((y, j) => j > i && y.id === x.id && y.link !== x.link)) twins.push(x.link);
@@ -967,7 +979,7 @@ export class MeetingDocumentsService {
                     listsAdded++;
                 }
                 if (naming) {
-                    const next = withNames(text, agendaPath, documents);
+                    const next = withNames(text, agendaPath, documents, outdated);
                     if (!next.ok) return next;
                     const cleared = dropEarlierChecks(next.value, vault);
                     if (!cleared.ok) return cleared;
@@ -1326,18 +1338,19 @@ function unnamed(note: string, path: string): string {
  * The note naming its agenda (`agenda`: a path, `null` for none, left out to keep what it names) and these documents besides those it
  * named before. The agenda is never also a document.
  */
-function withNames(note: string, agenda: string | null | undefined, documents: readonly string[]): Result<string> {
+function withNames(note: string, agenda: string | null | undefined, documents: readonly string[], outdated: readonly string[] = []): Result<string> {
     let next: string | null = agenda === undefined ? note : agenda === null ? withoutProperty(note, AGENDA_KEY) : withAgendaPath(note, agenda);
     if (next === null) return err('meeting-docs-agenda-not-in-vault');
     const list = documentListOf(next);
     // A list that is wrong is the person's to fix: it is never rewritten, so no file they named is dropped.
     if (list === 'invalid') return documents.length > 0 ? err('meeting-documents-list-invalid') : ok(next);
-    const before = list === 'none' ? [] : list;
+    const listed = list === 'none' ? [] : list;
+    const before = listed.filter((p) => !outdated.includes(p));
     // The file that is the agenda once this edit is made, newly or from before, is not listed as a document, however it came.
     const isAgendaNow = agendaPathOf(next);
     const combined = [...new Set([...before, ...documents])].filter((p) => p !== isAgendaNow);
     if (combined.length > MAX_MEETING_DOCUMENTS) return err('meeting-documents-too-many');
-    if (combined.join('\n') === before.join('\n')) return ok(next);
+    if (combined.join('\n') === listed.join('\n')) return ok(next);
     next = combined.length === 0 ? withoutProperty(next, DOCUMENTS_KEY) : withDocumentPaths(next, combined);
     return next === null ? err('meeting-docs-agenda-not-in-vault') : ok(next);
 }

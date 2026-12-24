@@ -55,6 +55,8 @@ const READERS: Record<string, Reader> = {
     'src/services/filing/noteLinkHandler.ts': { count: 1, why: BY_PROPERTY },
     'src/services/inboxSweep/sweepCommit.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/join/meetingHold.ts': { count: 1, why: 'leaves people files out by name before it looks at a note' },
+    'src/services/meetingPipeline/join/latePages.ts': { count: 2, why: 'takes pictures by their extension, and reads the links of meeting notes from the metadata cache' },
+    'src/services/sketch/pageWatch.ts': { count: 1, why: 'looks for conflict copies of pictures by name' },
     'src/services/meetingPipeline/join/matchNotes.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/callPorts.ts': { count: 2, why: 'takes transcript files by their extension and notes by a property; a people file has neither' },
     'src/services/meetingPipeline/meetingActionsService.ts': { count: 1, why: BY_PROPERTY },

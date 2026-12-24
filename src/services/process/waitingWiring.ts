@@ -4,6 +4,7 @@
  */
 import type AIOrganiserPlugin from '../../main';
 import { registerWaitingStore } from '../../ui/views/processRefresh';
+import { whenPicturesSettle } from '../meetingPipeline/join/latePages';
 import { WaitingStore } from './waitingStore';
 import { readWaiting } from './waitingSources';
 import { processViewActive } from './processGate';
@@ -20,6 +21,7 @@ export function startWaitingStore(plugin: AIOrganiserPlugin): WaitingStore | nul
     if (plugin.plaudImport) store.follow((cb) => plugin.plaudImport!.subscribe(cb));
     plugin.app.workspace.onLayoutReady(() => {
         const request = (): void => store.request();
+        whenPicturesSettle(plugin, request);
         // Undecided actions, hand-back notes and the inbox: the metadata cache, and the vault's own file events.
         plugin.registerEvent(plugin.app.metadataCache.on('changed', request));
         plugin.registerEvent(plugin.app.metadataCache.on('resolved', request));

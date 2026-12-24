@@ -118,10 +118,10 @@ export function pictureBudget(outputLimit: number): { perRequest: number; maxTok
 export interface PictureText { text: string; shortened: boolean }
 
 /** A screenshot is always asked alone: each is its own document, and requests never mix documents. */
-export function pictureRequest(pictures: readonly PreparedPicture[], handwritten = false): ContentPart[] {
+export function pictureRequest(pictures: readonly PreparedPicture[], /** 'page': all of it by hand; 'written': something shown, with the person's writing on it */ by?: 'page' | 'written'): ContentPart[] {
     const images = pictures.flatMap((p): PictureImage[] => [p, ...(p.more ?? [])]);
     const only = pictures[0];
-    const prompt = only?.screenshot ? (handwritten ? buildHandwritingPrompt : buildScreenshotPrompt)(only.id, images.length, MAX_SCREENSHOT_CHARS - CUT_MARK.length) : buildPicturePrompt(pictures.map((p) => p.id));
+    const prompt = only?.screenshot ? (by === 'page' ? buildHandwritingPrompt : buildScreenshotPrompt)(only.id, images.length, MAX_SCREENSHOT_CHARS - CUT_MARK.length, by === 'written') : buildPicturePrompt(pictures.map((p) => p.id));
     return [
         { type: 'text', text: prompt },
         ...images.map((p): ContentPart => ({ type: 'image', data: p.base64, mediaType: p.mediaType })),

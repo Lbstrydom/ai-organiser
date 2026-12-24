@@ -13,6 +13,7 @@
  *   reported and blocks trashing anything it might reference.
  */
 
+import { writtenOn } from './sketch/sketchPage';
 import { App, TFile, TFolder } from 'obsidian';
 import { Result, ok, err } from '../core/result';
 import {
@@ -716,6 +717,8 @@ export async function scanNotes(
                 .filter(t => t.file !== null)
                 .map(t => t.file!.path)
         );
+        // The original of a picture that was written on: the copy in the note opens on it
+        for (const path of [...referencedPaths]) { const copy = writtenOn(path); if (copy) referencedPaths.add(copy.original); }
         possiblyOrphaned = findPossiblyOrphanedFiles(app, referencedPaths);
     }
 

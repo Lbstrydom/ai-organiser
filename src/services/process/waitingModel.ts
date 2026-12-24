@@ -83,11 +83,11 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
  */
 export function withPlaceholders(
     items: readonly ProcessItem[], notes: MeetingPlaceholders, titles: ReadonlyMap<string, string>,
-    text: { looksLike: string; sameDay: string; waits: string },
+    text: { looksLike: string; cameBack: string; sameDay: string; waits: string },
 ): ProcessItem[] {
     if (notes.suggested.length + notes.waiting.length === 0) return [...items];
     const line = (p: Placeholder, listed: boolean): ProcessItem => ({
-        sourceId: `note:${p.path}`, group: 'meetings', title: p.title, detail: (p.sameDay ? text.sameDay : text.looksLike).replace('{meeting}', () => titles.get(p.meetingId) ?? ''),
+        sourceId: `note:${p.path}`, group: 'meetings', title: p.title, detail: (p.by === 'returned' ? text.cameBack : p.sameDay ? text.sameDay : text.looksLike).replace('{meeting}', () => titles.get(p.meetingId) ?? ''),
         actions: ['join', 'notMeeting', 'open'], route: { type: 'join', path: p.path, meetingId: p.meetingId }, path: p.path, ...(listed ? { uncounted: true } : {}),
     });
     const out: ProcessItem[] = [];
@@ -102,6 +102,19 @@ export function withPlaceholders(
         route: { type: 'join', path: w.path, meetingId: null }, path: w.path, uncounted: true,
     });
     return out;
+}
+
+/** Pages and pictures that came after the notes of a meeting were joined: one line under the meeting they were made in. */
+export function withLatePages(items: readonly ProcessItem[], late: ReadonlyMap<string, readonly string[]>, meetings: ReadonlyMap<string, { path: string; title: string }>, says: (count: number) => string): ProcessItem[] {
+    const line = (id: string, count: number, listed: boolean): ProcessItem[] => {
+        const m = meetings.get(id);
+        return m ? [{ sourceId: `late:${id}`, group: 'meetings', title: m.title, detail: says(count), actions: ['late', 'open'], route: { type: 'late', path: m.path }, path: m.path, ...(listed ? { uncounted: true } : {}) }] : [];
+    };
+    const listed = new Set(items.map((i) => i.sourceId));
+    return [
+        ...items.flatMap((i) => { const n = late.get(i.sourceId)?.length ?? 0; return n > 0 ? [i, ...line(i.sourceId, n, true)] : [i]; }),
+        ...[...late].flatMap(([id, paths]) => (listed.has(id) || paths.length === 0 ? [] : line(id, paths.length, false))),
+    ];
 }
 
 export interface FileRef { path: string; basename: string; ctime: number }

@@ -7,6 +7,7 @@ import { err, ok, type Result } from '../../../core/result';
 import { oneLine } from '../../../utils/smallHelpers';
 import { FenceTracker, withFences } from '../../../utils/markdownFences';
 import { normText } from '../generateMeetingContent';
+import { asDestination, fitsWiki } from '../../../utils/embedLinks';
 import { checksum } from '../meetingDocs/ownedBlock';
 import { bodyOf, splitFrontmatter } from '../../../utils/frontmatterBlock';
 import { actionText, applyActionChanges, type NewAction } from '../noteChanges/applyActionChanges';
@@ -94,6 +95,29 @@ const bareLines = (lines: readonly string[]): string[] => lines.map((l) => l.rep
 
 /** Whether the file holds this part whole: its mark, the words as they were written, and its end. */
 export const holdsArchive = (file: string, id: string): boolean => { const lines = file.split('\n'); return wholePart(bareLines(lines), lines, id) !== null; };
+
+/** The words of every joined note's part, and whether they are as they were written. */
+export function archivedParts(file: string): Array<{ id: string; content: string; whole: boolean }> {
+    const lines = file.split('\n');
+    const bare = bareLines(lines);
+    return bare.flatMap((l, open) => {
+        const id = OPEN.exec(l)?.[1];
+        const close = id === undefined ? -1 : bare.indexOf(closeLine(id), open);
+        if (id === undefined || close < 0) return [];
+        const content = flat(lines.slice(open + 1, close).join('\n'));
+        return [{ id, content, whole: archiveId(content) === id }];
+    });
+}
+
+/** The file with other words in one part, at its place and under its heading. As it was when the part is not whole. */
+export function withArchiveContent(file: string, id: string, content: string): string {
+    const lines = file.split('\n');
+    const part = wholePart(bareLines(lines), lines, id);
+    if (!part) return file;
+    const eol = lines[part.open].endsWith('\r') ? '\r' : '';
+    const next = archiveId(content);
+    return [...lines.slice(0, part.open), ...[`%% aio-note ${next} %%`, ...content.split('\n'), closeLine(next)].map((l) => l + eol), ...lines.slice(part.close + 1)].join('\n');
+}
 
 /** The file without one joined note's part, from its heading to its end mark. As it was when the part is not whole, or the person worked in it. */
 export function withoutArchive(file: string, id: string): string {
@@ -200,10 +224,16 @@ export function relink(text: string, links: readonly FoundLink[], target: (link:
         if (from === null || from === to) continue;
         const wiki = l.original.includes('[[');
         const written = wiki ? path : [encodeURI(path), path, path.replace(/ /g, '%20')].find((p) => l.original.includes(p));
-        const full = wiki ? from.replace(/\.md$/i, '') : encodeURI(from);
+        const full = wiki ? from.replace(/\.md$/i, '') : asDestination(from, l.original[l.original.indexOf('](') + 2] === '<');
         // The target, not the same words in the label before it or the title after it
         const at = written === undefined ? -1 : l.original.indexOf(written, wiki ? 0 : l.original.indexOf('](') + 2);
         if (written === undefined || at < 0) return null;
+        if (wiki && !fitsWiki(full)) {
+            const [, part = '', label] = /^!?\[\[[^\]|#]*(#[^\]|]*)?(?:\|([^\]]*))?\]\]$/.exec(l.original) ?? [];
+            const embed = l.original.startsWith('!');
+            out = `${out.slice(0, l.start)}${embed ? '!' : ''}[${label ?? (embed ? '' : path)}](${asDestination(from, false)}${encodeURI(part)})${out.slice(l.end)}`;
+            continue;
+        }
         out = out.slice(0, l.start) + l.original.slice(0, at) + full + l.original.slice(at + written.length) + out.slice(l.end);
     }
     return out;

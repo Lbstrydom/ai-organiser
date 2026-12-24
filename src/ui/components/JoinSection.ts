@@ -5,6 +5,7 @@
 import type AIOrganiserPlugin from '../../main';
 import { sayBelongs } from '../../commands/meetingJoinCommands';
 import { filesNotUsed } from '../../services/meetingPipeline/join/meetingFiles';
+import { filesOf } from '../../services/meetingPipeline/join/meetingHold';
 import { shownPlaceholders } from '../../services/meetingPipeline/join/placeholderAnswer';
 import { embedCount, readPlaceholderText } from '../../services/meetingPipeline/join/placeholderText';
 import { describeLlm, recipientName } from '../../services/meetingPipeline/meetingEgress';
@@ -37,7 +38,7 @@ export class JoinSection {
                 const file = this.plugin.app.vault.getFileByPath(p.path);
                 if (!file) continue;
                 const { body, tasks, lines } = readPlaceholderText(await this.plugin.app.vault.cachedRead(file));
-                rows.push({ path: p.path, title: p.title, says: noteSays(this.plugin.t, { files: embedCount(body), lines, tasks: tasks.length, by: p.by, sameDay: p.sameDay }) });
+                rows.push({ path: p.path, title: p.title, says: noteSays(this.plugin.t, { files: embedCount(body), missing: filesOf(this.plugin, file).missing, lines, tasks: tasks.length, by: p.by, sameDay: p.sameDay }) });
             }
             const note = this.unused ? this.plugin.app.vault.getFileByPath(this.unused.notePath) : null;
             if (note) files = await filesNotUsed(this.plugin, note.path, await this.plugin.app.vault.cachedRead(note));
