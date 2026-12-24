@@ -172,19 +172,17 @@ export class CommandPickerModal extends Modal {
 
 		// Obsidian's .modal renders its own background/shadow at a fixed height,
 		// clipping content with overflow:hidden. Instead of fighting it, we make
-		// the .modal invisible and let the .prompt div be the visual container.
+		// the .modal invisible and let a box of our own be the visual container.
+		// Never Obsidian's .prompt: on a phone that is a sheet with its search box at the
+		// bottom, which inside a .modal ends below the screen and under the keyboard.
 		this.modalEl.setCssProps({ '--bg': 'none' }); this.modalEl.addClass('ai-organiser-bg-custom');
 		this.modalEl.setCssProps({ '--shadow': 'none' }); this.modalEl.addClass('ai-organiser-shadow-custom');
 		this.modalEl.setCssProps({ '--border': 'none' }); this.modalEl.addClass('ai-organiser-border-custom');
 		this.modalEl.setCssProps({ '--overflow': 'visible' }); this.modalEl.addClass('ai-organiser-overflow-custom');
 		this.modalEl.setCssProps({ '--pad': '0' }); this.modalEl.addClass('ai-organiser-pad-custom');
 
-		// Pin modal near top of viewport (Obsidian uses flex centering on container)
-		const container = this.containerEl;
-		if (container) {
-			container.addClass('ai-organiser-items-start');
-			container.setCssProps({ '--pad': '10vh 0 0 0' }); container.addClass('ai-organiser-pad-custom');
-		}
+		// Near the top of the window (Obsidian centres it), above the keyboard on a phone: styles.css
+		this.containerEl.addClass('ai-organiser-command-picker-container');
 
 		// Obsidian's own title and close button sit on the invisible .modal, so they float outside the picker:
 		// hide them (older builds use .modal-close-button, newer ones a .modal-header with header buttons) and draw both inside.
@@ -195,14 +193,13 @@ export class CommandPickerModal extends Modal {
 		contentEl.setCssProps({ '--pad': '0' }); contentEl.addClass('ai-organiser-pad-custom');
 		contentEl.setCssProps({ '--margin': '0' }); contentEl.addClass('ai-organiser-margin-custom');
 
-		// Build the prompt container (matches FuzzySuggestModal styling)
-		const promptEl = contentEl.createDiv({ cls: 'prompt' });
+		const promptEl = contentEl.createDiv({ cls: 'ai-organiser-command-picker-box' });
 		const headerEl = promptEl.createDiv({ cls: 'ai-organiser-command-picker-header' });
 		headerEl.createEl('span', { cls: 'ai-organiser-command-picker-heading', text: this.t.modals.commandPicker.title, attr: { id: 'picker-title' } });
 		this.modalEl.setAttribute('aria-labelledby', 'picker-title');
 
 		// Input
-		const inputContainer = promptEl.createDiv({ cls: 'prompt-input-container' });
+		const inputContainer = promptEl.createDiv({ cls: 'ai-organiser-command-picker-search' });
 		this.inputEl = inputContainer.createEl('input', {
 			cls: 'prompt-input',
 			type: 'text',
@@ -240,17 +237,16 @@ export class CommandPickerModal extends Modal {
 		nameContainer(this.chipsEl, this.t.modals.commandPicker.stageFilterLabel);
 		this.renderStageChips();
 
-		// Suggestion list (inside prompt container — matches Obsidian's suggest modal DOM structure)
+		// Suggestion list (inside the box)
 		this.listEl = promptEl.createDiv({
-			cls: 'prompt-results',
+			cls: 'ai-organiser-command-picker-list',
 			attr: {
 				'role': 'listbox',
 				'id': 'picker-listbox',
+				'tabindex': '-1',
+				'aria-labelledby': 'picker-title',
 			}
 		});
-		// setCssProps — CSS max-height gets overridden by Obsidian framework
-		this.listEl.setCssProps({ '--max-h': 'calc(70vh - 80px)' }); this.listEl.addClass('ai-organiser-max-h-custom');
-		this.listEl.addClass('ai-organiser-overflow-y-auto');
 
 		// Wire events
 		this.cleanups.push(listen(this.inputEl, 'input', () => {
@@ -260,18 +256,28 @@ export class CommandPickerModal extends Modal {
 		}));
 
 		this.cleanups.push(listen(this.inputEl, 'keydown', (e) => this.handleKeyboard(e)));
+		// The list has the focus on a phone or tablet: with a keyboard attached, the arrows work and a letter goes into the search box
+		this.cleanups.push(listen(this.listEl, 'keydown', (e) => {
+			if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) this.inputEl.focus();
+			else this.handleKeyboard(e);
+		}));
 
 		// Initial render
 		this.rebuild();
-		this.inputEl.focus();
+		this.takeFocus();
 		// Obsidian moves the focus after onOpen (to the close button): take it back, but only from there or from the page body,
 		// so a person who has already clicked elsewhere keeps their place.
 		this.focusTimer = window.setTimeout(() => {
 			this.focusTimer = null;
 			const doc = this.contentEl.ownerDocument;
 			const at = doc.activeElement;
-			if (at === null || at === doc.body || at === close) this.inputEl.focus();
+			if (at === null || at === doc.body || at === close || at === this.inputEl) this.takeFocus();
 		}, 0);
+	}
+
+	/** The search box on a computer. On a phone or tablet the list: the keyboard of the note behind goes away, and a new one comes only with a tap in the search box. */
+	private takeFocus(): void {
+		(Platform.isMobile ? this.listEl : this.inputEl).focus({ preventScroll: true });
 	}
 
 	onClose(): void {
@@ -336,7 +342,7 @@ export class CommandPickerModal extends Modal {
 				this.activeIndex = 0;
 				this.renderStageChips();
 				this.rebuild();
-				this.inputEl.focus();
+				this.takeFocus();
 			}));
 		}
 	}
@@ -426,7 +432,7 @@ export class CommandPickerModal extends Modal {
 		if (item.command.badge) el.addClass('is-unavailable');
 		if (index === this.activeIndex) {
 			el.addClass('is-selected');
-			this.inputEl.setAttribute('aria-activedescendant', el.id);
+			this.announceActive(el.id);
 		}
 	}
 
@@ -605,11 +611,16 @@ export class CommandPickerModal extends Modal {
 			const child = children[i] as HTMLElement;
 			if (i === this.activeIndex) {
 				child.addClass('is-selected');
-				this.inputEl.setAttribute('aria-activedescendant', child.id);
+				this.announceActive(child.id);
 			} else {
 				child.removeClass('is-selected');
 			}
 		}
+	}
+
+	/** On both, because the list has the focus on a phone or tablet. */
+	private announceActive(id: string): void {
+		for (const el of [this.inputEl, this.listEl]) el.setAttribute('aria-activedescendant', id);
 	}
 
 	private scrollActiveIntoView(): void {

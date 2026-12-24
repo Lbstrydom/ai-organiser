@@ -1731,12 +1731,19 @@
 
 /* Command Picker Modal Styles */
 /* ── Command Picker ── */
-/* Note: modal padding, title, content padding, and prompt-results sizing
+/* Note: modal padding, title and content padding
    are set via inline styles in CommandPickerModal.ts to beat Obsidian's
    framework CSS. Only decorative/layout rules remain here. */
+.ai-organiser-command-picker-container {
+    --picker-top: 10vh;
+    --picker-below: 20vh;
+    align-items: flex-start;
+    padding-top: var(--picker-top);
+}
 .ai-organiser-command-picker-modal {
-    width: 550px;
-    max-width: 90vw;
+    width: 700px;
+    max-width: 80vw;
+    max-height: none;
 }
 
 .ai-organiser-command-picker-modal .modal-close-button {
@@ -1749,11 +1756,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex: none;
     margin-bottom: var(--size-4-2);
 }
 
 /* The close button follows the input in the document (so Tab starts in the input); it is drawn in the header's corner. */
-.ai-organiser-command-picker-modal .prompt { position: relative; }
 .ai-organiser-command-picker-close { position: absolute; top: var(--size-4-2); inset-inline-end: var(--size-4-2); }
 
 .ai-organiser-command-picker-heading {
@@ -1762,22 +1769,72 @@
     font-size: var(--font-ui-small);
 }
 
-.ai-organiser-command-picker-modal .prompt-input-container {
+.ai-organiser-command-picker-search {
+    display: flex;
+    flex: none;
     margin-bottom: var(--size-4-2);
 }
 
-/* .prompt is the visual container (modal bg/shadow/border are stripped in JS) */
-.ai-organiser-command-picker-modal .prompt {
+/* The box is the visual container (modal bg/shadow/border are stripped in JS). `clip`, not `hidden`: a hidden overflow can still be
+   scrolled by the browser when it brings the search box into view, and that pushed the whole menu out of the sheet on a phone. */
+.ai-organiser-command-picker-box {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - var(--picker-top) - var(--picker-below));
+    overflow: clip;
     background: var(--background-primary);
+    border: var(--border-width) solid var(--background-modifier-border-hover);
     border-radius: var(--radius-l);
     box-shadow: var(--shadow-s);
     padding: var(--size-4-3);
 }
+/* Positioned, so that what is placed inside a row scrolls and ends with the list */
+.ai-organiser-command-picker-list {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
+    padding: var(--size-4-3);
+}
+.ai-organiser-command-picker-list:focus { outline: none; }
+.ai-organiser-command-picker-box .ai-organiser-picker-stage-chips { flex: none; }
 
 /* ── Mobile / tablet ── */
-.is-mobile .ai-organiser-command-picker-modal {
-    width: 100vw;
-    max-width: 100vw;
+/* The heading and the search box stay at the top; the list ends above the keyboard, or above the edge of the screen. */
+.is-mobile .ai-organiser-command-picker-container {
+    --picker-top: calc(var(--safe-area-inset-top, 0px) + var(--size-4-4));
+    --picker-below: calc(max(var(--keyboard-height, 0px), var(--safe-area-inset-bottom, 0px)) + var(--size-4-2));
+}
+.is-mobile .ai-organiser-command-picker-close {
+    top: 0;
+    inset-inline-end: 0;
+    width: 44px;
+    height: 44px;
+}
+.is-phone .ai-organiser-command-picker-container {
+    padding-inline: var(--safe-area-inset-left, 0px) var(--safe-area-inset-right, 0px);
+}
+.is-phone .ai-organiser-command-picker-modal {
+    width: 100%;
+    max-width: 100%;
+}
+/* One line that scrolls sideways: above the keyboard every line belongs to the results */
+.is-phone .ai-organiser-command-picker-box .ai-organiser-picker-stage-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+}
+.is-phone .ai-organiser-picker-stage-chip { flex: none; }
+/* A phone on its side: with the keyboard open there is room for the search box and a result, so the heading and the stages go
+   (the window keeps its name, which is read from the heading) and the close button stands next to the search box */
+@media (max-height: 500px) {
+    .is-phone .ai-organiser-command-picker-container { --picker-top: calc(var(--safe-area-inset-top, 0px) + var(--size-4-1)); --picker-below: calc(max(var(--keyboard-height, 0px), var(--safe-area-inset-bottom, 0px)) + var(--size-4-1)); }
+    .is-phone .ai-organiser-command-picker-box { padding: var(--size-4-1) var(--size-4-3); }
+    .is-phone .ai-organiser-command-picker-header,
+    .is-phone .ai-organiser-command-picker-box .ai-organiser-picker-stage-chips { display: none; }
+    .is-phone .ai-organiser-command-picker-search { margin-bottom: 0; margin-inline-end: 44px; }
+    .is-phone .ai-organiser-command-picker-list { padding-block: var(--size-4-1); }
+    .is-phone .ai-organiser-command-picker-close { top: var(--size-4-2); }
 }
 
 .is-mobile .ai-organiser-command-picker-modal .prompt-instructions {
