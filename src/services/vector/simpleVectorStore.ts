@@ -209,7 +209,8 @@ export class SimpleVectorStore implements IVectorStore {
         if (!this.files) return;
         // As it is now: a note that changes during the write belongs to the next save.
         const state = {
-            metadata: { ...this.metadata },
+            // A new index has said by now that it takes whole notes. Without that it must not look new at the next start.
+            metadata: { ...this.metadata, wholeNotes: this.metadata.wholeNotes ?? false },
             hashes: this.fileChangeTracker.getTrackedFiles(),
             notes: new Map([...this.notes].map(([path, docs]) => [path, [...docs.values()]])),
         };

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 
+import { VisualIndexRepository } from '../src/services/visualEmbedding/visualIndexRepository';
 import { Platform } from './mocks/obsidian';
 import { makeIndex, olderIndex } from './helpers/searchIndexHarness';
 
@@ -97,6 +98,7 @@ describe('a save that is cut off', () => {
         expect(total).toBeGreaterThan(1);
         for (let stop = 0; stop < total; stop++) for (const half of [false, true]) {
             const h = await built();
+            const oldHash = h.store.getFileChangeTracker().getTrackedFiles().get('apples.md');
             let n = 0;
             count(h, () => (n++ < stop ? 'go' : half && n === stop + 1 ? 'half' : 'dead'));
             await h.service.indexNote(h.setNote('apples.md', 'apples new') as never);
@@ -107,6 +109,7 @@ describe('a save that is cut off', () => {
             const hash = h.store.getFileChangeTracker().getTrackedFiles().get('apples.md');
             expect(['apples apples apples', 'apples new']).toContain(found);
             expect(hash).toBeDefined();
+            expect(hash === oldHash).toBe(found === 'apples apples apples'); // Else the new text would never be taken in.
             expect((await h.store.getMetadata()).totalNotes).toBe(3);
             expect(await h.store.getDocumentsByFile('bananas.md')).toHaveLength(1);
         }
@@ -261,6 +264,23 @@ describe('the form of older versions', () => {
         expect(h.texts().some((t) => t.includes('The end.'))).toBe(false);
     });
 
+    it.each(['lost', 'unreadable'])('nor after one more start, when it was %s and nothing was taken in between', async (how) => {
+        const h = await olderIndex({ 'a.md': `${'Apples and pears. '.repeat(40)}The end.` });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        if (how === 'unreadable') h.disk.set('AI-Organiser/meta.json', '{');
+        await h.start();
+        await h.service.dispose();
+        for (const path of parts(h)) h.disk.delete(path);
+        for (let i = 0; i < 2; i++) {
+            await h.start();
+            await h.service.indexNote(h.setNote('empty.md', ' '.repeat(i)) as never);
+            await h.service.saveIndex();
+        }
+        await h.start();
+        await h.service.indexVault();
+        expect(h.texts().some((t) => t.includes('The end.'))).toBe(false);
+    });
+
     it('is tried again when it could not be removed', async () => {
         const h = await olderIndex({ 'a.md': 'Apples and pears.' });
         await h.start();
@@ -339,4 +359,27 @@ it('a failed save is tried again by itself', async () => {
     expect(save).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(save).toHaveBeenCalledTimes(2);
+});
+
+it('the picture index keeps its pages, and a PDF whose pages were lost is taken in again', async () => {
+    const h = makeIndex();
+    const identity = { modelId: 'pictures', backend: 'azure-cohere-v4' as const, dim: 4 };
+    const open = async (): Promise<VisualIndexRepository> => { const repo = new VisualIndexRepository(h.app as never, identity); expect((await repo.load()).ok).toBe(true); return repo; };
+    const page = (n: number) => ({ page: n, vector: [n, 1, 0, 0], pageText: `page ${n}` });
+    let repo = await open();
+    await repo.upsertPages('a.md', 'one.pdf', { cacheKey: 'k1', contentHash: 'h1' }, [page(1), page(2)]);
+    const [first] = parts(h);
+    await repo.upsertPages('b.md', 'two.pdf', { cacheKey: 'k2', contentHash: 'h2' }, [page(3)]);
+    await repo.upsertPages('c.md', 'plain.pdf', { cacheKey: 'k3', contentHash: 'h3' }, []);
+    repo = await open();
+    expect(repo.getCacheEntry('a.md', 'one.pdf')?.cacheKey).toBe('k1');
+    const found = await repo.searchByVector([3, 1, 0, 0], {}, 1);
+    expect(found.ok && found.value[0].pdfPath).toBe('two.pdf');
+
+    h.disk.delete(first);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    repo = await open();
+    expect(repo.getCacheEntry('a.md', 'one.pdf')).toBeUndefined();
+    expect(repo.getCacheEntry('b.md', 'two.pdf')?.cacheKey).toBe('k2');
+    expect(repo.getCacheEntry('c.md', 'plain.pdf')?.cacheKey).toBe('k3');
 });

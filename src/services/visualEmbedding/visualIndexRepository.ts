@@ -160,11 +160,25 @@ export class VisualIndexRepository {
             if (!this._needsRebuild) {
                 await this.store.load();
                 this.store.setEmbeddingMetadata(this.identity.dim, this.identity.modelId);
+                await this.forgetLostPages();
             }
             this.loaded = true;
             return ok(undefined);
         } catch (e) {
             return err(`visual-index-load-failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }
+
+    /** A PDF whose pages are not all in the index (a part of it was lost) is not known any more, so the next pass takes it in again. */
+    private async forgetLostPages(): Promise<void> {
+        for (const [host, pdfs] of Object.entries(this.registry)) {
+            const there = new Set((await this.store.getDocumentsByFile(host)).map((d) => d.id));
+            for (const [pdf, entry] of Object.entries(pdfs)) {
+                if (entry.ids.every((id) => there.has(id))) continue;
+                await this.store.remove(entry.ids);
+                delete pdfs[pdf];
+            }
+            if (Object.keys(pdfs).length === 0) delete this.registry[host];
         }
     }
 
