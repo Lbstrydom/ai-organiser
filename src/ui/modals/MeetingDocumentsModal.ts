@@ -2,7 +2,7 @@
  * "Add documents to this meeting": choose files, see what would be sent and to whom, press, tick the links found, add. It holds only
  * what is on screen; every rule, check and write is in `MeetingDocumentsService`. Closing the window drops the run.
  */
-import { App, Modal, Platform, TFile } from 'obsidian';
+import { App, Modal, Notice, Platform, TFile } from 'obsidian';
 import { err, ok, type Result } from '../../core/result';
 import { NAMES_WAITING } from '../../services/meetingPipeline/processingJournal';
 import type AIOrganiserPlugin from '../../main';
@@ -635,6 +635,9 @@ export class MeetingDocumentsModal extends Modal {
             // The note was made, but its agenda gave no line: say why, not that the line was added.
             const problem = named ? runtime.processing.agendaProblemOf(this.notePath) : undefined;
             this.remake = problem ? { problem } : 'done';
+            // What was found and not added is listed in "Update this meeting note"; say so here too
+            const leftOut = (made.value as { leftOut?: number } | undefined)?.leftOut;
+            if (leftOut) new Notice(plural(this.plugin.t.noteChanges.leftOutNotice, leftOut), 9000);
         } else if (!made.ok && made.error === NAMES_WAITING) this.remake = 'names';
         else if (!named) this.remake = { failed: made.ok ? 'meeting-docs-run-ended' : made.error, undone: false };
         else {

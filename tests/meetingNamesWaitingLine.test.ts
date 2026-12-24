@@ -19,6 +19,7 @@ import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import { NAMES_WAITING_START, NAMES_WAITING_TEXT, namesLink, putNamesWaiting, renderNamesWaiting, stripNamesWaiting } from '../src/services/meetingPipeline/namesWaitingBlock';
 import { computer, importer, launcher, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
 import { idOf } from './helpers/testUtils';
+import { logger } from '../src/utils/logger';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -110,6 +111,18 @@ describe('a recording that waits', () => {
         const again = await r.processing.regenerate(pathOf(c, 1));
         expect(again.ok).toBe(true);
         expect(count(note(c, 1))).toBe(0);
+    });
+
+    it('does not reject the release when the line cannot be written, and logs it', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        expect(count(note(c, 1))).toBe(1);
+        const warn = vi.spyOn(logger, 'warn');
+        const vault = (r.processing as unknown as { vault: { readText(path: string): Promise<unknown> } }).vault;
+        vi.spyOn(vault, 'readText').mockRejectedValue(new Error('disk gone'));
+        await expect(r.processing.release('rec1')).resolves.toMatchObject({ ok: true });
+        expect(warn).toHaveBeenCalledWith('MeetingPipeline', 'The names line could not be updated', expect.any(Error));
     });
 
     it('takes the line away when processing is handed back to the capture inbox', async () => {

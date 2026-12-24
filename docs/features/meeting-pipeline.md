@@ -805,3 +805,12 @@ The meeting note gains one optional property, `aio-attendees` (quoted links to t
 finished note are confirmed or corrected, a person's note is made from the meeting's window, Link earlier meetings is confirmed). It is removed by `toModelText` wherever note text goes to a model or an
 index, and never appears in Copy for the team or the Word export. In Review meeting actions an open action that is the person's own or unassigned can be raised on a person's agenda; the meeting is not
 marked `aio-actions: reviewed` until the window closes (`holdReviewed` / `releaseReviewed`). Details: [weekly-rhythm](weekly-rhythm.md).
+
+## Found but not added
+
+With "Update this meeting note" on, a remake never drops what it found. `leftOut.ts` compares the made body (and, for decisions and
+Start fresh, the old note) with the written note; what is missing is kept in `plaud-processing/<id>.leftout.json` and listed at the
+top of the update window with **Add**, **Not needed** and **Add all**. Invariants: the store is saved before the note write; nothing
+is written to a note without a click; a line the person took out or declined is not offered again, one a remake itself drops is;
+an added line is not recorded in `written.json`, so the list counts as touched and a later remake keeps it. `sameSaying.ts` is the
+strict "one saying" test used there and to list a decision or question once. Off (setting not on): byte-identical.

@@ -3,6 +3,7 @@
  * topics, what is new, the questions and the terms as the note shows them. A line the person changed stays changed, a topic they took out
  * stays out; only a part now told in full instead of brief, or the other way, takes the new topics, and only what the note never had is added.
  */
+import { sayingKey } from './sameSaying';
 import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
 import { LEVELS_HEADING, type LevelsV1, type Topic } from './execBriefShape';
 import { WHY_LINE } from './meetingActions';
@@ -111,6 +112,27 @@ function hadOf(b: ExecBriefV1): string[] {
     ].filter((t) => t !== '');
 }
 
+/** The old "Also said" with the new lines under their own sub-heading, which is written only where it is missing */
+function withNewLines(old: string[] | undefined, news: readonly string[], fresh: (line: string) => boolean): string[] | undefined {
+    const isHead = (l: string): boolean => textOf(l).startsWith('#');
+    const out = old ? [...old] : [`> [!note]- ${ALSO}`];
+    let head: string | null = null;
+    let added = false;
+    for (const line of news) {
+        if (textOf(line).trim() === '') continue;
+        if (isHead(line)) { head = line; continue; }
+        if (!fresh(line)) continue;
+        added = true;
+        // Above the first sub-heading for a line with none, else at the end of its own
+        const at = head === null ? -1 : out.findIndex((l) => sayingKey(textOf(l)) === sayingKey(textOf(head!)));
+        if (head !== null && at < 0) { out.push(head, line); continue; }
+        let end = at + 1;
+        while (end < out.length && !isHead(out[end])) end++;
+        out.splice(head === null ? (out.findIndex(isHead) < 0 ? out.length : out.findIndex(isHead)) : end, 0, line);
+    }
+    return old || added ? out : undefined;
+}
+
 /** The rendered note's reading layers replaced by the ones the note shows, with what is new added */
 /** `moved`: the reasons the new making took off action lines ({@link LevelsV1.moved}) */
 export function keepLevelsSections(current: string, rendered: string, kept: LevelsKept, listKept = false, moved: readonly string[] = []): string {
@@ -122,7 +144,9 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
     // only while their list stays. One the old topics had and the note no longer shows was taken out by the person
     const held = note.filter((l) => listKept || !WHY_LINE.test(l)).map(textOf).filter((t) => t.trim() !== '')
         .concat((kept.prior.levels?.topics ?? []).flatMap((t) => t.bullets.map((b) => b.text)));
-    const fresh = (line: string): boolean => { const t = textOf(line); return !heldBy(t, shown) && !heldBy(t, had); };
+    // The very words first: a line of two or three words is too short for the matter test, and was added again at every remake
+    const there = new Set([...note.map(textOf), ...had].map(sayingKey));
+    const fresh = (line: string): boolean => { const t = textOf(line); return !there.has(sayingKey(t)) && !heldBy(t, shown) && !heldBy(t, had); };
 
     const headings = [LEVELS_HEADING.topics, LEVELS_HEADING.changes, LEVELS_HEADING.meaning, LEVELS_HEADING.questions, LEVELS_HEADING.terms];
     for (const heading of headings) {
@@ -142,8 +166,7 @@ export function keepLevelsSections(current: string, rendered: string, kept: Leve
             const changed = (item: string[]): boolean => { const c = calloutOf(item); return c.title !== ALSO && inChanged(c.title, c.at, kept.changed); };
             const also = (list: string[][]): string[] | undefined => list.find((i) => calloutOf(i).title === ALSO);
             const [old, next] = [also(mine), also(news)];
-            const added = (next ?? []).slice(1).filter((l) => textOf(l).trim() !== '' && fresh(l));
-            const merged = old ? [...old, ...added] : added.length > 0 ? [`> [!note]- ${ALSO}`, ...added] : undefined;
+            const merged = withNewLines(old, (next ?? []).slice(1), fresh);
             items = [...mine.filter((i) => calloutOf(i).title !== ALSO && !changed(i)), ...news.filter(changed), ...(merged ? [merged] : [])];
             // A reason moved off a line that the kept topics do not tell: under the topic whose new telling has it, else in "Also said"
             const tellsIt = (reason: string) => (item: string[]): boolean => heldBy(reason, item.slice(1).map(textOf));

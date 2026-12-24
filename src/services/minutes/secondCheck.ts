@@ -3,6 +3,7 @@
  * taken only where the talk bears it out. Every entry is settled by the rules of the reading itself (`settleEvidence`), so a fix or a
  * missed line proves its words, owner and day exactly as a first line does.
  */
+import { onceEach, sameSaying } from '../meetingPipeline/sameSaying';
 import { heldBy, holdersOf } from '../meetingPipeline/priorMatters';
 import { repeatsLine, tellsMatter } from '../meetingPipeline/execBrief';
 import { matterWordsOf, plainWordsOf } from '../meetingPipeline/heldTalk';
@@ -88,6 +89,15 @@ function proveAction(fix: CheckFix, text: string, lines: readonly TranscriptLine
 }
 
 /** The first reading with the check's fixes and missed lines that the talk bears out. The reading given is not changed. */
+/** A decision or a question said twice is listed once: the fuller decision, the first question */
+function listOnce(out: SettledMinutes): void {
+    out.json.decisions = onceEach(out.json.decisions, (d) => d.text);
+    if (out.apart.open.length !== out.json.open_questions.length) return;
+    const again = new Set(out.apart.open.flatMap((q, i) => (out.apart.open.slice(0, i).some((o) => sameSaying(o.text, q.text)) ? [i] : [])));
+    out.apart.open = out.apart.open.filter((_, i) => !again.has(i));
+    out.json.open_questions = out.json.open_questions.filter((_, i) => !again.has(i));
+}
+
 export function applyCheck(first: SettledMinutes, reply: CheckReply, lines: readonly TranscriptLine[], opts: EvidenceOptions = {}): SettledMinutes {
     const out: SettledMinutes = structuredClone(first);
     const talk = talkOf(lines);
@@ -97,6 +107,7 @@ export function applyCheck(first: SettledMinutes, reply: CheckReply, lines: read
     addFigures(out, reply.figures ?? [], talk, lines, opts);
     // A fix that says a decision was only put forward takes it out of the decisions
     for (const d of out.json.decisions.filter((x) => opts.levels === true && onlyPutForward(x.text))) setAside(out, d.id);
+    if (opts.levels === true) listOnce(out);
     out.checked = true;
     return out;
 }
@@ -229,7 +240,7 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
     const supported = (text: string, due: string, at: string, quote: string): boolean =>
         talk.numbersSaid(withoutYear(text), at, undefined, NUMBER_SECONDS) && (!/^\d{4}-/.test(due) || hasTimeWord(quote));
     /** A row of the same kind already tells it */
-    const told = (text: string, rows: readonly string[]): boolean => heldBy(text, rows) || rows.some((r) => repeatsLine(text, r));
+    const told = (text: string, rows: readonly string[]): boolean => heldBy(text, rows) || rows.some((r) => repeatsLine(text, r) || sameSaying(text, r));
 
     /**
      * The same task as one on the list: the same words, or the same matter said by the same person or in the same minutes. A line that
@@ -267,7 +278,7 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
         out.decisionTimes[id] = at;
     }
     found.apart.open.forEach((q, i) => {
-        if (!q.at || !talk.numbersSaid(q.text, q.at, undefined, NUMBER_SECONDS) || told(q.text, out.apart.open.map((x) => x.text))) return;
+        if (!q.at || !talk.numbersSaid(q.text, q.at, undefined, NUMBER_SECONDS) || told(q.text, [...out.apart.open, ...out.json.decisions].map((x) => x.text))) return;
         out.apart.open.push({ text: q.text, at: q.at, ...partAt(q.at) });
         out.json.open_questions.push({ ...found.json.open_questions[i], ...partAt(q.at) });
     });

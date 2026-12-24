@@ -11438,3 +11438,10 @@ button.ai-organiser-match-open:hover { text-decoration: underline; }
 .is-mobile .ai-organiser-share-row, .is-mobile .ai-organiser-share-details { min-height: 44px; }
 .is-phone .ai-organiser-share-modal .ai-organiser-share-buttons { flex-direction: column; align-items: stretch; }
 .is-phone .ai-organiser-share-modal .ai-organiser-share-buttons button { width: 100%; }
+
+/* Found but not added, in the update window; rows wrap on a phone */
+.ai-organiser-left-out-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--size-4-2); }
+.ai-organiser-left-out-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--size-4-2); padding: var(--size-4-2) 0; border-top: 1px solid var(--background-modifier-border); }
+.ai-organiser-left-out-what { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-left-out-buttons { display: flex; gap: var(--size-4-2); align-items: flex-start; }
+.ai-organiser-meeting-changes-as-decision { display: flex; align-items: center; gap: var(--size-4-1); }

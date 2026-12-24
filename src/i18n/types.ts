@@ -5327,6 +5327,16 @@ export interface Translations {
         where: Record<'during' | 'before' | 'after', string>;
     };
     noteChanges: {
+        leftOutTitle: string;
+        leftOutHint: string;
+        leftOutAdd: string;
+        leftOutNo: string;
+        leftOutAddAll: string;
+        leftOutDecision: string;
+        leftOutDue: string;
+        leftOutSimilar: string;
+        leftOutNotice: string;
+        addAsDecision: string;
         title: string;
         label: string;
         hint: string;

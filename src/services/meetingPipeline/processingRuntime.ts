@@ -3,6 +3,8 @@
  * guard, consent check) and exposes the import handshake the Plaud importer calls. It does nothing while automatic processing is off
  * or its consent is missing; existing entries then simply wait where they are.
  */
+import { afterRemake, pruned, stillMissing, type LeftOutItem, type Remade, type ShownItem } from './leftOut';
+import { readLeftOut, writeLeftOut } from './leftOutStore';
 import { Platform, TFile } from 'obsidian';
 import { agendaPathOf, documentListOf } from './agendaLink';
 import { documentKeys, wordsOf, type ContextDocument } from './meetingDocs/documentContext';
@@ -224,6 +226,9 @@ async function phrasesSha(plugin: AIOrganiserPlugin, names: readonly string[]): 
     const phrases = resolveSpeechModelRequest(plugin.settings, names.length > 0 ? { extraNames: names } : {}).phrases;
     return phrases && phrases.length > 0 ? hashText(JSON.stringify(phrases)) : null;
 }
+
+/** An id for a kept item, not from the UUID source the note's own write ids come from */
+const leftOutId = (): string => `aio-${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
 
 export class ProcessingRuntime {
     readonly store: ProcessingJournalStore;
@@ -467,7 +472,8 @@ export class ProcessingRuntime {
     /** What the note's action lines read when they were written. Only for a meeting that was read in one call; the note never depends on it. */
     private async keepWritten(entry: JournalEntry, content: NoteContent): Promise<void> {
         if (content.kind !== 'meeting' || !entry.writeId || !content.actions.some((a) => a.evidence)) return;
-        const note = await this.vault.readText(entry.notePath);
+        // As the person sees it: a note open in an editor reaches the file about two seconds after the write
+        const note = await (this.vault.readLive ?? this.vault.readText).call(this.vault, entry.notePath);
         if (!note.ok || note.value === null) return;
         await keepWrittenLines(this.recordPorts(), entry.meetingId, entry.writeId, linesAsWritten(note.value, content.actions, this.plugin.settings.meetingMyNames));
     }
@@ -1018,6 +1024,9 @@ export class ProcessingRuntime {
         if (plan.target === 'levels' && layoutOfContent(made.value) === 'info') { wanted = 'info'; plan = planLayout(text.value, wanted); }
         if (layoutOfContent(made.value) !== plan.target) return err('plaud-process-note-changed');
         const rendered = renderRemake(made.value, plan, opts);
+        // What the new reading found is kept before the note is written, so nothing it leaves out is lost
+        const run: Remade | null = noteChangesOn(this.plugin.settings) ? { before: text.value, rendered, written: written ?? await readWrittenLines(this.recordPorts().files, entry.meetingId), fresh } : null;
+        if (run) { const kept = await this.keepLeftOut(entry.meetingId, run); if (!kept.ok) return err(kept.error); }
         // The parts belong to the content they were made with: a retry of kept content writes back the same ones
         const parts = reuse && keep ? keep.parts : making.parts;
         const layout: RemakeLayout = { plan, wanted, ...(made.value.kind === 'meeting' && made.value.layout !== undefined ? { brief: made.value.brief } : {}), ...(parts ? { parts } : {}) };
@@ -1055,7 +1064,9 @@ export class ProcessingRuntime {
             if (done.ok) await this.writeAgendaCheck(notePath, made.value, signal);
             if (!done.ok && done.error === ACTIONS_CHANGED && sameText !== null) this.unwritten.set(entry.meetingId, { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (making.digest ?? ''), ...(layout.parts ? { parts: layout.parts } : {}) });
             else this.unwritten.delete(entry.meetingId);
-            return done;
+            if (!done.ok || !run) return done;
+            const leftOut = await this.countLeftOut(entry.meetingId, notePath);
+            return leftOut > 0 ? ok({ ...done.value, leftOut }) : done;
         }
         const myNames = this.plugin.settings.meetingMyNames;
         const seen = pendingOf(text.value);
@@ -1095,7 +1106,60 @@ export class ProcessingRuntime {
         // The brief this remake rendered, kept for the write id its glance block now carries
         if (edited.ok && wrote.layout.brief && hasStoredBrief(plan.target)) await this.keepBrief(entry.meetingId, opts.writeId, wrote.layout.brief);
         if (edited.ok) await this.writeAgendaCheck(notePath, made.value, signal);
-        return edited.ok ? ok({ newActions }) : err(edited.error);
+        if (!edited.ok) return err(edited.error);
+        const leftOut = run ? await this.countLeftOut(entry.meetingId, notePath) : 0;
+        return ok({ newActions, ...(leftOut > 0 ? { leftOut } : {}) });
+    }
+
+    /** One change of a kept list at a time, whoever asks: each is a read and a write of the whole file */
+    private leftOutTurn: Promise<unknown> = Promise.resolve();
+    private leftOutInTurn<T>(step: () => Promise<T>): Promise<T> {
+        const next = this.leftOutTurn.then(step, step);
+        this.leftOutTurn = next.catch(() => undefined);
+        return next;
+    }
+
+    private keepLeftOut(meetingId: string, run: Remade): Promise<Result<void>> {
+        return this.leftOutInTurn(async () => {
+            const files = this.recordPorts().files;
+            const stored = await readLeftOut(files, meetingId);
+            if (!stored.ok) return err(stored.error);
+            return writeLeftOut(files, meetingId, afterRemake(stored.value, run, this.plugin.settings.meetingMyNames, leftOutId));
+        });
+    }
+
+    /** After a remake: what the note now has is forgotten as an offer; returns how many stay left out */
+    private countLeftOut(meetingId: string, notePath: string): Promise<number> {
+        return this.leftOutInTurn(async () => {
+            const note = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
+            const files = this.recordPorts().files;
+            const stored = await readLeftOut(files, meetingId);
+            if (!stored.ok) return 0;
+            // A note that cannot be read just now: every offer counts, and the window shows what is true when it opens
+            if (!note.ok || note.value === null) return stored.value.filter((i) => i.state === 'offered').length;
+            const kept = pruned(stored.value, note.value, this.plugin.settings.meetingMyNames);
+            const saved = await writeLeftOut(files, meetingId, kept);
+            if (!saved.ok) logger.warn('MeetingPipeline', 'What the note now has could not be taken off the kept list');
+            return stillMissing(kept, note.value, this.plugin.settings.meetingMyNames).length;
+        });
+    }
+
+    readLive(path: string): Promise<Result<string | null>> { return (this.vault.readLive ?? this.vault.readText).call(this.vault, path); }
+
+    /** What the last remakes found and `note` does not have */
+    async leftOut(meetingId: string, note: string): Promise<Result<ShownItem[]>> {
+        const stored = await this.leftOutInTurn(() => readLeftOut(this.recordPorts().files, meetingId));
+        return stored.ok ? ok(stillMissing(stored.value, note, this.plugin.settings.meetingMyNames)) : err(stored.error);
+    }
+
+    /** The person added these, or does not want them */
+    settleLeftOut(meetingId: string, ids: readonly string[], state: Exclude<LeftOutItem['state'], 'offered'>): Promise<Result<void>> {
+        return this.leftOutInTurn(async () => {
+            const files = this.recordPorts().files;
+            const stored = await readLeftOut(files, meetingId);
+            if (!stored.ok) return err(stored.error);
+            return writeLeftOut(files, meetingId, stored.value.map((i) => (ids.includes(i.id) ? { ...i, state } : i)));
+        });
     }
 
     /**
