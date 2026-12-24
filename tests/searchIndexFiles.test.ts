@@ -248,6 +248,19 @@ describe('the form of older versions', () => {
         expect((await h.store.getMetadata()).totalNotes).toBe(2);
     });
 
+    it('does not count as new when all its parts are lost, so no more text is sent than before', async () => {
+        const long = `${'Apples and pears. '.repeat(40)}The end.`;
+        const h = await olderIndex({ 'a.md': long });
+        await h.start();
+        await h.service.dispose();
+        for (const path of parts(h)) h.disk.delete(path);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await h.start();
+        await h.service.indexVault();
+        expect(h.sent).toHaveLength(3);
+        expect(h.texts().some((t) => t.includes('The end.'))).toBe(false);
+    });
+
     it('is tried again when it could not be removed', async () => {
         const h = await olderIndex({ 'a.md': 'Apples and pears.' });
         await h.start();

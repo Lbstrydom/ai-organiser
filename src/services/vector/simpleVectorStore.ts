@@ -231,12 +231,13 @@ export class SimpleVectorStore implements IVectorStore {
         if (found.kind === 'none') this.setWholeNotes(); // A new index. One that cannot be read is not new.
         if (found.kind !== 'read') return;
         this.metadata = found.state.metadata;
+        // Nothing was ever taken in. An index whose parts are lost is empty now too, but it still says how much it held.
+        if (this.metadata.totalDocuments === 0 && this.metadata.wholeNotes === undefined) this.setWholeNotes();
         for (const docs of found.state.notes.values()) for (const doc of docs) this.put(doc);
         this.changed.clear();
         for (const [path, hash] of found.state.hashes) this.fileChangeTracker.updateHash(path, hash);
         this.metadata.totalDocuments = this.noteOf.size;
         this.metadata.totalNotes = this.notes.size;
-        if (this.noteOf.size === 0 && this.metadata.wholeNotes === undefined) this.setWholeNotes(); // Nothing was ever taken in.
         if (found.save) this.onChange?.();
     }
 
