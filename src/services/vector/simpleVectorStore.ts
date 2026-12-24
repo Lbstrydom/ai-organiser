@@ -10,6 +10,9 @@ import { SimpleFileChangeTracker } from './fileChangeTracker';
 import { IndexModel, storedText } from './indexModel';
 import type { IndexFiles } from './indexFiles';
 
+/** On a slow device a search over a large index takes half a second: after this time it lets the window do something else. */
+const SLICE_MS = 30;
+
 export class SimpleVectorStore implements IVectorStore {
     /** The pieces of each note, by id. */
     private notes = new Map<string, Map<string, VectorDocument>>();
@@ -81,11 +84,16 @@ export class SimpleVectorStore implements IVectorStore {
         return Promise.resolve();
     }
 
-    search(queryVector: number[], topK: number = 5, filter?: (doc: VectorDocument) => boolean): Promise<SearchResult[]> {
+    async search(queryVector: number[], topK: number = 5, filter?: (doc: VectorDocument) => boolean): Promise<SearchResult[]> {
         const query = Float32Array.from(queryVector);
         const length = Math.sqrt(dotProduct(query, query));
         const found: Array<{ document: VectorDocument; score: number }> = [];
+        let since = performance.now();
         for (const [path, docs] of this.notes) {
+            if (performance.now() - since > SLICE_MS) {
+                await new Promise((resolve) => window.setTimeout(resolve, 0));
+                since = performance.now();
+            }
             // Also when an older build indexed it: the people named in meetings are never a search result.
             if (isPeopleFile(path)) continue;
             for (const document of docs.values()) {
@@ -96,7 +104,7 @@ export class SimpleVectorStore implements IVectorStore {
             }
         }
         found.sort((a, b) => b.score - a.score);
-        return Promise.resolve(found.slice(0, topK).map((r) => ({ ...r, highlightedText: `${r.document.content.substring(0, 200)}...` })));
+        return found.slice(0, topK).map((r) => ({ ...r, highlightedText: `${r.document.content.substring(0, 200)}...` }));
     }
 
     async searchByContent(

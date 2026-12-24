@@ -71,6 +71,7 @@ function decodePart(buffer: ArrayBuffer): VectorDocument[] {
     const length = new DataView(buffer).getUint32(0, true);
     const pieces = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length))) as StoredPiece[];
     let at = 4 + Math.ceil(length / 4) * 4;
+    if (!pieces.every((p) => Number.isInteger(p.size) && p.size >= 0)) throw new Error('a vector has no size');
     if (at + 4 * pieces.reduce((sum, p) => sum + p.size, 0) !== buffer.byteLength) throw new Error('the vectors do not fit the text');
     return pieces.map(({ size, ...doc }) => {
         const embedding = new Float32Array(buffer.slice(at, at + 4 * size));

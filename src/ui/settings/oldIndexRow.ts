@@ -2,6 +2,7 @@ import { Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { formatFileSize } from '../../services/embedScanService';
+import { logger } from '../../utils/logger';
 
 /** "Files of the older index": they can be large and lie in a visible folder, but only the person knows whether another computer still needs them. */
 export function renderOldIndexRow(el: HTMLElement, plugin: AIOrganiserPlugin): void {
@@ -10,7 +11,10 @@ export function renderOldIndexRow(el: HTMLElement, plugin: AIOrganiserPlugin): v
     const t = plugin.t.modals.manageIndex;
     const place = el.createDiv({ cls: 'ai-organiser-old-index' });
     const files = service.oldFiles;
-    void files.size().catch(() => 0).then((size) => {
+    void files.size().catch((error: unknown) => {
+        logger.warn('Search', 'The files of the older search index could not be looked at', error);
+        return 0;
+    }).then((size) => {
         if (size === 0) return;
         const row = new Setting(place).setName(t.oldFilesName).setDesc(t.oldFilesDesc.replace('{size}', formatFileSize(size)));
         row.addButton((button) => button.setButtonText(t.oldFilesButton).onClick(async () => {
