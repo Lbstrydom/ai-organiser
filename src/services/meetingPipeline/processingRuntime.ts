@@ -472,7 +472,8 @@ export class ProcessingRuntime {
     /** What the note's action lines read when they were written. Only for a meeting that was read in one call; the note never depends on it. */
     private async keepWritten(entry: JournalEntry, content: NoteContent): Promise<void> {
         if (content.kind !== 'meeting' || !entry.writeId || !content.actions.some((a) => a.evidence)) return;
-        const note = await this.vault.readText(entry.notePath);
+        // As the person sees it: a note open in an editor reaches the file about two seconds after the write
+        const note = await (this.vault.readLive ?? this.vault.readText).call(this.vault, entry.notePath);
         if (!note.ok || note.value === null) return;
         await keepWrittenLines(this.recordPorts(), entry.meetingId, entry.writeId, linesAsWritten(note.value, content.actions, this.plugin.settings.meetingMyNames));
     }

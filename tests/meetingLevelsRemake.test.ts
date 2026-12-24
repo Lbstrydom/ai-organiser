@@ -297,6 +297,24 @@ describe('a note with reviewed actions, remade with the levels layout', () => {
     });
 });
 
+describe('the record of written lines', () => {
+    it('is taken from the text the person sees: a note open in an editor is ahead of the file', async () => {
+        const c = make({ ...ON, meetingReadWhole: true });
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        const r = new ProcessingRuntime(c.plugin, ports());
+        const vault = (r as unknown as { vault: { readText(p: string): Promise<{ ok: boolean; value?: string | null }>; readLive?: unknown } }).vault;
+        const real = vault.readText.bind(vault);
+        vault.readLive = real;
+        // The file still lacks the lines the editor already shows
+        vault.readText = async (p) => { const x = await real(p); return p === path && x.ok && x.value?.includes('aio:meeting-glance') ? { ok: true, value: x.value.replace(/^- \[ \].*$/gm, '') } : x; };
+        await r.start(); await rest(r);
+        r.stop();
+        const kept = [...c.hidden].find(([p]) => p.endsWith('.written.json'));
+        expect((JSON.parse(kept![1]) as { lines: unknown[] }).lines.length).toBeGreaterThan(0);
+    });
+});
+
 describe('what a remake leaves out', () => {
     const WHOLE = { ...ON, meetingReadWhole: true, meetingNoteChanges: true } as Partial<AIOrganiserSettings>;
 
