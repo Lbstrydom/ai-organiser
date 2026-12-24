@@ -215,6 +215,27 @@ export class SecretStorageService implements ISecretStorageService {
         const settings = this.plugin.settings;
 
         try {
+            // Migrate embedding API key. First: a copy of another key is recognised only while that key is still in the settings.
+            if (settings.embeddingApiKey) {
+                try {
+                    await this.setSecret(PLUGIN_SECRET_IDS.EMBEDDING, settings.embeddingApiKey);
+                    // Before the key leaves the settings: without its company it could go to the next one chosen.
+                    await labelSearchKey(this.plugin);
+                    settings.embeddingApiKey = '';
+                    entries.push({
+                        field: 'embeddingApiKey',
+                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
+                        success: true,
+                    });
+                } catch {
+                    entries.push({
+                        field: 'embeddingApiKey',
+                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
+                        success: false,
+                    });
+                }
+            }
+
             // Migrate main cloud API key. Not with Azure as the main AI: a key left in this field is not an Azure key.
             if (settings.cloudApiKey && !isAzureMode(settings)) {
                 const provider = settings.cloudServiceType;
@@ -261,27 +282,6 @@ export class SecretStorageService implements ISecretStorageService {
                             }
                         }
                     }
-                }
-            }
-
-            // Migrate embedding API key
-            if (settings.embeddingApiKey) {
-                try {
-                    await this.setSecret(PLUGIN_SECRET_IDS.EMBEDDING, settings.embeddingApiKey);
-                    // Before the key leaves the settings: without its company it could go to the next one chosen.
-                    await labelSearchKey(this.plugin);
-                    settings.embeddingApiKey = '';
-                    entries.push({
-                        field: 'embeddingApiKey',
-                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
-                        success: true,
-                    });
-                } catch {
-                    entries.push({
-                        field: 'embeddingApiKey',
-                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
-                        success: false,
-                    });
                 }
             }
 

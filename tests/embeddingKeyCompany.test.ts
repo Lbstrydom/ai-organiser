@@ -103,6 +103,8 @@ describe('search never borrows the main key of another company', () => {
         for (const [cloudServiceType, cloudEndpoint] of [['openai-compatible', 'https://gateway.example.com/v1/chat/completions'], ['requesty', '']] as const) {
             await embedNote(makePlugin({ cloudServiceType, cloudEndpoint, cloudApiKey: MAIN, embeddingApiKey: MAIN, embeddingProvider: 'openai' }));
         }
+        // The main key and the provider's own key can differ; the copy was made from the main key.
+        await embedNote(makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, providerSettings: { claude: { apiKey: 'FAKE-OTHER-CLAUDE' } }, embeddingApiKey: MAIN, embeddingProvider: 'openai' }));
         expect(h.requests).toEqual([]);
         // The search company's own key behind the copy is still found.
         await embedNote(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' },
@@ -113,6 +115,14 @@ describe('search never borrows the main key of another company', () => {
         // So is a real search key in the settings behind a stored copy.
         expect(await getEmbeddingApiKey(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai', embeddingApiKey: 'FAKE-OWN' },
             { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN }))).toBe('FAKE-OWN');
+    });
+
+    it('such a copy is still recognised after the keys move to secret storage, where the two keys become one', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, providerSettings: { claude: { apiKey: 'FAKE-OTHER-CLAUDE' } }, embeddingApiKey: MAIN, embeddingProvider: 'openai' });
+        await plugin.secretStorageService.migrateFromPlainText();
+        expect(plugin.settings.embeddingApiKey).toBe('');
+        await embedNote(plugin);
+        expect(h.requests).toEqual([]);
     });
 
     it('a copy left from an earlier main AI or search provider is not used either', async () => {
