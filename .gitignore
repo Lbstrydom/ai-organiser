@@ -79,6 +79,8 @@ scripts/*
 !scripts/check-version-bump.d.mts
 # The weekly architectural-drift local scheduled task (replaced the self-hosted workflow).
 !scripts/local/
+!scripts/menu-kind-counts.mjs
+!scripts/menu-kind-counts.d.mts
 !scripts/deployGuard.mjs
 !scripts/deployGuard.d.mts
 .github/skills/

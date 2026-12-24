@@ -91,6 +91,11 @@ export function isInsideOrEqual(child: string, ancestor: string): boolean {
     return c === a || c.startsWith(a + '/');
 }
 
+/** True when the path is one of these folders or inside one. An empty entry is no folder. */
+export function inAnyFolder(path: string, folders: readonly string[]): boolean {
+    return folders.some((f) => normalisePath(f) !== '' && isInsideOrEqual(path, f));
+}
+
 /** True when the single path is inside (or equal to) a protected folder. */
 export function isProtectedPath(source: ProtectedSource, path: string): boolean {
     const folders = resolveProtectedFolders(source);

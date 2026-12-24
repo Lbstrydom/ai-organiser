@@ -1,6 +1,6 @@
 /**
  * The subject groups of the cascading "AI Organiser" menu, the facts about a clicked item that
- * decide which actions fit it, and the fixed orders of the items above the groups.
+ * decide which actions fit it. The rows above the groups are in `noteKind.ts`.
  *
  * Pure data, no imports. Which group an action belongs to is declared per action in
  * `actionRegistry.ts` (`menu`), never here.
@@ -20,17 +20,19 @@ export type MenuGroupId = typeof MENU_GROUPS[number]['id'];
 
 /** The most actions each group may declare. An action has one home: the group of its subject. Raising a limit is the owner's decision. */
 export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 11, tasks: 9, write: 10, slides: 10, find: 10, web: 10, export: 10 };
-/** The most items above the groups, cursor items included. */
-export const MENU_TOP_MAX = 4;
+/** The most rows above the groups. */
+export const MENU_TOP_MAX = 5;
 
 /**
- * What one clicked file is, most specific first (the order in which the top items are chosen).
- * A folder, several files and "nothing open" have no facts. `menuFactsOf` (src/ui/menuPorts.ts)
+ * What one clicked thing is. Which rows follow from it is decided in `noteKind.ts`; an action says which facts it works on (`on`).
+ * Several files and "nothing open" have no facts, a folder at most `inbox`. `menuFactsOf` (src/ui/menuPorts.ts)
  * computes them with the same tests the commands themselves use.
  */
 export const MENU_FACTS = [
     'meeting', 'minutes', 'storyline', 'brief', 'episode', 'handback', 'project',
-    'mp3', 'audio', 'web-links', 'adoptable', 'note',
+    'mp3', 'audio', 'picture', 'pdf', 'canvas', 'web-links', 'adoptable', 'note',
+    // Marks: what waits on a meeting note, what the note is for, where it stands, what is in it
+    'names-waiting', 'actions-pending', 'coming-meeting', 'person', 'inbox', 'empty', 'mostly-link',
 ] as const;
 export type MenuFact = typeof MENU_FACTS[number];
 
@@ -57,31 +59,3 @@ export interface ActionMenu {
 
 /** An action that is only in "Search all actions…", said explicitly. */
 export type MenuChoice = ActionMenu | 'search-only';
-
-/** The items above the groups, per fact, in order. Only actions that run on the clicked item are ever taken. */
-export const TOP_ACTIONS: Readonly<Partial<Record<MenuFact, readonly string[]>>> = Object.freeze({
-    // "Update this meeting note" is offered only while it is on, and then the remake is in it: the remake is offered only while it is off.
-    meeting: ['update-meeting-note', 'review-meeting-actions', 'share-meeting', 'regenerate-meeting-summary'],
-    minutes: ['export-minutes-docx', 'make-google-task'],
-    // An outline note's own action is shown once, in Slides and diagrams below Create slides, not also up here.
-    brief: ['newsletter-mark-brief-read'],
-    episode: ['newsletter-mark-catchup-listened'],
-    handback: ['review-ai-handback'],
-    project: ['create-ai-context-pack', 'copy-ai-instructions'],
-    mp3: ['play-narration'],
-    audio: ['transcribe-audio'],
-    note: ['smart-summarize', 'enhance-note', 'find-related', 'export-note', 'make-google-task', 'smart-tag', 'narrate-note'],
-});
-
-/** A meeting note's top items while filing is on: the actions come first, then File this note. With filing off `TOP_ACTIONS.meeting` stands as it was. */
-export const TOP_MEETING_WITH_FILING: readonly string[] = Object.freeze(['review-meeting-actions', 'file-note', 'update-meeting-note', 'share-meeting', 'regenerate-meeting-summary']);
-
-/**
- * Cursor items in the order they win a place above the groups: what is under the cursor, then
- * what can be done with the selected text. Any other cursor item (a meeting note's, a
- * multi-selection's) follows in arrival order.
- */
-export const CURSOR_ORDER: readonly string[] = Object.freeze([
-    'digitise-image', 'edit-mermaid-diagram', 'remove-highlight', 'highlight-selection',
-    'ask-ai-selection', 'translate-selection', 'quick-peek', 'drop-selection-pending',
-]);

@@ -177,7 +177,8 @@ export function buildContext(args: {
         semanticSearchIndexed: args.hasVectorStore,
         activeFileExtension: args.activeFile ? args.activeFile.extension.toLowerCase() : null,
         isMobile: !!args.isMobile,
-        activeIsStorylineNote: !!args.activeFile && args.activeFile.extension === 'md' && !!args.editor?.getValue && isStorylineNote(args.editor.getValue()),
+        // Asked only when an action needs it: a menu checks other things here, and this reads the whole note
+        get activeIsStorylineNote() { return !!args.activeFile && args.activeFile.extension === 'md' && !!args.editor?.getValue && isStorylineNote(args.editor.getValue()); },
     };
 }
 

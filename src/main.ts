@@ -30,9 +30,10 @@ import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
 import { ReplaceModelNameModal } from './ui/modals/ReplaceModelNameModal';
 import { consumePendingResume } from './services/featureActivation';
 import { actionAvailability, type Availability } from './core/actionAvailability';
-import { candidatesFor, resolveRoles, type ContextRole } from './core/contextResolver';
-import { acceptsTarget, runAction, type RunContext } from './services/actionRunner';
-import { showRibbonMenu, targetLabel, type MenuContribution, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
+import { resolveRoles } from './core/contextResolver';
+import { runAction, type RunContext } from './services/actionRunner';
+import { TextMarks } from './services/textMarks';
+import { planForTarget, planRows, showRibbonMenu, targetLabel, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
 import { planMenu } from './ui/menuPlan';
 import { menuPortsFor, type MenuHost } from './ui/menuPorts';
 import type { PickerContextItem } from './ui/modals/CommandPickerModal';
@@ -256,6 +257,8 @@ export default class AIOrganiserPlugin extends Plugin {
     private readonly syncedLater = new SyncedLaterReader(() => this.settings, () => this.laterReturn);
     /** The one owner of what is waiting; exists only while a feature that feeds the waiting page is on */
     public waitingStore: WaitingStore | null = null;
+    /** What the text of the notes seen this session says, for the menus. */
+    private readonly textMarks = new TextMarks();
     private lastUpkeepKey = '';
     /** Keeps the read-only connector's scope file true to the settings (created on first use) */
     private connectorScope: ScopePublisher | null = null;
@@ -1414,6 +1417,7 @@ export default class AIOrganiserPlugin extends Plugin {
         }
 
         this.eventHandlers.registerEventHandlers();
+        this.textMarks.watch(this);
         // The live pack (desktop only), before the commands and settings that use it: pending stubs are finished even with AI
         // workspaces off; refreshes run only while it is on.
         this.livePacks = createLivePackRuntime(this);
@@ -2158,10 +2162,10 @@ export default class AIOrganiserPlugin extends Plugin {
      */
     /**
      * Open the picker. With a scope (from a right-click), "For this context" lists that target's
-     * items; without one it lists up to three ready actions for the note that is open.
+     * items; without one it lists the same for what is open.
      */
     public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[] }, openSections: readonly string[] = []): void {
-        const context = scope ?? this.activeContext();
+        const context = scope ?? this.openContext();
         const categories = buildCommandCategories(this.t, (commandId: string) => {
             // Execute the command via Obsidian's command system
             // @ts-ignore - commands API is internal but stable
@@ -2269,25 +2273,6 @@ export default class AIOrganiserPlugin extends Plugin {
         return (kind) => checkRequirement(kind, ctx, this.t).met;
     }
 
-    /** Requirement check for an explicit file (a right-clicked file is not the active one). */
-    private fileRequirement(file: TFile): (kind: RequirementKind) => boolean {
-        const ext = file.extension.toLowerCase();
-        return (kind) => {
-            if (kind === 'none' || kind === 'vault') return true;
-            if (kind === 'active-note') return ext === 'md';
-            if (kind === 'mp3-file') return ext === 'mp3';
-            // The menu offers it only on a file with the outline fact, so here the note kind suffices.
-            if (kind === 'storyline-note') return ext === 'md';
-            if (kind === 'semantic-search') return isFeatureEnabled(this.settings, 'semantic-search') && !!this.vectorStore;
-            return false; // 'selection' needs an editor
-        };
-    }
-
-    private rolesOfFile(file: TFile, hasSelection = false): ContextRole[] {
-        const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? null;
-        return resolveRoles({ kind: 'file', path: file.path, extension: file.extension, frontmatter, hasSelection }, this.settings);
-    }
-
     private runContext(): RunContext {
         return {
             availabilityOf: (id) => {
@@ -2300,17 +2285,20 @@ export default class AIOrganiserPlugin extends Plugin {
         };
     }
 
-    /** "For this context" of the plain picker: the open note's best three ready actions. */
-    private activeContext(): { label: string; items: PickerContextItem[] } | undefined {
+    /** What is open, as if it had been clicked: the marked text, else the file. */
+    private openTarget(): MenuTarget | null {
         const file = this.app.workspace.getActiveFile();
-        if (!file) return undefined;
-        const selection = this.app.workspace.activeEditor?.editor?.getSelection() ?? '';
-        const defs = candidatesFor(this.rolesOfFile(file, selection.trim().length > 0), this.availabilityWith(this.activeRequirement()), () => true);
-        const items = defs.map((def) => ({
-            id: def.id, title: actionName(this.t, def.id), icon: def.icon,
-            run: () => runAction(this, def.id, { kind: 'active' }, this.runContext()),
-        }));
-        return items.length > 0 ? { label: file.name, items } : undefined;
+        if (!file) return null;
+        const editor = this.app.workspace.activeEditor?.editor;
+        const selection = editor?.getSelection() ?? '';
+        return editor && selection.trim() !== '' ? { kind: 'editor', file, editor, selection } : { kind: 'file', file };
+    }
+
+    /** "For this context" of the plain picker: the menu of what is open, from the same plan. */
+    private openContext(): { label: string; items: PickerContextItem[] } | undefined {
+        const target = this.openTarget();
+        const items = target ? planRows(planForTarget(this, target, this.menuDeps())) : [];
+        return target && items.length > 0 ? { label: targetLabel(target), items: items.map((a) => ({ id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); } })) } : undefined;
     }
 
     /** Open a guided job. Its rows are evaluated against the live settings every time it renders. */
@@ -2372,18 +2360,19 @@ export default class AIOrganiserPlugin extends Plugin {
     /** What the one right-click section needs from the plugin. */
     public menuDeps(): MenuDeps {
         return {
-            rankedFor: (target) => this.rankedForTarget(target),
             openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: items.map((c) => ({ id: c.id, title: c.title, icon: c.icon, run: () => { void c.run(); } })) }),
             labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, searchAll: this.t.pluginMenu.searchAll, groups: this.t.pluginMenu.groups }),
             openPicker: () => this.openCommandPicker(),
-            openFile: () => this.app.workspace.getActiveFile(),
+            openTarget: () => this.openTarget(),
             planFor: (target, contributions) => planMenu(menuPortsFor(this.menuHost(), target, contributions)),
             onError: (e) => { logger.error('Menu', 'A menu item failed', e); new Notice(this.t.messages.failedToGenerate, 6000); },
         };
     }
 
     private menuHost(): MenuHost {
-        const vaultHas = this.activeRequirement();
+        // Asked only when an action needs it, once per menu: it lists the notes of the vault
+        let known: ((kind: RequirementKind) => boolean) | null = null;
+        const vaultHas = (kind: RequirementKind): boolean => (known ??= this.activeRequirement())(kind);
         // What a note must be is the menu plan's question (it knows the clicked file); what the vault must have is asked here.
         const ready = this.availabilityWith((kind) => (kind === 'vault' || kind === 'semantic-search' ? vaultHas(kind) : true));
         return {
@@ -2391,41 +2380,14 @@ export default class AIOrganiserPlugin extends Plugin {
             settings: this.settings,
             offered: (def) => ready(def).state === 'ready',
             label: (id) => actionName(this.t, id),
-            rolesOf: (file) => this.rolesOfFile(file),
+            touch: Platform.isMobile,
+            rolesOf: (file) => resolveRoles({ kind: 'file', path: file.path, extension: file.extension, frontmatter: this.app.metadataCache.getFileCache(file)?.frontmatter ?? null }, this.settings),
+            knowledgeOf: (file) => ({ marks: this.textMarks.of(file), namesWaiting: this.plaudImport?.names.namesWaitFor(file.path) ?? false }),
             runOnFile: (id, file) => runAction(this, id, { kind: 'file', file }, this.runContext()),
             runOnOpen: (id, file, selection) => this.runOnActive(id, file, selection),
             runCommand: (id) => runAction(this, id, { kind: 'active' }, this.runContext()),
             stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },
         };
-    }
-
-    private rankedForTarget(target: MenuTarget): MenuContribution[] {
-        const toContribution = (def: ActionDef, run: () => void): MenuContribution =>
-            ({ id: def.id, title: actionName(this.t, def.id), icon: def.icon, priority: 'ranked', run });
-        if (target.kind === 'file') {
-            const file = target.file;
-            const active = this.app.workspace.getActiveFile()?.path === file.path;
-            const defs = candidatesFor(this.rolesOfFile(file), this.availabilityWith(this.fileRequirement(file)),
-                (def) => acceptsTarget(def.id, 'file') || (active && acceptsTarget(def.id, 'active')));
-            return defs.map((def) => toContribution(def, () => {
-                if (acceptsTarget(def.id, 'file')) { runAction(this, def.id, { kind: 'file', file }, this.runContext()); return; }
-                this.runOnActive(def.id, file);
-            }));
-        }
-        if (target.kind === 'files') {
-            const files = target.files;
-            const defs = candidatesFor(['multi'], this.availabilityWith(() => true), (def) => acceptsTarget(def.id, 'files'));
-            return defs.map((def) => toContribution(def, () => runAction(this, def.id, { kind: 'files', files }, this.runContext())));
-        }
-        if (target.kind === 'editor' && target.file) {
-            // The editor's note is the active one: its actions run as from the palette.
-            const defs = candidatesFor(this.rolesOfFile(target.file, target.selection.trim().length > 0),
-                this.availabilityWith(this.activeRequirement()), () => true);
-            const file = target.file;
-            const selection = target.selection;
-            return defs.map((def) => toContribution(def, () => this.runOnActive(def.id, file, selection)));
-        }
-        return [];
     }
 
     public async showTagNetwork(): Promise<void> {

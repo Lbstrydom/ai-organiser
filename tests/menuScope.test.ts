@@ -4,6 +4,7 @@
  * workspace that records who asks for the open note, until its promises have settled.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { inert } from './helpers/inert';
 import { ACTIONS } from '../src/core/actionRegistry';
 import { REGISTER_BY_FEATURE } from '../src/commands/index';
 import { registerProcessCommands } from '../src/commands/processCommands';
@@ -19,15 +20,6 @@ const MAY_LOOK: Record<string, string> = {
 
 const READS = new Set(['getActiveFile', 'activeEditor', 'getActiveViewOfType', 'getMostRecentLeaf', 'activeLeaf']);
 
-function inert(): unknown {
-    const fn = function () { return proxy; };
-    const proxy: unknown = new Proxy(fn, {
-        get: (_t, key) => (key === Symbol.toPrimitive ? () => '' : key === 'then' ? undefined : key === Symbol.iterator ? () => [][Symbol.iterator]() : proxy),
-        apply: () => proxy,
-        construct: () => proxy as object,
-    });
-    return proxy;
-}
 
 interface Command { id: string; callback?: () => unknown; checkCallback?: (c: boolean) => unknown }
 

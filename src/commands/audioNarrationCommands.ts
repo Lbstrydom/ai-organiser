@@ -354,10 +354,10 @@ export function registerAudioNarrationCommands(plugin: AIOrganiserPlugin): void 
         if (target.kind !== 'file') return [];
         const file = target.file;
         if (file.extension === 'md') {
-            return [{ id: NARRATE_NOTE_CMD_ID, title: actionName(plugin.t, NARRATE_NOTE_CMD_ID), icon: 'audio-lines', priority: 'ranked', run: () => { void handleNarrateActiveNote(plugin, file); } }];
+            return [{ id: NARRATE_NOTE_CMD_ID, title: actionName(plugin.t, NARRATE_NOTE_CMD_ID), icon: 'audio-lines', run: () => { void handleNarrateActiveNote(plugin, file); } }];
         }
         if (file.extension === 'mp3') {
-            return [{ id: PLAY_NARRATION_CMD_ID, title: actionName(plugin.t, PLAY_NARRATION_CMD_ID), icon: 'play-circle', priority: 'ranked', run: () => openAudioPlayer(plugin, file) }];
+            return [{ id: PLAY_NARRATION_CMD_ID, title: actionName(plugin.t, PLAY_NARRATION_CMD_ID), icon: 'play-circle', run: () => openAudioPlayer(plugin, file) }];
         }
         return [];
     });

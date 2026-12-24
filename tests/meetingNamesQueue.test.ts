@@ -65,6 +65,9 @@ describe('the wait', () => {
         expect((await r.processing.retry('rec1')).ok).toBe(false);
         expect(model.calls).toEqual({ prompts: [], suggestHints: [], minutes: [] });
         expect(r.names.counts()).toEqual({ waiting: 1, toCheck: 0 });
+        // The menu of that note starts with it, and of no other note
+        const [row] = r.names.list();
+        expect([row.notePath !== '', r.names.namesWaitFor(row.notePath ?? ''), r.names.namesWaitFor('Other.md')]).toEqual([true, true, false]);
         expect(note(c, 1)).not.toContain('At a glance');
     });
 

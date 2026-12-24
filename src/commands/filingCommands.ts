@@ -1,14 +1,14 @@
 import { Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
-import { isInsideOrEqual, normalisePath } from '../core/protectedPaths';
+import { inAnyFolder } from '../core/protectedPaths';
 import { noteFilingOn } from '../services/filing/filingGate';
 import { addMenuProvider } from '../ui/pluginMenu';
 import { FileNoteModal } from '../ui/modals/FileNoteModal';
 
 /** The inbox folders: where the page offers filing and where the note button shows. */
 export function inInboxFolder(plugin: AIOrganiserPlugin, path: string): boolean {
-    return plugin.settings.sweepInboxFolders.map(normalisePath).filter(Boolean).some((f) => isInsideOrEqual(normalisePath(path), f));
+    return inAnyFolder(path, plugin.settings.sweepInboxFolders);
 }
 
 /** Open the filing window for one note (the note button, the page and the command all come here). */
@@ -37,6 +37,6 @@ export function registerFilingCommands(plugin: AIOrganiserPlugin): void {
         if ((target.kind !== 'file' && target.kind !== 'editor') || !target.file || target.file.extension !== 'md') return [];
         if (!noteFilingOn(plugin.settings) || !inInboxFolder(plugin, target.file.path)) return [];
         const path = target.file.path;
-        return [{ id: 'file-note', title: actionName(plugin.t, 'file-note'), icon: 'folder-input', priority: 'ranked' as const, run: () => openFileNote(plugin, path) }];
+        return [{ id: 'file-note', title: actionName(plugin.t, 'file-note'), icon: 'folder-input', run: () => openFileNote(plugin, path) }];
     });
 }

@@ -4,8 +4,9 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { TFile, type App } from 'obsidian';
-import { commandReady, focusOpenNote, menuFactsOf, menuPortsFor, type MenuHost } from '../src/ui/menuPorts';
+import { commandReady, focusOpenNote, isEmptyNote, menuFactsOf, menuPortsFor, type MenuHost } from '../src/ui/menuPorts';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { readTextMarks } from '../src/services/textMarks';
 import type { MenuFact } from '../src/core/menuGroups';
 
 const file = (path: string): TFile => Object.assign(new TFile(), { path, extension: path.split('.').pop()!, name: path });
@@ -75,16 +76,33 @@ describe('menuFactsOf', () => {
         expect(facts(note, { cache: { headings: [{ heading: 'handoff', level: 2 }] } })).toContain('handback');
         expect(facts(note, { cache: { headings: [{ heading: 'Handoff', level: 4 }] } })).not.toContain('handback');
     });
-    it('what needs the text is known for the open note only', () => {
-        const text = 'see https://example.com/a';
-        expect(facts(note, { open: note, text })).toContain('web-links');
-        expect(facts(note, { open: file('B.md'), text })).not.toContain('web-links');
+    it('what needs the text comes from what is remembered, never from the note itself', () => {
+        const at = (marks: ReturnType<typeof readTextMarks> | null) => [...menuFactsOf(app({ open: note, text: 'https://example.com/a' }).a, DEFAULT_SETTINGS, note, [], { marks, namesWaiting: true })];
+        expect(at(null)).toEqual(['note', 'adoptable']);
+        expect(at(readTextMarks('see https://example.com/a'))).toEqual(['note', 'adoptable', 'web-links', 'mostly-link']);
+    });
+    it('what waits is a fact of a meeting note only', () => {
+        const fm = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio-note-type': 'meeting', 'aio-actions': 'pending' };
+        const at = (frontmatter: unknown) => [...menuFactsOf(app({ cache: { frontmatter, sections: [{ type: 'paragraph' }] } }).a, DEFAULT_SETTINGS, note, [], { marks: null, namesWaiting: true })];
+        expect(at(fm)).toEqual(expect.arrayContaining(['names-waiting', 'actions-pending']));
+        expect(at({ 'aio-actions': 'pending' })).toEqual(['note', 'adoptable']);
+    });
+    it('a person is a note in the people folder, while the rhythm is on; the plugin\'s own files there are not', () => {
+        const settings = { ...DEFAULT_SETTINGS, weeklyRhythm: true, peopleNotesFolder: 'People', featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'capture-inbox': true } };
+        const at = (path: string, s = settings) => menuFactsOf(app({}).a, s, file(path), []).has('person');
+        expect([at('People/A.md'), at('Peoples/A.md'), at('People/A.md', { ...settings, weeklyRhythm: false })]).toEqual([true, false, false]);
+    });
+    it('an empty note: no text, or its properties and at most a title', () => {
+        const sized = (size: number) => Object.assign(file('E.md'), { stat: { size } });
+        const at = (size: number, ...types: string[]) => isEmptyNote(sized(size), { sections: types.map((type) => ({ type })) } as never);
+        expect([isEmptyNote(sized(0), null), at(40, 'yaml'), at(40, 'yaml', 'heading'), at(3)]).toEqual([true, true, true, true]);
+        expect([isEmptyNote(sized(9), null), at(40, 'heading', 'paragraph'), at(40, 'heading', 'heading'), at(9, 'paragraph')]).toEqual([false, false, false, false]);
     });
 });
 
 describe('menuPortsFor', () => {
     const host = (a: App): MenuHost => ({
-        app: a, settings: DEFAULT_SETTINGS, offered: () => true, label: (id) => id, rolesOf: () => [],
+        app: a, settings: DEFAULT_SETTINGS, offered: () => true, label: (id) => id, rolesOf: () => [], knowledgeOf: () => ({ marks: null, namesWaiting: false }), touch: false,
         runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(), stale: vi.fn(),
     });
     it('hands the clicked file and its selection on', () => {

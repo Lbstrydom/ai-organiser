@@ -1,6 +1,8 @@
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
+import { isPeopleFile } from '../core/peopleFiles';
+import { addMenuProvider } from '../ui/pluginMenu';
 import { weeklyRhythmOn } from '../services/rhythm/rhythmGate';
 import { BringBackModal } from '../ui/modals/BringBackModal';
 import { LinkEarlierMeetingsModal } from '../ui/modals/LinkEarlierMeetingsModal';
@@ -30,6 +32,12 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
             if (!checking) openBringBackOn(plugin, file.path);
             return true;
         },
+    });
+    // On any note but the plugin's own people files. Which notes show it above the groups is the menu's to say.
+    addMenuProvider(plugin, (target) => {
+        const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
+        if (file?.extension !== 'md' || isPeopleFile(file.path) || !weeklyRhythmOn(plugin.settings)) return [];
+        return [{ id: 'bring-back-on', title: actionName(plugin.t, 'bring-back-on'), icon: 'clock', run: () => openBringBackOn(plugin, file.path) }];
     });
     // Search-only (the tasks menu group is full). The review is a mode of the waiting page: the command opens the page and starts it.
     plugin.addCommand({

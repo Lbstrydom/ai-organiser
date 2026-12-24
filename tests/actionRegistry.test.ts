@@ -11,6 +11,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Platform } from 'obsidian';
+import { inert } from './helpers/inert';
 import { ACTIONS, ACTION_BY_ID, HIDDEN_COMMANDS, actionName } from '../src/core/actionRegistry';
 import { REGISTER_BY_FEATURE } from '../src/commands/index';
 import { registerProcessCommands } from '../src/commands/processCommands';
@@ -20,21 +21,11 @@ import { buildCommandCategories } from '../src/ui/modals/CommandPickerModal';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
-import { MENU_GROUPS, MENU_GROUP_MAX, TOP_ACTIONS, type ActionMenu } from '../src/core/menuGroups';
+import { MENU_GROUPS, MENU_GROUP_MAX, type ActionMenu } from '../src/core/menuGroups';
+import { TABLE_IDS } from '../src/core/noteKind';
 import { snapshotPickerTree, type LeafRow } from './helpers/pickerTreeSnapshot';
 
 type Registrar = (plugin: never) => void;
-
-/** A stand-in for anything the registrars touch besides addCommand: every property and call is a no-op. */
-function inert(): unknown {
-    const fn = function () { return proxy; };
-    const proxy: unknown = new Proxy(fn, {
-        get: (_t, key) => (key === Symbol.toPrimitive ? () => '' : key === 'then' ? undefined : proxy),
-        apply: () => proxy,
-        construct: () => proxy as object,
-    });
-    return proxy;
-}
 
 /** Run registrars against a fake plugin and record every addCommand call, duplicates included. */
 function collectAll(registrars: readonly Registrar[]): Array<{ id: string; name: string }> {
@@ -203,9 +194,9 @@ describe('the right-click menu: every action says where it goes', () => {
     it('an action that works only on the clicked thing says on what', () => {
         expect(placed.filter((p) => p.menu.scope === 'item' && !p.menu.on?.length).map((p) => p.def.id)).toEqual([]);
     });
-    it('the items above the groups are placed actions', () => {
-        const ids = new Set(placed.map((p) => p.def.id));
-        expect(Object.values(TOP_ACTIONS).flat().filter((id) => !ids.has(id))).toEqual([]);
+    it('the rows of the menu are actions, or items a feature offers for the clicked thing itself', () => {
+        const ofProviders = ['ask-ai-selection', 'translate-selection', 'highlight-selection', 'remove-highlight', 'drop-selection-pending', 'protect-folder', 'change-protection', 'open-sketch-page'];
+        expect(TABLE_IDS.filter((id) => !ACTIONS.some((d) => d.id === id) && !ofProviders.includes(id))).toEqual([]);
     });
 });
 

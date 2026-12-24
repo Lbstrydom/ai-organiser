@@ -7,28 +7,27 @@
  * clicked, never run on the open note instead.
  */
 import { ACTIONS, type ActionDef } from '../core/actionRegistry';
-import {
-    CURSOR_ORDER, MENU_FACTS, MENU_GROUPS, MENU_TOP_MAX, TOP_ACTIONS, TOP_MEETING_WITH_FILING,
-    type ActionMenu, type MenuFact, type MenuGroupId,
-} from '../core/menuGroups';
+import { MENU_GROUPS, MENU_TOP_MAX, type ActionMenu, type MenuFact, type MenuGroupId } from '../core/menuGroups';
+import { FILE_NOTE, noteKind, rowsOf, takesGlobal, takesRest, UNDER_POINTER, type KindInput, type NoteKind, type PlanTargetKind, type RowSlot } from '../core/noteKind';
+
+export type { PlanTargetKind } from '../core/noteKind';
 
 export interface MenuContribution {
     /** Stable id; contributions with the same id appear once. Usually the action id. */
     readonly id: string;
     readonly title: string;
     readonly icon: string;
-    /** 'cursor' items are specific to where the user clicked and always come first. */
-    readonly priority: 'cursor' | 'ranked';
     readonly run: () => void | Promise<void>;
 }
 
-/** 'none' is the ribbon with no file open. */
-export type PlanTargetKind = 'file' | 'files' | 'folder' | 'editor' | 'none';
-
 export interface MenuPorts {
     readonly kind: PlanTargetKind;
-    /** Facts about the one clicked file; empty for any other target. */
+    /** Facts about the one clicked file or folder; empty for any other target. */
     readonly facts: ReadonlySet<MenuFact>;
+    /** Text is marked in the clicked note. */
+    readonly marked: boolean;
+    /** A phone or tablet. */
+    readonly touch: boolean;
     /** The clicked file is the file that is open. */
     readonly isOpenFile: boolean;
     /** What the feature providers offer for this target, already bound to it. */
@@ -64,7 +63,10 @@ export interface PlannedGroup {
 }
 
 export interface MenuPlan {
+    /** The rows for the clicked thing, the same and in the same order on every way in. */
     readonly top: readonly PlannedAction[];
+    /** What else is bound to the clicked thing, for the full window. */
+    readonly more: readonly PlannedAction[];
     readonly groups: readonly PlannedGroup[];
 }
 
@@ -103,32 +105,37 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
 }
 
 /**
- * Cursor items first in their fixed order, then the declared order for what the file is, then any other contribution. A cursor item that
- * the file's declared order names (a meeting note's own items) takes its place in that order, whichever provider offered it first.
+ * The rows of the one table (src/core/noteKind.ts) that can really run on the clicked thing, five at most. A row that cannot run is left
+ * out; nothing takes its place. "File this note" is never the one that falls off.
  */
-function planTop(ports: MenuPorts, onItem: ReadonlyMap<string, PlannedAction>): PlannedAction[] {
-    // A meeting note's top items are its own: a slot it leaves free is not filled with what any note offers (summarize, enhance).
-    const order = MENU_FACTS.filter((f) => ports.facts.has(f) && !(f === 'note' && ports.facts.has('meeting'))).flatMap((f) => (f === 'meeting' && onItem.has('file-note') ? TOP_MEETING_WITH_FILING : TOP_ACTIONS[f] ?? []));
-    const rank = (id: string): number => {
-        const i = CURSOR_ORDER.indexOf(id);
-        if (i >= 0) return i;
-        const j = order.indexOf(id);
-        return CURSOR_ORDER.length + (j < 0 ? order.length : j);
+function planTop(ports: MenuPorts, kind: NoteKind, rows: readonly RowSlot[], resolved: ReadonlyMap<string, Resolved>): PlannedAction[] {
+    const bound = new Map<string, PlannedAction>();
+    for (const c of ports.contributions) if (!bound.has(c.id)) bound.set(c.id, c);
+    // An action that needs no note may still offer to put its result in the open one: on another note it is left to the groups.
+    const global = takesGlobal(kind) && (ports.kind === 'folder' || ports.isOpenFile);
+    const find = (id: string): PlannedAction | undefined => {
+        const own = bound.get(id);
+        if (own) return own;
+        const r = resolved.get(id);
+        return r && (r.onItem || global) ? r.action : undefined;
     };
-    // A meeting note's own items are all cursor items and come first; File this note, offered as a ranked one, joins them when the
-    // meeting order with filing applies, so that order is what the menu shows.
-    const withFiling = order.includes('file-note');
-    const placed = (c: MenuContribution): boolean => c.priority === 'cursor' || (withFiling && c.id === 'file-note');
-    const cursor = ports.contributions.filter(placed).sort((a, b) => rank(a.id) - rank(b.id));
-    const declared = order.flatMap((id) => onItem.get(id) ?? []);
     const top = new Map<string, PlannedAction>();
-    for (const a of [...cursor, ...declared, ...ports.contributions]) if (!top.has(a.id)) top.set(a.id, a);
-    return [...top.values()].slice(0, MENU_TOP_MAX);
+    const take = (a: PlannedAction | undefined): boolean => { if (a && !top.has(a.id)) top.set(a.id, a); return a !== undefined; };
+    // With text marked, that text is what the person means, and what lies under it comes after
+    const pointer = (): void => { if (ports.kind === 'editor') UNDER_POINTER.forEach((id) => take(bound.get(id))); };
+    if (kind !== 'marked') pointer();
+    for (const slot of rows) {
+        if (typeof slot === 'string') take(find(slot));
+        else slot.some((id) => take(find(id)));
+    }
+    if (kind === 'marked') pointer();
+    if (takesRest(kind)) ports.contributions.forEach(take);
+    const all = [...top.values()];
+    if (all.length <= MENU_TOP_MAX) return all;
+    const kept = all.slice(0, MENU_TOP_MAX);
+    const filing = all.find((a) => a.id === FILE_NOTE);
+    return filing && !kept.includes(filing) ? [...kept.slice(0, -1), filing] : kept;
 }
-
-/** Promoted actions lead their group in the same order; the rest keep registry order. */
-const PROMOTED = [...new Set([...MENU_FACTS.flatMap((f) => TOP_ACTIONS[f] ?? []), ...TOP_MEETING_WITH_FILING])];
-const promotedRank = (a: PlannedAction): number => { const i = PROMOTED.indexOf(a.id); return i < 0 ? PROMOTED.length : i; };
 
 export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS): MenuPlan {
     // A provider registered while its feature was on stays until the reload, so what it offers is
@@ -143,14 +150,26 @@ export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS):
         const r = menu ? resolveAction(def, menu, ports) : null;
         return menu && r ? [{ ...r, menu }] : [];
     });
+    const input: KindInput = { target: ports.kind, facts: ports.facts, marked: ports.marked, touch: ports.touch };
+    const kind = noteKind(input);
+    const rows = rowsOf(kind, input);
+    const order = rows.flat();
+    // The rows lead their group too, in the same order; the rest keep registry order.
+    const rank = (a: PlannedAction): number => { const i = order.indexOf(a.id); return i < 0 ? order.length : i; };
     const onMeeting = ports.facts.has('meeting');
     const groups = MENU_GROUPS.flatMap(({ id, icon }) => {
         // On a meeting note the Meetings group is about this meeting, then what starts a new one. An action that would turn the open note
         // itself into minutes stays out: this note already is them.
         const mine = resolved.filter((r) => r.menu.group === id && !(onMeeting && id === 'meetings' && r.onItem && !r.menu.on?.includes('meeting')));
         if (mine.length === 0) return [];
-        const onItem = mine.filter((r) => r.onItem).map((r) => r.action).sort((a, b) => promotedRank(a) - promotedRank(b));
+        const onItem = mine.filter((r) => r.onItem).map((r) => r.action).sort((a, b) => rank(a) - rank(b));
         return [{ id, icon, onItem, anywhere: mine.filter((r) => !r.onItem).map((r) => r.action) }];
     });
-    return { top: planTop(ports, new Map(resolved.filter((r) => r.onItem).map((r) => [r.action.id, r.action]))), groups };
+    const top = planTop(ports, kind, rows, new Map(resolved.map((r) => [r.action.id, r])));
+    const shown = new Set(top.map((a) => a.id));
+    const more = new Map<string, PlannedAction>();
+    for (const a of [...ports.contributions, ...resolved.filter((r) => r.onItem && ports.acceptsFile(r.action.id)).map((r) => r.action)]) {
+        if (!shown.has(a.id) && !more.has(a.id)) more.set(a.id, a);
+    }
+    return { top, more: [...more.values()], groups };
 }

@@ -86,17 +86,17 @@ function quickPeekContribution(plugin: AIOrganiserPlugin, editor: Editor, file: 
     const from = editor.getCursor('from').line + 1;
     const to = editor.getCursor('to').line + 1;
     const cursorLine = editor.getCursor().line + 1;
-    const detected = detectEmbeddedContent(plugin.app, editor.getValue(), file ?? undefined);
-    const sources = getQuickPeekSources(detected).filter((src) => (hasSelection
-        ? src.lineNumber >= from && src.lineNumber <= to
-        : src.lineNumber === cursorLine));
+    const [first, last] = hasSelection ? [from, to] : [cursorLine, cursorLine];
+    // Only the lines in question are searched: a right-click in a very long note opens at once
+    const lines = Array.from({ length: last - first + 1 }, (_, i) => editor.getLine(first - 1 + i)).join('\n');
+    const sources = getQuickPeekSources(detectEmbeddedContent(plugin.app, lines, file ?? undefined)).map((src) => ({ ...src, lineNumber: src.lineNumber + first - 1 }));
     if (sources.length === 0) return [];
-    return [{ id: 'quick-peek', title: plugin.t.contextMenu.quickPeek || 'Quick peek', icon: 'zap', priority: 'cursor', run: () => quickPeekFromSelection(plugin, editor, sources) }];
+    return [{ id: 'quick-peek', title: plugin.t.contextMenu.quickPeek || 'Quick peek', icon: 'zap', run: () => quickPeekFromSelection(plugin, editor, sources) }];
 }
 
 /**
  * Everything the editor right-click offers, as contributions. All of it is specific to the
- * selection or the cursor, so it is all `cursor` priority: it comes first in the section.
+ * selection or the cursor. It only offers: which of it are rows, and where, is decided in `noteKind.ts` and `planTop`.
  * Each item gates inline by its owning feature (Gemini-G2).
  */
 export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, file: TFile | null): MenuContribution[] {
@@ -106,27 +106,27 @@ export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, f
     const t = plugin.t;
     if (hasSelection) {
         if (isFeatureEnabled(plugin.settings, 'smart-note')) {
-            out.push({ id: 'highlight-selection', title: t.commands.highlightSelection || 'Highlight', icon: 'highlighter', priority: 'cursor', run: () => openHighlightModal(plugin, editor, selection) });
+            out.push({ id: 'highlight-selection', title: t.commands.highlightSelection || 'Highlight', icon: 'highlighter', run: () => openHighlightModal(plugin, editor, selection) });
             if (selection.length <= 5000) {
                 const stripped = stripExistingHighlight(selection);
                 if (stripped !== selection) {
-                    out.push({ id: 'remove-highlight', title: t.commands.removeHighlight || 'Remove highlight', icon: 'eraser', priority: 'cursor', run: () => { if (guardActiveNote(editor)) editor.replaceSelection(stripped); } });
+                    out.push({ id: 'remove-highlight', title: t.commands.removeHighlight || 'Remove highlight', icon: 'eraser', run: () => { if (guardActiveNote(editor)) editor.replaceSelection(stripped); } });
                 }
             }
         }
-        out.push({ id: 'ask-ai-selection', title: t.contextMenu.askAI || 'Ask AI', icon: 'sparkles', priority: 'cursor', run: () => { openChatWithSelection(plugin, editor); } });
+        out.push({ id: 'ask-ai-selection', title: t.contextMenu.askAI || 'Ask AI', icon: 'sparkles', run: () => { openChatWithSelection(plugin, editor); } });
         if (isFeatureEnabled(plugin.settings, 'translate')) {
-            out.push({ id: 'translate-selection', title: t.contextMenu.translate || 'Translate', icon: 'languages', priority: 'cursor', run: () => { translateSelectionFromMenu(plugin, editor); } });
+            out.push({ id: 'translate-selection', title: t.contextMenu.translate || 'Translate', icon: 'languages', run: () => { translateSelectionFromMenu(plugin, editor); } });
         }
         if (isFeatureEnabled(plugin.settings, 'smart-note')) {
-            out.push({ id: 'drop-selection-pending', title: t.contextMenu.addToPending || 'Send selection to pending', icon: 'inbox', priority: 'cursor', run: () => { dropSelectionToPending(plugin, editor); } });
+            out.push({ id: 'drop-selection-pending', title: t.contextMenu.addToPending || 'Send selection to pending', icon: 'inbox', run: () => { dropSelectionToPending(plugin, editor); } });
         }
     }
     if (cursorOnImageEmbed(editor) && isFeatureEnabled(plugin.settings, 'digitisation')) {
-        out.push({ id: 'digitise-image', title: t.contextMenu.digitise || 'AI: digitise', icon: 'sparkles', priority: 'cursor', run: () => runCommand(plugin, 'digitise-image') });
+        out.push({ id: 'digitise-image', title: t.contextMenu.digitise || 'AI: digitise', icon: 'sparkles', run: () => runCommand(plugin, 'digitise-image') });
     }
-    if (cursorInsideMermaidFence(editor.getValue(), editor.getCursor().line) && isFeatureEnabled(plugin.settings, 'mermaid-chat')) {
-        out.push({ id: 'edit-mermaid-diagram', title: t.contextMenu.editDiagram || 'AI: edit diagram', icon: 'git-branch', priority: 'cursor', run: () => runCommand(plugin, 'edit-mermaid-diagram') });
+    if (cursorInsideMermaidFence(editor, editor.getCursor().line) && isFeatureEnabled(plugin.settings, 'mermaid-chat')) {
+        out.push({ id: 'edit-mermaid-diagram', title: t.contextMenu.editDiagram || 'AI: edit diagram', icon: 'git-branch', run: () => runCommand(plugin, 'edit-mermaid-diagram') });
     }
     out.push(...quickPeekContribution(plugin, editor, file, hasSelection));
     return out;
@@ -141,7 +141,7 @@ export function imageContributions(plugin: AIOrganiserPlugin, image: TFile): Men
     if (!IMAGE_EXTS.has(image.extension.toLowerCase()) || !isFeatureEnabled(plugin.settings, 'digitisation')) return [];
     const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
     if (view?.getMode() !== 'source' || linesEmbedding(plugin, view, image).length === 0) return [];
-    return [{ id: 'digitise-image', title: plugin.t.contextMenu.digitise || 'AI: digitise', icon: 'sparkles', priority: 'cursor', run: () => digitiseClickedImage(plugin, view, image) }];
+    return [{ id: 'digitise-image', title: plugin.t.contextMenu.digitise || 'AI: digitise', icon: 'sparkles', run: () => digitiseClickedImage(plugin, view, image) }];
 }
 
 /**
