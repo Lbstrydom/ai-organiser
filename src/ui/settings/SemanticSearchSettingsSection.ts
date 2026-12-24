@@ -4,6 +4,7 @@ import { BaseSettingSection } from './BaseSettingSection';
 import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
+import { renderWholeNotesRow } from './wholeNotesRow';
 import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { classifyEmbeddingAvailability } from '../../services/embeddings/embeddingServiceFactory';
 import { isAzureMode } from '../../services/azure/endpointResolver';
@@ -428,20 +429,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     }
                 }));
 
-        // Max chunks per note
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.maxChunksPerNote.name)
-            .setDesc(t.settings.semanticSearch.maxChunksPerNote.description)
-            .addText(text => text
-                .setPlaceholder('10')
-                .setValue(plugin.settings.maxChunksPerNote.toString())
-                .onChange((value) => {
-                    const numValue = parseInt(value);
-                    if (!isNaN(numValue) && numValue > 0) {
-                        plugin.settings.maxChunksPerNote = numValue;
-                        void plugin.saveSettings();
-                    }
-                }));
+        renderWholeNotesRow(sectionEl, plugin);
 
         // Manage Index action
         new Setting(sectionEl)

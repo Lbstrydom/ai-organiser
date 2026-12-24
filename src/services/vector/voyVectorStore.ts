@@ -19,6 +19,7 @@ import { cosineSimilarity } from './vectorMath';
 import { logger } from '../../utils/logger';
 
 import { SimpleFileChangeTracker } from './fileChangeTracker';
+import { IndexModel, storedText } from './indexModel';
 const VoyClass = (voyBg as unknown as { Voy: typeof import('voy-search').Voy }).Voy;
 
 let voyWasmInit: Promise<void> | null = null;
@@ -61,6 +62,7 @@ export class VoyVectorStore implements IVectorStore {
         embeddingModel: 'unknown',
         version: INDEX_SCHEMA_VERSION
     };
+    private model = new IndexModel();
     private app: App;
     private storagePath: string;
 
@@ -219,11 +221,14 @@ export class VoyVectorStore implements IVectorStore {
                 return [];
             }
 
+            if (!this.accepts(embeddingService)) return [];
+
             const result = await embeddingService.generateEmbedding(query);
             if (!result.success || !result.embedding) {
                 logger.warn('Search', 'Failed to generate query embedding');
                 return [];
             }
+            if (!await this.confirmModel(embeddingService, result.embedding)) return [];
 
             return this.search(result.embedding, topK, filter);
         } catch (error) {
@@ -275,6 +280,25 @@ export class VoyVectorStore implements IVectorStore {
         this.fileChangeTracker.removeHash(oldPath);
     }
 
+    accepts(service: import('../embeddings/types').IEmbeddingService | null | undefined): boolean {
+        return this.model.accepts(this.metadata, service);
+    }
+
+    async confirmModel(service: import('../embeddings/types').IEmbeddingService | null | undefined, vector: number[]): Promise<boolean> {
+        const match = this.model.confirm(this.metadata, this.documents.values(), service, vector);
+        // Notes with vectors of another model leave with their hash, so the next update takes them in properly.
+        if (match.ok) for (const path of match.odd) await this.removeFile(path);
+        return match.ok;
+    }
+
+    setWholeNotes(value = true): void {
+        this.metadata.wholeNotes = value;
+    }
+
+    getStoredText(): Map<string, { chars: number; pieces: number; last: string }> {
+        return storedText(this.documents.values());
+    }
+
     getMetadata(): Promise<IndexMetadata> {
         return Promise.resolve({ ...this.metadata });
     }
@@ -292,8 +316,11 @@ export class VoyVectorStore implements IVectorStore {
             lastUpdated: Date.now(),
             embeddingDims: this.metadata.embeddingDims,
             embeddingModel: this.metadata.embeddingModel,
-            version: INDEX_SCHEMA_VERSION
+            version: INDEX_SCHEMA_VERSION,
+            // Emptied is not new: without the person's consent it stays with the beginning of long notes, also after a restart.
+            wholeNotes: this.metadata.wholeNotes ?? false,
         };
+        this.model.forget(this.metadata);
     }
 
     async rebuild(documents: VectorDocument[]): Promise<void> {
@@ -351,6 +378,7 @@ export class VoyVectorStore implements IVectorStore {
             if (!(await adapter.exists(indexPath)) || (!hasMeta && !hasLegacyMeta)) {
                 logger.debug('Search', 'No existing Voy index found');
                 await this.initializeVoy();
+                this.setWholeNotes(); // A new index. One that cannot be read is not new, so the catch below leaves this unset.
                 return;
             }
 
@@ -378,6 +406,7 @@ export class VoyVectorStore implements IVectorStore {
             
             // Deserialize Voy index
             this.voy = VoyClass.deserialize(serialized);
+            if (this.documents.size === 0 && this.metadata.wholeNotes === undefined) this.setWholeNotes(); // Nothing was ever taken in.
 
             logger.debug('Search', `Voy index loaded: ${this.metadata.totalDocuments} documents`);
         } catch (error) {

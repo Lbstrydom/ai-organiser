@@ -57,6 +57,10 @@ export interface IndexMetadata {
     embeddingDims: number;            // Dimensions of embeddings
     embeddingModel: string;           // Model name
     version: string;                  // Index version
+    /** The model that made the vectors. Absent in an index of an older version, and in an empty one. */
+    builtWith?: string;
+    /** Whole notes are taken in. False or absent: only the first `maxChunksPerNote` pieces, until the person agrees to send more. */
+    wholeNotes?: boolean;
 }
 
 /**
@@ -105,6 +109,18 @@ export interface IVectorStore {
      * Rename file references in index
      */
     renameFile(oldPath: string, newPath: string): Promise<void>;
+
+    /** False when another model made this index: nothing may be sent, stored or found with `service`. */
+    accepts(service: import('../embeddings/types').IEmbeddingService | null | undefined): boolean;
+
+    /** Check a real vector of `service` against the index before it is used, and record its model. False: do not use it. */
+    confirmModel(service: import('../embeddings/types').IEmbeddingService | null | undefined, vector: number[]): Promise<boolean>;
+
+    /** From now on this index takes in whole notes, or (when that could not be saved) not yet. */
+    setWholeNotes(value?: boolean): void;
+
+    /** For each note: the length of its stored text pieces together, how many there are, and the last one. Attachments are left out. */
+    getStoredText(): Map<string, { chars: number; pieces: number; last: string }>;
 
     /**
      * Get index statistics

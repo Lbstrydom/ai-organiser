@@ -10,7 +10,7 @@ import { logger } from '../../utils/logger';
 import AIOrganiserPlugin from '../../main';
 import { RAGService } from '../../services/ragService';
 import { isFeatureEnabled } from '../../services/featureService';
-import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
+import { searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { SearchResult } from '../../services/vector/types';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
 
@@ -334,8 +334,9 @@ export class RelatedNotesView extends ItemView {
             return;
         }
 
-        if (!this.plugin.embeddingService) {
-            this.renderDisabledState(embeddingUnavailableText(this.plugin, 'Embedding service not configured - check API key in settings'));
+        const problem = searchProblem(this.plugin, 'Embedding service not configured - check API key in settings');
+        if (problem) {
+            this.renderDisabledState(problem);
             return;
         }
 

@@ -9,6 +9,7 @@ import { isPeopleFile } from '../../core/peopleFiles';
 import { cosineSimilarity } from './vectorMath';
 import { logger } from '../../utils/logger';
 import { SimpleFileChangeTracker } from './fileChangeTracker';
+import { IndexModel, storedText } from './indexModel';
 
 /**
  * Simple in-memory vector store
@@ -18,6 +19,7 @@ export class SimpleVectorStore implements IVectorStore {
     private documents: Map<string, VectorDocument> = new Map();
     private embeddings: Map<string, number[]> = new Map();
     private fileChangeTracker: FileChangeTracker = new SimpleFileChangeTracker();
+    private model = new IndexModel();
     private metadata: IndexMetadata = {
         totalDocuments: 0,
         totalNotes: 0,
@@ -95,12 +97,16 @@ export class SimpleVectorStore implements IVectorStore {
                 return [];
             }
 
+            if (!this.accepts(embeddingService)) return [];
+
             // Generate embedding for the query
             const result = await embeddingService.generateEmbedding(query);
             if (!result.success || !result.embedding) {
                 logger.warn('Search', 'Failed to generate query embedding');
                 return [];
             }
+
+            if (!await this.confirmModel(embeddingService, result.embedding)) return [];
 
             // Use the vector search
             return this.search(result.embedding, topK, filter);
@@ -144,6 +150,25 @@ export class SimpleVectorStore implements IVectorStore {
         this.fileChangeTracker.removeHash(oldPath);
     }
 
+    accepts(service: import('../embeddings/types').IEmbeddingService | null | undefined): boolean {
+        return this.model.accepts(this.metadata, service);
+    }
+
+    async confirmModel(service: import('../embeddings/types').IEmbeddingService | null | undefined, vector: number[]): Promise<boolean> {
+        const match = this.model.confirm(this.metadata, this.documents.values(), service, vector);
+        // Notes with vectors of another model leave with their hash, so the next update takes them in properly.
+        if (match.ok) for (const path of match.odd) await this.removeFile(path);
+        return match.ok;
+    }
+
+    setWholeNotes(value = true): void {
+        this.metadata.wholeNotes = value;
+    }
+
+    getStoredText(): Map<string, { chars: number; pieces: number; last: string }> {
+        return storedText(this.documents.values());
+    }
+
     getMetadata(): Promise<IndexMetadata> {
         return Promise.resolve({ ...this.metadata });
     }
@@ -155,6 +180,7 @@ export class SimpleVectorStore implements IVectorStore {
         this.metadata.totalDocuments = 0;
         this.metadata.totalNotes = 0;
         this.metadata.lastUpdated = Date.now();
+        this.model.forget(this.metadata);
         return Promise.resolve();
     }
 

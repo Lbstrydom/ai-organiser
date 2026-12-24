@@ -36,6 +36,7 @@ import {
     getSpeechFastTranscriptionEndpoint,
 } from './endpointResolver';
 import { getAzureApiKey, getFoundryApiKey } from './azureKey';
+import { keyMayGoTo } from '../keyCompany';
 import { resolveAzureSpeechCredential } from './azureSpeechCredential';
 import { azureWhisperRetirement } from '../adapters/modelCapabilities';
 import { formatGuidance } from '../../core/friendlyErrors';
@@ -76,7 +77,8 @@ export async function isByoConfigured(plugin: AIOrganiserPlugin, kind: ByoConfig
             const prov = settings.embeddingProvider;
             if (prov === 'local-onnx' || prov === 'ollama') return true; // no API key required
             if (settings.embeddingApiKey) return true;
-            if (await has(PLUGIN_SECRET_IDS.EMBEDDING)) return true;
+            const searchKey = s.isAvailable() ? await s.getSecret(PLUGIN_SECRET_IDS.EMBEDDING).catch(() => null) : null;
+            if (searchKey && await keyMayGoTo(prov, searchKey, await s.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY).catch(() => null))) return true;
             // Full inheritance chain: dedicated key → provider key (SecretStorage + settings) → openai secret.
             if (provKey(prov as AdapterType) || await providerKey(prov as AdapterType)) return true;
             return prov === 'openai' && await has(STANDARD_SECRET_IDS.OPENAI);

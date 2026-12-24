@@ -7,6 +7,7 @@ import { pathExcluder, protectedTester } from '../../services/process/waitingSou
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
 import { changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderState, laterOwnership, laterRescueState } from '../../services/filing/laterFolder';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
+import { settingsPageReopener } from '../../utils/noticeUtils';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
@@ -34,7 +35,7 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
             if (reloading) return;
             reloading = true;
             const failed = formatGuidance(describeError(t, 'features-reload-failed'));
-            if (reloadSelf(plugin.app, plugin.manifest.id, failed, () => { reloading = false; }).ok) return;
+            if (reloadSelf(plugin.app, plugin.manifest.id, failed, () => { reloading = false; }, settingsPageReopener(plugin, button)).ok) return;
             reloading = false;
             new Notice(formatGuidance(describeError(t, 'features-reload-unsupported')), 8000);
         });

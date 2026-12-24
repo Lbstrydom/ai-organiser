@@ -34,6 +34,8 @@ export const STANDARD_SECRET_IDS = {
  */
 export const PLUGIN_SECRET_IDS = {
     EMBEDDING: 'ai-organiser-embedding-key',
+    // Not a key: the company the search key belongs to (keyCompany.ts).
+    EMBEDDING_COMPANY: 'ai-organiser-embedding-key-company',
     // Visual-search Cohere v4 BYO key — DEDICATED + canonical (C22): independently consented
     // and revocable, never silently sharing the text-lane embedding/Cohere key.
     COHERE_VISUAL: 'ai-organiser-cohere-visual-key',

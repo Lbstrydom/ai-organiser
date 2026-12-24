@@ -1,5 +1,6 @@
 import { ButtonComponent, Notice } from 'obsidian';
 import { RAGService } from '../../services/ragService';
+import { searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { INDEX_SCHEMA_VERSION } from '../../services/vector/types';
 import { buildVaultFallbackPrompt } from '../../services/prompts';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
@@ -158,6 +159,9 @@ export class VaultModeHandler implements ChatModeHandler {
                 systemNotice: t.vaultUnavailable
             };
         }
+
+        const problem = searchProblem(ctx.fullPlugin, t.embeddingMissing);
+        if (problem) return { prompt: buildVaultFallbackPrompt(query, history), systemNotice: problem };
 
         const metadata = await ctx.plugin.vectorStore?.getMetadata();
         const docCount = metadata?.totalDocuments ?? 0;

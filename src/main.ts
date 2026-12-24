@@ -96,7 +96,7 @@ import { IEmbeddingService, createEmbeddingServiceFromSettings } from './service
 import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
 import { PLUGIN_SECRET_IDS } from './core/secretIds';
-import { getAzureApiKey, getEmbeddingApiKey, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
+import { getAzureApiKey, getEmbeddingApiKey, labelSearchKey, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
 import { embeddingUnavailableText } from './services/embeddings/embeddingUnavailable';
 import { isAzureMode, getOpenAIEmbeddingsEndpoint } from './services/azure/endpointResolver';
 import { ProviderProfile, resolveProviderProfile } from './services/providerProfile';
@@ -677,6 +677,10 @@ export default class AIOrganiserPlugin extends Plugin {
             // Update vector store service with new embedding service
             if (this.vectorStoreService) {
                 await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
+            }
+            // A key that arrives later can bring another model than the one that made the index: the index is kept, and the person is told once.
+            if (surfaceDenials && this.vectorStoreService?.madeByOtherModel) {
+                new Notice(formatGuidance(describeError(this.t, 'search-index-other-model')), 12000);
             }
             if (stale()) return true;
             // A deliberate no-service state (not consented, no key, unsupported model) is "nothing to build": recorded, no
@@ -1273,6 +1277,8 @@ export default class AIOrganiserPlugin extends Plugin {
 
     public async onload(): Promise<void> {
         await this.loadSettings();
+        // Before anything can change the search company: from now on it is known whose key this is.
+        await labelSearchKey(this).catch((e: unknown) => logger.warn('Core', 'The company of the search key could not be stored', e));
         this.consentWatch = createConsentStaleWatch(() => this.settings, () => showGuidance(this, 'plaud-process-consent-stale'));
         // Protected folders apply from the first moment settings exist, before any service starts.
         setActiveProtection(() => this.settings);

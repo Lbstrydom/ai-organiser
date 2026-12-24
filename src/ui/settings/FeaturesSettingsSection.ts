@@ -14,6 +14,7 @@ import {
     resolveDisable,
     dependentsOf,
 } from '../../services/featureService';
+import { settingsPageReopener } from '../../utils/noticeUtils';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 
@@ -53,7 +54,7 @@ export class FeaturesSettingsSection extends BaseSettingSection {
             reloading = true;
             const failed = formatGuidance(describeError(t, 'features-reload-failed'));
             // A reload that fails later frees the button, so it can be tried again.
-            if (reloadSelf(this.plugin.app, this.plugin.manifest.id, failed, () => { reloading = false; }).ok) return;
+            if (reloadSelf(this.plugin.app, this.plugin.manifest.id, failed, () => { reloading = false; }, settingsPageReopener(this.plugin, button)).ok) return;
             reloading = false;
             new Notice(formatGuidance(describeError(t, 'features-reload-unsupported')), 8000);
         });

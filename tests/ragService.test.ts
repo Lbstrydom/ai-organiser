@@ -69,6 +69,10 @@ class MockEmbeddingService implements IEmbeddingService {
  * Stores documents and performs simple similarity search
  */
 class TestVectorStore implements IVectorStore {
+    accepts = () => true;
+    confirmModel = async () => true;
+    setWholeNotes = () => undefined;
+    getStoredText = () => new Map();
     private documents: Map<string, VectorDocument> = new Map();
     private embeddings: Map<string, number[]> = new Map();
     public lastSearchQuery: string | null = null;
@@ -452,6 +456,7 @@ describe('RAGService', () => {
         it('should return empty context on vector store error', async () => {
             // Create a store that throws
             const errorStore: IVectorStore = {
+                accepts: () => true, confirmModel: async () => true, setWholeNotes: () => undefined, getStoredText: () => new Map(),
                 searchByContent: async (_q: string, _e: any, _k?: number, _f?: any) => { throw new Error('Store error'); },
                 search: async (_v: number[], _k?: number, _f?: any) => { throw new Error('Store error'); },
                 upsert: async () => {},
@@ -722,6 +727,7 @@ describe('RAGService', () => {
 
         it('should return empty array on error', async () => {
             const errorStore: IVectorStore = {
+                accepts: () => true, confirmModel: async () => true, setWholeNotes: () => undefined, getStoredText: () => new Map(),
                 searchByContent: async (_q: string, _e: any, _k?: number, _f?: any) => { throw new Error('Store error'); },
                 search: async (_v: number[], _k?: number, _f?: any) => { throw new Error('Store error'); },
                 upsert: async () => {},

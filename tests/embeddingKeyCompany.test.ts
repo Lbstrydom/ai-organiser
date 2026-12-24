@@ -23,7 +23,7 @@ import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings
 import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../src/core/secretIds';
 import { SecretStorageService } from '../src/services/secretStorageService';
 import { createEmbeddingServiceFromSettings } from '../src/services/embeddings';
-import { getAudioTranscriptionApiKey, getEmbeddingApiKey, getFlashcardProviderConfig, getQuickPeekProviderConfig } from '../src/services/apiKeyHelpers';
+import { checkMainProviderConfigured, getAudioTranscriptionApiKey, getEmbeddingApiKey, labelSearchKey, resolvePlainTextKey, getFlashcardProviderConfig, getQuickPeekProviderConfig } from '../src/services/apiKeyHelpers';
 import { embeddingUnavailableText } from '../src/services/embeddings/embeddingUnavailable';
 import { MockSecretStorage } from './mocks/mockSecretStorage';
 
@@ -259,5 +259,90 @@ describe('the same rule elsewhere: a plain-text main key stays with its company'
         const plugin = makePlugin({ cloudServiceType: 'openai', cloudApiKey: 'FAKE-OK', audioTranscriptionProvider: 'openai', flashcardProvider: 'openai' });
         expect((await getAudioTranscriptionApiKey(plugin))?.key).toBe('FAKE-OK');
         expect((await getFlashcardProviderConfig(plugin))?.apiKey).toBe('FAKE-OK');
+    });
+});
+
+describe('the company of the search key is remembered', () => {
+    const SEARCH = PLUGIN_SECRET_IDS.EMBEDDING;
+    const keyOf = async (plugin: AIOrganiserPlugin): Promise<string | null> => getEmbeddingApiKey(plugin);
+
+    it('a copied key whose original is gone is not used: known by its form, or by what was seen while the original was there', async () => {
+        await embedNote(makePlugin({ cloudServiceType: 'gemini', embeddingProvider: 'openai' }, { [SEARCH]: 'sk-ant-FAKE' }));
+        await embedNote(makePlugin({ cloudServiceType: 'gemini', embeddingProvider: 'openai', embeddingApiKey: 'sk-ant-FAKE' }));
+        const plugin = makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' }, { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [SEARCH]: MAIN });
+        await labelSearchKey(plugin);
+        await plugin.secretStorageService.removeSecret(STANDARD_SECRET_IDS.ANTHROPIC);
+        await embedNote(plugin);
+        expect(h.requests).toEqual([]);
+        // It is kept, not deleted.
+        expect(await plugin.secretStorageService.getSecret(SEARCH)).toBe(MAIN);
+    });
+
+    it('a key of one search company is not sent to the next one, and works again on the way back', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' }, { [SEARCH]: 'FAKE-OWN' });
+        await labelSearchKey(plugin);
+        plugin.settings.embeddingProvider = 'cohere';
+        await embedNote(plugin);
+        expect(h.requests).toEqual([]);
+        await labelSearchKey(plugin); // the next start changes nothing
+        plugin.settings.embeddingProvider = 'openai';
+        expect(await keyOf(plugin)).toBe('FAKE-OWN');
+    });
+
+    it('a key typed for the new company replaces it; one that an older version wrote counts as new', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai' }, { [SEARCH]: 'FAKE-OWN' });
+        await labelSearchKey(plugin);
+        plugin.settings.embeddingProvider = 'cohere';
+        await plugin.secretStorageService.setSecret(SEARCH, 'FAKE-COHERE');
+        expect(await keyOf(plugin)).toBe('FAKE-COHERE');
+        plugin.settings.embeddingProvider = 'voyage';
+        await labelSearchKey(plugin, true);
+        expect(await keyOf(plugin)).toBe('FAKE-COHERE');
+        plugin.settings.embeddingProvider = 'cohere';
+        expect(await keyOf(plugin)).toBeNull();
+    });
+
+    it('nothing is remembered while search does not use the key', async () => {
+        for (const settings of [{ embeddingProvider: 'ollama' }, { embeddingProvider: 'local-onnx' }, { embeddingProvider: 'openai', cloudServiceType: 'azure-openai' }] as const) {
+            const plugin = makePlugin(settings, { [SEARCH]: 'FAKE-OWN' });
+            await labelSearchKey(plugin);
+            plugin.settings.cloudServiceType = 'claude';
+            plugin.settings.embeddingProvider = 'openai';
+            expect(await keyOf(plugin)).toBe('FAKE-OWN');
+        }
+    });
+
+    it('moving the keys out of the settings keeps the company', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingProvider: 'openai', embeddingApiKey: 'FAKE-OWN' });
+        plugin.saveSettings = async () => undefined;
+        await plugin.secretStorageService.migrateFromPlainText();
+        expect(await keyOf(plugin)).toBe('FAKE-OWN');
+        plugin.settings.embeddingProvider = 'gemini';
+        expect(await keyOf(plugin)).toBeNull();
+    });
+});
+
+describe('with Azure as the main AI, a personal key in the main key field is never an Azure key', () => {
+    const azure = { cloudServiceType: 'azure-openai', cloudApiKey: 'FAKE-PERSONAL', embeddingProvider: 'openai', azureOpenAIEndpoint: 'https://example.openai.azure.com' } as const;
+
+    it('search, the settings check and the key lookups', async () => {
+        const plugin = makePlugin({ ...azure });
+        await embedNote(plugin);
+        await embedNote(makePlugin({ ...azure, embeddingApiKey: 'FAKE-PERSONAL' }));
+        await embedNote(makePlugin({ ...azure, cloudApiKey: '', embeddingApiKey: 'sk-proj-FAKE' }));
+        expect(h.requests).toEqual([]);
+        expect(await checkMainProviderConfigured(plugin)).toContain('No API key');
+        expect(resolvePlainTextKey(plugin.settings, 'azure-openai')).toBeNull();
+        expect(await getFlashcardProviderConfig(makePlugin({ ...azure, flashcardProvider: 'azure-openai' as never }))).toBeNull();
+        expect(await checkMainProviderConfigured(makePlugin({ ...azure }, { [PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY]: 'FAKE-AZURE' }))).toBeNull();
+        expect(await checkMainProviderConfigured(makePlugin({ ...azure, azureApiKey: 'FAKE-AZURE' }))).toBeNull();
+    });
+
+    it('moving the keys out of the settings leaves it where it is', async () => {
+        const plugin = makePlugin({ ...azure });
+        plugin.saveSettings = async () => undefined;
+        await plugin.secretStorageService.migrateFromPlainText();
+        expect(await plugin.secretStorageService.getSecret(PLUGIN_SECRET_IDS.AZURE_OPENAI)).toBeNull();
+        expect(plugin.settings.cloudApiKey).toBe('FAKE-PERSONAL');
     });
 });

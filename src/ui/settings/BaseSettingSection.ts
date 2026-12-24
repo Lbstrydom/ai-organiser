@@ -1,5 +1,7 @@
 import * as obsidianModule from 'obsidian';
 import { Notice, setIcon, Setting } from 'obsidian';
+import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { labelSearchKey } from '../../services/apiKeyHelpers';
 import { logger } from '../../utils/logger';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
@@ -141,6 +143,7 @@ export abstract class BaseSettingSection {
                     const value = text.getValue();
                     if (value && useSecretStorage) {
                         await secretStorage.setSecret(secretId, value);
+                        if (secretId === PLUGIN_SECRET_IDS.EMBEDDING) await labelSearchKey(this.plugin, true);
                         onChange('');
                         text.setValue('');
 
@@ -164,6 +167,7 @@ export abstract class BaseSettingSection {
                 const value = text.getValue();
                 if (value && useSecretStorage) {
                     await secretStorage.setSecret(secretId, value);
+                    if (secretId === PLUGIN_SECRET_IDS.EMBEDDING) await labelSearchKey(this.plugin, true);
                     onChange('');
                     text.setValue('');
 

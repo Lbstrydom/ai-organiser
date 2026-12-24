@@ -2,8 +2,9 @@ import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { INDEX_SCHEMA_VERSION, type IndexRunResult } from '../../services/vector/vectorStoreService';
 import { isFeatureEnabled } from '../../services/featureService';
-import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
+import { embeddingUnavailableText, searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { noticeWithSettingsLink } from '../../utils/noticeUtils';
+import { renderWholeNotesRow } from '../settings/wholeNotesRow';
 
 export class ManageIndexModal extends Modal {
     private plugin: AIOrganiserPlugin;
@@ -39,12 +40,8 @@ export class ManageIndexModal extends Modal {
 
         // Show embedding service status
         const hasEmbedding = !!this.plugin.embeddingService;
-        if (!hasEmbedding) {
-            contentEl.createEl('p', {
-                text: embeddingUnavailableText(this.plugin, 'Embedding service not configured. Set an embedding provider and API key in semantic search settings before building.'),
-                cls: 'ai-organiser-warning'
-            });
-        }
+        const problem = searchProblem(this.plugin, 'Embedding service not configured. Set an embedding provider and API key in semantic search settings before building.');
+        if (problem) contentEl.createEl('p', { text: problem, cls: 'ai-organiser-warning' });
 
         // Status area for progress/results
         this.statusEl = contentEl.createDiv({ cls: 'ai-organiser-index-status' });
@@ -65,8 +62,10 @@ export class ManageIndexModal extends Modal {
             .addButton(btn => {
                 btn.setButtonText(this.plugin.t.modals.manageIndex.updateButton)
                     .onClick(() => void this.handleUpdateIndex());
-                if (!hasEmbedding) btn.setDisabled(true);
+                if (problem) btn.setDisabled(true);
             });
+
+        renderWholeNotesRow(contentEl, this.plugin);
 
         new Setting(contentEl)
             .setName(this.plugin.t.modals.manageIndex.clearLabel)
@@ -128,6 +127,7 @@ export class ManageIndexModal extends Modal {
         this.setStatus(this.plugin.t.messages.buildingIndex);
         try {
             const result = await this.plugin.vectorStoreService.rebuildVault();
+            await this.onOpen(); // What was said about the old index no longer holds.
             this.showRunResult(result);
         } catch (error) {
             const msg = `${this.plugin.t.messages.indexBuildFailed}: ${(error instanceof Error ? error.message : String(error))}`;

@@ -104,7 +104,7 @@ interface SettingTabWithReveal { revealSubSection?: (parentId: string, subId: st
  * Open AI Organiser's settings at one sub-section: the parent and the sub-section are opened
  * and scrolled into view. Uses the same deep link the notices use.
  */
-export function openSettingsSection(plugin: AIOrganiserPlugin, parentId: string, subId: string): void {
+export function openSettingsSection(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, parentId: string, subId: string): void {
     const api = (plugin.app as unknown as AppWithSetting & { setting?: { activeTab?: SettingTabWithReveal } }).setting;
     if (!api || typeof api.open !== 'function' || typeof api.openTabById !== 'function') return;
     api.open();
@@ -112,4 +112,22 @@ export function openSettingsSection(plugin: AIOrganiserPlugin, parentId: string,
     const tab = api.activeTab;
     tab?.revealSubSection?.(parentId, subId);
     void tab?.display?.();
+}
+
+/**
+ * Obsidian takes away the page of a plugin that is turned off, so a reload from our settings would leave an empty page. Returns what opens the
+ * page again at the section of `from`, unless the person has closed the settings meanwhile or went to another page. Undefined outside the settings.
+ */
+export function settingsPageReopener(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, from: HTMLElement): (() => void) | undefined {
+    const setting = (plugin.app as unknown as { setting?: { activeTab?: { id?: string } | null; containerEl?: HTMLElement } }).setting;
+    const id = plugin.manifest.id;
+    if (setting?.activeTab?.id !== id) return undefined;
+    const section = from.closest('details[data-section-id]');
+    const sub = section?.getAttribute('data-section-id') ?? 'features';
+    const parent = section?.parentElement?.closest('details[data-section-id]')?.getAttribute('data-section-id') ?? sub;
+    return () => {
+        const now = setting.activeTab?.id;
+        if (!setting.containerEl?.isConnected || (now && now !== id)) return;
+        openSettingsSection(plugin, parent, sub);
+    };
 }

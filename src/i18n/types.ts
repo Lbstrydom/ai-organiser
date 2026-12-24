@@ -2285,6 +2285,16 @@ export interface Translations {
             clearDesc: string;
             clearButton: string;
             clearConfirm: string;
+            wholeNotesName: string;
+            wholeNotesDesc: string;
+            wholeNotesNone: string;
+            wholeNotesCloud: string;
+            wholeNotesAzure: string;
+            wholeNotesLocal: string;
+            wholeNotesOllama: string;
+            wholeNotesButton: string;
+            wholeNotesBusy: string;
+            wholeNotesFailed: string;
             indexOutdated: string;
             closeButton: string;
         };

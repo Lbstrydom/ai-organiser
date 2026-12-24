@@ -273,3 +273,11 @@ Makes **figures/charts in embedded PDFs** semantically searchable: figure-bearin
 
 ### Tests
 `tests/{cohereV4VisualEmbeddingService,azureCohereV4ImageProbe,visualBackendResolver,pdfPageRenderer,pdfHandlePool,embeddingQueueGeneric,visualIndexRepositoryScope,visualIndexService,visualSearchTeardown,visualSearchEnableBackfill,visualRetrievalService,ragContextMerger,ragPayloadBuilder}.test.ts` + extended `resolveAzureCapability`/`attachmentTextIndexer`. Plan + audit summary gitignored (`docs/completed/azure-capability-completion-v2*.md`).
+
+## The search index: whole notes, one model
+
+- **An index holds the vectors of one model** (`src/services/vector/indexModel.ts`). The index file records it (`builtWith`, `provider/model`). With another model `accepts` is false: no note or question is sent, nothing is written or found, and `searchProblem` (`embeddingUnavailable.ts`) gives every search surface the same text. The check is inside the stores' `searchByContent`, because several windows ask the store directly. The index is never rebuilt by itself for this: that sends every note.
+- An index of an older version does not say its model. The size of the first real vector decides: the same size is recorded, another size is refused. Notes whose vectors have another size than the rest leave the index with their hash, so the next update takes them in. Two models of equal size in an old index cannot be told apart.
+- **Whole notes** (`wholeNotes` in the index file): a new index takes in all of a note, up to one million characters and 5,000 pieces. An index of an older version keeps `maxChunksPerNote` until the person presses "Include whole notes" (`src/ui/settings/wholeNotesRow.ts`, in the search settings and in Manage index), because that sends more text. `clear()` writes `false`, so an emptied old index is not taken for a new one. The consent and the list of what is left (notes without a hash) are saved before the first request.
+- **Equal pieces of one note are taken in once.** The search engine (Voy) panics on more than 32 vectors with the same position, and the panic breaks it for the session.
+- Tests: `searchWholeNotes`, `searchIndexModel` (both on the real engine, through `tests/helpers/searchIndexHarness.ts`), `wholeNotesRow`.

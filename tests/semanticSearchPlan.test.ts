@@ -164,6 +164,7 @@ describe('VectorStoreService rename behavior', () => {
         const app = new App();
         const service = new VectorStoreService(app as any, { ...DEFAULT_SETTINGS }, mockEmbeddingService());
         const vectorStore = {
+            accepts: () => true,
             removeFile: vi.fn(),
             renameFile: vi.fn()
         };
@@ -189,6 +190,7 @@ describe('VectorStoreService rename behavior', () => {
         const app = new App();
         const service = new VectorStoreService(app as any, { ...DEFAULT_SETTINGS }, null);
         const vectorStore = {
+            accepts: () => true,
             removeFile: vi.fn(),
             renameFile: vi.fn()
         };

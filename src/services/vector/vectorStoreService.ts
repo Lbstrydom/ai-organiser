@@ -12,7 +12,7 @@ import { createContentHash } from './hashUtils';
 import type { IEmbeddingService } from '../embeddings/types';
 import type { EmbeddingQueue, ChunkTask } from './embeddingQueue';
 import type { Result } from '../../core/result';
-import { ok } from '../../core/result';
+import { err, ok } from '../../core/result';
 import { collectAttachmentChunks, type AttachmentExtractionDeps, type AttachmentRef } from './attachmentTextIndexer';
 import { extractPdfTextBounded } from '../pdf/pdfPageRenderer';
 import { SingleFlightCache, computeAttachmentContentHash } from './attachmentFingerprint';
@@ -30,6 +30,7 @@ import { logger } from '../../utils/logger';
 import { excalidrawIndexParts } from '../../utils/excalidrawContent';
 import { normaliseFrontmatterTags } from '../../utils/tagFrontmatter';
 import { isPeopleFile, notPeopleFile } from '../../core/peopleFiles';
+import { modelOf } from './indexModel';
 
 export { INDEX_SCHEMA_VERSION } from './types';
 
@@ -128,6 +129,10 @@ class SearchCache {
 /** Attachment-chunk `chunkIndex` offset so they never collide with note body chunk
  *  indices (cosmetic ordering field; ids are the real identity). */
 const ATTACHMENT_CHUNK_INDEX_BASE = 1_000_000;
+
+/** Safety limits for one note in an index that takes in whole notes. */
+const WHOLE_NOTE_MAX_CHARS = 1_000_000;
+const WHOLE_NOTE_MAX_PIECES = 5_000;
 
 /**
  * Service for managing vector store operations
@@ -380,6 +385,7 @@ export class VectorStoreService implements AttachmentConsumer {
      */
     private async indexNoteInternal(file: TFile, awaitCompletion: boolean, force = false): Promise<boolean> {
         const epoch = this.indexEpoch;
+        const service = this.embeddingService;
         try {
             if (Platform.isMobile && this.settings.mobileIndexingMode !== 'full') {
                 return false;
@@ -398,6 +404,7 @@ export class VectorStoreService implements AttachmentConsumer {
             }
 
             await this.ensureIndexLoaded();
+            if (this.madeByOtherModel) return false;
 
             // Read file content
             const content = await this.app.vault.read(file);
@@ -428,10 +435,7 @@ export class VectorStoreService implements AttachmentConsumer {
             }
 
             // Chunk splitting with optional overlap
-            const chunkSize = this.settings.chunkSize || 2000;
-            const overlap = Math.max(0, Math.min(this.settings.chunkOverlap || 0, chunkSize - 1));
-            const chunks = this.splitIntoChunks(indexable, chunkSize, overlap)
-                .slice(0, this.settings.maxChunksPerNote);
+            const chunks = await this.piecesOf(indexable);
 
             const folderPath = file.parent?.path || '';
             const metadataPrefix = this.buildMetadataPrefix(file.basename, folderPath, tags);
@@ -520,6 +524,10 @@ export class VectorStoreService implements AttachmentConsumer {
             // embed never marks the note up-to-date.
             const persist = async (embeddings: number[][]): Promise<void> => {
                 if (!this.vectorStore || epoch !== this.indexEpoch) return;
+                // Another model took over while this note waited: its vectors do not belong together. Not recorded, so it is tried again.
+                if (modelOf(service) !== modelOf(this.embeddingService)) return;
+                const real = embeddings.find((e) => e?.length > 0);
+                if (real && !await this.vectorStore.confirmModel(service, real)) return;
                 for (let i = 0; i < documents.length; i++) {
                     documents[i].embedding = embeddings[i] || [];
                 }
@@ -572,6 +580,96 @@ export class VectorStoreService implements AttachmentConsumer {
         } catch (error) {
             logger.error('Search', `Error indexing note ${file.path}`, error);
             return false;
+        }
+    }
+
+    /** The text of a note in pieces: the whole note, or its beginning when the person has not agreed yet to send more of an older index. */
+    private async piecesOf(text: string): Promise<string[]> {
+        const size = this.settings.chunkSize || 2000;
+        const overlap = Math.max(0, Math.min(this.settings.chunkOverlap || 0, size - 1));
+        const most = this.settings.maxChunksPerNote;
+        if (!(await this.vectorStore?.getMetadata())?.wholeNotes) return this.splitIntoChunks(text, size, overlap).slice(0, most);
+        const longest = Math.max(WHOLE_NOTE_MAX_CHARS, most * size);
+        if (text.length > longest) logger.warn('Search', `A note of ${text.length} characters is indexed up to ${longest}`);
+        // An overlap of nearly a whole piece would send the note many times over.
+        // A piece that is there already adds nothing to find, and the search engine breaks on more than 32 equal vectors.
+        return [...new Set(this.splitIntoChunks(text.slice(0, longest), size, Math.min(overlap, Math.floor(size / 2))))]
+            .slice(0, Math.max(WHOLE_NOTE_MAX_PIECES, most));
+    }
+
+    /** False on a phone or tablet that only searches. */
+    public get canIndexHere(): boolean {
+        return !Platform.isMobile || this.settings.mobileIndexingMode === 'full';
+    }
+
+    /** True when it is known that another model made the index: nothing is taken in or found until it is built again. */
+    public get madeByOtherModel(): boolean {
+        return !!this.vectorStore && !!this.embeddingService && !this.vectorStore.accepts(this.embeddingService);
+    }
+
+    private cutOffScan: Promise<Result<TFile[] | null>> | null = null;
+    private cutOffFound: { at: number; notes: TFile[] } | null = null;
+
+    /** The notes of which only the beginning is in the index; null when the index takes in whole notes. Two windows that ask at once share one look. */
+    public longNotesCutOff(): Promise<Result<TFile[] | null>> {
+        this.cutOffScan ??= this.findCutOffNotes()
+            .then((notes) => ok(notes), (error: unknown) => {
+                logger.error('Search', 'Could not look for long notes', error);
+                return err<TFile[] | null>('index-notes-unreadable');
+            })
+            .finally(() => { this.cutOffScan = null; });
+        return this.cutOffScan;
+    }
+
+    private async findCutOffNotes(): Promise<TFile[] | null> {
+        await this.ensureIndexLoaded();
+        const store = this.vectorStore;
+        if (!store) return null;
+        const { wholeNotes, totalDocuments, lastUpdated } = await store.getMetadata();
+        // Nothing stored and no record: an index that could not be read, or a phone that keeps none. There is nothing to offer then.
+        if (wholeNotes ?? totalDocuments === 0) return null;
+        // A changed note is taken in again, which changes the index: until then the last look still holds.
+        if (this.cutOffFound?.at === lastUpdated) return this.cutOffFound.notes;
+        const cut: TFile[] = [];
+        for (const [path, stored] of store.getStoredText()) {
+            const file = this.app.vault.getFileByPath(path);
+            // One piece and a file that is not larger: complete. With more pieces the overlap they were cut with is not known, so the note is read.
+            if (!file || (stored.pieces === 1 && (file.stat?.size ?? Infinity) <= stored.chars)) continue;
+            // A note that cannot be read now counts as cut off, so a later update tries it again.
+            const content = await this.app.vault.cachedRead(file).catch(() => null);
+            const text = content === null ? null : excalidrawIndexParts(content, path)?.text ?? content;
+            if (!text?.endsWith(stored.last)) cut.push(file);
+        }
+        this.cutOffFound = { at: lastUpdated, notes: cut };
+        return cut;
+    }
+
+    /**
+     * The person agreed: take in whole notes from now on, and the notes that were cut off now. The consent and the list of what is left (notes
+     * without a hash) are saved together before anything is sent, so an interrupted run is finished by the next update.
+     */
+    public async includeWholeNotes(): Promise<Result<IndexRunResult>> {
+        // A run under way would be joined, and it may be past these notes already.
+        await this.bulk?.done.catch(() => undefined);
+        const found = await this.longNotesCutOff();
+        if (!found.ok) return found;
+        const cut = found.value;
+        if (this.madeByOtherModel) return err('search-index-other-model');
+        if (!cut || !this.vectorStore || !this.embeddingService || !this.canIndexHere) return err('index-notes-unreadable');
+        const store = this.vectorStore;
+        try {
+            store.setWholeNotes();
+            for (const file of cut) this.getChangeTracker()?.removeHash(file.path);
+            await this.saveIndex().catch((error: unknown) => {
+                store.setWholeNotes(false);
+                throw error;
+            });
+            const result = await this.indexVault();
+            await this.saveIndex();
+            return ok(result);
+        } catch (error) {
+            logger.error('Search', 'Including whole notes failed', error);
+            return err('index-rebuild-failed');
         }
     }
 
@@ -692,7 +790,8 @@ export class VectorStoreService implements AttachmentConsumer {
 
         await this.ensureIndexLoaded();
 
-        if (this.embeddingService) {
+        // An index of another model takes nothing in, so there the note only moves.
+        if (this.embeddingService && !this.madeByOtherModel) {
             // Cancel any queued chunks under the OLD path (R2-M1) before re-indexing.
             this.embeddingQueue?.removePath(oldPath);
             await this.vectorStore.removeFile(oldPath);
