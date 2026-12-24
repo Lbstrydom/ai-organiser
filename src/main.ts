@@ -1279,6 +1279,7 @@ export default class AIOrganiserPlugin extends Plugin {
         await this.loadSettings();
         // Before anything can change the search company: from now on it is known whose key this is.
         await labelSearchKey(this).catch((e: unknown) => logger.warn('Core', 'The company of the search key could not be stored', e));
+        this.registerEvent(this.app.workspace.on('quit', (tasks) => { tasks.add(async () => { await this.vectorStoreService?.saveIndex(); }); }));
         this.consentWatch = createConsentStaleWatch(() => this.settings, () => showGuidance(this, 'plaud-process-consent-stale'));
         // Protected folders apply from the first moment settings exist, before any service starts.
         setActiveProtection(() => this.settings);

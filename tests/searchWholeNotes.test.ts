@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 vi.mock('voy-search/voy_search_bg.wasm', async () => ({ default: (await import('node:fs')).readFileSync('node_modules/voy-search/voy_search_bg.wasm') }));
 
+import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { Platform } from './mocks/obsidian';
 import { CLOUD, makeIndex, olderIndex } from './helpers/searchIndexHarness';
 
 /** Longer than three pieces of 100, with a word that is only at the end. */
 const LONG = `${Array.from({ length: 60 }, (_, i) => `Line ${i} about alpha and beta. `).join('')}The zebra is here.`;
+const EXACT = Array.from({ length: 40 }, (_, i) => `Point ${i}.`).join(' ').slice(0, 280).trim();
 const END = 'The zebra is here.';
 const holdsEnd = (texts: string[]): boolean => texts.some((t) => t.includes(END));
 
@@ -75,7 +77,7 @@ describe('an index of an older version', () => {
     });
 
     it('names the notes that are cut off, and sends only those after the click', async () => {
-        const h = await olderIndex({ 'long.md': LONG, 'short.md': 'A short note.', 'exact.md': 'y'.repeat(280) });
+        const h = await olderIndex({ 'long.md': LONG, 'short.md': 'A short note.', 'exact.md': EXACT });
         await h.start();
         const found = await h.service.longNotesCutOff();
         expect(found.ok && found.value?.map((f) => f.path)).toEqual(['long.md']);
@@ -84,7 +86,7 @@ describe('an index of an older version', () => {
         const run = await h.service.includeWholeNotes();
         expect(run.ok && run.value.failed).toBe(0);
         expect(holdsEnd(h.texts())).toBe(true);
-        expect(h.texts().some((t) => t.includes('A short note.') || t.includes('yyy'))).toBe(false);
+        expect(h.texts().some((t) => t.includes('A short note.') || t.includes('Point 3'))).toBe(false);
         expect(await h.service.longNotesCutOff()).toEqual({ ok: true, value: null });
         await h.restart();
         expect(await h.service.longNotesCutOff()).toEqual({ ok: true, value: null });
@@ -97,6 +99,17 @@ describe('an index of an older version', () => {
         await h.start();
         const found = await h.service.longNotesCutOff();
         expect(found.ok && found.value?.map((f) => f.path)).toEqual(['near.md']);
+    });
+
+    it('a note that ends with the text its last known piece has is not taken for complete', async () => {
+        const footer = `${'-'.repeat(40)} Signed by the secretary of the garden group. ${'='.repeat(20)}`;
+        const start = `${'Minutes of the first part. '.repeat(8)}`.slice(0, 200);
+        const h = await olderIndex({ 'minutes.md': `${start}${footer.slice(0, 100).padEnd(100, '=')}${LONG}${footer.slice(0, 100).padEnd(100, '=')}` }, { chunkOverlap: 0 });
+        await h.start();
+        const found = await h.service.longNotesCutOff();
+        expect(found.ok && found.value).toHaveLength(1);
+        await h.service.includeWholeNotes();
+        expect(h.texts().some((t) => t.includes('Line 40 '))).toBe(true);
     });
 
     it('a run that is broken off is finished by the next update', async () => {
@@ -157,5 +170,90 @@ describe('an index of an older version', () => {
         await h.start();
         await h.service.rebuildVault();
         expect(holdsEnd(h.texts())).toBe(false);
+    });
+});
+
+describe('the index on disk', () => {
+    const meta = (h: ReturnType<typeof makeIndex>): string | undefined => [...h.disk.keys()].find((p) => p.endsWith('/meta.json'));
+
+    it('is there after a build, so the next start sends nothing again', async () => {
+        for (const run of ['indexVault', 'rebuildVault'] as const) {
+            const h = makeIndex();
+            h.setNote('a.md', LONG);
+            await h.start();
+            await h.service[run]();
+            h.sent.length = 0;
+            await h.start(); // Obsidian was closed without a word.
+            await h.service.indexVault();
+            expect(h.sent).toEqual([]);
+        }
+    });
+
+    it('is written once for many changes, and not at all without one', async () => {
+        vi.useFakeTimers();
+        try {
+            const h = makeIndex();
+            await h.start();
+            const save = vi.spyOn(h.store, 'save');
+            for (const name of ['a.md', 'b.md', 'c.md']) await h.service.indexNote(h.setNote(name, `About ${name}`) as never);
+            expect(save).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(5 * 60_000);
+            expect(save).toHaveBeenCalledTimes(1);
+            await h.service.indexNote(h.files.get('a.md') as never); // Unchanged.
+            await h.search('about');
+            await vi.advanceTimersByTimeAsync(60 * 60_000);
+            await h.service.saveIndex();
+            await h.service.dispose();
+            expect(save).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('closing or turning off writes what is not saved yet, also after a write that failed', async () => {
+        const h = makeIndex();
+        await h.start();
+        await h.service.indexNote(h.setNote('a.md', 'About apples.') as never);
+        const write = h.app.vault.adapter.write;
+        h.app.vault.adapter.write = async () => { throw new Error('disk full'); };
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await expect(h.service.saveIndex()).rejects.toThrow('disk full');
+        h.app.vault.adapter.write = write;
+        await h.service.dispose();
+        await h.start();
+        expect(await h.search('apples')).toEqual(['a.md']);
+    });
+
+    it('a new index of a person who already used search asks first, and one with a part missing does too', async () => {
+        const h = makeIndex({ askBeforeWholeNotes: true });
+        h.setNote('long.md', LONG);
+        await h.start();
+        await h.service.indexVault();
+        expect(h.sent).toHaveLength(3);
+        const found = await h.service.longNotesCutOff();
+        expect(found.ok && found.value).toHaveLength(1);
+        await h.service.includeWholeNotes();
+        expect(holdsEnd(h.texts())).toBe(true);
+        await h.start();
+        expect((await h.store.getMetadata()).wholeNotes).toBe(true);
+
+        for (const part of ['index.voy', 'meta.json']) {
+            const broken = await olderIndex({ 'long.md': LONG });
+            broken.disk.delete([...broken.disk.keys()].find((p) => p.endsWith(part)) as string);
+            await broken.start();
+            await broken.service.indexVault();
+            expect(holdsEnd(broken.texts())).toBe(false);
+        }
+        expect(meta(h)).toBeDefined();
+    });
+
+    it('the settings remember who used search before: once, from either switch', () => {
+        const ask = (old: Record<string, unknown>): unknown => migrateOldSettings(old)?.askBeforeWholeNotes;
+        expect(ask({ enableSemanticSearch: true })).toBe(true);
+        expect(ask({ enableSemanticSearch: false, featureFlags: { 'semantic-search': true } })).toBe(true);
+        expect(ask({ enableSemanticSearch: true, featureFlags: { 'semantic-search': false } })).toBe(false);
+        expect(ask({ enableSemanticSearch: false })).toBe(false);
+        expect(ask({ enableSemanticSearch: true, askBeforeWholeNotes: false })).toBe(false);
+        expect(DEFAULT_SETTINGS.askBeforeWholeNotes).toBe(false);
     });
 });

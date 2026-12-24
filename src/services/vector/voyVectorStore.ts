@@ -161,6 +161,7 @@ export class VoyVectorStore implements IVectorStore {
         }
 
         this.metadata.totalDocuments = this.documents.size;
+        this.metadata.totalNotes = new Set([...this.documents.values()].map(d => d.filePath)).size;
         this.metadata.lastUpdated = Date.now();
     }
 
@@ -375,10 +376,12 @@ export class VoyVectorStore implements IVectorStore {
             // Check if index exists
             const hasMeta = await adapter.exists(metadataPath);
             const hasLegacyMeta = await adapter.exists(legacyMetadataPath);
-            if (!(await adapter.exists(indexPath)) || (!hasMeta && !hasLegacyMeta)) {
+            const hasIndex = await adapter.exists(indexPath);
+            if (!hasIndex || (!hasMeta && !hasLegacyMeta)) {
                 logger.debug('Search', 'No existing Voy index found');
                 await this.initializeVoy();
-                this.setWholeNotes(); // A new index. One that cannot be read is not new, so the catch below leaves this unset.
+                // A new index. One with a part missing, or that cannot be read (the catch below), is not new.
+                if (!hasIndex && !hasMeta && !hasLegacyMeta) this.setWholeNotes();
                 return;
             }
 
@@ -416,16 +419,12 @@ export class VoyVectorStore implements IVectorStore {
         }
     }
 
-    async dispose(): Promise<void> {
-        try {
-            await this.save();
-        } catch (error) {
-            logger.error('Search', 'Error saving index during disposal:', error);
-        }
-        
+    /** Lets go of the memory. The service has saved what changed before this. */
+    dispose(): Promise<void> {
         this.voy = null;
         this.documents.clear();
         this.fileChangeTracker.clear();
+        return Promise.resolve();
     }
 
     /**

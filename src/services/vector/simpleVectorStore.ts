@@ -53,6 +53,7 @@ export class SimpleVectorStore implements IVectorStore {
             this.embeddings.delete(id);
         }
         this.metadata.totalDocuments = this.documents.size;
+        this.metadata.totalNotes = new Set([...this.documents.values()].map(d => d.filePath)).size;
         this.metadata.lastUpdated = Date.now();
         return Promise.resolve();
     }

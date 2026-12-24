@@ -23,6 +23,7 @@ import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings
 import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../src/core/secretIds';
 import { SecretStorageService } from '../src/services/secretStorageService';
 import { createEmbeddingServiceFromSettings } from '../src/services/embeddings';
+import { companyLabel, keyMayGoTo } from '../src/services/keyCompany';
 import { checkMainProviderConfigured, getAudioTranscriptionApiKey, getEmbeddingApiKey, labelSearchKey, resolvePlainTextKey, getFlashcardProviderConfig, getQuickPeekProviderConfig } from '../src/services/apiKeyHelpers';
 import { embeddingUnavailableText } from '../src/services/embeddings/embeddingUnavailable';
 import { MockSecretStorage } from './mocks/mockSecretStorage';
@@ -319,6 +320,30 @@ describe('the company of the search key is remembered', () => {
         expect(await keyOf(plugin)).toBe('FAKE-OWN');
         plugin.settings.embeddingProvider = 'gemini';
         expect(await keyOf(plugin)).toBeNull();
+    });
+});
+
+describe('a key is kept back whichever way its company is known', () => {
+    it('also when it is still in the settings, and when label and form disagree', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai', embeddingApiKey: 'FAKE-OWN' }, { [PLUGIN_SECRET_IDS.EMBEDDING]: 'FAKE-OWN' });
+        await labelSearchKey(plugin);
+        plugin.settings.embeddingProvider = 'cohere';
+        expect(await getEmbeddingApiKey(plugin)).toBeNull();
+        expect(await keyMayGoTo('voyage', 'sk-ant-FAKE', await companyLabel('voyage', 'sk-ant-FAKE'))).toBe(false);
+    });
+
+    it('a key whose company cannot be stored stays in the settings until it can', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'openai', embeddingApiKey: 'FAKE-OWN' });
+        plugin.saveSettings = async () => undefined;
+        const set = plugin.secretStorageService.setSecret.bind(plugin.secretStorageService);
+        plugin.secretStorageService.setSecret = async (id, value) => { if (id === PLUGIN_SECRET_IDS.EMBEDDING_COMPANY) throw new Error('no'); await set(id, value); };
+        await plugin.secretStorageService.migrateFromPlainText();
+        expect(plugin.settings.embeddingApiKey).toBe('FAKE-OWN');
+        plugin.secretStorageService.setSecret = set;
+        await plugin.secretStorageService.migrateFromPlainText();
+        expect(plugin.settings.embeddingApiKey).toBe('');
+        plugin.settings.embeddingProvider = 'cohere';
+        expect(await getEmbeddingApiKey(plugin)).toBeNull();
     });
 });
 

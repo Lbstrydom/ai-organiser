@@ -34,5 +34,5 @@ export async function labelledCompany(label: string | null, key: string): Promis
 
 /** False when the key is known, by its label or its form, to belong to another company than `target`. */
 export async function keyMayGoTo(target: string, key: string, label: string | null = null): Promise<boolean> {
-    return (await labelledCompany(label, key) ?? companyByShape(key) ?? target) === target;
+    return [await labelledCompany(label, key), companyByShape(key)].every((company) => !company || company === target);
 }

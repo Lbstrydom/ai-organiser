@@ -250,6 +250,7 @@ export interface AIOrganiserSettings {
     useSharedExcludedFolders: boolean;   // Use same excluded folders as tagging
     indexExcludedFolders: string[];      // Folders to skip during indexing (when not using shared)
     maxChunksPerNote: number;            // Limit chunks per note (default: 10)
+    askBeforeWholeNotes: boolean;        // Search was on before whole notes were taken in: a new index asks first
     chunkSize: number;                   // Characters per chunk (default: 2000)
     chunkOverlap: number;                // Overlap characters (default: 200)
     /** Index TEXT extracted from a note's Office-XML attachments (docx/xlsx/pptx/txt/rtf/csv/xls)
@@ -1130,6 +1131,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     useSharedExcludedFolders: true,                     // Share with tagging by default
     indexExcludedFolders: [],                           // Custom exclusions (when not shared)
     maxChunksPerNote: 10,                               // Reasonable limit
+    askBeforeWholeNotes: false,                         // Set once by the migration for people who already used search
     chunkSize: 2000,                                    // ~500 tokens (char/4 approximation)
     chunkOverlap: 200,                                  // ~50 tokens overlap
     indexAttachmentText: false,                         // Opt-in (azure-capability-completion-v2 Phase 1)
@@ -1941,6 +1943,12 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // language now. Coerce any stored 'zh-cn' so the setting stays valid.
     if (oldSettings.interfaceLanguage === 'zh-cn') {
         oldSettings.interfaceLanguage = 'en';
+    }
+
+    // Once, and before anything below changes the search switch: who used search with a limit per note is asked before more text is sent.
+    if (typeof oldSettings.askBeforeWholeNotes !== 'boolean') {
+        const flags = oldSettings.featureFlags as Record<string, unknown> | null | undefined;
+        oldSettings.askBeforeWholeNotes = (flags?.['semantic-search'] ?? oldSettings.enableSemanticSearch) === true;
     }
 
     // Plaud import mode: anything but an explicit `audio` or `auto` is the transcript default (fail closed to the old behaviour).

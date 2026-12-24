@@ -13,6 +13,8 @@ vi.mock('../src/services/vector/voyVectorStore', () => ({
     VoyVectorStore: class {}
 }));
 
+vi.stubGlobal('window', globalThis);
+
 import AIOrganiserPlugin from '../src/main';
 import { isFeatureEnabled } from '../src/services/featureService';
 import { VectorStoreService, INDEX_SCHEMA_VERSION } from '../src/services/vector/vectorStoreService';

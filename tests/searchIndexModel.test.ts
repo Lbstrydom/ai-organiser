@@ -82,6 +82,29 @@ describe('an index that says which model made it', () => {
     });
 });
 
+it('the same model name with another vector size is another model', async () => {
+    const h = await builtIndex(CLOUD);
+    await h.restart({ ...CLOUD, size: 6 });
+    h.sent.length = 0;
+    expect(await h.search('apples')).toEqual([]);
+    expect(h.service.madeByOtherModel).toBe(true);
+    h.setNote('new.md', 'Something new.');
+    await h.service.indexVault();
+    expect(h.sent).toHaveLength(1);
+});
+
+it('the number of notes follows a removal, in both stores', async () => {
+    const h = await builtIndex(CLOUD);
+    const before = (await h.store.getMetadata()).totalNotes;
+    await h.store.removeFile('a.md');
+    expect((await h.store.getMetadata()).totalNotes).toBe(before - 1);
+    const simple = new SimpleVectorStore();
+    const doc = (path: string) => ({ id: `${path}-0`, filePath: path, chunkIndex: 0, content: 'x', embedding: [1], metadata: {} as never });
+    await simple.upsert([doc('a.md'), doc('b.md')]);
+    await simple.removeFile('a.md');
+    expect((await simple.getMetadata()).totalNotes).toBe(1);
+});
+
 describe('an index of an older version, which does not say it', () => {
     it('keeps working with vectors of the same size, and says it from then on', async () => {
         const h = await olderIndex({ 'a.md': 'Apples and pears.' });
@@ -117,7 +140,7 @@ describe('an index of an older version, which does not say it', () => {
 
     it('a version without this rule that builds a shared index again leaves no false record', async () => {
         const h = await builtIndex(CLOUD);
-        await h.service.saveIndex();
+        await h.store.save();
         // What an older version writes when it empties an index: a new record without the facts it does not know.
         h.editMeta((d) => { d.metadata = { totalDocuments: 1, totalNotes: 1, lastUpdated: 1, embeddingDims: 8, embeddingModel: 'x', version: d.metadata.version }; });
         await h.start(OTHER);

@@ -268,14 +268,14 @@ export class SecretStorageService implements ISecretStorageService {
             if (settings.embeddingApiKey) {
                 try {
                     await this.setSecret(PLUGIN_SECRET_IDS.EMBEDDING, settings.embeddingApiKey);
+                    // Before the key leaves the settings: without its company it could go to the next one chosen.
+                    await labelSearchKey(this.plugin);
                     settings.embeddingApiKey = '';
                     entries.push({
                         field: 'embeddingApiKey',
                         secretId: PLUGIN_SECRET_IDS.EMBEDDING,
                         success: true,
                     });
-                    // The key is safe by now: a label that cannot be stored is stored at the next start.
-                    await labelSearchKey(this.plugin).catch((e: unknown) => logger.warn('Core', 'The company of the search key could not be stored', e));
                 } catch {
                     entries.push({
                         field: 'embeddingApiKey',

@@ -211,10 +211,10 @@ export async function getEmbeddingApiKey(
     const secrets = plugin.secretStorageService;
     const searchSecret = await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING);
     const foreign = searchSecret || settings.embeddingApiKey ? await keysOfOtherCompanies(plugin, settings, target) : new Set<string>();
-    const mine = async (value: string, label: string | null = null): Promise<boolean> => !foreign.has(value) && await keyMayGoTo(target, value, label);
-    const label = searchSecret ? await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY) : null;
+    const label = await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY);
+    const mine = async (value: string): Promise<boolean> => !foreign.has(value) && await keyMayGoTo(target, value, label);
     const key = await secrets.resolveApiKey({
-        primaryId: searchSecret && await mine(searchSecret, label) ? PLUGIN_SECRET_IDS.EMBEDDING : undefined,
+        primaryId: searchSecret && await mine(searchSecret) ? PLUGIN_SECRET_IDS.EMBEDDING : undefined,
         providerFallback: target,
         useMainKeyFallback: settings.cloudServiceType === target,
         plainTextFallback: {

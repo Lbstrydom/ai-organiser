@@ -42,6 +42,10 @@ export function renderWholeNotesRow(el: HTMLElement, plugin: AIOrganiserPlugin):
                 button.setDisabled(false).setButtonText(t.wholeNotesButton);
                 return;
             }
+            if (plugin.settings.askBeforeWholeNotes) {
+                plugin.settings.askBeforeWholeNotes = false;
+                await plugin.saveSettings();
+            }
             place.empty();
             const { indexed, failed, stopped } = run.value;
             const messages = plugin.t.messages;

@@ -17,21 +17,31 @@ export type ModelMatch =
     | { ok: true; odd: string[] };
 
 export class IndexModel {
-    /** A model whose vectors did not fit an index that does not say which model made it. Known for this session only. */
+    /** A model whose vectors did not fit the index, although the index names no other model. Known for this session only. */
     private refused: string | null = null;
 
     /** False when it is known that another model made the index. */
     accepts(metadata: IndexMetadata, service: IEmbeddingService | null | undefined): boolean {
         const model = modelOf(service);
         if (!model) return true;
-        return metadata.builtWith ? metadata.builtWith === model : this.refused !== model;
+        return this.refused !== model && (!metadata.builtWith || metadata.builtWith === model);
     }
 
     /** Compare a real vector with the index. An index of an older version did not record its model: the vector size decides, and is recorded. */
     confirm(metadata: IndexMetadata, documents: Iterable<VectorDocument>, service: IEmbeddingService | null | undefined, vector: number[]): ModelMatch {
         const model = modelOf(service);
         if (!model) return { ok: true, odd: [] };
-        if (metadata.builtWith) return metadata.builtWith === model ? { ok: true, odd: [] } : { ok: false };
+        if (metadata.builtWith && metadata.builtWith !== model) return { ok: false };
+        if (metadata.builtWith) {
+            // The same name with another vector size is another model.
+            for (const { embedding } of documents) {
+                if (!embedding?.length) continue;
+                if (embedding.length === vector.length) break;
+                this.refused = model;
+                return { ok: false };
+            }
+            return { ok: true, odd: [] };
+        }
         const docs = [...documents];
         const count = new Map<number, number>();
         for (const doc of docs) {

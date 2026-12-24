@@ -8,6 +8,8 @@ import type { IVectorStore } from '../../src/services/vector/types';
 import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../../src/core/settings';
 import { App, createTFile } from '../mocks/obsidian';
 
+vi.stubGlobal('window', globalThis);
+
 export interface FakeModel { provider: string; model: string; size: number }
 export const CLOUD: FakeModel = { provider: 'openai', model: 'cloud-model', size: 8 };
 export const LOCAL: FakeModel = { provider: 'local-onnx', model: 'local-model', size: 4 };
@@ -75,7 +77,7 @@ export function makeIndex(settings: Partial<AIOrganiserSettings> = {}) {
             h.store = await h.service.createVectorStore();
         },
         async restart(model: FakeModel | null = CLOUD) {
-            await h.service.saveIndex();
+            await h.store.save();
             await h.start(model);
         },
         /** Change what is on disk, as an older version would have left it. */
@@ -98,7 +100,7 @@ export async function olderIndex(notes: Record<string, string>, settings: Partia
     await h.start(model);
     (h.store as unknown as { metadata: { wholeNotes?: boolean } }).metadata.wholeNotes = undefined;
     await h.service.indexVault();
-    await h.service.saveIndex();
+    await h.store.save();
     h.editMeta((d) => { delete d.metadata.wholeNotes; delete d.metadata.builtWith; });
     h.sent.length = 0;
     return h;
