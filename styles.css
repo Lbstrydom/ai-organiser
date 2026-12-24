@@ -265,9 +265,9 @@
 }
 
 /* The row stands in a box of its own, where Obsidian drops the line and the space of a first and last row. */
-.ai-organiser-manage-index-modal .ai-organiser-whole-notes > .setting-item {
+.modal .ai-organiser-manage-index-modal .ai-organiser-whole-notes > .setting-item:first-child:last-child {
     border-top: 1px solid var(--background-modifier-border);
-    padding: var(--size-4-3) 0;
+    padding: var(--size-4-4) 0;
 }
 
 .ai-organiser-index-status:empty {
