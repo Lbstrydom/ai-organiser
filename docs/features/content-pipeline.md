@@ -193,6 +193,15 @@ Unified multimodal pipeline, image processing, smart digitisation of handwritten
 **Sketch page** (`src/services/sketch/sketchPage.ts`): the strokes travel inside the PNG (chunk `aiSK`, gzip, bounded on reading), so a saved page can be
 opened and written on again on any device. `sketchStart(path)` gives the time a page was begun, from its name; the meeting pipeline relies on it.
 
+**Writing on any picture**: PNG, JPEG, WebP or BMP. The original is never changed: a copy `<its full name> written-<ms>.png` is made beside it, with the
+strokes inside, and takes the original's place in the note. `writtenOn(path)` gives the original and the time. Only a file with strokes in it is ever
+written over. A large picture is fitted to the window; over 100 million pixels is refused (`sketch-picture-too-large`).
+
+**One page on two devices** (`sketchMerge.ts`, `pageWatch.ts`): every stroke has a random key, and a page also keeps the keys of erased strokes, so two
+versions join as all strokes of both without what either erased. Read again before each save, when the file changes under an open pad, and 3 s
+after a sync changes a page this device wrote, or puts a conflict copy beside it. Strokes this device saved stay in its local storage for 14 days
+(at most 2 MB), so a sync that keeps only the other version loses none; that device has to be opened again within that time.
+
 **SketchExport** (`src/services/sketch/sketchExport.ts`):
 - One queue saves pages in turn: the picture first (`assertWritable`), then its embed
 - `canvas.toBlob()` → `vault.createBinary()` → embed `![[sketch-*.png]]` in note
@@ -200,7 +209,8 @@ opened and written on again on any device. `sketchStart(path)` gives the time a 
 
 **Commands** (`src/commands/sketchCommands.ts`):
 - `new-sketch`: Opens SketchPadModal, saves PNG, embeds in current note; on a phone or tablet also a pencil in the note's header
-- **Write on this page**: a tap (tablet) or right-click on a saved page opens it again
+- A pencil in the top left corner of every picture (always on touch, on hover with a mouse), also **Write on this picture** / **Write on this page** in the
+  right-click and long-press menu. A tap elsewhere on a picture does what it did; a page of the pad opens by a finger or pen anywhere
 
 **Settings**: `sketchOutputFolder`, `sketchAutoDigitise`, `sketchDefaultPenColour`, `sketchDefaultPenWidth`
 
