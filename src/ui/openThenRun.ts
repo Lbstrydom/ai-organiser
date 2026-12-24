@@ -38,6 +38,7 @@ function cursorToEnd(view: MarkdownView): void {
 export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: () => void): Promise<Result<void>> {
     const { workspace, vault } = app;
     const same = (): boolean => vault.getAbstractFileByPath(file.path) === file;
+    const before = workspace.getActiveFile();
     try {
         if (!same()) return err('changed');
         let leaf = leafOf(app, file);
@@ -49,8 +50,9 @@ export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: 
             const view = viewOf(leaf, file);
             if (view) cursorToEnd(view);
         }
-        // Somebody may have closed the tab or chosen another note in it meanwhile
-        if (!same() || !viewOf(leaf, file)) return err('changed');
+        // Somebody may have closed the tab, or gone to another note, which is then left alone
+        const now = workspace.getActiveFile();
+        if (!same() || !viewOf(leaf, file) || (now !== before && now !== file)) return err('changed');
         workspace.setActiveLeaf(leaf, { focus: true });
         if (needs.editing && viewOf(leaf, file)?.getMode() !== 'source') {
             const state = leaf.getViewState();

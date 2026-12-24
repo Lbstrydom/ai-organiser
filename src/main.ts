@@ -2166,16 +2166,16 @@ export default class AIOrganiserPlugin extends Plugin {
      * Open the picker. With a scope (from a right-click), "For this context" lists that target's
      * items; without one it lists the same for what is open.
      */
-    public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[]; closed?: boolean }, openSections: readonly string[] = []): void {
+    public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[]; file?: TFile | null }, openSections: readonly string[] = []): void {
         const context = scope ?? this.openContext();
         const categories = buildCommandCategories(this.t, (commandId: string) => {
-            // Opened for a note that is not the open one: an action found by searching works on that note too, or says why it does not
-            if (scope?.closed) {
+            // Opened for one note or file: an action found by searching works on that one too, or says why it does not
+            if (scope?.file) {
                 const id = commandId.replace(/^ai-organiser:/, '');
                 const own = scope.items.find((i) => i.id === id);
                 if (own) { own.run(); return; }
                 const def = ACTION_BY_ID.get(id);
-                if (def && readsOpenNote(def)) { new Notice(this.t.pluginMenu.needsOpen.replace('{name}', () => scope.label), 8000); return; }
+                if (def && readsOpenNote(def) && this.app.workspace.getActiveFile() !== scope.file) { new Notice(this.t.pluginMenu.needsOpen.replace('{name}', () => scope.label), 8000); return; }
             }
             // Execute the command via Obsidian's command system
             // @ts-ignore - commands API is internal but stable
@@ -2374,7 +2374,7 @@ export default class AIOrganiserPlugin extends Plugin {
     /** What the one right-click section needs from the plugin. */
     public menuDeps(): MenuDeps {
         return {
-            openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: this.contextItems(items), closed: target.kind === 'file' && this.app.workspace.getActiveFile() !== target.file }),
+            openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: this.contextItems(items), file: target.kind === 'file' || target.kind === 'editor' ? target.file : null }),
             labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, searchAll: this.t.pluginMenu.searchAll, opensNote: this.t.pluginMenu.opensNote, groups: this.t.pluginMenu.groups }),
             openPicker: () => this.openCommandPicker(),
             openTarget: () => this.openTarget(),

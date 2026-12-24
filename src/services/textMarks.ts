@@ -5,6 +5,7 @@
  * note that was not opened yet has no marks.
  */
 import type { Plugin, TFile } from 'obsidian';
+import { notPeopleFile } from '../core/peopleFiles';
 import { logger } from '../utils/logger';
 import { isStorylineNote } from './chat/storylineNote';
 
@@ -76,7 +77,7 @@ export class TextMarks {
 
     /** Read ahead the small notes nobody opened yet, so that a click on one gives the same rows as when it is open. Resolves with how many were read. */
     async fill(files: readonly TFile[], read: (file: TFile) => Promise<string>, stopped: () => boolean): Promise<number> {
-        const wanted = files.filter((f) => f.extension === 'md' && f.stat.size > 0 && f.stat.size <= LINK_NOTE_MAX_SIZE && !this.known.has(f))
+        const wanted = files.filter((f) => f.extension === 'md' && notPeopleFile(f) && f.stat.size > 0 && f.stat.size <= LINK_NOTE_MAX_SIZE && !this.known.has(f))
             .sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, FILL_MAX);
         let done = 0;
         let start = performance.now();

@@ -4,6 +4,7 @@
  * build a menu, whatever the note's length.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import * as obsidian from 'obsidian';
 import { Platform, TFile } from 'obsidian';
 
 const shown = vi.hoisted(() => ({ menus: [] as unknown[] }));
@@ -41,7 +42,6 @@ import { LINK_NOTE_MAX_SIZE, TextMarks } from '../src/services/textMarks';
 import { collectContributions, fileTarget, menuProviders, planForTarget, showRibbonMenu } from '../src/ui/pluginMenu';
 import { ACTION_TARGET_HANDLERS } from '../src/services/actionRunner';
 import { MarkdownView } from 'obsidian';
-import { clearMockNotices, mockNotices } from './mocks/obsidian';
 import { FakeMenu, type FakeItem } from './helpers/fakeMenu';
 
 const MEETING = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio-note-type': 'meeting', 'aio-actions': 'pending' };
@@ -72,8 +72,9 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     const handlers: Record<string, (...a: unknown[]) => void> = {};
     const commands: Record<string, unknown> = {};
     const executed: string[] = [];
+    const looks = { n: 0 };
     const workspace = over({
-        getActiveFile: () => openFile, activeEditor: openFile ? { file: openFile, editor } : null, getMostRecentLeaf: () => leaf, getLeavesOfType: () => [leaf], getLeaf: () => leaf, setActiveLeaf: () => {}, getActiveViewOfType: () => (openFile ? view : null),
+        getActiveFile: () => { looks.n++; return openFile; }, activeEditor: openFile ? { file: openFile, editor } : null, getMostRecentLeaf: () => leaf, getLeavesOfType: () => [leaf], getLeaf: () => leaf, setActiveLeaf: () => {}, getActiveViewOfType: () => { looks.n++; return openFile ? view : null; },
         on: (name: string, fn: (...a: unknown[]) => void) => { handlers[name] = fn; return {}; },
     }, base);
     const all = [...files.values()].map((f) => f.file);
@@ -117,7 +118,10 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
         hotkey: () => listedAfter(() => plugin.openCommandPicker()),
         star4phone: () => listedAfter(() => showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, true)),
         file,
+        plugin,
         executed,
+        go: (path: string) => { openFile = file(path); view.file = openFile; },
+        looks,
         openPath: () => openFile?.path ?? null,
         planOf: (path: string) => planForTarget(plugin, fileTarget(file(path)), plugin.menuDeps()),
         boundIds: (path: string) => new Set(collectContributions(menuProviders(plugin), fileTarget(file(path))!, () => {}).map((c) => c.id)),
@@ -138,6 +142,8 @@ const NOTES: Note[] = [
     { path: 'Long.md', text: LONG },
 ];
 const titles = (xs: readonly { title: string }[]) => xs.map((x) => x.title);
+const { mockNotices, clearMockNotices } = obsidian as unknown as { mockNotices: string[]; clearMockNotices: () => void };
+vi.stubGlobal('window', globalThis);
 vi.stubGlobal('activeDocument', { visibilityState: 'hidden' });
 const mobile = Platform as { isMobile: boolean };
 afterEach(() => { mobile.isMobile = false; });
@@ -232,6 +238,16 @@ describe('a note that is not open', () => {
             }
         }
     });
+    it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s: what a feature offers for it never asks for the open note', async (path) => {
+        for (const id of world(NOTES, 'Note.md').boundIds(path)) {
+            const w = world(NOTES, 'Note.md');
+            const item = collectContributions(menuProviders(w.plugin), fileTarget(w.file(path))!, () => {}).find((c) => c.id === id)!;
+            w.looks.n = 0;
+            // The window itself is not drawn here; what it was asked for is settled before
+            try { await Promise.race([item.run(), new Promise((r) => setTimeout(r, 20))]); } catch { /* the window */ }
+            expect(w.looks.n, id).toBe(0);
+        }
+    });
     it('every action on a note has a way to a closed one, or is named here with the reason', () => {
         const STAYS: Record<string, string> = {
             'insert-onedrive-link': 'goes to the place in the text the person chose', 'insert-related-notes': 'the same', 'edit-mermaid-diagram': 'works on the diagram at the cursor', 'digitise-image': 'works on the picture at the cursor',
@@ -248,14 +264,25 @@ describe('a note that is not open', () => {
         const w = world(NOTES, 'Note.md');
         w.searchAll('Inbox/Idea.md');
         const run = given.execute!;
-        ran.calls.length = 0;
-        run('ai-organiser:smart-translate');
-        await vi.waitFor(() => expect(ran.calls).toHaveLength(1));
-        expect(ran.calls[0].open).toBe(w.file('Inbox/Idea.md'));
         clearMockNotices();
         run('ai-organiser:insert-related-notes');
         expect(mockNotices).toEqual([en.pluginMenu.needsOpen.replace('{name}', 'Idea.md')]);
         expect(w.executed).toEqual([]);
+        ran.calls.length = 0;
+        run('ai-organiser:smart-translate');
+        await vi.waitFor(() => expect(ran.calls).toHaveLength(1));
+        expect(ran.calls[0].open).toBe(w.file('Inbox/Idea.md'));
+        // Opened for the open note, and another note is open by the time one is chosen: not run on that one
+        const later = world(NOTES, 'Note.md');
+        later.searchAll('Note.md');
+        later.go('Inbox/Idea.md');
+        ran.calls.length = 0;
+        clearMockNotices();
+        given.execute!('ai-organiser:smart-translate');
+        given.execute!('ai-organiser:insert-related-notes');
+        expect(ran.calls).toEqual([]);
+        expect(later.executed).toEqual([]);
+        expect(mockNotices).toEqual([en.pluginMenu.staleTarget, en.pluginMenu.needsOpen.replace('{name}', 'Note.md')]);
         run('ai-organiser:open-settings');
         expect(w.executed).toEqual(['ai-organiser:open-settings']);
     });

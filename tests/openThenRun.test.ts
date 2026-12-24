@@ -101,6 +101,19 @@ describe('openThenRun', () => {
         expect(await openThenRun(w.app, B, needs, run)).toEqual({ ok: false, error: 'changed' });
         expect(run).not.toHaveBeenCalled();
     });
+    it.each(['loading its tab', 'opening it'])('somebody goes to another note while it is %s: that note stays in front and nothing runs', async (how) => {
+        const C = file('C.md');
+        const w = world(how === 'opening it' ? [{ file: A }, { file: C }] : [{ file: A }, { file: C }, { file: B, deferred: true }]);
+        w.know(B);
+        const leaf = how === 'opening it' ? w.leaves[0] : w.leaves[2];
+        const method = how === 'opening it' ? leaf.openFile : leaf.loadIfDeferred;
+        const real = method.getMockImplementation() as (f: TFile) => Promise<void>;
+        method.mockImplementation(async (f: TFile) => { await real(f); w.go(1); });
+        const run = vi.fn();
+        expect(await openThenRun(w.app, B, needs, run)).toEqual({ ok: false, error: 'changed' });
+        expect(run).not.toHaveBeenCalled();
+        expect(w.active()).toBe(C);
+    });
     it('another note is chosen while the view turns to editing, or the command is not ready: nothing runs', async () => {
         const w = world([{ file: A }, { file: B, mode: 'preview' }]);
         w.leaves[1].setViewState.mockImplementation(async () => { w.go(0); });
