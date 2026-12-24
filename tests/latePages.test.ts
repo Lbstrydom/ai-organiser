@@ -166,6 +166,14 @@ describe('the rules', () => {
         now += 15 * 24 * 60 * 60_000;
         expect(m.joinsAt('Inbox/Untitled.md')).toEqual([]);
     });
+    it('a picture and its marked-up copy make two versions one note, and only the copy is news', () => {
+        const [pic, copy] = ['![[Pasted image 1.png]]', '![[Files/Pasted image 1.png written-1798099330829.png]]'];
+        const [a, b] = [`Ask about the tall hedge\n${pic}\nThe computer went on here`, `Ask about the tall hedge\n${copy}`];
+        expect(sameNote(tellingLines(a), tellingLines(b))).toBe(true);
+        expect(linesBeyond(a, b)).toEqual(['The computer went on here']);
+        expect(linesBeyond(b, a)).toEqual([copy]);
+        expect(linesBeyond('![[Other.png]]', copy)).toEqual(['![[Other.png]]']);
+    });
     it('a line break made of blanks is kept as it was written', () => {
         expect(linesBeyond('a\nfirst line  \nsecond', 'a')).toEqual(['first line  ', 'second']);
         expect(linesBeyond('a  ', 'a')).toBeNull();

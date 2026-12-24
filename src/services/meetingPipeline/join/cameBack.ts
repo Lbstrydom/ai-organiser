@@ -5,7 +5,11 @@
 import { withFences } from '../../../utils/markdownFences';
 import { bodyOf } from '../../../utils/frontmatterBlock';
 
-const plain = (line: string): string => line.trim().replace(/\s+/g, ' ');
+const SHOWN = /!\[\[(?:[^\]|\n]*\/)?([^\]|/\n]+?)( written-\d{12,14}\.png)?((?:\|[^\]\n]*)?)\]\]/g;
+/** The picture a line shows, wherever it lies and whether or not it was written on: a service that keeps two versions of a note leaves the picture in one and its marked-up copy in the other. */
+const asPicture = (line: string): string => line.replace(SHOWN, '![[$1$3]]');
+const wasWrittenOn = (line: string): boolean => / written-\d{12,14}\.png/.test(line);
+const plain = (line: string): string => asPicture(line).trim().replace(/\s+/g, ' ');
 const EMBED = /!\[\[|!\[[^\]\n]*\]\(/;
 
 /** Lines with a picture, or with three words and more, each once. */
@@ -26,11 +30,14 @@ export function sameNote(a: readonly string[], b: readonly string[]): boolean {
 export function linesBeyond(content: string, part: string): string[] | null {
     const had = new Map<string, number>();
     for (const l of part.split(/\r?\n/).map((x) => x.trimEnd())) had.set(l, (had.get(l) ?? 0) + 1);
+    // The marked-up copy shows its picture too; the other way round the copy is news
+    const copies = new Set(part.split(/\r?\n/).filter(wasWrittenOn).map(plain));
     const out: string[] = [];
     for (const l of content.split(/\r?\n/)) {
         const [key, empty] = [l.trimEnd(), l.trim() === ''];
         const n = had.get(key) ?? 0;
         if (n > 0 && !empty) had.set(key, n - 1);
+        else if (!empty && !wasWrittenOn(l) && EMBED.test(l) && copies.has(plain(l))) continue;
         else if (!empty || (out.length > 0 && out[out.length - 1] !== '')) out.push(empty ? '' : l);
     }
     while (out[out.length - 1] === '') out.pop();

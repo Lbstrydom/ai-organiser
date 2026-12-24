@@ -135,7 +135,8 @@ export class SketchPadModal extends Modal {
             if (page) this.pages.closed(page.start);
             if (!saved.ok) return;
             const t = this.plugin.t.sketch;
-            if (saved.value.inNote) new Notice(page && page.on !== null && page.note === null ? t.savedAt.replace('{path}', () => saved.value.file.path) : t.saved);
+            // In the note the page is seen at once, and on a phone a notice would lie over the buttons of its header
+            if (saved.value.inNote && page?.note === null) new Notice(page.on !== null ? t.savedAt.replace('{path}', () => saved.value.file.path) : t.saved);
             if (digitise || (this.plugin.settings.sketchAutoDigitise && this.target.saved === undefined)) await this.digitiseFile(saved.value.file);
         });
     }
