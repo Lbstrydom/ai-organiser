@@ -382,41 +382,18 @@ const briefTopics = (parts: LevelsSource['briefParts']): Topic[] => parts.map((p
 })).filter((t) => t.title !== '' && t.bullets[0].text !== '');
 
 /**
- * Of the topics running at one time, the one the matter is about: the only one, or the one that shares clearly the most of its words,
- * two at least. Of two that fit alike neither is known to be its own.
- */
-function fitting(running: readonly Topic[], matter: string): Topic | undefined {
-    if (running.length < 2) return running[0];
-    const words = [...new Set(matterWordsOf(matter))];
-    const share = running.map((t) => {
-        const theirs = matterWordsOf([t.title, ...t.bullets.map((b) => b.text)].join(' '));
-        return words.filter((w) => theirs.some((o) => sameWord(o, w))).length;
-    });
-    const most = Math.max(...share);
-    return most >= 2 && share.filter((n) => n === most).length === 1 ? running[share.indexOf(most)] : undefined;
-}
-
-/**
- * Each reason that stands on no action line goes into a topic: nothing when one says it already, else the topic with a bullet naming the
- * action, else one that was running at the action's time (see {@link fitting}). Returns the ids no topic takes, whose reason stays on the line.
+ * Each reason that stands on no action line goes into a topic only where it belongs to something there: nothing when a topic says it
+ * already, else directly after the bullet that tells its action. Returns the ids no topic takes, whose reason stays on the line.
  */
 function placeReasons(topics: Topic[], reasons: ReadonlyMap<string, MeetingAction>, why: ReadonlyMap<string, string>, named: ReadonlyArray<{ text: string; ids: string[] }>, briefed: readonly Topic[]): Set<string> {
-    const open = topics.filter((t) => !briefed.includes(t));
     const stays = new Set<string>();
-    // Each topic's times as its own bullets give them, read before any reason is added: one reason must not widen it for the next
-    const spans = new Map(open.map((t) => {
-        const times = [t.at, ...t.bullets.map((b) => b.at)].flatMap((a) => { const v = secondsOf(a); return v === null ? [] : [v]; });
-        return [t, times.length > 0 ? { from: Math.min(...times), to: Math.max(...times) } : null] as const;
-    }));
-    for (const [id, { at, text }] of reasons) {
+    for (const [id, { at }] of reasons) {
         const reason = why.get(id)!;
         if (topics.some((t) => (t.end?.text && coveredBy(reason, t.end.text)) || t.bullets.some((b) => coveredBy(reason, b.text)))) continue;
         const tells = new Set(named.filter((n) => n.ids.includes(id)).map((n) => n.text));
-        const s = secondsOf(at);
-        const around = (t: Topic): boolean => { const span = spans.get(t); return s !== null && !!span && s >= span.from && s <= span.to; };
-        const home = open.find((t) => t.bullets.some((b) => tells.has(b.text)) || (t.end?.text !== undefined && tells.has(t.end.text))) ?? fitting(open.filter(around), `${text} ${reason}`);
-        if (home && home.bullets.length < LEVELS_BOUNDS.bullets) home.bullets.push({ lead: WHY_LEAD, text: reason, ...(at ? { at } : {}) });
-        else stays.add(id);
+        const home = topics.find((t) => !briefed.includes(t) && t.bullets.some((b) => tells.has(b.text)));
+        if (!home || home.bullets.length >= LEVELS_BOUNDS.bullets) { stays.add(id); continue; }
+        home.bullets.splice(home.bullets.findIndex((b) => tells.has(b.text)) + 1, 0, { lead: WHY_LEAD, text: reason, ...(at ? { at } : {}) });
     }
     return stays;
 }

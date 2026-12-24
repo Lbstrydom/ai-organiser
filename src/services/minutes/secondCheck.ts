@@ -5,12 +5,13 @@
  */
 import { heldBy, holdersOf } from '../meetingPipeline/priorMatters';
 import { repeatsLine, tellsMatter } from '../meetingPipeline/execBrief';
-import { plainWordsOf } from '../meetingPipeline/heldTalk';
+import { matterWordsOf, plainWordsOf } from '../meetingPipeline/heldTalk';
+import { sameWord } from '../meetingPipeline/execBriefFigure';
 import { secondsOf } from '../meetingPipeline/meetingFunctions';
 import { hasTimeWord, talkOf, type Talk } from '../meetingPipeline/talkSupport';
 import type { TranscriptLine } from '../meetingPipeline/transcriptFile';
 import { isRecord } from '../../utils/typeGuards';
-import { commits, settleEvidence, underwayText, type ActionEvidence, type EvidenceOptions, type SettledMinutes } from './minutesEvidence';
+import { commits, onlyPutForward, settleEvidence, underwayText, type ActionEvidence, type EvidenceOptions, type SettledMinutes } from './minutesEvidence';
 
 /** Bounds on what one reply may change */
 const MAX_FIXES = 20;
@@ -19,11 +20,16 @@ const MAX_MISSED = 20;
 const SAME_TALK_SECONDS = 120;
 /** A number of a new line must have been said this close to its quote */
 const NUMBER_SECONDS = 60;
+const MAX_FIGURES = 10;
+/** Words of substance two lines of one owner must share to be one task, said within {@link SAME_TALK_SECONDS} */
+const SAME_TASK_WORDS = 3;
 
 export interface CheckFix { id: string; text: string; owner: string; due: string; quote: string; at: string }
 export interface CheckMissed { kind: 'action' | 'decision' | 'question'; state?: string; text: string; owner: string; due: string; quote: string; at: string }
 export interface CheckDrop { id: string; state: 'proposed' | 'underway' }
-export interface CheckReply { fix: CheckFix[]; missed: CheckMissed[]; drop?: CheckDrop[] }
+/** A target, weighting or other figure that no entry of the reading has */
+export interface CheckFigure { text: string; quote: string; at: string }
+export interface CheckReply { fix: CheckFix[]; missed: CheckMissed[]; drop?: CheckDrop[]; figures?: CheckFigure[] }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 const list = (v: unknown, max: number): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord).slice(0, max) : []);
@@ -32,9 +38,10 @@ const MAX_DROPS = 30;
 
 /** The reply as far as it is usable; null when it holds no list */
 export function decodeCheck(raw: unknown): CheckReply | null {
-    if (!isRecord(raw) || (!Array.isArray(raw.fix) && !Array.isArray(raw.missed) && !Array.isArray(raw.drop))) return null;
+    if (!isRecord(raw) || (!Array.isArray(raw.fix) && !Array.isArray(raw.missed) && !Array.isArray(raw.drop) && !Array.isArray(raw.figures))) return null;
     const entry = (e: Record<string, unknown>): Omit<CheckFix, 'id'> => ({ text: str(e.text), owner: str(e.owner), due: str(e.due), quote: str(e.quote), at: str(e.at) });
     return {
+        figures: list(raw.figures, MAX_FIGURES).map((e) => ({ text: str(e.text), quote: str(e.quote), at: str(e.at) })).filter((f) => /\d/.test(f.text)),
         drop: list(raw.drop, MAX_DROPS).flatMap((e) => {
             const state = str(e.state);
             return state === 'proposed' || state === 'underway' ? [{ id: str(e.id), state }] : [];
@@ -87,6 +94,9 @@ export function applyCheck(first: SettledMinutes, reply: CheckReply, lines: read
     applyFixes(out, reply.fix, talk, lines, opts);
     applyDrops(out, reply.drop ?? []);
     addMissed(out, reply.missed, talk, lines, opts);
+    addFigures(out, reply.figures ?? [], talk, lines, opts);
+    // A fix that says a decision was only put forward takes it out of the decisions
+    for (const d of out.json.decisions.filter((x) => onlyPutForward(x.text))) setAside(out, d.id);
     out.checked = true;
     return out;
 }
@@ -135,7 +145,9 @@ function applyFixes(out: SettledMinutes, fixes: readonly CheckFix[], talk: Talk,
  */
 function applyDrops(out: SettledMinutes, drops: readonly CheckDrop[]): void {
     let room = Math.max(2, Math.floor(out.json.actions.length / 2));
+    let decisionRoom = Math.max(2, Math.floor(out.json.decisions.length / 2));
     for (const d of drops) {
+        if (d.state === 'proposed' && decisionRoom > 0 && out.json.decisions.some((x) => x.id === d.id)) { decisionRoom--; setAside(out, d.id); continue; }
         const i = out.json.actions.findIndex((a) => a.id === d.id);
         const e = out.evidence[d.id];
         if (i < 0 || !e || commits(e) || room <= 0) continue;
@@ -149,6 +161,38 @@ function applyDrops(out: SettledMinutes, drops: readonly CheckDrop[]): void {
         out.unproven = out.unproven.filter((x) => x !== d.id);
         out.unstated = out.unstated.filter((x) => x !== d.id);
         out.ownerOpen = out.ownerOpen.filter((x) => x !== d.id);
+    }
+}
+
+/** A decision that was only put forward: told under what was proposed, never as decided */
+function setAside(out: SettledMinutes, id: string): void {
+    const i = out.json.decisions.findIndex((d) => d.id === id);
+    if (i < 0) return;
+    const [d] = out.json.decisions.splice(i, 1);
+    const part = (d as { part?: string }).part;
+    const at = out.decisionTimes[id];
+    out.apart.proposed.push({ text: d.text, ...(d.owner && d.owner !== 'TBC' ? { owner: d.owner } : {}), ...(at ? { at } : {}), ...(part ? { part } : {}) });
+    delete out.decisionTimes[id];
+}
+
+/** The part of the meeting a time falls in, when the reading listed parts */
+function partAtTime(out: SettledMinutes, at: string): { part?: string } {
+    const s = secondsOf(at) ?? -1;
+    const part = out.parts?.find((p) => p.spans.some(([from, to]) => s >= from && s <= to))?.id;
+    return part ? { part } : {};
+}
+
+const numbersOf = (text: string): string[] => text.match(/\d+(?:[.,]\d+)*/g) ?? [];
+
+/** A figure no entry has becomes a point, which a note in levels always shows */
+function addFigures(out: SettledMinutes, figures: readonly CheckFigure[], talk: Talk, lines: readonly TranscriptLine[], opts: EvidenceOptions): void {
+    for (const f of figures) {
+        const at = proveAction({ id: '', text: f.text, owner: '', due: '', quote: f.quote, at: f.at }, f.text, lines, opts)?.evidence.at;
+        if (!at || !talk.numbersSaid(f.text, at, undefined, NUMBER_SECONDS)) continue;
+        const rows = [...out.json.actions, ...out.json.decisions, ...out.json.notable_points, ...out.json.risks, ...out.apart.open, ...out.apart.proposed];
+        const numbers = numbersOf(f.text);
+        if (rows.some((r) => { const has = new Set(numbersOf(r.text)); return numbers.every((n) => has.has(n)); })) continue;
+        out.json.notable_points.push({ id: nextId('N', out.json.notable_points.map((n) => n.id)), agenda_item_ref: null, text: f.text, confidence: 'medium', ...partAtTime(out, at) } as SettledMinutes['json']['notable_points'][number]);
     }
 }
 
@@ -174,11 +218,8 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
     const raw = (kind: CheckMissed['kind']): unknown[] => missed.filter((m) => m.kind === kind && !no(m))
         .map((m, i) => ({ id: `X${i}`, text: m.text, owner: m.owner, due_date: m.due, quote: m.quote, verbatim_quote: m.quote, source_timecodes: [m.at], state: m.kind === 'action' && m.state === 'proposed' ? 'proposed' : 'agreed' }));
     const found = settleEvidence({ actions: raw('action'), decisions: raw('decision'), open_questions: raw('question') }, lines, opts);
-    const partAt = (at: string): { part?: string } => {
-        const s = secondsOf(at) ?? -1;
-        const part = out.parts?.find((p) => p.spans.some(([from, to]) => s >= from && s <= to))?.id;
-        return part ? { part } : {};
-    };
+    const partAt = (at: string): { part?: string } => partAtTime(out, at);
+    const sharedWords = (a: string, b: string): number => { const there = matterWordsOf(b); return matterWordsOf(a).filter((w) => there.some((t) => sameWord(t, w) || (w.length >= 6 && t.length >= 6 && t.slice(0, 5) === w.slice(0, 5)))).length; };
     /** The meeting's own year and the next are known from its date, whether or not somebody said them */
     const year = Number(opts.day?.slice(0, 4));
     const withoutYear = (text: string): string => (year ? text.replace(new RegExp(`\\b(?:${year}|${year + 1})\\b`, 'g'), '') : text);
@@ -196,7 +237,9 @@ function addMissed(out: SettledMinutes, missed: readonly CheckMissed[], talk: Ta
         if (repeatsLine(text, x.text)) return true;
         const there = secondsOf(out.evidence[x.id ?? '']?.at ?? '');
         const near = there !== null && Math.abs(there - (secondsOf(at) ?? -1000)) <= SAME_TALK_SECONDS;
-        return (near || (owner !== 'TBC' && x.owner === owner)) && (heldBy(text, [x.text]) || tellsMatter(text, x.text) || tellsMatter(x.text, text));
+        const sameOwner = owner !== 'TBC' && x.owner === owner;
+        if (near && sameOwner && sharedWords(text, x.text) >= SAME_TASK_WORDS) return true;
+        return (near || sameOwner) && (heldBy(text, [x.text]) || tellsMatter(text, x.text) || tellsMatter(x.text, text));
     });
 
     for (const a of found.json.actions) {

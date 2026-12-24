@@ -434,6 +434,15 @@ const othersWill = (words: string, who: string, people: readonly string[]): bool
     || [...words.matchAll(/(?<![\p{L}\p{N}])(\p{Lu}[\p{L}-]+)(?:['’]ll| will| shall)(?![\p{L}\p{N}])/gu)].some((m) => first(m[1]) !== first(who))
     || people.some((p) => !same(p, who, people) && first(p) !== '' && new RegExp(`(?<![\\p{L}\\p{N}])(?:${escapeRegExp(p)}|${escapeRegExp(p.trim().split(/\s+/)[0])})(?:['’]ll| will| shall| can| should| must|['’]s going to| is going to)(?![\\p{L}\\p{N}])`, 'iu').test(words));
 
+/** Something hoped for, not asked of anyone: "it would be nice if…", "I wish…" */
+const WISH = /\b(?:would be (?:nice|lovely|cool)\b|would be (?:great|good) if (?:I|we)\b|I wish\b|in an ideal world\b)/i;
+const ASKS_YOU = /\bif you (?:could|would|can)\b/i;
+const isWish = (quote: string): boolean => WISH.test(quote) && !PROMISE.test(quote) && !REQUEST.test(quote) && !ASKS_YOU.test(quote);
+
+/** A decision whose own words say it was only put forward, and not that it was agreed */
+const PUT_FORWARD = /^(?:it (?:was|is) )?(?:proposed|suggested|recommended)\b|^[^,.:;]{0,40}?\b(?:proposed|suggested|recommended) (?:that|to|not)\b/i;
+export const onlyPutForward = (text: string): boolean => PUT_FORWARD.test(text) && !/\b(?:agreed|approved|accepted|decided|confirmed|adopted)\b/i.test(text);
+
 /** Who the proven words speak for. Worked out here, not by the model; only the positive rules count, everything else is `unclear`. */
 export function ownerGround(context: string, owner: string, speaker: string | undefined, confirmed: boolean, people: readonly string[], quote = ''): OwnerGround {
     const who = owner.trim();
@@ -729,6 +738,8 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         if (source.from === 'notes') { later.push({ text, note: source.note, about: '', quote: a.quote }); continue; }
         const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         const ground = proof ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear';
+        // A wish with no day is no task, whatever the reading calls it (layouts in levels)
+        const wished = opts.levels === true && !due && !!proof && (state === 'agreed' || state === 'unowned') && isWish(proof.quote);
         // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
         const promisedIdea = state === 'proposed' && ground === 'promised';
         // Work already going on is no new task: it is told among the points, unless the owner's own words promise something.
@@ -749,9 +760,10 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
             if (str(a.weight) !== 'small') json.notable_points.push({ id: `N${json.notable_points.length + 1}`, agenda_item_ref: agendaRef(a.agenda_item_ref), text: `${text.replace(/[.\s]+$/, '')} (done in the meeting)`, confidence: confidence(a.confidence), ...partOf(a) } as MinutesJSON['notable_points'][number]);
             continue;
         }
-        if (state === 'withdrawn' || (state === 'proposed' && !promisedIdea)) {
-            aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, a.agenda_item_ref, a);
-            if (state === 'proposed') nameAs(a.id, `O${out.apart.proposed.length}`);
+        const idea = state === 'proposed' || wished;
+        if (state === 'withdrawn' || (idea && !promisedIdea)) {
+            aside(idea ? out.apart.proposed : out.apart.dropped, text, owner, proof, a.agenda_item_ref, a);
+            if (idea) nameAs(a.id, `O${out.apart.proposed.length}`);
             continue;
         }
         if (small && !promisedIdea) { aside(out.apart.small, text, owner, proof, a.agenda_item_ref, a); continue; }
@@ -782,9 +794,10 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         // what the person added; agreed there, it stands marked as added.
         const source = sourceOf(proof, d.quote);
         if (source.from === 'notes' && (state === 'proposed' || state === 'withdrawn')) { later.push({ text, note: source.note, about: '', quote: d.quote }); continue; }
-        if (state === 'proposed' || state === 'withdrawn') {
-            aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, d.agenda_item_ref, d);
-            if (state === 'proposed') nameAs(d.id, `O${out.apart.proposed.length}`);
+        const putForward = state === 'proposed' || (opts.levels === true && state !== 'withdrawn' && onlyPutForward(text));
+        if (putForward || state === 'withdrawn') {
+            aside(putForward ? out.apart.proposed : out.apart.dropped, text, owner, proof, d.agenda_item_ref, d);
+            if (putForward) nameAs(d.id, `O${out.apart.proposed.length}`);
             continue;
         }
         const id = `D${json.decisions.length + 1}`;

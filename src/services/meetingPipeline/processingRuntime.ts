@@ -2303,6 +2303,10 @@ export class ProcessingRuntime {
         // A remake keeps the note's own kind, and a list the person worked on stays a working meeting's; an older note follows the reading
         const onNote = again && noteText !== null ? layoutOf(noteText) : 'classic';
         const noteKind = chosen ?? (isLevels(onNote) ? onNote : again && keeps && noteText !== null && parseMeetingActions(noteText, plugin.settings.meetingMyNames, false).lines.length > 0 ? 'levels' as const : undefined);
+        // The reader's own spellings go to the calls of a note in levels
+        const knownTerms = isLevels(layout)
+            ? [...new Set([...(plugin.settings.azureSpeechGlossary ?? []), ...parseCorrections(plugin.settings.meetingTranscriptCorrections ?? []).hints])].slice(0, 200)
+            : [];
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
                 // Before each send, not only before the operation: the reading and naming before it took time.
@@ -2346,6 +2350,7 @@ export class ProcessingRuntime {
                                 ...(words.length > 0 ? { words } : {}),
                                 ...(notes.length > 0 ? { notes } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
+                                ...(knownTerms.length > 0 ? { knownTerms } : {}),
                                 ...(present.length > 0 ? { present } : {}),
                                 // Without it the model passes over what was promised in half a sentence, however the prompt asks for it
                                 thinking: 'adaptive' as const, signal: sig,
@@ -2403,6 +2408,7 @@ export class ProcessingRuntime {
             ...(isLevels(layout) ? {
                 meetingDay: this.recordedOf(entry),
                 noteLanguage: plugin.settings.summaryLanguage,
+                ...(knownTerms.length > 0 ? { knownTerms } : {}),
                 ...(noteKind ? { levelsKind: noteKind } : {}),
                 topics: async (system: string, user: string, transcriptChars: number, sig: AbortSignal): Promise<Result<Record<string, unknown>>> => {
                     const { serviceType, cloudServiceType, cloudModel } = plugin.settings;

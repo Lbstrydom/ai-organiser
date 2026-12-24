@@ -43,6 +43,8 @@ export interface GenerateMeetingPorts {
     meetingDay?: string;
     /** The output-language setting, for the check of the levels layout */
     noteLanguage?: string;
+    /** The reader's own spellings of names and terms, for a note in levels */
+    knownTerms?: readonly string[];
     /** The deterministic spoken-task cues over the transcript text, merged into a voice note's actions */
     spokenTasks(text: string): string[];
     language: string;
@@ -250,6 +252,7 @@ async function levelsBrief(x: LevelsInput, p: GenerateMeetingPorts, signal: Abor
         ...(x.kind ? { kind: x.kind === 'info' ? 'information' as const : 'working' as const } : {}),
         firstReading: x.input.rows.filter((r) => !r.twice).map((r) => `${r.id} | ${r.owner ?? ''} | ${r.text.replace(/\|/g, '/')}`).join('\n'),
         transcript,
+        ...(p.knownTerms ? { knownTerms: p.knownTerms } : {}),
     });
     const reply = await p.topics(prompt.system, prompt.user, transcript.length, signal);
     if (signal.aborted) return err('plaud-cancelled');
