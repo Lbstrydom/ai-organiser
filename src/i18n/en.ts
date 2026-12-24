@@ -6047,7 +6047,7 @@ export const en: Translations = {
         leftOutDecision: "Decision",
         leftOutDue: "due {due}",
         leftOutSimilar: "Similar in the note: {line}",
-        leftOutNotice: "{count} item[s] found but not added. The list is in the window.",
+        leftOutNotice: "{count} item[s] found but not added. They are listed in Update this meeting note.",
         addAsDecision: "Add as a decision",
         title: "Update this meeting note",
         label: "What changed",
