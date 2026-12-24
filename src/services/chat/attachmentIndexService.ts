@@ -1,18 +1,8 @@
 import { chunkPlainTextAsync } from '../../utils/textChunker';
 import type { IEmbeddingService } from '../embeddings/types';
+import { cosineSimilarity } from '../vector/vectorMath';
 
 const MOBILE_CHUNK_CAP = 200;
-
-function cosineSimilarity(a: number[], b: number[]): number {
-    let dot = 0, magA = 0, magB = 0;
-    for (let i = 0; i < a.length; i++) {
-        dot += a[i] * b[i];
-        magA += a[i] * a[i];
-        magB += b[i] * b[i];
-    }
-    const mag = Math.sqrt(magA) * Math.sqrt(magB);
-    return mag === 0 ? 0 : dot / mag;
-}
 
 export class AttachmentIndexService {
     private chunks: Array<{ text: string; embedding: number[] }> = [];

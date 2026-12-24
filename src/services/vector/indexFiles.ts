@@ -73,6 +73,7 @@ function decodePart(buffer: ArrayBuffer): VectorDocument[] {
     const length = new DataView(buffer).getUint32(0, true);
     const pieces = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length))) as StoredPiece[];
     let at = 4 + Math.ceil(length / 4) * 4;
+    if (at + 4 * pieces.reduce((sum, p) => sum + p.size, 0) !== buffer.byteLength) throw new Error('the vectors do not fit the text');
     return pieces.map(({ size, ...doc }) => {
         const embedding = new Float32Array(buffer.slice(at, at + 4 * size));
         at += 4 * size;
@@ -80,8 +81,18 @@ function decodePart(buffer: ArrayBuffer): VectorDocument[] {
     });
 }
 
+/** An estimate on the high side: some scripts take three bytes for each letter. */
 const bytesOf = (docs: VectorDocument[]): number =>
-    docs.reduce((sum, d) => sum + 4 * (d.embedding?.length ?? 0) + 2 * d.content.length + 500, 0);
+    docs.reduce((sum, d) => sum + 4 * (d.embedding?.length ?? 0) + 3 * d.content.length + 1_000, 0);
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isTextOrNull = (value: unknown): boolean => value === null || typeof value === 'string';
+
+function isNoteList(value: unknown): value is NoteList {
+    return isRecord(value) && value.form === 1 && Number.isFinite(value.savedAt) && Number.isFinite(value.since) && isRecord(value.metadata)
+        && isRecord(value.parts) && Object.values(value.parts).every((bytes) => Number.isFinite(bytes)) && Array.isArray(value.notes)
+        && value.notes.every((note) => Array.isArray(note) && typeof note[0] === 'string' && isTextOrNull(note[1]) && isTextOrNull(note[2]));
+}
 
 const newest = (lists: Array<NoteList | null>): NoteList | null =>
     lists.reduce((best, list) => (list && (!best || list.savedAt > best.savedAt) ? list : best), null);
@@ -170,12 +181,14 @@ export class IndexFiles {
 
         const since = last?.since ?? Date.now();
         const removeOldForm = dropOldForm || (!last?.oldFormGone && Date.now() - since > OLD_FORM_KEPT_MS);
+        // With a list on disk the old form is not needed any more, so it can go first and the new list can say that it is gone.
+        const oldFormGone = !!last && removeOldForm && await this.removeOldForm();
         const list: NoteList = {
             form: 1,
             savedAt: Math.max(Date.now(), (last?.savedAt ?? 0) + 1),
             since,
             // Once: files that an older version on another computer writes after that are its own.
-            oldFormGone: removeOldForm || !!last?.oldFormGone,
+            oldFormGone: oldFormGone || !!last?.oldFormGone,
             metadata: state.metadata,
             parts: Object.fromEntries([...new Set(where.values())].map((part) => [part, this.sizes.get(part) ?? 0])),
             notes: [...new Set([...state.notes.keys(), ...state.hashes.keys()])].map((path) => [path, where.get(path) ?? null, state.hashes.get(path) ?? null]),
@@ -189,9 +202,15 @@ export class IndexFiles {
         for (const part of onDisk) {
             if (part in list.parts || (other && part in other.parts)) continue;
             const foreign = !this.sizes.has(part) && Date.now() - parseInt(part, 36) < FOREIGN_PART_KEPT_MS;
-            if (!foreign) await this.removeFile(`${this.folder}/${part}`);
+            if (!foreign && await this.removeFile(`${this.folder}/${part}`)) this.sizes.delete(part);
         }
-        if (removeOldForm) for (const path of await this.oldForm()) await this.removeFile(path);
+        if (removeOldForm && !oldFormGone) await this.removeOldForm();
+    }
+
+    private async removeOldForm(): Promise<boolean> {
+        let gone = true;
+        for (const path of await this.oldForm()) gone = await this.removeFile(path) && gone;
+        return gone;
     }
 
     /** Many small changes leave many small parts, and parts of which little is still valid: then their notes are written together again. */
@@ -208,8 +227,9 @@ export class IndexFiles {
             const path = `${this.folder}/${name}`;
             try {
                 if (!(await this.app.vault.adapter.exists(path))) return null;
-                const list = JSON.parse(await this.app.vault.adapter.read(path)) as NoteList | null;
-                return list?.form === 1 && list.metadata && list.parts && Array.isArray(list.notes) ? list : null;
+                const list: unknown = JSON.parse(await this.app.vault.adapter.read(path));
+                if (!isNoteList(list)) throw new Error('not a list of notes');
+                return list;
             } catch (error) {
                 logger.warn('Search', `${name} of the search index cannot be read; the other one is used`, error);
                 return null;
@@ -224,8 +244,14 @@ export class IndexFiles {
     }
 
     /** What stays behind is tried again by the next save. */
-    private async removeFile(path: string): Promise<void> {
-        await this.app.vault.adapter.remove(path).catch((error: unknown) => logger.warn('Search', `Could not remove ${path}`, error));
+    private async removeFile(path: string): Promise<boolean> {
+        try {
+            await this.app.vault.adapter.remove(path);
+            return true;
+        } catch (error) {
+            logger.warn('Search', `Could not remove ${path}`, error);
+            return false;
+        }
     }
 }
 

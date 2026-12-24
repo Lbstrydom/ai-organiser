@@ -1,4 +1,5 @@
 /** The search index on disk: small writes, a write that is cut off, two computers, the form of older versions, and a phone. */
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
@@ -10,6 +11,8 @@ type Harness = ReturnType<typeof makeIndex>;
 const DAY = 24 * 3_600_000;
 const parts = (h: Harness): string[] => [...h.disk.keys()].filter((p) => p.endsWith('.bin'));
 const lists = (h: Harness): string[] => [...h.disk.keys()].filter((p) => /notes-[ab]\.json$/.test(p));
+const savedAt = (h: Harness, p: string): number => (JSON.parse(String(h.disk.get(p))) as { savedAt: number }).savedAt;
+const newestList = (h: Harness): string => lists(h).sort((a, b) => savedAt(h, a) - savedAt(h, b)).pop() as string;
 const oldFiles = (h: Harness): string[] => [...h.disk.keys()].filter((p) => p.endsWith('index.voy') || p.endsWith('meta.json'));
 /** The words of the notes start with other letters, so each has a place of its own. */
 const WORDS = ['apples', 'bananas', 'cherries', 'dates', 'elderberries', 'figs'];
@@ -126,12 +129,36 @@ describe('a save that is cut off', () => {
         const h = await built();
         await change(h, 'apples.md', 'apples second');
         await change(h, 'apples.md', 'apples third');
-        const at = (p: string): number => (JSON.parse(String(h.disk.get(p))) as { savedAt: number }).savedAt;
-        const newest = lists(h).sort((a, b) => at(a) - at(b)).pop() as string;
-        h.disk.set(newest, '{"form":1,');
+        h.disk.set(newestList(h), '{"form":1,');
         await h.start();
         expect((await h.store.getDocumentsByFile('apples.md'))[0].content).toBe('apples second');
         expect((await h.store.getMetadata()).totalNotes).toBe(3);
+    });
+
+    it.each([['no notes', (l: Record<string, unknown>) => { l.notes = [null]; }], ['no time', (l: Record<string, unknown>) => { delete l.savedAt; }]])('a list that is not one (%s) does not count', async (_name, spoil) => {
+        const h = await built();
+        await change(h, 'apples.md', 'apples second');
+        const path = newestList(h);
+        const list = JSON.parse(String(h.disk.get(path))) as Record<string, unknown>;
+        spoil(list);
+        h.disk.set(path, JSON.stringify(list));
+        await h.start();
+        expect((await h.store.getDocumentsByFile('apples.md'))[0].content).toBe('apples apples apples');
+        expect((await h.store.getMetadata()).totalNotes).toBe(3);
+    });
+
+    it('a part whose text and vectors do not belong together is not used', async () => {
+        const h = await built();
+        const [path] = parts(h);
+        const bytes = new Uint8Array((h.disk.get(path) as ArrayBuffer).slice(0));
+        const at = new TextDecoder().decode(bytes).indexOf('"size":8') + 7;
+        bytes[at] = '9'.charCodeAt(0);
+        h.disk.set(path, bytes.buffer);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await h.start();
+        expect((await h.store.getMetadata()).totalNotes).toBe(0);
+        await h.service.indexVault();
+        expect(h.sent).toHaveLength(3);
     });
 
     it('a save that failed is made up for by the next one', async () => {
@@ -219,6 +246,35 @@ describe('the form of older versions', () => {
         await change(h, 'a.md', 'Apples.');
         expect(h.disk.has('AI-Organiser/meta.json')).toBe(true);
         expect((await h.store.getMetadata()).totalNotes).toBe(2);
+    });
+
+    it('is tried again when it could not be removed', async () => {
+        const h = await olderIndex({ 'a.md': 'Apples and pears.' });
+        await h.start();
+        await h.service.dispose();
+        const adapter = h.app.vault.adapter as { remove: unknown };
+        const real = adapter.remove;
+        for (const works of [false, true]) {
+            vi.setSystemTime(Date.now() + 8 * DAY);
+            adapter.remove = works ? real : async () => { throw new Error('in use'); };
+            await h.start();
+            await h.service.dispose();
+            expect(oldFiles(h)).toHaveLength(works ? 0 : 2);
+        }
+    });
+
+    it('as version 1.2.0 really wrote it', async () => {
+        const h = makeIndex({ askBeforeWholeNotes: true });
+        h.disk.set('AI-Organiser/index.voy', 'vectors'); // Its content is not read.
+        h.disk.set('AI-Organiser/meta.json', readFileSync('tests/fixtures/search-index-1.2.0.json', 'utf8'));
+        h.setNote('apples.md', 'Apples and pears.');
+        h.setNote('empty.md', '');
+        await h.start();
+        expect(await h.search('apples')).toContain('apples.md');
+        h.sent.length = 0;
+        await h.service.indexVault();
+        expect(h.sent).toEqual([]);
+        expect(await h.store.getMetadata()).toMatchObject({ totalDocuments: 1, version: '2.0.0', builtWith: 'openai/cloud-model' });
     });
 
     it('goes at once when the person clears the index', async () => {

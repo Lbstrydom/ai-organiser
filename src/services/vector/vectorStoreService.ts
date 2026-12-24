@@ -608,7 +608,7 @@ export class VectorStoreService implements AttachmentConsumer {
         const size = this.settings.chunkSize || 2000;
         const overlap = Math.max(0, Math.min(this.settings.chunkOverlap || 0, size - 1));
         const most = this.settings.maxChunksPerNote;
-        if (!(await this.vectorStore?.getMetadata())?.wholeNotes) return this.splitIntoChunks(text, size, overlap).slice(0, most);
+        if (!(await this.vectorStore?.getMetadata())?.wholeNotes) return this.splitIntoChunks(text.slice(0, most * size), size, overlap).slice(0, most);
         const longest = Math.max(WHOLE_NOTE_MAX_CHARS, most * size);
         // An overlap of nearly a whole piece would send the note many times over.
         // A piece that is there already adds nothing to find.
