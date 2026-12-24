@@ -147,13 +147,18 @@ export function resolvePlainTextKey(
     return null;
 }
 
+/** True when the main AI is a compatible service at `target`'s own address: then its key is a key of that company. */
+function compatibleMainIs(settings: AIOrganiserSettings, target: AdapterType): boolean {
+    const host = settings.cloudServiceType === 'openai-compatible' ? extractHost(settings.cloudEndpoint) : '';
+    return !!host && host === extractHost(PROVIDER_ENDPOINT[target] ?? '');
+}
+
 /** Every stored key of a company other than `target`. Not other: Vertex for Gemini, one Azure provider for the other, a compatible service at the target's address. */
 async function keysOfOtherCompanies(plugin: AIOrganiserPlugin, settings: AIOrganiserSettings, target: AdapterType): Promise<Set<string>> {
-    const compatibleHost = settings.cloudServiceType === 'openai-compatible' ? extractHost(settings.cloudEndpoint) : '';
     const others = ALL_ADAPTERS.filter((p) => p !== target
         && !(p === 'vertex' && target === 'gemini')
         && !(p === 'azure-claude' && target === 'azure-openai')
-        && !(p === 'openai-compatible' && !!compatibleHost && compatibleHost === extractHost(PROVIDER_ENDPOINT[target] ?? '')));
+        && !(p === 'openai-compatible' && compatibleMainIs(settings, target)));
     const keys = new Set<string>();
     for (const p of others) {
         const stored = PROVIDER_TO_SECRET_ID[p] ? await plugin.secretStorageService.getProviderKey(p) : null;
@@ -185,7 +190,7 @@ export async function getEmbeddingApiKey(
     const secrets = plugin.secretStorageService;
     const searchSecret = await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING);
     const foreign = searchSecret || settings.embeddingApiKey ? await keysOfOtherCompanies(plugin, settings, target) : new Set<string>();
-    return await secrets.resolveApiKey({
+    const key = await secrets.resolveApiKey({
         primaryId: searchSecret && foreign.has(searchSecret) ? undefined : PLUGIN_SECRET_IDS.EMBEDDING,
         providerFallback: target,
         useMainKeyFallback: settings.cloudServiceType === target,
@@ -195,6 +200,8 @@ export async function getEmbeddingApiKey(
             mainCloudKey: settings.cloudApiKey,
         },
     });
+    if (key || !compatibleMainIs(settings, target)) return key;
+    return await secrets.getProviderKey('openai-compatible') || resolvePlainTextKey(settings, 'openai-compatible');
 }
 
 /**

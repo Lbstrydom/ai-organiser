@@ -139,6 +139,8 @@ describe('what already worked still works', () => {
         ['search has its own key (secret)', { cloudServiceType: 'claude', cloudApiKey: MAIN }, { [PLUGIN_SECRET_IDS.EMBEDDING]: 'FAKE-OK' }],
         ['search has its own key (plain)', { cloudServiceType: 'claude', cloudApiKey: MAIN, embeddingApiKey: 'FAKE-OK' }, {}],
         ['a key of the search company is stored', { cloudServiceType: 'claude', cloudApiKey: MAIN, providerSettings: { openai: { apiKey: 'FAKE-OK' } } }, {}],
+        ['the main AI is a compatible service at the address of the search company (plain)', { cloudServiceType: 'openai-compatible', cloudEndpoint: 'https://api.openai.com/v1/chat/completions', cloudApiKey: 'FAKE-OK' }, {}],
+        ['the main AI is a compatible service at the address of the search company (secret)', { cloudServiceType: 'openai-compatible', cloudEndpoint: 'https://api.openai.com/v1/chat/completions' }, { [STANDARD_SECRET_IDS.OPENAI_COMPATIBLE]: 'FAKE-OK' }],
         ['a compatible service at the address of the search company shares its key', { cloudServiceType: 'openai-compatible', cloudEndpoint: 'https://api.openai.com/v1/chat/completions', cloudApiKey: 'FAKE-OK', embeddingApiKey: 'FAKE-OK' }, {}],
     ] as Array<[string, Partial<AIOrganiserSettings>, Record<string, string>]>)('%s', async (_name, settings, secrets) => {
         await embedNote(makePlugin({ embeddingProvider: 'openai', ...settings }, secrets));
