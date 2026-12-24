@@ -42,7 +42,7 @@ function world(o: { on?: boolean; fm?: Record<string, unknown>; embeds?: string[
     registerMeetingButtons(plugin as never);
     return { buttons, commands, ribbon, opened, view };
 }
-const later = (): Promise<void> => vi.advanceTimersByTimeAsync(20);
+const later = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(20); };
 beforeEach(() => { vi.useFakeTimers({ now: NOW }); said.notices.length = 0; said.created.length = 0; said.picked.mockReset(); said.answered.mockReset(); });
 
 describe('done', () => {
