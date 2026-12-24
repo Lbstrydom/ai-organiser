@@ -4,6 +4,8 @@ import { addLeftOut, type ShownItem } from './leftOut';
 import type { NoteChangesPorts } from './noteChanges/noteChangesService';
 
 export interface LeftOutStorePort {
+    /** The note as the person sees it: right after a remake, a note open in an editor is ahead of its file */
+    readLive(path: string): Promise<Result<string | null>>;
     leftOut(meetingId: string, note: string): Promise<Result<ShownItem[]>>;
     settleLeftOut(meetingId: string, ids: readonly string[], state: 'added' | 'declined'): Promise<Result<void>>;
 }
@@ -14,10 +16,10 @@ export interface LeftOutOffer {
     decline(ids: readonly string[]): Promise<Result<void>>;
 }
 
-export type LeftOutPorts = Pick<NoteChangesPorts, 'readNote' | 'editNote' | 'guarded' | 'meeting' | 'myNames'>;
+export type LeftOutPorts = Pick<NoteChangesPorts, 'editNote' | 'guarded' | 'meeting' | 'myNames'>;
 
 export function leftOutOffer(p: LeftOutPorts, store: LeftOutStorePort, notePath: string): LeftOutOffer {
-    const read = async (): Promise<string | null> => { const r = await p.readNote(notePath); return r.ok ? r.value : null; };
+    const read = async (): Promise<string | null> => { const r = await store.readLive(notePath); return r.ok ? r.value : null; };
     const list = async (): Promise<Result<ShownItem[]>> => {
         const meeting = p.meeting(notePath);
         if (!meeting) return ok([]);

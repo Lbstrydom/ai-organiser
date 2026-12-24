@@ -16,12 +16,13 @@ function world(fail = false) {
     let note = NOTE;
     let stored: LeftOutItem[] = [item('aio-one111', 'Book the player'), item('aio-two222', 'Order the cake')];
     const offer = leftOutOffer({
-        readNote: async () => ok(note),
         editNote: async (_p, _b, recompute) => { if (fail) return err('plaud-process-note-changed'); const r = recompute(note); if (!r.ok) return r; note = r.value; return ok(undefined); },
         guarded: async (_m, _c, body) => body(async () => ok([])),
         meeting: () => ({ meetingId: 'm1', transcriptPath: 't.md', day: '' }),
         myNames: () => ['Anna'],
     }, {
+        // The only reader: the file of an open note lags, so it is never asked
+        readLive: async () => ok(note),
         leftOut: async (_m, text) => ok(stored.filter((i) => i.state === 'offered' && !text.includes(i.text)) as ShownItem[]),
         settleLeftOut: async (_m, ids, state) => { stored = stored.map((i) => (ids.includes(i.id) ? { ...i, state } : i)); return ok(undefined); },
     }, 'M/garden.md');

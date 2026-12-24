@@ -1144,6 +1144,8 @@ export class ProcessingRuntime {
         });
     }
 
+    readLive(path: string): Promise<Result<string | null>> { return (this.vault.readLive ?? this.vault.readText).call(this.vault, path); }
+
     /** What the last remakes found and `note` does not have */
     async leftOut(meetingId: string, note: string): Promise<Result<ShownItem[]>> {
         const stored = await this.leftOutInTurn(() => readLeftOut(this.recordPorts().files, meetingId));
