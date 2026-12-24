@@ -9,7 +9,7 @@ import { logger } from '../../../utils/logger';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { exclusionReason } from '../../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from '../meetingPolicy';
-import { forgetHeld, readPlaceholders, rememberKeptOut, type MeetingPlaceholders } from './meetingHold';
+import { forgetHeld, readPlaceholders, rememberKeptOut, returnedRead, type MeetingPlaceholders } from './meetingHold';
 import { ANSWER_FAILED, answerText } from './answerText';
 
 export async function answerForMeeting(plugin: AIOrganiserPlugin, file: TFile, belongs: boolean): Promise<Result<void>> {
@@ -32,7 +32,8 @@ export async function answerForMeeting(plugin: AIOrganiserPlugin, file: TFile, b
  * shown are read, and nothing is sent.
  */
 export async function shownPlaceholders(plugin: AIOrganiserPlugin): Promise<MeetingPlaceholders> {
-    const all = readPlaceholders(plugin);
+    let all = readPlaceholders(plugin);
+    if (await returnedRead(plugin)) all = readPlaceholders(plugin);
     if (all.suggested.length + all.waiting.length === 0) return all;
     const policy = meetingGuardPolicy(plugin);
     const allowed = async (path: string): Promise<boolean> => {

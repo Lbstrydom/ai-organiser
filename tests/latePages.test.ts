@@ -1,9 +1,10 @@
 /** Pages and pictures that come after the note was joined, and a note that a sync brings back. Invented meeting; a vault of file names only. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { latePages, lyingPictures } from '../src/services/meetingPipeline/join/latePages';
 import { joinMemory, JoinMemory } from '../src/services/meetingPipeline/join/joinMemory';
+import { shownPlaceholders } from '../src/services/meetingPipeline/join/placeholderAnswer';
 import { readPlaceholders, filesOf } from '../src/services/meetingPipeline/join/meetingHold';
 import { unusedFiles } from '../src/services/meetingPipeline/join/fileStates';
 import { linesBeyond, sameNote, standAlone, tellingLines } from '../src/services/meetingPipeline/join/cameBack';
@@ -124,6 +125,13 @@ describe('a note that a sync brought back', () => {
         expect(first.waiting.map((w) => w.path)).toEqual(['Inbox/Untitled.md']);
         await flush();
         expect(readPlaceholders(p, NOW).suggested).toMatchObject([{ meetingId: ID, by: 'returned', sure: true }]);
+    });
+    it('a list that is drawn at once already says so', async () => {
+        const p = plugin();
+        joinMemory(p).joined(ID, 'Inbox/Untitled.md', TEXT, []);
+        files.set('Inbox/Untitled.md', { text: TEXT, ctime: NOW, mtime: NOW });
+        vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+        try { expect((await shownPlaceholders(p)).suggested).toMatchObject([{ meetingId: ID, by: 'returned' }]); } finally { vi.useRealTimers(); }
     });
     it('that cannot be read stays held, and is read again at the next look', async () => {
         const p = plugin();

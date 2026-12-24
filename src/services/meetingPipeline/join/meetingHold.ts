@@ -106,8 +106,14 @@ function pass(plugin: AIOrganiserPlugin): Pass {
 export const recordedMeetings = (plugin: AIOrganiserPlugin): RecordedMeeting[] => (meetingJoinOn(plugin.settings) ? pass(plugin).meetings : []);
 
 /** Whether a note at the place of one that was joined is that note, for its state on disk. */
-type CameBack = { state: 'reading' | 'no' } | { state: 'yes'; meetingId: string };
+type CameBack = { state: 'reading'; done?: Promise<void> } | { state: 'no' } | { state: 'yes'; meetingId: string };
 const returned = new WeakMap<AIOrganiserPlugin, Map<string, CameBack & { mtime: number }>>();
+/** When the notes that are being read now have been read: a list drawn before that would not say to which meeting one belongs. */
+export async function returnedRead(plugin: AIOrganiserPlugin): Promise<boolean> {
+    const open = [...returned.get(plugin)?.values() ?? []].flatMap((r) => (r.state === 'reading' && r.done ? [r.done] : []));
+    await Promise.all(open);
+    return open.length > 0;
+}
 /**
  * A note at the place where a joined one was: brought back by a sync, or a new one of that name ("Untitled"). Its words say which. Until they
  * are read, a moment later, it is held and belongs to no meeting yet, so that its tasks are not taken a second time.
@@ -119,10 +125,10 @@ function cameBack(plugin: AIOrganiserPlugin, f: PlaceholderFile): CameBack {
     returned.set(plugin, known);
     const was = known.get(f.path);
     if (was?.mtime === f.mtime) return was;
-    const now = { mtime: f.mtime, state: 'reading' as const };
+    const now: CameBack & { mtime: number } = { mtime: f.mtime, state: 'reading' };
     known.set(f.path, now);
     const file = plugin.app.vault.getFileByPath(f.path);
-    if (file) void plugin.app.vault.cachedRead(file).then((text) => {
+    if (file) now.done = plugin.app.vault.cachedRead(file).then((text) => {
         const lines = tellingLines(text).map(checksum);
         const meetingId = joins.find((j) => sameNote(lines, j.lines))?.meetingId;
         if (known.get(f.path) === now) known.set(f.path, { mtime: f.mtime, ...(meetingId === undefined ? { state: 'no' } : { state: 'yes', meetingId }) });
