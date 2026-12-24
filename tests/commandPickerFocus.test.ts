@@ -20,6 +20,8 @@ vi.mock('obsidian', async (orig) => {
 import { en } from '../src/i18n/en';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { CommandPickerModal, buildCommandCategories } from '../src/ui/modals/CommandPickerModal';
+import { readFileSync } from 'node:fs';
+import { Platform } from 'obsidian';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 
 function openPicker(): CommandPickerModal {
@@ -73,5 +75,45 @@ describe('command picker focus', () => {
         elsewhere.focus();
         vi.runAllTimers();
         expect(document.activeElement).toBe(elsewhere);
+    });
+});
+
+describe('command picker on a phone or tablet', () => {
+    const was = Platform.isMobile;
+    beforeEach(() => { Platform.isMobile = true; });
+    afterEach(() => { Platform.isMobile = was; });
+    const list = (): HTMLElement => document.querySelector<HTMLElement>('#picker-listbox')!;
+
+    it('opens on the list, so no keyboard comes, also when Obsidian moves the focus to the search box', () => {
+        const editor = document.body.appendChild(document.createElement('textarea'));
+        editor.focus();
+        openPicker();
+        expect(document.activeElement).toBe(list());
+        input().focus();
+        vi.runAllTimers();
+        expect(document.activeElement).toBe(list());
+    });
+
+    it('a tap in the search box keeps the focus there, and a letter typed on the list goes to it', () => {
+        openPicker();
+        vi.runAllTimers();
+        list().dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+        expect(document.activeElement).toBe(input());
+    });
+});
+
+describe('command picker layout', () => {
+    // Obsidian lays a .prompt out as a sheet with its search box at the bottom: inside our window it ended under the keyboard, and the browser scrolled the menu out of it
+    it('uses none of the layout classes of a .prompt', () => {
+        openPicker();
+        expect(document.querySelectorAll('.prompt, .prompt-input-container, .prompt-results')).toHaveLength(0);
+    });
+
+    it('the box cannot be scrolled, and what is placed inside a row belongs to the list', () => {
+        const css = readFileSync('styles.css', 'utf8');
+        const rule = (name: string): string => new RegExp(`^\\.${name} \\{([^}]*)\\}`, 'm').exec(css)?.[1] ?? '';
+        expect(rule('ai-organiser-command-picker-box')).toMatch(/overflow: clip/);
+        expect(rule('ai-organiser-command-picker-list')).toMatch(/position: relative/);
+        expect(css).toMatch(/\.is-mobile \.ai-organiser-command-picker-container \{[^}]*--keyboard-height/);
     });
 });
