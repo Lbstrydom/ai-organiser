@@ -113,7 +113,7 @@ export class SketchPadModal extends Modal {
         this.base = base;
         this.bindPointerEvents();
         const doc = this.contentEl.ownerDocument;
-        const hidden = (): void => { if (doc.visibilityState === 'hidden') void this.save(); };
+        const hidden = (): void => { if (doc.visibilityState !== 'hidden') return; this.finishStroke(); void this.save(); };
         doc.addEventListener('visibilitychange', hidden);
         this.cleanups.push(() => doc.removeEventListener('visibilitychange', hidden));
         this.render();

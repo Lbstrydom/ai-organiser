@@ -201,7 +201,8 @@ export function relink(text: string, links: readonly FoundLink[], target: (link:
         const wiki = l.original.includes('[[');
         const written = wiki ? path : [encodeURI(path), path, path.replace(/ /g, '%20')].find((p) => l.original.includes(p));
         const full = wiki ? from.replace(/\.md$/i, '') : encodeURI(from);
-        const at = written === undefined ? -1 : l.original.lastIndexOf(written, wiki ? l.original.indexOf(written) : undefined);
+        // The target, not the same words in the label before it or the title after it
+        const at = written === undefined ? -1 : l.original.indexOf(written, wiki ? 0 : l.original.indexOf('](') + 2);
         if (written === undefined || at < 0) return null;
         out = out.slice(0, l.start) + l.original.slice(0, at) + full + l.original.slice(at + written.length) + out.slice(l.end);
     }

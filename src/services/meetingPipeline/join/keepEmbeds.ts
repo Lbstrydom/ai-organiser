@@ -12,7 +12,7 @@ export function keepEmbeds(current: string, next: string): string {
         const old = blockSpan(current, open, close);
         const now = blockSpan(out, open, close);
         if (!old) continue;
-        const mine = current.slice(old.start, old.end).split(/\r?\n/).map((l) => l.trim()).filter((l) => isEmbedOnly(l) && !there.has(l));
+        const mine = current.slice(old.start, old.end).split(/\r?\n/).map((l) => l.trim()).filter((l) => isEmbedOnly(l) && !there.has(l) && there.add(l));
         if (mine.length === 0) continue;
         const eol = out.includes('\r\n') ? '\r\n' : '\n';
         // The part is not written any more: at the end, rather than gone

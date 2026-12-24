@@ -67,7 +67,7 @@ export async function leaveFilesOut(plugin: AIOrganiserPlugin, notePath: string,
     const may = assertWritable(plugin.settings, 'modify', notePath);
     if (!may.ok) return may;
     const file = plugin.app.vault.getAbstractFileByPath(notePath);
-    if (!(file instanceof TFile)) return ok(undefined);
+    if (!(file instanceof TFile)) return err(LEAVE_OUT_FAILED);
     let left = false;
     const done = await applyNoteEdit(plugin, {
         kind: 'composite', filePath: notePath, baseline: await plugin.app.vault.read(file),

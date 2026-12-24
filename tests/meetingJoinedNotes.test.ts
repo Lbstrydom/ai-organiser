@@ -7,7 +7,7 @@ import { buildShareCopy } from '../src/services/meetingPipeline/shareCopy';
 import { selected, shareSnapshot } from '../src/services/meetingPipeline/shareVersion';
 import { MINE, levelsNote } from './helpers/levelsNote';
 import { keepEmbeds } from '../src/services/meetingPipeline/join/keepEmbeds';
-import { archivedTasks } from '../src/services/meetingPipeline/join/placeholderText';
+import { archivedTasks, relink } from '../src/services/meetingPipeline/join/placeholderText';
 import { suggestPlaceholders, type PlaceholderFile } from '../src/services/meetingPipeline/join/placeholders';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import { sketchName } from '../src/services/sketch/sketchPage';
@@ -28,6 +28,17 @@ describe('notes that joined a meeting', () => {
 it('a dropped picture stays when the part it stood in is not written any more', () => {
     const minutes = '<!-- aio:meeting-minutes -->\n## Topics\n![[a.png]]\n<!-- /aio:meeting-minutes -->\n';
     expect(keepEmbeds(`# T\n\n${minutes}`, '# T\n')).toBe('# T\n\n![[a.png]]\n');
+});
+
+it('the same picture dropped twice is kept once', () => {
+    const minutes = '<!-- aio:meeting-minutes -->\n![[a.png]]\n![[a.png]]\n<!-- /aio:meeting-minutes -->\n';
+    expect(keepEmbeds(minutes, '# T\n')).toBe('# T\n\n![[a.png]]\n');
+});
+
+it('a link gets its new target, not a new label or title', () => {
+    const original = '[costs.csv](costs.csv "costs.csv")';
+    const link = { start: 0, end: original.length, original, link: 'costs.csv' };
+    expect(relink(original, [link], () => ({ from: 'Inbox/costs.csv', to: null }))).toBe('[costs.csv](Inbox/costs.csv "costs.csv")');
 });
 
 it('pages of which only some were made in the call are a question, not a clear match', () => {
