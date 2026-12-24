@@ -96,7 +96,7 @@ export function applyCheck(first: SettledMinutes, reply: CheckReply, lines: read
     addMissed(out, reply.missed, talk, lines, opts);
     addFigures(out, reply.figures ?? [], talk, lines, opts);
     // A fix that says a decision was only put forward takes it out of the decisions
-    for (const d of out.json.decisions.filter((x) => onlyPutForward(x.text))) setAside(out, d.id);
+    for (const d of out.json.decisions.filter((x) => opts.levels === true && onlyPutForward(x.text))) setAside(out, d.id);
     out.checked = true;
     return out;
 }
