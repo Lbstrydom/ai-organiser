@@ -264,6 +264,12 @@
     min-height: 1.5em;
 }
 
+/* The row stands in a box of its own, where Obsidian drops the line and the space of a first and last row. */
+.modal .ai-organiser-manage-index-modal .ai-organiser-whole-notes > .setting-item:first-child:last-child {
+    border-top: 1px solid var(--background-modifier-border);
+    padding: var(--size-4-4) 0;
+}
+
 .ai-organiser-index-status:empty {
     display: none;
 }
@@ -274,12 +280,12 @@
 
 .ai-organiser-index-status-success {
     color: var(--color-green);
-    background: var(--background-modifier-success);
+    background: rgba(var(--color-green-rgb), 0.12);
 }
 
 .ai-organiser-index-status-error {
     color: var(--color-red);
-    background: var(--background-modifier-error);
+    background: rgba(var(--color-red-rgb), 0.12);
 }
 
 .ai-organiser-warning {
@@ -287,7 +293,7 @@
     font-size: var(--font-smaller);
     padding: var(--size-2-2) var(--size-4-2);
     border-radius: var(--radius-s);
-    background: var(--background-modifier-error);
+    background: rgba(var(--color-red-rgb), 0.12);
     margin-bottom: var(--size-4-2);
 }
 

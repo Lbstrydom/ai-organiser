@@ -51,7 +51,7 @@ const PROVIDER_LABELS: Partial<Record<string, string>> = {
     xai: 'xAI',
 };
 
-function providerLabel(provider: string): string {
+export function providerLabel(provider: string): string {
     return PROVIDER_LABELS[provider] ?? (provider.charAt(0).toUpperCase() + provider.slice(1));
 }
 

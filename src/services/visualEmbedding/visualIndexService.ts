@@ -1,6 +1,6 @@
 /**
  * Visual index service (plan Phase 6) — the indexing lane orchestrator:
- * note → linked PDFs → figure pages (C7) → visual queue → second Voy lane.
+ * note → linked PDFs → figure pages (C7) → visual queue → second index.
  *
  * Lifecycle surfaces:
  *  - `AttachmentConsumer` (C12/C16): registered on the SAME lifecycle coordinator as the

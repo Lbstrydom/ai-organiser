@@ -35,7 +35,7 @@ export interface RAGOptions {
 const DEFAULT_MIN_SIMILARITY = 0.5;
 /** Maximum characters for the focused query embedding. Matches chunk granularity (2000 char chunks). */
 const QUERY_MAX_CHARS = 2500;
-/** Hard ceiling for over-fetch to keep Voy KNN performant. */
+/** Hard ceiling for over-fetch to keep the search fast. */
 const MAX_FETCH_LIMIT = 200;
 
 /**

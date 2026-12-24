@@ -342,3 +342,10 @@ Earlier tests (May 2026):
 The Azure settings' Default model, GPT model, Embedding model and deployment-name fields are dropdowns built from `MODEL_CATALOG` (`getAzureModelPresets`; entries flagged `superseded` are hidden) plus the saved value as a passthrough and a "Custom deployment name…" free-text escape — deployment names are tenant-chosen, so a free-text path must always remain. The azure-claude Default model writes `cloudModel` (what the runtime actually sends) as well as `taskModels.*`; `taskModels` alone is not read by chat. Tenant codenames (e.g. `gpt-5.6-terra`) never become presets or defaults.
 
 **Option capability table and fidelity (llm-option-fidelity, Cluster A).** `src/services/llm/optionCapabilities.ts` is the one table of which per-call options a provider honours (`modelOverride`: `per-call` / `service-config` (Bedrock) / `deployment` (azure-openai) / `none` (local); unknown provider fails closed). `CloudLLMService.summarizeText` returns an optional `fidelity` (`requestedModel` vs `reportedModel` never merged, `routing`, `dropped`, `adjusted`); `reportedModel` is read from a top-level string `model` in the response body. Gemini now honours `modelOverride` and clamps `max_tokens` to `getModelOutputLimit`. Streaming, local and web-search parity are Cluster B.
+
+## Which company a key belongs to
+
+- The search key can be a key of any search company. `labelSearchKey` (`apiKeyHelpers.ts`) stores its company beside it on the device (`EMBEDDING_COMPANY`, with a hash of the key, so a key that an older version writes later counts as unlabelled). It runs at load, when the key is typed and when the keys move out of the settings. `getEmbeddingApiKey` uses the key only for that company; the key is never deleted, so going back works.
+- `companyByShape` (`keyCompany.ts`) reads the beginning of a key. It is a hint that only keeps a key back from another company.
+- **`cloudApiKey` is never an Azure key.** With Azure as the main AI its field is not shown, so a key in there is a personal one: `resolvePlainTextKey`, `resolveApiKey` and the move to secret storage leave it alone.
+- Test: `embeddingKeyCompany`.

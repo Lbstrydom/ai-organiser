@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
-vi.mock('../src/services/vector/voyVectorStore', () => ({ VoyVectorStore: class {} }));
 
 const collectSpy = vi.hoisted(() => vi.fn());
 vi.mock('../src/services/vector/attachmentTextIndexer', async () => {

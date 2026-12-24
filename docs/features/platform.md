@@ -86,7 +86,7 @@ background services don't init. Default is **Lean** (heavy-use trio chat/researc
 common writing tools on; most add-ons off). Lifecycle is **reload-to-apply** (FT-5): only enabled
 features register commands/views at load; toggling persists + re-renders settings, which shows
 one reload banner (no notice per switch) whose button reloads AI Organiser through
-`reloadSelf`. The gating predicate is the SSOT — `isFeatureEnabled(settings, id)`.
+`reloadSelf`, which then opens the settings page again at the same section (`settingsPageReopener`), because Obsidian takes away the page of a plugin that is turned off. The gating predicate is the SSOT — `isFeatureEnabled(settings, id)`.
 
 ### Core components
 - `src/core/features.ts` — **pure data SSOT** (deep-frozen): `FeatureId` union, `FEATURE_REGISTRY`

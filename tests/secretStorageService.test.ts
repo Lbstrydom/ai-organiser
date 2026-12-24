@@ -37,6 +37,7 @@ describe('SecretStorageService', () => {
         };
 
         service = new SecretStorageService(mockApp, mockPlugin);
+        mockPlugin.secretStorageService = service;
     });
 
     describe('isAvailable', () => {

@@ -1,5 +1,6 @@
 import { ButtonComponent, Notice } from 'obsidian';
 import { RAGService } from '../../services/ragService';
+import { searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { INDEX_SCHEMA_VERSION } from '../../services/vector/types';
 import { buildVaultFallbackPrompt } from '../../services/prompts';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
@@ -159,6 +160,9 @@ export class VaultModeHandler implements ChatModeHandler {
             };
         }
 
+        const problem = searchProblem(ctx.fullPlugin, t.embeddingMissing);
+        if (problem) return { prompt: buildVaultFallbackPrompt(query, history), systemNotice: problem };
+
         const metadata = await ctx.plugin.vectorStore?.getMetadata();
         const docCount = metadata?.totalDocuments ?? 0;
         if (docCount === 0) {
@@ -202,9 +206,10 @@ export class VaultModeHandler implements ChatModeHandler {
                 sources: context.sources
             };
         }
+        // The first question of a session can be what shows that another model made the index.
         return {
             prompt: buildVaultFallbackPrompt(query, history),
-            systemNotice: t.noContextFallback
+            systemNotice: searchProblem(ctx.fullPlugin, t.embeddingMissing) ?? t.noContextFallback
         };
     }
 

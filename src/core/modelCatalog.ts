@@ -37,7 +37,7 @@ export const CATALOG_VERSION = '2026-12-22';
  * NOTE: the `text-embedding-3-small → text-embedding-3-large` alias is
  * deliberately ABSENT (plan §7 / NOTES Q5). Those two embedding models have
  * different vector dimensions (1536 vs 3072); aliasing them would silently
- * invalidate existing Voy indexes. They stay distinct, separately selectable
+ * invalidate existing search indexes. They stay distinct, separately selectable
  * catalog entries.
  */
 export const CATALOG_ALIASES: Record<string, ModelId> = {

@@ -5,7 +5,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import type AIOrganiserPlugin from '../../main';
 import { RAGService } from '../../services/ragService';
 import { isFeatureEnabled } from '../../services/featureService';
-import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
+import { searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { SearchResult } from '../../services/vector/types';
 
 export class RelatedNotesModal extends Modal {
@@ -130,8 +130,9 @@ export class RelatedNotesModal extends Modal {
             return;
         }
 
-        if (!this.plugin.embeddingService) {
-            this.statusEl.setText(embeddingUnavailableText(this.plugin, this.plugin.t.messages.vectorStoreFailed));
+        const problem = searchProblem(this.plugin, this.plugin.t.messages.vectorStoreFailed);
+        if (problem) {
+            this.statusEl.setText(problem);
             this.listEl.empty();
             return;
         }
@@ -168,7 +169,8 @@ export class RelatedNotesModal extends Modal {
             if (superseded()) return;
             this.results = results;
             if (this.results.length === 0) {
-                this.statusEl.setText(this.plugin.t.messages.noRelatedNotes);
+                // The first search of a session can be what shows that another model made the index.
+                this.statusEl.setText(searchProblem(this.plugin, this.plugin.t.messages.vectorStoreFailed) ?? this.plugin.t.messages.noRelatedNotes);
                 return;
             }
 

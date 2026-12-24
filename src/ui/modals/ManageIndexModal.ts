@@ -1,9 +1,12 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { INDEX_SCHEMA_VERSION, type IndexRunResult } from '../../services/vector/vectorStoreService';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { isFeatureEnabled } from '../../services/featureService';
-import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
+import { embeddingUnavailableText, searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { noticeWithSettingsLink } from '../../utils/noticeUtils';
+import { renderWholeNotesRow } from '../settings/wholeNotesRow';
+import { renderOldIndexRow } from '../settings/oldIndexRow';
 
 export class ManageIndexModal extends Modal {
     private plugin: AIOrganiserPlugin;
@@ -39,12 +42,8 @@ export class ManageIndexModal extends Modal {
 
         // Show embedding service status
         const hasEmbedding = !!this.plugin.embeddingService;
-        if (!hasEmbedding) {
-            contentEl.createEl('p', {
-                text: embeddingUnavailableText(this.plugin, 'Embedding service not configured. Set an embedding provider and API key in semantic search settings before building.'),
-                cls: 'ai-organiser-warning'
-            });
-        }
+        const problem = searchProblem(this.plugin, 'Embedding service not configured. Set an embedding provider and API key in semantic search settings before building.');
+        if (problem) contentEl.createEl('p', { text: problem, cls: 'ai-organiser-warning' });
 
         // Status area for progress/results
         this.statusEl = contentEl.createDiv({ cls: 'ai-organiser-index-status' });
@@ -65,8 +64,11 @@ export class ManageIndexModal extends Modal {
             .addButton(btn => {
                 btn.setButtonText(this.plugin.t.modals.manageIndex.updateButton)
                     .onClick(() => void this.handleUpdateIndex());
-                if (!hasEmbedding) btn.setDisabled(true);
+                if (problem) btn.setDisabled(true);
             });
+
+        renderWholeNotesRow(contentEl, this.plugin);
+        renderOldIndexRow(contentEl, this.plugin);
 
         new Setting(contentEl)
             .setName(this.plugin.t.modals.manageIndex.clearLabel)
@@ -111,7 +113,7 @@ export class ManageIndexModal extends Modal {
         const t = this.plugin.t.messages;
         const msg = result.stopped ? t.indexBuildStopped
             : t.indexBuildComplete.replace('{indexed}', String(result.indexed)).replace('{failed}', String(result.failed));
-        this.setStatus(msg, result.stopped ? 'info' : 'success');
+        this.setStatus(msg, result.stopped ? 'info' : result.failed ? 'error' : 'success');
         new Notice(msg);
     }
 
@@ -128,6 +130,7 @@ export class ManageIndexModal extends Modal {
         this.setStatus(this.plugin.t.messages.buildingIndex);
         try {
             const result = await this.plugin.vectorStoreService.rebuildVault();
+            await this.onOpen(); // What was said about the old index no longer holds.
             this.showRunResult(result);
         } catch (error) {
             const msg = `${this.plugin.t.messages.indexBuildFailed}: ${(error instanceof Error ? error.message : String(error))}`;
@@ -149,6 +152,7 @@ export class ManageIndexModal extends Modal {
         this.setStatus(this.plugin.t.messages.updatingIndex);
         try {
             const result = await this.plugin.vectorStoreService.indexVault();
+            await this.onOpen(); // The run can show that another model made the index.
             this.showRunResult(result);
         } catch (error) {
             const msg = `${this.plugin.t.messages.indexUpdateFailed}: ${(error instanceof Error ? error.message : String(error))}`;
@@ -172,8 +176,9 @@ export class ManageIndexModal extends Modal {
         const statusNotice = new Notice(this.plugin.t.messages.clearingIndex, 0);
         try {
             await this.plugin.vectorStoreService.clearIndex();
+            const moved = await this.plugin.vectorStoreService.oldFiles.trash(); // "All indexed data", which the person has just confirmed.
             statusNotice.hide();
-            new Notice(this.plugin.t.messages.indexCleared);
+            new Notice(moved.ok ? this.plugin.t.messages.indexCleared : formatGuidance(describeError(this.plugin.t, moved.error)));
             await this.onOpen();
         } catch (error) {
             statusNotice.hide();

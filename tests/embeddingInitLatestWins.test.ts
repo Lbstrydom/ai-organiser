@@ -6,7 +6,6 @@ vi.mock('../src/services/embeddings', () => ({
         created.push({ service, release: () => resolve({ service, unavailableReason: 'none' }) });
     })),
 }));
-vi.mock('../src/services/vector/voyVectorStore', () => ({ VoyVectorStore: class {} }));
 
 import AIOrganiserPlugin from '../src/main';
 import { DEFAULT_SETTINGS } from '../src/core/settings';

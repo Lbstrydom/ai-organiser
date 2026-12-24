@@ -98,4 +98,53 @@ describe('feature switches and the reload prompt', () => {
         expect(mockNotices).toHaveLength(1);
         expect(mockNotices[0]).toContain(en.guidance['features-reload-unsupported'].nextStep);
     });
+
+    describe('from the settings window', () => {
+        /** The window as Obsidian behaves (measured in 1.16): with a window of its own only the inner element is in a document, and the page of a plugin that is turned off goes away. */
+        function settingsWindow(during: (setting: { activeTab: unknown; modalEl: { isConnected: boolean } }) => void = () => undefined) {
+            const opened: string[] = [];
+            const revealed: string[][] = [];
+            const page = { id: 'ai-organiser', revealSubSection: (...ids: string[]) => revealed.push(ids), display: () => undefined };
+            const setting = {
+                activeTab: page as unknown, containerEl: { isConnected: false }, modalEl: { isConnected: true },
+                open: () => undefined, openTabById: (id: string) => { opened.push(id); setting.activeTab = page; },
+            };
+            const app = { setting, plugins: {
+                disablePlugin: () => { setting.activeTab = null; during(setting); return Promise.resolve(); },
+                enablePlugin: () => Promise.resolve(),
+            } };
+            return { app, setting, opened, revealed };
+        }
+        const press = async (app: unknown): Promise<void> => {
+            all(await renderBanner(app)).find((el) => el.textContent === en.features.reloadNow)?._dispatch('click');
+            await new Promise((r) => setTimeout(r, 0));
+        };
+
+        it('opens the page again after the reload, at the features', async () => {
+            const w = settingsWindow();
+            await press(w.app);
+            expect(w.opened).toEqual(['ai-organiser']);
+            expect(w.revealed).toEqual([['features', 'features']]);
+        });
+
+        it('leaves the person alone who closed the window or went to another page meanwhile', async () => {
+            for (const during of [(s: { modalEl: { isConnected: boolean } }) => { s.modalEl.isConnected = false; }, (s: { activeTab: unknown }) => { s.activeTab = { id: 'other' }; }]) {
+                const w = settingsWindow(during);
+                await press(w.app);
+                expect(w.opened).toEqual([]);
+            }
+        });
+
+        it('does not open the settings when they were not open, or when the plugin did not start again', async () => {
+            const w = settingsWindow();
+            w.setting.activeTab = null;
+            await press(w.app);
+            expect(w.opened).toEqual([]);
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            const failing = settingsWindow();
+            failing.app.plugins.enablePlugin = () => Promise.reject(new Error('no'));
+            await press(failing.app);
+            expect(failing.opened).toEqual([]);
+        });
+    });
 });

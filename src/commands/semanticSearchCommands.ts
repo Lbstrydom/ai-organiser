@@ -9,7 +9,7 @@ import AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
 import { noticeWithSettingsLink } from '../utils/noticeUtils';
-import { embeddingUnavailableText } from '../services/embeddings/embeddingUnavailable';
+import { searchProblem } from '../services/embeddings/embeddingUnavailable';
 import { ManageIndexModal } from '../ui/modals/ManageIndexModal';
 import { FolderScopePickerModal } from '../ui/modals/FolderScopePickerModal';
 import { SearchResult } from '../services/vector/types';
@@ -194,6 +194,14 @@ class SemanticSearchResultsModal extends Modal {
                 this.plugin.embeddingService ||
                 (this.plugin.llmService as { getEmbeddingService?: () => import('../services/embeddings/types').IEmbeddingService | null | undefined }).getEmbeddingService?.();
 
+            // Before the question goes anywhere, also not to the main AI below.
+            const known = this.plugin.embeddingService ? searchProblem(this.plugin, '') : null;
+            if (known) {
+                this.resultsDiv.empty();
+                this.resultsDiv.createEl('p', { text: known, cls: 'ai-organiser-warning' });
+                return;
+            }
+
             // Determine search query: optionally expand with LLM
             let searchQuery = this.query.trim();
             if (this.expandToggle.checked) {
@@ -235,6 +243,12 @@ class SemanticSearchResultsModal extends Modal {
 
             // Refresh results display
             this.resultsDiv.empty();
+            // The first search of a session can be what shows that another model made the index.
+            const problem = this.results.length === 0 ? searchProblem(this.plugin, this.plugin.t.modals.unifiedChat.embeddingMissing) : null;
+            if (problem) {
+                this.resultsDiv.createEl('p', { text: problem, cls: 'ai-organiser-warning' });
+                return;
+            }
             this.displayResults(this.resultsDiv);
         } catch (error) {
             new Notice('Search error: ' + (error instanceof Error ? error.message : String(error)), 5000);
@@ -718,8 +732,9 @@ export function registerSemanticSearchCommands(plugin: AIOrganiserPlugin): void 
             }
 
             // Without a service a search finds nothing and would read as "no results".
-            if (!plugin.embeddingService) {
-                noticeWithSettingsLink(plugin, embeddingUnavailableText(plugin, plugin.t.modals.unifiedChat.embeddingMissing));
+            const problem = searchProblem(plugin, plugin.t.modals.unifiedChat.embeddingMissing);
+            if (problem) {
+                noticeWithSettingsLink(plugin, problem);
                 return;
             }
 

@@ -47,6 +47,9 @@ export function makeHarness(settings: Record<string, unknown> = {}): Harness {
             getTrackedFiles: () => hashes,
             clear: () => hashes.clear(),
         }),
+        accepts: () => true,
+        confirmModel: async () => true,
+        getMetadata: async () => ({ totalDocuments: docs.size }),
         getDocumentsByFile: vi.fn(async (p: string) => docs.get(p) ?? []),
         remove: vi.fn(async (ids: string[]) => {
             for (const [p, list] of docs) docs.set(p, list.filter((d) => !ids.includes(d.id)));

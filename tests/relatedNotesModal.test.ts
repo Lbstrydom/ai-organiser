@@ -40,7 +40,7 @@ function makeModal() {
     modal.listEl = { empty: vi.fn() };
     const rendered: string[][] = [];
     modal.renderResults = () => { rendered.push(modal.results.map((r: any) => r.document.filePath)); };
-    return { app, modal, requests, status, rendered };
+    return { app, modal, requests, status, rendered, plugin };
 }
 
 beforeEach(() => { notices.length = 0; });
@@ -75,6 +75,16 @@ describe('RelatedNotesModal requests', () => {
         await first;
 
         expect(status.at(-1)).toBe('');
+    });
+
+    it('says that another model made the index when the search itself shows it', async () => {
+        const { modal, requests, status, plugin } = makeModal();
+        const run = modal.fetchRelatedNotes();
+        await flush();
+        (plugin as any).vectorStoreService = { madeByOtherModel: true };
+        requests[0].resolve([]);
+        await run;
+        expect(status.at(-1)).toContain(en.guidance['search-index-other-model'].message);
     });
 
     it('writes nothing after the window closed', async () => {

@@ -27,9 +27,9 @@ export type ReloadErrorCode = 'activation-reload-unsupported' | 'activation-reen
 /**
  * Start the reload. `ok` means the disable was started; the enable follows it. Returns
  * `activation-reload-unsupported` (nothing was touched) when the internal API is missing or the
- * disable throws synchronously, so the caller can fall back to "reload Obsidian".
+ * disable throws synchronously, so the caller can fall back to "reload Obsidian". `reopen` runs when the plugin is on again.
  */
-export function reloadSelf(app: unknown, pluginId: string, reenableFailedNotice: string, onFailed?: () => void): Result<'started'> {
+export function reloadSelf(app: unknown, pluginId: string, reenableFailedNotice: string, onFailed?: () => void, reopen?: () => void): Result<'started'> {
     const plugins = pluginManager(app);
     if (!plugins) return err('activation-reload-unsupported');
     let disabling: Promise<unknown>;
@@ -39,12 +39,16 @@ export function reloadSelf(app: unknown, pluginId: string, reenableFailedNotice:
         logger.warn('Core', 'disablePlugin threw; not reloading', e);
         return err('activation-reload-unsupported');
     }
+    let started = false;
     void Promise.resolve(disabling)
         .then(() => plugins.enablePlugin(pluginId))
+        .then(() => { started = true; })
         .catch((e: unknown) => {
             logger.error('Core', 'AI Organiser did not start again after the reload', e);
             new Notice(reenableFailedNotice, 0);
             onFailed?.();
-        });
+        })
+        .then(() => { if (started) reopen?.(); })
+        .catch((e: unknown) => logger.warn('Core', 'The settings page could not be opened again after the reload', e));
     return ok('started');
 }

@@ -1542,7 +1542,7 @@ export class LLMSettingsSection extends BaseSettingSection {
 
     private hasPlainTextKeys(): boolean {
         const settings = this.plugin.settings;
-        if (settings.cloudApiKey ||
+        if ((settings.cloudApiKey && !isAzureMode(settings)) ||
             settings.embeddingApiKey ||
             settings.youtubeGeminiApiKey ||
             settings.pdfApiKey ||

@@ -303,7 +303,6 @@ esbuild.build({
   treeShaking: true,
   outfile: "main.js",
   loader: {
-    ".wasm": "binary",
     ".md": "text"
   }
 }).then(() => {

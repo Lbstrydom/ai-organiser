@@ -17,6 +17,8 @@ import {
     type MigrationResult,
     type MigrationEntry,
 } from '../core/secretIds';
+import { isAzureMode } from './azure/endpointResolver';
+import { labelSearchKey } from './apiKeyHelpers';
 import { logger } from '../utils/logger';
 
 /**
@@ -188,7 +190,8 @@ export class SecretStorageService implements ISecretStorageService {
         if (plainTextFallback) {
             if (plainTextFallback.primaryKey) return plainTextFallback.primaryKey;
             if (plainTextFallback.providerKey) return plainTextFallback.providerKey;
-            if (mainKeyAllowed && plainTextFallback.mainCloudKey) return plainTextFallback.mainCloudKey;
+            // With Azure as the main AI the main key field is not shown: a key in there is a personal one.
+            if (mainKeyAllowed && !isAzureMode(this.plugin.settings) && plainTextFallback.mainCloudKey) return plainTextFallback.mainCloudKey;
         }
 
         return null;
@@ -212,8 +215,29 @@ export class SecretStorageService implements ISecretStorageService {
         const settings = this.plugin.settings;
 
         try {
-            // Migrate main cloud API key
-            if (settings.cloudApiKey) {
+            // Migrate embedding API key. First: a copy of another key is recognised only while that key is still in the settings.
+            if (settings.embeddingApiKey) {
+                try {
+                    await this.setSecret(PLUGIN_SECRET_IDS.EMBEDDING, settings.embeddingApiKey);
+                    // Before the key leaves the settings: without its company it could go to the next one chosen.
+                    await labelSearchKey(this.plugin);
+                    settings.embeddingApiKey = '';
+                    entries.push({
+                        field: 'embeddingApiKey',
+                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
+                        success: true,
+                    });
+                } catch {
+                    entries.push({
+                        field: 'embeddingApiKey',
+                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
+                        success: false,
+                    });
+                }
+            }
+
+            // Migrate main cloud API key. Not with Azure as the main AI: a key left in this field is not an Azure key.
+            if (settings.cloudApiKey && !isAzureMode(settings)) {
                 const provider = settings.cloudServiceType;
                 const secretId = PROVIDER_TO_SECRET_ID[provider];
                 if (secretId) {
@@ -258,25 +282,6 @@ export class SecretStorageService implements ISecretStorageService {
                             }
                         }
                     }
-                }
-            }
-
-            // Migrate embedding API key
-            if (settings.embeddingApiKey) {
-                try {
-                    await this.setSecret(PLUGIN_SECRET_IDS.EMBEDDING, settings.embeddingApiKey);
-                    settings.embeddingApiKey = '';
-                    entries.push({
-                        field: 'embeddingApiKey',
-                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
-                        success: true,
-                    });
-                } catch {
-                    entries.push({
-                        field: 'embeddingApiKey',
-                        secretId: PLUGIN_SECRET_IDS.EMBEDDING,
-                        success: false,
-                    });
                 }
             }
 

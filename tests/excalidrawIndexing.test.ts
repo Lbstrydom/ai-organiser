@@ -7,7 +7,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
-vi.mock('../src/services/vector/voyVectorStore', () => ({ VoyVectorStore: class {} }));
 
 import { createContentHash } from '../src/services/vector/hashUtils';
 import { drawingNote, BLOB_PROBE } from './helpers/excalidrawFixture';

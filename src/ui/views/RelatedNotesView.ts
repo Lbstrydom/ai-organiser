@@ -10,7 +10,7 @@ import { logger } from '../../utils/logger';
 import AIOrganiserPlugin from '../../main';
 import { RAGService } from '../../services/ragService';
 import { isFeatureEnabled } from '../../services/featureService';
-import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
+import { searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { SearchResult } from '../../services/vector/types';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
 
@@ -334,8 +334,9 @@ export class RelatedNotesView extends ItemView {
             return;
         }
 
-        if (!this.plugin.embeddingService) {
-            this.renderDisabledState(embeddingUnavailableText(this.plugin, 'Embedding service not configured - check API key in settings'));
+        const problem = searchProblem(this.plugin, 'Embedding service not configured - check API key in settings');
+        if (problem) {
+            this.renderDisabledState(problem);
             return;
         }
 
@@ -366,7 +367,6 @@ export class RelatedNotesView extends ItemView {
 
         try {
             this.state.isLoading = true;
-            this.state.currentFilePath = currentFile.path;
             this.state.error = undefined;
             this.renderLoadingState();
 
@@ -391,6 +391,14 @@ export class RelatedNotesView extends ItemView {
             );
             if (mine !== this.searchToken) return;
 
+            // The first search of a session can be what shows that another model made the index.
+            const found = results.length === 0 ? searchProblem(this.plugin, 'Embedding service not configured - check API key in settings') : null;
+            if (found) {
+                this.renderDisabledState(found);
+                return;
+            }
+
+            this.state.currentFilePath = currentFile.path;
             this.state.results = results;
             this.state.timestamp = Date.now();
             this.state.lastFetchedScope = scope;

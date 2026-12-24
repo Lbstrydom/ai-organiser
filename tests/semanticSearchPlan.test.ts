@@ -9,9 +9,8 @@ vi.mock('../src/services/embeddings', () => ({
         unavailableReason: 'none',
     }))
 }));
-vi.mock('../src/services/vector/voyVectorStore', () => ({
-    VoyVectorStore: class {}
-}));
+
+vi.stubGlobal('window', globalThis);
 
 import AIOrganiserPlugin from '../src/main';
 import { isFeatureEnabled } from '../src/services/featureService';
@@ -73,10 +72,10 @@ describe('AIOrganiserPlugin.saveSettings', () => {
         expect(clearSpy).not.toHaveBeenCalled();
     });
 
-    it('clears index when embedding settings change', async () => {
+    it.each([[true, 1], [false, 0]])('clears index when embedding settings change; automatic indexing %s builds it again %i times', async (autoIndexNewNotes, builds) => {
         const app = new App();
         const plugin = new AIOrganiserPlugin(app as any, { id: 'test', version: '1.0.0', name: 'Test', author: 'Test', minAppVersion: '0.0.0', description: 'Test' });
-        plugin.settings = { ...DEFAULT_SETTINGS, enableSemanticSearch: true };
+        plugin.settings = { ...DEFAULT_SETTINGS, enableSemanticSearch: true, featureFlags: { 'semantic-search': true }, autoIndexNewNotes };
         (plugin as any).lastEmbeddingConfig = {
             provider: plugin.settings.embeddingProvider,
             model: plugin.settings.embeddingModel,
@@ -101,6 +100,7 @@ describe('AIOrganiserPlugin.saveSettings', () => {
 
         expect(updateEmbeddingService).toHaveBeenCalled();
         expect(clearSpy).toHaveBeenCalled();
+        expect(rebuildVault).toHaveBeenCalledTimes(builds);
     });
 });
 
@@ -164,6 +164,7 @@ describe('VectorStoreService rename behavior', () => {
         const app = new App();
         const service = new VectorStoreService(app as any, { ...DEFAULT_SETTINGS }, mockEmbeddingService());
         const vectorStore = {
+            accepts: () => true,
             removeFile: vi.fn(),
             renameFile: vi.fn()
         };
@@ -189,6 +190,7 @@ describe('VectorStoreService rename behavior', () => {
         const app = new App();
         const service = new VectorStoreService(app as any, { ...DEFAULT_SETTINGS }, null);
         const vectorStore = {
+            accepts: () => true,
             removeFile: vi.fn(),
             renameFile: vi.fn()
         };
@@ -400,9 +402,7 @@ describe('VectorStoreService indexVault does NOT reset warning flag', () => {
 // ─── Review Fix Tests ───
 
 describe('SimpleVectorStore version stamp with empty embeddings', () => {
-    it('still stamps version when doc has no embedding (SimpleVectorStore has no Voy)', async () => {
-        // SimpleVectorStore doesn't use Voy — it always stamps version unconditionally.
-        // This is correct because SimpleVectorStore is the fallback in-memory store.
+    it('keeps the old version when a piece has no vector, because it cannot be found', async () => {
         const store = new SimpleVectorStore();
         (store as any).metadata.version = '1.0.0';
 
@@ -423,7 +423,7 @@ describe('SimpleVectorStore version stamp with empty embeddings', () => {
         }]);
 
         const metadata = await store.getMetadata();
-        expect(metadata.version).toBe(INDEX_SCHEMA_VERSION);
+        expect(metadata.version).toBe('1.0.0');
     });
 });
 

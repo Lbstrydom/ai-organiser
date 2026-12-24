@@ -8,6 +8,7 @@ import { getOpenAIChatEndpoint, getClaudeMessagesEndpoint, isAzureMode } from '.
 import { getAzureApiKey } from './azure/azureKey';
 import { resolveAzureCapability, capabilityChoice } from './azure/resolveAzureCapability';
 import { assertAllowed } from './azure/audioProviderPolicy';
+import { companyByShape, companyLabel, keyMayGoTo, labelledCompany } from './keyCompany';
 import { logger } from '../utils/logger';
 import type { ResolvedTranscriptionConfig } from './audioTranscriptionService';
 
@@ -141,6 +142,8 @@ export function resolvePlainTextKey(
     }
     const providerKey = settings.providerSettings?.[provider]?.apiKey;
     if (providerKey) return providerKey;
+    // Azure has a key field of its own, and never shows the main key field: a key in there is a personal one.
+    if (provider === 'azure-claude' || provider === 'azure-openai') return settings.azureApiKey || null;
     if (settings.cloudServiceType === provider && settings.cloudApiKey) {
         return settings.cloudApiKey;
     }
@@ -162,9 +165,27 @@ async function keysOfOtherCompanies(plugin: AIOrganiserPlugin, settings: AIOrgan
     const keys = new Set<string>();
     for (const p of others) {
         const stored = PROVIDER_TO_SECRET_ID[p] ? await plugin.secretStorageService.getProviderKey(p) : null;
-        for (const key of [stored, resolvePlainTextKey(settings, p)]) if (key) keys.add(key);
+        // What the lookup finds first, and the main key behind it: the two can differ. With Azure as the main AI that field holds a personal key.
+        const main = settings.cloudServiceType === p && !isAzureMode(settings) ? settings.cloudApiKey : null;
+        for (const key of [stored, resolvePlainTextKey(settings, p), main]) if (key) keys.add(key);
     }
+    if (target === 'azure-openai' && settings.cloudApiKey) keys.add(settings.cloudApiKey);
     return keys;
+}
+
+/**
+ * Store which company the search key belongs to. `typed`: the person has just entered it for the company search uses now. Otherwise a key
+ * without a company gets that company, unless it is a copy of another company's key. Nothing is recorded while search does not use the key.
+ */
+export async function labelSearchKey(plugin: AIOrganiserPlugin, typed = false): Promise<void> {
+    const { settings, secretStorageService: secrets } = plugin;
+    const key = await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING);
+    if (!key || (!typed && await labelledCompany(await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY), key))) return;
+    const provider = settings.embeddingProvider;
+    const inUse = provider !== 'ollama' && provider !== 'local-onnx' && !(provider === 'openai' && isAzureMode(settings));
+    let company = companyByShape(key);
+    if (!company && inUse) company = !typed && (await keysOfOtherCompanies(plugin, settings, provider as AdapterType)).has(key) ? 'other' : provider;
+    if (company) await secrets.setSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY, await companyLabel(company, key));
 }
 
 /**
@@ -172,7 +193,7 @@ async function keysOfOtherCompanies(plugin: AIOrganiserPlugin, settings: AIOrgan
  * AI IS that company. Null when there is none. In Azure mode OpenAI embeddings use the Azure key, else a search key typed in the settings.
  *
  * Versions without secret storage copied a main or provider key into the search key, where it stayed when a company was
- * changed. A search key that is another company's stored key is such a copy, and is skipped.
+ * changed. A search key that is another company's stored key is such a copy, and is skipped. So is one whose own company is known to be another.
  */
 export async function getEmbeddingApiKey(
     plugin: AIOrganiserPlugin,
@@ -182,7 +203,9 @@ export async function getEmbeddingApiKey(
     if (provider === 'openai' && isAzureMode(settings)) {
         const azureKey = await getAzureApiKey(plugin, 'azure-openai');
         if (azureKey || !settings.embeddingApiKey) return azureKey;
-        return (await keysOfOtherCompanies(plugin, settings, 'azure-openai')).has(settings.embeddingApiKey) ? null : settings.embeddingApiKey;
+        const foreign = !await keyMayGoTo('azure-openai', settings.embeddingApiKey, await plugin.secretStorageService.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY))
+            || (await keysOfOtherCompanies(plugin, settings, 'azure-openai')).has(settings.embeddingApiKey);
+        return foreign ? null : settings.embeddingApiKey;
     }
 
     // Voyage has no chat provider, so it is not an AdapterType; the lookups below then find nothing for it.
@@ -190,12 +213,14 @@ export async function getEmbeddingApiKey(
     const secrets = plugin.secretStorageService;
     const searchSecret = await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING);
     const foreign = searchSecret || settings.embeddingApiKey ? await keysOfOtherCompanies(plugin, settings, target) : new Set<string>();
+    const label = await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY);
+    const mine = async (value: string): Promise<boolean> => !foreign.has(value) && await keyMayGoTo(target, value, label);
     const key = await secrets.resolveApiKey({
-        primaryId: searchSecret && foreign.has(searchSecret) ? undefined : PLUGIN_SECRET_IDS.EMBEDDING,
+        primaryId: searchSecret && await mine(searchSecret) ? PLUGIN_SECRET_IDS.EMBEDDING : undefined,
         providerFallback: target,
         useMainKeyFallback: settings.cloudServiceType === target,
         plainTextFallback: {
-            primaryKey: foreign.has(settings.embeddingApiKey) ? undefined : settings.embeddingApiKey,
+            primaryKey: settings.embeddingApiKey && await mine(settings.embeddingApiKey) ? settings.embeddingApiKey : undefined,
             providerKey: settings.providerSettings?.[target]?.apiKey,
             mainCloudKey: settings.cloudApiKey,
         },
@@ -648,12 +673,11 @@ export async function checkMainProviderConfigured(
 
     const provider = settings.cloudServiceType;
     const secretStorage = plugin.secretStorageService;
-    const key = secretStorage.isAvailable()
-        ? await secretStorage.getProviderKey(provider)
-        : null;
-
-    const plainTextKey = settings.providerSettings?.[provider]?.apiKey || settings.cloudApiKey;
-    if (!key && !plainTextKey) {
+    const key = provider === 'azure-claude' || provider === 'azure-openai'
+        ? await getAzureApiKey(plugin, provider)
+        : (secretStorage.isAvailable() ? await secretStorage.getProviderKey(provider) : null)
+            || settings.providerSettings?.[provider]?.apiKey || settings.cloudApiKey;
+    if (!key) {
         const label = provider.charAt(0).toUpperCase() + provider.slice(1);
         return `No API key configured for ${label}. Open Settings → AI Provider to add one.`;
     }

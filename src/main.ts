@@ -96,7 +96,7 @@ import { IEmbeddingService, createEmbeddingServiceFromSettings } from './service
 import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
 import { PLUGIN_SECRET_IDS } from './core/secretIds';
-import { getAzureApiKey, getEmbeddingApiKey, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
+import { getAzureApiKey, getEmbeddingApiKey, labelSearchKey, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
 import { embeddingUnavailableText } from './services/embeddings/embeddingUnavailable';
 import { isAzureMode, getOpenAIEmbeddingsEndpoint } from './services/azure/endpointResolver';
 import { ProviderProfile, resolveProviderProfile } from './services/providerProfile';
@@ -679,6 +679,10 @@ export default class AIOrganiserPlugin extends Plugin {
                 await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
             }
             if (stale()) return true;
+            // A key that arrives later can bring another model than the one that made the index: the index is kept, and the person is told once.
+            if (surfaceDenials && this.vectorStoreService?.madeByOtherModel) {
+                new Notice(formatGuidance(describeError(this.t, 'search-index-other-model')), 12000);
+            }
             // A deliberate no-service state (not consented, no key, unsupported model) is "nothing to build": recorded, no
             // retry, no notice. Only a genuine failure (load failed, factory threw) keeps the retry and is reported.
             if (!service && (unavailableReason === 'local-onnx-load-failed' || unavailableReason === 'creation-failed')) return false;
@@ -769,7 +773,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     /**
-     * Lazily initialize the visual-search lane (Phase 6): repository (second Voy index) +
+     * Lazily initialize the visual-search lane (Phase 6): repository (second index) +
      * pointer queue + index service, registered as a consumer on the Phase-1 lifecycle
      * coordinator (C16) and on host-note events (C24). No-op unless the feature is enabled
      * AND the DP-2 selector reports a ready backend (probe green / BYO key present).
@@ -1273,6 +1277,9 @@ export default class AIOrganiserPlugin extends Plugin {
 
     public async onload(): Promise<void> {
         await this.loadSettings();
+        // Before anything can change the search company: from now on it is known whose key this is.
+        await labelSearchKey(this).catch((e: unknown) => logger.warn('Core', 'The company of the search key could not be stored', e));
+        this.registerEvent(this.app.workspace.on('quit', (tasks) => { tasks.add(async () => { await this.vectorStoreService?.saveIndex(); }); }));
         this.consentWatch = createConsentStaleWatch(() => this.settings, () => showGuidance(this, 'plaud-process-consent-stale'));
         // Protected folders apply from the first moment settings exist, before any service starts.
         setActiveProtection(() => this.settings);
