@@ -3,8 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import { BaseSettingSection } from './BaseSettingSection';
 import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
-import { getEmbeddingApiKey, resolvePlainTextKey } from '../../services/apiKeyHelpers';
-import type { AdapterType } from '../../services/adapters';
+import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
 import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { classifyEmbeddingAvailability } from '../../services/embeddings/embeddingServiceFactory';
 import { isAzureMode } from '../../services/azure/endpointResolver';
@@ -19,7 +18,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
     async display(): Promise<void> {
         const { containerEl, plugin } = this;
         const t = plugin.t;
-        const hasSecretStorage = plugin.secretStorageService.isAvailable();
         if (!this.sectionEl) {
             this.sectionEl = containerEl.createDiv({ cls: 'ai-organiser-semantic-search-settings-section' });
         }
@@ -119,14 +117,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     const newDefault = this.getDefaultEmbeddingModel(value);
                     if (!plugin.settings.embeddingModel || plugin.settings.embeddingModel === previousDefault) {
                         plugin.settings.embeddingModel = newDefault;
-                    }
-
-                    // Auto-fill embedding API key if blank, using provider-specific or cloud key
-                    if (!hasSecretStorage && !plugin.settings.embeddingApiKey) {
-                        const fallbackKey = resolvePlainTextKey(plugin.settings, value as AdapterType);
-                        if (fallbackKey) {
-                            plugin.settings.embeddingApiKey = fallbackKey;
-                        }
                     }
 
                     void plugin.saveSettings();

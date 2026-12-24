@@ -1,7 +1,7 @@
 import type AIOrganiserPlugin from '../main';
-import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../core/secretIds';
+import { PLUGIN_SECRET_IDS, PROVIDER_TO_SECRET_ID, STANDARD_SECRET_IDS } from '../core/secretIds';
 import type { AdapterType } from './adapters';
-import { PROVIDER_DEFAULT_MODEL, PROVIDER_ENDPOINT } from './adapters/providerRegistry';
+import { ALL_ADAPTERS, PROVIDER_DEFAULT_MODEL, PROVIDER_ENDPOINT } from './adapters/providerRegistry';
 import type { AIOrganiserSettings } from '../core/settings';
 import { extractHost } from '../utils/smallHelpers';
 import { getOpenAIChatEndpoint, getClaudeMessagesEndpoint, isAzureMode } from './azure/endpointResolver';
@@ -147,12 +147,26 @@ export function resolvePlainTextKey(
     return null;
 }
 
+/** Every stored key of a company other than the search company: `target`, Vertex for Gemini, or a compatible service at its address. */
+async function keysOfOtherCompanies(plugin: AIOrganiserPlugin, settings: AIOrganiserSettings, target: AdapterType): Promise<Set<string>> {
+    const compatibleHost = settings.cloudServiceType === 'openai-compatible' ? extractHost(settings.cloudEndpoint) : '';
+    const others = ALL_ADAPTERS.filter((p) => p !== target
+        && !(p === 'vertex' && target === 'gemini')
+        && !(p === 'openai-compatible' && !!compatibleHost && compatibleHost === extractHost(PROVIDER_ENDPOINT[target] ?? '')));
+    const keys = new Set<string>();
+    for (const p of others) {
+        const stored = PROVIDER_TO_SECRET_ID[p] ? await plugin.secretStorageService.getProviderKey(p) : null;
+        for (const key of [stored, resolvePlainTextKey(settings, p)]) if (key) keys.add(key);
+    }
+    return keys;
+}
+
 /**
  * The key for search (text embeddings): the search key, then a key of the search company, then the main key when the main
  * AI IS that company. Null when there is none. In Azure mode OpenAI embeddings use the Azure key and nothing else.
  *
- * Versions without secret storage copied the main key into the search key, whatever its company. Such a copy is skipped.
- * It is no copy when both are one company: a compatible service at the search company's own address, or Vertex and Gemini.
+ * Versions without secret storage copied a main or provider key into the search key, where it stayed when a company was
+ * changed. A search key that is another company's stored key is such a copy, and is skipped.
  */
 export async function getEmbeddingApiKey(
     plugin: AIOrganiserPlugin,
@@ -161,27 +175,21 @@ export async function getEmbeddingApiKey(
     const provider = settings.embeddingProvider;
     if (provider === 'openai' && isAzureMode(settings)) return await getAzureApiKey(plugin, 'azure-openai');
 
-    const secrets = plugin.secretStorageService;
-    const main = settings.cloudServiceType;
     // Voyage has no chat provider, so it is not an AdapterType; the lookups below then find nothing for it.
     const target = provider as AdapterType;
-    const resolve = (skip?: string): Promise<string | null> => secrets.resolveApiKey({
-        primaryId: skip ? undefined : PLUGIN_SECRET_IDS.EMBEDDING,
+    const secrets = plugin.secretStorageService;
+    const searchSecret = await secrets.getSecret(PLUGIN_SECRET_IDS.EMBEDDING);
+    const foreign = searchSecret || settings.embeddingApiKey ? await keysOfOtherCompanies(plugin, settings, target) : new Set<string>();
+    return await secrets.resolveApiKey({
+        primaryId: searchSecret && foreign.has(searchSecret) ? undefined : PLUGIN_SECRET_IDS.EMBEDDING,
         providerFallback: target,
-        useMainKeyFallback: main === target,
+        useMainKeyFallback: settings.cloudServiceType === target,
         plainTextFallback: {
-            primaryKey: settings.embeddingApiKey === skip ? undefined : settings.embeddingApiKey,
+            primaryKey: foreign.has(settings.embeddingApiKey) ? undefined : settings.embeddingApiKey,
             providerKey: settings.providerSettings?.[target]?.apiKey,
             mainCloudKey: settings.cloudApiKey,
         },
     });
-
-    const key = await resolve();
-    const sameCompany = main === target || (main === 'vertex' && target === 'gemini')
-        || (main === 'openai-compatible' && !!PROVIDER_ENDPOINT[target] && extractHost(settings.cloudEndpoint) === extractHost(PROVIDER_ENDPOINT[target]));
-    if (!key || sameCompany) return key;
-    const mainKey = await secrets.getProviderKey(main) || resolvePlainTextKey(settings, main);
-    return key === mainKey ? await resolve(key) : key;
 }
 
 /**

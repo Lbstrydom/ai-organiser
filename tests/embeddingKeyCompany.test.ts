@@ -113,6 +113,17 @@ describe('search never borrows the main key of another company', () => {
             { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN }))).toBe('FAKE-OWN');
     });
 
+    it('a copy left from an earlier main AI or search provider is not used either', async () => {
+        // The Claude key was copied into search; then the main AI became Gemini, or OpenAI itself.
+        const copied = { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN, [PLUGIN_SECRET_IDS.EMBEDDING]: MAIN };
+        await embedNote(makePlugin({ cloudServiceType: 'gemini', embeddingProvider: 'openai' }, { ...copied, [STANDARD_SECRET_IDS.GOOGLE_AI]: 'FAKE-GEMINI' }));
+        // An OpenAI key was copied into search; then search moved to Cohere.
+        await embedNote(makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'cohere', embeddingApiKey: MAIN, providerSettings: { openai: { apiKey: MAIN } } }));
+        expect(h.requests).toEqual([]);
+        await embedNote(makePlugin({ cloudServiceType: 'openai', embeddingProvider: 'openai' }, { ...copied, [STANDARD_SECRET_IDS.OPENAI]: 'FAKE-OPENAI' }));
+        expect(h.requests.map((r) => r.headers?.Authorization)).toEqual(['Bearer FAKE-OPENAI']);
+    });
+
     it('a main company changed during the key lookup does not hand its key over', async () => {
         const plugin = makePlugin({ cloudServiceType: 'openai', embeddingProvider: 'openai' }, { [STANDARD_SECRET_IDS.ANTHROPIC]: MAIN });
         const lookup = getEmbeddingApiKey(plugin);
