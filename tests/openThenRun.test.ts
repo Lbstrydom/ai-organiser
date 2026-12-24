@@ -5,7 +5,7 @@ import { openThenRun } from '../src/ui/openThenRun';
 
 const file = (path: string) => Object.assign(new TFile(), { path, extension: 'md' });
 
-interface Leaf { path: string | null; view: unknown; deferred: boolean; mode: string; openFile: ReturnType<typeof vi.fn>; loadIfDeferred: ReturnType<typeof vi.fn>; getViewState: () => unknown; setViewState: ReturnType<typeof vi.fn> }
+interface Leaf { path: string | null; view: unknown; deferred: boolean; readonly isDeferred: boolean; mode: string; openFile: ReturnType<typeof vi.fn>; loadIfDeferred: ReturnType<typeof vi.fn>; getViewState: () => unknown; setViewState: ReturnType<typeof vi.fn> }
 
 /** A workspace with tabs. `getLeaf(false)` gives the tab in front, or a new one while that one is pinned. */
 function world(tabs: Array<{ file: TFile | null; deferred?: boolean; mode?: string; cursor?: [number, number] }>, { pinned = false } = {}) {
@@ -22,7 +22,7 @@ function world(tabs: Array<{ file: TFile | null; deferred?: boolean; mode?: stri
     };
     const add = (t: { file: TFile | null; deferred?: boolean; mode?: string; cursor?: [number, number] }): Leaf => {
         const leaf: Leaf = {
-            path: t.file?.path ?? null, view: {}, deferred: t.deferred ?? false, mode: t.mode ?? 'source',
+            path: t.file?.path ?? null, view: {}, deferred: t.deferred ?? false, get isDeferred() { return leaf.deferred; }, mode: t.mode ?? 'source',
             openFile: vi.fn(async (f: TFile) => { show(leaf, f); front = leaves.indexOf(leaf); }),
             loadIfDeferred: vi.fn(async () => { if (leaf.deferred && t.file) { leaf.deferred = false; show(leaf, t.file); } }),
             getViewState: () => ({ type: 'markdown', state: { file: leaf.path, mode: leaf.mode } }),
@@ -70,6 +70,8 @@ describe('openThenRun', () => {
         expect((await openThenRun(w.app, B, needs, run)).ok).toBe(true);
         expect(w.leaves[1].loadIfDeferred).toHaveBeenCalled();
         expect(run).toHaveBeenCalledTimes(1);
+        // Nobody chose a place in it: an insert goes after the text, not above the properties
+        expect(w.cursors.get(B)).toEqual({ line: 3, ch: 'Last words'.length });
     });
     it('with the front tab pinned the note gets a tab of its own', async () => {
         const w = world([{ file: A }], { pinned: true });
@@ -121,6 +123,21 @@ describe('openThenRun', () => {
         expect((await openThenRun(w.app, B, { ...needs, editing: true }, run)).ok).toBe(false);
         expect((await openThenRun(world([{ file: B }]).app, B, { editing: false, ready: () => false }, run)).ok).toBe(false);
         expect(run).not.toHaveBeenCalled();
+    });
+    it('a note that opens for reading has its cursor after the text once it is being edited', async () => {
+        const w = world([{ file: A, mode: 'preview' }]);
+        w.know(B);
+        // The change of view puts the cursor back at the start
+        const real = w.leaves[0].setViewState.getMockImplementation() as (s: unknown) => Promise<void>;
+        w.leaves[0].setViewState.mockImplementation(async (s: unknown) => { await real(s); w.cursors.set(B, { line: 0, ch: 0 }); });
+        const at: unknown[] = [];
+        await openThenRun(w.app, B, { ...needs, editing: true }, () => { at.push(w.cursors.get(B)); });
+        expect(at).toEqual([{ line: 3, ch: 'Last words'.length }]);
+    });
+    it('an action that throws is not called a note that could not be opened', async () => {
+        const w = world([{ file: A }]);
+        w.know(B);
+        expect(await openThenRun(w.app, B, needs, () => { throw new Error('x'); })).toEqual({ ok: false, error: 'run-failed' });
     });
     it('a failing open is an error, not a throw', async () => {
         const w = world([{ file: A }]);

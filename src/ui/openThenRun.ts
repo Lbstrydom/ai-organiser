@@ -1,5 +1,5 @@
 /**
- * Errors: `changed` (another note is open by then, or the clicked one is gone), `open-failed`.
+ * Errors: `changed` (another note is open by then, or the clicked one is gone), `open-failed`, `run-failed`.
  *
  * Show the clicked note, then run something on it. For actions that write in the text, stand beside the note or take their context from
  * it. What runs reads the open note, so it runs only while the clicked note IS the open one: that is checked after every wait, and the
@@ -42,13 +42,13 @@ export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: 
     try {
         if (!same()) return err('changed');
         let leaf = leafOf(app, file);
+        // Nobody has put a cursor in a note that is loaded only now
+        const fresh = !leaf || leaf.isDeferred;
         if (leaf) await leaf.loadIfDeferred();
         else {
             const target = workspace.getLeaf(false);
             await target.openFile(file, { active: true });
             leaf = target;
-            const view = viewOf(leaf, file);
-            if (view) cursorToEnd(view);
         }
         // Somebody may have closed the tab, or gone to another note, which is then left alone
         const now = workspace.getActiveFile();
@@ -59,10 +59,17 @@ export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: 
             await leaf.setViewState({ ...state, state: { ...state.state, mode: 'source' } }, { focus: true });
         }
         if (!same() || !viewOf(leaf, file) || workspace.getActiveFile() !== file || !needs.ready()) return err('changed');
-        run();
-        return ok(undefined);
+        const view = viewOf(leaf, file);
+        if (fresh && view) cursorToEnd(view);
     } catch (e) {
         logger.error('Menu', 'A note could not be opened for its action', e);
         return err('open-failed');
+    }
+    try {
+        run();
+        return ok(undefined);
+    } catch (e) {
+        logger.error('Menu', 'An action failed on the note it opened', e);
+        return err('run-failed');
     }
 }

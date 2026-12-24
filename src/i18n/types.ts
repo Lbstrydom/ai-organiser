@@ -6546,6 +6546,7 @@ export interface Translations {
         opensNote: string;
         opensFirst: string;
         needsOpen: string;
+        needsNote: string;
     };
     activation: {
         title: string;

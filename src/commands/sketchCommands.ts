@@ -47,6 +47,9 @@ function pictureAt(plugin: AIOrganiserPlugin, event: MouseEvent): { file: TFile;
 /** The windows notes are open in */
 const documentsOf = (plugin: AIOrganiserPlugin): Document[] => [...new Set([activeDocument, ...plugin.app.workspace.getLeavesOfType('markdown').map((l) => l.view.containerEl.ownerDocument)])];
 
+/** The picture of the last right-click or long press, and the note whose text shows it: Obsidian tells its menu only the picture. */
+const lastMenu = new WeakMap<AIOrganiserPlugin, ReturnType<typeof pictureAt>>();
+
 /** The pen in the corner of any picture opens it for writing. A tap elsewhere does what it always did, but for a page of the pad: that one opens by a pen or a finger. */
 function openOnTap(plugin: AIOrganiserPlugin): void {
     const wanted = (event: MouseEvent): ReturnType<typeof pictureAt> => {
@@ -59,6 +62,7 @@ function openOnTap(plugin: AIOrganiserPlugin): void {
     // The editor shows the link instead of the picture as soon as the button goes down
     const listenIn = (doc: Document): void => {
         plugin.registerDomEvent(doc, 'mousedown', (event) => { if (wanted(event)?.corner) stop(event); }, { capture: true });
+        plugin.registerDomEvent(doc, 'contextmenu', (event) => { lastMenu.set(plugin, pictureAt(plugin, event)); }, { capture: true });
         plugin.registerDomEvent(doc, 'click', (event) => {
             const at = wanted(event);
             if (!at) return;
@@ -100,7 +104,9 @@ export function registerSketchCommands(plugin: AIOrganiserPlugin): void {
         // Only a click on the picture in a note is about that note, and it is the note of the click, whatever is open when the item is chosen
         const at = target.kind === 'file' && target.link ? plugin.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path ?? null : null;
         // A note shown in this one: this note does not show the picture itself, so nothing in it changes
-        const note = at !== null && plugin.app.metadataCache.resolvedLinks[at]?.[file.path] ? at : null;
+        const clicked = lastMenu.get(plugin);
+        const holds = at !== null && plugin.app.metadataCache.resolvedLinks[at]?.[file.path] ? at : null;
+        const note = at !== null && clicked?.file === file ? clicked.note : holds;
         const run = (): Promise<void> => openPage(plugin, file, note);
         return [{ id: 'open-sketch-page', title: isWrittenPage(file.path) ? t.writeOn : t.writeOnPicture, icon: 'pen-tool', run }];
     });

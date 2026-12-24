@@ -23,6 +23,13 @@ describe('readTextMarks', () => {
     it('a large note is an ordinary note, also when it is nearly all links', () => {
         expect(readTextMarks(`${VIDEO}\n`.repeat(400))).toMatchObject({ webLinks: true, mostlyLink: false });
     });
+    it('counts the size in bytes, as the file has it: the same answer when it is read ahead and when it is open', () => {
+        const at = (n: number): string => `---\nnote: ${'ä'.repeat(n)}\n---\n${VIDEO}`;
+        const room = (LINK_NOTE_MAX_SIZE - at(0).length) / 2;
+        expect(readTextMarks(at(Math.floor(room))).mostlyLink).toBe(true);
+        expect(at(Math.floor(room) + 1).length).toBeLessThan(LINK_NOTE_MAX_SIZE);
+        expect(readTextMarks(at(Math.floor(room) + 1)).mostlyLink).toBe(false);
+    });
     it('a long article with a video at its end is not', () => {
         expect(readTextMarks(`${'word '.repeat(4000)}\n${VIDEO}`)).toEqual({ webLinks: true, storyline: false, mostlyLink: false });
     });

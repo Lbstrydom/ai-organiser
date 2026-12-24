@@ -2169,13 +2169,17 @@ export default class AIOrganiserPlugin extends Plugin {
     public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[]; file?: TFile | null }, openSections: readonly string[] = []): void {
         const context = scope ?? this.openContext();
         const categories = buildCommandCategories(this.t, (commandId: string) => {
-            // Opened for one note or file: an action found by searching works on that one too, or says why it does not
-            if (scope?.file) {
+            // Opened for a note, file, folder or several files: an action found by searching works on that too, or says why it does not
+            if (scope) {
                 const id = commandId.replace(/^ai-organiser:/, '');
                 const own = scope.items.find((i) => i.id === id);
                 if (own) { own.run(); return; }
                 const def = ACTION_BY_ID.get(id);
-                if (def && readsOpenNote(def) && this.app.workspace.getActiveFile() !== scope.file) { new Notice(this.t.pluginMenu.needsOpen.replace('{name}', () => scope.label), 8000); return; }
+                if (def && readsOpenNote(def) && (!scope.file || this.app.workspace.getActiveFile() !== scope.file)) {
+                    const m = this.t.pluginMenu;
+                    new Notice(scope.file?.extension === 'md' ? m.needsOpen.replace('{name}', () => scope.label) : m.needsNote, 8000);
+                    return;
+                }
             }
             // Execute the command via Obsidian's command system
             // @ts-ignore - commands API is internal but stable
@@ -2401,7 +2405,7 @@ export default class AIOrganiserPlugin extends Plugin {
             runOnOpen: (id, file, selection) => this.runOnActive(id, file, selection),
             runOpening: (id, file) => {
                 void openThenRun(this.app, file, { editing: needsEditing(this.app, id), ready: () => commandReady(this.app, id) }, () => this.runOnActive(id, file))
-                    .then((r) => { if (!r.ok) new Notice(r.error === 'changed' ? this.t.pluginMenu.staleTarget : this.t.messages.failedToGenerate, 6000); });
+                    .then((r) => { if (!r.ok) new Notice(r.error === 'run-failed' ? this.t.messages.failedToGenerate : this.t.pluginMenu.staleTarget, 6000); });
             },
             runCommand: (id) => runAction(this, id, { kind: 'active' }, this.runContext()),
             stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },

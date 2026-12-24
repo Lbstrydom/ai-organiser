@@ -68,7 +68,7 @@ export interface SectionLabels {
     readonly title: string;
     readonly mobileTitle: string;
     readonly searchAll: string;
-    /** Under the rows, when one of them opens the clicked note. */
+    /** Under the rows, or under those of a group, when one of them opens the clicked note. */
     readonly opensNote: string;
     readonly groups: Readonly<Record<MenuGroupId, string>>;
 }
@@ -77,12 +77,18 @@ const fill = (item: MenuItem, a: PlannedAction): MenuItem => item.setTitle(a.tit
 const fillSearch = (item: MenuItem, labels: SectionLabels, onSearch: () => void): MenuItem =>
     item.setTitle(labels.searchAll).setIcon('search').onClick(onSearch);
 
+/** Says once under these rows that one of them opens the clicked note. */
+function addOpensNote(rows: readonly PlannedAction[], labels: SectionLabels, add: (cb: (i: MenuItem) => void) => void): void {
+    if (rows.some((a) => a.opens)) add((i) => i.setTitle(labels.opensNote).setIsLabel(true));
+}
+
 function addGroups(menu: Menu, groups: readonly PlannedGroup[], labels: SectionLabels): void {
     for (const g of groups) {
         menu.addItem((item) => {
             const sub = (item.setTitle(labels.groups[g.id]).setIcon(g.icon) as unknown as SubmenuCapable).setSubmenu?.();
             if (!sub) return;
             for (const a of g.onItem) sub.addItem((i) => fill(i, a));
+            addOpensNote(g.onItem, labels, (cb) => sub.addItem(cb));
             if (g.onItem.length > 0 && g.anywhere.length > 0) sub.addSeparator();
             for (const a of g.anywhere) sub.addItem((i) => fill(i, a));
         });
@@ -121,7 +127,7 @@ export function renderPluginSection(
         }
         item.setTitle(labels.title).setIcon('ai-organiser');
         for (const a of top) sub.addItem((i) => fill(i, a));
-        if (top.some((a) => a.opens)) sub.addItem((i) => i.setTitle(labels.opensNote).setIsLabel(true));
+        addOpensNote(top, labels, (cb) => sub.addItem(cb));
         if (top.length > 0) sub.addSeparator();
         addGroups(sub, groups, labels);
         if (groups.length > 0) sub.addSeparator();
@@ -129,6 +135,7 @@ export function renderPluginSection(
     });
     if (!flat || top.length === 0) return;
     for (const a of top.slice(1)) menu.addItem((i) => fill(i.setSection(MENU_SECTION), a));
+    addOpensNote(top, labels, (cb) => menu.addItem((i) => cb(i.setSection(MENU_SECTION))));
     menu.addItem((i) => fillSearch(i.setSection(MENU_SECTION), labels, onSearch));
 }
 

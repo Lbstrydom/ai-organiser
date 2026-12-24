@@ -55,6 +55,12 @@ describe('renderPluginSection', () => {
         expect(titles(sub).slice(0, 4)).toEqual(['t1', 't2', 'Opens it', '—']);
         expect(sub.item('Opens it')).toMatchObject({ label: true });
         expect(titles(root([a('t1')]))).not.toContain('Opens it');
+        // A group says it for its own rows
+        const menu = new FakeMenu();
+        renderPluginSection(menu as never, () => ({ top: [a('t1')], more: [], groups: [{ id: 'find', icon: 'x', onItem: [{ ...a('on'), opens: true }], anywhere: [a('any')] }] }) as never, labels, vi.fn(), false);
+        const all = (menu.items[0] as FakeItem).sub!;
+        expect(titles(all)).not.toContain('Opens it');
+        expect(titles(all.item('Find and chat').sub!)).toEqual(['on', 'Opens it', '—', 'any']);
     });
     it('desktop with nothing to offer still shows the search, with no stray separator', () => {
         const menu = new FakeMenu();

@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as obsidian from 'obsidian';
-import { Platform, TFile } from 'obsidian';
+import { Platform, TFile, TFolder } from 'obsidian';
 
 const shown = vi.hoisted(() => ({ menus: [] as unknown[] }));
 vi.mock('obsidian', async (importOriginal) => {
@@ -31,6 +31,10 @@ vi.mock('../src/ui/modals/CommandPickerModal', async (importOriginal) => ({
     CommandPickerModal: class { open(): void { /* not drawn */ } },
 }));
 
+// The filing window gets the path of the note it is about
+const filed = vi.hoisted(() => ({ paths: [] as string[] }));
+vi.mock('../src/ui/modals/FileNoteModal', () => ({ FileNoteModal: class { constructor(_app: unknown, _plugin: unknown, path: string) { filed.paths.push(path); } open(): void { /* not drawn */ } } }));
+
 import { inert } from './helpers/inert';
 import AIOrganiserPlugin from '../src/main';
 import { registerCommands } from '../src/commands/index';
@@ -42,6 +46,7 @@ import { LINK_NOTE_MAX_SIZE, TextMarks } from '../src/services/textMarks';
 import { collectContributions, fileTarget, menuProviders, planForTarget, showRibbonMenu } from '../src/ui/pluginMenu';
 import { ACTION_TARGET_HANDLERS } from '../src/services/actionRunner';
 import { MarkdownView } from 'obsidian';
+import type { MenuPlan } from '../src/ui/menuPlan';
 import { FakeMenu, type FakeItem } from './helpers/fakeMenu';
 
 const MEETING = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio-note-type': 'meeting', 'aio-actions': 'pending' };
@@ -54,10 +59,12 @@ interface Note { path: string; fm?: Record<string, unknown>; text?: string; sect
 
 function world(notes: Note[], open: string | null, vaultSize = 0) {
     const base = inert();
+    /** How often the open note was asked for, by any way, and which files were looked at. */
+    const looks = { n: 0, at: new Set<string>() };
     const files = new Map<string, { file: TFile; note: Note }>();
     const add = (note: Note): void => {
         const name = note.path.split('/').pop()!;
-        const file = Object.assign(new TFile(), { path: note.path, name, basename: name.replace(/\.\w+$/, ''), extension: name.split('.').pop()!, stat: { size: (note.text ?? '').length, mtime: 1, ctime: 1 } });
+        const file: TFile = new Proxy(Object.assign(new TFile(), { path: note.path, name, basename: name.replace(/\.\w+$/, ''), extension: name.split('.').pop()!, stat: { size: (note.text ?? '').length, mtime: 1, ctime: 1 } }), { get: (t, k) => { looks.at.add(note.path); return Reflect.get(t, k) as unknown; } });
         files.set(note.path, { file, note });
     };
     notes.forEach(add);
@@ -72,9 +79,8 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     const handlers: Record<string, (...a: unknown[]) => void> = {};
     const commands: Record<string, unknown> = {};
     const executed: string[] = [];
-    const looks = { n: 0 };
     const workspace = over({
-        getActiveFile: () => { looks.n++; return openFile; }, activeEditor: openFile ? { file: openFile, editor } : null, getMostRecentLeaf: () => leaf, getLeavesOfType: () => [leaf], getLeaf: () => leaf, setActiveLeaf: () => {}, getActiveViewOfType: () => { looks.n++; return openFile ? view : null; },
+        getActiveFile: () => { looks.n++; return openFile; }, get activeEditor() { looks.n++; return openFile ? { file: openFile, editor } : null; }, getMostRecentLeaf: () => { looks.n++; return leaf; }, getLeavesOfType: () => [leaf], getLeaf: () => leaf, setActiveLeaf: () => {}, getActiveViewOfType: () => { looks.n++; return openFile ? view : null; },
         on: (name: string, fn: (...a: unknown[]) => void) => { handlers[name] = fn; return {}; },
     }, base);
     const all = [...files.values()].map((f) => f.file);
@@ -113,6 +119,8 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
         text: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return rowsOf((m.items[0] as FakeItem).sub!); },
         star: () => { showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, false); return rowsOf(shown.menus[shown.menus.length - 1] as FakeMenu, 2); },
         searchAll: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return inFull(m); },
+        searchFolder: (f: TFolder) => { const m = new FakeMenu(); handlers['file-menu'](m, f, 'file-explorer-context-menu'); return inFull(m); },
+        searchFiles: (paths: string[]) => { const m = new FakeMenu(); handlers['files-menu'](m, paths.map(file), 'file-explorer-context-menu'); return inFull(m); },
         searchAllFromText: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return inFull(m); },
         phone: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'more-options'); return listedAfter(() => (m.items[0] as FakeItem).click!()); },
         hotkey: () => listedAfter(() => plugin.openCommandPicker()),
@@ -217,13 +225,16 @@ describe('a note that is not open', () => {
         expect(closed.phone(path).slice(0, 5).map((x) => x.id)).toEqual(open.phone(path).filter((x) => x.id !== 'record-audio').slice(0, 5).map((x) => x.id));
     });
     it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s: every action offered for it reaches it, and none the open note', async (path) => {
-        const offered = [...new Set(world(NOTES, 'Note.md').planOf(path).groups.flatMap((g) => g.onItem.map((a) => a.id)))];
+        // The rows, what the full window adds and the groups: each has a runner of its own
+        const places = { rows: (p: MenuPlan) => p.top, more: (p: MenuPlan) => p.more, groups: (p: MenuPlan) => p.groups.flatMap((g) => g.onItem) };
+        const plan = world(NOTES, 'Note.md').planOf(path);
+        const offered = Object.values(places).flatMap((of) => of(plan).map((a) => ({ id: a.id, of })));
         expect(offered.length).toBeGreaterThan(8);
-        for (const id of offered) {
+        for (const { id, of } of offered) {
             const w = world(NOTES, 'Note.md');
             if (w.boundIds(path).has(id)) continue; // the feature's own item, bound to the file it was asked for
             ran.calls.length = 0;
-            const action = w.planOf(path).groups.flatMap((g) => g.onItem).find((a) => a.id === id)!;
+            const action = of(w.planOf(path)).find((a) => a.id === id)!;
             void action.run();
             await vi.waitFor(() => expect(ran.calls, id).toHaveLength(1));
             const [call] = ran.calls;
@@ -239,12 +250,18 @@ describe('a note that is not open', () => {
         }
     });
     it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s: what a feature offers for it never asks for the open note', async (path) => {
+        /** About no note: it makes a new one. */
+        const NEW_NOTE = ['new-meeting-note'];
         for (const id of world(NOTES, 'Note.md').boundIds(path)) {
+            if (NEW_NOTE.includes(id)) continue;
+            filed.paths.length = 0;
             const w = world(NOTES, 'Note.md');
             const item = collectContributions(menuProviders(w.plugin), fileTarget(w.file(path))!, () => {}).find((c) => c.id === id)!;
             w.looks.n = 0;
-            // The window itself is not drawn here; what it was asked for is settled before
-            try { await Promise.race([item.run(), new Promise((r) => setTimeout(r, 20))]); } catch { /* the window */ }
+            w.looks.at.clear();
+            // The window itself is not drawn here, so the item may fail; it has turned to the clicked note before that
+            void Promise.resolve().then(() => item.run()).catch(() => {});
+            await vi.waitFor(() => expect([...w.looks.at, ...filed.paths], id).toContain(path), { timeout: 4000 });
             expect(w.looks.n, id).toBe(0);
         }
     });
@@ -285,6 +302,20 @@ describe('a note that is not open', () => {
         expect(mockNotices).toEqual([en.pluginMenu.staleTarget, en.pluginMenu.staleTarget]);
         run('ai-organiser:open-settings');
         expect(w.executed).toEqual(['ai-organiser:open-settings']);
+    });
+    it('the full window for a folder or several files: a search never ends on the open note', () => {
+        const w = world(NOTES, 'Note.md');
+        const folder = Object.assign(new TFolder(), { path: 'Projects', name: 'Projects', children: [], isRoot: () => false });
+        for (const open of [() => w.searchFolder(folder), () => w.searchFiles(['Note.md', 'Inbox/Idea.md'])]) {
+            const listed = open();
+            clearMockNotices();
+            given.execute!('ai-organiser:smart-translate');
+            expect(mockNotices).toEqual([en.pluginMenu.needsNote]);
+            // Its own item runs on it, also when it is found by searching
+            for (const own of listed) { own.run = vi.fn(); given.execute!(`ai-organiser:${own.id}`); expect(own.run, own.id).toHaveBeenCalledTimes(1); }
+        }
+        expect(w.executed).toEqual([]);
+        expect(ran.calls.filter((c) => c.target.kind === 'active')).toEqual([]);
     });
 });
 

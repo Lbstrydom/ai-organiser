@@ -41,10 +41,13 @@ function besideLinks(body: string): number {
         .replace(/\s+/g, ' ').trim().length;
 }
 
+/** In bytes, as the size of a file is: the same note is small or not before and after it was opened. */
+const isSmall = (text: string): boolean => text.length <= LINK_NOTE_MAX_SIZE && new TextEncoder().encode(text).length <= LINK_NOTE_MAX_SIZE;
+
 export function readTextMarks(text: string): NoteTextMarks {
     const body = text.replace(FRONTMATTER, '');
     const webLinks = /https?:\/\//.test(text);
-    return { webLinks, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink: text.length <= LINK_NOTE_MAX_SIZE && /https?:\/\//.test(body) && besideLinks(body) <= LINK_NOTE_MAX_TEXT };
+    return { webLinks, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink: /https?:\/\//.test(body) && isSmall(text) && besideLinks(body) <= LINK_NOTE_MAX_TEXT };
 }
 
 export class TextMarks {

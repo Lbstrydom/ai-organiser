@@ -7374,6 +7374,7 @@ export const en: Translations = {
         opensNote: "Opens this note when it needs to",
         opensFirst: "Opens this note first.",
         needsOpen: "This works in the note that is open. Open {name} first, then try again.",
+        needsNote: "This works on one note. Right-click the note, or open it, then try again.",
     },
     activation: {
         title: "Turn on {feature}",

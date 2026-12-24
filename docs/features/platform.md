@@ -348,8 +348,8 @@ picker** command and its hotkey, and everything on mobile, open the picker.
   `opens` takes its note before its first wait, or in the window it opens at once. Prefer a handler
   when the note need not show; use `opens` when the action writes in the text or stands beside it.
   An action with neither is not offered on a closed note, and `tests/menuWaysIn.test.ts` names it
-  with the reason. In the full window for a closed note, an action found by searching follows the
-  same rule: it runs on that note, or says that the note must be opened first.
+  with the reason. In the full window for a note, a folder or several files, an action found by
+  searching follows the same rule: it runs on that, or says what to open first.
   `boundOnly` keeps an action to the first of these, for a command that by itself may open something
   else (**Name meeting speakers** opens the waiting meetings first).
 - **Which files an action fits** is `on`, a list of facts (`meeting`, `audio`, `handback`, …)
