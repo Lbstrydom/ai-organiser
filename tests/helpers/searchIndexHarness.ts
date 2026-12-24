@@ -36,6 +36,7 @@ export function makeIndex(settings: Partial<AIOrganiserSettings> = {}) {
     app.vault.adapter = {
         exists: async (p: string) => [...disk.keys()].some((k) => k === p || k.startsWith(`${p}/`)),
         read: async (p: string) => String(disk.get(p) ?? ''),
+        trashSystem: async (p: string) => disk.delete(p),
         readBinary: async (p: string) => { const d = disk.get(p); if (!(d instanceof ArrayBuffer)) throw new Error('gone'); return d; },
         writeBinary: async (p: string, d: ArrayBuffer) => { disk.set(p, d); }, remove: async (p: string) => { disk.delete(p); },
         list: async (p: string) => ({ files: [...disk.keys()].filter((k) => k.startsWith(`${p}/`) && !k.slice(p.length + 1).includes('/')), folders: [] }),

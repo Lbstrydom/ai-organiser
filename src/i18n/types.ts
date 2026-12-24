@@ -2293,6 +2293,10 @@ export interface Translations {
             wholeNotesLocal: string;
             wholeNotesOllama: string;
             wholeNotesButton: string;
+            oldFilesName: string;
+            oldFilesDesc: string;
+            oldFilesButton: string;
+            oldFilesDone: string;
             wholeNotesBusy: string;
             wholeNotesFailed: string;
             indexOutdated: string;

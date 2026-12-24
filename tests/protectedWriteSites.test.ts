@@ -128,7 +128,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/dictionaryService.ts': { count: 4, cls: 'plugin-data', reason: 'dictionaries under the plugin config folder' },
 	'src/services/participantListService.ts': { count: 2, cls: 'plugin-data', reason: 'participant lists under the plugin folder or the minutes folder; its folder is made by ensureFolderExists' },
 	'src/services/notebooklm/registry.ts': { count: 3, cls: 'plugin-data', reason: 'registry file in the plugin data folder' },
-	'src/services/vector/indexFiles.ts': { count: 4, cls: 'plugin-data', reason: 'index files in the plugin data folder' },
+	'src/services/vector/indexFiles.ts': { count: 6, cls: 'plugin-data', reason: 'index files in the plugin data folder' },
 	'src/services/visualEmbedding/visualIndexRepository.ts': { count: 5, cls: 'plugin-data', reason: 'visual index in the plugin data folder' },
 	'src/ui/settings/ConfigurationSettingsSection.ts': { count: 1, cls: 'plugin-data', reason: 'config file maintenance under the plugin config folder' },
 

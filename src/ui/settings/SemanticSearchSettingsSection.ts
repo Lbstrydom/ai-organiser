@@ -5,6 +5,7 @@ import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, EmbeddingProvider } 
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
 import { renderWholeNotesRow } from './wholeNotesRow';
+import { renderOldIndexRow } from './oldIndexRow';
 import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { classifyEmbeddingAvailability } from '../../services/embeddings/embeddingServiceFactory';
 import { isAzureMode } from '../../services/azure/endpointResolver';
@@ -432,6 +433,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                 }));
 
         renderWholeNotesRow(sectionEl, plugin);
+        renderOldIndexRow(sectionEl, plugin);
 
         // Manage Index action
         new Setting(sectionEl)

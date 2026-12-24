@@ -7,6 +7,7 @@ import { App, TFile, EventRef, Notice, Platform, loadPdfJs } from 'obsidian';
 import { IVectorStore, VectorDocument, SearchResult, FileChangeTracker, INDEX_SCHEMA_VERSION } from './types';
 import { IndexFiles } from './indexFiles';
 import { SimpleVectorStore } from './simpleVectorStore';
+import { VISUAL_INDEX_PATH } from '../visualEmbedding/visualIndexRepository';
 import { AIOrganiserSettings, getPluginManagedFolders } from '../../core/settings';
 import { createContentHash } from './hashUtils';
 import type { IEmbeddingService } from '../embeddings/types';
@@ -616,6 +617,22 @@ export class VectorStoreService implements AttachmentConsumer {
         const kept = pieces.slice(0, Math.max(WHOLE_NOTE_MAX_PIECES, most));
         if (text.length > longest || kept.length < pieces.length) logger.warn('Search', `Only the first part of a note of ${text.length} characters is indexed (${kept.length} pieces)`);
         return kept;
+    }
+
+    /** The files of an older version that this one does not need any more: their size, and the way to the trash. */
+    public get oldFiles(): { size: () => Promise<number>; trash: () => Promise<Result<void>> } {
+        const places = [this.settings.pluginFolder || 'AI-Organiser', VISUAL_INDEX_PATH].map((root) => new IndexFiles(this.app, root));
+        return {
+            size: async () => (await Promise.all(places.map((place) => place.leftOver()))).reduce((sum, bytes) => sum + bytes, 0),
+            trash: async () => {
+                for (const place of places) {
+                    if (await place.leftOver() === 0) continue;
+                    const moved = await place.trashOldForm();
+                    if (!moved.ok) return moved;
+                }
+                return ok(undefined);
+            },
+        };
     }
 
     /** False on a phone or tablet that only searches. */

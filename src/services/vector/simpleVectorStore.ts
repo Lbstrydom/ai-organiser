@@ -4,7 +4,7 @@
 
 import { IVectorStore, VectorDocument, SearchResult, IndexMetadata, FileChangeTracker, INDEX_SCHEMA_VERSION } from './types';
 import { isPeopleFile } from '../../core/peopleFiles';
-import { cosineSimilarity } from './vectorMath';
+import { dotProduct } from './vectorMath';
 import { logger } from '../../utils/logger';
 import { SimpleFileChangeTracker } from './fileChangeTracker';
 import { IndexModel, storedText } from './indexModel';
@@ -16,7 +16,8 @@ export class SimpleVectorStore implements IVectorStore {
     private noteOf = new Map<string, string>();
     /** Notes that differ from the last save. */
     private changed = new Set<string>();
-    private emptied = false;
+    /** The length of each vector, so that a search only has to multiply. */
+    private lengths = new Map<string, number>();
     private saving: Promise<void> = Promise.resolve();
     private fileChangeTracker: FileChangeTracker = new SimpleFileChangeTracker();
     private model = new IndexModel();
@@ -44,6 +45,7 @@ export class SimpleVectorStore implements IVectorStore {
         const docs = this.notes.get(doc.filePath) ?? new Map<string, VectorDocument>();
         this.notes.set(doc.filePath, docs.set(doc.id, doc));
         this.noteOf.set(doc.id, doc.filePath);
+        if (doc.embedding) this.lengths.set(doc.id, Math.sqrt(dotProduct(doc.embedding, doc.embedding)));
         this.changed.add(doc.filePath);
     }
 
@@ -54,6 +56,7 @@ export class SimpleVectorStore implements IVectorStore {
         docs.delete(id);
         if (docs.size === 0) this.notes.delete(path);
         this.noteOf.delete(id);
+        this.lengths.delete(id);
         this.changed.add(path);
     }
 
@@ -80,14 +83,16 @@ export class SimpleVectorStore implements IVectorStore {
 
     search(queryVector: number[], topK: number = 5, filter?: (doc: VectorDocument) => boolean): Promise<SearchResult[]> {
         const query = Float32Array.from(queryVector);
+        const length = Math.sqrt(dotProduct(query, query));
         const found: Array<{ document: VectorDocument; score: number }> = [];
         for (const [path, docs] of this.notes) {
             // Also when an older build indexed it: the people named in meetings are never a search result.
             if (isPeopleFile(path)) continue;
             for (const document of docs.values()) {
                 if (!document.embedding || (filter && !filter(document))) continue;
-                const score = cosineSimilarity(query, document.embedding);
-                if (score > 0) found.push({ document, score });
+                if (document.embedding.length !== query.length) continue;
+                const score = dotProduct(query, document.embedding) / (length * (this.lengths.get(document.id) ?? 0));
+                if (score > 0 && Number.isFinite(score)) found.push({ document, score });
             }
         }
         found.sort((a, b) => b.score - a.score);
@@ -182,7 +187,6 @@ export class SimpleVectorStore implements IVectorStore {
         // Emptied is not new: without the person's consent it stays with the beginning of long notes, also after a restart.
         if (this.files) this.metadata.wholeNotes ??= false;
         this.model.forget(this.metadata);
-        this.emptied = true;
         return Promise.resolve();
     }
 
@@ -190,6 +194,7 @@ export class SimpleVectorStore implements IVectorStore {
         for (const path of this.notes.keys()) this.changed.add(path);
         this.notes.clear();
         this.noteOf.clear();
+        this.lengths.clear();
         this.fileChangeTracker.clear();
     }
 
@@ -214,14 +219,12 @@ export class SimpleVectorStore implements IVectorStore {
             hashes: this.fileChangeTracker.getTrackedFiles(),
             notes: new Map([...this.notes].map(([path, docs]) => [path, [...docs.values()]])),
         };
-        const { changed, emptied } = this;
+        const { changed } = this;
         this.changed = new Set();
-        this.emptied = false;
         try {
-            await this.files.save(state, changed, emptied);
+            await this.files.save(state, changed);
         } catch (error) {
             for (const path of changed) this.changed.add(path);
-            this.emptied ||= emptied;
             throw error;
         }
     }

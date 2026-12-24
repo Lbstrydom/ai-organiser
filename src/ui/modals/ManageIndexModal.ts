@@ -1,10 +1,12 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { INDEX_SCHEMA_VERSION, type IndexRunResult } from '../../services/vector/vectorStoreService';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { isFeatureEnabled } from '../../services/featureService';
 import { embeddingUnavailableText, searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { noticeWithSettingsLink } from '../../utils/noticeUtils';
 import { renderWholeNotesRow } from '../settings/wholeNotesRow';
+import { renderOldIndexRow } from '../settings/oldIndexRow';
 
 export class ManageIndexModal extends Modal {
     private plugin: AIOrganiserPlugin;
@@ -66,6 +68,7 @@ export class ManageIndexModal extends Modal {
             });
 
         renderWholeNotesRow(contentEl, this.plugin);
+        renderOldIndexRow(contentEl, this.plugin);
 
         new Setting(contentEl)
             .setName(this.plugin.t.modals.manageIndex.clearLabel)
@@ -173,6 +176,8 @@ export class ManageIndexModal extends Modal {
         const statusNotice = new Notice(this.plugin.t.messages.clearingIndex, 0);
         try {
             await this.plugin.vectorStoreService.clearIndex();
+            const moved = await this.plugin.vectorStoreService.oldFiles.trash(); // "All indexed data", which the person has just confirmed.
+            if (!moved.ok) new Notice(formatGuidance(describeError(this.plugin.t, moved.error)));
             statusNotice.hide();
             new Notice(this.plugin.t.messages.indexCleared);
             await this.onOpen();

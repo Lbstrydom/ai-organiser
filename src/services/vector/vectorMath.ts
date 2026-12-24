@@ -2,6 +2,12 @@
  * Vector math utilities shared across vector store implementations.
  */
 
+export function dotProduct(a: ArrayLike<number>, b: ArrayLike<number>): number {
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+    return sum;
+}
+
 /** Cosine similarity between two vectors. Returns 0 on dimension mismatch or zero magnitude. */
 export function cosineSimilarity(a: ArrayLike<number>, b: ArrayLike<number>): number {
     if (a.length !== b.length) return 0;

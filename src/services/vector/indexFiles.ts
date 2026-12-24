@@ -8,10 +8,12 @@
  * a save that is cut off anywhere leaves the state of the save before it. All notes are in memory too: a part that another computer or a sync
  * service removed is written again by the next save.
  *
- * Versions up to 1.2.0 had two files, `index.voy` and `meta.json`, with every vector in both. `meta.json` is read once. Both files stay for a
- * week, so that going back to such a version works; it never looks into the new folder.
+ * Versions up to 1.2.0 had two files, `index.voy` and `meta.json`, with every vector in both. `meta.json` is read once. Both files stay until
+ * the person moves them to the trash (`oldIndexRow.ts`), so that such a version, here or on another computer, still finds its own index. It
+ * never looks into the new folder.
  */
 import type { App } from 'obsidian';
+import { err, ok, type Result } from '../../core/result';
 import { logger } from '../../utils/logger';
 import type { IndexMetadata, VectorDocument } from './types';
 
@@ -19,9 +21,8 @@ import type { IndexMetadata, VectorDocument } from './types';
 const PART_BYTES = 4_000_000;
 /** With more parts than this that are less than half full, they are put together. */
 const SMALL_PARTS = 8;
-const OLD_FORM_KEPT_MS = 7 * 24 * 3_600_000;
-/** An unknown part this young may belong to another computer whose list is still on its way. */
-const FOREIGN_PART_KEPT_MS = 24 * 3_600_000;
+/** An unknown part this young may belong to another computer whose list, or to a list whose part, is still on its way. */
+const FOREIGN_PART_KEPT_MS = 30 * 24 * 3_600_000;
 const OLD_FORM = ['index.voy', 'meta.json', 'metadata.json'] as const;
 const LISTS = ['notes-a.json', 'notes-b.json'] as const;
 
@@ -35,15 +36,12 @@ export type LoadedIndex =
     | { kind: 'none' }
     /** Something is there, but not an index that can be read. */
     | { kind: 'unreadable' }
-    /** `save`: write it soon, because it came from the old form or that form can go now. */
+    /** `save`: write it soon, because it came from the old form. */
     | { kind: 'read'; state: IndexState; save: boolean };
 
 interface NoteList {
     form: 1;
     savedAt: number;
-    /** When this folder was first written. */
-    since: number;
-    oldFormGone: boolean;
     metadata: IndexMetadata;
     /** Name and size of each part. */
     parts: Record<string, number>;
@@ -89,7 +87,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isTextOrNull = (value: unknown): boolean => value === null || typeof value === 'string';
 
 function isNoteList(value: unknown): value is NoteList {
-    return isRecord(value) && value.form === 1 && Number.isFinite(value.savedAt) && Number.isFinite(value.since) && isRecord(value.metadata)
+    return isRecord(value) && value.form === 1 && Number.isFinite(value.savedAt) && isRecord(value.metadata)
         && isRecord(value.parts) && Object.values(value.parts).every((bytes) => Number.isFinite(bytes)) && Array.isArray(value.notes)
         && value.notes.every((note) => Array.isArray(note) && typeof note[0] === 'string' && isTextOrNull(note[1]) && isTextOrNull(note[2]));
 }
@@ -111,10 +109,33 @@ export class IndexFiles {
     /** What a load would read, for the limit on a phone. */
     async size(): Promise<number> {
         const list = newest(await this.readLists());
-        if (list) return Object.values(list.parts).reduce((sum, bytes) => sum + bytes, 0);
-        let total = 0;
-        for (const path of await this.oldForm()) total += (await this.app.vault.adapter.stat(path))?.size ?? 0;
-        return total;
+        return list ? Object.values(list.parts).reduce((sum, bytes) => sum + bytes, 0) : this.sizeOfOldForm();
+    }
+
+    /** The size of the files of an older version, once this form is there too; else 0. */
+    async leftOver(): Promise<number> {
+        return newest(await this.readLists()) ? this.sizeOfOldForm() : 0;
+    }
+
+    /** Reads this form back and counts it. Only when it is complete, the files of an older version go to the trash. */
+    async trashOldForm(): Promise<Result<void>> {
+        try {
+            const list = newest(await this.readLists());
+            const found = list && await new IndexFiles(this.app, this.root).loadParts(list);
+            const pieces = found?.kind === 'read' ? [...found.state.notes.values()].reduce((sum, docs) => sum + docs.length, 0) : -1;
+            if (pieces !== list?.metadata.totalDocuments) return err('index-not-complete');
+            const adapter = this.app.vault.adapter;
+            for (const path of await this.oldForm()) if (!await adapter.trashSystem(path)) await adapter.trashLocal(path);
+            return ok(undefined);
+        } catch (error) {
+            logger.warn('Search', 'The files of the older search index could not be moved', error);
+            return err('index-old-files-stay');
+        }
+    }
+
+    private async sizeOfOldForm(): Promise<number> {
+        const sizes = await Promise.all((await this.oldForm()).map(async (path) => (await this.app.vault.adapter.stat(path))?.size ?? 0));
+        return sizes.reduce((sum, bytes) => sum + bytes, 0);
     }
 
     async load(): Promise<LoadedIndex> {
@@ -153,12 +174,11 @@ export class IndexFiles {
             }
         }
         for (const [path, part, hash] of list.notes) if (hash !== null && (part === null || state.notes.has(path))) state.hashes.set(path, hash);
-        const oldFormCanGo = !list.oldFormGone && Date.now() - list.since > OLD_FORM_KEPT_MS && (await this.oldForm()).length > 0;
-        return { kind: 'read', state, save: oldFormCanGo };
+        return { kind: 'read', state, save: false };
     }
 
-    /** @param changed notes that differ from the last save. @param dropOldForm the index was emptied, so its old form goes too. */
-    async save(state: IndexState, changed: ReadonlySet<string>, dropOldForm: boolean): Promise<void> {
+    /** @param changed notes that differ from the last save. */
+    async save(state: IndexState, changed: ReadonlySet<string>): Promise<void> {
         const adapter = this.app.vault.adapter;
         for (const dir of [this.root, this.folder]) if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
         const onDisk = new Set((await adapter.list(this.folder)).files.map((p) => p.slice(p.lastIndexOf('/') + 1)).filter((n) => n.endsWith('.bin')));
@@ -179,16 +199,9 @@ export class IndexFiles {
             for (const path of group) where.set(path, part);
         }
 
-        const since = last?.since ?? Date.now();
-        const removeOldForm = dropOldForm || (!last?.oldFormGone && Date.now() - since > OLD_FORM_KEPT_MS);
-        // With a list on disk the old form is not needed any more, so it can go first and the new list can say that it is gone.
-        const oldFormGone = !!last && removeOldForm && await this.removeOldForm();
         const list: NoteList = {
             form: 1,
             savedAt: Math.max(Date.now(), (last?.savedAt ?? 0) + 1),
-            since,
-            // Once: files that an older version on another computer writes after that are its own.
-            oldFormGone: oldFormGone || !!last?.oldFormGone,
             metadata: state.metadata,
             parts: Object.fromEntries([...new Set(where.values())].map((part) => [part, this.sizes.get(part) ?? 0])),
             notes: [...new Set([...state.notes.keys(), ...state.hashes.keys()])].map((path) => [path, where.get(path) ?? null, state.hashes.get(path) ?? null]),
@@ -204,13 +217,6 @@ export class IndexFiles {
             const foreign = !this.sizes.has(part) && Date.now() - parseInt(part, 36) < FOREIGN_PART_KEPT_MS;
             if (!foreign && await this.removeFile(`${this.folder}/${part}`)) this.sizes.delete(part);
         }
-        if (removeOldForm && !oldFormGone) await this.removeOldForm();
-    }
-
-    private async removeOldForm(): Promise<boolean> {
-        let gone = true;
-        for (const path of await this.oldForm()) gone = await this.removeFile(path) && gone;
-        return gone;
     }
 
     /** Many small changes leave many small parts, and parts of which little is still valid: then their notes are written together again. */

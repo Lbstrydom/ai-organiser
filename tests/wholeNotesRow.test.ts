@@ -1,28 +1,9 @@
 /** The row "Whole long notes": what it says before the click, where the text goes, and when there is no row. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-interface Row { name: string; desc: string; button?: { text: string; disabled: boolean; press: () => Promise<void> } }
-const h = vi.hoisted(() => ({ rows: [] as Row[] }));
-vi.mock('obsidian', async () => ({
-    ...await import('./mocks/obsidian'),
-    Setting: class {
-        row: Row = { name: '', desc: '' };
-        constructor() { h.rows.push(this.row); }
-        setName(v: string) { this.row.name = v; return this; }
-        setDesc(v: string) { this.row.desc = v; return this; }
-        addButton(cb: (b: unknown) => void) {
-            const state = { text: '', disabled: false, press: async () => undefined as void };
-            const button = {
-                setButtonText: (v: string) => { state.text = v; return button; },
-                setDisabled: (v: boolean) => { state.disabled = v; return button; },
-                onClick: (f: () => Promise<void>) => { state.press = f; return button; },
-            };
-            this.row.button = state;
-            cb(button);
-            return this;
-        }
-    },
-}));
+import { settingRows, type Row } from './helpers/settingRowFake';
+
+vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), Setting: (await import('./helpers/settingRowFake')).FakeSetting }));
 
 import { en } from '../src/i18n/en';
 import { err, ok } from '../src/core/result';
@@ -30,9 +11,9 @@ import { renderWholeNotesRow } from '../src/ui/settings/wholeNotesRow';
 
 const t = en.modals.manageIndex;
 async function draw(over: { cut?: number | null; provider?: string; main?: string; service?: object; run?: unknown; plugin?: object; settings?: object } = {}) {
-    h.rows.length = 0;
+    settingRows.length = 0;
     const said: string[] = [];
-    const place = { empty: () => { h.rows.length = 0; }, createEl: (_tag: string, o: { text: string }) => { said.push(o.text); } };
+    const place = { empty: () => { settingRows.length = 0; }, createEl: (_tag: string, o: { text: string }) => { said.push(o.text); } };
     const cut = over.cut === undefined ? 2 : over.cut;
     const service = {
         madeByOtherModel: false, canIndexHere: true,
@@ -48,9 +29,9 @@ async function draw(over: { cut?: number | null; provider?: string; main?: strin
     if (over.settings) plugin.settings = over.settings as never;
     renderWholeNotesRow({ createDiv: () => place } as never, plugin as never);
     await new Promise((r) => setTimeout(r, 0));
-    return { row: h.rows[0] as Row | undefined, said, service };
+    return { row: settingRows[0] as Row | undefined, said, service };
 }
-beforeEach(() => { h.rows.length = 0; });
+beforeEach(() => { settingRows.length = 0; });
 
 describe('the row for whole long notes', () => {
     it('says how many notes, and where their text goes, before the click', async () => {
@@ -73,7 +54,7 @@ describe('the row for whole long notes', () => {
     it('goes after the run and says the result; notes that failed come with the way on', async () => {
         const good = await draw();
         await good.row?.button?.press();
-        expect(h.rows).toEqual([]);
+        expect(settingRows).toEqual([]);
         expect(good.said).toEqual(['Indexed 9 notes. Failed: 0']);
         const part = await draw({ run: ok({ indexed: 1, failed: 1 }) });
         await part.row?.button?.press();

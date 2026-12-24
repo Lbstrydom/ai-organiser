@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 
+import { cosineSimilarity } from '../src/services/vector/vectorMath';
+import { SimpleVectorStore } from '../src/services/vector/simpleVectorStore';
+import type { VectorDocument } from '../src/services/vector/types';
 import { VisualIndexRepository } from '../src/services/visualEmbedding/visualIndexRepository';
 import { Platform } from './mocks/obsidian';
 import { makeIndex, olderIndex } from './helpers/searchIndexHarness';
@@ -210,45 +213,118 @@ describe('two computers and one folder', () => {
         expect((await one.store.getDocumentsByFile('cherries.md'))[0].content).toBe('cherries from one');
     });
 
-    it('a part of another computer whose list is not there yet stays for a day', async () => {
+    it('a part of another computer whose list is not there yet stays for a month', async () => {
         const h = await built();
-        const foreign = `AI-Organiser/search-index/${Date.now().toString(36)}-other.bin`;
-        const folder = parts(h)[0].replace(/[^/]+$/, '');
-        const path = folder + foreign.split('/').pop();
+        const path = `${parts(h)[0].replace(/[^/]+$/, '')}${Date.now().toString(36)}-other.bin`;
         h.disk.set(path, new ArrayBuffer(8));
+        vi.setSystemTime(Date.now() + 29 * DAY);
         await change(h, 'apples.md', 'one');
         expect(h.disk.has(path)).toBe(true);
         vi.setSystemTime(Date.now() + 2 * DAY);
         await change(h, 'apples.md', 'two');
         expect(h.disk.has(path)).toBe(false);
     });
+
+    /** Each file arrives alone, late, out of order, cut off, or removed again, while both computers write and restart. */
+    it('a sync service that mixes their files never gives a wrong text, and nothing is lost in the end', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        let lostParts = 0;
+        for (let seed = 1; seed <= 60; seed++) {
+            let s = seed;
+            const pick = (n: number): number => { s = (s * 48_271) % 2_147_483_647; return s % n; };
+            const [one, two] = [makeIndex(), makeIndex()];
+            type File = string | ArrayBuffer | null;
+            const travelling: Array<{ to: Harness; path: string; file: File }> = [];
+            for (const [from, to] of [[one, two], [two, one]]) {
+                const adapter = from.app.vault.adapter as unknown as Record<string, (p: string, d: File) => Promise<void>>;
+                for (const name of ['write', 'writeBinary', 'remove']) {
+                    const real = adapter[name];
+                    adapter[name] = async (path, file) => { await real(path, file); travelling.push({ to, path, file: name === 'remove' ? null : file }); };
+                }
+            }
+            const arrive = (whole: boolean): void => {
+                const [next] = travelling.splice(pick(travelling.length), 1);
+                if (!next) return;
+                if (next.file === null) { next.to.disk.delete(next.path); return; }
+                next.to.disk.set(next.path, whole ? next.file : next.file.slice(0, pick(200)));
+                if (!whole) travelling.push(next);
+            };
+            /** What each hash stands for; the text found must be that text. */
+            const textOf = new Map<string, string>();
+            const check = async (h: Harness): Promise<void> => {
+                for (const [path, hash] of h.store.getFileChangeTracker().getTrackedFiles())
+                    expect((await h.store.getDocumentsByFile(path)).map((d) => d.content), `seed ${seed}`).toEqual([textOf.get(hash)]);
+            };
+            await one.start();
+            await two.start();
+            for (let step = 0; step < 80; step++) {
+                vi.setSystemTime(Date.now() + pick(3) * 3_600_000);
+                const h = pick(2) ? one : two;
+                const what = pick(8);
+                if (what < 3) {
+                    const [path, text] = [`${WORDS[pick(6)]}.md`, `text ${seed} ${step}`];
+                    one.setNote(path, text);
+                    two.setNote(path, text);
+                    await h.service.indexNote(h.files.get(path) as never);
+                    textOf.set(h.store.getFileChangeTracker().getTrackedFiles().get(path) as string, text);
+                } else if (what === 3) await h.service.saveIndex();
+                else if (what === 4) { await h.start(); await check(h); lostParts += Number((await h.store.getMetadata()).totalNotes < h.files.size); }
+                else for (let i = pick(4); i >= 0; i--) arrive(pick(4) > 0);
+            }
+            while (travelling.length) arrive(true);
+            for (const h of [one, two]) {
+                await h.start();
+                await check(h);
+                await h.service.indexVault();
+                for (const [path, text] of h.notes) expect((await h.store.getDocumentsByFile(path)).map((d) => d.content), `seed ${seed}`).toEqual([text]);
+            }
+        }
+        expect(lostParts).toBeGreaterThan(50); // The mixing really cost something on the way.
+    });
 });
 
 describe('the form of older versions', () => {
-    it('is carried over without sending anything, and stays for a week for a way back', async () => {
+    it('is carried over without sending anything, and stays until the person moves it to the trash', async () => {
         const h = await olderIndex({ 'a.md': 'Apples and pears.', 'b.md': 'Bananas.' });
         const old = oldFiles(h).map((p) => h.disk.get(p));
         await h.start();
         expect(lists(h)).toEqual([]);
+        expect(await h.service.oldFiles.size()).toBe(0); // Still the only index there is.
         await h.service.dispose(); // Closing writes the new form, although no note changed.
         expect(lists(h)).toHaveLength(1);
-        expect(oldFiles(h).map((p) => h.disk.get(p))).toEqual(old);
+        vi.setSystemTime(Date.now() + 400 * DAY);
         await h.start();
         await h.service.indexVault();
         expect(h.sent).toEqual([]);
         expect(await h.search('apples')).toContain('a.md');
+        await change(h, 'a.md', 'Apples.');
+        expect(oldFiles(h).map((p) => h.disk.get(p))).toEqual(old);
 
-        vi.setSystemTime(Date.now() + 8 * DAY);
+        expect(await h.service.oldFiles.size()).toBe(old.reduce((sum: number, f) => sum + String(f).length, 0));
+        const removed = vi.spyOn(h.app.vault.adapter as { remove: (p: string) => Promise<void> }, 'remove');
+        expect((await h.service.oldFiles.trash()).ok).toBe(true);
+        expect(removed).not.toHaveBeenCalled();
+        expect(oldFiles(h)).toEqual([]);
+        expect(await h.service.oldFiles.size()).toBe(0);
+        await h.start();
+        expect((await h.store.getMetadata()).totalNotes).toBe(2);
+    });
+
+    it('stays when the new form is not complete, or when it cannot be moved', async () => {
+        const h = await olderIndex({ 'a.md': 'Apples and pears.' });
         await h.start();
         await h.service.dispose();
-        expect(oldFiles(h)).toEqual([]);
-        // An older version on another computer writes its own again: that one is left alone, and not read.
-        h.disk.set('AI-Organiser/meta.json', '{}');
-        vi.setSystemTime(Date.now() + 8 * DAY);
-        await h.start();
-        await change(h, 'a.md', 'Apples.');
-        expect(h.disk.has('AI-Organiser/meta.json')).toBe(true);
-        expect((await h.store.getMetadata()).totalNotes).toBe(2);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const [path] = parts(h);
+        const part = h.disk.get(path) as ArrayBuffer;
+        h.disk.set(path, part.slice(0, 50));
+        expect(await h.service.oldFiles.trash()).toMatchObject({ ok: false, error: 'index-not-complete' });
+        h.disk.set(path, part);
+        const adapter = h.app.vault.adapter as { trashSystem: unknown };
+        adapter.trashSystem = async () => { throw new Error('in use'); };
+        expect(await h.service.oldFiles.trash()).toMatchObject({ ok: false, error: 'index-old-files-stay' });
+        expect(oldFiles(h)).toHaveLength(2);
     });
 
     it('does not count as new when all its parts are lost, so no more text is sent than before', async () => {
@@ -281,21 +357,6 @@ describe('the form of older versions', () => {
         expect(h.texts().some((t) => t.includes('The end.'))).toBe(false);
     });
 
-    it('is tried again when it could not be removed', async () => {
-        const h = await olderIndex({ 'a.md': 'Apples and pears.' });
-        await h.start();
-        await h.service.dispose();
-        const adapter = h.app.vault.adapter as { remove: unknown };
-        const real = adapter.remove;
-        for (const works of [false, true]) {
-            vi.setSystemTime(Date.now() + 8 * DAY);
-            adapter.remove = works ? real : async () => { throw new Error('in use'); };
-            await h.start();
-            await h.service.dispose();
-            expect(oldFiles(h)).toHaveLength(works ? 0 : 2);
-        }
-    });
-
     it('as version 1.2.0 really wrote it', async () => {
         const h = makeIndex({ askBeforeWholeNotes: true });
         h.disk.set('AI-Organiser/index.voy', 'vectors'); // Its content is not read.
@@ -310,14 +371,14 @@ describe('the form of older versions', () => {
         expect(await h.store.getMetadata()).toMatchObject({ totalDocuments: 1, version: '2.0.0', builtWith: 'openai/cloud-model' });
     });
 
-    it('goes at once when the person clears the index', async () => {
+    it('is not read again after the index was emptied', async () => {
         const h = await olderIndex({ 'a.md': 'Apples and pears.' });
         await h.start();
         await h.service.clearIndex();
-        expect(oldFiles(h)).toEqual([]);
-        expect(parts(h)).toEqual([]);
+        expect(oldFiles(h)).toHaveLength(2);
         await h.start();
         expect((await h.store.getMetadata()).totalDocuments).toBe(0);
+        expect((await h.service.oldFiles.trash()).ok).toBe(true);
     });
 });
 
@@ -382,4 +443,21 @@ it('the picture index keeps its pages, and a PDF whose pages were lost is taken 
     expect(repo.getCacheEntry('a.md', 'one.pdf')).toBeUndefined();
     expect(repo.getCacheEntry('b.md', 'two.pdf')?.cacheKey).toBe('k2');
     expect(repo.getCacheEntry('c.md', 'plain.pdf')?.cacheKey).toBe('k3');
+});
+
+it('a search ranks as a comparison with every vector does, also after a note changed or moved', async () => {
+    const store = new SimpleVectorStore();
+    // Three subjects with vectors of different length: only the direction may count.
+    const vector = (i: number): number[] => Array.from({ length: 16 }, (_, k) => (1 + (i % 5)) * (Math.cos(k * (1 + (i % 3))) + Math.sin(i * 7.3 + k) / 2));
+    const doc = (i: number, seed = i): VectorDocument => ({ id: `${i}.md-0`, filePath: `${i}.md`, chunkIndex: 0, content: `${i}`, embedding: vector(seed), metadata: { title: '', createdTime: 0, modifiedTime: 0, contentHash: '', wordCount: 1, tokens: 1 } });
+    await store.upsert(Array.from({ length: 200 }, (_, i) => doc(i)));
+    await store.upsert([doc(3, 501), doc(4, 502)]);
+    await store.renameFile('5.md', 'moved.md');
+    const all = [...Array.from({ length: 200 }, (_, i): [string, number[]] => [i === 5 ? 'moved.md' : `${i}.md`, vector(i === 3 ? 501 : i === 4 ? 502 : i)])];
+    for (const q of [1, 2, 3].map((n) => vector(1000 + n))) {
+        const expected = all.map(([path, v]) => ({ path, score: cosineSimilarity(q, v) })).sort((a, b) => b.score - a.score).slice(0, 20);
+        const found = await store.search(q, 20);
+        found.forEach((r, i) => expect(r.score).toBeCloseTo(expected[i].score, 5));
+        expect(found[0].document.filePath).toBe(expected[0].path);
+    }
 });
