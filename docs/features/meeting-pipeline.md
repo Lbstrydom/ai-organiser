@@ -553,8 +553,8 @@ meeting note after the meeting:
 - While it is on, the registry lists it and hides *Regenerate meeting summary* and the former *Tell this meeting note what changed*
   (`shownWhen`); both command ids stay registered (`tell-note-changes` in `HIDDEN_COMMANDS`), but where Update is offered for the open note neither is
   offered in the native palette either: one thing to click. A hotkey on `regenerate-meeting-summary` works only where Update is not offered
-  (box off, or a meeting note it does not take); `tell-note-changes` is never offered. The right-click remake follows the same rule per file. It leads a meeting
-  note's quick items (`TOP_ACTIONS.meeting`, whose order also ranks cursor items in `menuPlan.ts`). Off, everything is as before.
+  (box off, or a meeting note it does not take); `tell-note-changes` is never offered. The right-click remake follows the same rule per file. In a meeting
+  note's rows it comes after what waits, names and actions (`src/core/noteKind.ts`). Off, the remake has its place.
 
 One box on a meeting note: the person types or dictates what changed since the meeting. One
 model reading (`readChanges.ts`) proposes typed changes; code checks them (`checkChanges.ts`: owners against the people present and the

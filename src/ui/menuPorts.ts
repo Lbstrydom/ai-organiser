@@ -7,23 +7,27 @@
  * the note's view would say "open a note". Here such a command is judged on the note's own view,
  * and that view gets the focus before the command runs.
  */
-import type { App, TFile, WorkspaceLeaf } from 'obsidian';
+import type { App, CachedMetadata, TFile, WorkspaceLeaf } from 'obsidian';
 import { getNewsletterOutputFullPath, type AIOrganiserSettings } from '../core/settings';
 import type { ActionDef } from '../core/actionRegistry';
 import { acceptsTarget } from '../services/actionRunner';
 import type { ContextRole } from '../core/contextResolver';
 import type { MenuFact } from '../core/menuGroups';
 import { isFeatureEnabled } from '../services/featureService';
-import { HANDOFF_HEADING } from '../services/aiWorkspaces/handoffGrammar';
-import { isStorylineNote } from '../services/chat/storylineNote';
+import { isPeopleFile } from '../core/peopleFiles';
+import { inAnyFolder } from '../core/protectedPaths';
+import { hasHandoffHeading } from '../services/filing/inboxScan';
+import { FOR_MEETING_KEY } from '../services/meetingPipeline/join/placeholders';
 import { meetingIdentityOf } from '../services/meetingPipeline/meetingClaim';
+import { raiseAvailable } from '../services/rhythm/raiseChoices';
+import type { NoteTextMarks } from '../services/textMarks';
 import { isReadSignalEnabled } from '../services/newsletter/newsletterMemoryPolicy';
 import { digestBucketForPath } from '../services/newsletter/newsletterService';
 import { parseEpisodeFrontmatter } from '../services/newsletter/catchUp/catchUpCoverage';
 import type { MenuContribution, MenuPorts } from './menuPlan';
 import type { MenuTarget } from './pluginMenu';
 
-interface NoteView { file?: TFile | null; editor?: { getValue: () => string }; getMode?: () => string }
+interface NoteView { file?: TFile | null; getMode?: () => string }
 
 /** The leaf that shows the open file, when it is the last one used. */
 function openLeaf(app: App): WorkspaceLeaf | null {
@@ -67,26 +71,58 @@ export function commandReady(app: App, id: string): boolean {
     }
 }
 
-/** What the clicked file is, by the same tests the commands use. */
-export function menuFactsOf(app: App, settings: AIOrganiserSettings, file: TFile, roles: readonly ContextRole[]): Set<MenuFact> {
+/** What the metadata cache and the path do not say. */
+export interface NoteKnowledge {
+    /** Remembered from when the note was opened or changed (src/services/textMarks.ts); null while not known. */
+    readonly marks: NoteTextMarks | null;
+    /** Its speakers still have to be named, on this computer. */
+    readonly namesWaiting: boolean;
+}
+const NOTHING_KNOWN: NoteKnowledge = { marks: null, namesWaiting: false };
+
+/** A note without text: nothing in it, or its properties and at most a title. While Obsidian has not read it, only an empty file counts. */
+export function isEmptyNote(file: TFile, cache: CachedMetadata | null): boolean {
+    if (file.stat?.size === 0) return true;
+    if (!cache) return false;
+    const parts = (cache.sections ?? []).filter((s) => s.type !== 'yaml');
+    // Only spaces: Obsidian has read it and found no section, which a note with any text always has
+    return parts.length === 0 || (parts.length === 1 && parts[0].type === 'heading');
+}
+
+/** A folder's one fact: it is an inbox folder, or stands in one. */
+export const folderFactsOf = (settings: AIOrganiserSettings, path: string): Set<MenuFact> =>
+    new Set<MenuFact>(inAnyFolder(path, settings.sweepInboxFolders) ? ['inbox'] : []);
+
+/** What the clicked file is, by the same tests the commands use. No file is read here: a menu opens at once, whatever the note's length. */
+export function menuFactsOf(app: App, settings: AIOrganiserSettings, file: TFile, roles: readonly ContextRole[], known: NoteKnowledge = NOTHING_KNOWN): Set<MenuFact> {
     const facts = new Set<MenuFact>();
     if (roles.includes('audio')) facts.add('audio');
     if (file.extension.toLowerCase() === 'mp3') facts.add('mp3');
+    if (roles.includes('image')) facts.add('picture');
+    if (roles.includes('pdf')) facts.add('pdf');
+    if (roles.includes('canvas')) facts.add('canvas');
     if (file.extension.toLowerCase() !== 'md') return facts;
     facts.add('note');
     facts.add(roles.includes('project') ? 'project' : 'adoptable');
     if (roles.includes('minutes')) facts.add('minutes');
+    if (inAnyFolder(file.path, settings.sweepInboxFolders)) facts.add('inbox');
     const cache = app.metadataCache.getFileCache(file);
     const frontmatter = (cache?.frontmatter ?? {}) as Record<string, unknown>;
-    if (meetingIdentityOf(frontmatter) !== null) facts.add('meeting');
+    if (meetingIdentityOf(frontmatter) !== null) {
+        facts.add('meeting');
+        if (known.namesWaiting) facts.add('names-waiting');
+        if (frontmatter['aio-actions'] === 'pending') facts.add('actions-pending');
+    }
+    if (frontmatter[FOR_MEETING_KEY] === true) facts.add('coming-meeting');
     if (parseEpisodeFrontmatter(frontmatter, file.path) !== null) facts.add('episode');
     if (isFeatureEnabled(settings, 'newsletter') && isReadSignalEnabled(settings)
         && digestBucketForPath(getNewsletterOutputFullPath(settings), file.path) !== null) facts.add('brief');
-    if (cache?.headings?.some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === HANDOFF_HEADING.toLowerCase())) facts.add('handback');
-    const view = app.workspace.getActiveFile() === file ? openLeaf(app)?.view as unknown as NoteView | undefined : undefined;
-    const text = view?.editor?.getValue() ?? '';
-    if (/https?:\/\//.test(text)) facts.add('web-links');
-    if (isStorylineNote(text)) facts.add('storyline');
+    if (hasHandoffHeading(cache?.headings)) facts.add('handback');
+    if (raiseAvailable(settings) && !isPeopleFile(file.path) && inAnyFolder(file.path, [settings.peopleNotesFolder])) facts.add('person');
+    if (isEmptyNote(file, cache)) facts.add('empty');
+    if (known.marks?.webLinks) facts.add('web-links');
+    if (known.marks?.storyline) facts.add('storyline');
+    if (known.marks?.mostlyLink) facts.add('mostly-link');
     return facts;
 }
 
@@ -98,6 +134,8 @@ export interface MenuHost {
     offered: (def: ActionDef) => boolean;
     label: (id: string) => string;
     rolesOf: (file: TFile) => readonly ContextRole[];
+    knowledgeOf: (file: TFile) => NoteKnowledge;
+    readonly touch: boolean;
     runOnFile: (id: string, file: TFile) => void;
     /** Runs on the open note only while it is still `file` (and the selection unchanged). */
     runOnOpen: (id: string, file: TFile, selection?: string) => void;
@@ -113,7 +151,10 @@ export function menuPortsFor(host: MenuHost, target: MenuTarget | null, contribu
     const selection = target?.kind === 'editor' ? target.selection : undefined;
     return {
         kind: target?.kind ?? 'none',
-        facts: file ? menuFactsOf(app, host.settings, file, host.rolesOf(file)) : new Set(),
+        facts: file ? menuFactsOf(app, host.settings, file, host.rolesOf(file), host.knowledgeOf(file))
+            : target?.kind === 'folder' ? folderFactsOf(host.settings, target.folder.path) : new Set(),
+        marked: (selection ?? '').trim() !== '',
+        touch: host.touch,
         isOpenFile: file !== null && app.workspace.getActiveFile() === file,
         contributions,
         offered: host.offered,

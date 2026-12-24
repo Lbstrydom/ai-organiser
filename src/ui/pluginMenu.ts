@@ -7,12 +7,12 @@
  * items, so a feature that is off contributes nothing (its registrar never runs). For each menu
  * the coordinator collects every provider's contributions for the clicked target.
  *
- * Desktop: one "AI Organiser" item that cascades: up to four items for what was clicked, the
+ * Desktop: one "AI Organiser" item that cascades: up to five rows for what was clicked, the
  * subject groups, and "Search all actions…" opening the picker scoped to the target. What is in
  * it is decided in `menuPlan.ts`. Where Obsidian has no submenus, the items for the clicked
  * thing and the search follow flat. The ribbon icon opens the same menu, search first.
- * Mobile: one "AI Organiser…" item opening that picker, whose "For this context" section lists
- * the items of `planMenuSection`.
+ * Mobile: one "AI Organiser…" item opening that picker. Its "For this context" section lists the same rows of the same plan, then
+ * what else is bound to the clicked thing (`planRows`), and so does the picker opened by its hotkey or from the ribbon.
  */
 import { Menu, MenuItem, Platform, TFile, TFolder, type Editor, type EventRef, type MarkdownFileInfo, type MarkdownView, type TAbstractFile, type Workspace } from 'obsidian';
 import type { MenuGroupId } from '../core/menuGroups';
@@ -58,21 +58,8 @@ export function menuProviders(plugin: object): readonly MenuProvider[] {
     return providersByPlugin.get(plugin) ?? [];
 }
 
-/**
- * Pure: what the picker scoped to a target lists under "For this context", in order. Cursor items first (all of them, de-duplicated),
- * then ranked items, never one that is already listed.
- */
-export function planMenuSection(
-    contributions: readonly MenuContribution[],
-    ranked: readonly MenuContribution[],
-): MenuContribution[] {
-    const seen = new Set<string>();
-    const out: MenuContribution[] = [];
-    const take = (c: MenuContribution): void => { if (!seen.has(c.id)) { seen.add(c.id); out.push(c); } };
-    contributions.filter((c) => c.priority === 'cursor').forEach(take);
-    [...contributions.filter((c) => c.priority === 'ranked'), ...ranked].forEach(take);
-    return out;
-}
+/** What the full window lists under "For this context": the rows of the menu, in the same order, then what else is bound to the clicked thing. */
+export const planRows = (plan: MenuPlan): PlannedAction[] => [...plan.top, ...plan.more];
 
 /** `setSubmenu` exists since Obsidian 1.x but is not in the public typings. */
 interface SubmenuCapable { setSubmenu?: () => Menu }
@@ -182,14 +169,12 @@ export function collectContributions(providers: readonly MenuProvider[], target:
 export interface MenuDeps {
     /** What the cascading menu shows for a target; `null` is the ribbon with no file open. */
     planFor: (target: MenuTarget | null, contributions: readonly MenuContribution[]) => MenuPlan;
-    /** Ranked registry actions for a target (ready, accepting the target), for the scoped picker. */
-    rankedFor: (target: MenuTarget) => MenuContribution[];
     /** Open the picker scoped to the target, listing these items under "For this context". */
-    openScoped: (target: MenuTarget, items: readonly MenuContribution[]) => void;
+    openScoped: (target: MenuTarget, items: readonly PlannedAction[]) => void;
     /** Open the picker as the command and the hotkey do. */
     openPicker: () => void;
-    /** The file that is open, for the ribbon. */
-    openFile: () => TFile | null;
+    /** What is open: the marked text, else the file. For every way in that is not a click on something. */
+    openTarget: () => MenuTarget | null;
     labels: () => SectionLabels;
     onError: (e: unknown) => void;
 }
@@ -207,38 +192,46 @@ function guarded<T extends PlannedAction>(item: T, onError: (e: unknown) => void
     };
 }
 
-/** The plan for a target. When planning fails nothing has been checked, so only the search is left. */
-function guardedPlan(target: MenuTarget | null, contributions: readonly MenuContribution[], deps: MenuDeps): MenuPlan {
+/**
+ * What the features offer for a target. A click in the text with nothing marked is about the note, so what they offer for the file itself
+ * counts there too: the list does not depend on where in the note, or on which list of files, the person clicked.
+ */
+function offeredFor(plugin: object, target: MenuTarget | null, deps: MenuDeps): MenuContribution[] {
+    if (!target) return [];
+    const own = collectContributions(menuProviders(plugin), target, deps.onError);
+    if (target.kind !== 'editor' || !target.file || target.selection.trim() !== '') return own;
+    return [...own, ...collectContributions(menuProviders(plugin), { kind: 'file', file: target.file }, deps.onError)];
+}
+
+/** The plan for a target; the one place every way in gets it from. When planning fails nothing has been checked, so only the search is left. */
+export function planForTarget(plugin: object, target: MenuTarget | null, deps: MenuDeps): MenuPlan {
+    const contributions = offeredFor(plugin, target, deps);
     const guard = (a: PlannedAction): PlannedAction => guarded(a, deps.onError);
     let plan: MenuPlan;
     try { plan = deps.planFor(target, contributions); } catch (e) {
         deps.onError(e);
-        plan = { top: [], groups: [] };
+        plan = { top: [], more: [], groups: [] };
     }
     return {
         top: plan.top.map(guard),
+        more: plan.more.map(guard),
         groups: plan.groups.map((g) => ({ ...g, onItem: g.onItem.map(guard), anywhere: g.anywhere.map(guard) })),
     };
 }
 
 function showSection(plugin: object, menu: Menu, target: MenuTarget | null, deps: MenuDeps): void {
     if (!target) return;
-    const contributions = collectContributions(menuProviders(plugin), target, deps.onError);
-    let ranked: MenuContribution[] = [];
-    try { ranked = deps.rankedFor(target); } catch (e) { deps.onError(e); }
-    // The scoped picker lists every contribution, not only the few above the groups.
-    const all = planMenuSection(contributions, ranked).map((c) => guarded(c, deps.onError));
-    renderPluginSection(menu, () => guardedPlan(target, contributions, deps), deps.labels(), () => deps.openScoped(target, all));
+    // Planned when it is needed: at once for the cascade, on a phone only when the item is tapped. Obsidian's own menu waits for nothing.
+    let made: MenuPlan | null = null;
+    const plan = (): MenuPlan => (made ??= planForTarget(plugin, target, deps));
+    renderPluginSection(menu, plan, deps.labels(), () => deps.openScoped(target, planRows(plan())));
 }
 
 /** The ribbon icon: the same menu beside the icon on desktop, the picker on mobile. */
 export function showRibbonMenu(plugin: object, deps: MenuDeps, evt: MouseEvent, isMobile: boolean = Platform.isMobile): void {
     if (isMobile) { deps.openPicker(); return; }
-    const file = deps.openFile();
-    const target: MenuTarget | null = file ? { kind: 'file', file } : null;
-    const contributions = target ? collectContributions(menuProviders(plugin), target, deps.onError) : [];
     const menu = new Menu();
-    renderRibbonMenu(menu, guardedPlan(target, contributions, deps), deps.labels(), deps.openPicker);
+    renderRibbonMenu(menu, planForTarget(plugin, deps.openTarget(), deps), deps.labels(), deps.openPicker);
     const icon = evt.currentTarget as HTMLElement | null;
     if (icon) {
         const { x, y, width } = icon.getBoundingClientRect();

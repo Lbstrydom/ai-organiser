@@ -35,29 +35,29 @@ proto.empty = function (this: HTMLElement) { this.replaceChildren(); };
 proto.addClass = function (this: HTMLElement, c: string) { this.classList.add(c); };
 (globalThis as unknown as { activeDocument: Document }).activeDocument = document;
 
-describe('File this note takes its place among a meeting note\'s top items, with the priorities the providers really give', () => {
+describe('File this note takes its place among the rows, with what the providers really offer', () => {
     const id = '11111111-2222-4333-8444-555555555555';
     const settings = (noteFiling: boolean) => ({ ...DEFAULT_SETTINGS, noteFiling, sweepInboxFolders: ['Inbox'], meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true, 'capture-inbox': true } });
-    const top = (path: string, fm: Record<string, unknown>, noteFiling = true, facts: MenuFact[] = ['meeting', 'note']): string[] => {
+    const top = (path: string, fm: Record<string, unknown>, noteFiling = true, facts: MenuFact[] = ['meeting', 'actions-pending', 'note', ...(path.startsWith('Inbox/') ? ['inbox' as const] : [])]): string[] => {
         const file = { path, extension: 'md' };
         const plugin = { t: en, settings: settings(noteFiling), addCommand: () => {}, registerEvent: () => {}, plaudImport: { names: { wanted: () => false, meetingOf: () => id } }, app: { vault: { on: () => ({}) }, metadataCache: { on: () => ({}), getFileCache: () => ({ frontmatter: fm }) } } };
         registerPlaudImportCommands(plugin as never);
         registerFilingCommands(plugin as never);
         const contributions = menuProviders(plugin).flatMap((p) => p({ kind: 'file', file, editor: {}, selection: '' } as never));
-        const ports: MenuPorts = { kind: 'file', facts: new Set(facts), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => false, offered: () => true, label: (d) => d.id, runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn() };
+        const ports: MenuPorts = { kind: 'file', facts: new Set(facts), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => false, offered: () => true, label: (d) => d.id, marked: false, touch: false, runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn() };
         return planMenu(ports).top.map((a) => a.id);
     };
     const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting' };
-    it('a meeting note in the inbox: review, file, update, share', () => {
-        expect(top('Inbox/M.md', meeting)).toEqual(['review-meeting-actions', 'file-note', 'update-meeting-note', 'share-meeting']);
+    it('a meeting note in the inbox: review, update, share, file', () => {
+        expect(top('Inbox/M.md', meeting)).toEqual(['review-meeting-actions', 'update-meeting-note', 'share-meeting', 'file-note']);
     });
-    it('a meeting note outside the inbox, and filing off, keep the order they had', () => {
-        const before = ['update-meeting-note', 'review-meeting-actions', 'share-meeting'];
+    it('a meeting note outside the inbox, and filing off, are not offered it', () => {
+        const before = ['review-meeting-actions', 'update-meeting-note', 'share-meeting'];
         expect(top('Projects/M.md', meeting)).toEqual(before);
         expect(top('Inbox/M.md', meeting, false)).toEqual(before);
     });
     it('a plain note in the inbox still gets File this note', () => {
-        expect(top('Inbox/N.md', {}, true, ['note'])).toContain('file-note');
+        expect(top('Inbox/N.md', {}, true, ['note', 'inbox'])).toContain('file-note');
     });
 });
 

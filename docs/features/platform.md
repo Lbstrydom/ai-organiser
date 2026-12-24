@@ -273,7 +273,7 @@ await this.summarizationSection.display();  // Correct
 
 ```
 What's waiting      ← one row "What's waiting for me (N)" while something waits (opens the waiting page)
-For this context   ← up to 3 ready actions for the open note, or a right-clicked target's items
+For this context   ← the menu's rows for what is open or was clicked, then what else is bound to it
 Pinned             ← user favourites (max 5; default Chat / Semantic search / Quick peek)
 Jobs               ← Meeting recording to minutes, Process my inbox (GuidedJobModal)
 All actions        ← every ready daily action, flat, by stage; stage chips filter it
@@ -307,7 +307,7 @@ Setup and tools    ← every ready setup / tool action (Set up …, Manage index
 ### The cascading right-click menu
 
 ```
-AI Organiser ▸  up to 4 items for what was clicked (what is under the cursor first)
+AI Organiser ▸  up to 5 rows for what was clicked
                 ─────
                 Meetings and audio ▸ · Inbox, tasks and projects ▸ · Edit and improve ▸ · Slides and diagrams ▸
                 Find and chat ▸ · Web, Kindle and newsletters ▸ · Export and share ▸      ← an empty group is left out
@@ -315,8 +315,21 @@ AI Organiser ▸  up to 4 items for what was clicked (what is under the cursor f
                 Search all actions…      ← the picker, scoped to what was clicked
 ```
 
+**One set of rules for every way in** (`src/core/noteKind.ts`, pure). `menuFactsOf` says what is true of the clicked thing; `noteKind` picks one
+kind (meeting, coming meeting, hand-back, empty, link, person, project, inbox note, note, or a file type); `rowsOf` gives the rows of that kind in
+one fixed order. `planMenu` keeps the first five that can run on the clicked thing. Right-click, three dots, long-press, "Search all actions", the
+star icon and the hotkey all get their list from `planForTarget`, so the same note gives the same rows everywhere (`tests/menuWaysIn.test.ts`).
+To change a row, change the table; do not rank or filter at one way in.
+
+- **The inbox only adds.** Any kind of note in an inbox folder gets File this note, and it is never the row that falls off. A note for a coming meeting does not: its meeting takes it along.
+- **Mostly a link** wins over person, project and inbox: at least one web address, and at most 600 characters beside it (`LINK_NOTE_MAX_TEXT`). `scripts/menu-kind-counts.mjs` prints, in counts only, how the rules read a vault.
+- **What lies under the pointer** (a picture, a diagram, a source) comes first for a right-click in the text. Marked text has its own list, from every way in.
+- **A brief, a catch-up episode and minutes** keep their one own action first, then the list of their kind.
+- **A row that cannot run is left out**, never replaced: on a note that is not open there are fewer rows, in the same order.
+- **Building a menu reads no file.** What only the text can tell is remembered when a note is opened (`src/services/textMarks.ts`), and updated for opened notes only, because Obsidian reports a change for every note it indexes. Until a note was opened once in a session it counts by its path and properties alone.
+
 In a group: the actions that run on the clicked thing, a separator, the ones that need no target.
-The ribbon icon opens the same menu on desktop, search first, with the open file as the target.
+The ribbon icon opens the same menu on desktop, search first, with the marked text or else the open file as the target.
 Without Obsidian's submenu API only the top items and the search are shown. The **Open command
 picker** command and its hotkey, and everything on mobile, open the picker.
 
@@ -337,8 +350,8 @@ picker** command and its hotkey, and everything on mobile, open the picker.
 - **An action that cannot run now is hidden**, not greyed out: feature off, wrong platform,
   missing index, or the command's own check says no (`commandReady`, which fails closed).
 - **One home per action**, in the group of its subject: everything about a meeting is under Meetings and audio, whatever it does.
-- **Limits** are data: 10 per group, 11 for Meetings (counted with every feature on), 4 at the top. The top order
-  per fact is `TOP_ACTIONS`; nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
+- **Limits** are data: 10 per group, 11 for Meetings (counted with every feature on), 5 rows at the top (`MENU_TOP_MAX`).
+  Nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
   index and vault upkeep, offload, Bases, embed scans and the smaller NotebookLM commands.
 - **Labels name the outcome and where it goes** ("Review meeting actions for Google Tasks"), and
   keep the old wording as a synonym.
@@ -380,7 +393,7 @@ Manage       ← Recurring + admin: Kindle, Newsletter, recording, dashboards,
 ### Inbox menu, names and icons (flow cluster D)
 
 - **One inbox entry.** The menu's tasks group holds **Process my inbox** (`process-inbox`) where *Find tasks in inbox*, *Read new captures* and *Review captures* used to be. Those three stay registered, are `search-only` in the menu, and stay in Ctrl+P and the picker by their own names (their old names are also search words on the new action). With no inbox folder chosen the command opens the job's checklist; otherwise it opens the waiting page at its **Inbox strip** (`inboxStrip`, pure: "28 notes: 15 meeting notes, 3 recordings to read, 10 other notes", with *Read captures (N)* and *Find tasks in N notes*, which start the existing commands and their existing consent; opening the page sends nothing). `What's waiting for me` is a daily action and the first of its group.
-- **File this note** (`file-note`) is in the tasks group, scope `item` on a meeting or note, and `boundOnly`: only the contribution `registerFilingCommands` adds (`addMenuProvider`: a Markdown file inside an inbox folder, while `noteFilingOn`) puts it in the menu, so it never shows where it would only say "not in inbox"; Ctrl+P and the picker are unchanged. A filed meeting note, or any note outside the inbox, has the same top items as with filing off. `planTop` places `file-note` (a ranked contribution) with the meeting note's cursor items in the `TOP_MEETING_WITH_FILING` order, so it reaches the top four; tests must use the providers' real priorities (`tests/ingestionMenusD3.test.ts`). The waiting page keeps its scroll place and the focus on the inbox heading across redraws (`ProcessView.draw`); only the inbox request and "Show more" move it. A meeting note's top items with filing on are Review meeting actions, File this note, Update this meeting note, Copy actions for the team (`TOP_MEETING_WITH_FILING`); with filing off `TOP_ACTIONS.meeting` stands as before.
+- **File this note** (`file-note`) is in the tasks group, scope `item` on a meeting or note, and `boundOnly`: only the contribution `registerFilingCommands` adds (`addMenuProvider`: a Markdown file inside an inbox folder, while `noteFilingOn`) puts it in the menu, so it never shows where it would only say "not in inbox"; Ctrl+P and the picker are unchanged. Outside the inbox nothing offers it. The waiting page keeps its scroll place and the focus on the inbox heading across redraws (`ProcessView.draw`); only the inbox request and "Show more" move it. A meeting note's rows are Name meeting speakers and Review meeting actions while they wait, then Update, Add, Share and, in the inbox, File this note.
 - **A meeting note: one item per job.** **Share this meeting…** (`share-meeting`) opens the window with the short version, to copy or save as Word. **Add to this meeting…** (`add-to-meeting`: documents, or the call's transcript, each while its own setting is on) opens `PickActionModal`; one choice runs at once. `copy-meeting-actions`, `export-meeting-docx`, `add-meeting-documents` and `add-call-transcript` stay registered and `search-only`. On a meeting note the Meetings group lists the actions declared `on: ['meeting']` and, after them, the ones that start something new and read no open note (`scope: 'global'`: import, record, from a transcript). An action that would read the open note and is not declared for a meeting stays out (new minutes). Its top items are its own (the note's summarize and enhance do not fill a free slot).
 - **Limits.** The tasks group has at most 9 declared actions (`MENU_GROUP_MAX.tasks`, lowered from 10); no other limit changed.
 - **Icons: one meaning each.** No two daily actions of one menu group share an icon (`tests/ingestionMenusD.test.ts`). Page `list-todo`, Review meeting actions `list-checks`, Process my inbox and the tasks group `inbox`, File `folder-input`, Find tasks `search-check`, Read captures `scan-text`, Review captures `clipboard-check`, AI hand-back `package-check`.

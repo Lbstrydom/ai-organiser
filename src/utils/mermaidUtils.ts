@@ -275,12 +275,24 @@ export function buildBlockFingerprint(block: MermaidBlock): string {
     return block.code.slice(0, 80);
 }
 
+/** The part of an editor the fence check needs, so a right-click never takes the whole text of a long note. */
+export interface LineReader { getLine: (line: number) => string; lineCount: () => number }
+
+/** No diagram is this long; without a limit a long note without any fence would be read to its first line at each right-click. */
+const FENCE_SEARCH_LINES = 2000;
+
 /**
- * Check whether the cursor line is inside a ```mermaid...``` fence.
+ * Check whether the cursor line is inside a ```mermaid...``` fence: the nearest fence above opens a diagram, and one below closes it.
  */
-export function cursorInsideMermaidFence(content: string, cursorLine: number): boolean {
-    const blocks = findAllMermaidBlocks(content);
-    return blocks.some(b => cursorLine > b.startLine && cursorLine < b.endLine);
+export function cursorInsideMermaidFence(text: LineReader, cursorLine: number): boolean {
+    const fence = (line: number): string => { const t = text.getLine(line).trimEnd(); return t === '```' || t === '```mermaid' ? t : ''; };
+    if (fence(cursorLine) !== '') return false;
+    let above = '';
+    for (let i = cursorLine - 1; i >= Math.max(0, cursorLine - FENCE_SEARCH_LINES) && above === ''; i--) above = fence(i);
+    if (above !== '```mermaid') return false;
+    const end = Math.min(text.lineCount(), cursorLine + FENCE_SEARCH_LINES);
+    for (let i = cursorLine + 1; i < end; i++) if (text.getLine(i).trimEnd() === '```') return true;
+    return false;
 }
 
 /**

@@ -322,10 +322,10 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         // The same identity test as the note's own button and the review window.
         if (!fm || meetingIdentityOf(fm) === null) return [];
         return [
-            ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
-            { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: 'share-2', priority: 'cursor' as const, run: () => { void openShareMeeting(plugin, 'copy', file); } },
+            ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', run: () => reviewMeetingActions(plugin, file.path) }] : []),
+            { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: 'share-2', run: () => { void openShareMeeting(plugin, 'copy', file); } },
             // Where "Update this meeting note" is offered for this file, the remake is in it; elsewhere it stays as it was.
-            ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
+            ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
     });
     // Only while its setting is on: off, there is no command and no menu item.
@@ -344,7 +344,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
-        return addOptions(plugin, file).length === 0 || !file ? [] : [{ id: 'add-to-meeting', title: actionName(plugin.t, 'add-to-meeting'), icon: 'file-plus', priority: 'cursor' as const, run: () => addToMeeting(plugin, file) }];
+        return addOptions(plugin, file).length === 0 || !file ? [] : [{ id: 'add-to-meeting', title: actionName(plugin.t, 'add-to-meeting'), icon: 'file-plus', run: () => addToMeeting(plugin, file) }];
     });
     plugin.addCommand({
         id: 'add-to-meeting',
@@ -401,7 +401,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         const path = changesNote(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
-        return path === null ? [] : [{ id: 'update-meeting-note', title: actionName(plugin.t, 'update-meeting-note'), icon: 'message-square-text', priority: 'cursor' as const, run: () => updateMeetingNote(plugin, path) }];
+        return path === null ? [] : [{ id: 'update-meeting-note', title: actionName(plugin.t, 'update-meeting-note'), icon: 'message-square-text', run: () => updateMeetingNote(plugin, path) }];
     });
     plugin.addCommand({
         id: 'name-meeting-speakers',
@@ -418,7 +418,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         if (file?.extension !== 'md' || !namesOn(plugin)) return [];
         const fm = plugin.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
         if (fm?.['aio-note-type'] !== 'meeting' || plugin.plaudImport?.names.meetingOf(file.path) == null) return [];
-        return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: 'users', priority: 'cursor' as const, run: () => nameMeetingSpeakers(plugin, file) }];
+        return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: 'users', run: () => nameMeetingSpeakers(plugin, file) }];
     });
     plugin.addCommand({
         id: 'review-meeting-actions',
@@ -465,7 +465,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         if (target.kind !== 'file' || !TRANSCRIPT_EXTENSIONS.includes(target.file.extension.toLowerCase()) || !transcriptImportOn(plugin)) return [];
         if (plugin.plaudImport?.processing.transcriptSourceAllowed(target.file.path) !== true) return [];
         const file = target.file;
-        return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: 'file-text', priority: 'cursor' as const, run: () => importMeetingTranscriptFile(plugin, file) }];
+        return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: 'file-text', run: () => importMeetingTranscriptFile(plugin, file) }];
     });
     plugin.addCommand({
         id: 'open-plaud-import-settings',

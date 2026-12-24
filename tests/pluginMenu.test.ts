@@ -6,7 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TFile, TFolder } from 'obsidian';
 import {
-    planMenuSection, renderPluginSection, renderRibbonMenu, registerPluginMenu, showRibbonMenu, addMenuProvider, fileTarget, filesTarget,
+    planRows, renderPluginSection, renderRibbonMenu, registerPluginMenu, showRibbonMenu, addMenuProvider, fileTarget, filesTarget,
     MENU_SECTION, mobileSection, type MenuContribution, type MenuDeps,
 } from '../src/ui/pluginMenu';
 import type { MenuPlan } from '../src/ui/menuPlan';
@@ -19,20 +19,19 @@ vi.mock('obsidian', async (importOriginal) => {
     return { ...await importOriginal<typeof import('obsidian')>(), Menu: class extends Fake { constructor() { super(); shown.menus.push(this); } } };
 });
 
-const c = (id: string, priority: 'cursor' | 'ranked' = 'ranked'): MenuContribution => ({ id, title: id, icon: 'x', priority, run: vi.fn() });
+const c = (id: string): MenuContribution => ({ id, title: id, icon: 'x', run: vi.fn() });
 const a = (id: string) => ({ id, title: id, icon: 'x', run: vi.fn() });
 const labels = { title: 'AI organiser', mobileTitle: 'AI organiser…', searchAll: 'Search all', groups: en.pluginMenu.groups };
 const titles = (m: FakeMenu) => m.titles();
-const plan = (top: string[], groups: MenuPlan['groups'] = []): MenuPlan => ({ top: top.map(a), groups });
+const plan = (top: string[], groups: MenuPlan['groups'] = []): MenuPlan => ({ top: top.map(a), more: [], groups });
 const twoGroups: MenuPlan['groups'] = [
     { id: 'meetings', icon: 'mic', onItem: [a('on-1')], anywhere: [a('any-1'), a('any-2')] },
     { id: 'find', icon: 'search', onItem: [], anywhere: [a('any-3')] },
 ];
 
-describe('planMenuSection (the scoped picker)', () => {
-    it('puts every cursor item first, then every ranked item, de-duplicated by id', () => {
-        const out = planMenuSection([c('r1'), c('cur', 'cursor'), c('r2')], [c('r2'), c('r3'), c('r4'), c('r5')]);
-        expect(out.map((x) => x.id)).toEqual(['cur', 'r1', 'r2', 'r3', 'r4', 'r5']);
+describe('planRows (the full window)', () => {
+    it('lists the rows of the menu first, in their order, then what else is bound to the thing', () => {
+        expect(planRows({ ...plan(['t2', 't1'], twoGroups), more: [a('m1')] }).map((x) => x.id)).toEqual(['t2', 't1', 'm1']);
     });
 });
 
@@ -115,7 +114,7 @@ describe('renderPluginSection', () => {
 
 describe('the ribbon', () => {
     const deps = (over: Partial<MenuDeps> = {}): MenuDeps => ({
-        rankedFor: () => [], openScoped: vi.fn(), openPicker: vi.fn(), openFile: () => null,
+        openScoped: vi.fn(), openPicker: vi.fn(), openTarget: () => null,
         planFor: () => plan([], twoGroups), labels: () => labels, onError: vi.fn(), ...over,
     });
     const click = () => {
@@ -135,7 +134,7 @@ describe('the ribbon', () => {
     it('with a file open: that file is the target and its items come before the groups', () => {
         const file = new TFile();
         const planFor = vi.fn(() => plan(['t1'], twoGroups));
-        showRibbonMenu({}, deps({ openFile: () => file, planFor }), click(), false);
+        showRibbonMenu({}, deps({ openTarget: () => ({ kind: 'file', file }), planFor }), click(), false);
         expect(planFor).toHaveBeenCalledWith({ kind: 'file', file }, []);
         expect(titles(last())).toEqual(['Search all', '—', 't1', '—', 'Meetings and audio', 'Find and chat']);
     });
@@ -160,7 +159,7 @@ describe('the coordinator owns the three menu events', () => {
             registerEvent: () => {},
             app: { workspace: { on: (name: string, fn: (...a: unknown[]) => void) => { handlers[name] = fn; return {}; } } },
         };
-        const deps: MenuDeps = { rankedFor: () => [c('ranked-1'), c('ranked-2'), c('ranked-3'), c('ranked-4')], openScoped: vi.fn(), openPicker: vi.fn(), openFile: () => null, planFor: vi.fn((_t, cs: readonly MenuContribution[]) => ({ top: [...new Map(cs.map((x) => [x.id, x])).values()], groups: [] })), labels: () => labels, onError: vi.fn() };
+        const deps: MenuDeps = { openScoped: vi.fn(), openPicker: vi.fn(), openTarget: () => null, planFor: vi.fn((_t, cs: readonly MenuContribution[]) => ({ more: ['m1', 'm2', 'm3', 'm4'].map(a), top: [...new Map(cs.map((x) => [x.id, x])).values()], groups: [] })), labels: () => labels, onError: vi.fn() };
         return { handlers, plugin, deps };
     }
     const file = (path: string, extension: string) => Object.assign(new TFile(), { path, extension, name: path });
@@ -188,10 +187,10 @@ describe('the coordinator owns the three menu events', () => {
     it('a failing item is reported, not lost (sync throw and rejected promise)', async () => {
         const { handlers, plugin, deps } = setup();
         addMenuProvider(plugin, () => [
-            { id: 'boom', title: 'boom', icon: 'x', priority: 'cursor', run: () => { throw new Error('sync'); } },
-            { id: 'later', title: 'later', icon: 'x', priority: 'cursor', run: () => Promise.reject(new Error('async')) },
+            { id: 'boom', title: 'boom', icon: 'x', run: () => { throw new Error('sync'); } },
+            { id: 'later', title: 'later', icon: 'x', run: () => Promise.reject(new Error('async')) },
         ]);
-        registerPluginMenu(plugin as never, { ...deps, rankedFor: () => [] });
+        registerPluginMenu(plugin as never, deps);
         const menu = new FakeMenu();
         handlers['file-menu'](menu, file('a.md', 'md'));
         const sub = (menu.items[0] as FakeItem).sub!;
@@ -219,10 +218,10 @@ describe('when planning fails', () => {
     it('reports it and shows only the search, nothing unchecked', () => {
         const handlers: Record<string, (...args: unknown[]) => void> = {};
         const plugin = { registerEvent: () => {}, app: { workspace: { on: (n: string, fn: (...args: unknown[]) => void) => { handlers[n] = fn; return {}; } } } };
-        addMenuProvider(plugin, () => [c('a', 'cursor')]);
+        addMenuProvider(plugin, () => [c('a')]);
         const onError = vi.fn();
         registerPluginMenu(plugin as never, {
-            rankedFor: () => [], openScoped: vi.fn(), openPicker: vi.fn(), openFile: () => null, labels: () => labels, onError,
+            openScoped: vi.fn(), openPicker: vi.fn(), openTarget: () => null, labels: () => labels, onError,
             planFor: () => { throw new Error('planning'); },
         });
         const menu = new FakeMenu();
