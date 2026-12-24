@@ -28,13 +28,10 @@ const PLAIN_FIELD: Partial<Record<string, keyof AIOrganiserSettings>> = {
 };
 
 async function keysOfCompanies(plugin: AIOrganiserPlugin): Promise<Set<AdapterType>> {
-    const found = new Set<AdapterType>();
-    for (const company of ALL_ADAPTERS) {
-        if (company === 'azure-claude' || company === 'azure-openai') continue;
-        const stored = PROVIDER_TO_SECRET_ID[company] ? await plugin.secretStorageService.getProviderKey(company) : null;
-        if (stored || resolvePlainTextKey(plugin.settings, company)) found.add(company);
-    }
-    return found;
+    const companies = ALL_ADAPTERS.filter((company) => company !== 'azure-claude' && company !== 'azure-openai');
+    const keys = await Promise.all(companies.map(async (company) =>
+        (PROVIDER_TO_SECRET_ID[company] ? await plugin.secretStorageService.getProviderKey(company) : null) || resolvePlainTextKey(plugin.settings, company)));
+    return new Set(companies.filter((_company, i) => keys[i]));
 }
 
 async function keysOfJobs(plugin: AIOrganiserPlugin): Promise<Set<string>> {

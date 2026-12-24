@@ -25,7 +25,8 @@ describe('what one key can do', () => {
         const answer = answerJob('read-aloud', { ...withKey('openai'), chosen: { 'read-aloud': 'gemini' } });
         expect(answer.now).toBeNull();
         expect(answer.ready.map((w) => w.company)).toEqual(['openai']);
-        expect(jobNeedText(en, answer)).toBe('Works with your key');
+        expect(jobNeedText(en, answer)).toBe('Your key can do it: choose OpenAI for this in the settings');
+        expect(jobNeedText(en, answerJob('read-aloud', { ...withKey('openai'), chosen: { 'read-aloud': 'openai-gpt-audio' } }))).toBe('Works with your key');
     });
 });
 
@@ -57,6 +58,11 @@ describe('company Azure', () => {
         expect(jobNeedText(en, answer)).toBe('Not set up in your Azure yet');
         expect(answer.add.map((w) => w.company)).toEqual(['openai', 'groq']);
         expect(azureSupportFor('web-research')).toBe('partial');
+    });
+    it('says what Azure still needs also when a personal key is there', () => {
+        const answer = answerJob('recordings', inAzure({ companyKeys: new Set(['openai']) }));
+        expect(answer.ready.map((w) => w.company)).toEqual(['openai']);
+        expect(jobNeedText(en, answer)).toBe('Not set up in your Azure yet');
     });
     it('texts, pictures and PDFs have no way outside', () => {
         for (const job of ['text', 'pictures', 'pdf'] as const) {

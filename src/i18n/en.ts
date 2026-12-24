@@ -3672,6 +3672,7 @@ export const en: Translations = {
         },
         worksWithKey: 'Works with your key',
         worksHere: 'Works on this computer or your own server',
+        keyNotChosen: 'Your key can do it: choose {companies} for this in the settings',
         worksInAzure: 'Works with your Azure',
         needsKey: 'Needs a key from {companies}',
         needsMain: 'Needs {companies} as your main AI',

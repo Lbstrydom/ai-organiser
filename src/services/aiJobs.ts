@@ -209,14 +209,19 @@ export function companyName(company: string, withMaker = false): string {
     return withMaker && MAKERS[company] ? `${name} (${MAKERS[company]})` : name;
 }
 
-/** One short line for beside a tick or an action: does it work with what is there, and if not, what does it need. */
+/** One short line for beside a tick or an action: does it work as things are set, and if not, what does it need. In Azure, Azure comes first. */
 export function jobNeedText(t: Translations, answer: AiJobAnswer): string {
-    const way = answer.now ?? answer.ready[0];
+    const way = answer.now;
+    const listed = (ways: readonly AiWay[]): string[] =>
+        ways.filter((w) => w.takes !== 'server' && w.takes !== 'consent').map((w) => companyName(w.company, true));
+    const oneOf = (names: string[]): string =>
+        names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} ${t.aiJobs.or} ${names[names.length - 1]}`;
     if (way === 'azure') return t.aiJobs.worksInAzure;
     if (way) return way.takes === 'server' || way.takes === 'consent' ? t.aiJobs.worksHere : t.aiJobs.worksWithKey;
     if (answer.azure && answer.azure.support !== 'none') return t.aiJobs.needsAzure;
-    const names = answer.add.filter((w) => w.takes !== 'server' && w.takes !== 'consent').map((w) => companyName(w.company, true));
+    const there = listed(answer.ready);
+    if (there.length > 0) return t.aiJobs.keyNotChosen.replace('{companies}', oneOf(there));
+    const names = listed(answer.add);
     if (names.length === 0) return t.aiJobs.notAvailable;
-    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} ${t.aiJobs.or} ${names[names.length - 1]}`;
-    return (answer.add.some((w) => w.takes === 'main') ? t.aiJobs.needsMain : t.aiJobs.needsKey).replace('{companies}', list);
+    return (answer.add.some((w) => w.takes === 'main') ? t.aiJobs.needsMain : t.aiJobs.needsKey).replace('{companies}', oneOf(names));
 }

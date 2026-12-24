@@ -17,6 +17,7 @@ function makePlugin(opts: {
     azureResolved?: string | null;
     azureApiKey?: string;
     cloudApiKey?: string;
+    azureAIEndpoint?: string;
     secrets?: Record<string, string | null>;
 }) {
     return {
@@ -24,6 +25,7 @@ function makePlugin(opts: {
             cloudServiceType: opts.cloudServiceType ?? '',
             azureApiKey: opts.azureApiKey ?? '',
             cloudApiKey: opts.cloudApiKey ?? '',
+            azureAIEndpoint: opts.azureAIEndpoint ?? '',
         },
         secretStorageService: {
             isAvailable: () => true,
@@ -38,12 +40,18 @@ describe('getClaudeWebSearchKey precedence', () => {
         const plugin = makePlugin({
             cloudServiceType: 'azure-claude',
             azureResolved: 'azure-foundry-key',
+            azureAIEndpoint: 'https://a.services.ai.azure.com',
             secrets: { [PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY]: 'sk-ant-stale-dedicated' },
         });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const r = await getClaudeWebSearchKey(plugin as any);
         expect(r).toBe('azure-foundry-key');
         expect(r).not.toBe('sk-ant-stale-dedicated');
+    });
+
+    it('without an address in Azure there is no key: the request would go to Anthropic', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'azure-openai', azureResolved: 'azure-foundry-key' });
+        expect(await getClaudeWebSearchKey(plugin as never)).toBeNull();
     });
 
     it('on a non-Azure provider, the dedicated research key still takes precedence', async () => {

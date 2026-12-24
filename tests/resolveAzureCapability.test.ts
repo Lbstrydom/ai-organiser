@@ -93,7 +93,7 @@ describe('resolveAzureCapability', () => {
     it('byo with provider key present → kind byo', async () => {
         const r = await resolveAzureCapability(makePlugin({
             azureCapabilities: { transcription: { mode: 'byo' } },
-            secrets: { [STANDARD_SECRET_IDS.OPENAI]: 'sk-x' },
+            providerKeys: { openai: 'sk-x' },
         }), 'transcription');
         expect(r).toEqual({ kind: 'byo', byoConfigKind: 'transcription' });
     });

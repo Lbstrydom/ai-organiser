@@ -110,7 +110,7 @@ const real: Record<AiJobId, (p: AIOrganiserPlugin) => Promise<Real>> = {
                 return [{ title: 't', url: 'https://a.test', snippet: 's' } as never];
             };
         }
-        await service.search(['q']).catch(() => undefined);
+        await service.search(['q']).catch((e: Error) => expect(e.message).toMatch(/^(no key|No search provider configured)$/));
         return used;
     },
     'page-pictures': async (p) => {

@@ -3637,6 +3637,8 @@ export interface Translations {
         names: Record<import('../services/aiJobs').AiJobId, string>;
         worksWithKey: string;
         worksHere: string;
+        /** There is a key that can do it, but another way is set. {companies} */
+        keyNotChosen: string;
         worksInAzure: string;
         /** {companies}: "Gemini (Google) or OpenAI" */
         needsKey: string;
