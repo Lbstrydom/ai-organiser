@@ -9,6 +9,7 @@ import { debounce, editorInfoField, editorLivePreviewField, MarkdownView, Notice
 import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { filesNotUsed, leaveFilesOut } from '../services/meetingPipeline/join/meetingFiles';
+import { latePages } from '../services/meetingPipeline/join/latePages';
 import { updateWaits } from '../services/meetingPipeline/join/pendingUpdate';
 import { shownPlaceholders } from '../services/meetingPipeline/join/placeholderAnswer';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
@@ -18,7 +19,7 @@ import { plural } from '../utils/plural';
 import { logger } from '../utils/logger';
 import { openMeetingDocuments } from './modals/MeetingDocumentsModal';
 
-interface Waiting { files: string[]; update: boolean; notes: Array<{ path: string; title: string }>; reads: string }
+interface Waiting { files: string[]; /** Of these, in no note: they came later */ late: number; update: boolean; notes: Array<{ path: string; title: string }>; reads: string }
 const redraw = StateEffect.define<null>();
 const SETTLE_MS = 700;
 const TITLE = /^# \S/;
@@ -58,7 +59,9 @@ export class MeetingFilesLine {
                     const meeting = next.has(path) ? null : isMeetingNote(text);
                     if (!meeting) continue;
                     suggested ??= (await shownPlaceholders(this.plugin)).suggested;
-                    const w: Waiting = { files: await filesNotUsed(this.plugin, path, text), update: updateWaits(text), notes: suggested.filter((s) => s.meetingId === meeting.meetingId).map(({ path: p, title }) => ({ path: p, title })), reads };
+                    const files = await filesNotUsed(this.plugin, path, text);
+                    const came = files.length > 0 ? latePages(this.plugin).get(meeting.meetingId) ?? [] : [];
+                    const w: Waiting = { files, late: files.filter((f) => came.includes(f)).length, update: updateWaits(text), notes: suggested.filter((s) => s.meetingId === meeting.meetingId).map(({ path: p, title }) => ({ path: p, title })), reads };
                     if (w.files.length > 0 || w.update || w.notes.length > 0) next.set(path, w);
                 }
             }
@@ -89,7 +92,8 @@ export class MeetingFilesLine {
             line.appendChild(b);
         };
         if (w.files.length > 0 || w.update) {
-            say(w.files.length > 0 ? plural(t.filesAdded, w.files.length) : t.noteAdded);
+            const added = w.files.length - w.late;
+            say([added > 0 ? plural(t.filesAdded, added) : '', w.late > 0 ? plural(t.cameLater, w.late) : ''].filter(Boolean).join(' ') || t.noteAdded);
             button(w.files.length > 0 ? plural(t.useFiles, w.files.length) : t.updateNow, () => openMeetingDocuments(this.plugin, path, { start: w.reads }));
             if (w.files.length > 0) button(t.leaveOut, () => { void this.leave(path, w.files); });
             say(t.readBy.replace('{recipient}', () => w.reads), 'ai-organiser-text-muted');

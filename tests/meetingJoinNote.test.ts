@@ -328,3 +328,49 @@ describe('a handwritten page', () => {
         expect(files.get(NOTES)).not.toContain('<!-- aio');
     });
 });
+
+describe('a note that comes back after it was joined', () => {
+    const section = (): number => (files.get(NOTES)!.match(/^%% aio-note [0-9a-f]/gm) ?? []).length;
+    it('with nothing new adds nothing and goes to the trash', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        const [mine, meeting] = [files.get(NOTES), actions()];
+        files.set(OLD, BODY.replace('\n\nlast line  \n', '\n'));
+        expect(await good(w.join(MEETING, OLD))).toMatchObject({ again: 'nothing', archive: null, trashed: true });
+        expect(files.get(NOTES)).toBe(mine);
+        expect(actions()).toEqual(meeting);
+    });
+    it('with more in it takes the place of its part, and Undo puts the earlier words back', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        const mine = files.get(NOTES);
+        files.set(OLD, `${BODY}\nWritten on the tablet later\n- [ ] Buy the soil\n`);
+        const j = await good(w.join(MEETING, OLD));
+        expect(j.again).toBe('more');
+        expect(section()).toBe(1);
+        expect(files.get(NOTES)!.split('Ask about the hedge')).toHaveLength(2);
+        expect(files.get(NOTES)).toContain('Written on the tablet later');
+        expect(actions().sort()).toEqual(['Buy the soil', 'Call the nursery', 'Order the plants']);
+        expect((await w.undo(j)).ok).toBe(true);
+        expect(files.get(NOTES)).toBe(mine);
+    });
+    it('when the person worked in the part, only the new line goes in, and theirs stay', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        files.set(NOTES, files.get(NOTES)!.replace('Ask about the hedge', 'Ask about the tall hedge'));
+        files.set(OLD, `${BODY.replace('Ask about the hedge\n', '')}\nWritten on the tablet later\n`);
+        await good(w.join(MEETING, OLD));
+        const now = files.get(NOTES)!;
+        expect(now).toContain('Ask about the tall hedge');
+        expect(section()).toBe(2);
+        expect(now.split('Pasted image')).toHaveLength(2);
+        expect(now).toContain('Written on the tablet later');
+    });
+    it('another note of the same name is a note of its own', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        files.set(OLD, 'Something else was said here\nAnd one more thing about soil\n');
+        expect((await good(w.join(MEETING, OLD))).again).toBeUndefined();
+        expect(section()).toBe(2);
+    });
+});

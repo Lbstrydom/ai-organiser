@@ -12,6 +12,8 @@ import { createPlaudVaultPort } from '../../plaudImport/plaudWriter';
 import { meetingDocumentsOn } from '../../plaudImport/plaudGate';
 import type { PlaudRuntime } from '../../plaudImport/plaudRuntime';
 import { NoteJoiner, JOIN_FAILED, JOIN_NOTE_CHANGED, JOIN_PROTECTED, type JoinPorts } from './joinNote';
+import { joinMemory } from './joinMemory';
+import { lyingPictures } from './latePages';
 import { forgetHeld } from './meetingHold';
 import type { FoundLink } from './placeholderText';
 
@@ -81,6 +83,7 @@ function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts 
         pageHeading: (path) => { const at = sketchStart(path); return at === null ? plugin.t.meetingJoin.pageHeading : plugin.t.meetingJoin.pageHeadingAt.replace('{time}', clockOf(new Date(at))); },
         revision: () => randomId(),
         changed: () => forgetHeld(plugin),
+        remember: (meetingId, path, text) => joinMemory(plugin).joined(meetingId, path, text, lyingPictures(plugin)),
     };
 }
 

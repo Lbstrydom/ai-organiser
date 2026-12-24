@@ -6,8 +6,8 @@ import { ok } from '../src/core/result';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { SketchDrafts, type SketchPage } from '../src/services/sketch/sketchDraft';
 import { SketchPages, buildSketchEmbed } from '../src/services/sketch/sketchExport';
-import { packStrokes, sketchName, sketchStart, strokesIn, unpackStrokes, withStrokes } from '../src/services/sketch/sketchPage';
-import { writtenPart } from '../src/services/sketch/sketchRender';
+import { packStrokes, sketchName, sketchStart, pageIn, unpackStrokes, withStrokes, writtenName, writtenOn, conflictOf } from '../src/services/sketch/sketchPage';
+import { onPage, writtenPart } from '../src/services/sketch/sketchRender';
 import type { StoredStroke } from '../src/services/sketch/strokeManager';
 import { PNG_1PX } from './helpers/meetingDocFixtures';
 
@@ -20,19 +20,22 @@ vi.mock('../src/services/noteEdit/applyNoteEdit', () => ({
     },
 }));
 
+const strokesIn = async (b: Uint8Array): Promise<StoredStroke[] | null> => (await pageIn(b))?.strokes ?? null;
 const png = new Uint8Array(Buffer.from(PNG_1PX, 'base64'));
 const stroke = (x: number): StoredStroke => ({ color: '#000000', width: 3, points: [{ x, y: 10, pressure: 0.5 }, { x: x + 20, y: 30, pressure: 0.75 }] });
 const START = 1798060399040;
-const page = (over: Partial<SketchPage> = {}): SketchPage => ({ start: START, strokes: [stroke(5)], note: 'Inbox/Untitled.md', picture: null, flat: false, embedded: false, ...over });
+const page = (over: Partial<SketchPage> = {}): SketchPage => ({ start: START, strokes: [stroke(5)], note: 'Inbox/Untitled.md', gone: [], picture: null, on: null, embedded: false, ...over });
 const PATH = `AI-Organiser/Sketches/sketch-${START}.png`;
 
+const DRAFTS = 'ai-organiser-sketch-pages';
 function world() {
     const files = new Map<string, unknown>([['Inbox/Untitled.md', 'A line']]);
     const local: { value: unknown; full: boolean } = { value: null, full: false };
     const tfile = (path: string): TFile => Object.assign(new TFile(), { path, name: path.split('/').pop() });
+    const saved = new Map<string, unknown>();
     const fail = { create: false };
     const app = {
-        loadLocalStorage: () => local.value, saveLocalStorage: (_k: string, v: unknown) => { if (local.full && v !== null) throw new Error('quota'); local.value = v === null ? null : JSON.parse(JSON.stringify(v)); },
+        loadLocalStorage: (k: string) => (k === DRAFTS ? local.value : saved.get(k) ?? null), saveLocalStorage: (k: string, v: unknown) => { if (k !== DRAFTS) { saved.set(k, v === null ? null : JSON.parse(JSON.stringify(v))); return; } if (local.full && v !== null) throw new Error('quota'); local.value = v === null ? null : JSON.parse(JSON.stringify(v)); },
         metadataCache: { getFirstLinkpathDest: (l: string) => (files.has(l) ? tfile(l) : null) },
         vault: {
             getAbstractFileByPath: (p: string) => (files.has(p) ? tfile(p) : null), createFolder: async () => undefined,
@@ -79,11 +82,21 @@ describe('the picture with its strokes', () => {
         expect(sketchStart(`a/${sketchName(START)}`)).toBe(START);
         expect(sketchStart('a/sketch-1798060399040 (1).png')).toBe(START);
         expect(sketchStart('a/sketch-plan.png')).toBeNull();
+        expect(sketchStart(writtenName('a/sketch-1798060399040.png', 1798060399999))).toBeNull();
+        expect(writtenOn(writtenName('a/sketch-1798060399040.png', 1798060399999))).toEqual({ start: 1798060399999, original: 'a/sketch-1798060399040.png' });
         expect(sketchStart('a/Pasted image 20261223111500.png')).toBeNull();
     });
     it('shows what is written, with the picture under it', () => {
         expect(writtenPart([stroke(500)], null)).toEqual({ left: 440, top: 0, width: 140, height: 90 });
-        expect(writtenPart([], { width: 300, height: 200 })).toEqual({ left: 0, top: 0, width: 360, height: 260 });
+        expect(writtenPart([], { width: 300, height: 200 })).toEqual({ left: 0, top: 0, width: 300, height: 200 });
+    });
+});
+
+describe('a large picture', () => {
+    it('is as large as the page takes it, and keeps its form', () => {
+        expect(onPage({ width: 8192, height: 3000 })).toEqual({ width: 4096, height: 1500 });
+        expect(onPage({ width: 1920, height: 1080 })).toEqual({ width: 1920, height: 1080 });
+        expect(writtenPart([stroke(5)], { width: 300, height: 200 })).toEqual({ left: 0, top: 0, width: 300, height: 200 });
     });
 });
 
@@ -165,14 +178,119 @@ describe('opening a page again', () => {
         const w = world();
         const pages = w.make();
         await pages.save(page());
-        expect(await pages.open(w.tfile(PATH), START, 'Inbox/Untitled.md')).toMatchObject({ value: { page: { strokes: [stroke(5)], flat: false, embedded: true }, background: null } });
+        expect(await pages.open(w.tfile(PATH), 'Inbox/Untitled.md')).toMatchObject({ value: { page: { strokes: [stroke(5)], on: null, embedded: true }, background: null } });
+        // A page of the first version is only a picture: it is written on like any other, and stays as it is
         w.files.set('S/sketch-1798060399041.png', png);
-        const old = await pages.open(w.tfile('S/sketch-1798060399041.png'), 1798060399041, null);
-        expect(old).toMatchObject({ value: { page: { strokes: [], flat: true } } });
-        if (!old.ok) return;
-        await pages.save({ ...old.value.page, strokes: [stroke(5)] });
-        // Now a picture with the new strokes in it: read alone they would not be the page
-        expect(await strokesIn(w.files.get('S/sketch-1798060399041.png') as Uint8Array)).toBeNull();
+        const old = await pages.open(w.tfile('S/sketch-1798060399041.png'), null);
+        expect(old).toMatchObject({ value: { page: { strokes: [], on: 'S/sketch-1798060399041.png', picture: null } } });
+    });
+});
+
+describe('writing on a picture', () => {
+    const PIC = 'Inbox/Pasted image 20261224100000.png';
+    const SHOWN = 'Before\n\n![[Pasted image 20261224100000.png|400]]\n\nAfter';
+    async function writtenOnce() {
+        const w = world();
+        w.files.set(PIC, png);
+        w.files.set('Inbox/Untitled.md', SHOWN.replace('Pasted', 'Inbox/Pasted'));
+        const pages = w.make();
+        const opened = await pages.open(w.tfile(PIC), 'Inbox/Untitled.md');
+        if (!opened.ok) throw new Error(opened.error);
+        const done = await pages.save({ ...opened.value.page, strokes: [stroke(5)] });
+        if (!done.ok) throw new Error(done.error);
+        return { w, pages, page: opened.value.page, copy: done.value.file.path };
+    }
+    it('leaves the picture, and the copy stands in its place at the same size', async () => {
+        const { w, copy } = await writtenOnce();
+        expect(w.files.get(PIC)).toBe(png);
+        expect(writtenOn(copy)?.original).toBe(PIC);
+        expect(w.note()).toBe(`Before\n\n![[${copy}|400]]\n\nAfter`);
+    });
+    it('a second save writes the same copy, and it opens again with its strokes over the picture', async () => {
+        const { w, pages, page: p, copy } = await writtenOnce();
+        await pages.save({ ...p, strokes: [stroke(5), stroke(9)] });
+        expect([...w.files.keys()].filter((k) => k.includes('written-'))).toEqual([copy]);
+        const again = await w.make().open(w.tfile(copy), 'Inbox/Untitled.md');
+        expect(again).toMatchObject({ value: { page: { on: PIC, picture: copy, strokes: [stroke(5), stroke(9)] }, background: { width: 1 } } });
+    });
+    it('a copy whose original is gone is itself written on: nothing of it is lost', async () => {
+        const { w, copy } = await writtenOnce();
+        w.files.delete(PIC);
+        expect(await w.make().open(w.tfile(copy), null)).toMatchObject({ value: { page: { on: copy, picture: null, strokes: [] } } });
+    });
+    it('the picture gone while the pad was open: the strokes are a page of their own', async () => {
+        const w = world();
+        w.files.set(PIC, png);
+        const p = page({ on: PIC, start: START + 7 });
+        w.files.delete(PIC);
+        expect(await w.make().save(p)).toMatchObject({ value: { inNote: true, file: { path: `AI-Organiser/Sketches/sketch-${START + 7}.png` } } });
+    });
+    it('is refused before writing where the note may not change, or the picture is too large', async () => {
+        const w = world();
+        w.files.set('Free/x.png', png);
+        w.plugin.settings.protectedFolders = ['Inbox'];
+        expect(await w.make().open(w.tfile('Free/x.png'), 'Inbox/Untitled.md')).toEqual({ ok: false, error: 'protected-path' });
+        const large = png.slice(); new DataView(large.buffer).setUint32(16, 60_000); new DataView(large.buffer).setUint32(20, 60_000);
+        w.files.set('Free/x.png', large);
+        expect(await w.make().open(w.tfile('Free/x.png'), null)).toEqual({ ok: false, error: 'sketch-picture-too-large' });
+    });
+    it('a draft of the earlier version that lay on a picture is written on it, beside it', async () => {
+        const w = world();
+        w.files.set(PIC, png);
+        w.local.value = { [START]: { start: START, strokes: packStrokes([stroke(5)]), note: 'Inbox/Untitled.md', picture: PIC, flat: true, embedded: true } };
+        await w.make().finishLeft();
+        expect(w.files.get(PIC)).toBe(png);
+        expect(await strokesIn(w.files.get(writtenName(PIC, START)) as Uint8Array)).toEqual([stroke(5)]);
+    });
+});
+
+describe('one page on two devices', () => {
+    const keyed = (x: number, key: string): StoredStroke => ({ ...stroke(x), key });
+    const file = async (w: ReturnType<typeof world>): Promise<string[]> => ((await strokesIn(w.files.get(PATH) as Uint8Array)) ?? []).map((s) => s.key ?? '').sort();
+    it('a save keeps what the other device put in the file, and hands it to the open pad', async () => {
+        const w = world();
+        await w.make().save(page({ strokes: [keyed(5, 'a')] }));
+        w.files.set(PATH, await withStrokes(png, START, [keyed(5, 'a'), keyed(9, 'tablet')]));
+        const saved = await w.make().save(page({ strokes: [keyed(5, 'a'), keyed(7, 'computer')], picture: PATH, embedded: true }));
+        expect(saved).toMatchObject({ value: { added: [{ key: 'tablet' }] } });
+        expect(await file(w)).toEqual(['a', 'computer', 'tablet']);
+    });
+    it('strokes that a sync dropped go back in, once, also after a new start', async () => {
+        const w = world();
+        await w.make().save(page({ strokes: [keyed(5, 'a'), keyed(7, 'computer')] }));
+        w.files.set(PATH, await withStrokes(png, START, [keyed(5, 'a'), keyed(9, 'tablet')]));
+        const later = w.make();
+        expect(later.wrote(PATH)).toBe(true);
+        expect(await later.check(PATH)).toEqual(ok(true));
+        expect(await file(w)).toEqual(['a', 'computer', 'tablet']);
+        expect(await later.check(PATH)).toEqual(ok(false));
+    });
+    it('what either device erased stays away', async () => {
+        const w = world();
+        await w.make().save(page({ strokes: [keyed(5, 'a'), keyed(7, 'b')] }));
+        w.files.set(PATH, await withStrokes(png, START, [keyed(7, 'b')], ['a']));
+        expect(await w.make().check(PATH)).toEqual(ok(false));
+        expect(await file(w)).toEqual(['b']);
+        await w.make().save(page({ strokes: [keyed(5, 'a')], gone: ['b'], picture: PATH }));
+        expect(await file(w)).toEqual([]);
+    });
+    it('an erasure that a sync dropped is done again, and what the other added stays', async () => {
+        const w = world();
+        await w.make().save(page({ strokes: [keyed(5, 'a')], gone: ['x'] }));
+        w.files.set(PATH, await withStrokes(png, START, [keyed(5, 'a'), keyed(7, 'x'), keyed(9, 'y')]));
+        expect(await w.make().check(PATH)).toEqual(ok(true));
+        expect(await file(w)).toEqual(['a', 'y']);
+        expect(await w.make().check(PATH)).toEqual(ok(false));
+    });
+    it('a conflict copy of a sync service goes into its page; a copy the person made does not', async () => {
+        const w = world();
+        const other = `AI-Organiser/Sketches/sketch-${START} (Conflicted copy tablet).png`;
+        w.files.set(PATH, await withStrokes(png, START, [keyed(5, 'a')]));
+        w.files.set(other, await withStrokes(png, START, [keyed(9, 'b')]));
+        expect(await w.make().check(other)).toEqual(ok(true));
+        expect(await file(w)).toEqual(['a', 'b']);
+        expect(conflictOf(`S/sketch-${START}.sync-conflict-20261224-101010-ABC.png`)).toBe(`S/sketch-${START}.png`);
+        expect(conflictOf(`S/sketch-${START} 1.png`)).toBeNull();
     });
 });
 

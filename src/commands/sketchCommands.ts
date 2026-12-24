@@ -4,7 +4,9 @@ import { Editor, MarkdownFileInfo, MarkdownView, Notice, Platform, TFile } from 
 import AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
 import { sketchPages } from '../services/sketch/sketchExport';
-import { sketchStart } from '../services/sketch/sketchPage';
+import { watchPages } from '../services/sketch/pageWatch';
+import { canWriteOn, isWrittenPage, sketchStart } from '../services/sketch/sketchPage';
+import { addHeaderAction } from '../ui/headerAction';
 import { addMenuProvider } from '../ui/pluginMenu';
 import { SketchPadModal } from '../ui/modals/SketchPadModal';
 
@@ -14,42 +16,59 @@ function newPage(plugin: AIOrganiserPlugin, view: MarkdownView): void {
     new SketchPadModal(plugin, { note: view.file.path, place: { view, editor: view.editor } }).open();
 }
 
-/** A saved page to write on, from the note that shows it. */
-async function openPage(plugin: AIOrganiserPlugin, file: TFile, start: number): Promise<void> {
+/** A page or a picture to write on. `note`: the note that shows it; what is written on a picture takes its place there. */
+async function openPage(plugin: AIOrganiserPlugin, file: TFile, note: string | null): Promise<void> {
     const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    const opened = await sketchPages(plugin).open(file, start, view?.file?.path ?? null);
+    const opened = await sketchPages(plugin).open(file, note);
     if (!opened.ok) { new Notice(formatGuidance(describeError(plugin.t, opened.error)), 9000); return; }
-    new SketchPadModal(plugin, { note: view?.file?.path ?? null, place: view ? { view, editor: view.editor } : null, saved: opened.value }).open();
+    new SketchPadModal(plugin, { note, place: view && note !== null && view.file?.path === note ? { view, editor: view.editor } : null, saved: opened.value }).open();
 }
 
-/** One tap from any open note, on a phone or tablet, where the command list is a long way off. */
-function addPencil(plugin: AIOrganiserPlugin): void {
-    const drawn = new Map<MarkdownView, HTMLElement>();
-    const look = (): void => {
-        const on = isFeatureEnabled(plugin.settings, 'sketch');
-        const views = on ? plugin.app.workspace.getLeavesOfType('markdown').flatMap((l) => (l.view instanceof MarkdownView ? [l.view] : [])) : [];
-        for (const [view, el] of drawn) if (!views.includes(view)) { el.remove(); drawn.delete(view); }
-        for (const view of views) if (!drawn.has(view)) drawn.set(view, view.addAction('pencil-line', plugin.t.sketch.writeHere, () => newPage(plugin, view)));
-    };
-    plugin.registerEvent(plugin.app.workspace.on('layout-change', look));
-    plugin.register(() => { for (const el of drawn.values()) el.remove(); });
-    plugin.app.workspace.onLayoutReady(look);
+/** The pencil in the corner of a picture, drawn by the style sheet: this large for a finger */
+const CORNER = 44;
+
+/** The picture of a note under this event, and the note whose text shows it. */
+function pictureAt(plugin: AIOrganiserPlugin, event: MouseEvent): { file: TFile; note: string | null; corner: boolean } | null {
+    const embed = (event.target as HTMLElement | null)?.closest?.('.image-embed');
+    const link = embed?.getAttribute('src')?.split(/[#|]/)[0] ?? '';
+    if (!embed || !canWriteOn(link)) return null;
+    const { metadataCache, workspace } = plugin.app;
+    const view = workspace.getLeavesOfType('markdown').map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.containerEl.contains(embed));
+    if (!view?.file) return null;
+    // A note shown in a note: the picture stands in the text of the inner one
+    const inner = embed.parentElement?.closest('.markdown-embed')?.getAttribute('src')?.split(/[#|]/)[0];
+    const note = inner ? metadataCache.getFirstLinkpathDest(inner, view.file.path) : view.file;
+    const file = metadataCache.getFirstLinkpathDest(link, note?.path ?? view.file.path);
+    if (!file) return null;
+    const box = embed.getBoundingClientRect();
+    return { file, note: note?.path ?? null, corner: event.clientX - box.left <= CORNER && event.clientY - box.top <= CORNER };
 }
 
-/** A tap with a pen or a finger on a saved page opens it. A mouse has the right-click menu, and its click selects as always. */
+/** The pencil in the corner of any picture opens it for writing. A tap elsewhere does what it always did, but for a page of the pad: that one opens by a pen or a finger. */
 function openOnTap(plugin: AIOrganiserPlugin): void {
-    plugin.registerDomEvent(activeDocument, 'click', (event: MouseEvent) => {
-        const type = 'pointerType' in event ? event.pointerType : '';
-        if ((type !== 'touch' && type !== 'pen') || !isFeatureEnabled(plugin.settings, 'sketch')) return;
-        const embed = (event.target as HTMLElement | null)?.closest?.('.internal-embed.image-embed, .image-embed');
-        const link = embed?.getAttribute('src')?.split(/[#|]/)[0] ?? '';
-        const start = sketchStart(link);
-        const file = start === null ? null : plugin.app.metadataCache.getFirstLinkpathDest(link, plugin.app.workspace.getActiveFile()?.path ?? '');
-        if (start === null || !file) return;
-        event.preventDefault();
-        event.stopPropagation();
-        void openPage(plugin, file, start);
+    const wanted = (event: MouseEvent): ReturnType<typeof pictureAt> => {
+        if (!isFeatureEnabled(plugin.settings, 'sketch') || event.button !== 0) return null;
+        const at = pictureAt(plugin, event);
+        const byHand = 'pointerType' in event && (event.pointerType === 'touch' || event.pointerType === 'pen');
+        return at && (at.corner || (byHand && sketchStart(at.file.path) !== null)) ? at : null;
+    };
+    const stop = (event: MouseEvent): void => { event.preventDefault(); event.stopPropagation(); };
+    // The editor shows the link instead of the picture as soon as the button goes down
+    plugin.registerDomEvent(activeDocument, 'mousedown', (event) => { if (wanted(event)?.corner) stop(event); }, { capture: true });
+    plugin.registerDomEvent(activeDocument, 'click', (event) => {
+        const at = wanted(event);
+        if (!at) return;
+        stop(event);
+        void openPage(plugin, at.file, at.note);
     }, { capture: true });
+}
+
+/** The style sheet draws the pencils while the pad is on. */
+function markBody(plugin: AIOrganiserPlugin): void {
+    const mark = (): void => { activeDocument.body.toggleClass('ai-organiser-write-on-pictures', isFeatureEnabled(plugin.settings, 'sketch')); };
+    plugin.registerEvent(plugin.app.workspace.on('layout-change', mark));
+    plugin.register(() => activeDocument.body.removeClass('ai-organiser-write-on-pictures'));
+    plugin.app.workspace.onLayoutReady(mark);
 }
 
 export function registerSketchCommands(plugin: AIOrganiserPlugin): void {
@@ -68,10 +87,19 @@ export function registerSketchCommands(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' ? target.file : null;
-        const start = file && isFeatureEnabled(plugin.settings, 'sketch') ? sketchStart(file.path) : null;
-        return file && start !== null ? [{ id: 'open-sketch-page', title: plugin.t.sketch.writeOn, icon: 'pencil-line', priority: 'cursor' as const, run: () => openPage(plugin, file, start) }] : [];
+        if (!file || !canWriteOn(file.path) || !isFeatureEnabled(plugin.settings, 'sketch')) return [];
+        const t = plugin.t.sketch;
+        const run = (): Promise<void> => {
+            const note = plugin.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path ?? null;
+            // From the list of files, or from a note shown in this one: this note does not show it, so nothing in it changes
+            return openPage(plugin, file, note !== null && plugin.app.metadataCache.resolvedLinks[note]?.[file.path] ? note : null);
+        };
+        return [{ id: 'open-sketch-page', title: isWrittenPage(file.path) ? t.writeOn : t.writeOnPicture, icon: 'pencil-line', priority: 'cursor' as const, run }];
     });
-    if (Platform.isMobile) addPencil(plugin);
+    // One tap from any open note, on a phone or tablet, where the command list is a long way off
+    if (Platform.isMobile) addHeaderAction(plugin, { icon: 'pencil-line', title: plugin.t.sketch.writeHere, wants: () => isFeatureEnabled(plugin.settings, 'sketch'), run: (view) => newPage(plugin, view) });
+    markBody(plugin);
+    watchPages(plugin);
     // Pages that were being written when the app went away
     plugin.app.workspace.onLayoutReady(() => {
         openOnTap(plugin);

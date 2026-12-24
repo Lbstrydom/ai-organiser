@@ -8,7 +8,7 @@
  * note goes to the one meeting it fits best. It is only ever a suggestion; `sure` says that nothing points to another call.
  */
 import { isoDay } from '../../../utils/smallHelpers';
-import { sketchStart } from '../../sketch/sketchPage';
+import { sketchStart, writtenOn } from '../../sketch/sketchPage';
 
 /** The person's own answer in the note: `true` it waits for its meeting, `false` it belongs to none. */
 export const FOR_MEETING_KEY = 'aio-for-meeting';
@@ -46,7 +46,7 @@ export interface RecordedMeeting {
 /** Calls that follow each other: a note begun this long before one is for that one, and one finished this long after a call was made in it. */
 const BETWEEN_MS = 5 * MIN;
 
-export type Evidence = 'picture' | 'page' | 'created' | 'changed';
+export type Evidence = 'picture' | 'page' | 'created' | 'changed' | 'returned';
 export interface Placeholder {
     path: string; title: string; meetingId: string; by: Evidence;
     /** Only the day of the recording is known */
@@ -73,6 +73,19 @@ export function madeAt(name: string): number | null {
     return moment(+m[1], +m[2], +m[3], h, +m[5], +m[6]);
 }
 
+/** The times a file's name tells of. A picture that was written on has two: when the picture was made, and when the writing began. */
+export function timesIn(name: string): number[] {
+    const copy = writtenOn(name);
+    return (copy ? [madeAt(copy.original), copy.start] : [madeAt(name)]).filter((at): at is number => at !== null);
+}
+
+/** The time in the name of a note that was begun with "Start a meeting note" */
+export const MEETING_NOTE = /^Meeting (\d{4})-(\d{2})-(\d{2}) (\d{2})-(\d{2})(?!\d)/;
+function begunIn(basename: string): number | null {
+    const m = MEETING_NOTE.exec(basename);
+    return m && moment(+m[1], +m[2], +m[3], +m[4], +m[5]);
+}
+
 /** The start of a recording from a title or file name that begins with its day and time: "2026-12-22 10-00 Planning", "2026-12-21 08:35:07", "2026-12-21 Recording 08-35". */
 export function startIn(name: string, day: string): number | null {
     const m = /^(\d{4})-(\d{2})-(\d{2})[ T_]+(?:Recording )?(\d{2})[-:.](\d{2})(?!\d)/.exec(name.slice(name.lastIndexOf('/') + 1));
@@ -86,7 +99,7 @@ export function forMeeting(frontmatter: Record<string, unknown> | undefined): bo
     return said === true || said === 'true' ? true : said === false || said === 'false' ? false : null;
 }
 
-const RANK: Record<Evidence, number> = { picture: 0, page: 0, created: 1, changed: 2 };
+const RANK: Record<Evidence, number> = { returned: 0, picture: 0, page: 0, created: 1, changed: 2 };
 
 export const isRecent = (m: Pick<RecordedMeeting, 'day'>, now: number): boolean => {
     const at = Date.parse(`${m.day}T00:00:00`);
@@ -116,18 +129,24 @@ function clearly(calls: readonly Call[], at: number): boolean {
 }
 
 interface Times { stamps: number[]; page: boolean; /** Null: the file came later than its words, so when it was begun is not known */ begun: number | null; changed: number | null }
-function timesOf(f: PlaceholderFile): Times {
-    const made = f.embeds.flatMap((name) => { const at = madeAt(name); return at === null ? [] : [{ at, page: sketchStart(name) !== null }]; });
+function timesOf(f: PlaceholderFile, calls: readonly Call[]): Times {
+    const made = f.embeds.flatMap((name) => {
+        const times = timesIn(name);
+        // Of two times, those that lie at a call: a slide of last week written on today, or a slide of today written on in the evening
+        const at = times.length > 1 ? times.filter((t) => calls.some((c) => reaches(c, t))) : times;
+        return (at.length > 0 ? at : times.slice(0, 1)).map((t) => ({ at: t, page: sketchStart(name) !== null }));
+    });
     const changed = f.mtime > 0 ? f.mtime : null;
     // A sync service that keeps the time of the last change makes the file after it; one that keeps no time makes it after the pictures in it
     const arrived = (changed !== null && f.ctime > changed) || made.some((m) => m.at < f.ctime - BETWEEN_MS);
-    return { stamps: made.map((m) => m.at), page: made.length > 0 && made.every((m) => m.page), begun: f.ctime > 0 && !arrived ? f.ctime : null, changed };
+    const named = begunIn(f.basename);
+    return { stamps: made.map((m) => m.at), page: made.length > 0 && made.every((m) => m.page), begun: named !== null ? named : f.ctime > 0 && !arrived ? f.ctime : null, changed };
 }
 
 interface Fit { meeting: RecordedMeeting; by: Evidence; sure: boolean; twoCalls: boolean }
 
 function timedFit(f: PlaceholderFile, calls: readonly Call[]): Fit | null {
-    const { stamps, page, begun, changed } = timesOf(f);
+    const { stamps, page, begun, changed } = timesOf(f, calls);
     // An older note that was only touched during a meeting is not its placeholder
     const mine = calls.filter((c) => f.ctime <= 0 || f.ctime > (changed ?? 0) || isoDay(new Date(f.ctime)) >= c.meeting.day);
     // Begun just before a call: for that call, also while the one before it still runs
@@ -153,11 +172,23 @@ function timedFit(f: PlaceholderFile, calls: readonly Call[]): Fit | null {
 
 /** A recording whose time nobody knows: a note made, or a picture pasted, on that very day. */
 function dayFit(f: PlaceholderFile, meetings: readonly RecordedMeeting[]): Fit | null {
-    const { stamps, page, begun } = timesOf(f);
+    const { stamps, page, begun } = timesOf(f, []);
     const of = (at: number): RecordedMeeting | undefined => meetings.filter((m) => m.start === null && m.day === isoDay(new Date(at))).sort((a, b) => a.meetingId.localeCompare(b.meetingId))[0];
     const stamped = stamps.map(of).find((m) => m !== undefined);
     const made = stamped ?? (begun === null ? undefined : of(begun));
     return made ? { meeting: made, by: stamped ? page ? 'page' : 'picture' : 'created', sure: false, twoCalls: false } : null;
+}
+
+/** The meeting a file of this name was made in: the call by the first of its times that one reaches, else the only one of that day whose time nobody knows. */
+export function meetingAt(name: string, meetings: readonly RecordedMeeting[], now: number): string | null {
+    const recent = meetings.filter((m) => isRecent(m, now));
+    const calls = callsOf(recent);
+    const times = timesIn(name);
+    const call = times.map((at) => callAt(calls, at)).find((c) => c !== undefined);
+    if (call) return call.meeting.meetingId;
+    const days = times.map((at) => isoDay(new Date(at)));
+    const untimed = recent.filter((m) => m.start === null && days.includes(m.day));
+    return untimed.length === 1 ? untimed[0].meetingId : null;
 }
 
 /**

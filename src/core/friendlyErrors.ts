@@ -388,6 +388,8 @@ export const GUIDANCE_CODES = [
     'meeting-files-not-left-out',
     'sketch-not-saved',
     'sketch-not-opened',
+    'meeting-note-no-inbox',
+    'sketch-picture-too-large',
     'meeting-docs-files-not-listed',
     'meeting-docs-agenda-not-in-vault',
     'meeting-agenda-unreadable',

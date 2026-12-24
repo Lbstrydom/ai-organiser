@@ -1,7 +1,8 @@
 /** Files dropped into a meeting note: which are used, what a picture is, and text files. All names are invented. */
 import { describe, expect, it } from 'vitest';
 import { attendeesIn } from '../src/services/meetingPipeline/join/attendeeText';
-import { appRanges, OTHER_FILES_KEY, unusedFiles, withOtherFiles, type NoteLink } from '../src/services/meetingPipeline/join/fileStates';
+import { appRanges } from '../src/utils/embedLinks';
+import { OTHER_FILES_KEY, unusedFiles, withOtherFiles, type NoteLink } from '../src/services/meetingPipeline/join/fileStates';
 import { textSections } from '../src/services/meetingPipeline/meetingDocs/textReader';
 import { readDocument } from '../src/services/meetingPipeline/meetingDocs/documentReader';
 import { titleLine } from '../src/ui/meetingFilesLine';

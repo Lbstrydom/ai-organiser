@@ -104,6 +104,19 @@ export function withPlaceholders(
     return out;
 }
 
+/** Pages and pictures that came after the notes of a meeting were joined: one line under the meeting they were made in. */
+export function withLatePages(items: readonly ProcessItem[], late: ReadonlyMap<string, readonly string[]>, meetings: ReadonlyMap<string, { path: string; title: string }>, says: (count: number) => string): ProcessItem[] {
+    const line = (id: string, count: number, listed: boolean): ProcessItem[] => {
+        const m = meetings.get(id);
+        return m ? [{ sourceId: `late:${id}`, group: 'meetings', title: m.title, detail: says(count), actions: ['late', 'open'], route: { type: 'late', path: m.path }, path: m.path, ...(listed ? { uncounted: true } : {}) }] : [];
+    };
+    const listed = new Set(items.map((i) => i.sourceId));
+    return [
+        ...items.flatMap((i) => { const n = late.get(i.sourceId)?.length ?? 0; return n > 0 ? [i, ...line(i.sourceId, n, true)] : [i]; }),
+        ...[...late].flatMap(([id, paths]) => (listed.has(id) || paths.length === 0 ? [] : line(id, paths.length, false))),
+    ];
+}
+
 export interface FileRef { path: string; basename: string; ctime: number }
 
 /**

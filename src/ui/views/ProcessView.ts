@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance, isGuidanceCode } from '../../core/friendlyErrors';
 import { openHandbackReview } from '../../commands/aiWorkspaceCommands';
 import { joinNote, sayBelongs } from '../../commands/meetingJoinCommands';
+import { openMeetingDocuments } from '../modals/MeetingDocumentsModal';
 import { MatchNotesModal } from '../modals/MatchNotesModal';
 import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
@@ -342,7 +343,7 @@ export class ProcessView extends ItemView {
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         return renderActionRow(list, {
             title: item.title,
@@ -392,6 +393,7 @@ export class ProcessView extends ItemView {
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }
+            if (route.type === 'late' && action === 'late') { openMeetingDocuments(this.plugin, route.path); return; }
             if (route.type === 'plaud-setup') { const m = await import('../modals/PlaudSetupModal'); new m.PlaudSetupModal(this.app, this.plugin).open(); return; }
             if (route.type === 'meeting-review') { const m = await import('../../commands/plaudImportCommands'); m.reviewMeetingActions(this.plugin, route.path); return; }
             const file = this.app.vault.getAbstractFileByPath(route.path);

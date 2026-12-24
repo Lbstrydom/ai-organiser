@@ -11,6 +11,9 @@ import { isInsideOrEqual, normalisePath, resolveProtectedFolders } from '../../c
 import { err, ok } from '../../core/result';
 import { isFeatureEnabled } from '../featureService';
 import { heldForMeeting, recentMeetings } from '../meetingPipeline/join/meetingHold';
+import { latePages } from '../meetingPipeline/join/latePages';
+import { meetingFunctionsOn } from '../meetingPipeline/meetingFunctions';
+import { plural } from '../../utils/plural';
 import { shownPlaceholders } from '../meetingPipeline/join/placeholderAnswer';
 import { handbackActive } from '../aiWorkspaces/handbackService';
 import { meetingDocumentsOn, meetingJoinOn, plaudImportActive, meetingNamesActive } from '../plaudImport/plaudGate';
@@ -19,7 +22,7 @@ import { isUnderWay } from '../meetingPipeline/processingJournal';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
 import { queueCounts } from '../captureInbox/captureQueueModel';
 import { captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, type ProcessAdapter, type ProcessItem } from './processProjection';
-import { collectMeetingNotes, meetingItems, recordingItems, withPlaceholders } from './waitingModel';
+import { collectMeetingNotes, meetingItems, recordingItems, withLatePages, withPlaceholders } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
@@ -150,7 +153,9 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
                     notes, names: namesRows, text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId },
                     ...(filingOn ? { filing: { on: true, inInbox: (path: string) => inboxFolders.some((f) => inside(normalisePath(path), f)) } } : {}),
                 });
-                return ok(joinNotes && meetingDocumentsOn(s) ? withPlaceholders(rows, joinNotes, new Map(notes.map((n) => [n.meetingId, n.title])), t.meetingJoin) : rows);
+                if (!meetingDocumentsOn(s)) return ok(rows);
+                const all = joinNotes ? withPlaceholders(rows, joinNotes, new Map(notes.map((n) => [n.meetingId, n.title])), t.meetingJoin) : rows;
+                return ok(meetingFunctionsOn(s) ? withLatePages(all, latePages(plugin), new Map(notes.map((n) => [n.meetingId, { path: n.path, title: n.title }])), (n) => plural(t.meetingJoin.cameLaterRow, n)) : all);
             },
         });
     }

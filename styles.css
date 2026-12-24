@@ -6033,6 +6033,31 @@
     height: 100vh;
 }
 
+/* The pencil in the corner of a picture: a tap on it opens the picture for writing (src/commands/sketchCommands.ts) */
+.ai-organiser-write-on-pictures .workspace-leaf-content[data-type="markdown"] .image-embed {
+    position: relative;
+}
+
+.ai-organiser-write-on-pictures .workspace-leaf-content[data-type="markdown"] .image-embed:is([src$=".png" i], [src$=".jpg" i], [src$=".jpeg" i], [src$=".webp" i], [src$=".bmp" i])::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: 4px;
+    left: 4px;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    background: var(--background-primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E") center / 20px no-repeat;
+    cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ai-organiser-write-on-pictures .workspace-leaf-content[data-type="markdown"] .image-embed:not(:hover)::after {
+        display: none;
+    }
+}
+
 /* On a tablet the page takes all the room there is */
 .ai-organiser-sketch-mobile .ai-organiser-sketch-modal {
     display: flex;
@@ -6055,6 +6080,25 @@
     align-items: center;
     gap: 8px;
     margin-bottom: 10px;
+}
+
+/* Large enough for a finger; the less used ones by their picture alone, so that the page keeps its room */
+.ai-organiser-sketch-mobile .ai-organiser-sketch-toolbar button {
+    min-width: 44px;
+    height: 44px;
+}
+
+.ai-organiser-sketch-mobile .ai-organiser-sketch-btn:not(.has-words) .ai-organiser-sketch-btn-label {
+    display: none;
+}
+
+.ai-organiser-sketch-mobile .ai-organiser-sketch-color.ai-organiser-color-swatch {
+    width: 44px;
+    border: 8px solid var(--background-primary);
+}
+
+.ai-organiser-sketch-mobile .ai-organiser-sketch-color.ai-organiser-color-swatch.is-active {
+    border-color: var(--text-normal);
 }
 
 .ai-organiser-sketch-btn {

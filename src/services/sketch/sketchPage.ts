@@ -14,7 +14,9 @@ const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const MAX_CHUNK = 8 * 1024 * 1024;
 const MAX_JSON = 40 * 1024 * 1024;
 const MAX_POINTS = 1_000_000;
-const NAME = /(?:^|\/)sketch-(\d{12,14})(?: ?\(?\d+\)?)?\.png$/i;
+// What follows the moment is what a sync service adds to its copy of a file it could not join: "(Conflicted copy …)", ".sync-conflict-…", "-PCNAME"
+const NAME = /(?:^|\/)sketch-(\d{12,14})(?!\d)(?![^/]* written-\d)[^/]*\.png$/i;
+const WRITTEN = /^(.+\.\w+) written-(\d{12,14})(?!\d)[^/]*\.png$/i;
 
 export const sketchName = (start: number): string => `sketch-${start}.png`;
 /** The moment in the name of a page of the pad; null: not one of its files. */
@@ -23,8 +25,29 @@ export function sketchStart(path: string): number | null {
     return m ? Number(m[1]) : null;
 }
 
-/** Strokes in short form: colour, width, then x, y and pressure (in hundredths) of each point. */
-export const packStrokes = (strokes: readonly StoredStroke[]): unknown => strokes.map((s) => [s.color, s.width, s.points.flatMap((p) => [Math.round(p.x), Math.round(p.y), Math.round(p.pressure * 100)])]);
+/** A picture that was written on is saved beside it under its name and the moment it was begun: both times stand in the name, and no file is needed to know them. */
+export const writtenName = (original: string, start: number): string => `${original} written-${start}.png`;
+/** Of a picture that was written on: when, and the path of the original; null: it is no such copy. */
+export function writtenOn(path: string): { start: number; original: string } | null {
+    const m = WRITTEN.exec(path);
+    return m ? { start: Number(m[2]), original: m[1] } : null;
+}
+/** A page of the pad, or a picture that was written on. */
+export const isWrittenPage = (path: string): boolean => sketchStart(path) !== null || writtenOn(path) !== null;
+/** Of a copy that a sync service made of a page it could not join: the page itself. A copy the person made has no such word in its name. */
+export function conflictOf(path: string): string | null {
+    if (!/conflict/i.test(path.slice(path.lastIndexOf('/')))) return null;
+    const start = sketchStart(path);
+    if (start !== null) return `${path.slice(0, path.lastIndexOf('/') + 1)}${sketchName(start)}`;
+    const copy = writtenOn(path);
+    return copy && writtenName(copy.original, copy.start);
+}
+/** Pictures the pad can lie on: what every Obsidian can draw, and nothing that moves or has no size of its own. */
+export const PICTURE_FORMS = ['png', 'jpg', 'jpeg', 'webp', 'bmp'] as const;
+export const canWriteOn = (path: string): boolean => PICTURE_FORMS.some((ext) => path.toLowerCase().endsWith(`.${ext}`));
+
+/** Strokes in short form: colour, width, then x, y and pressure (in hundredths) of each point, then the stroke's key when it has one. */
+export const packStrokes = (strokes: readonly StoredStroke[]): unknown => strokes.map((s) => [s.color, s.width, s.points.flatMap((p) => [Math.round(p.x), Math.round(p.y), Math.round(p.pressure * 100)]), ...(s.key === undefined ? [] : [s.key])]);
 /** Null: not strokes, or not whole. Nothing is half read, because saving would then lose the rest. */
 export function unpackStrokes(value: unknown): StoredStroke[] | null {
     if (!Array.isArray(value)) return null;
@@ -32,16 +55,18 @@ export function unpackStrokes(value: unknown): StoredStroke[] | null {
     const out: StoredStroke[] = [];
     for (const s of value as unknown[]) {
         if (!Array.isArray(s)) return null;
-        const [color, width, flat] = s as unknown[];
+        const [color, width, flat, key] = s as unknown[];
         if (typeof color !== 'string' || !/^#[0-9a-f]{3,8}$/i.test(color) || typeof width !== 'number' || !(width > 0 && width <= 64) || !Array.isArray(flat) || flat.length === 0 || flat.length % 3 !== 0) return null;
         const n = flat as unknown[];
         points += n.length / 3;
         if (points > MAX_POINTS || !n.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
         const nums = n as number[];
-        out.push({ color, width, points: Array.from({ length: nums.length / 3 }, (_, i) => ({ x: nums[i * 3], y: nums[i * 3 + 1], pressure: nums[i * 3 + 2] / 100 })) });
+        out.push({ color, width, ...(typeof key === 'string' && key.length <= 40 ? { key } : {}), points: Array.from({ length: nums.length / 3 }, (_, i) => ({ x: nums[i * 3], y: nums[i * 3 + 1], pressure: nums[i * 3 + 2] / 100 })) });
     }
     return out;
 }
+
+export const keysOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 const word = (n: number): Uint8Array => new Uint8Array([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
 const wordAt = (b: Uint8Array, i: number): number => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
@@ -70,11 +95,11 @@ function chunks(png: Uint8Array): Array<{ type: string; from: number; data: numb
 }
 
 /** The picture with its strokes inside. A picture that is no whole PNG is given back as it is: it is shown, and written on as a background. */
-export async function withStrokes(png: Uint8Array, start: number, strokes: readonly StoredStroke[]): Promise<Uint8Array> {
+export async function withStrokes(png: Uint8Array, start: number, strokes: readonly StoredStroke[], gone: readonly string[] = []): Promise<Uint8Array> {
     const parts = chunks(png);
     // More than reading takes back: the page stays a picture, and is written on as one
     if (!parts || strokes.reduce((n, s) => n + s.points.length, 0) > MAX_POINTS) return png;
-    const json = new TextEncoder().encode(JSON.stringify({ v: 1, start, strokes: packStrokes(strokes) }));
+    const json = new TextEncoder().encode(JSON.stringify({ v: 1, start, strokes: packStrokes(strokes), ...(gone.length > 0 ? { gone } : {}) }));
     const packed = await streamThrough(json, new CompressionStream('gzip'));
     if (json.length > MAX_JSON || packed.length > MAX_CHUNK) return png;
     const body = joined([new TextEncoder().encode(CHUNK), packed]);
@@ -83,8 +108,8 @@ export async function withStrokes(png: Uint8Array, start: number, strokes: reado
     return joined([png.subarray(0, 8), ...kept, word(packed.length), body, word(crc32(body)), png.subarray(end)]);
 }
 
-/** The strokes in a picture; null: there are none, or they are damaged, and the picture itself is the page. */
-export async function strokesIn(png: Uint8Array): Promise<StoredStroke[] | null> {
+/** The strokes in a picture and the keys of those erased from it; null: there are none, or they are damaged, and all there is is the picture. */
+export async function pageIn(png: Uint8Array): Promise<{ strokes: StoredStroke[]; gone: string[] } | null> {
     const part = chunks(png)?.find((p) => p.type === CHUNK);
     if (!part || part.to - part.from - 12 > MAX_CHUNK) return null;
     const body = png.subarray(part.from + 4, part.to - 4);
@@ -92,6 +117,7 @@ export async function strokesIn(png: Uint8Array): Promise<StoredStroke[] | null>
     try {
         const json = await streamThrough(png.subarray(part.data, part.to - 4), new DecompressionStream('gzip'), MAX_JSON);
         const value: unknown = JSON.parse(new TextDecoder().decode(json));
-        return isRecord(value) && value.v === 1 ? unpackStrokes(value.strokes) : null;
+        const strokes = isRecord(value) && value.v === 1 ? unpackStrokes(value.strokes) : null;
+        return strokes && isRecord(value) ? { strokes, gone: keysOf(value.gone) } : null;
     } catch { return null; }
 }

@@ -12,7 +12,8 @@ import { applyActionChanges, subtreeOf, type TargetPatch } from '../noteChanges/
 import { parseMeetingActions } from '../meetingActions';
 import { NOTES_PROPERTY } from '../noteChanges/myNotes';
 import type { MyNotesStore, NotesMeeting } from '../noteChanges/myNotesStore';
-import { archiveContent, archiveId, archiveSection, holdsArchive, pageContent, partsOfPage, readPlaceholderText, relink, withoutArchive, withTypedTasks, type FoundLink, type TypedTask } from './placeholderText';
+import { linesBeyond, sameNote, standAlone, tellingLines } from './cameBack';
+import { archiveContent, archivedParts, archiveId, archiveSection, holdsArchive, pageContent, partsOfPage, readPlaceholderText, relink, withArchiveContent, withoutArchive, withTypedTasks, type FoundLink, type TypedTask } from './placeholderText';
 import { answerText } from './answerText';
 import { pathListOf } from '../agendaLink';
 import { OTHER_FILES_KEY, withOtherFiles } from './fileStates';
@@ -54,6 +55,8 @@ export interface JoinPorts {
     revision(): string;
     /** After the inbox changed */
     changed(): void;
+    /** Both notes are safe: what this computer keeps to know the note again when a sync brings it back */
+    remember?(meetingId: string, path: string, text: string): void;
 }
 
 /** What a join did: enough to take it back. */
@@ -65,6 +68,10 @@ export interface Joined {
     meeting: NotesMeeting;
     /** The mark of the part this join added to My notes; null: those very words were there already */
     archive: string | null;
+    /** The note had been joined before: the words of the part that these took the place of */
+    before?: string;
+    /** It was joined before, and this says what is new: some lines, or nothing */
+    again?: 'more' | 'nothing';
     /** Ids of the tasks this join put among the actions of a written note */
     tasks: string[];
     /** Open tasks found in it: in the list already, or waiting for the first summary */
@@ -122,20 +129,37 @@ export class NoteJoiner {
         // The links Obsidian knows are of an older text: a moment later they are of this one
         if (body === null) return err(JOIN_NOTE_CHANGED);
         const content = archiveContent(parts.properties, body);
-        const id = archiveId(content);
+        let id = archiveId(content);
         let archived = false;
+        let before: string | undefined;
+        let again: Joined['again'];
         if (parts.body.trim() !== '' || parts.properties.length > 0) {
             const kept = await p.notes.rewrite(meeting, (file) => {
-                if (file !== null && holdsArchive(file, id)) return null;
+                // Run again when the file changed under it: from the start
+                [id, archived, before, again] = [archiveId(content), false, undefined, undefined];
+                if (file !== null && holdsArchive(file, id)) { again = 'nothing'; return null; }
+                const mine = tellingLines(content);
+                const old = file === null ? undefined : archivedParts(file).filter((x) => sameNote(mine, tellingLines(x.content))).pop();
+                const news = old ? linesBeyond(content, old.content) : null;
+                if (old && file !== null && news === null) { id = old.id; again = 'nothing'; return null; }
+                if (old && file !== null && news !== null) {
+                    again = 'more';
+                    archived = true;
+                    if (old.whole && linesBeyond(old.content, content) === null) { before = old.content; return withArchiveContent(file, old.id, content); }
+                }
                 archived = true;
+                // The person worked in the part, or the note lost lines since: only what is new goes in, and what is there stays
+                const added = news !== null && standAlone(content, news) ? archiveContent([], news.join('\n')) : content;
+                id = archiveId(added);
                 const head = file === null ? `---\n${NOTES_PROPERTY}: ${meeting.meetingId}\n---` : file.replace(/\s+$/, '');
-                const again = file !== null && file.includes(`## ${p.headings().from.replace('{title}', () => title)}`);
-                const section = archiveSection(title, content, p.headings(), again);
+                const twice = file !== null && file.includes(`## ${p.headings().from.replace('{title}', () => title)}`);
+                const section = archiveSection(title, added, p.headings(), twice);
                 const eol = file?.includes('\r\n') ? '\r\n' : '\n';
                 return `${head}${eol}${eol}${eol === '\n' ? section.replace(/\r\n/g, '\n') : section.replace(/\r?\n/g, '\r\n')}${eol}`;
             });
             if (!kept.ok) return kept;
-            if (kept.value.text === null || !holdsArchive(kept.value.text, id)) return err(JOIN_FAILED);
+            // Words the person changed no longer fit their mark, but they are there
+            if (kept.value.text === null || !(holdsArchive(kept.value.text, id) || (again === 'nothing' && archivedParts(kept.value.text).some((x) => x.id === id)))) return err(JOIN_FAILED);
         }
 
         const put = await this.putTasks(notePath, meeting, parts.tasks);
@@ -143,8 +167,9 @@ export class NoteJoiner {
         const tasks = put.value;
 
         const gone = await p.trash(path, text);
+        p.remember?.(meeting.meetingId, path, text);
         p.changed();
-        const joined: Joined = { path, text, title, notePath, meeting, archive: archived ? id : null, tasks, found: parts.tasks.length, trashed: gone.ok, ...(gone.ok ? {} : { why: gone.error }) };
+        const joined: Joined = { path, text, title, notePath, meeting, archive: archived ? id : null, ...(before !== undefined ? { before } : {}), ...(again ? { again } : {}), tasks, found: parts.tasks.length, trashed: gone.ok, ...(gone.ok ? {} : { why: gone.error }) };
         this.done.set(meeting.meetingId, [...(this.done.get(meeting.meetingId) ?? []), joined]);
         return ok(joined);
     }
@@ -249,7 +274,7 @@ export class NoteJoiner {
             });
             if (!edited.ok) return err(refused ?? edited.error);
         }
-        const out = await p.notes.rewrite(j.meeting, (file) => (file === null || j.archive === null ? null : withoutArchive(file, j.archive)));
+        const out = await p.notes.rewrite(j.meeting, (file) => (file === null || j.archive === null ? null : j.before !== undefined ? withArchiveContent(file, j.archive, j.before) : withoutArchive(file, j.archive)));
         p.changed();
         if (!out.ok) return out;
         // Only now is it taken back: until here a second press goes on where this one stopped
