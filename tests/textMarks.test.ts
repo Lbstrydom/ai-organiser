@@ -62,6 +62,9 @@ describe('TextMarks', () => {
         await marks.opened(a, async () => VIDEO);
         expect(marks.of(a)?.webLinks).toBe(true);
     });
+    it('counts a part between two rules as text, also right under the properties', () => {
+        expect(readTextMarks(`---\na: b\n---\n---\n${'words '.repeat(200)}\n---\n${VIDEO}`).mostlyLink).toBe(false);
+    });
     it('keeps a change made to a note that was left while its first reading was still going on', async () => {
         const on: Record<string, (...x: never[]) => void> = {};
         const listen = (n: string, fn: (...x: never[]) => void) => { on[n] = fn; return {}; };

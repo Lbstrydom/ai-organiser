@@ -12,6 +12,14 @@ vi.mock('obsidian', async (importOriginal) => {
     return { ...await importOriginal<typeof import('obsidian')>(), Menu: class extends Fake { constructor() { super(); shown.menus.push(this); } } };
 });
 
+// The window itself is not drawn; what it is given for this context is kept
+const given = vi.hoisted(() => ({ context: undefined } as { context?: { items: { id: string; title: string; run: () => void }[] } }));
+vi.mock('../src/ui/modals/CommandPickerModal', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../src/ui/modals/CommandPickerModal')>(),
+    buildCommandCategories: (_t: unknown, _run: unknown, _pins: unknown, options: { context?: typeof given.context }) => { given.context = options.context; return []; },
+    CommandPickerModal: class { open(): void { /* not drawn */ } },
+}));
+
 import { inert } from './helpers/inert';
 import AIOrganiserPlugin from '../src/main';
 import { registerCommands } from '../src/commands/index';
@@ -60,7 +68,7 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
         getFileCache: (f: TFile) => { const n = files.get(f.path)!.note; return { frontmatter: n.fm, sections: (n.sections ?? ['yaml', 'paragraph']).map((type) => ({ type })) }; },
     }, base);
     const settings = {
-        ...DEFAULT_SETTINGS, sweepInboxFolders: ['Inbox'], noteFiling: true, weeklyRhythm: true, peopleNotesFolder: 'People',
+        ...DEFAULT_SETTINGS, sweepInboxFolders: ['Inbox'], noteFiling: true, weeklyRhythm: true, tasksListId: 'list', peopleNotesFolder: 'People',
         meetingDocuments: true, meetingNoteChanges: true, meetingReadWhole: true, featureFlags: Object.fromEntries(FEATURE_REGISTRY.map((f) => [f.id, true])),
     };
     const textMarks = new TextMarks();
@@ -74,20 +82,23 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     });
     const plugin = over(own, base) as unknown as AIOrganiserPlugin;
     registerCommands(plugin);
-    const scoped = vi.spyOn(own as unknown as AIOrganiserPlugin, 'openCommandPicker').mockImplementation(() => {});
     const file = (path: string) => files.get(path)!.file;
     /** The titles above the first separator of the cascade, after the search on the star icon. */
     const rowsOf = (m: FakeMenu, from = 0): string[] => { const t = m.titles().slice(from); const end = t.indexOf('—'); return end < 0 ? t : t.slice(0, end); };
-    const last = () => scoped.mock.calls[scoped.mock.calls.length - 1][0]!.items;
+    const listedAfter = (open: () => void) => { delete given.context; open(); return (given as { context?: { items: { id: string; title: string; run: () => void }[] } }).context?.items ?? []; };
+    const inFull = (m: FakeMenu) => listedAfter(() => (m.items[0] as FakeItem).sub!.item(en.pluginMenu.searchAll).click!());
     return {
         reads,
         select: (text: string) => { selection = text; },
         list: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return rowsOf((m.items[0] as FakeItem).sub!); },
         text: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return rowsOf((m.items[0] as FakeItem).sub!); },
         star: () => { showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, false); return rowsOf(shown.menus[shown.menus.length - 1] as FakeMenu, 2); },
-        searchAll: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); (m.items[0] as FakeItem).sub!.item(en.pluginMenu.searchAll).click!(); return last(); },
-        phone: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'more-options'); (m.items[0] as FakeItem).click!(); return last(); },
-        hotkey: () => (plugin as unknown as { openContext: () => { items: { id: string; title: string }[] } | undefined }).openContext()?.items ?? [],
+        searchAll: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return inFull(m); },
+        searchAllFromText: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return inFull(m); },
+        phone: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'more-options'); return listedAfter(() => (m.items[0] as FakeItem).click!()); },
+        hotkey: () => listedAfter(() => plugin.openCommandPicker()),
+        star4phone: () => listedAfter(() => showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, true)),
+        file,
     };
 }
 
@@ -120,6 +131,11 @@ describe('the same note gives the same rows from every way in', () => {
         const full = titles(w.searchAll(path));
         expect(full.slice(0, rows.length)).toEqual(rows);
         expect(titles(w.hotkey())).toEqual(full);
+        // A click on a line with a link puts the look at that link first; nothing else differs
+        const fromText = titles(w.searchAllFromText());
+        expect([...fromText].sort()).toEqual([...full].sort());
+        expect(fromText).toContain(actionName(en, 'narrate-note'));
+        expect(full).toContain(actionName(en, 'narrate-note'));
         expect(new Set(full).size).toBe(full.length);
         expect(rows.some((r) => r === actionName(en, 'file-note'))).toBe(path.startsWith('Inbox/') && path !== 'Inbox/Call.md');
     });
@@ -129,6 +145,8 @@ describe('the same note gives the same rows from every way in', () => {
         const three = w.phone(path).map((x) => x.id);
         expect(three.length).toBeGreaterThan(0);
         expect(w.hotkey().map((x) => x.id)).toEqual(three);
+        expect(w.star4phone().map((x) => x.id)).toEqual(three);
+        if (/Team/.test(path)) expect(three[0]).toBe('share-meeting');
         for (const id of three) expect(ACTION_BY_ID.get(id)?.platform, id).not.toBe('desktop');
     });
     it('marked text gives the actions on that text, from the click, the star and the hotkey', () => {
@@ -151,12 +169,26 @@ describe('the same note gives the same rows from every way in', () => {
     });
 });
 
+/** What each of these notes must offer while another note is open. */
+const RUNS_CLOSED: Record<string, string[]> = {
+    'Projects/Plan.md': ['make-google-task'], 'Projects/Talk.md': ['make-google-task'], 'Long.md': ['make-google-task'], 'People/A Person.md': ['make-google-task'],
+    'Meetings/Team.md': ['share-meeting'], 'Inbox/Team.md': ['share-meeting', 'file-note'], 'Inbox/Call.md': [],
+    'Inbox/Idea.md': ['file-note', 'make-google-task'], 'Inbox/Video.md': ['file-note', 'make-google-task'], 'Empty.md': ['new-meeting-note'],
+};
+
 describe('a note that is not open', () => {
+    it('gets the action itself, not the note that is open', async () => {
+        const w = world(NOTES, 'Note.md');
+        w.searchAll('Inbox/Idea.md').find((x) => x.id === 'make-google-task')!.run();
+        await vi.waitFor(() => expect(w.reads.read).toHaveBeenCalled());
+        expect(w.reads.read.mock.calls).toEqual([[w.file('Inbox/Idea.md')]]);
+    });
     it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s shows only what runs on it, in the same order as when it is open', (path) => {
         const closed = world(NOTES, 'Note.md').list(path);
         const open = world(NOTES, path).list(path);
         const summarise = actionName(en, 'smart-summarize');
         expect(closed).not.toContain(summarise);
+        for (const id of RUNS_CLOSED[path]) expect(closed, id).toContain(actionName(en, id));
         // What only its text can tell is not known before it was opened once; everything else keeps its place
         if (!/Video|Talk/.test(path)) expect(open.filter((r) => closed.includes(r))).toEqual(closed.filter((r) => open.includes(r)));
     });

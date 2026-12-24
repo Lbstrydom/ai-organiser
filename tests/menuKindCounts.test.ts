@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { countKinds, RulesFailed } from '../scripts/menu-kind-counts.mjs';
+import { countKinds, CountFailed } from '../scripts/menu-kind-counts.mjs';
 
 const LINK = 'https://example.com/zebrafish-page';
 const NOTES: Record<string, string> = {
@@ -14,6 +14,7 @@ const NOTES: Record<string, string> = {
     'People/Marigold Person.md': 'zebrafish',
     'Broken.md': '---\na: [zebrafish\n---\nzebrafish',
     'Empty.md': '# Marigold\n',
+    'People/aio-people-0123456789ab.md': 'zebrafish',
     'Private/Secret.md': 'zebrafish',
     '.obsidian/hidden.md': 'zebrafish',
 };
@@ -39,10 +40,14 @@ describe('menu-kind-counts', () => {
         expect(out).not.toContain(vault);
     });
     it('stops when a rule fails, and says nothing of the note', async () => {
-        const failing = async () => ({ DEFAULT_SETTINGS: {}, resolveRoles: () => { throw new Error('zebrafish in Marigold.md'); }, readTextMarks: () => ({}) });
-        const e = await countKinds({ vault }, failing).catch((x: unknown) => x);
-        expect(e).toBeInstanceOf(RulesFailed);
-        expect(String(e)).not.toMatch(/zebrafish|marigold/i);
+        const secret = () => { throw new Error('zebrafish in Marigold.md'); };
+        const rules = { DEFAULT_SETTINGS: {}, resolveRoles: secret, readTextMarks: () => ({}), isPeopleFile: () => false };
+        const said = async (at: string, load: () => Promise<unknown>) => countKinds({ vault: at }, load).catch((x: unknown) => x);
+        const all = [await said(vault, async () => rules), await said(vault, async () => secret()), await said(join(vault, 'Marigold gone'), async () => rules)];
+        expect(all.map((e) => (e as Error).message)).toEqual([
+            'The rules failed on a note, so there are no counts.', 'The rules could not be loaded, so there are no counts.', 'A folder of the vault could not be read, so there are no counts.',
+        ]);
+        for (const e of all) expect(e).toBeInstanceOf(CountFailed);
     });
     it('leaves the vault as it was', () => {
         expect(readdirSync(vault, { recursive: true }).filter((f) => String(f).endsWith('.md')).length).toBe(Object.keys(NOTES).length);

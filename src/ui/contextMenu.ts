@@ -96,7 +96,7 @@ function quickPeekContribution(plugin: AIOrganiserPlugin, editor: Editor, file: 
 
 /**
  * Everything the editor right-click offers, as contributions. All of it is specific to the
- * selection or the cursor, so it is all `cursor` priority: it comes first in the section.
+ * selection or the cursor. It only offers: which of it are rows, and where, is decided in `noteKind.ts` and `planTop`.
  * Each item gates inline by its owning feature (Gemini-G2).
  */
 export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, file: TFile | null): MenuContribution[] {

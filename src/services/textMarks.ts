@@ -21,9 +21,11 @@ const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
 const URL = /https?:\/\/[^\s<>)\]"']+/g;
 
 /** How much text a note has beside its addresses: no properties, no headings, no markdown around a link. */
-export function textBesideLinks(text: string): number {
-    return text.replace(FRONTMATTER, '')
-        .replace(URL, '')
+export const textBesideLinks = (text: string): number => besideLinks(text.replace(FRONTMATTER, ''));
+
+/** The same for a text whose properties are already off: taking them off twice would take a part between two rules for properties. */
+function besideLinks(body: string): number {
+    return body.replace(URL, '')
         .replace(/^#{1,6}[ \t].*$/gm, '')
         .replace(/[[\]()<>!*_>`-]/g, '')
         .replace(/\s+/g, ' ').trim().length;
@@ -33,7 +35,7 @@ export function readTextMarks(text: string): NoteTextMarks {
     const body = text.replace(FRONTMATTER, '');
     const webLinks = /https?:\/\//.test(text);
     // A long note without its addresses can only be short when it is nearly all addresses, so the size of the text alone never decides.
-    return { webLinks, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink: /https?:\/\//.test(body) && textBesideLinks(body) <= LINK_NOTE_MAX_TEXT };
+    return { webLinks, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink: /https?:\/\//.test(body) && besideLinks(body) <= LINK_NOTE_MAX_TEXT };
 }
 
 export class TextMarks {

@@ -27,6 +27,7 @@ async function loadRules() {
                 export { noteKind } from './src/core/noteKind';
                 export { readTextMarks, textBesideLinks, LINK_NOTE_MAX_TEXT } from './src/services/textMarks';
                 export { resolveRoles } from './src/core/contextResolver';
+                export { isPeopleFile } from './src/core/peopleFiles';
                 export { DEFAULT_SETTINGS } from './src/core/settings';`,
         },
         bundle: true, write: false, format: 'cjs', platform: 'node', logLevel: 'silent',
@@ -74,19 +75,24 @@ function* notes(root, skip, dir = '') {
     }
 }
 
-/** Carries no path and no message of the failure. */
-export class RulesFailed extends Error { constructor() { super('The rules failed on a note, so there are no counts.'); } }
+/** Why there are no counts, in fixed words: never a path or a message of the system. */
+export class CountFailed extends Error {}
+const failed = (why) => new CountFailed(`${why}, so there are no counts.`);
 
 const add = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
 const listed = (map) => [...map].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).map(([k, n]) => `  ${String(n).padStart(6)}  ${k}`);
 
 export async function countKinds({ vault, inbox = [], people = '', skip = [] }, load = loadRules) {
-    const r = await load();
+    let r;
+    let paths;
+    try { r = await load(); } catch { throw failed('The rules could not be loaded'); }
+    // The plugin's own people files are no notes of the person
+    try { paths = [...notes(vault, skip)].filter((p) => !r.isPeopleFile(p)); } catch { throw failed('A folder of the vault could not be read'); }
     const settings = { ...r.DEFAULT_SETTINGS, sweepInboxFolders: inbox, peopleNotesFolder: people, weeklyRhythm: true, featureFlags: { ...r.DEFAULT_SETTINGS.featureFlags, 'capture-inbox': true, newsletter: true } };
     const [kinds, pairs, beside] = [new Map(), new Map(), new Map()];
     const count = { notes: 0, unread: 0, properties: 0, inbox: 0, large: 0, links: 0, differ: 0 };
     const MARKS = ['meeting', 'coming-meeting', 'handback', 'empty', 'mostly-link', 'person', 'project', 'inbox', 'minutes', 'brief', 'episode'];
-    for (const path of notes(vault, skip)) {
+    for (const path of paths) {
         count.notes++;
         let text;
         let size;
@@ -117,7 +123,7 @@ export async function countKinds({ vault, inbox = [], people = '', skip = [] }, 
                 const n = r.textBesideLinks(text);
                 add(beside, STEPS.find((s) => n <= s) ?? Infinity);
             }
-        } catch { throw new RulesFailed(); }
+        } catch { throw failed('The rules failed on a note'); }
     }
     const steps = [...STEPS, Infinity].filter((s) => beside.has(s)).map((s) => `  ${String(beside.get(s)).padStart(6)}  ${s === Infinity ? `more than ${STEPS[STEPS.length - 1]}` : `at most ${s}`}`);
     return [
@@ -138,7 +144,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.log(await countKinds({ vault, inbox: many(arg('inbox')), people: many(arg('people'))[0] ?? '', skip: many(arg('protected')) }));
     } catch (e) {
         // No message of the system here: it would name a path
-        console.error(e instanceof RulesFailed ? e.message : 'Could not count. Give an existing vault folder: --vault <folder>');
+        console.error(e instanceof CountFailed ? e.message : 'Could not count. Give an existing vault folder: --vault <folder>');
         process.exitCode = 1;
     }
 }
