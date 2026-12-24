@@ -5964,6 +5964,11 @@ export interface Translations {
         shareTitle: string;
         shareCheck: string;
         shareDetails: string;
+        shareChecking: string;
+        shareSomeOut: string;
+        shareNoneOut: string;
+        shareCheckFailed: string;
+        sharePrivate: Record<'login' | 'contact' | 'pay' | 'goals' | 'criticism' | 'tactics' | 'personal' | 'holds', string>;
         shareFolded: string;
         shareNoFirstPage: string;
         shareCopyButton: string;

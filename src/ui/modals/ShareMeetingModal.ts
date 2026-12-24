@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import type { MeetingDocument, Run } from '../../services/meetingPipeline/meetingDocument';
+import { takeOutPrivate, type PrivateReason } from '../../services/meetingPipeline/sharePrivacy';
 import { rowState, rowsAbove, rowsUnder, selected, toggle, visibleRows, type ShareRow, type ShareSnapshot } from '../../services/meetingPipeline/shareVersion';
 import type { Translations } from '../../i18n/types';
 import { listen, nameContainer } from '../utils/domUtils';
@@ -17,6 +18,8 @@ export interface ShareMeetingOptions {
     main: 'copy' | 'word';
     /** Sends exactly this document. True closes the window; false (cancelled, failed) leaves it as it is. Never rejects. */
     run: (how: ShareHow, doc: MeetingDocument) => Promise<boolean>;
+    /** Lines that start unticked, known at once, and the check that finds more; null from the check: it could not run. Absent: no check. */
+    privacy?: { flags: ReadonlyMap<string, PrivateReason>; check: () => Promise<ReadonlyMap<string, PrivateReason> | null> };
 }
 
 /**
@@ -29,6 +32,9 @@ export class ShareMeetingModal extends Modal {
     private out: ReadonlySet<string> = new Set();
     private details = false;
     private busy = false;
+    private checking = false;
+    private reasons: ReadonlyMap<string, PrivateReason> = new Map();
+    private status: HTMLElement | null = null;
     private closed = false;
     private list!: HTMLElement;
     private detailsBox: HTMLInputElement | null = null;
@@ -53,6 +59,13 @@ export class ShareMeetingModal extends Modal {
             this.detailsBox = box;
             this.cleanups.push(listen(box, 'change', () => { this.details = box.checked; this.draw(); }));
         }
+        const { privacy } = this.options;
+        if (privacy) {
+            this.status = el.createEl('p', { text: m.shareChecking, cls: 'setting-item-description', attr: { 'aria-live': 'polite' } });
+            this.takeOut(privacy.flags);
+            this.checking = true;
+            void this.finishCheck(privacy);
+        }
         const page = el.createDiv({ cls: 'ai-organiser-share-page' });
         page.createEl('p', { text: snapshot.doc.title, cls: 'ai-organiser-share-title' });
         if (day !== '') page.createEl('p', { text: day, cls: 'setting-item-description' });
@@ -75,6 +88,24 @@ export class ShareMeetingModal extends Modal {
         this.contentEl.empty();
     }
 
+    private takeOut(flags: ReadonlyMap<string, PrivateReason>): void {
+        const made = takeOutPrivate(this.options.snapshot, this.out, flags);
+        this.out = made.out;
+        this.reasons = new Map([...this.reasons, ...made.reasons]);
+    }
+
+    /** The buttons wait for the check, so nothing goes out before the private lines are unticked. */
+    private async finishCheck(privacy: NonNullable<ShareMeetingOptions['privacy']>): Promise<void> {
+        const found = await privacy.check().catch(() => null);
+        if (this.closed) return;
+        const m = this.options.t.meetingPipeline;
+        this.checking = false;
+        // A line already marked by its words keeps that reason, and one the person ticked again stays ticked
+        if (found) this.takeOut(new Map([...found].filter(([id]) => !this.reasons.has(id))));
+        this.status?.setText(found ? (this.reasons.size > 0 ? m.shareSomeOut : m.shareNoneOut) : m.shareCheckFailed);
+        this.draw();
+    }
+
     private draw(): void {
         const m = this.options.t.meetingPipeline;
         for (const c of this.rowCleanups.splice(0)) c();
@@ -92,7 +123,10 @@ export class ShareMeetingModal extends Modal {
     private drawRow(row: ShareRow): void {
         const label = this.list.createEl('label', { cls: `ai-organiser-share-row is-${row.kind} is-depth-${Math.min(row.depth, 6)}` });
         const box = label.createEl('input', { type: 'checkbox' });
-        drawRuns(label.createSpan({ cls: 'ai-organiser-share-text' }), row.runs);
+        const text = label.createSpan({ cls: 'ai-organiser-share-text' });
+        drawRuns(text, row.runs);
+        const reason = this.reasons.get(row.id);
+        if (reason) text.createSpan({ text: ` (${this.options.t.meetingPipeline.sharePrivate[reason]})`, cls: 'setting-item-description ai-organiser-share-why' });
         this.boxes.set(row.id, { box, row: label });
         this.rowCleanups.push(listen(box, 'change', () => {
             const { snapshot } = this.options;
@@ -116,7 +150,7 @@ export class ShareMeetingModal extends Modal {
 
     private enable(): void {
         const { sections } = this.chosen();
-        for (const [how, button] of this.buttons) button.disabled = this.busy || (how === 'actions' ? !sections.some((s) => s.id === 'actions') : sections.length === 0);
+        for (const [how, button] of this.buttons) button.disabled = this.busy || this.checking || (how === 'actions' ? !sections.some((s) => s.id === 'actions') : sections.length === 0);
         if (this.detailsBox) this.detailsBox.disabled = this.busy;
         for (const { box } of this.boxes.values()) if (box.disabled !== this.busy) box.disabled = this.busy;
     }
