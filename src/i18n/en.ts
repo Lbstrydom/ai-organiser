@@ -6709,6 +6709,7 @@ export const en: Translations = {
         shareTitle: "Share this meeting",
         shareCheck: "Check every line. The app does not look for sensitive content.",
         shareDetails: "Include topics and details",
+        shareCheckMarked: "Check every line. Some private lines can be missed.",
         shareChecking: "Checking for private lines…",
         shareSomeOut: "Lines that look private start unticked, with the reason beside them. Tick any that you want to share.",
         shareNoneOut: "No line was found private. Read what you share.",

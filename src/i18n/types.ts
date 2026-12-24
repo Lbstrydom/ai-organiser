@@ -5965,6 +5965,7 @@ export interface Translations {
         shareCheck: string;
         shareDetails: string;
         shareChecking: string;
+        shareCheckMarked: string;
         shareSomeOut: string;
         shareNoneOut: string;
         shareCheckFailed: string;

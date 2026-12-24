@@ -440,8 +440,10 @@ const ASKS_YOU = /\bif you (?:could|would|can)\b/i;
 const isWish = (quote: string): boolean => WISH.test(quote) && !PROMISE.test(quote) && !REQUEST.test(quote) && !ASKS_YOU.test(quote);
 
 /** A decision whose own words say it was only put forward, and not that it was agreed */
-const PUT_FORWARD = /^(?:it (?:was|is) )?(?:proposed|suggested|recommended)\b|^[^,.:;]{0,40}?\b(?:proposed|suggested|recommended) (?:that|to|not)\b/i;
-export const onlyPutForward = (text: string): boolean => PUT_FORWARD.test(text) && !/\b(?<!not )(?<!never )(?<!not yet )(?:agreed|approved|accepted|decided|confirmed|adopted)\b/i.test(text);
+const PUT_FORWARD = /^(?:it (?:was|is) )?(?:proposed|suggested|recommended)\b/i;
+/** "Ben proposed to…": who put it forward, then the words for it, at the start; "the supplier Ben recommended to…" further in is not it */
+const PUT_BY = /^(?:\p{Lu}[\p{L}'-]* ){1,2}(?:proposed|suggested|recommended) (?:that|to|not)\b/u;
+export const onlyPutForward = (text: string): boolean => (PUT_FORWARD.test(text) || PUT_BY.test(text)) && !/\b(?<!not )(?<!never )(?<!not yet )(?:agreed|approved|accepted|decided|confirmed|adopted)\b/i.test(text);
 
 /** Who the proven words speak for. Worked out here, not by the model; only the positive rules count, everything else is `unclear`. */
 export function ownerGround(context: string, owner: string, speaker: string | undefined, confirmed: boolean, people: readonly string[], quote = ''): OwnerGround {

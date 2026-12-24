@@ -57,6 +57,7 @@ describe('what the audit found', () => {
     it('takes a dated wish as proposed, and keeps a proposal that says it was not agreed out of Decided', () => {
         const dated = action({ text: 'Show a garden plan', quote: 'It would be nice if I could see a garden plan from each of you', source_timecodes: ['3:20'], due: '2026-03-06', state: 'agreed' });
         expect(settle({ actions: [dated] }).json.actions).toEqual([]);
+        expect(settle({ decisions: [decision('Use the nursery Ben recommended to replace the hedge', 'The hedge will be planted in spring', '0:10')] }).json.decisions).toHaveLength(1);
         expect(settle({ decisions: [decision('It was proposed to wait with the pond, but it was not agreed', 'I would not push the pond idea this year', '1:40')] }).json.decisions).toEqual([]);
     });
     it('keeps a figure whose number an unrelated line holds', () => {

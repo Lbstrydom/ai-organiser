@@ -49,7 +49,7 @@ export class ShareMeetingModal extends Modal {
         const el = this.contentEl;
         this.modalEl.addClass('ai-organiser-share-modal');
         this.setTitle(m.shareTitle);
-        el.createEl('p', { text: m.shareCheck });
+        el.createEl('p', { text: this.options.privacy ? m.shareCheckMarked : m.shareCheck });
         if (snapshot.unnamed) el.createEl('p', { text: m.shareUnnamedHint, cls: 'setting-item-description' });
         if (leftOut !== '') el.createEl('p', { text: leftOut, cls: 'setting-item-description' });
         if (snapshot.hasDetails) {
