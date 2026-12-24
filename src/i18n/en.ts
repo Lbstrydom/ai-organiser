@@ -4839,6 +4839,7 @@ export const en: Translations = {
         "meeting-join-undo-failed": { message: "This could not be taken back completely.", nextStep: "Look in your inbox and in the trash for the note. Its words are also in your notes for this meeting." },
         "meeting-docs-files-not-listed": { message: "The files in this meeting note could not be listed.", nextStep: "Close this window and open it again before you update the note, so no file is missed." },
         "sketch-not-saved": { message: "The page could not be saved as a picture.", nextStep: "It is kept on this device. Close and open the app to try again." },
+        "sketch-in-memory": { message: "The page could not be saved, and this device has no room to keep it.", nextStep: "Leave Obsidian open and free some space. It tries again every minute." },
         "sketch-picture-too-large": { message: "This picture is too large to write on.", nextStep: "Add a smaller version of it to the note, then try again." },
         "meeting-note-no-inbox": { message: "There is no inbox folder for a new meeting note.", nextStep: "Choose an inbox folder in the settings, under Inbox sweep, then try again." },
         "sketch-page-full": { message: "This page holds more writing than one page can keep.", nextStep: "Undo the last strokes, then go on with Next page." },

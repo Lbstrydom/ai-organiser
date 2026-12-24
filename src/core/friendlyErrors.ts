@@ -387,6 +387,7 @@ export const GUIDANCE_CODES = [
     'meeting-join-answer-failed',
     'meeting-files-not-left-out',
     'sketch-not-saved',
+    'sketch-in-memory',
     'sketch-not-opened',
     'sketch-not-joined',
     'sketch-page-full',

@@ -95,7 +95,7 @@ export class SavedPages {
         const now = had ? mergePages(page, had) : page;
         const rows = [[path, { at: this.now(), strokes: packStrokes(now.strokes), gone: now.gone }] as const, ...this.all().filter(([p, v]) => p !== path && this.now() - v.at < KEEP_MS).sort((a, b) => b[1].at - a[1].at)];
         let room = KEEP_CHARS;
-        const kept = rows.filter(([, v]) => { room -= JSON.stringify(v).length; return room >= 0; });
+        const kept = rows.filter(([, v]) => { const size = JSON.stringify(v).length; if (size > room) return false; room -= size; return true; });
         try { this.storage.save(Object.fromEntries(kept)); } catch { /* no room on the device: the page itself is in the vault */ }
     }
 

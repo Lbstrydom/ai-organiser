@@ -9,7 +9,7 @@ import { assertWritable } from '../../core/protectedPaths';
 import { getSketchOutputFullPath } from '../../core/settings';
 import { insertAtCursor } from '../../utils/editorUtils';
 import { logger } from '../../utils/logger';
-import { swapEmbeds, writtenLinks } from '../../utils/embedLinks';
+import { asDestination, fitsWiki, swapEmbeds, writtenLinks } from '../../utils/embedLinks';
 import { ensureFolderExists } from '../../utils/minutesUtils';
 import { pictureSize } from '../meetingPipeline/meetingDocs/documentPictures';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
@@ -24,6 +24,7 @@ export const SKETCH_EXPORT_MIME = 'image/png';
 const DRAFTS_KEY = 'ai-organiser-sketch-pages';
 /** More than this does not fit in the memory of a tablet */
 const MOST_PIXELS = 100_000_000;
+const LATER_MS = 60_000;
 const SAVED_KEY = 'ai-organiser-sketch-saved';
 
 /** The open note a page goes into, at its cursor. */
@@ -36,7 +37,7 @@ export function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
         canvas.toBlob((blob) => { if (blob) resolve(blob); else reject(new Error('Failed to export sketch')); }, SKETCH_EXPORT_MIME);
     });
 }
-export const buildSketchEmbed = (file: Pick<TFile, 'path'>): string => `![[${file.path}]]`;
+export const buildSketchEmbed = (file: Pick<TFile, 'path'>): string => (fitsWiki(file.path) ? `![[${file.path}]]` : `![](${asDestination(file.path, false)})`);
 
 const TOO_LARGE = 'sketch-picture-too-large';
 /** Asked before it is decoded, which is what takes the memory */
@@ -122,6 +123,14 @@ export class SketchPages {
         return this.inTurn(() => this.saveNow(page, place));
     }
 
+    /** A page that neither the device nor the vault could take stays in memory and is tried again for as long as the app is open. */
+    saveLater(page: SketchPage): void {
+        const timer = window.setTimeout(() => {
+            void this.save(page).then((saved) => { this.closed(page.start); if (!saved.ok) this.saveLater(page); });
+        }, LATER_MS);
+        this.plugin.register(() => window.clearTimeout(timer));
+    }
+
     private fileAt(path: string): TFile | null {
         const file = this.plugin.app.vault.getAbstractFileByPath(path);
         return file instanceof TFile ? file : null;
@@ -162,7 +171,10 @@ export class SketchPages {
         const { vault } = this.plugin.app;
         const may = assertWritable(this.plugin.settings, old ? 'modify' : 'create', path);
         if (!may.ok) return may;
-        const drawn = await this.draw(page.strokes, under ? await pictureOf(under) : null);
+        const picture = under ? await pictureOf(under) : null;
+        const drawn = await this.draw(page.strokes, picture);
+        // A photo takes much of the memory of a tablet
+        picture?.close();
         const bytes = await withStrokes(drawn, start, page.strokes, page.gone);
         // The page is kept on this device, and the pad says it
         if (!bytes) return err('sketch-page-full');

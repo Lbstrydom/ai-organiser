@@ -155,7 +155,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
                 });
                 if (!meetingDocumentsOn(s)) return ok(rows);
                 const all = joinNotes ? withPlaceholders(rows, joinNotes, new Map(notes.map((n) => [n.meetingId, n.title])), t.meetingJoin) : rows;
-                return ok(meetingFunctionsOn(s) ? withLatePages(all, latePages(plugin), new Map(notes.map((n) => [n.meetingId, { path: n.path, title: n.title }])), (n) => plural(t.meetingJoin.cameLaterRow, n)) : all);
+                return ok(meetingFunctionsOn(s) ? withLatePages(all, latePages(plugin), new Map(notes.filter((n) => notes.every((o) => o === n || o.meetingId !== n.meetingId)).map((n) => [n.meetingId, { path: n.path, title: n.title }])), (n) => plural(t.meetingJoin.cameLaterRow, n)) : all);
             },
         });
     }

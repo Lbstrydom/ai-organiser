@@ -7,6 +7,7 @@ import { err, ok, type Result } from '../../../core/result';
 import { oneLine } from '../../../utils/smallHelpers';
 import { FenceTracker, withFences } from '../../../utils/markdownFences';
 import { normText } from '../generateMeetingContent';
+import { asDestination, fitsWiki } from '../../../utils/embedLinks';
 import { checksum } from '../meetingDocs/ownedBlock';
 import { bodyOf, splitFrontmatter } from '../../../utils/frontmatterBlock';
 import { actionText, applyActionChanges, type NewAction } from '../noteChanges/applyActionChanges';
@@ -223,10 +224,16 @@ export function relink(text: string, links: readonly FoundLink[], target: (link:
         if (from === null || from === to) continue;
         const wiki = l.original.includes('[[');
         const written = wiki ? path : [encodeURI(path), path, path.replace(/ /g, '%20')].find((p) => l.original.includes(p));
-        const full = wiki ? from.replace(/\.md$/i, '') : encodeURI(from);
+        const full = wiki ? from.replace(/\.md$/i, '') : asDestination(from, l.original[l.original.indexOf('](') + 2] === '<');
         // The target, not the same words in the label before it or the title after it
         const at = written === undefined ? -1 : l.original.indexOf(written, wiki ? 0 : l.original.indexOf('](') + 2);
         if (written === undefined || at < 0) return null;
+        if (wiki && !fitsWiki(full)) {
+            const [, part = '', label] = /^!?\[\[[^\]|#]*(#[^\]|]*)?(?:\|([^\]]*))?\]\]$/.exec(l.original) ?? [];
+            const embed = l.original.startsWith('!');
+            out = `${out.slice(0, l.start)}${embed ? '!' : ''}[${label ?? (embed ? '' : path)}](${asDestination(from, false)}${encodeURI(part)})${out.slice(l.end)}`;
+            continue;
+        }
         out = out.slice(0, l.start) + l.original.slice(0, at) + full + l.original.slice(at + written.length) + out.slice(l.end);
     }
     return out;

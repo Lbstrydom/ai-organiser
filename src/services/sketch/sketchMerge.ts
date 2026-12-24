@@ -1,7 +1,8 @@
 /**
  * Two versions of one page of the sketch pad into one (pure): written on the tablet and on the computer, or saved by one while the other had it
  * open. Every stroke has a key of its own, and a page keeps the keys of the strokes that were erased from it, so no clock and no server has
- * to decide: every stroke of both stays, but for those that either erased. The same answer comes out in any order and however often it is done.
+ * to decide: every stroke of both stays, but for those that either erased. The same strokes come out in any order and
+ * however often it is done; only which of two crossing strokes lies on top can differ when three devices wrote at once.
  */
 import { checksum } from '../meetingPipeline/meetingDocs/ownedBlock';
 import { packStrokes } from './sketchPage';

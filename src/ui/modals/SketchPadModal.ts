@@ -133,7 +133,7 @@ export class SketchPadModal extends Modal {
         if (!saving && page) this.pages.closed(page.start);
         void saving?.then(async (saved) => {
             if (page) this.pages.closed(page.start);
-            if (!saved.ok) return;
+            if (!saved.ok) { if (page && !this.kept) this.pages.saveLater(page); return; }
             const t = this.plugin.t.sketch;
             // In the note the page is seen at once, and on a phone a notice would lie over the buttons of its header
             if (saved.value.inNote && page?.note === null) new Notice(page.on !== null ? t.savedAt.replace('{path}', () => saved.value.file.path) : t.saved);
@@ -157,6 +157,8 @@ export class SketchPadModal extends Modal {
         this.page = { ...had, strokes, gone: [...new Set([...had.gone, ...[...this.inFile].filter((k) => !now.has(k))])] };
         return this.page;
     }
+    /** Whether the device has the last state of the page */
+    private kept = true;
     private begun: number | null = null;
     /** Keys of the strokes that a file of this page holds or held */
     private inFile = new Set<string>();
@@ -184,13 +186,13 @@ export class SketchPadModal extends Modal {
         this.dirty = false;
         if (!page) return null;
         if (page.strokes.length === 0 && this.pages.isNew(page)) { this.pages.drafts.letGo(page); return null; }
-        this.pages.drafts.keep(page);
+        this.kept = this.pages.drafts.keep(page);
         // Before it is there: what is erased while it is being written must not come back
         for (const s of page.strokes) this.inFile.add(strokeKey(s));
         this.saving = this.pages.save(page, this.target.place).then((saved) => {
             const t = this.plugin.t.sketch;
             if (saved.ok && saved.value.added.length > 0) this.takeIn(page.start, saved.value.added);
-            if (!saved.ok) { this.dirty = true; new Notice(formatGuidance(describeError(this.plugin.t, saved.error)), 12_000); }
+            if (!saved.ok) { this.dirty = true; new Notice(formatGuidance(describeError(this.plugin.t, this.kept ? saved.error : 'sketch-in-memory')), 12_000); }
             else if (!saved.value.inNote) new Notice(t.notInNote.replace('{path}', () => saved.value.file.path), 12_000);
             return saved;
         });

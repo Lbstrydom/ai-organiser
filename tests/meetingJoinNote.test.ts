@@ -4,6 +4,7 @@ import { err, ok, type Result } from '../src/core/result';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { JOIN_FAILED, JOIN_NOT_A_PLACEHOLDER, JOIN_PROTECTED, JOIN_UNDO_FAILED, NoteJoiner, type JoinPorts, type Joined } from '../src/services/meetingPipeline/join/joinNote';
 import { pendingOf, withoutPending, withPending } from '../src/services/meetingPipeline/join/pendingUpdate';
+import { withWritten } from '../src/services/meetingPipeline/join/joinPorts';
 import { archivedTasks, holdsArchive, readPlaceholderText, relink, typedTask, withoutArchive } from '../src/services/meetingPipeline/join/placeholderText';
 import { keepEmbeds } from '../src/services/meetingPipeline/join/keepEmbeds';
 import { notesPath, parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
@@ -270,6 +271,10 @@ describe('the small rules', () => {
         const to = (link: string) => (link === 'same' ? { from: 'x/same.md', to: 'x/same.md' } : { from: `in/${link}`, to: null });
         expect(relink(text, links, to)).toBe('a ![[in/pic.png|200]] b [[same]] c [d](in/my%20file.pdf)');
         expect(relink(`!${text}`, links, to)).toBeNull();
+        const from = (path: string) => () => ({ from: path, to: null });
+        expect(relink('![[p.png|200]]', withWritten([], '![[p.png|200]]'), from('In #1/p.png'))).toBe('![200](In%20%231/p.png)');
+        expect(relink('[P](p.png)', withWritten([], '[P](p.png)'), from('In #1/p.png'))).toBe('[P](In%20%231/p.png)');
+        expect(withWritten([{ start: 0, end: 5, original: '[[a]]', link: 'a' }], '[[a]] [[b]]').map((l) => l.link)).toEqual(['a', 'b']);
     });
 
     it('a picture dropped into the summary stands below it after a remake', () => {

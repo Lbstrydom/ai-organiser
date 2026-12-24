@@ -4,6 +4,7 @@ import type AIOrganiserPlugin from '../../../main';
 import { err, ok } from '../../../core/result';
 import { isProtectedPath } from '../../../core/protectedPaths';
 import { pad2, randomId } from '../../../utils/smallHelpers';
+import { writtenLinks } from '../../../utils/embedLinks';
 import { sketchStart } from '../../sketch/sketchPage';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { trashNoteIfUnchanged } from '../../filing/moveCore';
@@ -31,6 +32,12 @@ function readFrom(cache: CachedMetadata | null, text: string): boolean {
     return end <= text.length && text.slice(end).trim() === '' && linksOf(cache).every((l) => text.slice(l.start, l.end) === l.original);
 }
 
+/** With the links that are written in the text and that the cache does not know: typed a moment ago in a text of the same length. */
+export function withWritten(known: readonly FoundLink[], text: string): FoundLink[] {
+    const more = writtenLinks(text).filter((w) => !known.some((l) => l.start < w.end && w.start < l.end));
+    return [...known, ...more.map((w) => ({ start: w.start, end: w.end, original: text.slice(w.start, w.end), link: w.name }))];
+}
+
 function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts {
     const { processing, names, actions } = runtime;
     const { app } = plugin;
@@ -46,7 +53,7 @@ function joinPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): JoinPorts 
             const transcriptPath = meetingId === null ? null : names.transcriptPathOf(meetingId);
             return meetingId === null || transcriptPath === null ? null : { meetingId, transcriptPath };
         },
-        links: (path, text) => { const f = file(path); const cache = f ? app.metadataCache.getFileCache(f) : null; return readFrom(cache, text) ? linksOf(cache) : null; },
+        links: (path, text) => { const f = file(path); const cache = f ? app.metadataCache.getFileCache(f) : null; return readFrom(cache, text) ? withWritten(linksOf(cache), text) : null; },
         target: (from, to) => (link) => {
             const dest = (at: string): string | null => app.metadataCache.getFirstLinkpathDest(link, at)?.path ?? null;
             return { from: dest(from), to: dest(to) };

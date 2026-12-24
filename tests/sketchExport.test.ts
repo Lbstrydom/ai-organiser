@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { ok } from '../src/core/result';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
-import { SketchDrafts, type SketchPage } from '../src/services/sketch/sketchDraft';
+import { SavedPages, SketchDrafts, type SketchPage } from '../src/services/sketch/sketchDraft';
 import { SketchPages, buildSketchEmbed } from '../src/services/sketch/sketchExport';
 import { packStrokes, sketchName, sketchStart, pageIn, unpackStrokes, withStrokes as putStrokes, writtenName, writtenOn, conflictOf } from '../src/services/sketch/sketchPage';
 import { swapEmbeds, writtenLinks } from '../src/utils/embedLinks';
 import { StrokeManager } from '../src/services/sketch/strokeManager';
-import { mergePages } from '../src/services/sketch/sketchMerge';
+import { mergePages, type PageContent } from '../src/services/sketch/sketchMerge';
 import { onPage, writtenPart } from '../src/services/sketch/sketchRender';
 import type { StoredStroke } from '../src/services/sketch/strokeManager';
 import { PNG_1PX } from './helpers/meetingDocFixtures';
@@ -54,7 +54,7 @@ function world() {
     return { files, local, plugin, make, drawn, fail, tfile, note: () => files.get('Inbox/Untitled.md') as string };
 }
 
-beforeEach(() => { vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1 })); });
+beforeEach(() => { vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close: () => undefined })); });
 
 describe('the picture with its strokes', () => {
     it('gives the strokes back, once, also after it was saved again', async () => {
@@ -333,6 +333,39 @@ describe('the note a page goes into', () => {
             expect(writtenLinks(now)).toMatchObject([{ name: to, embed: true }]);
             expect(now).not.toContain('#');
         }
+    });
+    it('a page in a folder with a sign of its own is still shown', () => {
+        const path = 'Pages #1/sketch-1.png';
+        expect(writtenLinks(buildSketchEmbed({ path }))).toMatchObject([{ name: path, embed: true }]);
+        expect(swapEmbeds('![[x.png|300]]', () => true, path)).toBe('![300](Pages%20%231/sketch-1.png)');
+        expect(buildSketchEmbed({ path: 'Pages/a b.png' })).toBe('![[Pages/a b.png]]');
+    });
+    it('a page that nothing could take is tried again until it is in the vault', async () => {
+        const w = world();
+        const pages = w.make();
+        w.local.full = true;
+        w.fail.create = true;
+        expect(pages.drafts.keep(page())).toBe(false);
+        expect((await pages.save(page())).ok).toBe(false);
+        const jobs: Array<() => void> = [];
+        vi.stubGlobal('window', { setTimeout: (f: () => void) => jobs.push(f), clearTimeout: () => undefined });
+        Object.assign(w.plugin, { register: () => undefined });
+        pages.saveLater(page());
+        jobs.shift()!();
+        await vi.waitFor(() => expect(jobs).toHaveLength(1));
+        w.fail.create = false;
+        jobs.shift()!();
+        await vi.waitFor(() => expect(w.note()).toContain(PATH));
+        expect(jobs).toHaveLength(0);
+        vi.unstubAllGlobals();
+    });
+    it('a page too large to remember leaves what is remembered of the others', () => {
+        let kept: unknown = null;
+        const saved = new SavedPages({ load: () => kept, save: (v) => { kept = v; } });
+        const page = (n: number): PageContent => { const m = new StrokeManager(); m.startStroke(1, 1, 0.5, '#000000', 3); m.commitStroke(); return { strokes: m.getStrokes(), gone: Array.from({ length: n }, (_, i) => `gone-${i}-${'x'.repeat(80)}`) }; };
+        saved.remember('a.png', page(1));
+        saved.remember('b.png', page(40_000));
+        expect(saved.paths()).toEqual(['a.png']);
     });
     it('a line stays as thick on a page that is shown small', () => {
         const widths = [3, 5, 8].map((w) => { const m = new StrokeManager(); m.startStroke(1, 1, 0.5, '#000000', w / 0.1); return m.commitStroke()?.width; });
