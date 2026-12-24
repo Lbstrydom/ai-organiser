@@ -96,6 +96,8 @@ describe('what a remake found and the note does not have', () => {
         const out = addLeftOut(before, [{ kind: 'action', text: 'Fetch the chairs', person: '', lines: ['- [ ] Fetch the chairs'] }], ['aio-free01'], NAMES);
         expect(out.ok && parseMeetingActions(out.value, NAMES, false).lines.find((l) => l.blockId === 'aio-free01')?.heading).toBe('');
         expect(sameSaying('Move the review meeting from Monday to Friday', 'Move the review meeting from Friday to Monday')).toBe(false);
+        expect(sameSaying('Turn on the garden heating system tomorrow', 'Turn off the garden heating system tomorrow')).toBe(false);
+        expect(sameSaying('Transfer the remaining garden budget to Ben', 'Transfer the remaining garden budget from Ben')).toBe(false);
     });
 
     it('on start fresh offers what only the old list had, with its due date', () => {
