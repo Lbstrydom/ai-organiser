@@ -3655,7 +3655,6 @@ export const en: Translations = {
         tagNetwork: "Tag network"
     },
 
-    // Dropdown options
     aiJobs: {
         names: {
             text: 'Notes, summaries and chat',
@@ -3680,6 +3679,7 @@ export const en: Translations = {
         notAvailable: 'Not available',
         or: 'or',
     },
+    // Dropdown options
     dropdowns: {
         localLLM: "Local LLM",
         cloudService: "Cloud service",

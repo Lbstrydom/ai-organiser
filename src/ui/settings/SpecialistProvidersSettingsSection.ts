@@ -274,7 +274,7 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         const hasPdfCapableKey = hasClaudeKey || hasGeminiKey || hasDedicatedPdfKey;
 
         const effectiveProvider = this.resolveEffectivePdfProvider(
-            isPdfCapableMainProvider, mainProvider, selectedPdfProvider, hasClaudeKey, hasGeminiKey
+            isPdfCapableMainProvider, mainProvider, selectedPdfProvider, hasClaudeKey, hasGeminiKey, hasDedicatedPdfKey
         );
 
         // Sub-header
@@ -366,10 +366,13 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         mainProvider: string,
         selectedPdfProvider: string,
         hasClaudeKey: boolean | string | undefined,
-        hasGeminiKey: boolean | string | undefined
+        hasGeminiKey: boolean | string | undefined,
+        hasDedicatedPdfKey: boolean
     ): string | null {
         if (isPdfCapableMainProvider) return mainProvider;
-        if (selectedPdfProvider !== 'auto') return selectedPdfProvider;
+        // As the feature does it: the company that is set when it has a key, else the other one.
+        const hasSelectedKey = hasDedicatedPdfKey || (selectedPdfProvider === 'claude' ? hasClaudeKey : hasGeminiKey);
+        if (selectedPdfProvider !== 'auto' && hasSelectedKey) return selectedPdfProvider;
         if (hasClaudeKey) return 'claude';
         if (hasGeminiKey) return 'gemini';
         return null;
@@ -381,7 +384,7 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         const at = this.plugin.t.settings.audioTranscription;
         const sp = this.plugin.t.settings.specialistProviders;
         const secretStorage = this.plugin.secretStorageService;
-        const selectedProvider = this.plugin.settings.audioTranscriptionProvider || 'openai';
+        const selectedProvider = this.plugin.settings.audioTranscriptionProvider === 'groq' ? 'groq' : 'openai';
 
         const mainKey = this.plugin.settings.cloudApiKey;
         const providerOpenAIKey = this.plugin.settings.providerSettings?.openai?.apiKey;
@@ -436,7 +439,7 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                     // length/format) and the gpt-audio STT path auto-falls-back
                     // to Whisper anyway. gpt-audio remains the NARRATION provider
                     // option (Audio narration settings), where it belongs.
-                    .setValue(selectedProvider === 'groq' ? 'groq' : 'openai')
+                    .setValue(selectedProvider)
                     .onChange((value) => {
                         this.plugin.settings.audioTranscriptionProvider = value as 'openai' | 'groq';
                         void this.plugin.saveSettings();

@@ -109,7 +109,7 @@ export async function isByoConfigured(plugin: AIOrganiserPlugin, kind: ByoConfig
             return false;
         }
         case 'youtube':
-            return await has(PLUGIN_SECRET_IDS.YOUTUBE) || await geminiConfigured();
+            return !!settings.youtubeGeminiApiKey || await has(PLUGIN_SECRET_IDS.YOUTUBE) || await geminiConfigured();
         default:
             return false;
     }

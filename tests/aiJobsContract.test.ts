@@ -227,6 +227,7 @@ describe('the list agrees with the route in every situation', () => {
         for (const settings of [
             { pdfProvider: 'gemini', pdfApiKey: 'P', cloudServiceType: 'openai' }, { audioTranscriptionApiKey: 'P' }, { youtubeGeminiApiKey: 'P' },
             { deepgramApiKey: 'P', audioDiarisationProvider: 'deepgram' }, { cloudServiceType: 'claude', providerSettings: { claude: { apiKey: 'P' } } }, {},
+            { ...AZURE, azureApiKey: 'P', youtubeGeminiApiKey: 'P' }, { ...AZURE, youtubeGeminiApiKey: 'P', azureCapabilities: BYO },
         ] as Settings[]) {
             const p = person({ settings, storage: false });
             expect({ settings, by: await listed(p, job) }).toEqual({ settings, by: (await real[job](p))?.company ?? null });

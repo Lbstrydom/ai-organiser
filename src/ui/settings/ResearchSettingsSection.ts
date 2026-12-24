@@ -10,6 +10,7 @@ import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { companyName, waysFor } from '../../services/aiJobs';
+import { getClaudeWebSearchKey } from '../../services/apiKeyHelpers';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { ResearchSearchService } from '../../services/research/researchSearchService';
@@ -92,7 +93,7 @@ export class ResearchSettingsSection extends BaseSettingSection {
                     .addButton(btn => btn
                         .setButtonText(rt.useMainClaudeKey || 'Use main claude API key')
                         .onClick(async () => {
-                            const mainKey = await this.plugin.secretStorageService.getSecret('anthropic-api-key');
+                            const mainKey = await getClaudeWebSearchKey(this.plugin);
                             if (mainKey) {
                                 await this.plugin.secretStorageService.setSecret(
                                     PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, mainKey,

@@ -3631,7 +3631,6 @@ export interface Translations {
         tagNetwork: string;
     };
 
-    // Dropdown options
     /** Names of the jobs an AI does, and what they need: the one place for them (src/services/aiJobs.ts). */
     aiJobs: {
         names: Record<import('../services/aiJobs').AiJobId, string>;
@@ -3647,6 +3646,7 @@ export interface Translations {
         notAvailable: string;
         or: string;
     };
+    // Dropdown options
     dropdowns: {
         localLLM: string;
         cloudService: string;

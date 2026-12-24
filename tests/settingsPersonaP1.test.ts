@@ -132,3 +132,29 @@ describe('specialist PDF provider', () => {
         expect(plugin.settings.pdfModel).toBe('claude-model');
     });
 });
+
+describe('the lines "Using your … key" name the company that the feature uses', () => {
+    async function lines(over: Record<string, unknown>) {
+        const settings = { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType: 'mistral', ...over };
+        const plugin = {
+            settings, t: en, saveSettings: vi.fn(async () => {}),
+            secretStorageService: { isAvailable: () => false, hasSecret: async () => false, getSecret: async () => null, getProviderKey: async () => null },
+        };
+        const el = document.createElement('div');
+        new SpecialistProvidersSettingsSection(plugin as never, el, { display: vi.fn() } as never).display();
+        await flushRender();
+        return Array.from(el.querySelectorAll('.ai-organiser-status-success')).map((e) => e.textContent);
+    }
+
+    it('PDFs set to Gemini with only a Claude key: Claude', async () => {
+        const claude = (await lines({ pdfProvider: 'gemini', providerSettings: { claude: { apiKey: 'k' } } })).join();
+        expect(claude).toContain('Claude');
+        expect(claude).not.toContain('Gemini');
+    });
+
+    it('the short-recording way of OpenAI is OpenAI, not Groq', async () => {
+        const said = await lines({ audioTranscriptionProvider: 'openai-gpt-audio', providerSettings: { openai: { apiKey: 'k' } } });
+        expect(said).toContain(en.settings.audioTranscription.usingOpenAIKey);
+        expect(said).not.toContain(en.settings.audioTranscription.usingGroqKey);
+    });
+});
