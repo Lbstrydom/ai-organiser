@@ -23,6 +23,7 @@ import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings
 import { PLUGIN_SECRET_IDS, STANDARD_SECRET_IDS } from '../src/core/secretIds';
 import { SecretStorageService } from '../src/services/secretStorageService';
 import { createEmbeddingServiceFromSettings } from '../src/services/embeddings';
+import { isByoConfigured } from '../src/services/azure/resolveAzureCapability';
 import { companyLabel, keyMayGoTo } from '../src/services/keyCompany';
 import { checkMainProviderConfigured, getAudioTranscriptionApiKey, getEmbeddingApiKey, labelSearchKey, resolvePlainTextKey, getFlashcardProviderConfig, getQuickPeekProviderConfig } from '../src/services/apiKeyHelpers';
 import { embeddingUnavailableText } from '../src/services/embeddings/embeddingUnavailable';
@@ -330,6 +331,16 @@ describe('a key is kept back whichever way its company is known', () => {
         plugin.settings.embeddingProvider = 'cohere';
         expect(await getEmbeddingApiKey(plugin)).toBeNull();
         expect(await keyMayGoTo('voyage', 'sk-ant-FAKE', await companyLabel('voyage', 'sk-ant-FAKE'))).toBe(false);
+    });
+
+    it('with Azure as the main AI, and where the settings say whether a key is there', async () => {
+        const plugin = makePlugin({ cloudServiceType: 'claude', embeddingProvider: 'cohere', embeddingApiKey: 'FAKE-OWN' }, { [PLUGIN_SECRET_IDS.EMBEDDING]: 'FAKE-OWN' });
+        await labelSearchKey(plugin);
+        expect(await isByoConfigured(plugin, 'embedding')).toBe(true);
+        plugin.settings.embeddingProvider = 'openai';
+        expect(await isByoConfigured(plugin, 'embedding')).toBe(false);
+        plugin.settings.cloudServiceType = 'azure-openai';
+        expect(await getEmbeddingApiKey(plugin)).toBeNull();
     });
 
     it('a key whose company cannot be stored stays in the settings until it can', async () => {

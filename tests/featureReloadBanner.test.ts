@@ -100,13 +100,13 @@ describe('feature switches and the reload prompt', () => {
     });
 
     describe('from the settings window', () => {
-        /** The window as Obsidian behaves: the page of a plugin that is turned off goes away. */
-        function settingsWindow(during: (setting: { activeTab: unknown; containerEl: { isConnected: boolean } }) => void = () => undefined) {
+        /** The window as Obsidian behaves (measured in 1.16): with a window of its own only the inner element is in a document, and the page of a plugin that is turned off goes away. */
+        function settingsWindow(during: (setting: { activeTab: unknown; modalEl: { isConnected: boolean } }) => void = () => undefined) {
             const opened: string[] = [];
             const revealed: string[][] = [];
             const page = { id: 'ai-organiser', revealSubSection: (...ids: string[]) => revealed.push(ids), display: () => undefined };
             const setting = {
-                activeTab: page as unknown, containerEl: { isConnected: true },
+                activeTab: page as unknown, containerEl: { isConnected: false }, modalEl: { isConnected: true },
                 open: () => undefined, openTabById: (id: string) => { opened.push(id); setting.activeTab = page; },
             };
             const app = { setting, plugins: {
@@ -128,7 +128,7 @@ describe('feature switches and the reload prompt', () => {
         });
 
         it('leaves the person alone who closed the window or went to another page meanwhile', async () => {
-            for (const during of [(s: { containerEl: { isConnected: boolean } }) => { s.containerEl.isConnected = false; }, (s: { activeTab: unknown }) => { s.activeTab = { id: 'other' }; }]) {
+            for (const during of [(s: { modalEl: { isConnected: boolean } }) => { s.modalEl.isConnected = false; }, (s: { activeTab: unknown }) => { s.activeTab = { id: 'other' }; }]) {
                 const w = settingsWindow(during);
                 await press(w.app);
                 expect(w.opened).toEqual([]);

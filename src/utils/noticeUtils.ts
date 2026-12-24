@@ -119,7 +119,7 @@ export function openSettingsSection(plugin: Pick<AIOrganiserPlugin, 'app' | 'man
  * page again at the section of `from`, unless the person has closed the settings meanwhile or went to another page. Undefined outside the settings.
  */
 export function settingsPageReopener(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, from: HTMLElement): (() => void) | undefined {
-    const setting = (plugin.app as unknown as { setting?: { activeTab?: { id?: string } | null; containerEl?: HTMLElement } }).setting;
+    const setting = (plugin.app as unknown as { setting?: { activeTab?: { id?: string } | null; modalEl?: HTMLElement } }).setting;
     const id = plugin.manifest.id;
     if (setting?.activeTab?.id !== id) return undefined;
     const section = from.closest('details[data-section-id]');
@@ -127,7 +127,8 @@ export function settingsPageReopener(plugin: Pick<AIOrganiserPlugin, 'app' | 'ma
     const parent = section?.parentElement?.closest('details[data-section-id]')?.getAttribute('data-section-id') ?? sub;
     return () => {
         const now = setting.activeTab?.id;
-        if (!setting.containerEl?.isConnected || (now && now !== id)) return;
+        // Not `containerEl`: when the settings have a window of their own it is never in a document.
+        if (!setting.modalEl?.isConnected || (now && now !== id)) return;
         openSettingsSection(plugin, parent, sub);
     };
 }

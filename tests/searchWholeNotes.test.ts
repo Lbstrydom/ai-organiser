@@ -224,6 +224,47 @@ describe('the index on disk', () => {
         expect(await h.search('apples')).toEqual(['a.md']);
     });
 
+    it('a rebuild that leaves nothing, and a clear during a late load, are on disk too', async () => {
+        const h = makeIndex();
+        h.setNote('a.md', 'About apples.');
+        await h.start();
+        await h.service.indexVault();
+        h.files.clear();
+        await h.service.rebuildVault();
+        await h.start();
+        expect((await h.store.getMetadata()).totalDocuments).toBe(0);
+
+        const phone = makeIndex({ mobileIndexingMode: 'full' });
+        phone.setNote('a.md', 'About apples.');
+        await phone.start();
+        await phone.service.indexVault();
+        Platform.isMobile = true;
+        const read = phone.app.vault.adapter.read;
+        phone.app.vault.adapter.read = async (p: string) => { await new Promise((r) => setTimeout(r, 10)); return read(p); };
+        await phone.start();
+        await phone.service.clearIndex();
+        expect((await phone.store.getMetadata()).totalDocuments).toBe(0);
+        await phone.start();
+        await phone.service.search('apples');
+        expect((await phone.store.getMetadata()).totalDocuments).toBe(0);
+    });
+
+    it('a note read before a clear writes nothing after it', async () => {
+        const h = makeIndex();
+        await h.start();
+        const file = h.setNote('a.md', '');
+        let release = (): void => undefined;
+        const reading = new Promise<void>((started) => {
+            h.app.vault.read = () => new Promise<string>((done) => { release = () => done(''); started(); });
+        });
+        const late = h.service.indexNote(file as never);
+        await reading;
+        await h.service.clearIndex();
+        release();
+        expect(await late).toBe(false);
+        expect(h.store.getFileChangeTracker?.().getTrackedFiles().size).toBe(0);
+    });
+
     it('a new index of a person who already used search asks first, and one with a part missing does too', async () => {
         const h = makeIndex({ askBeforeWholeNotes: true });
         h.setNote('long.md', LONG);
@@ -253,6 +294,10 @@ describe('the index on disk', () => {
         expect(ask({ enableSemanticSearch: false, featureFlags: { 'semantic-search': true } })).toBe(true);
         expect(ask({ enableSemanticSearch: true, featureFlags: { 'semantic-search': false } })).toBe(false);
         expect(ask({ enableSemanticSearch: false })).toBe(false);
+        // As the feature migration reads it: a flag that is no yes or no does not count.
+        expect(ask({ enableSemanticSearch: true, featureFlags: { 'semantic-search': 'true' } })).toBe(true);
+        expect(ask({ enableSemanticSearch: true, featureFlags: 'x' })).toBe(true);
+        expect(ask({})).toBe(true);
         expect(ask({ enableSemanticSearch: true, askBeforeWholeNotes: false })).toBe(false);
         expect(DEFAULT_SETTINGS.askBeforeWholeNotes).toBe(false);
     });

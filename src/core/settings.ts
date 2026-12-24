@@ -1948,7 +1948,8 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // Once, and before anything below changes the search switch: who used search with a limit per note is asked before more text is sent.
     if (typeof oldSettings.askBeforeWholeNotes !== 'boolean') {
         const flags = oldSettings.featureFlags as Record<string, unknown> | null | undefined;
-        oldSettings.askBeforeWholeNotes = (flags?.['semantic-search'] ?? oldSettings.enableSemanticSearch) === true;
+        // Read as the feature migration reads it: only a real yes or no counts. Not known: ask.
+        oldSettings.askBeforeWholeNotes = [flags?.['semantic-search'], oldSettings.enableSemanticSearch].find((v) => typeof v === 'boolean') ?? true;
     }
 
     // Plaud import mode: anything but an explicit `audio` or `auto` is the transcript default (fail closed to the old behaviour).

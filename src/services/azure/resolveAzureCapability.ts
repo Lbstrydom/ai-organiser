@@ -76,9 +76,11 @@ export async function isByoConfigured(plugin: AIOrganiserPlugin, kind: ByoConfig
         case 'embedding': {
             const prov = settings.embeddingProvider;
             if (prov === 'local-onnx' || prov === 'ollama') return true; // no API key required
-            if (settings.embeddingApiKey) return true;
-            const searchKey = s.isAvailable() ? await s.getSecret(PLUGIN_SECRET_IDS.EMBEDDING).catch(() => null) : null;
-            if (searchKey && await keyMayGoTo(prov, searchKey, await s.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY).catch(() => null))) return true;
+            const secret = async (id: string): Promise<string | null> => s.isAvailable() ? s.getSecret(id).catch(() => null) : null;
+            const company = await secret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY);
+            for (const key of [settings.embeddingApiKey, await secret(PLUGIN_SECRET_IDS.EMBEDDING)]) {
+                if (key && await keyMayGoTo(prov, key, company)) return true;
+            }
             // Full inheritance chain: dedicated key → provider key (SecretStorage + settings) → openai secret.
             if (provKey(prov as AdapterType) || await providerKey(prov as AdapterType)) return true;
             return prov === 'openai' && await has(STANDARD_SECRET_IDS.OPENAI);

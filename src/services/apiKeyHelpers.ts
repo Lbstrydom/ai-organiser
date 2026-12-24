@@ -201,7 +201,7 @@ export async function getEmbeddingApiKey(
     if (provider === 'openai' && isAzureMode(settings)) {
         const azureKey = await getAzureApiKey(plugin, 'azure-openai');
         if (azureKey || !settings.embeddingApiKey) return azureKey;
-        const foreign = !await keyMayGoTo('azure-openai', settings.embeddingApiKey)
+        const foreign = !await keyMayGoTo('azure-openai', settings.embeddingApiKey, await plugin.secretStorageService.getSecret(PLUGIN_SECRET_IDS.EMBEDDING_COMPANY))
             || (await keysOfOtherCompanies(plugin, settings, 'azure-openai')).has(settings.embeddingApiKey);
         return foreign ? null : settings.embeddingApiKey;
     }

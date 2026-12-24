@@ -287,6 +287,7 @@ export class VectorStoreService implements AttachmentConsumer {
     /** Empty the index. A run under way stops, and embeddings it already asked for are dropped instead of written into the empty index. */
     public async clearIndex(): Promise<void> {
         this.indexEpoch++;
+        if (this.loadPromise) await this.loadPromise; // A phone loads late: what it loads must not come back after the clear.
         await this.vectorStore?.clear();
         // Stale SearchResults (perhaps of another model or size) must not survive: clear the query cache too.
         this.searchCache.clear();
@@ -443,6 +444,7 @@ export class VectorStoreService implements AttachmentConsumer {
                 return true;
             }
 
+            if (epoch !== this.indexEpoch) return false;
             if (!indexable.trim() && !drawingEmbeds) {
                 await this.dropNoteDocuments(file.path, contentHash);
                 return true;
@@ -528,6 +530,7 @@ export class VectorStoreService implements AttachmentConsumer {
                     changeTracker?.removeHash(file.path); // a forced re-index may hold a matching one
                     return false;
                 }
+                if (epoch !== this.indexEpoch) return false;
                 await this.dropNoteDocuments(file.path, contentHash);
                 return true;
             }
@@ -546,6 +549,7 @@ export class VectorStoreService implements AttachmentConsumer {
                     documents[i].embedding = embeddings[i] || [];
                 }
                 const oldDocs = await this.vectorStore.getDocumentsByFile(file.path);
+                if (epoch !== this.indexEpoch) return;
                 // A failed collection is not "no attachments": replace only the note's own text.
                 const replaced = attachmentsFailed
                     ? oldDocs.filter(d => !d.metadata?.sourceAttachment)
@@ -777,6 +781,7 @@ export class VectorStoreService implements AttachmentConsumer {
             if (epoch !== this.indexEpoch || !this.vectorStore) return { indexed: 0, failed: 0, stopped: true };
             // Clear everything — index data, change tracker, version
             await this.vectorStore.clear();
+            this.unsaved = true;
             this.searchCache.clear();
             // After clear(), FileChangeTracker is empty → every indexNote() re-embeds
             const result = await this.indexAllNotes(epoch);
