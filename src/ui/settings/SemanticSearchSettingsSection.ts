@@ -161,8 +161,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
         // never drift from the actual resolution logic).
         const hasApiKeyForBanner = plugin.settings.embeddingProvider !== 'ollama'
             && plugin.settings.embeddingProvider !== 'local-onnx'
-            // In Azure mode the factory also accepts a search key from the settings.
-            && !!(await getEmbeddingApiKey(plugin) || (isAzureMode(plugin.settings) && plugin.settings.embeddingApiKey));
+            && !!(await getEmbeddingApiKey(plugin));
         const availability = classifyEmbeddingAvailability(
             plugin.settings.embeddingProvider,
             hasApiKeyForBanner,

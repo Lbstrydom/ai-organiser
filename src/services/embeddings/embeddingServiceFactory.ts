@@ -241,7 +241,7 @@ export async function createEmbeddingServiceFromSettings(
             // semantic search reports "Azure embeddings not configured" rather
             // than silently embedding with local-onnx or a personal key. Azure
             // mode NEVER falls back to local-onnx — see classifyEmbeddingAvailability.
-            const azureKey = apiKeyOverride || settings.embeddingApiKey || '';
+            const azureKey = apiKeyOverride ?? settings.embeddingApiKey ?? '';
             if (!azureKey) {
                 logger.error('Search', 'Azure embeddings not configured — no Azure key resolved.');
                 return unavailable('credentials-missing');

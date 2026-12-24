@@ -155,10 +155,13 @@ describe('what already worked still works', () => {
         expect(sentAnywhere()).not.toContain(MAIN);
     });
 
-    it('company Azure without an Azure key sends nothing', async () => {
-        await embedNote(makePlugin({ cloudServiceType: 'azure-claude', embeddingProvider: 'openai', cloudApiKey: MAIN, azureOpenAIEndpoint: 'https://example.openai.azure.com' },
-            { [STANDARD_SECRET_IDS.OPENAI]: 'FAKE-PERSONAL' }));
+    it('company Azure without an Azure key sends nothing, also not a copy of a personal key; a search key of its own still works', async () => {
+        const azure = { cloudServiceType: 'azure-claude', embeddingProvider: 'openai', azureOpenAIEndpoint: 'https://example.openai.azure.com' } as const;
+        await embedNote(makePlugin({ ...azure }, { [STANDARD_SECRET_IDS.OPENAI]: 'FAKE-PERSONAL' }));
+        await embedNote(makePlugin({ ...azure, embeddingApiKey: 'FAKE-PERSONAL' }, { [STANDARD_SECRET_IDS.OPENAI]: 'FAKE-PERSONAL' }));
         expect(h.requests).toEqual([]);
+        await embedNote(makePlugin({ ...azure, embeddingApiKey: 'FAKE-AZURE' }));
+        expect(h.requests.map((r) => r.headers?.['api-key'])).toEqual(['FAKE-AZURE']);
     });
 
     it('Ollama needs no key and is asked at its own address, not under the chat address', async () => {

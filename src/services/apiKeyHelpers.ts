@@ -147,11 +147,12 @@ export function resolvePlainTextKey(
     return null;
 }
 
-/** Every stored key of a company other than the search company: `target`, Vertex for Gemini, or a compatible service at its address. */
+/** Every stored key of a company other than `target`. Not other: Vertex for Gemini, one Azure provider for the other, a compatible service at the target's address. */
 async function keysOfOtherCompanies(plugin: AIOrganiserPlugin, settings: AIOrganiserSettings, target: AdapterType): Promise<Set<string>> {
     const compatibleHost = settings.cloudServiceType === 'openai-compatible' ? extractHost(settings.cloudEndpoint) : '';
     const others = ALL_ADAPTERS.filter((p) => p !== target
         && !(p === 'vertex' && target === 'gemini')
+        && !(p === 'azure-claude' && target === 'azure-openai')
         && !(p === 'openai-compatible' && !!compatibleHost && compatibleHost === extractHost(PROVIDER_ENDPOINT[target] ?? '')));
     const keys = new Set<string>();
     for (const p of others) {
@@ -163,7 +164,7 @@ async function keysOfOtherCompanies(plugin: AIOrganiserPlugin, settings: AIOrgan
 
 /**
  * The key for search (text embeddings): the search key, then a key of the search company, then the main key when the main
- * AI IS that company. Null when there is none. In Azure mode OpenAI embeddings use the Azure key and nothing else.
+ * AI IS that company. Null when there is none. In Azure mode OpenAI embeddings use the Azure key, else a search key typed in the settings.
  *
  * Versions without secret storage copied a main or provider key into the search key, where it stayed when a company was
  * changed. A search key that is another company's stored key is such a copy, and is skipped.
@@ -173,7 +174,11 @@ export async function getEmbeddingApiKey(
     settings: AIOrganiserSettings = plugin.settings,
 ): Promise<string | null> {
     const provider = settings.embeddingProvider;
-    if (provider === 'openai' && isAzureMode(settings)) return await getAzureApiKey(plugin, 'azure-openai');
+    if (provider === 'openai' && isAzureMode(settings)) {
+        const azureKey = await getAzureApiKey(plugin, 'azure-openai');
+        if (azureKey || !settings.embeddingApiKey) return azureKey;
+        return (await keysOfOtherCompanies(plugin, settings, 'azure-openai')).has(settings.embeddingApiKey) ? null : settings.embeddingApiKey;
+    }
 
     // Voyage has no chat provider, so it is not an AdapterType; the lookups below then find nothing for it.
     const target = provider as AdapterType;
