@@ -244,6 +244,7 @@ export class CommandPickerModal extends Modal {
 				'role': 'listbox',
 				'id': 'picker-listbox',
 				'tabindex': '-1',
+				'aria-labelledby': 'picker-title',
 			}
 		});
 

@@ -14,7 +14,7 @@ vi.mock('obsidian', async (orig) => {
         onOpen(): void { /* the picker's own */ }
         onClose(): void { /* the picker's own */ }
     }
-    return { ...real, Modal: DomModal };
+    return { ...real, Modal: DomModal, prepareFuzzySearch: () => () => ({ score: 0, matches: [] }) };
 });
 
 import { en } from '../src/i18n/en';
@@ -94,9 +94,23 @@ describe('command picker on a phone or tablet', () => {
         expect(document.activeElement).toBe(list());
     });
 
-    it('a tap in the search box keeps the focus there, and a letter typed on the list goes to it', () => {
+    it('a tap in the search box keeps the focus there, also while the list is drawn again', () => {
         openPicker();
         vi.runAllTimers();
+        input().focus();
+        input().value = 'note';
+        input().dispatchEvent(new Event('input', { bubbles: true }));
+        vi.runAllTimers();
+        expect(document.activeElement).toBe(input());
+    });
+
+    it('with a keyboard attached the arrows move on the list, and a letter goes to the search box', () => {
+        openPicker();
+        vi.runAllTimers();
+        const first = list().getAttribute('aria-activedescendant');
+        list().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(list().getAttribute('aria-activedescendant')).not.toBe(first);
+        expect(document.activeElement).toBe(list());
         list().dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
         expect(document.activeElement).toBe(input());
     });
