@@ -322,6 +322,10 @@ describe('the form of older versions', () => {
         expect(await h.service.oldFiles.trash()).toMatchObject({ ok: false, error: 'index-not-complete' });
         h.disk.set(path, part);
         const adapter = h.app.vault.adapter as { trashSystem: unknown };
+        const local = vi.fn(async () => undefined);
+        Object.assign(adapter, { trashSystem: async () => false, trashLocal: local }); // No trash of the system: the one of the vault.
+        expect((await h.service.oldFiles.trash()).ok).toBe(true);
+        expect(local).toHaveBeenCalledTimes(2);
         adapter.trashSystem = async () => { throw new Error('in use'); };
         expect(await h.service.oldFiles.trash()).toMatchObject({ ok: false, error: 'index-old-files-stay' });
         expect(oldFiles(h)).toHaveLength(2);
@@ -460,4 +464,15 @@ it('a search ranks as a comparison with every vector does, also after a note cha
         found.forEach((r, i) => expect(r.score).toBeCloseTo(expected[i].score, 5));
         expect(found[0].document.filePath).toBe(expected[0].path);
     }
+});
+
+it('a note that changes or goes while a search pauses is not found twice or in its old form', async () => {
+    const h = await built();
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 50)); // Pauses before every note.
+    const found = h.store.search((await h.store.getDocumentsByFile('bananas.md'))[0].embedding as never, 10);
+    await h.service.indexNote(h.setNote('apples.md', 'apples bananas') as never);
+    await h.store.removeFile('cherries.md');
+    const texts = (await found).map((r) => r.document.content);
+    expect(texts).toEqual(['bananas bananas bananas']);
 });

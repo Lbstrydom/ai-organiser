@@ -177,9 +177,8 @@ export class ManageIndexModal extends Modal {
         try {
             await this.plugin.vectorStoreService.clearIndex();
             const moved = await this.plugin.vectorStoreService.oldFiles.trash(); // "All indexed data", which the person has just confirmed.
-            if (!moved.ok) new Notice(formatGuidance(describeError(this.plugin.t, moved.error)));
             statusNotice.hide();
-            new Notice(this.plugin.t.messages.indexCleared);
+            new Notice(moved.ok ? this.plugin.t.messages.indexCleared : formatGuidance(describeError(this.plugin.t, moved.error)));
             await this.onOpen();
         } catch (error) {
             statusNotice.hide();

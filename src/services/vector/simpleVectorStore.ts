@@ -89,7 +89,7 @@ export class SimpleVectorStore implements IVectorStore {
         const length = Math.sqrt(dotProduct(query, query));
         const found: Array<{ document: VectorDocument; score: number }> = [];
         let since = performance.now();
-        for (const [path, docs] of this.notes) {
+        for (const [path, docs] of [...this.notes]) {
             if (performance.now() - since > SLICE_MS) {
                 await new Promise((resolve) => window.setTimeout(resolve, 0));
                 since = performance.now();
@@ -104,7 +104,9 @@ export class SimpleVectorStore implements IVectorStore {
             }
         }
         found.sort((a, b) => b.score - a.score);
-        return found.slice(0, topK).map((r) => ({ ...r, highlightedText: `${r.document.content.substring(0, 200)}...` }));
+        // Not what changed or left the index during a pause.
+        const there = found.filter(({ document: d }) => this.notes.get(d.filePath)?.get(d.id) === d);
+        return there.slice(0, topK).map((r) => ({ ...r, highlightedText: `${r.document.content.substring(0, 200)}...` }));
     }
 
     async searchByContent(
