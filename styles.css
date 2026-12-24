@@ -11434,6 +11434,7 @@ button.ai-organiser-match-open:hover { text-decoration: underline; }
 .ai-organiser-share-row.is-depth-5 { padding-inline-start: calc(5 * var(--size-4-5)); }
 .ai-organiser-share-row.is-depth-6 { padding-inline-start: calc(6 * var(--size-4-5)); }
 .ai-organiser-share-folded { padding-inline-start: var(--size-4-5); }
+.ai-organiser-share-why { margin-inline-start: var(--size-2-1); font-style: italic; }
 .is-mobile .ai-organiser-share-row, .is-mobile .ai-organiser-share-details { min-height: 44px; }
 .is-phone .ai-organiser-share-modal .ai-organiser-share-buttons { flex-direction: column; align-items: stretch; }
 .is-phone .ai-organiser-share-modal .ai-organiser-share-buttons button { width: 100%; }

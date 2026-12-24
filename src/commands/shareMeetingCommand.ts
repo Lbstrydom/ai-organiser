@@ -6,9 +6,12 @@
 import { Notice, type TFile } from 'obsidian';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import type AIOrganiserPlugin from '../main';
+import { pluginContext, summarizeText } from '../services/llmFacade';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
 import { parseMeetingDocument, type MeetingDocument } from '../services/meetingPipeline/meetingDocument';
 import { buildActionsCopy, buildShareCopy } from '../services/meetingPipeline/shareCopy';
+import { isLevels } from '../services/meetingPipeline/meetingNoteFormat';
+import { buildPrivacyPrompt, codeFlags, decodePrivacy, shareLines, type PrivateReason, type ShareLine } from '../services/meetingPipeline/sharePrivacy';
 import { shareSnapshot } from '../services/meetingPipeline/shareVersion';
 import { ShareMeetingModal, type ShareHow } from '../ui/modals/ShareMeetingModal';
 import { writeRichClipboard } from '../ui/utils/richClipboard';
@@ -32,6 +35,24 @@ async function copy(plugin: AIOrganiserPlugin, how: 'copy' | 'actions', doc: Mee
     return true;
 }
 
+const CHECK_TIMEOUT_MS = 60_000;
+
+/**
+ * One small call to the meeting's own model, under the same consent and keep-out rules as every meeting call. Null: it could not run,
+ * and the window says so. Never rejects.
+ */
+async function privacyCheck(plugin: AIOrganiserPlugin, file: TFile, text: string, lines: readonly ShareLine[]): Promise<Map<string, PrivateReason> | null> {
+    try {
+        const processing = plugin.plaudImport?.processing;
+        if (!processing?.readAllowed(file.path, text) || !(await processing.llmAllowed()).ok) return null;
+        const r = await summarizeText(pluginContext(plugin), buildPrivacyPrompt(lines), { maxTokens: 2000, disableThinking: true, timeoutMs: CHECK_TIMEOUT_MS });
+        return r.success && r.content && r.truncated !== true ? decodePrivacy(r.content, lines) : null;
+    } catch (e) {
+        logger.warn('MeetingShare', 'the private lines could not be checked', e);
+        return null;
+    }
+}
+
 /** A second click while the note is still being read opens no second window */
 let opening = false;
 
@@ -49,8 +70,12 @@ export async function openShareMeeting(plugin: AIOrganiserPlugin, main: 'copy' |
         const doc = parseMeetingDocument(text, { kind: identity.kind, basename: target.basename, myNames: plugin.settings.meetingMyNames });
         if (!doc.ok) { tell(plugin, doc.error); return; }
         const run = (how: ShareHow, chosen: MeetingDocument): Promise<boolean> => (how === 'word' ? saveMeetingAsWord(plugin, target, chosen) : copy(plugin, how, chosen));
+        const snapshot = shareSnapshot(doc.value, shareLabels(plugin));
+        // Notes in levels only: elsewhere the window is as it was
+        const lines = isLevels(doc.value.layout ?? 'classic') ? shareLines(snapshot) : null;
         new ShareMeetingModal(plugin.app, {
-            t: plugin.t, snapshot: shareSnapshot(doc.value, shareLabels(plugin)), day: doc.value.date ? formatDate(doc.value.date, 'long') : '',
+            ...(lines ? { privacy: { flags: codeFlags(lines), check: () => privacyCheck(plugin, target, text, lines) } } : {}),
+            t: plugin.t, snapshot, day: doc.value.date ? formatDate(doc.value.date, 'long') : '',
             leftOut: leftOutText(plugin, doc.value.leftOut), main, run,
         }).open();
     } catch (e) {

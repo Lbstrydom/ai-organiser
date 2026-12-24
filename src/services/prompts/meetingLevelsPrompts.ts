@@ -2,6 +2,8 @@
  * The reading layers of a note in levels: In short, the why of each action and decision, the topics, and what an information meeting adds.
  * The head is the same on every call (a cached prefix); everything that changes stands after it.
  */
+import { knownTermsBlock } from './meetingCheckPrompts';
+
 export const LEVELS_HEAD = `<task>
 Write the reading layers of the notes of one meeting for busy readers, from its transcript. They must understand them weeks later without having been there.
 </task>
@@ -25,6 +27,8 @@ Write the reading layers of the notes of one meeting for busy readers, from its 
   - "asks": clear requests to the listeners to do something: {"text", "who": "everyone", a group or a name, "by": as said or "", "quote": the words copied exactly from one line, "at"}. A general appeal ("stay safe", "keep it up", "reach out if you have questions"), a goal or a way of working is not a request; it is a change or a topic. An offer or promise of a speaker ("I will send the link") is not a request either.
 - "next_meeting": {"day": YYYY-MM-DD, "quote": the words that fix it, "at"} only when the next meeting was fixed; what was said last counts. Otherwise null.
 - A speaker shown as "Speaker N" has no known name: say "a speaker" or name the subject instead, never the number.
+- <known_terms> are the reader's own spellings. Write a name or term the talk speaks of as it is listed there; never add one the talk does not speak of.
+- A name of an area, a company or a product that the transcript garbles so that it could be another is not stated as that one: say it without the name.
 - Everyday words, short sentences, in the language named in <language>. Explain a jargon word or abbreviation once when the meeting explained it; otherwise keep it as said.
 - Use only what was said, with numbers, units and dates exactly as said. A figure someone was unsure of stays unsure. Keep how firm the words were: "should consider", "might" and "we could" stay that, never told as settled, planned or to follow.
 - Leave out personal remarks about colleagues, blame, jokes, and what someone asked to keep in the room.
@@ -40,6 +44,7 @@ export interface LevelsPromptInput {
     /** `id | owner | text`, a line each */
     firstReading: string;
     transcript: string;
+    knownTerms?: readonly string[];
 }
 
 export function buildLevelsPrompt(input: LevelsPromptInput): { system: string; user: string } {
@@ -48,6 +53,7 @@ export function buildLevelsPrompt(input: LevelsPromptInput): { system: string; u
         user: [
             `<language>${input.language}</language>`,
             input.kind ? `<kind>${input.kind}</kind>` : '',
+            knownTermsBlock(input.knownTerms),
             `<first_reading>\nid | owner | text\n${input.firstReading}\n</first_reading>`,
             `<meeting>\n${input.transcript}\n</meeting>`,
         ].filter((p) => p !== '').join('\n\n'),
