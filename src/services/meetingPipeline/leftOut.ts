@@ -43,11 +43,13 @@ export function itemsOf(text: string, myNames: readonly string[]): NoteItem[] {
         out.push({ kind: 'action', text: unbolded(a.text), person: a.heading, lines: block, ...(a.due ? { due: a.due } : {}) });
     }
     const fenced = fencedLines(lines);
+    // Changes are where an information note lists decisions; a note with a Decided heading lists them there only
+    const headings = lines.some((l) => /^#{2,3} Decided\s*$/.test(unquoted(l))) ? DECISION_HEADINGS.filter((h) => h !== LEVELS_HEADING.changes) : DECISION_HEADINGS;
     let inDecisions = false;
     lines.forEach((raw, i) => {
         if (fenced[i]) return;
         const line = unquoted(raw);
-        if (/^#{2,3} /.test(line) || raw.startsWith('<!--')) { inDecisions = DECISION_HEADINGS.includes(line.trim()); return; }
+        if (/^#{2,3} /.test(line) || raw.startsWith('<!--')) { inDecisions = headings.includes(line.trim()); return; }
         if (!inDecisions) return;
         const m = BULLET.exec(line);
         if (!m) return;
@@ -91,7 +93,7 @@ export interface Remade {
     before: string;
     rendered: string;
     /** The lines the app wrote into the note last, when known */
-    written: ReadonlyArray<{ line: string }> | null;
+    written: ReadonlyArray<{ line: string; person?: string }> | null;
     /** Start fresh: the old actions count as found too */
     fresh: boolean;
 }
@@ -107,11 +109,11 @@ export function afterRemake(stored: readonly LeftOutItem[], run: Remade, myNames
     // A line the app wrote: still there under its id, it is the person's wording and what was found is in the note; gone, they took it out
     const own = (run.written ?? []).flatMap((w) => {
         const m = /^- \[[ xX]\]\s*(.*?)(?:\s+\^([\w-]+))?\s*$/.exec(w.line);
-        return m ? [{ text: m[1], stands: m[2] !== undefined && run.before.includes(`^${m[2]}`), same: before.some((x) => x.kind === 'action' && sameSaying(x.text, m[1])) }] : [];
+        return m ? [{ text: m[1], person: w.person, stands: m[2] !== undefined && run.before.includes(`^${m[2]}`), same: before.some((x) => x.kind === 'action' && sameSaying(x.text, m[1])) }] : [];
     });
     const out: LeftOutItem[] = stored.map((s) => (s.state === 'added' && before.some((b) => sameItem(b, s)) ? { ...s, state: 'offered' } : s));
     for (const item of found) {
-        const wrote = item.kind === 'action' ? own.find((w) => sameSaying(w.text, item.text)) : undefined;
+        const wrote = item.kind === 'action' ? own.find((w) => sameSaying(w.text, item.text) && (w.person === undefined || sameOwner(w.person, item.person))) : undefined;
         if (wrote?.stands && !run.fresh) continue;
         const i = out.findIndex((s) => sameItem(s, item));
         // The newest reading's wording, date and reason stand for an item still offered
@@ -150,7 +152,7 @@ function withDecisions(text: string, items: readonly NoteItem[]): string {
     const at = lines.findIndex((l, i) => !fenced[i] && l.trim() === heading);
     if (at >= 0) {
         let end = at + 1;
-        while (end < lines.length && !/^#{2,3} /.test(lines[end]) && !lines[end].startsWith('<!--')) end++;
+        while (end < lines.length && (fenced[end] || (!/^#{2,3} /.test(lines[end]) && !lines[end].startsWith('<!--')))) end++;
         while (end > at + 1 && lines[end - 1].trim() === '') end--;
         lines.splice(end, 0, ...(end === at + 1 ? [''] : []), ...added);
     } else {

@@ -3,7 +3,7 @@
  * so only the same words count, or a line of four or more words of substance that the other holds entirely, with its figures, its names
  * and its negation. One differing word, such as approved against rejected, makes two lines.
  */
-const COMMON = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'will', 'into', 'their', 'them', 'they', 'are', 'was', 'were', 'has', 'have', 'its', 'than', 'then', 'all', 'who', 'what', 'how']);
+const COMMON = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'will', 'into', 'their', 'them', 'they', 'an', 'of', 'to', 'in', 'on', 'at', 'is', 'be', 'it', 'we', 'by', 'or', 'as', 'are', 'was', 'were', 'has', 'have', 'its', 'than', 'then', 'all', 'who', 'what', 'how']);
 const NEGATION = new Set(['not', 'no', 'never', 'without', 'none', 'nor', 'cannot', 'neither']);
 /** What a line carries besides what it says: its time, its fields, its block id, its bold */
 const bare = (text: string): string => text.replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^[\w-]+\s*$/, '').replace(/\s*\((?:\d+:)?\d{1,2}:\d{2}\)\s*$/, '').replace(/\*\*/g, '').trim();
@@ -22,7 +22,7 @@ export function sameSaying(a: string, b: string): boolean {
         const words = tokens(text);
         const lower = words.map((w) => w.toLowerCase());
         return {
-            substance: new Set(lower.filter((w) => w.length >= 3 && !COMMON.has(w) && !NEGATION.has(w)).map(stem)),
+            substance: new Set(lower.filter((w) => w.length >= 2 && !COMMON.has(w) && !NEGATION.has(w)).map(stem)),
             // Figures, and names: a capital anywhere but on the first word
             marked: new Set(words.filter((w, i) => /\p{N}/u.test(w) || (i > 0 && /^\p{Lu}/u.test(w))).map((w) => stem(w.toLowerCase()))),
             negated: lower.some((w) => NEGATION.has(w)),

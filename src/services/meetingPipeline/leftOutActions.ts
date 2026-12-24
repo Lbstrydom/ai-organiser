@@ -28,9 +28,11 @@ export function leftOutOffer(p: LeftOutPorts, store: LeftOutStorePort, notePath:
         list,
         add: async (ids) => {
             const meeting = p.meeting(notePath);
-            const note = meeting ? await read() : null;
-            if (!meeting || note === null) return err('plaud-process-note-changed');
+            if (!meeting) return err('plaud-process-note-changed');
             return p.guarded(meeting.meetingId, [], async () => {
+                // Read inside the lock: a line another click just wrote is in it
+                const note = await read();
+                if (note === null) return err('plaud-process-note-changed');
                 // Listed again inside the lock: an item the note has by now is not written twice
                 const listed = await list();
                 if (!listed.ok) return err(listed.error);

@@ -4878,7 +4878,7 @@ export const en: Translations = {
         "meeting-tasks-block-changed": { message: "You changed the part of the note about the shared task list.", nextStep: "Nothing was written. Delete that list’s part in the note first if you want a new one." },
         "meeting-tasks-nothing-ticked": { message: "No row is ticked any more.", nextStep: "Tick at least one row, then press Add to note again." },
         "meeting-names-no-suggestions": { message: "No names could be suggested.", nextStep: "Choose the people yourself, or try again later." },
-        "meeting-left-out-unreadable": { message: "The list of what was left out cannot be read.", nextStep: "Nothing was changed. Delete the meeting's leftout.json file in the plaud-processing folder of the plugin, then try again." },
+        "meeting-left-out-unreadable": { message: "The list of what was left out cannot be read.", nextStep: "Nothing was changed. Move the meeting's leftout.json file out of the plugin's plaud-processing folder, then try again." },
         "meeting-left-out-not-saved": { message: "The list of what was left out could not be saved.", nextStep: "Nothing was changed. Try again, or restart Obsidian if it happens again." },
         "plaud-process-note-changed": { message: "The note is not the one the pipeline wrote.", nextStep: "Nothing was changed. Check the note, then choose Retry, or hand it to the capture inbox." },
         "plaud-process-note-has-actions": { message: "The note already has its own Actions heading.", nextStep: "Rename that heading, then choose Retry. Two Actions sections would make the review read the wrong one." },
