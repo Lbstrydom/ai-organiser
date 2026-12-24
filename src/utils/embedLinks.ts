@@ -1,7 +1,8 @@
 /** Links and embeds as they are written in a note, Obsidian's form and the Markdown one; and one picture shown in the place of another (pure). */
 import { blankCode } from './markdownFences';
 
-const WIKI = /(!?)\[\[([^\]|#^\n]+)[^\]\n]*\]\]/g;
+// In a table the bar before a size is written `\|`: the backslash is not of the name
+const WIKI = /(!?)\[\[([^\]|#^\n]+?)(?:\\?[|#^][^\]\n]*)?\]\]/g;
 // A name may have brackets of its own: `Report (1).pdf`
 const MARKDOWN = /(!?)\[[^\]\n]*\]\((?:<([^>\n]+)>|((?:[^()<\n]|\([^()\n]*\))+?))(?:\s+"[^"\n]*")?\)/g;
 

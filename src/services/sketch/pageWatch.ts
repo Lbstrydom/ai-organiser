@@ -25,7 +25,7 @@ export function watchPages(plugin: AIOrganiserPlugin): void {
         const paths = [...waiting];
         waiting.clear();
         if (!on()) return;
-        let both = 0;
+        let [both, notJoined] = [0, false];
         for (const path of paths) {
             const done = await sketchPages(plugin).check(path);
             if (done.ok) { failed.delete(path); if (done.value) both++; continue; }
@@ -33,8 +33,9 @@ export function watchPages(plugin: AIOrganiserPlugin): void {
             const times = (failed.get(path) ?? 0) + 1;
             failed.set(path, times);
             // The strokes are still kept on this device: tried again when the file changes, and at the next start
-            if (times < TRIES) add([path]); else { failed.delete(path); new Notice(formatGuidance(describeError(plugin.t, 'sketch-not-joined')), 12_000); }
+            if (times < TRIES) add([path]); else { failed.delete(path); notJoined = true; }
         }
+        if (notJoined) new Notice(formatGuidance(describeError(plugin.t, 'sketch-not-joined')), 12_000);
         if (both > 0) new Notice(plugin.t.sketch.bothKept, 9000);
     };
     const add = (paths: readonly string[]): void => {

@@ -170,7 +170,11 @@ describe('the rules', () => {
         const [pic, copy] = ['![[Pasted image 1.png]]', '![[Files/Pasted image 1.png written-1798099330829.png]]'];
         const [a, b] = [`Ask about the tall hedge\n${pic}\nThe computer went on here`, `Ask about the tall hedge\n${copy}`];
         expect(sameNote(tellingLines(a), tellingLines(b))).toBe(true);
-        expect(linesBeyond(a, b)).toEqual(['The computer went on here']);
+        // The caller knows which file a name means; a picture of the same name elsewhere is another one
+        const fileOf = (n: string): string => (n === 'Pasted image 1.png' ? 'Files/Pasted image 1.png' : n);
+        expect(linesBeyond(a, b, fileOf)).toEqual(['The computer went on here']);
+        expect(linesBeyond('![[Other/Pasted image 1.png]]', copy, fileOf)).toEqual(['![[Other/Pasted image 1.png]]']);
+        expect(linesBeyond(pic, '![](Files/Pasted%20image%201.png%20written-1798099330829.png)', fileOf)).toBeNull();
         expect(linesBeyond(b, a)).toEqual([copy]);
         expect(linesBeyond('![[Other.png]]', copy)).toEqual(['![[Other.png]]']);
     });

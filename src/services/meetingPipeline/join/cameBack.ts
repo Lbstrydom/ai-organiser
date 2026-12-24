@@ -3,13 +3,23 @@
  * words, and only lines that say something of their own count. A wrong answer loses nothing: what is left out stands in the part, letter by letter.
  */
 import { withFences } from '../../../utils/markdownFences';
+import { writtenLinks } from '../../../utils/embedLinks';
+import { writtenOn } from '../../sketch/sketchPage';
 import { bodyOf } from '../../../utils/frontmatterBlock';
 
-const SHOWN = /!\[\[(?:[^\]|\n]*\/)?([^\]|/\n]+?)( written-\d{12,14}\.png)?((?:\|[^\]\n]*)?)\]\]/g;
-/** The picture a line shows, wherever it lies and whether or not it was written on: a service that keeps two versions of a note leaves the picture in one and its marked-up copy in the other. */
-const asPicture = (line: string): string => line.replace(SHOWN, '![[$1$3]]');
-const wasWrittenOn = (line: string): boolean => / written-\d{12,14}\.png/.test(line);
-const plain = (line: string): string => asPicture(line).trim().replace(/\s+/g, ' ');
+/** A line with each picture as `nameOf` says, and a marked-up copy as its original: a service that keeps two versions of a note leaves the picture in one and the copy in the other. `copy`: it shows such a copy. */
+function pictured(line: string, nameOf: (name: string) => string): { text: string; copy: boolean } {
+    let [text, copy] = [line, false];
+    for (const l of writtenLinks(line).filter((x) => x.embed).sort((a, b) => b.start - a.start)) {
+        const name = nameOf(l.name);
+        const original = writtenOn(name)?.original;
+        copy ||= original !== undefined;
+        text = `${text.slice(0, l.start)}![[${original ?? name}]]${text.slice(l.end)}`;
+    }
+    return { text: text.trim().replace(/\s+/g, ' '), copy };
+}
+/** To know a note again the name of a picture is enough, wherever it lies */
+const plain = (line: string): string => pictured(line, (name) => name.slice(name.lastIndexOf('/') + 1)).text;
 const EMBED = /!\[\[|!\[[^\]\n]*\]\(/;
 
 /** Lines with a picture, or with three words and more, each once. */
@@ -26,18 +36,19 @@ export function sameNote(a: readonly string[], b: readonly string[]): boolean {
     return both >= Math.min(2, least) && both * 2 >= least;
 }
 
-/** What the content has and the part does not, each line as often as it is more there and as it was written; blanks at its end make no other line. Null: nothing with words or a file in it. */
-export function linesBeyond(content: string, part: string): string[] | null {
+/** What the content has and the part does not, each line as often as it is more there and as it was written; blanks at its end make no other line. `fileOf`: the path of the file a name means, for a picture whose marked-up copy is there already. Null: nothing with words or a file in it. */
+export function linesBeyond(content: string, part: string, fileOf: (name: string) => string = (name) => name): string[] | null {
     const had = new Map<string, number>();
     for (const l of part.split(/\r?\n/).map((x) => x.trimEnd())) had.set(l, (had.get(l) ?? 0) + 1);
     // The marked-up copy shows its picture too; the other way round the copy is news
-    const copies = new Set(part.split(/\r?\n/).filter(wasWrittenOn).map(plain));
+    const copies = new Set(part.split(/\r?\n/).filter((l) => EMBED.test(l)).map((l) => pictured(l, fileOf)).flatMap((p) => (p.copy ? [p.text] : [])));
+    const isShown = (l: string): boolean => { const p = pictured(l, fileOf); return !p.copy && copies.has(p.text); };
     const out: string[] = [];
     for (const l of content.split(/\r?\n/)) {
         const [key, empty] = [l.trimEnd(), l.trim() === ''];
         const n = had.get(key) ?? 0;
         if (n > 0 && !empty) had.set(key, n - 1);
-        else if (!empty && !wasWrittenOn(l) && EMBED.test(l) && copies.has(plain(l))) continue;
+        else if (copies.size > 0 && EMBED.test(l) && isShown(l)) continue;
         else if (!empty || (out.length > 0 && out[out.length - 1] !== '')) out.push(empty ? '' : l);
     }
     while (out[out.length - 1] === '') out.pop();

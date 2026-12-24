@@ -206,7 +206,8 @@ export class SketchPages {
             const file = this.fileAt(path);
             const other = path === at ? null : this.fileAt(at);
             const mine = path === at ? this.saved.of(path) : other && await pageIn(new Uint8Array(await this.plugin.app.vault.readBinary(other)));
-            if (!mine || !file) return ok(false);
+            // In a protected folder nothing was written by the app, and nothing will be
+            if (!mine || !file || !assertWritable(this.plugin.settings, 'modify', path).ok) return ok(false);
             const there = await pageIn(new Uint8Array(await this.plugin.app.vault.readBinary(file)));
             if (!there) return ok(false);
             const now = mergePages(there, mine);

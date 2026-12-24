@@ -374,7 +374,7 @@ export class SketchPadModal extends Modal {
         this.canvasEl.setPointerCapture?.(event.pointerId);
         const point = this.getCanvasPoint(event);
         if (this.activeTool === 'eraser') this.eraseAt(point);
-        else this.strokeManager.startStroke(point.x, point.y, point.pressure, this.activeColor, this.activeWidth / this.zoom);
+        else this.strokeManager.startStroke(point.x, point.y, point.pressure, this.activeColor, Math.max(1, Math.min(8, this.activeWidth)) / this.zoom);
         this.requestRender();
         this.updateButtonStates();
     };

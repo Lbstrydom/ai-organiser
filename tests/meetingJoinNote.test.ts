@@ -366,6 +366,23 @@ describe('a note that comes back after it was joined', () => {
         expect(now.split('Pasted image')).toHaveLength(2);
         expect(now).toContain('Written on the tablet later');
     });
+    it('that comes back once more, also after a stop, adds nothing twice', async () => {
+        const w = world();
+        await good(w.join(MEETING, OLD));
+        files.set(NOTES, files.get(NOTES)!.replace('Ask about the hedge', 'Ask about the tall hedge'));
+        const later = `${BODY.replace('Ask about the hedge\n', '')}\nWritten on the tablet later\nThe gate is too small\nSoil\n`;
+        files.set(OLD, later);
+        fail = (s) => s === 'note';
+        expect((await w.join(MEETING, OLD)).ok).toBe(false);
+        fail = () => false;
+        const once = files.get(NOTES)!;
+        expect(once.split('The gate is too small')).toHaveLength(2);
+        expect((await good(w.join(MEETING, OLD))).again).toBe('nothing');
+        expect(files.get(NOTES)).toBe(once);
+        files.set(OLD, later);
+        expect((await good(w.join(MEETING, OLD))).again).toBe('nothing');
+        expect(files.get(NOTES)).toBe(once);
+    });
     it('another note of the same name is a note of its own', async () => {
         const w = world();
         await good(w.join(MEETING, OLD));

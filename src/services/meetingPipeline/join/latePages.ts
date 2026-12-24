@@ -6,7 +6,7 @@ import type { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../../main';
 import { isRecord } from '../../../utils/typeGuards';
 import { pathExclusion } from '../../captureInbox/capturePolicy';
-import { conflictOf, isWrittenPage, writtenOn } from '../../sketch/sketchPage';
+import { canWriteOn, conflictOf, isWrittenPage, writtenOn } from '../../sketch/sketchPage';
 import { meetingIdentityOf } from '../meetingClaim';
 import { meetingGuardPolicy } from '../meetingPolicy';
 import { PICTURE_EXTENSIONS } from '../meetingDocs/documentSources';
@@ -15,7 +15,7 @@ import { recordedMeetings } from './meetingHold';
 import { meetingAt, RECENT_DAYS, timesIn } from './placeholders';
 
 /** A page saved a moment ago is about to be put into its note */
-export const SETTLED_MS = 2 * 60_000;
+const SETTLED_MS = 2 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** Pictures of the last days that no note shows or names. */
@@ -41,6 +41,19 @@ function lyingAbout(plugin: AIOrganiserPlugin, now: number): TFile[] {
         return page === null || !vault.getFileByPath(page);
     });
     return left;
+}
+
+/** `look` once a picture that came or changed has lain about for long enough to be offered: nothing else happens then. */
+export function whenPicturesSettle(plugin: AIOrganiserPlugin, look: () => void): void {
+    let timer = 0;
+    const again = (file: { path: string }): void => {
+        if (!canWriteOn(file.path)) return;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(look, SETTLED_MS + 5_000);
+    };
+    plugin.registerEvent(plugin.app.vault.on('create', again));
+    plugin.registerEvent(plugin.app.vault.on('modify', again));
+    plugin.register(() => window.clearTimeout(timer));
 }
 
 /** What to remember when a note joins: ordinary pictures that lie about already are no late ones. */

@@ -9,7 +9,7 @@ import { debounce, editorInfoField, editorLivePreviewField, MarkdownView, Notice
 import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { filesNotUsed, leaveFilesOut } from '../services/meetingPipeline/join/meetingFiles';
-import { latePages } from '../services/meetingPipeline/join/latePages';
+import { latePages, whenPicturesSettle } from '../services/meetingPipeline/join/latePages';
 import { updateWaits } from '../services/meetingPipeline/join/pendingUpdate';
 import { shownPlaceholders } from '../services/meetingPipeline/join/placeholderAnswer';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
@@ -41,7 +41,7 @@ export class MeetingFilesLine {
         plugin.registerEvent(plugin.app.workspace.on('file-open', ask));
         plugin.registerEvent(plugin.app.metadataCache.on('resolve', ask));
         plugin.registerEvent(plugin.app.vault.on('delete', ask));
-        plugin.app.workspace.onLayoutReady(ask);
+        plugin.app.workspace.onLayoutReady(() => { ask(); whenPicturesSettle(plugin, ask); });
     }
 
     /** Works out the lines of the open meeting notes; only a changed one is drawn again. */

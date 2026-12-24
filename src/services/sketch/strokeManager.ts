@@ -59,7 +59,7 @@ export class StrokeManager {
 
     startStroke(x: number, y: number, pressure: number, color: string, width: number): void {
         const clampedPressure = clampPressure(pressure);
-        const safeWidth = Math.max(1, Math.min(8, Math.round(width)));
+        const safeWidth = Math.max(1, Math.min(64, Math.round(width)));
 
         this.currentStroke = {
             id: this.nextId++,

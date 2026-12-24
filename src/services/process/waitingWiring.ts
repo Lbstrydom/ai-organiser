@@ -4,8 +4,7 @@
  */
 import type AIOrganiserPlugin from '../../main';
 import { registerWaitingStore } from '../../ui/views/processRefresh';
-import { SETTLED_MS } from '../meetingPipeline/join/latePages';
-import { canWriteOn } from '../sketch/sketchPage';
+import { whenPicturesSettle } from '../meetingPipeline/join/latePages';
 import { WaitingStore } from './waitingStore';
 import { readWaiting } from './waitingSources';
 import { processViewActive } from './processGate';
@@ -22,19 +21,11 @@ export function startWaitingStore(plugin: AIOrganiserPlugin): WaitingStore | nul
     if (plugin.plaudImport) store.follow((cb) => plugin.plaudImport!.subscribe(cb));
     plugin.app.workspace.onLayoutReady(() => {
         const request = (): void => store.request();
-        // A picture is offered only when it has lain about for a moment, and nothing else happens then
-        let settled = 0;
-        plugin.register(() => window.clearTimeout(settled));
-        const again = (path: string): void => {
-            if (!canWriteOn(path)) return;
-            window.clearTimeout(settled);
-            settled = window.setTimeout(request, SETTLED_MS + 5_000);
-        };
+        whenPicturesSettle(plugin, request);
         // Undecided actions, hand-back notes and the inbox: the metadata cache, and the vault's own file events.
         plugin.registerEvent(plugin.app.metadataCache.on('changed', request));
         plugin.registerEvent(plugin.app.metadataCache.on('resolved', request));
-        plugin.registerEvent(plugin.app.vault.on('create', (file) => { request(); again(file.path); }));
-        plugin.registerEvent(plugin.app.vault.on('modify', (file) => again(file.path)));
+        plugin.registerEvent(plugin.app.vault.on('create', request));
         plugin.registerEvent(plugin.app.vault.on('rename', request));
         plugin.registerEvent(plugin.app.vault.on('delete', request));
         // A computer that slept or a window that was hidden reads again when it is seen.

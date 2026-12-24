@@ -7,6 +7,8 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { SketchDrafts, type SketchPage } from '../src/services/sketch/sketchDraft';
 import { SketchPages, buildSketchEmbed } from '../src/services/sketch/sketchExport';
 import { packStrokes, sketchName, sketchStart, pageIn, unpackStrokes, withStrokes as putStrokes, writtenName, writtenOn, conflictOf } from '../src/services/sketch/sketchPage';
+import { swapEmbeds, writtenLinks } from '../src/utils/embedLinks';
+import { StrokeManager } from '../src/services/sketch/strokeManager';
 import { mergePages } from '../src/services/sketch/sketchMerge';
 import { onPage, writtenPart } from '../src/services/sketch/sketchRender';
 import type { StoredStroke } from '../src/services/sketch/strokeManager';
@@ -318,6 +320,16 @@ describe('one page on two devices', () => {
 });
 
 describe('the note a page goes into', () => {
+    it('that shows the picture in a table keeps the size and the table', () => {
+        const row = '| ![[photo.jpg\\|300]] | words |';
+        expect(writtenLinks(row)).toMatchObject([{ name: 'photo.jpg', embed: true }]);
+        expect(swapEmbeds(row, (n) => n === 'photo.jpg', 'photo.jpg written-1.png')).toBe('| ![[photo.jpg written-1.png\\|300]] | words |');
+        expect(writtenLinks('[[Note#Part|name]] [[Note^b]] [[Plain]]').map((l) => l.name)).toEqual(['Note', 'Note', 'Plain']);
+    });
+    it('a line stays as thick on a page that is shown small', () => {
+        const widths = [3, 5, 8].map((w) => { const m = new StrokeManager(); m.startStroke(1, 1, 0.5, '#000000', w / 0.1); return m.commitStroke()?.width; });
+        expect(new Set(widths).size).toBe(3);
+    });
     it('that only names the file, or shows another of that name, still gets the page', async () => {
         const w = world();
         w.files.set('Inbox/Untitled.md', `See sketch-${START}.png and ![[Other/sketch-${START}.png]]`);

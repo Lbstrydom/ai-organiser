@@ -129,6 +129,8 @@ export class NoteJoiner {
         // The links Obsidian knows are of an older text: a moment later they are of this one
         if (body === null) return err(JOIN_NOTE_CHANGED);
         const content = archiveContent(parts.properties, body);
+        // The links of the content are written for the file of the notes by now
+        const fileOf = (name: string): string => p.target(notesPath.value, notesPath.value)(name).to ?? name;
         let id = archiveId(content);
         let archived = false;
         let before: string | undefined;
@@ -139,13 +141,17 @@ export class NoteJoiner {
                 [id, archived, before, again] = [archiveId(content), false, undefined, undefined];
                 if (file !== null && holdsArchive(file, id)) { again = 'nothing'; return null; }
                 const mine = tellingLines(content);
-                const old = file === null ? undefined : archivedParts(file).filter((x) => sameNote(mine, tellingLines(x.content))).pop();
-                const news = old ? linesBeyond(content, old.content) : null;
+                const parted = file === null ? [] : archivedParts(file);
+                const had = parted.some((x) => sameNote(mine, tellingLines(x.content)))
+                    // What an earlier return added stands in parts of its own, however short
+                    ? parted.filter((x) => sameNote(mine, tellingLines(x.content)) || linesBeyond(x.content, content, fileOf) === null) : [];
+                const old = had[had.length - 1];
+                const news = old ? linesBeyond(content, had.map((x) => x.content).join('\n'), fileOf) : null;
                 if (old && file !== null && news === null) { id = old.id; again = 'nothing'; return null; }
                 if (old && file !== null && news !== null) {
                     again = 'more';
                     archived = true;
-                    if (old.whole && linesBeyond(old.content, content) === null) { before = old.content; return withArchiveContent(file, old.id, content); }
+                    if (had.length === 1 && old.whole && linesBeyond(old.content, content, fileOf) === null) { before = old.content; return withArchiveContent(file, old.id, content); }
                 }
                 archived = true;
                 // The person worked in the part, or the note lost lines since: only what is new goes in, and what is there stays
