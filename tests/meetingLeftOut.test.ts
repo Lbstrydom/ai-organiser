@@ -84,6 +84,20 @@ describe('what a remake found and the note does not have', () => {
         expect(texts(stillMissing(run(holds, added, { rendered: note(OLD) }), note(OLD), NAMES))).toContain('Share the photos of last summer with the group.');
     });
 
+    it('remembers an added item through a remake that keeps it', () => {
+        const holds = note(`${OLD}\n### Ben\n${PHOTOS}\n`);
+        const added = run(note(OLD)).map((i): LeftOutItem => ({ ...i, state: 'added' }));
+        const after = pruned(run(holds, added), holds, NAMES);
+        expect(stillMissing(run(note(OLD), after), note(OLD), NAMES).filter((i) => i.kind === 'action')).toEqual([]);
+    });
+
+    it('adds a task with no owner above the owner headings, and keeps a reversed line apart', () => {
+        const before = note(OLD);
+        const out = addLeftOut(before, [{ kind: 'action', text: 'Fetch the chairs', person: '', lines: ['- [ ] Fetch the chairs'] }], ['aio-free01'], NAMES);
+        expect(out.ok && parseMeetingActions(out.value, NAMES, false).lines.find((l) => l.blockId === 'aio-free01')?.heading).toBe('');
+        expect(sameSaying('Move the review meeting from Monday to Friday', 'Move the review meeting from Friday to Monday')).toBe(false);
+    });
+
     it('on start fresh offers what only the old list had, with its due date', () => {
         const before = note(`${OLD}\n### Carla\n- [ ] Book the accordion player for the evening. [due:: 2026-12-20] ^aio-accord1\n`);
         const items = pruned(run(before, [], { fresh: true }), NEW_BODY, NAMES);

@@ -18,10 +18,11 @@ const stem = (w: string): string => (w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/
 
 export function sameSaying(a: string, b: string): boolean {
     if (sayingKey(a) === sayingKey(b)) return sayingKey(a) !== '';
-    const read = (text: string): { substance: Set<string>; marked: Set<string>; negated: boolean; all: Set<string> } => {
+    const read = (text: string): { order: string[]; substance: Set<string>; marked: Set<string>; negated: boolean; all: Set<string> } => {
         const words = tokens(text);
         const lower = words.map((w) => w.toLowerCase());
         return {
+            order: lower.filter((w) => w.length >= 2 && !COMMON.has(w) && !NEGATION.has(w)).map(stem),
             substance: new Set(lower.filter((w) => w.length >= 2 && !COMMON.has(w) && !NEGATION.has(w)).map(stem)),
             // Figures, and names: a capital anywhere but on the first word
             marked: new Set(words.filter((w, i) => /\p{N}/u.test(w) || (i > 0 && /^\p{Lu}/u.test(w))).map((w) => stem(w.toLowerCase()))),
@@ -32,7 +33,10 @@ export function sameSaying(a: string, b: string): boolean {
     const x = read(a);
     const y = read(b);
     const [few, many] = x.substance.size <= y.substance.size ? [x, y] : [y, x];
-    return few.substance.size >= 4 && few.negated === many.negated && [...few.substance, ...few.marked].every((w) => many.all.has(w));
+    // In the same order too: "from Anna to Ben" is not "from Ben to Anna"
+    let at = 0;
+    const inOrder = few.order.every((w) => { at = many.order.indexOf(w, at) + 1; return at > 0; });
+    return few.substance.size >= 4 && few.negated === many.negated && inOrder && [...few.marked].every((w) => many.all.has(w));
 }
 
 /** The rows with later tellings of an earlier one left out; the fuller of two is the one kept, in the first one's place */

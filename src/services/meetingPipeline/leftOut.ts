@@ -14,7 +14,8 @@ export type LeftOutKind = 'action' | 'decision';
 /** One line of a note, as it is compared and, when added, written: `lines` without a block id, the first one the line itself */
 export interface NoteItem { kind: LeftOutKind; text: string; person: string; lines: string[]; due?: string }
 export type LeftOutState = 'offered' | 'added' | 'declined';
-export interface LeftOutItem extends NoteItem { id: string; state: LeftOutState }
+/** `added`: the person added it once; still so while a remake is under way that may drop it */
+export interface LeftOutItem extends NoteItem { id: string; state: LeftOutState; added?: true }
 /** An item to show: with the line of the note that may say the same, when there is one */
 export type ShownItem = LeftOutItem & { similar?: string };
 
@@ -111,13 +112,13 @@ export function afterRemake(stored: readonly LeftOutItem[], run: Remade, myNames
         const m = /^- \[[ xX]\]\s*(.*?)(?:\s+\^([\w-]+))?\s*$/.exec(w.line);
         return m ? [{ text: m[1], person: w.person, stands: m[2] !== undefined && run.before.includes(`^${m[2]}`), same: before.some((x) => x.kind === 'action' && sameSaying(x.text, m[1])) }] : [];
     });
-    const out: LeftOutItem[] = stored.map((s) => (s.state === 'added' && before.some((b) => sameItem(b, s)) ? { ...s, state: 'offered' } : s));
+    const out: LeftOutItem[] = stored.map((s) => (s.state === 'added' && before.some((b) => sameItem(b, s)) ? { ...s, state: 'offered', added: true } : s));
     for (const item of found) {
         const wrote = item.kind === 'action' ? own.find((w) => sameSaying(w.text, item.text) && (w.person === undefined || sameOwner(w.person, item.person))) : undefined;
         if (wrote?.stands && !run.fresh) continue;
         const i = out.findIndex((s) => sameItem(s, item));
         // The newest reading's wording, date and reason stand for an item still offered
-        if (i >= 0) { if (out[i].state === 'offered') out[i] = { ...item, id: out[i].id, state: 'offered' }; continue; }
+        if (i >= 0) { if (out[i].state === 'offered') out[i] = { ...item, id: out[i].id, state: 'offered', ...(out[i].added ? { added: true as const } : {}) }; continue; }
         out.push({ ...item, id: newId(), state: wrote && !wrote.same && !wrote.stands ? 'declined' : 'offered' });
     }
     return out;
@@ -126,7 +127,8 @@ export function afterRemake(stored: readonly LeftOutItem[], run: Remade, myNames
 /** After the write: what the note now has is no longer an offer, and is forgotten so that taking it out later is not undone */
 export function pruned(stored: readonly LeftOutItem[], written: string, myNames: readonly string[]): LeftOutItem[] {
     const has = itemsOf(written, myNames);
-    return stored.filter((s) => s.state !== 'offered' || !inNote(s, has));
+    // One the person had added is remembered as added again, so taking it out later stands
+    return stored.flatMap((s): LeftOutItem[] => (s.state !== 'offered' || !inNote(s, has) ? [s] : s.added ? [{ ...s, state: 'added' }] : []));
 }
 
 /** The note with the chosen items added: nothing that stands is changed. `ids`: one free block id for each action, in order. */
@@ -183,7 +185,9 @@ function withActions(text: string, items: readonly NoteItem[], ids: readonly str
         if (!bounds) return null;
         for (let i = bounds.end - 1; i > bounds.start; i--) if (plain()[i].trim() === NO_ACTIONS) rows.splice(i, 1);
         const now = actionsBounds(plain(), heading)!;
-        let end = now.end;
+        // A task with no owner stands above the first owner heading, so it is not read as that person's
+        const owner = item.person === '' ? plain().findIndex((l, i) => i > now.start && i < now.end && l.startsWith('### ')) : -1;
+        let end = owner >= 0 ? owner : now.end;
         while (end > now.start + 1 && plain()[end - 1].trim() === '') end--;
         const id = ids[n];
         rows.splice(end, 0, ...item.lines.map((l, i) => `${i === 0 ? `${l} ^${id}` : l}${eol}`));
