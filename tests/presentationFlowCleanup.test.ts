@@ -184,7 +184,7 @@ describe('Create slides from this outline', () => {
     it('is shown once in the right-click menu, in Slides and diagrams after Create slides', () => {
         const p: MenuPorts = {
             kind: 'file', isOpenFile: true, contributions: [], offered: () => true, commandReady: () => true, acceptsFile: () => false,
-            label: (d) => d.id, marked: false, touch: false, runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(), facts: new Set(['storyline', 'note']),
+            label: (d) => d.id, marked: false, touch: false, canOpenFor: () => false, runOpening: vi.fn(), runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(), facts: new Set(['storyline', 'note']),
         };
         const plan = planMenu(p);
         const everywhere = [...plan.top, ...plan.groups.flatMap((g) => [...g.onItem, ...g.anywhere])].map((a) => a.id);

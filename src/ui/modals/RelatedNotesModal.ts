@@ -18,7 +18,8 @@ export class RelatedNotesModal extends Modal {
     /** Bumped by every fetch and on close: only the newest request may write to the window. */
     private requestGeneration = 0;
 
-    constructor(app: App, plugin: AIOrganiserPlugin) {
+    /** `note`: the note the window is about, taken when it was asked for. */
+    constructor(app: App, plugin: AIOrganiserPlugin, private readonly note: TFile | null = app.workspace.getActiveFile()) {
         super(app);
         this.plugin = plugin;
         this.initializeRAGService();
@@ -46,7 +47,7 @@ export class RelatedNotesModal extends Modal {
         contentEl.addClass('ai-organiser-related-notes-modal');
 
         // Derive initial folder scope from active file
-        const currentFile = this.app.workspace.getActiveFile();
+        const currentFile = this.note;
         this.folderScope = this.normalizeFolderPath(currentFile?.parent?.path);
 
         const header = contentEl.createDiv({ cls: 'ai-organiser-related-notes-header' });
@@ -76,7 +77,7 @@ export class RelatedNotesModal extends Modal {
         });
 
         folderBtn.addEventListener('click', () => {
-            const scope = this.normalizeFolderPath(this.app.workspace.getActiveFile()?.parent?.path);
+            const scope = this.normalizeFolderPath(this.note?.parent?.path);
             if (scope === null) return; // Root-level — no-op
             this.folderScope = scope;
             folderBtn.addClass('mod-cta');
@@ -143,7 +144,7 @@ export class RelatedNotesModal extends Modal {
             return;
         }
 
-        const currentFile = this.app.workspace.getActiveFile();
+        const currentFile = this.note;
         if (!currentFile || currentFile.extension !== 'md') {
             this.statusEl.setText(this.plugin.t.messages.noActiveFile);
             this.listEl.empty();

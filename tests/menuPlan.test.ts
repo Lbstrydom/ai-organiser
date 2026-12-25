@@ -11,10 +11,10 @@ const menus = new Map(ACTIONS.flatMap((d) => (d.menu && d.menu !== 'search-only'
 const withScope = (scope: string) => [...menus].filter(([, m]) => m.scope === scope).map(([id]) => id);
 
 function ports(over: Partial<Omit<MenuPorts, 'facts'>> & { facts?: MenuFact[] } = {}) {
-    const runs = { file: vi.fn(), open: vi.fn(), command: vi.fn() };
+    const runs = { file: vi.fn(), open: vi.fn(), opening: vi.fn(), command: vi.fn() };
     const p: MenuPorts = {
         kind: 'file', isOpenFile: false, contributions: [], offered: () => true, commandReady: () => true, acceptsFile: () => false,
-        label: (d) => d.id, marked: false, touch: false, runOnFile: runs.file, runOnOpen: runs.open, runCommand: runs.command, ...over, facts: new Set(over.facts ?? []),
+        label: (d) => d.id, marked: false, touch: false, canOpenFor: () => false, runOpening: runs.opening, runOnFile: runs.file, runOnOpen: runs.open, runCommand: runs.command, ...over, facts: new Set(over.facts ?? []),
     };
     return { p, runs };
 }
@@ -142,14 +142,17 @@ describe('order and limits', () => {
         expect(ids(meeting(['actions-pending'], cs).top)).toEqual(['review-meeting-actions', 'regenerate-meeting-summary', 'share-meeting']);
         const done = meeting([], [...cs, 'update-meeting-note']);
         expect(ids(done.top)).toEqual(['update-meeting-note', 'share-meeting']);
-        expect(ids(done.more)).toEqual(['regenerate-meeting-summary', 'review-meeting-actions']);
+        expect(ids(done.more).slice(0, 2)).toEqual(['regenerate-meeting-summary', 'review-meeting-actions']);
         expect(ids(group(done, 'meetings')!.onItem).slice(0, 3)).toEqual(['update-meeting-note', 'regenerate-meeting-summary', 'share-meeting']);
         expect(ids(group(done, 'tasks')!.onItem)).not.toContain('review-meeting-actions');
     });
     it('a meeting note in the inbox with everything waiting: five rows, and File this note is not the one that falls off', () => {
         const plan = meeting(['names-waiting', 'actions-pending', 'inbox'], ['file-note', 'share-meeting', 'add-to-meeting', 'update-meeting-note', 'review-meeting-actions', 'name-meeting-speakers']);
         expect(ids(plan.top)).toEqual(['name-meeting-speakers', 'review-meeting-actions', 'update-meeting-note', 'add-to-meeting', 'file-note']);
-        expect(ids(plan.more)).toEqual(['share-meeting']);
+        expect(ids(plan.more)[0]).toBe('share-meeting');
+        // The full window lists everything that is about this note, once
+        const onNote = plan.groups.flatMap((g) => ids(g.onItem));
+        expect([...ids(plan.top), ...ids(plan.more)].sort()).toEqual([...new Set([...onNote, ...ids(plan.top)])].sort());
     });
     it('what lies under the pointer comes before what the note is, and after the actions on marked text', () => {
         const cs = ['translate-selection', 'ask-ai-selection', 'digitise-image', 'edit-mermaid-diagram'].map(offer);

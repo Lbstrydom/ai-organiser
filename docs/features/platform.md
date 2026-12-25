@@ -322,11 +322,11 @@ star icon and the hotkey all get their list from `planForTarget`, so the same no
 To change a row, change the table; do not rank or filter at one way in.
 
 - **The inbox only adds.** Any kind of note in an inbox folder gets File this note, and it is never the row that falls off. A note for a coming meeting does not: its meeting takes it along.
-- **Mostly a link** wins over person, project and inbox: at least one web address, and at most 600 characters beside it (`LINK_NOTE_MAX_TEXT`). `scripts/menu-kind-counts.mjs` prints, in counts only, how the rules read a vault.
+- **Mostly a link** wins over person, project and inbox: at least one web address, and at most 400 characters beside it (`LINK_NOTE_MAX_TEXT`), in a note of at most 8,192 (`LINK_NOTE_MAX_SIZE`), so that the kind is the same before and after a note was opened. `scripts/menu-kind-counts.mjs` prints, in counts only, how the rules read a vault.
 - **What lies under the pointer** (a picture, a diagram, a source) comes first for a right-click in the text. Marked text has its own list, from every way in.
 - **A brief, a catch-up episode and minutes** keep their one own action first, then the list of their kind.
-- **A row that cannot run is left out**, never replaced: on a note that is not open there are fewer rows, in the same order.
-- **Building a menu reads no file.** What only the text can tell is remembered when a note is opened (`src/services/textMarks.ts`), and updated for opened notes only, because Obsidian reports a change for every note it indexes. Until a note was opened once in a session it counts by its path and properties alone.
+- **A row that cannot run is left out**, never replaced. A note that is not open has the rows of the same note when it is open; only Record is missing, because its window offers to put the recording in the open note.
+- **Building a menu reads no file.** What only the text can tell is remembered (`src/services/textMarks.ts`): when a note is opened, when Obsidian reports a change, and for the small notes by one reader that starts after the layout is ready (`TextMarks.fill`, one note at a time, newest first, 2,000 at most per session). A large note that was not opened yet is an ordinary note; only whether it holds web addresses or is an outline is then unknown.
 
 In a group: the actions that run on the clicked thing, a separator, the ones that need no target.
 The ribbon icon opens the same menu on desktop, search first, with the marked text or else the open file as the target.
@@ -342,7 +342,14 @@ picker** command and its hotkey, and everything on mobile, open the picker.
   command and fails if it asks for the open note. The two exceptions are named there.
 - **How a clicked file reaches an action** (`src/ui/menuPlan.ts`, pure): the provider's own
   binding, else the file handler in `ACTION_TARGET_HANDLERS`, else, only when the clicked file is
-  the open one, the command itself. To offer an action on files that are not open, add a binding.
+  the open one, the command itself, else, with `opens: true` in the registry, the clicked note is
+  shown first and the command runs on it (`src/ui/openThenRun.ts`). That route checks after every
+  wait that the clicked note is the open one, and runs nothing when it is not. A command with
+  `opens` takes its note before its first wait, or in the window it opens at once. Prefer a handler
+  when the note need not show; use `opens` when the action writes in the text or stands beside it.
+  An action with neither is not offered on a closed note, and `tests/menuWaysIn.test.ts` names it
+  with the reason. In the full window for a note, a folder or several files, an action found by
+  searching follows the same rule: it runs on that, or says what to open first.
   `boundOnly` keeps an action to the first of these, for a command that by itself may open something
   else (**Name meeting speakers** opens the waiting meetings first).
 - **Which files an action fits** is `on`, a list of facts (`meeting`, `audio`, `handback`, …)

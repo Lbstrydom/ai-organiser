@@ -39,7 +39,11 @@ export interface MenuPorts {
     /** The action has a handler that takes the clicked file. */
     readonly acceptsFile: (id: string) => boolean;
     readonly label: (def: ActionDef) => string;
+    /** The command is registered, and what it needs is only that the note is open. */
+    readonly canOpenFor: (id: string) => boolean;
     readonly runOnFile: (id: string) => void;
+    /** Show the clicked note, then run on it; refuses when it is not the open one by then. */
+    readonly runOpening: (id: string) => void;
     /** Run on the open note, refusing when it is no longer the clicked one. */
     readonly runOnOpen: (id: string) => void;
     /** Run an action that needs no target; `nothingOpen` refuses when a file has been opened since. */
@@ -51,6 +55,8 @@ export interface PlannedAction {
     readonly title: string;
     readonly icon: string;
     readonly run: () => void | Promise<void>;
+    /** The clicked note is opened first. */
+    readonly opens?: true;
 }
 
 export interface PlannedGroup {
@@ -90,14 +96,20 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
     const single = ports.kind === 'file' || ports.kind === 'editor';
     const onOpen = (): Resolved | null => (single && ports.isOpenFile && ports.commandReady(def.id) ? as(() => ports.runOnOpen(def.id), true) : null);
 
+    // The clicked note is not open, or open for reading while the command needs it open for writing
+    const opening = (): Resolved | null => {
+        if (!menu.opens || !single || !ports.facts.has('note') || !ports.canOpenFor(def.id)) return null;
+        return { action: { id: def.id, title: ports.label(def), icon: def.icon, run: () => ports.runOpening(def.id), ...(ports.isOpenFile ? {} : { opens: true as const }) }, onItem: true };
+    };
+
     if (menu.scope === 'aware') {
         if (ports.kind === 'none') return ports.commandReady(def.id) ? as(() => ports.runCommand(def.id, true), false) : null;
-        return onOpen();
+        return onOpen() ?? opening();
     }
     if (single && menu.on?.some((fact) => ports.facts.has(fact))) {
         const onFile = ports.acceptsFile(def.id) ? as(() => ports.runOnFile(def.id), true) : null;
         // In the editor the command also sees the selection; elsewhere the file's own handler is the direct route.
-        const found = ports.kind === 'editor' ? onOpen() ?? onFile : onFile ?? onOpen();
+        const found = (ports.kind === 'editor' ? onOpen() ?? onFile : onFile ?? onOpen()) ?? opening();
         if (found) return found;
     }
     if (menu.scope === 'global' && ports.commandReady(def.id)) return as(() => ports.runCommand(def.id, false), false);
@@ -168,7 +180,7 @@ export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS):
     const top = planTop(ports, kind, rows, new Map(resolved.map((r) => [r.action.id, r])));
     const shown = new Set(top.map((a) => a.id));
     const more = new Map<string, PlannedAction>();
-    for (const a of [...ports.contributions, ...resolved.filter((r) => r.onItem && ports.acceptsFile(r.action.id)).map((r) => r.action)]) {
+    for (const a of [...ports.contributions, ...groups.flatMap((g) => g.onItem)]) {
         if (!shown.has(a.id) && !more.has(a.id)) more.set(a.id, a);
     }
     return { top, more: [...more.values()], groups };

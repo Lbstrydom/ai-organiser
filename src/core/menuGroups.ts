@@ -55,6 +55,11 @@ export interface ActionMenu {
      * that, run by itself, may open something else than the note that is open.
      */
     readonly boundOnly?: true;
+    /**
+     * On a clicked note that is not open: show that note first, then run. For an action that writes in the text, stands beside the note
+     * or takes its context from it. Such a command takes its note before its first wait, or in the window it opens at once.
+     */
+    readonly opens?: true;
 }
 
 /** An action that is only in "Search all actions…", said explicitly. */

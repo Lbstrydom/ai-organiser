@@ -10,6 +10,7 @@ import { ok } from '../src/core/result';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { registerSketchCommands } from '../src/commands/sketchCommands';
+import { collectContributions, fileTarget, menuProviders } from '../src/ui/pluginMenu';
 import { buildScreenshotPrompt } from '../src/services/prompts/meetingDocumentPrompts';
 import { screenshot } from './helpers/longMeeting';
 import { NOTE, signal, world } from './helpers/meetingDocWorld';
@@ -67,6 +68,56 @@ describe('a press on a picture', () => {
         await press(note(PIC, false).embed, 120, 220, 'touch');
         await press(note('a.gif').embed, 120, 220, 'touch');
         expect(pad.opened).toEqual([]);
+    });
+});
+
+describe('Write on this picture, from the menu', () => {
+    const [ONE, TWO] = ['Inbox/one.md', 'Inbox/two.md'];
+    function menu(open: string, showIn: string[], listen: (type: string, f: (e: unknown) => void) => void = () => {}) {
+        installObsidianDomShims();
+        vi.stubGlobal('activeDocument', document);
+        pad.opened.length = 0;
+        const box = document.createElement('div');
+        const picture = file(PIC);
+        const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { file: file(open), containerEl: box, editor: {} });
+        const plugin = {
+            t: en, settings: { ...DEFAULT_SETTINGS, featureFlags: { sketch: true } }, addCommand: vi.fn(), registerEvent: vi.fn(), register: vi.fn(), registerDomEvent: (_d: Document, type: string, f: (e: unknown) => void) => listen(type, f),
+            app: { workspace: { on: vi.fn(), getLeavesOfType: () => [{ view }], getActiveViewOfType: () => view, onLayoutReady: (f: () => void) => f() }, vault: { on: vi.fn(), getFiles: () => [] }, metadataCache: { getFirstLinkpathDest: (l: string) => (l === 'two' ? file(TWO) : picture), resolvedLinks: Object.fromEntries(showIn.map((n) => [n, { [PIC]: 1 }])) } },
+        };
+        registerSketchCommands(plugin as never);
+        const item = (source: string) => collectContributions(menuProviders(plugin), fileTarget(picture, source)!, (e) => { throw e; }).find((c) => c.id === 'open-sketch-page')!;
+        return { item, box, go: (path: string) => { view.file = file(path); } };
+    }
+    it('from the list of files changes no note, also when the open note shows that picture', async () => {
+        await menu(ONE, [ONE]).item('file-explorer-context-menu').run();
+        expect(pad.opened).toEqual([`${PIC} in null`]);
+    });
+    it('on the picture in a note is about the note of the click, whatever is open when it is chosen', async () => {
+        const m = menu(ONE, [ONE, TWO]);
+        const item = m.item('link-context-menu');
+        m.go(TWO);
+        await item.run();
+        expect(pad.opened).toEqual([`${PIC} in ${ONE}`]);
+    });
+    it('in a note shown inside the open one is about the inner note, also when the open one shows the same picture', async () => {
+        const listeners: Record<string, (e: unknown) => void> = {};
+        const m = menu(ONE, [ONE, TWO], (type, f) => { listeners[type] = f; });
+        m.box.innerHTML = '<div class="markdown-embed" src="two"><p><span class="image-embed" id="in"></span></p></div><span class="image-embed" id="out"></span>';
+        for (const id of ['in', 'out']) {
+            const el = m.box.querySelector(`#${id}`)!;
+            el.setAttribute('src', PIC);
+            listeners.contextmenu({ target: el, clientX: 0, clientY: 0 });
+            await m.item('link-context-menu').run();
+        }
+        expect(pad.opened).toEqual([`${PIC} in ${TWO}`, `${PIC} in ${ONE}`]);
+        // The same picture in the list of files afterwards: no note
+        listeners.contextmenu({ target: document.body, clientX: 0, clientY: 0 });
+        await m.item('file-explorer-context-menu').run();
+        expect(pad.opened[2]).toBe(`${PIC} in null`);
+    });
+    it('in a note shown inside the open one changes no note: the open one does not hold the picture', async () => {
+        await menu(ONE, []).item('link-context-menu').run();
+        expect(pad.opened).toEqual([`${PIC} in null`]);
     });
 });
 

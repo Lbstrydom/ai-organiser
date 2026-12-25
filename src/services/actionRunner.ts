@@ -13,6 +13,11 @@ import type AIOrganiserPlugin from '../main';
 import type { ActionTarget, ActionTargetKind } from '../core/actionTarget';
 import type { Availability } from '../core/actionAvailability';
 import { handleNarrateActiveNote, openAudioPlayer } from '../commands/audioNarrationCommands';
+import { openHandbackReview } from '../commands/aiWorkspaceCommands';
+import { openExport } from '../commands/exportCommands';
+import { exportMinutesToDocx } from '../commands/minutesCommands';
+import { runMarkBriefRead, runMarkCatchUpListened } from '../commands/newsletterCommands';
+import { adoptAsProject } from '../commands/projectCommands';
 import { runQuickTask } from '../commands/quickTaskCommands';
 import { TranscribeOnlyModal } from '../ui/modals/TranscribeOnlyModal';
 import { logger } from '../utils/logger';
@@ -31,6 +36,12 @@ export const ACTION_TARGET_HANDLERS: Readonly<Record<string, TargetBinding>> = O
     'play-narration': { file: (p, f) => openAudioPlayer(p, f) },
     'transcribe-audio': { file: (p, f) => new TranscribeOnlyModal(p.app, p, f).open() },
     'make-google-task': { file: (p, f) => runQuickTask(p, f) },
+    'export-note': { file: (p, f) => openExport(p, f) },
+    'export-minutes-docx': { file: (p, f) => exportMinutesToDocx(p, f) },
+    'review-ai-handback': { file: (p, f) => openHandbackReview(p, f) },
+    'adopt-project': { file: (p, f) => adoptAsProject(p, f) },
+    'newsletter-mark-brief-read': { file: (p, f) => runMarkBriefRead(p, f) },
+    'newsletter-mark-catchup-listened': { file: (p, f) => runMarkCatchUpListened(p, f) },
     'smart-tag': {
         file: (p, f) => p.analyzeAndTagFiles([f]),
         files: (p, fs) => p.analyzeAndTagFiles([...fs]),

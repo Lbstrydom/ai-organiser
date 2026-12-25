@@ -4,7 +4,8 @@
  * build a menu, whatever the note's length.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { Platform, TFile } from 'obsidian';
+import * as obsidian from 'obsidian';
+import { Platform, TFile, TFolder } from 'obsidian';
 
 const shown = vi.hoisted(() => ({ menus: [] as unknown[] }));
 vi.mock('obsidian', async (importOriginal) => {
@@ -12,23 +13,40 @@ vi.mock('obsidian', async (importOriginal) => {
     return { ...await importOriginal<typeof import('obsidian')>(), Menu: class extends Fake { constructor() { super(); shown.menus.push(this); } } };
 });
 
+// What really runs, on which file, and which note is the open one at that moment
+const ran = vi.hoisted(() => ({ calls: [] as { id: string; target: { kind: string; file?: unknown }; open: unknown }[], real: false }));
+vi.mock('../src/services/actionRunner', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../src/services/actionRunner')>();
+    return { ...real, runAction: (plugin: never, id: string, target: never, ctx: never) => {
+        if (ran.real) { real.runAction(plugin, id, target, ctx); return; }
+        ran.calls.push({ id, target, open: (plugin as { app: { workspace: { getActiveFile: () => unknown } } }).app.workspace.getActiveFile() });
+    } };
+});
+
 // The window itself is not drawn; what it is given for this context is kept
-const given = vi.hoisted(() => ({ context: undefined } as { context?: { items: { id: string; title: string; run: () => void }[] } }));
+const given = vi.hoisted(() => ({ context: undefined } as { execute?: (id: string) => void; context?: { items: { id: string; title: string; run: () => void }[] } }));
 vi.mock('../src/ui/modals/CommandPickerModal', async (importOriginal) => ({
     ...await importOriginal<typeof import('../src/ui/modals/CommandPickerModal')>(),
-    buildCommandCategories: (_t: unknown, _run: unknown, _pins: unknown, options: { context?: typeof given.context }) => { given.context = options.context; return []; },
+    buildCommandCategories: (_t: unknown, run: (id: string) => void, _pins: unknown, options: { context?: typeof given.context }) => { given.context = options.context; given.execute = run; return []; },
     CommandPickerModal: class { open(): void { /* not drawn */ } },
 }));
+
+// The filing window gets the path of the note it is about
+const filed = vi.hoisted(() => ({ paths: [] as string[] }));
+vi.mock('../src/ui/modals/FileNoteModal', () => ({ FileNoteModal: class { constructor(_app: unknown, _plugin: unknown, path: string) { filed.paths.push(path); } open(): void { /* not drawn */ } } }));
 
 import { inert } from './helpers/inert';
 import AIOrganiserPlugin from '../src/main';
 import { registerCommands } from '../src/commands/index';
-import { ACTION_BY_ID, actionName } from '../src/core/actionRegistry';
+import { ACTION_BY_ID, ACTIONS, actionName } from '../src/core/actionRegistry';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
-import { TextMarks } from '../src/services/textMarks';
-import { showRibbonMenu } from '../src/ui/pluginMenu';
+import { LINK_NOTE_MAX_SIZE, TextMarks } from '../src/services/textMarks';
+import { collectContributions, fileTarget, menuProviders, planForTarget, showRibbonMenu } from '../src/ui/pluginMenu';
+import { ACTION_TARGET_HANDLERS } from '../src/services/actionRunner';
+import { MarkdownView } from 'obsidian';
+import type { MenuPlan } from '../src/ui/menuPlan';
 import { FakeMenu, type FakeItem } from './helpers/fakeMenu';
 
 const MEETING = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio-note-type': 'meeting', 'aio-actions': 'pending' };
@@ -41,24 +59,28 @@ interface Note { path: string; fm?: Record<string, unknown>; text?: string; sect
 
 function world(notes: Note[], open: string | null, vaultSize = 0) {
     const base = inert();
+    /** How often the open note was asked for, by any way, and which files were looked at. */
+    const looks = { n: 0, at: new Set<string>() };
     const files = new Map<string, { file: TFile; note: Note }>();
     const add = (note: Note): void => {
         const name = note.path.split('/').pop()!;
-        const file = Object.assign(new TFile(), { path: note.path, name, basename: name.replace(/\.\w+$/, ''), extension: name.split('.').pop()!, stat: { size: (note.text ?? '').length, mtime: 1, ctime: 1 } });
+        const file: TFile = new Proxy(Object.assign(new TFile(), { path: note.path, name, basename: name.replace(/\.\w+$/, ''), extension: name.split('.').pop()!, stat: { size: (note.text ?? '').length, mtime: 1, ctime: 1 } }), { get: (t, k) => { looks.at.add(note.path); return Reflect.get(t, k) as unknown; } });
         files.set(note.path, { file, note });
     };
     notes.forEach(add);
     for (let i = 0; i < vaultSize; i++) add({ path: `Vault/${i}.md`, text: 'x' });
-    const openFile = open ? files.get(open)!.file : null;
+    let openFile = open ? files.get(open)!.file : null;
     const reads = { read: vi.fn(async () => ''), cachedRead: vi.fn(async () => ''), getValue: vi.fn(() => files.get(open ?? '')?.note.text ?? '') };
     let selection = '';
     const lines = (files.get(open ?? '')?.note.text ?? '').split('\n');
-    const editor = { getSelection: () => selection, somethingSelected: () => selection !== '', getCursor: () => ({ line: 0, ch: 0 }), getLine: (i: number) => lines[i] ?? '', lineCount: () => lines.length, getValue: reads.getValue };
-    const view = { file: openFile, editor, getMode: () => 'source' };
+    const editor = { getSelection: () => selection, somethingSelected: () => selection !== '', getCursor: () => ({ line: 0, ch: 0 }), setCursor: () => {}, scrollTo: () => {}, getLine: (i: number) => lines[i] ?? '', lineCount: () => lines.length, getValue: reads.getValue };
+    const view = Object.assign(new (MarkdownView as unknown as new () => object)(), { file: openFile, editor, getMode: () => 'source' });
+    const leaf = { view, loadIfDeferred: async () => {}, getViewState: () => ({ state: { file: view.file?.path } }), openFile: async (f: TFile) => { openFile = f; view.file = f; } };
     const handlers: Record<string, (...a: unknown[]) => void> = {};
     const commands: Record<string, unknown> = {};
+    const executed: string[] = [];
     const workspace = over({
-        getActiveFile: () => openFile, activeEditor: openFile ? { file: openFile, editor } : null, getMostRecentLeaf: () => ({ view }), getActiveViewOfType: () => (openFile ? view : null),
+        getActiveFile: () => { looks.n++; return openFile; }, get activeEditor() { looks.n++; return openFile ? { file: openFile, editor } : null; }, getMostRecentLeaf: () => { looks.n++; return leaf; }, getLeavesOfType: () => [leaf], getLeaf: () => leaf, setActiveLeaf: () => {}, getActiveViewOfType: () => { looks.n++; return openFile ? view : null; },
         on: (name: string, fn: (...a: unknown[]) => void) => { handlers[name] = fn; return {}; },
     }, base);
     const all = [...files.values()].map((f) => f.file);
@@ -74,17 +96,20 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     const textMarks = new TextMarks();
     // A note that is open was read when it was opened
     if (openFile) textMarks.remember(openFile, files.get(open!)!.note.text ?? '');
+    // The small ones were read ahead after the start (textMarks.test.ts)
+    for (const { file: f, note } of files.values()) if (f.stat.size > 0 && f.stat.size <= LINK_NOTE_MAX_SIZE) textMarks.remember(f, note.text ?? '');
     const names = over({ namesWaitFor: () => false, wanted: () => false, meetingOf: () => null }, base);
     const own = Object.assign(Object.create(AIOrganiserPlugin.prototype) as object, {
         t: en, settings, textMarks, vectorStore: {}, plaudImport: over({ names }, base), registerEvent: () => {}, addRibbonIcon: () => ({}),
-        app: over({ workspace, vault, metadataCache, commands: { commands } }, base),
-        addCommand: (c: { id: string }) => { commands[`ai-organiser:${c.id}`] = c; return c; },
+        app: over({ workspace, vault, metadataCache, commands: { commands, executeCommandById: (id: string) => { executed.push(id); } } }, base),
+        // Obsidian gives a command for the editor a check of its own
+        addCommand: (c: { id: string; editorCallback?: unknown }) => { commands[`ai-organiser:${c.id}`] = c.editorCallback ? { ...c, checkCallback: () => openFile !== null } : c; return c; },
     });
     const plugin = over(own, base) as unknown as AIOrganiserPlugin;
     registerCommands(plugin);
     const file = (path: string) => files.get(path)!.file;
     /** The titles above the first separator of the cascade, after the search on the star icon. */
-    const rowsOf = (m: FakeMenu, from = 0): string[] => { const t = m.titles().slice(from); const end = t.indexOf('—'); return end < 0 ? t : t.slice(0, end); };
+    const rowsOf = (m: FakeMenu, from = 0): string[] => { const t = m.titles().slice(from).filter((x) => x !== en.pluginMenu.opensNote); const end = t.indexOf('—'); return end < 0 ? t : t.slice(0, end); };
     const listedAfter = (open: () => void) => { delete given.context; open(); return (given as { context?: { items: { id: string; title: string; run: () => void }[] } }).context?.items ?? []; };
     const inFull = (m: FakeMenu) => listedAfter(() => (m.items[0] as FakeItem).sub!.item(en.pluginMenu.searchAll).click!());
     return {
@@ -94,11 +119,20 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
         text: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return rowsOf((m.items[0] as FakeItem).sub!); },
         star: () => { showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, false); return rowsOf(shown.menus[shown.menus.length - 1] as FakeMenu, 2); },
         searchAll: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return inFull(m); },
+        searchFolder: (f: TFolder) => { const m = new FakeMenu(); handlers['file-menu'](m, f, 'file-explorer-context-menu'); return inFull(m); },
+        searchFiles: (paths: string[]) => { const m = new FakeMenu(); handlers['files-menu'](m, paths.map(file), 'file-explorer-context-menu'); return inFull(m); },
         searchAllFromText: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return inFull(m); },
         phone: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'more-options'); return listedAfter(() => (m.items[0] as FakeItem).click!()); },
         hotkey: () => listedAfter(() => plugin.openCommandPicker()),
         star4phone: () => listedAfter(() => showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, true)),
         file,
+        plugin,
+        executed,
+        go: (path: string) => { openFile = file(path); view.file = openFile; },
+        looks,
+        openPath: () => openFile?.path ?? null,
+        planOf: (path: string) => planForTarget(plugin, fileTarget(file(path)), plugin.menuDeps()),
+        boundIds: (path: string) => new Set(collectContributions(menuProviders(plugin), fileTarget(file(path))!, () => {}).map((c) => c.id)),
     };
 }
 
@@ -116,6 +150,8 @@ const NOTES: Note[] = [
     { path: 'Long.md', text: LONG },
 ];
 const titles = (xs: readonly { title: string }[]) => xs.map((x) => x.title);
+const { mockNotices, clearMockNotices } = obsidian as unknown as { mockNotices: string[]; clearMockNotices: () => void };
+vi.stubGlobal('window', globalThis);
 vi.stubGlobal('activeDocument', { visibilityState: 'hidden' });
 const mobile = Platform as { isMobile: boolean };
 afterEach(() => { mobile.isMobile = false; });
@@ -169,28 +205,117 @@ describe('the same note gives the same rows from every way in', () => {
     });
 });
 
-/** What each of these notes must offer while another note is open. */
-const RUNS_CLOSED: Record<string, string[]> = {
-    'Projects/Plan.md': ['make-google-task'], 'Projects/Talk.md': ['make-google-task'], 'Long.md': ['make-google-task'], 'People/A Person.md': ['make-google-task'],
-    'Meetings/Team.md': ['share-meeting'], 'Inbox/Team.md': ['share-meeting', 'file-note'], 'Inbox/Call.md': [],
-    'Inbox/Idea.md': ['file-note', 'make-google-task'], 'Inbox/Video.md': ['file-note', 'make-google-task'], 'Empty.md': ['new-meeting-note'],
-};
-
 describe('a note that is not open', () => {
+    /** Left out on a closed note: its window would offer to put the recording in the note that is open. */
+    const ONLY_OPEN = [actionName(en, 'record-audio')];
     it('gets the action itself, not the note that is open', async () => {
         const w = world(NOTES, 'Note.md');
-        w.searchAll('Inbox/Idea.md').find((x) => x.id === 'make-google-task')!.run();
-        await vi.waitFor(() => expect(w.reads.read).toHaveBeenCalled());
+        ran.real = true;
+        try {
+            w.searchAll('Inbox/Idea.md').find((x) => x.id === 'make-google-task')!.run();
+            await vi.waitFor(() => expect(w.reads.read).toHaveBeenCalled());
+        } finally { ran.real = false; }
         expect(w.reads.read.mock.calls).toEqual([[w.file('Inbox/Idea.md')]]);
     });
-    it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s shows only what runs on it, in the same order as when it is open', (path) => {
-        const closed = world(NOTES, 'Note.md').list(path);
-        const open = world(NOTES, path).list(path);
-        const summarise = actionName(en, 'smart-summarize');
-        expect(closed).not.toContain(summarise);
-        for (const id of RUNS_CLOSED[path]) expect(closed, id).toContain(actionName(en, id));
-        // What only its text can tell is not known before it was opened once; everything else keeps its place
-        if (!/Video|Talk/.test(path)) expect(open.filter((r) => closed.includes(r))).toEqual(closed.filter((r) => open.includes(r)));
+    it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s has the same rows as when it is open', (path) => {
+        const closed = world(NOTES, 'Note.md');
+        const open = world(NOTES, path);
+        expect(closed.list(path)).toEqual(open.list(path).filter((r) => !ONLY_OPEN.includes(r)));
+        mobile.isMobile = true;
+        expect(closed.phone(path).slice(0, 5).map((x) => x.id)).toEqual(open.phone(path).filter((x) => x.id !== 'record-audio').slice(0, 5).map((x) => x.id));
+    });
+    it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s: every action offered for it reaches it, and none the open note', async (path) => {
+        // The rows, what the full window adds and the groups: each has a runner of its own
+        const places = { rows: (p: MenuPlan) => p.top, more: (p: MenuPlan) => p.more, groups: (p: MenuPlan) => p.groups.flatMap((g) => g.onItem) };
+        const plan = world(NOTES, 'Note.md').planOf(path);
+        const offered = Object.values(places).flatMap((of) => of(plan).map((a) => ({ id: a.id, of })));
+        expect(offered.length).toBeGreaterThan(8);
+        for (const { id, of } of offered) {
+            const w = world(NOTES, 'Note.md');
+            if (w.boundIds(path).has(id)) continue; // the feature's own item, bound to the file it was asked for
+            ran.calls.length = 0;
+            const action = of(w.planOf(path)).find((a) => a.id === id)!;
+            void action.run();
+            await vi.waitFor(() => expect(ran.calls, id).toHaveLength(1));
+            const [call] = ran.calls;
+            expect(call.id).toBe(id);
+            if (action.opens) {
+                expect(call.target.kind, id).toBe('active');
+                expect(call.open, id).toBe(w.file(path));
+            } else {
+                expect(call.target, id).toEqual({ kind: 'file', file: w.file(path) });
+                expect(ACTION_TARGET_HANDLERS[id]?.file, id).toBeTypeOf('function');
+                expect(w.openPath()).toBe('Note.md');
+            }
+        }
+    });
+    it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md'))('%s: what a feature offers for it never asks for the open note', async (path) => {
+        /** About no note: it makes a new one. */
+        const NEW_NOTE = ['new-meeting-note'];
+        for (const id of world(NOTES, 'Note.md').boundIds(path)) {
+            if (NEW_NOTE.includes(id)) continue;
+            filed.paths.length = 0;
+            const w = world(NOTES, 'Note.md');
+            const item = collectContributions(menuProviders(w.plugin), fileTarget(w.file(path))!, () => {}).find((c) => c.id === id)!;
+            w.looks.n = 0;
+            w.looks.at.clear();
+            // The window itself is not drawn here, so the item may fail; it has turned to the clicked note before that
+            void Promise.resolve().then(() => item.run()).catch(() => {});
+            await vi.waitFor(() => expect([...w.looks.at, ...filed.paths], id).toContain(path), { timeout: 4000 });
+            expect(w.looks.n, id).toBe(0);
+        }
+    });
+    it('every action on a note has a way to a closed one, or is named here with the reason', () => {
+        const STAYS: Record<string, string> = {
+            'insert-onedrive-link': 'goes to the place in the text the person chose', 'insert-related-notes': 'the same', 'edit-mermaid-diagram': 'works on the diagram at the cursor', 'digitise-image': 'works on the picture at the cursor',
+        };
+        const without = ACTIONS.filter((d) => {
+            const m = d.menu;
+            if (!m || m === 'search-only' || m.boundOnly) return false;
+            return (m.scope === 'aware' || (m.scope === 'item' && !m.on?.includes('mp3'))) && !m.opens && !ACTION_TARGET_HANDLERS[d.id]?.file;
+        }).map((d) => d.id);
+        // This one is offered by its feature, bound to the clicked note
+        expect(without.filter((id) => id !== 'regenerate-meeting-summary').sort()).toEqual(Object.keys(STAYS).sort());
+    });
+    it('the full window for it: an action found by searching runs on it too, and one that cannot says so', async () => {
+        const w = world(NOTES, 'Note.md');
+        w.searchAll('Inbox/Idea.md');
+        const run = given.execute!;
+        clearMockNotices();
+        run('ai-organiser:insert-related-notes');
+        expect(mockNotices).toEqual([en.pluginMenu.needsOpen.replace('{name}', 'Idea.md')]);
+        expect(w.executed).toEqual([]);
+        ran.calls.length = 0;
+        run('ai-organiser:smart-translate');
+        await vi.waitFor(() => expect(ran.calls).toHaveLength(1));
+        expect(ran.calls[0].open).toBe(w.file('Inbox/Idea.md'));
+        // Opened for the open note, and another note is open by the time one is chosen: not run on that one
+        const later = world(NOTES, 'Note.md');
+        later.searchAll('Note.md');
+        later.go('Inbox/Idea.md');
+        ran.calls.length = 0;
+        clearMockNotices();
+        given.execute!('ai-organiser:smart-translate');
+        given.execute!('ai-organiser:insert-related-notes');
+        expect(ran.calls).toEqual([]);
+        expect(later.executed).toEqual([]);
+        expect(mockNotices).toEqual([en.pluginMenu.staleTarget, en.pluginMenu.staleTarget]);
+        run('ai-organiser:open-settings');
+        expect(w.executed).toEqual(['ai-organiser:open-settings']);
+    });
+    it('the full window for a folder or several files: a search never ends on the open note', () => {
+        const w = world(NOTES, 'Note.md');
+        const folder = Object.assign(new TFolder(), { path: 'Projects', name: 'Projects', children: [], isRoot: () => false });
+        for (const open of [() => w.searchFolder(folder), () => w.searchFiles(['Note.md', 'Inbox/Idea.md'])]) {
+            const listed = open();
+            clearMockNotices();
+            given.execute!('ai-organiser:smart-translate');
+            expect(mockNotices).toEqual([en.pluginMenu.needsNote]);
+            // Its own item runs on it, also when it is found by searching
+            for (const own of listed) { own.run = vi.fn(); given.execute!(`ai-organiser:${own.id}`); expect(own.run, own.id).toHaveBeenCalledTimes(1); }
+        }
+        expect(w.executed).toEqual([]);
+        expect(ran.calls.filter((c) => c.target.kind === 'active')).toEqual([]);
     });
 });
 
