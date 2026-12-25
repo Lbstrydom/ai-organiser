@@ -25,7 +25,7 @@ describe('inbox sweep off path', () => {
 
 	it('the Google Tasks export is an external-account row that needs the sweep', () => {
 		const def = FEATURE_BY_ID['google-tasks-export'];
-		expect(def).toMatchObject({ defaultOn: false, boundary: ['external-account'], requires: ['inbox-sweep'] });
+		expect(def).toMatchObject({ defaultOn: false, requires: ['inbox-sweep'] });
 		expect(isFeatureEnabled({ featureFlags: { 'google-tasks-export': true } } as never, 'google-tasks-export')).toBe(false); // sweep is off
 		expect(isFeatureEnabled({ featureFlags: { 'google-tasks-export': true, 'inbox-sweep': true } } as never, 'google-tasks-export')).toBe(true);
 	});

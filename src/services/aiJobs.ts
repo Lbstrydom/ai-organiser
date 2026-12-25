@@ -151,6 +151,8 @@ export interface AiFacts {
     strictSound: boolean;
     /** The way that the settings name, for the jobs that have a setting. */
     chosen: Partial<Record<AiJobId, string>>;
+    /** The company chosen for PDFs goes before a main AI that reads them. */
+    pdfCompanyChosen?: boolean;
     /** Null when Azure is not the main AI. */
     azure: Readonly<Record<AiJobId, AzureJobState>> | null;
 }
@@ -203,9 +205,9 @@ export function answerJob(job: AiJobId, facts: AiFacts): AiJobAnswer {
     if (inAzure?.by === 'azure') return { now: 'azure', ready, add, azure };
     if (facts.azure && inAzure?.by !== 'outside') return { now: null, ready, add, azure };
 
-    // A main AI that reads PDFs does so before the company that is set for them.
-    const main = job === 'pdf' ? ready.find((way) => way.company === facts.cloud) : undefined;
     const chosen = ready.find((way) => way.route === facts.chosen[job]);
+    // A main AI that reads PDFs does so itself, unless the person chose another company for them.
+    const main = job === 'pdf' && !(facts.pdfCompanyChosen && chosen) ? ready.find((way) => way.company === facts.cloud) : undefined;
     const other = OTHERWISE[job] === 'any' ? ready[0] : OTHERWISE[job] === 'built-in' ? ready.find((way) => way.takes === 'consent') : undefined;
     return { now: main ?? chosen ?? other ?? null, ready, add, azure };
 }

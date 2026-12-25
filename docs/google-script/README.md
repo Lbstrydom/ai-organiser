@@ -1,6 +1,6 @@
 # The Google script
 
-**Do not paste the `.gs` file in this folder.** It has no real secret or ids and will not work. The plugin generates the script for you: start from *Settings > AI Organiser > Google Tasks > Set up Google Tasks*.
+**Do not paste the `.gs` file in this folder.** It has no real secret or ids and will not work. The plugin generates the script for you: start from *Settings > AI Organiser > Inbox and tasks > Set up Google Tasks*.
 
 One Google Apps Script deployment that serves **Google Tasks** (named lists, due dates, read-only completion check) and, if you use it, the **Drive folder inventory**. One URL, one secret.
 

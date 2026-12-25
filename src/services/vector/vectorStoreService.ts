@@ -1125,7 +1125,7 @@ export class VectorStoreService implements AttachmentConsumer {
                     new Notice('Index auto-rebuild failed. Rebuild manually via settings.', 5000);
                 });
             } else {
-                const msg = `Vector index version ${metadata?.version ?? 'unknown'} is outdated (current: ${INDEX_SCHEMA_VERSION}). Rebuild via Settings → Vault Intelligence → Semantic Search → Build Index.`;
+                const msg = `Vector index version ${metadata?.version ?? 'unknown'} is outdated (current: ${INDEX_SCHEMA_VERSION}). Rebuild via Settings → Search and chat → Semantic search → Build index.`;
                 logger.warn('Search', msg);
                 new Notice(msg, 10000);
             }

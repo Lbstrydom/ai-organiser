@@ -242,7 +242,7 @@ export class NewsletterService {
         this.oldScriptWarned = true;
         logger.warn('Newsletter',
             'Newsletter script does not support two-phase confirmation (doPost). ' +
-            'Re-deploy the updated script template from Settings → Newsletter Digest → Copy Script Template. ' +
+            'Re-deploy the updated script template from Settings → Research, reading and listening → Newsletter → Copy Script Template. ' +
             'Until re-deployed, Gmail messages are marked read before notes are saved.'
         );
     }

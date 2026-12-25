@@ -1,6 +1,6 @@
 /**
  * Switching features asks for a reload once, not once per switch: no stacked notices, and one banner
- * in the Features settings whose button reloads AI Organiser (Obsidian stays open).
+ * in the settings whose button reloads AI Organiser (Obsidian stays open).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -9,7 +9,7 @@ vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 import { App } from 'obsidian';
 import AIOrganiserPlugin from '../src/main';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
-import { FeaturesSettingsSection } from '../src/ui/settings/FeaturesSettingsSection';
+import { drawReloadBanner } from '../src/ui/settings/reloadBanner';
 import { en } from '../src/i18n/en';
 import { clearMockNotices, mockNotices } from './mocks/obsidian';
 
@@ -33,8 +33,7 @@ const all = (el: MockEl): MockEl[] => [el, ...el.children.flatMap(all)];
 async function renderBanner(app: unknown, pending = true): Promise<MockEl> {
     const container = await mockElement();
     const plugin = { app, manifest: { id: 'ai-organiser' }, t: en, featureReloadPending: pending, settings: { featureFlags: {} } };
-    const section = new FeaturesSettingsSection(plugin as never, container as never, {} as never);
-    (section as unknown as { renderReloadBanner(): void }).renderReloadBanner();
+    drawReloadBanner(container as never, plugin as never);
     return container;
 }
 
@@ -103,8 +102,8 @@ describe('feature switches and the reload prompt', () => {
         /** The window as Obsidian behaves (measured in 1.16): with a window of its own only the inner element is in a document, and the page of a plugin that is turned off goes away. */
         function settingsWindow(during: (setting: { activeTab: unknown; modalEl: { isConnected: boolean } }) => void = () => undefined) {
             const opened: string[] = [];
-            const revealed: string[][] = [];
-            const page = { id: 'ai-organiser', revealSubSection: (...ids: string[]) => revealed.push(ids), display: () => undefined };
+            const shown: unknown[] = [];
+            const page = { id: 'ai-organiser', page: 'reading', showPage: (id: unknown) => shown.push(id), display: () => undefined };
             const setting = {
                 activeTab: page as unknown, containerEl: { isConnected: false }, modalEl: { isConnected: true },
                 open: () => undefined, openTabById: (id: string) => { opened.push(id); setting.activeTab = page; },
@@ -113,18 +112,18 @@ describe('feature switches and the reload prompt', () => {
                 disablePlugin: () => { setting.activeTab = null; during(setting); return Promise.resolve(); },
                 enablePlugin: () => Promise.resolve(),
             } };
-            return { app, setting, opened, revealed };
+            return { app, setting, opened, shown };
         }
         const press = async (app: unknown): Promise<void> => {
             all(await renderBanner(app)).find((el) => el.textContent === en.features.reloadNow)?._dispatch('click');
             await new Promise((r) => setTimeout(r, 0));
         };
 
-        it('opens the page again after the reload, at the features', async () => {
+        it('opens the settings again after the reload, at the page that was shown', async () => {
             const w = settingsWindow();
             await press(w.app);
             expect(w.opened).toEqual(['ai-organiser']);
-            expect(w.revealed).toEqual([['features', 'features']]);
+            expect(w.shown).toEqual(['reading']);
         });
 
         it('leaves the person alone who closed the window or went to another page meanwhile', async () => {

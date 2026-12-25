@@ -673,7 +673,7 @@ export async function checkMainProviderConfigured(
 
     if (settings.serviceType === 'local') {
         if (!settings.localEndpoint?.trim()) {
-            return 'No local LLM endpoint configured. Open Settings → AI Provider to add one.';
+            return 'No local LLM endpoint configured. Open Settings → Your AI to add one.';
         }
         return null;
     }
@@ -686,7 +686,7 @@ export async function checkMainProviderConfigured(
             || settings.providerSettings?.[provider]?.apiKey || settings.cloudApiKey;
     if (!key) {
         const label = provider.charAt(0).toUpperCase() + provider.slice(1);
-        return `No API key configured for ${label}. Open Settings → AI Provider to add one.`;
+        return `No API key configured for ${label}. Open Settings → Your AI to add one.`;
     }
 
     return null;

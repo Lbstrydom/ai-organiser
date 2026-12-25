@@ -2,32 +2,21 @@ import type { RefineErrorCode } from '../services/chat/refineDeckIrSelectiveType
 import type { GuidanceCode, GuidanceEntry } from '../core/friendlyErrors';
 import type { SetupReason } from '../core/setupState';
 import type { MoreKey } from '../ui/shortMenu';
+import type { SettingsPageId } from '../core/settingsPlaces';
+import type { SetupStep } from '../services/setupNeeds';
+import type { WantGroup, WantId } from '../services/wants';
 
 export interface Translations {
-    // Features settings section (feature-toggle UI). Per-feature label/desc keyed by
+    // The switches of the features. Per-feature label/desc keyed by
     // FeatureId — the registry's labelKey/descKey point here (i18n is the SSOT for copy).
     features: {
         title: string;
         desc: string;
         alwaysOn: string;
-        turnOffName: string;
-        turnOffDesc: string;
-        turnOffShow: string;
         reloadPending: string;
         reloadNow: string;
-        alsoEnabled: string;            // "Also enabled: {features}"
-        disableConfirmTitle: string;
-        disableConfirmBody: string;     // "...{feature}...{dependents}"
-        disableConfirmConfirm: string;
         cancel: string;
-        intro: string;
         saveError: string;
-        managedInFeatures: string;      // hint shown inside a feature's own section
-        /** Settings-only group labels (the workflow-stage groups use top-level `workflowStages.*`). */
-        clusters: {
-            core: string;
-            integrations: string;
-        };
         provider: { label: string; desc: string };
         tagging: { label: string; desc: string };
         chat: { label: string; desc: string };
@@ -81,8 +70,8 @@ export interface Translations {
         sentences: Record<import('../services/guide/featureGuide').GuideItemId, string>;
         need: { on: string; mainAi: string; switchOn: string; inboxFirst: string; setup: string; computerOnly: string };
     };
-    // Shared workflow-stage labels — the unified taxonomy vocabulary used by BOTH the
-    // Features settings groups and the Command Picker top-level categories (one SSOT).
+    // Shared workflow-stage labels — the unified taxonomy vocabulary of the
+    // Command Picker.
     workflowStages: {
         capture: string;
         create: string;
@@ -199,11 +188,6 @@ export interface Translations {
                 providerAzureClaude: string;
                 providerAzureOpenAI: string;
                 useDifferentProvider: string;
-                handledByAzureHeading: string;
-                handledByAzureDesc: string;
-                autoAudio: string;
-                autoPdf: string;
-                autoEmbeddings: string;
                 youtubeSeparateNote: string;
                 perDeploymentRpm: string;
                 perDeploymentRpmDesc: string;
@@ -567,11 +551,8 @@ export interface Translations {
             globalMemoryCountEmpty: string;
             presentationOutputFolderTitle: string;
             presentationOutputFolderDesc: string;
-            presentationBrandGuidelinesTitle: string;
-            presentationBrandGuidelinesDesc: string;
             groundWebSearchTitle: string;
             groundWebSearchDesc: string;
-            brandConfigMoved: string;
         };
         brand: {
             title: string;
@@ -748,19 +729,6 @@ export interface Translations {
             indexSizeLimitDesc: string;
             desktopOnlyNote: string;
             azureAutomatic: string;
-        };
-        captureInput: {
-            title: string;
-        };
-        vaultIntelligence: {
-            title: string;
-        };
-        preferences: {
-            title: string;
-        };
-        integrations: {
-            title: string;
-            description: string;
         };
         bases: {
             title: string;
@@ -1146,15 +1114,12 @@ export interface Translations {
         pdf: {
             title: string;
             description: string;
-            usingMainProvider: string;
             provider: string;
             providerDesc: string;
             providerAuto: string;
             apiKey: string;
             apiKeyDesc: string;
             showKey: string;
-            getClaudeKey: string;
-            getGeminiKey: string;
             noProviderConfigured: string;
         };
         audioTranscription: {
@@ -1162,8 +1127,6 @@ export interface Translations {
             suggestNames: string;
             suggestNamesDesc: string;
             description: string;
-            usingOpenAIKey: string;
-            usingGroqKey: string;
             noKeyWarning: string;
             provider: string;
             providerDesc: string;
@@ -1229,18 +1192,6 @@ export interface Translations {
             clearFromKeychain: string;
             migrateNow: string;
             cancel: string;
-        };
-        sectionDescriptions: {
-            aiProvider: string;
-            specialistProviders: string;
-            tagging: string;
-            summarization: string;
-            captureInput: string;
-            meetingMinutes: string;
-            vaultIntelligence: string;
-            integrations: string;
-            preferences: string;
-            advanced: string;
         };
     };
 
@@ -6420,15 +6371,77 @@ export interface Translations {
         resetJournalConfirm: string;
         resetJournalDone: string;
     };
+    settingsPages: {
+        back: string;
+        notDrawn: string;
+        off: string;
+        stillNeed: string;
+        setUp: string;
+        also: string;
+        computerOnly: string;
+        more: string;
+        together: {
+            title: string;
+            body: string;
+            both: string;
+            all: string;
+        };
+        stopsToo: {
+            title: string;
+            body: string;
+            both: string;
+            all: string;
+        };
+        home: {
+            notConnected: string;
+            connect: string;
+            missingOne: string;
+            missing: string;
+            nothingMissing: string;
+            uses: string;
+            stepOne: string;
+            steps: string;
+            andMore: string;
+            more: string;
+            moreDesc: string;
+        };
+        pages: Record<SettingsPageId, { name: string; desc: string }>;
+        folds: Record<string, string>;
+        needs: Record<SetupStep, { name: string; desc: string; short: string }>;
+        privacy: {
+            changesTitle: string;
+            leavesTitle: string;
+            leavesDesc: string;
+            nowhere: string;
+            toAzure: string;
+            to: string;
+            toOutside: string;
+            staysHere: string;
+        };
+        wants: {
+            title: string;
+            intro: string;
+            groups: Record<WantGroup, string>;
+            names: Record<WantId, string>;
+            kindle: string;
+            also: string;
+            alsoOff: string;
+            reload: string;
+            done: string;
+            close: string;
+        };
+    };
     settingsSearch: {
         inOff: string;               // {section} = the settings section, {feature} = the feature that is off
         offDesc: string;
-        offButton: string;
-        offButtonFor: string;        // {feature}
         gone: ReadonlyArray<{ was: string; now: string }>; // settings that are decided by the app now, by their old names
+        label: string;
         placeholder: string;
-        stageFilterLabel: string;
-        noMatch: string;
+        found: string;               // {n}
+        noMatch: string;             // {query}
+        showAll: string;             // {n}
+        /** Other words that people use for what is in the settings. */
+        synonyms: Readonly<Record<string, readonly string[]>>;
     };
     jobs: {
         title: string;
@@ -6495,6 +6508,7 @@ export interface Translations {
         enterIt: string;
         wayAzure: string;
         wayAzureDesc: string;
+        wayAzureKept: string;
         wayStop: string;
         wayStopDesc: string;
         wayUse: string;

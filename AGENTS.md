@@ -109,7 +109,7 @@ so treat them as more than style.
 - Call `setIcon()` before `setButtonText()` on a `ButtonComponent`; whichever runs last wins, so the other call's content is lost.
 - Prefix CSS classes with `ai-organiser-`, and use `Platform.isMobile` to detect mobile (`localhost` URLs fail there).
 - Canvas colours are the preset strings `'1'`-`'6'`, never hex. Bases filters use `filters:` (plural), `file.inFolder()` and `and:`/`or:`.
-- Every settings section and command needs a contextual Lucide icon, and no two daily actions of one menu group share one (`tests/ingestionMenusD.test.ts`), and `display()` methods are awaited so section order is deterministic.
+- Every page of the settings and every command needs a contextual Lucide icon, and no two daily actions of one menu group share one (`tests/ingestionMenusD.test.ts`), and `display()` methods are awaited so section order is deterministic.
 
 ## Git Remotes
 
@@ -249,7 +249,8 @@ Embedding cross-dimension aliasing is forbidden — it would invalidate vector i
 
 **Settings schema** (`src/core/settings.ts`): the `AIOrganiserSettings` interface.
 Settings UI is split into modular sections under `src/ui/settings/`, each extending
-`BaseSettingSection` and wrapped in collapsible groups. The full group-by-group map is
+`BaseSettingSection`. The settings are a first page and one page per place: which page holds a
+feature or a section is in `src/core/settingsPlaces.ts` only. The map is
 in [platform](docs/features/platform.md#settings-ui-map).
 
 **Settings persistence**: Loaded in `loadSettings()`, saved via `saveSettings()`, triggers service reinitialization.
@@ -349,8 +350,7 @@ its label (Ctrl+P names come from `actionName`), owning feature, stage, `kind` (
 setup / tool), requirement and platform. A command that is neither an action nor in
 `HIDDEN_COMMANDS` fails `tests/actionRegistry.test.ts`. **The picker's top level is its
 sections** (For this context, Pinned, Jobs, All actions, Setup and tools); the five workflow
-stages (`src/core/workflowStages.ts`) are the shared classification, the Features settings
-grouping and the All actions filter, and each row's stage chip shows its declared stage
+stages (`src/core/workflowStages.ts`) are the shared classification and the All actions filter, and each row's stage chip shows its declared stage
 (`tests/crossSurfaceTaxonomy.test.ts`). Actions of an off feature are listed under
 "Available to turn on" and open activation, never run. **Right-click items are contributions**: a feature calls `addMenuProvider` (`src/ui/pluginMenu.ts`, the only menu-event handler), never `menu.addItem` on its own event. **The right-click menu is short** (five rows per kind of note from `src/core/noteKind.ts`, the rest behind its last row): every `daily` action declares `menu` in the
 registry (a group and a `scope`, or `'search-only'`). `scope` is a safety contract, an item runs on the
@@ -528,8 +528,8 @@ Repo-wide rules that bind *every* subsystem are in
 |---|---|---|
 | ProgressReporter | `withProgress` / `withProgressResult` — the one progress surface | Adding a long-running LLM flow |
 | Feature toggles | Per-feature on/off gating; `isFeatureEnabled` is the SSOT | Adding a feature or a gated surface |
-| Unified feature taxonomy | Workflow stages shared by settings and the picker, CI-enforced | Adding a feature or a picker leaf |
-| Settings UI map | Where each settings group lives, and the collapsible mechanics | Adding a settings section |
+| Unified feature taxonomy | Workflow stages of features and actions, CI-enforced | Adding a feature or a picker leaf |
+| Settings UI map | The first page, the pages, the ticks of "What do you want to do?", "More options", the search | Adding a feature, a settings section, or a setting |
 | Command picker architecture | Cross-listing, requirement gating, the view-model | Adding or moving a picker leaf |
 | Process view | Read-only projection of what waits for the person (captures, AI hand-backs, held tasks), one adapter per owner, rows open the owner's own window; exists only while a feeding feature is on | Adding a group, an adapter, or a row action |
 
@@ -604,7 +604,7 @@ What `test:auto` covers and the manual steps are in [docs/features/build-and-dep
 ## Code Organization Principles
 
 ### Modular Settings UI
-Each settings section is a separate class extending `BaseSettingSection`. Add new sections by creating a class in `src/ui/settings/` and instantiating in `AIOrganiserSettingTab.ts`.
+Each settings section is a separate class extending `BaseSettingSection`. A new one goes in `src/ui/settings/settingsSections.ts` (title, class), `src/core/settingsPlaces.ts` (its page and card) and `SECTION_FEATURE` or `INFRA_SECTIONS`; `tests/settingsPlaces.test.ts` fails when one is missing.
 
 ### Service Adapters
 New cloud providers require:

@@ -529,6 +529,7 @@ export class Plugin {
 }
 
 export class PluginSettingTab {
+    hide(): void { /* Obsidian's own does nothing a test looks at */ }
     app: App;
     plugin: any;
     containerEl: MockHTMLElement = new MockHTMLElement();

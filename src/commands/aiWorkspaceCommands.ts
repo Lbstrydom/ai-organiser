@@ -103,7 +103,7 @@ export function registerAiWorkspaceCommands(plugin: AIOrganiserPlugin): void {
         id: 'open-ai-workspaces-settings',
         name: actionName(plugin.t, 'open-ai-workspaces-settings'),
         icon: 'settings',
-        callback: () => openSettingsSection(plugin, 'integrations', 'sub-ai-workspaces'),
+        callback: () => openSettingsSection(plugin, 'sub-ai-workspaces'),
     });
     plugin.addCommand({
         id: 'edit-ai-workspace',

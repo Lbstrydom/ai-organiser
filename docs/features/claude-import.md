@@ -14,8 +14,8 @@ section, no runtime, no data key, and the AI workspace instructions, packs and l
 
 ## Turn it on and try it
 
-1. Settings → Features → **Import from Claude** on, then reload Obsidian.
-2. Settings → Integrations → **Import from Claude**:
+1. Settings → More you can do, or Files and cloud storage → Also possible here → **Import from Claude** on, then reload Obsidian.
+2. Settings → Files and cloud storage → **Import from Claude**:
    - **Folder in Google Drive for desktop**: `G:\My Drive\Apps\AI Organiser\From Claude` (choosing it on this computer makes
      it the computer that imports). **Check folder** confirms it can be read and is outside the vault.
    - **Vault folder for imported notes**: `0 Inbox/From Claude` (the default). Inside an inbox folder (`sweepInboxFolders`)

@@ -73,13 +73,6 @@ describe('FEATURE_REGISTRY structural invariants', () => {
         for (const f of FEATURE_REGISTRY) expect(WORKFLOW_STAGES).toContain(f.stage);
     });
 
-    it('only genuinely-remote features carry the external-account boundary (Integrations float)', () => {
-        const external = FEATURE_REGISTRY.filter((f) => (f.boundary ?? []).includes('external-account')).map((f) => f.id);
-        // Kindle (Amazon), Newsletter (Gmail) the Drive inventory and the Google Tasks export (the user's own Google scripts)
-        // talk to a remote account; local tools (bases, notebooklm, agent-index) must NOT —
-        // mislabeling would pollute the privacy signal.
-        expect(external.sort()).toEqual(['cloud-inventory', 'google-tasks-export', 'kindle', 'newsletter']);
-    });
 
     it('labelKey/descKey are non-empty i18n paths', () => {
         for (const f of FEATURE_REGISTRY) {
@@ -118,9 +111,9 @@ describe('settings-section ownership is well-formed', () => {
         for (const infra of INFRA_SECTIONS) expect(sectionKeys.has(infra)).toBe(false);
     });
 
-    it('shared-host features are NOT section owners (FT-9: translate/smart-note/presentation/flashcards)', () => {
+    it('shared-host features are NOT section owners (FT-9: translate/smart-note/flashcards)', () => {
         const owned = new Set(Object.values(SECTION_FEATURE));
-        for (const id of ['translate', 'smart-note', 'presentation', 'flashcards'] as FeatureId[]) {
+        for (const id of ['translate', 'smart-note', 'flashcards'] as FeatureId[]) {
             expect(owned.has(id)).toBe(false);
         }
     });

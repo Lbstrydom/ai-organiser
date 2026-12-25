@@ -107,6 +107,8 @@ async function listed(p: AIOrganiserPlugin, job: AiJobId): Promise<string | null
 /** Name, job, person, the company and (where the route shows it) the key it must be. */
 const PINNED: Array<[string, AiJobId, Person, Real]> = [
     ['main Gemini comes before Claude set for PDFs', 'pdf', { settings: { cloudServiceType: 'gemini', pdfProvider: 'claude' }, secrets: { ...keyOf('gemini'), ...keyOf('claude') } }, { company: 'gemini', key: 'KEY-gemini' }],
+    ['main Gemini, but the person chose Claude for PDFs', 'pdf', { settings: { cloudServiceType: 'gemini', pdfProvider: 'claude', pdfCompanyChosen: true }, secrets: { ...keyOf('gemini'), ...keyOf('claude') } }, { company: 'claude', key: 'KEY-claude' }],
+    ['the company that was chosen for PDFs has no key: the main AI reads them', 'pdf', { settings: { cloudServiceType: 'gemini', pdfProvider: 'claude', pdfCompanyChosen: true }, secrets: keyOf('gemini') }, { company: 'gemini', key: 'KEY-gemini' }],
     ['the PDF key goes to the company that is set', 'pdf', { settings: { cloudServiceType: 'openai', pdfProvider: 'gemini' }, secrets: { ...own(OWN.PDF), ...keyOf('claude'), ...keyOf('gemini') } }, { company: 'gemini', key: `KEY-${OWN.PDF}` }],
     ['PDF set to Gemini without a key takes Claude', 'pdf', { settings: { cloudServiceType: 'openai', pdfProvider: 'gemini' }, secrets: keyOf('claude') }, { company: 'claude', key: 'KEY-claude' }],
     ['a PDF key without a company is not used', 'pdf', { settings: { cloudServiceType: 'openai', pdfProvider: 'auto' }, secrets: own(OWN.PDF) }, null],
@@ -150,7 +152,7 @@ describe('pinned: the company and the key of every choice', () => {
 
 /** Settings that decide per job, each value once. */
 const CHOICES: Partial<Record<AiJobId, Settings[]>> = {
-    pdf: [{ pdfProvider: 'auto' }, { pdfProvider: 'claude' }, { pdfProvider: 'gemini' }],
+    pdf: [{ pdfProvider: 'auto' }, ...[false, true].flatMap((pdfCompanyChosen) => [{ pdfProvider: 'claude' as const, pdfCompanyChosen }, { pdfProvider: 'gemini' as const, pdfCompanyChosen }])],
     recordings: [{ audioTranscriptionProvider: 'openai' }, { audioTranscriptionProvider: 'groq' }, { audioTranscriptionProvider: 'openai-gpt-audio' }],
     speakers: [{ audioDiarisationProvider: 'none' }, { audioDiarisationProvider: 'deepgram' }, { audioDiarisationProvider: 'azure-speech' }, { audioDiarisationProvider: 'assemblyai' }],
     search: (Object.keys(EMBEDDING_DEFAULT_MODEL) as AIOrganiserSettings['embeddingProvider'][]).flatMap((embeddingProvider) =>

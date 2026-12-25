@@ -3,10 +3,10 @@
  * The guide note reads it, and so can any screen. Pure: what one person has comes in as arguments.
  *
  * Nothing here restates a rule: on or off is `isFeatureEnabled` and the two switches' gates, the AI is `answerJob`, a set-up step
- * is `evaluateSetup` and the capture inbox's own blocker. What cannot be read (a sign-in) is not claimed.
+ * is `setupNeeds`, `evaluateSetup` and the capture inbox's own blocker. What cannot be read (a sign-in) is not claimed.
  */
 import { ACTIONS } from '../../core/actionRegistry';
-import { FEATURE_BY_ID, type FeatureId } from '../../core/features';
+import { FEATURE_BY_ID, FEATURE_REGISTRY, type FeatureId } from '../../core/features';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { evaluateSetup, type SetupId } from '../../core/setupState';
 import type { Translations } from '../../i18n/types';
@@ -15,6 +15,7 @@ import { captureBlocker } from '../captureInbox/captureConfig';
 import { isFeatureEnabled } from '../featureService';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
+import { setupNeeds } from '../setupNeeds';
 
 /** The flow a note goes through: the diagram's boxes. */
 export const GUIDE_FLOW = ['capture', 'make', 'decide', 'file', 'find'] as const;
@@ -134,20 +135,22 @@ function subject(t: Translations, settings: AIOrganiserSettings, id: GuideItemId
     }
 }
 
-function setupLeft(id: GuideItemId, setupId: SetupId | undefined, input: GuideInput): boolean {
+/** Every feature switched on, so the steps of a feature that is off are still known. */
+const ALL_ON = Object.fromEntries(FEATURE_REGISTRY.map((f) => [f.id, true]));
+
+function setupLeft(featureId: FeatureId | null, setupId: SetupId | undefined, input: GuideInput): boolean {
     const { settings } = input;
-    if (id === 'newsletter') return !settings.newsletterScriptUrl.trim();
-    if (id === 'claude-import') return !settings.claudeImportSourceFolder.trim();
-    if (id === 'ai-workspaces') return settings.aiShareFolders.length === 0;
+    // The steps only the person can do are listed in one place. A step that needs a computer is still said: the line says "Computer only".
+    if (featureId && setupNeeds({ ...settings, featureFlags: ALL_ON }, false, [featureId]).length > 0) return true;
     if (!setupId) return false;
     const { state, reason } = evaluateSetup(setupId, settings, { existingFolders: input.existingFolders });
     // Whether a connection still answers is not looked at here, so nothing is said about it.
     if (state === 'not-set-up' || reason === 'incomplete' || reason === 'missing-folder') return true;
     // The set-up description cannot express the keep-out rule; the capture inbox says it itself. The AI is asked about separately.
-    return id === 'capture-inbox' && captureBlocker(settings, true) !== null;
+    return setupId === 'capture-inbox' && captureBlocker(settings, true) !== null;
 }
 
-function needsOf(t: Translations, input: GuideInput, id: GuideItemId, on: boolean): GuideNeed[] {
+function needsOf(t: Translations, input: GuideInput, id: GuideItemId, { featureId, on }: Subject): GuideNeed[] {
     const item: GuideItem = GUIDE_ITEMS[id];
     const needs: GuideNeed[] = [];
     if (!on) needs.push({ kind: 'switch-on', text: t.guide.need.switchOn });
@@ -169,17 +172,18 @@ function needsOf(t: Translations, input: GuideInput, id: GuideItemId, on: boolea
             break;
         }
     }
-    if (setupLeft(id, item.setupId, input)) needs.push({ kind: 'setup', text: t.guide.need.setup });
+    if (setupLeft(featureId, item.setupId, input)) needs.push({ kind: 'setup', text: t.guide.need.setup });
     return needs;
 }
 
 /** Everything the person can do, step by step, with what each still needs. */
 export function featureGuide(t: Translations, input: GuideInput): GuideEntry[] {
     const entries = (Object.keys(GUIDE_ITEMS) as GuideItemId[]).map((id) => {
-        const { featureId, name, on } = subject(t, input.settings, id);
+        const thing = subject(t, input.settings, id);
+        const { featureId, name, on } = thing;
         const sentence = t.guide.sentences[id];
         const computerOnly = featureId !== null && id !== 'youtube' && id !== 'pdf' && desktopOnly(FEATURE_BY_ID[featureId].id);
-        return { id, featureId, step: GUIDE_ITEMS[id].step, name, sentence, on, needs: needsOf(t, input, id, on), computerOnly };
+        return { id, featureId, step: GUIDE_ITEMS[id].step, name, sentence, on, needs: needsOf(t, input, id, thing), computerOnly };
     });
     return GUIDE_STEPS.flatMap((step) => entries.filter((e) => e.step === step));
 }

@@ -11,6 +11,7 @@
  */
 
 import { Notice, Platform } from 'obsidian';
+import type { SettingsPageId } from '../core/settingsPlaces';
 import type AIOrganiserPlugin from '../main';
 
 interface SettingApi { open(): void; openTabById(id: string): void }
@@ -98,44 +99,43 @@ export function noticeWithAction(message: string, buttonLabel: string, onClick: 
     }
 }
 
-interface SettingTabWithReveal { revealSubSection?: (parentId: string, subId: string) => void; display?: () => unknown; render?: () => Promise<void>; containerEl?: HTMLElement }
+interface OurSettingTab { id?: string; page?: SettingsPageId | null; showPage?: (page: SettingsPageId | null) => void; revealSection?: (sectionId: string) => void; display?: () => unknown }
 
-/** Sections above fill in just after the page is drawn, and some only once they come near the screen: a smooth scroll that began before goes to
- *  where the section was. So the section is put in its place after the page is drawn, and again while the rest still moves it. */
-const SECTION_SETTLE_MS = [150, 250, 400];
-
-/**
- * Open AI Organiser's settings at one sub-section: the parent and the sub-section are opened
- * and scrolled into view. Uses the same deep link the notices use.
- */
-export function openSettingsSection(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, parentId: string, subId: string): void {
-    const api = (plugin.app as unknown as AppWithSetting & { setting?: { activeTab?: SettingTabWithReveal } }).setting;
+/** Open AI Organiser's settings and let `go` choose what they show. */
+function openSettings(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, go: (tab: OurSettingTab) => void): void {
+    const api = (plugin.app as unknown as AppWithSetting & { setting?: { activeTab?: OurSettingTab } }).setting;
     if (!api || typeof api.open !== 'function' || typeof api.openTabById !== 'function') return;
     api.open();
     api.openTabById(plugin.manifest.id);
     const tab = api.activeTab;
-    tab?.revealSubSection?.(parentId, subId);
-    if (!tab?.render) { void tab?.display?.(); return; }
-    void tab.render().then(() => {
-        for (const ms of SECTION_SETTLE_MS) window.setTimeout(() => tab.containerEl?.querySelector(`[data-section-id="${subId}"]`)?.scrollIntoView({ block: 'start' }), ms);
-    });
+    if (!tab) return;
+    go(tab);
+    void tab.display?.();
+}
+
+/** Open AI Organiser's settings at one section: its page, with the section in view. */
+export function openSettingsSection(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, sectionId: string): void {
+    openSettings(plugin, (tab) => tab.revealSection?.(sectionId));
+}
+
+/** Open AI Organiser's settings at one page; null is the first one. */
+export function openSettingsPage(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, page: SettingsPageId | null): void {
+    openSettings(plugin, (tab) => tab.showPage?.(page));
 }
 
 /**
  * Obsidian takes away the page of a plugin that is turned off, so a reload from our settings would leave an empty page. Returns what opens the
- * page again at the section of `from`, unless the person has closed the settings meanwhile or went to another page. Undefined outside the settings.
+ * same page again, unless the person has closed the settings meanwhile or went to another plugin's. Undefined outside the settings.
  */
-export function settingsPageReopener(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, from: HTMLElement): (() => void) | undefined {
-    const setting = (plugin.app as unknown as { setting?: { activeTab?: { id?: string } | null; modalEl?: HTMLElement } }).setting;
+export function settingsPageReopener(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>): (() => void) | undefined {
+    const setting = (plugin.app as unknown as { setting?: { activeTab?: OurSettingTab | null; modalEl?: HTMLElement } }).setting;
     const id = plugin.manifest.id;
     if (setting?.activeTab?.id !== id) return undefined;
-    const section = from.closest('details[data-section-id]');
-    const sub = section?.getAttribute('data-section-id') ?? 'features';
-    const parent = section?.parentElement?.closest('details[data-section-id]')?.getAttribute('data-section-id') ?? sub;
+    const page = setting.activeTab.page ?? null;
     return () => {
         const now = setting.activeTab?.id;
         // Not `containerEl`: when the settings have a window of their own it is never in a document.
         if (!setting.modalEl?.isConnected || (now && now !== id)) return;
-        openSettingsSection(plugin, parent, sub);
+        openSettingsPage(plugin, page);
     };
 }

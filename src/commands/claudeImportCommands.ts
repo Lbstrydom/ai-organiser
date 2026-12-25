@@ -34,6 +34,6 @@ export function registerClaudeImportCommands(plugin: AIOrganiserPlugin): void {
         id: 'open-claude-import-settings',
         name: actionName(plugin.t, 'open-claude-import-settings'),
         icon: 'settings',
-        callback: () => openSettingsSection(plugin, 'integrations', 'sub-claude-import'),
+        callback: () => openSettingsSection(plugin, 'sub-claude-import'),
     });
 }

@@ -7,7 +7,9 @@
 
 import { Setting } from 'obsidian';
 import { BaseSettingSection } from './BaseSettingSection';
-import { companyName, wayByRoute, waysFor } from '../../services/aiJobs';
+import { readAiFacts } from '../../services/aiJobFacts';
+import { answerJob, companyName, jobNeedText, wayByRoute, waysFor, type AiFacts, type AiJobId } from '../../services/aiJobs';
+import { KEY_PAGES } from '../../services/keyCompany';
 import { PLUGIN_SECRET_IDS, PROVIDER_TO_SECRET_ID } from '../../core/secretIds';
 import type { AdapterType } from '../../services/adapters';
 import { buildProviderOptions } from '../../services/adapters/providerRegistry';
@@ -34,18 +36,13 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         // === YOUTUBE (Gemini) — visible in all modes (Azure has no YouTube path) ===
         await this.renderYouTubeProvider(hasSecretStorage, mainProvider);
 
-        if (isAzureMode(this.plugin.settings)) {
-            // In Azure mode, Audio / PDF / Embeddings route through Azure
-            // automatically — replace their provider dropdowns with a read-only
-            // "Handled automatically by Azure" status. NOT a fallback: these are
-            // genuinely served by the configured Azure resource.
-            this.renderAzureAutoStatus();
-        } else {
-            // === PDF (Claude or Gemini) ===
-            await this.renderPdfProvider(hasSecretStorage, mainProvider);
-
-            // === AUDIO TRANSCRIPTION (Whisper: OpenAI or Groq) ===
-            await this.renderAudioProvider(hasSecretStorage, mainProvider);
+        const facts = await readAiFacts(this.plugin);
+        if (!facts.ok) this.containerEl.createEl('p', { text: t.yourAi.unreadable });
+        // In Azure the company's resource does these; what it cannot do, or what goes elsewhere, is said as well. Each is changed under "Your AI" or "AI provider".
+        else if (isAzureMode(this.plugin.settings)) this.renderAzureStatus(facts.value);
+        else {
+            this.renderPdfProvider(facts.value);
+            this.renderAudioProvider(facts.value);
         }
 
         // === AUDIT (Any provider, Opus recommended) ===
@@ -55,15 +52,10 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
     // ─── Azure auto-routing status (Audio / PDF / Embeddings) ───────────
 
     /** Read-only status replacing Audio/PDF/Embeddings dropdowns in Azure mode. */
-    private renderAzureAutoStatus(): void {
-        const az = this.plugin.t.settings.llm.azure;
-        const box = this.containerEl.createDiv({ cls: 'ai-organiser-azure-auto-status' });
-        box.createEl('strong', { text: az.handledByAzureHeading });
-        box.createEl('p', { text: az.handledByAzureDesc, cls: 'setting-item-description' });
-        const list = box.createEl('ul');
-        list.createEl('li', { text: az.autoAudio, cls: 'setting-item-description' });
-        list.createEl('li', { text: az.autoPdf, cls: 'setting-item-description' });
-        list.createEl('li', { text: az.autoEmbeddings, cls: 'setting-item-description' });
+    private renderAzureStatus(facts: AiFacts): void {
+        for (const job of ['recordings', 'pdf', 'search'] as const) {
+            new Setting(this.containerEl).setName(this.plugin.t.aiJobs.names[job]).setDesc(this.whoText(job, facts));
+        }
     }
 
     // ─── YouTube (Gemini) ───────────────────────────────────────────────
@@ -194,214 +186,89 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         return yt?.usingProviderKey || 'Using saved gemini provider key';
     }
 
-    // ─── PDF (Claude or Gemini) ─────────────────────────────────────────
+    // ─── One company for one job ────────────────────────────────────────
 
-    private async renderPdfProvider(hasSecretStorage: boolean, mainProvider: string): Promise<void> {
-        const pdf = this.plugin.t.settings.pdf;
-        const sp = this.plugin.t.settings.specialistProviders;
-        const secretStorage = this.plugin.secretStorageService;
-        const isPdfCapableMainProvider = !!wayByRoute('pdf', mainProvider);
-        const selectedPdfProvider = this.plugin.settings.pdfProvider || 'auto';
+    /** Who does the job now, as the job itself decides it; a stored key alone proves nothing. */
+    private whoText(job: AiJobId, facts: AiFacts): string {
+        const { t } = this.plugin;
+        const answer = answerJob(job, facts);
+        if (!answer.now) return jobNeedText(t, answer);
+        return t.yourAi.by.replace('{company}', answer.now === 'azure' ? 'Azure' : companyName(answer.now.company, true));
+    }
 
-        let hasClaudeSecret = false;
-        let hasGeminiSecret = false;
-        let hasDedicatedPdfKey = false;
+    private renderWho(job: AiJobId, facts: AiFacts): void {
+        this.containerEl.createDiv({ cls: 'ai-organiser-settings-status' })
+            .createEl('span', { text: this.whoText(job, facts), cls: answerJob(job, facts).now ? 'ai-organiser-status-success' : 'ai-organiser-status-warning' });
+    }
 
-        if (hasSecretStorage) {
-            const claudeSecretId = PROVIDER_TO_SECRET_ID.claude;
-            const geminiSecretId = PROVIDER_TO_SECRET_ID.gemini;
-            [hasDedicatedPdfKey, hasClaudeSecret, hasGeminiSecret] = await Promise.all([
-                secretStorage.hasSecret(PLUGIN_SECRET_IDS.PDF),
-                claudeSecretId ? secretStorage.hasSecret(claudeSecretId) : Promise.resolve(false),
-                geminiSecretId ? secretStorage.hasSecret(geminiSecretId) : Promise.resolve(false)
-            ]);
-        }
-
-        const hasClaudePlainKey = (mainProvider === 'claude' && this.plugin.settings.cloudApiKey) ||
-                                  this.plugin.settings.providerSettings?.claude?.apiKey;
-        const hasGeminiPlainKey = (mainProvider === 'gemini' && this.plugin.settings.cloudApiKey) ||
-                                  this.plugin.settings.providerSettings?.gemini?.apiKey;
-        const hasClaudeKey = hasClaudeSecret || hasClaudePlainKey;
-        const hasGeminiKey = hasGeminiSecret || hasGeminiPlainKey;
-        const hasPdfCapableKey = hasClaudeKey || hasGeminiKey || hasDedicatedPdfKey;
-
-        const effectiveProvider = this.resolveEffectivePdfProvider(
-            isPdfCapableMainProvider, mainProvider, selectedPdfProvider, hasClaudeKey, hasGeminiKey, hasDedicatedPdfKey
-        );
-
-        // Sub-header
-        this.containerEl.createEl('h4', { text: sp?.pdfHeader || '📄 PDF — claude or gemini' });
-
-        if (hasPdfCapableKey && effectiveProvider) {
-            const providerLabel = effectiveProvider.charAt(0).toUpperCase() + effectiveProvider.slice(1);
-            const statusText = pdf?.usingMainProvider?.replace('{provider}', providerLabel)
-                || `Using your ${providerLabel} API key`;
-            const statusEl = this.containerEl.createDiv({ cls: 'ai-organiser-settings-status' });
-            statusEl.createEl('span', { text: statusText, cls: 'ai-organiser-status-success' });
-        }
-
-        if (!isPdfCapableMainProvider) {
-            new Setting(this.containerEl)
-                .setName(pdf?.provider || 'PDF provider')
-                .setDesc(pdf?.providerDesc || 'Choose which multimodal provider to use for PDF processing')
-                .addDropdown(dropdown => {
-                    dropdown
-                        .addOption('auto', pdf?.providerAuto || 'Auto (use available key)')
-                        .addOptions(Object.fromEntries(waysFor('pdf').map((way) => [way.route, companyName(way.company, true)])))
-                        .setValue(selectedPdfProvider)
-                        .onChange((value) => {
-                            this.plugin.settings.pdfProvider = value as 'auto' | 'claude' | 'gemini';
-                            void this.plugin.saveSettings();
-                            this.settingTab.display();
-                        });
-                });
-
-            const needsKeyField = selectedPdfProvider !== 'auto' &&
-                ((selectedPdfProvider === 'claude' && !hasClaudeKey && !hasDedicatedPdfKey) ||
-                 (selectedPdfProvider === 'gemini' && !hasGeminiKey && !hasDedicatedPdfKey));
-
-            if (needsKeyField) {
-                const providerName = selectedPdfProvider === 'claude' ? 'Claude' : 'Gemini';
-                this.renderApiKeyField({
-                    name: pdf?.apiKey?.replace('{provider}', providerName) || `${providerName} API Key`,
-                    desc: pdf?.apiKeyDesc?.replace('{provider}', providerName) || `API key for ${providerName} PDF processing`,
-                    secretId: PLUGIN_SECRET_IDS.PDF,
-                    currentValue: this.plugin.settings.pdfApiKey,
-                    placeholder: selectedPdfProvider === 'claude' ? 'sk-ant-...' : 'AIza...',
-                    onChange: (value) => {
-                        this.plugin.settings.pdfApiKey = value;
-                        void this.plugin.saveSettings();
-                    }
-                });
-
-                const linkEl = this.containerEl.createDiv({ cls: 'ai-organiser-settings-link' });
-                if (selectedPdfProvider === 'claude') {
-                    linkEl.createEl('a', {
-                        text: pdf?.getClaudeKey || 'Get a claude API key from anthropic console',
-                        href: 'https://console.anthropic.com/settings/keys'
-                    });
-                } else {
-                    linkEl.createEl('a', {
-                        text: pdf?.getGeminiKey || 'Get a free gemini API key from google AI studio',
-                        href: 'https://aistudio.google.com/apikey'
-                    });
-                }
-            }
+    /** The key for a chosen company, when the job has none that it can use. */
+    private renderJobKey(job: AiJobId, route: string, facts: AiFacts, secretId: string, name: string, desc: string, placeholder: string, field: 'pdfApiKey' | 'audioTranscriptionApiKey'): void {
+        const way = wayByRoute(job, route);
+        if (!way || answerJob(job, facts).ready.some((w) => w.route === route)) return;
+        this.renderApiKeyField({
+            name, desc, secretId, placeholder,
+            currentValue: this.plugin.settings[field],
+            // A key of another company can be in this box: it stays there, but is not used for this one.
+            usable: !facts.ownKeys.has(secretId),
+            onChange: (value) => {
+                this.plugin.settings[field] = value;
+                void this.plugin.saveSettings();
+            },
+        });
+        const page = KEY_PAGES.get(way.company);
+        if (page) {
+            this.containerEl.createDiv({ cls: 'ai-organiser-settings-link' })
+                .createEl('a', { text: this.plugin.t.welcome.openPage.replace('{company}', companyName(way.company, true)), href: page });
         }
     }
 
-    private resolveEffectivePdfProvider(
-        isPdfCapableMainProvider: boolean,
-        mainProvider: string,
-        selectedPdfProvider: string,
-        hasClaudeKey: boolean | string | undefined,
-        hasGeminiKey: boolean | string | undefined,
-        hasDedicatedPdfKey: boolean
-    ): string | null {
-        if (isPdfCapableMainProvider) return mainProvider;
-        // As the feature does it: the company that is set when it has a key, else the other one.
-        const hasSelectedKey = hasDedicatedPdfKey || (selectedPdfProvider === 'claude' ? hasClaudeKey : hasGeminiKey);
-        if (selectedPdfProvider !== 'auto' && hasSelectedKey) return selectedPdfProvider;
-        if (hasClaudeKey) return 'claude';
-        if (hasGeminiKey) return 'gemini';
-        return null;
-    }
-
-    // ─── Audio Transcription (Whisper: OpenAI or Groq) ──────────────────
-
-    private async renderAudioProvider(hasSecretStorage: boolean, mainProvider: string): Promise<void> {
-        const at = this.plugin.t.settings.audioTranscription;
-        const sp = this.plugin.t.settings.specialistProviders;
-        const secretStorage = this.plugin.secretStorageService;
-        const selectedProvider = this.plugin.settings.audioTranscriptionProvider === 'groq' ? 'groq' : 'openai';
-
-        const mainKey = this.plugin.settings.cloudApiKey;
-        const providerOpenAIKey = this.plugin.settings.providerSettings?.openai?.apiKey;
-        const providerGroqKey = this.plugin.settings.providerSettings?.groq?.apiKey;
-
-        let hasOpenAISecret = false;
-        let hasGroqSecret = false;
-        let hasDedicatedAudioKey = false;
-
-        if (hasSecretStorage) {
-            const openaiSecretId = PROVIDER_TO_SECRET_ID.openai;
-            const groqSecretId = PROVIDER_TO_SECRET_ID.groq;
-            [hasDedicatedAudioKey, hasOpenAISecret, hasGroqSecret] = await Promise.all([
-                secretStorage.hasSecret(PLUGIN_SECRET_IDS.AUDIO),
-                openaiSecretId ? secretStorage.hasSecret(openaiSecretId) : Promise.resolve(false),
-                groqSecretId ? secretStorage.hasSecret(groqSecretId) : Promise.resolve(false)
-            ]);
-        }
-
-        const hasOpenAIKey = hasOpenAISecret || (mainProvider === 'openai' && mainKey) || providerOpenAIKey;
-        const hasGroqKey = hasGroqSecret || (mainProvider === 'groq' && mainKey) || providerGroqKey;
-        const hasInheritedKey = (selectedProvider === 'openai' && hasOpenAIKey) ||
-                               (selectedProvider === 'groq' && hasGroqKey);
-
-        // Sub-header
-        this.containerEl.createEl('h4', { text: sp?.audioHeader || '🎙️ Audio transcription — whisper' });
-
-        if (hasInheritedKey || hasDedicatedAudioKey) {
-            const statusEl = this.containerEl.createDiv({ cls: 'ai-organiser-settings-status' });
-            if (selectedProvider === 'openai') {
-                statusEl.createEl('span', {
-                    text: at?.usingOpenAIKey || 'Using your OpenAI API key',
-                    cls: 'ai-organiser-status-success'
-                });
-            } else {
-                statusEl.createEl('span', {
-                    text: at?.usingGroqKey || 'Using your Groq API key',
-                    cls: 'ai-organiser-status-success'
-                });
-            }
-        }
-
+    private renderPdfProvider(facts: AiFacts): void {
+        const { pdf, specialistProviders } = this.plugin.t.settings;
+        const { settings } = this.plugin;
+        const mainFirst = !!wayByRoute('pdf', settings.cloudServiceType) && !settings.pdfCompanyChosen;
+        const chosen = mainFirst ? 'auto' : settings.pdfProvider || 'auto';
+        this.containerEl.createEl('h4', { text: specialistProviders.pdfHeader });
+        this.renderWho('pdf', facts);
         new Setting(this.containerEl)
-            .setName(at?.provider || 'Transcription provider')
-            .setDesc(at?.providerDesc || 'Choose which whisper API to use for audio transcription')
-            .addDropdown(dropdown => {
-                dropdown
-                    .addOptions(Object.fromEntries(waysFor('recordings').map((way) => [way.route, `${companyName(way.company)} Whisper`])))
-                    // gpt-audio is deliberately NOT offered here (user feedback
-                    // 2026-06-11: two OpenAI options confused the picker). For
-                    // TRANSCRIPTION, Whisper is strictly better (timestamps, any
-                    // length/format) and the gpt-audio STT path auto-falls-back
-                    // to Whisper anyway. gpt-audio remains the NARRATION provider
-                    // option (Audio narration settings), where it belongs.
-                    .setValue(selectedProvider)
-                    .onChange((value) => {
-                        this.plugin.settings.audioTranscriptionProvider = value as 'openai' | 'groq';
-                        void this.plugin.saveSettings();
-                        this.settingTab.display();
-                    });
-            });
-
-        if (!hasInheritedKey && !hasDedicatedAudioKey) {
-            const mainProviderName = mainProvider.charAt(0).toUpperCase() + mainProvider.slice(1);
-            const whisperProviderName = selectedProvider === 'openai' ? 'OpenAI' : 'Groq';
-            const descText = `Separate from your ${mainProviderName} key. Enter an ${whisperProviderName} key to enable Whisper transcription.`;
-
-            this.renderApiKeyField({
-                name: at?.apiKey || `${whisperProviderName} API Key`,
-                desc: descText,
-                secretId: PLUGIN_SECRET_IDS.AUDIO,
-                currentValue: this.plugin.settings.audioTranscriptionApiKey,
-                placeholder: selectedProvider === 'openai' ? 'sk-...' : 'gsk_...',
-                onChange: (value) => {
-                    this.plugin.settings.audioTranscriptionApiKey = value;
+            .setName(pdf.provider)
+            .setDesc(pdf.providerDesc)
+            .addDropdown((dropdown) => dropdown
+                .addOption('auto', pdf.providerAuto)
+                .addOptions(Object.fromEntries(waysFor('pdf').map((way) => [way.route, companyName(way.company, true)])))
+                .setValue(chosen)
+                .onChange((value) => {
+                    settings.pdfProvider = value as 'auto' | 'claude' | 'gemini';
+                    settings.pdfCompanyChosen = value !== 'auto';
                     void this.plugin.saveSettings();
-                }
-            });
+                    this.settingTab.display();
+                }));
+        if (chosen === 'auto') return;
+        const name = companyName(chosen, true);
+        this.renderJobKey('pdf', chosen, facts, PLUGIN_SECRET_IDS.PDF, pdf.apiKey.replace('{provider}', name), pdf.apiKeyDesc.replace('{provider}', name),
+            chosen === 'claude' ? 'sk-ant-...' : 'AIza...', 'pdfApiKey');
+    }
 
-            const linkEl = this.containerEl.createDiv({ cls: 'ai-organiser-settings-link' });
-            const linkUrl = selectedProvider === 'openai'
-                ? 'https://platform.openai.com/api-keys'
-                : 'https://console.groq.com/keys';
-            linkEl.createEl('a', {
-                text: at?.getApiKey || `Get an API key from ${selectedProvider === 'openai' ? 'OpenAI' : 'Groq'}`,
-                href: linkUrl
-            });
-        }
+    private renderAudioProvider(facts: AiFacts): void {
+        const { audioTranscription: at, specialistProviders } = this.plugin.t.settings;
+        const { settings } = this.plugin;
+        const chosen = settings.audioTranscriptionProvider === 'groq' ? 'groq' : 'openai';
+        this.containerEl.createEl('h4', { text: specialistProviders.audioHeader });
+        this.renderWho('recordings', facts);
+        new Setting(this.containerEl)
+            .setName(at.provider)
+            .setDesc(at.providerDesc)
+            // gpt-audio is not offered here: two entries of OpenAI confused people, and for transcripts Whisper is better.
+            .addDropdown((dropdown) => dropdown
+                .addOptions(Object.fromEntries(waysFor('recordings').map((way) => [way.route, `${companyName(way.company)} Whisper`])))
+                .setValue(chosen)
+                .onChange((value) => {
+                    settings.audioTranscriptionProvider = value as 'openai' | 'groq';
+                    void this.plugin.saveSettings();
+                    this.settingTab.display();
+                }));
+        const name = companyName(chosen, true);
+        this.renderJobKey('recordings', chosen, facts, PLUGIN_SECRET_IDS.AUDIO, at.apiKey, this.plugin.t.yourAi.leaves.recordings.replace('{company}', name),
+            chosen === 'openai' ? 'sk-...' : 'gsk_...', 'audioTranscriptionApiKey');
     }
 
     // ─── Audit (Any provider, Opus recommended) ─────────────────────────

@@ -33,9 +33,9 @@ describe('settings redraws', () => {
     function tabWithSlowRender() {
         const tab = new AIOrganiserSettingTab({} as never, { settings: { featureFlags: {} }, t: en } as never);
         const page: string[] = [];
-        const internals = tab as unknown as { displayAsync(): Promise<void> };
+        const internals = tab as unknown as { draw(): Promise<void> };
         let renders = 0;
-        internals.displayAsync = async () => {
+        internals.draw = async () => {
             renders++;
             page.length = 0;
             page.push('first');
@@ -100,11 +100,7 @@ describe('Azure provider', () => {
 
 describe('the lines "Using your … key" name the company that the feature uses', () => {
     async function lines(over: Record<string, unknown>) {
-        const settings = { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType: 'mistral', ...over };
-        const plugin = {
-            settings, t: en, saveSettings: vi.fn(async () => {}),
-            secretStorageService: { isAvailable: () => false, hasSecret: async () => false, getSecret: async () => null, getProviderKey: async () => null },
-        };
+        const { plugin } = await makeSettingsPlugin(DEPS, { cloudServiceType: 'mistral', ...over });
         const el = document.createElement('div');
         new SpecialistProvidersSettingsSection(plugin as never, el, { display: vi.fn() } as never).display();
         await flushRender();
@@ -119,7 +115,7 @@ describe('the lines "Using your … key" name the company that the feature uses'
 
     it('the short-recording way of OpenAI is OpenAI, not Groq', async () => {
         const said = await lines({ audioTranscriptionProvider: 'openai-gpt-audio', providerSettings: { openai: { apiKey: 'k' } } });
-        expect(said).toContain(en.settings.audioTranscription.usingOpenAIKey);
-        expect(said).not.toContain(en.settings.audioTranscription.usingGroqKey);
+        expect(said.join()).toContain('OpenAI');
+        expect(said.join()).not.toContain('Groq');
     });
 });

@@ -6,13 +6,12 @@
 import { ButtonComponent, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
-import { partsForIt, stateOf, waysOn, type JobLine, type WayOn } from '../../services/aiAdvice';
-import { askOf, checkJobs, type JobAsk } from '../../services/aiCheck';
+import { partsForIt, waysOn, type WayOn } from '../../services/aiAdvice';
+import { checkJobs } from '../../services/aiCheck';
 import { applyWay, prepareWay, proposeAddress, proposeAzure, type Proposal } from '../../services/aiChoice';
 import { aiFailureText } from '../../services/aiFailure';
-import { readAiFacts } from '../../services/aiJobFacts';
-import { AI_JOBS, answerJob, companyName, JOB_FEATURES, jobNeedText, mainAiName, waysFor, type AiFacts, type AiJobId, type AiWay } from '../../services/aiJobs';
-import { isFeatureEnabled } from '../../services/featureService';
+import { companyName, jobNeedText, mainAiName, waysFor, type AiFacts, type AiJobId, type AiWay } from '../../services/aiJobs';
+import { lineOf, lookAtAi, type AiLine } from '../../services/aiLines';
 import { KEY_PAGES } from '../../services/keyCompany';
 import { logger } from '../../utils/logger';
 import { isLikelyLocalEndpoint } from '../../utils/smallHelpers';
@@ -35,17 +34,13 @@ export interface YourAiMemory {
 
 export const newYourAiMemory = (): YourAiMemory => ({ run: null, openJob: null, focus: null, ask: [], look: null, found: new Map() });
 
-interface Line extends JobLine {
-    ask: JobAsk | null;
-}
-
 const SIGN = { worked: '✓', failed: '✗', untested: '?', missing: '✗', impossible: '✗', 'left-out': '–' } as const;
 const SOUND: ReadonlySet<AiJobId> = new Set<AiJobId>(['recordings', 'speakers', 'read-aloud', 'podcast']);
 
 export class YourAiSection extends BaseSettingSection {
     private readonly t: AIOrganiserPlugin['t']['yourAi'];
     private facts: AiFacts | null = null;
-    private lines: Line[] = [];
+    private lines: AiLine[] = [];
     private rows = new Map<AiJobId, HTMLElement>();
     private readonly asking = new Set<AiJobId>();
     /** Gives back the fields of the way that is being asked. */
@@ -54,7 +49,8 @@ export class YourAiSection extends BaseSettingSection {
     private status!: HTMLElement;
     private list!: HTMLElement;
 
-    constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
+    /** `only`: these jobs and nothing around them, for the page of something that needs them. */
+    constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab, private readonly only?: readonly AiJobId[]) {
         super(plugin, containerEl, settingTab);
         this.t = plugin.t.yourAi;
     }
@@ -111,22 +107,11 @@ export class YourAiSection extends BaseSettingSection {
     /** False when a newer look took its place. */
     private async load(): Promise<boolean> {
         const look = this.memory.look = Symbol('look');
-        const read = await readAiFacts(this.plugin);
-        let facts: AiFacts | null = null;
-        let lines: Line[] = [];
-        if (read.ok) {
-            const shown = AI_JOBS.filter((job) => JOB_FEATURES[job].length === 0 || JOB_FEATURES[job].some((id) => isFeatureEnabled(this.plugin.settings, id)));
-            try {
-                lines = await Promise.all(shown.map((job) => this.lineOf(job, read.value)));
-                facts = read.value;
-            } catch {
-                logger.warn('Settings', 'What does the jobs could not be looked up'); // no error text: it could hold an address or a key
-            }
-        }
+        const { facts, lines } = await lookAtAi(this.plugin) ?? { facts: null, lines: [] };
         if (this.memory.look !== look) return false;
         const writing = this.typed && this.list.querySelector<HTMLElement>('input:focus') ? this.typed.job : null;
         this.facts = facts;
-        this.lines = lines;
+        this.lines = lines.map((line) => this.withFound(line));
         this.head.empty();
         this.list.empty();
         this.rows.clear();
@@ -145,12 +130,8 @@ export class YourAiSection extends BaseSettingSection {
         return true;
     }
 
-    private async lineOf(job: AiJobId, facts: AiFacts): Promise<Line> {
-        const answer = answerJob(job, facts);
-        const ask = answer.now ? await askOf(this.plugin, job) : null;
-        const result = ask ? await this.plugin.aiHeard.of(ask.use) : null;
-        const leftOut = this.plugin.settings.aiJobsLeftOut?.includes(job) ?? false;
-        return { job, answer, ask, result, state: stateOf(answer, result, leftOut), found: !answer.now && this.memory.found.has(job) };
+    private withFound(line: AiLine): AiLine {
+        return { ...line, found: !line.answer.now && this.memory.found.has(line.job) };
     }
 
     // ── The top ──────────────────────────────────────────────────────────────
@@ -166,6 +147,7 @@ export class YourAiSection extends BaseSettingSection {
         const { facts } = this;
         if (!facts) return;
         this.head.empty();
+        if (this.only) { this.head.createDiv({ cls: 'ai-organiser-your-ai-request' }); return; }
         const running = this.asking.size > 0;
         const row = new Setting(this.head).setName(this.introText(facts)).setDesc(this.t.checkDesc);
         const parts = partsForIt(this.lines, facts);
@@ -241,7 +223,7 @@ export class YourAiSection extends BaseSettingSection {
         const at = this.lines.findIndex((line) => line.job === job);
         if (!facts || at < 0) return;
         // Cannot be read now: the line as it was, no longer as "being asked". The end of the check reads them all again.
-        const line = await this.lineOf(job, facts).catch(() => this.lines[at]);
+        const line = await lineOf(this.plugin, job, facts).then((l) => this.withFound(l), () => this.lines[at]);
         if (facts !== this.facts) return;
         this.lines[at] = line;
         this.drawLine(line);
@@ -249,7 +231,7 @@ export class YourAiSection extends BaseSettingSection {
 
     // ── A line ───────────────────────────────────────────────────────────────
 
-    private stateText(line: Line): string {
+    private stateText(line: AiLine): string {
         const { t } = this;
         const { state, result, answer } = line;
         const day = result ? new Date(result.at) : null;
@@ -272,9 +254,9 @@ export class YourAiSection extends BaseSettingSection {
         return (this.facts?.azure ? this.t.byChoice : this.t.by).replace('{company}', companyName(now.company, true));
     }
 
-    private drawLine(line: Line): void {
+    private drawLine(line: AiLine): void {
         const { facts, t } = this;
-        if (!facts) return;
+        if (!facts || (this.only && !this.only.includes(line.job))) return;
         const { job, state } = line;
         const old = this.rows.get(job);
         const row = this.list.createDiv({ cls: 'ai-organiser-your-ai-job', attr: { tabindex: '-1' } });
@@ -330,7 +312,7 @@ export class YourAiSection extends BaseSettingSection {
 
     // ── What can I do? ───────────────────────────────────────────────────────
 
-    private drawWays(row: HTMLElement, line: Line, ways: readonly WayOn[], facts: AiFacts): void {
+    private drawWays(row: HTMLElement, line: AiLine, ways: readonly WayOn[], facts: AiFacts): void {
         const { t } = this;
         const { job } = line;
         const place = row.createDiv({ cls: 'ai-organiser-your-ai-ways', attr: { role: 'group', 'aria-labelledby': `ai-organiser-your-ai-${job}` } });
@@ -355,10 +337,10 @@ export class YourAiSection extends BaseSettingSection {
         return row;
     }
 
-    private drawWay(place: HTMLElement, line: Line, way: Exclude<WayOn, { kind: 'key' }>, facts: AiFacts): void {
+    private drawWay(place: HTMLElement, line: AiLine, way: Exclude<WayOn, { kind: 'key' }>, facts: AiFacts): void {
         const { t } = this;
         const { job, answer } = line;
-        const open = (parent: string, sub: string) => (): void => { this.settingTab.revealSubSection(parent, sub); this.settingTab.display(); };
+        const open = (section: string) => (): void => this.settingTab.reveal(section);
         switch (way.kind) {
             case 'found':
                 this.wayRow(place, t.wayFound, t.wayFoundDesc, t.useIt, (row) => {
@@ -368,12 +350,14 @@ export class YourAiSection extends BaseSettingSection {
                 return;
             case 'it':
                 this.wayRow(place, t.wayIt, `${t.wayItDesc} ${this.itText(line, facts)}`, t.showRequest, () => this.showRequest())
-                    .addButton((b) => b.setButtonText(t.enterIt).onClick(open('ai-provider', 'ai-provider')));
+                    .addButton((b) => b.setButtonText(t.enterIt).onClick(open('ai-provider')));
                 return;
             case 'azure': {
                 const now = answer.now;
                 const none = answer.azure?.support === 'none' && now && now !== 'azure';
-                this.wayRow(place, none ? t.wayStop.replace('{company}', companyName(now.company, true)) : t.wayAzure, none ? t.wayStopDesc : t.wayAzureDesc, none ? t.stop : t.useIt, (row) => {
+                // Only when a key does the job now: the person's own server and the model on this computer have none.
+                const kept = now && now !== 'azure' && now.takes !== 'server' && now.takes !== 'consent';
+                this.wayRow(place, none ? t.wayStop.replace('{company}', companyName(now.company, true)) : t.wayAzure, none ? t.wayStopDesc : kept ? `${t.wayAzureDesc} ${t.wayAzureKept}` : t.wayAzureDesc, none ? t.stop : t.useIt, (row) => {
                     void this.store(proposeAzure(this.plugin, job), row, !none);
                 });
                 return;
@@ -390,17 +374,17 @@ export class YourAiSection extends BaseSettingSection {
                 return;
             }
             case 'here':
-                this.wayRow(place, t.wayHere, t.wayHereDesc, t.openPlace, open('vault-intelligence', 'sub-semantic-search'));
+                this.wayRow(place, t.wayHere, t.wayHereDesc, t.openPlace, open('sub-semantic-search'));
                 return;
             case 'page-pictures':
-                this.wayRow(place, t.wayPagePictures, t.wayPagePicturesDesc, t.openPlace, open('vault-intelligence', 'sub-visual-search'));
+                this.wayRow(place, t.wayPagePictures, t.wayPagePicturesDesc, t.openPlace, open('sub-visual-search'));
                 return;
             default:
                 this.wayRow(place, t.wayLeave, t.wayLeaveDesc, t.leaveOut, () => void this.leaveOut(job, true));
         }
     }
 
-    private itText(line: Line, facts: AiFacts): string {
+    private itText(line: AiLine, facts: AiFacts): string {
         return partsForIt([line], facts).map((part) => this.t.parts[part]).join(' ');
     }
 
@@ -414,7 +398,7 @@ export class YourAiSection extends BaseSettingSection {
         ].filter(Boolean).join(' ');
     }
 
-    private drawKeyWay(place: HTMLElement, line: Line, way: AiWay, facts: AiFacts): void {
+    private drawKeyWay(place: HTMLElement, line: AiLine, way: AiWay, facts: AiFacts): void {
         const { t } = this;
         const company = companyName(way.company, true);
         // One key per company: say what else it brings. In Azure every job outside is a choice of its own.

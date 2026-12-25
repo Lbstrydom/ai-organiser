@@ -470,6 +470,6 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         id: 'open-plaud-import-settings',
         name: actionName(plugin.t, 'open-plaud-import-settings'),
         icon: 'settings',
-        callback: () => openSettingsSection(plugin, 'integrations', 'sub-plaud-import'),
+        callback: () => openSettingsSection(plugin, 'sub-plaud-import'),
     });
 }

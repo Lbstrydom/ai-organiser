@@ -27,6 +27,7 @@ vi.mock('../src/commands/summarizeCommands', () => ({ summarizeNote }));
 
 const w = en.welcome;
 const { help } = en.yourAi;
+const wants = en.settingsPages.wants.names;
 const gone = { value: false };
 const flush = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 type Run = { signal: AbortSignal; onFailure: (t: string) => void; onInserted: () => void };
@@ -101,8 +102,8 @@ describe('help me choose', () => {
         const before = JSON.stringify(ui.settings);
         await ui.press(help.door);
         const tick = (name: string): void => { Array.from(ui.modal.contentEl.querySelectorAll('label')).find((l) => l.textContent === name)?.querySelector('input')?.click(); };
-        tick(en.aiJobs.names.youtube);
-        tick(en.aiJobs.names.recordings);
+        tick(wants.youtube);
+        tick(wants.record);
         await ui.press(help.next);
         expect(ui.buttons()[0]).toContain('Gemini (Google)');
         expect(ui.buttons()[0]).toContain(help.later.replace('{jobs}', en.aiJobs.names.recordings).replace('{company}', 'OpenAI'));
@@ -118,7 +119,7 @@ describe('help me choose', () => {
         Platform.isMobile = true;
         const ui = await open();
         await ui.press(help.door);
-        for (const job of ['youtube', 'pdf'] as const) Array.from(ui.modal.contentEl.querySelectorAll('label')).find((l) => l.textContent === en.aiJobs.names[job])?.querySelector('input')?.click();
+        for (const job of ['youtube', 'pdf'] as const) Array.from(ui.modal.contentEl.querySelectorAll('label')).find((l) => l.textContent === wants[job])?.querySelector('input')?.click();
         expect(ui.inputs().filter((i) => i.checked)).toHaveLength(2);
         await ui.press(help.next);
         expect(ui.buttons()[0]).toContain(help.oneKey.split('{')[0]);

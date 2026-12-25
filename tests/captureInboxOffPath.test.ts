@@ -23,7 +23,6 @@ describe('capture inbox off path', () => {
   it('is a default-off refine row that needs a provider and has no account boundary', () => {
     const def = FEATURE_BY_ID['capture-inbox'];
     expect(def).toMatchObject({ defaultOn: false, stage: 'refine', requires: ['provider'] });
-    expect(def.boundary).toBeUndefined();
     expect(isFeatureEnabled({ featureFlags: {} } as never, 'capture-inbox')).toBe(false);
     expect(isFeatureEnabled({ featureFlags: { 'capture-inbox': 'yes' } } as never, 'capture-inbox')).toBe(false);
     expect(isFeatureEnabled({ featureFlags: { 'capture-inbox': true } } as never, 'capture-inbox')).toBe(true);

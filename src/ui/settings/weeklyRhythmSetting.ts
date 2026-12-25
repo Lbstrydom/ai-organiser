@@ -7,10 +7,9 @@ import { pathExcluder, protectedTester } from '../../services/process/waitingSou
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
 import { changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderState, laterOwnership, laterRescueState } from '../../services/filing/laterFolder';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
-import { settingsPageReopener } from '../../utils/noticeUtils';
-import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
+import { drawReloadPrompt } from './reloadBanner';
 import { saveSetting } from './saveSetting';
 
 /**
@@ -27,20 +26,8 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
         .setDesc(t.rhythm.settingDesc);
     const prompt = setting.descEl.createDiv({ cls: 'ai-organiser-reload-pending', attr: { role: 'status' } });
     const showReload = (): void => {
-        prompt.empty();
-        prompt.createDiv({ cls: 'setting-item-description', text: t.features.reloadPending });
-        const button = prompt.createEl('button', { cls: 'mod-cta', text: t.features.reloadNow });
-        let reloading = false;
-        button.addEventListener('click', () => {
-            if (reloading) return;
-            reloading = true;
-            const failed = formatGuidance(describeError(t, 'features-reload-failed'));
-            if (reloadSelf(plugin.app, plugin.manifest.id, failed, () => { reloading = false; }, settingsPageReopener(plugin, button)).ok) return;
-            reloading = false;
-            new Notice(formatGuidance(describeError(t, 'features-reload-unsupported')), 8000);
-        });
+        drawReloadPrompt(prompt, plugin);
     };
-    if (plugin.featureReloadPending) showReload();
     let drawingBack = false;
     setting.addToggle((tg) => tg.setValue(plugin.settings.weeklyRhythm).onChange(async (value) => {
         // Drawing the switch back below can call this again: nothing to do then.

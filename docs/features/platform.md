@@ -100,21 +100,19 @@ one reload banner (no notice per switch) whose button reloads AI Organiser throu
   `resolveEnable` (transitive auto-enable + `also`), `dependentsOf`, `resolveDisable` (refuses core).
 - `src/ui/utils/featureActions.ts` — `filterEnabledActions(actions, settings)` (FT-13): one shared
   seam for in-app action lists (chat-mode map, `EnhanceNoteModal`); no-`feature` actions are kept.
-- `src/ui/settings/FeaturesSettingsSection.ts` — cluster-grouped toggles, core locked ("always on"),
-  enable shows "also enabled", disable-with-dependents → `FeatureDisableConfirmModal` (FT-8).
+- `src/ui/settings/featureSwitch.ts` — one switch on a card of the settings; when others go on with it or would stop with it, `FeatureConfirmModal` asks
+  first (FT-8). `src/services/wants.ts` turns the ticks of "What do you want to do?" into the same flags.
 - `src/main.ts` — `applyFeatureFlags` (FT-5): **single-flight**, routes through `saveSettings`,
   **full-snapshot revert** on failure (cascade-safe), `teardownFeature` on toggle-off (FT-12:
   semantic-search disposes vector store + nulls refs + detaches related-notes view; newsletter
-  stops scheduler), awaited re-render (which draws the reload banner). First-run intro Notice gated by the persisted
-  `featuresIntroShown` marker (FT-7).
+  stops scheduler), awaited re-render (which draws the reload banner). A new install starts
+  without the features of the ticks (`startOfNewInstall`); an existing one is never touched.
 
 ### Six gating sites + the procedural tab
 `registerCommands` loops `REGISTER_BY_FEATURE`; the picker filters leaves by `feature` + suppresses
 empty groups/categories; `main.ts` onload gates views/gutter/context-menu items + background-service
-init; `UnifiedChatModal` builds its handler map from `CHATMODE_FEATURE`; the **settings tab is
-procedural** — every feature-owned child section passes through `renderIfEnabled(sectionId, fn)`
-(the guard IS the consumer; a render-spy reconciles the captured ids against `SECTION_FEATURE ∪
-INFRA_SECTIONS`), and empty umbrellas are removed post-render via `content.children.length === 0`.
+init; `UnifiedChatModal` builds its handler map from `CHATMODE_FEATURE`; the **settings pages** draw the
+sections of a card only while its feature is on (`placePage.ts`), and `tests/settingsPlaces.test.ts` compares the pages with `SECTION_FEATURE ∪ INFRA_SECTIONS`.
 
 ### Key patterns
 - **Fail-closed (FT-4)**: an id not in the registry is disabled; a leaf with no `feature` is hidden.
@@ -129,34 +127,33 @@ INFRA_SECTIONS`), and empty umbrellas are removed post-render via `content.child
   every `labelKey`/`descKey` resolves in `en`.
 
 ### Tests
-`tests/{featureService,featureRegistry,featureServiceGating,featureActions,commandPickerFeatureGating,settingsTabFeatureGating,applyFeatureFlags,featuresSettingsSection}.test.ts`.
+`tests/{featureService,featureRegistry,featureServiceGating,featureActions,commandPickerFeatureGating,settingsPlaces,settingsPages,wants,wantListModal,applyFeatureFlags}.test.ts`.
 
 **Plan** (completed): [docs/completed/feature-toggles.md](../completed/feature-toggles.md) · **Audit summaries** (gitignored): `docs/completed/feature-toggles-audit-summary.md` (+ cluster-A). GPT-5.4 per-cluster audits + consolidated Gemini gate **R1 CONCERNS → R2 APPROVE** over the union diff.
 
-## Unified Feature Taxonomy (one SSOT, two projected surfaces)
+## Unified Feature Taxonomy
 
 **Status**: ✅ Implemented (June 2026)
 
-Kills the taxonomy-drift class between the **Features settings menu** and the **Command Picker**: both now derive their top-level grouping from ONE shared vocabulary, and a CI test fails the build if they disagree. Pre-existing feature-toggle ownership maps (`LEAF_FEATURE`, `SECTION_FEATURE`) made this a completion, not a rewrite.
+The stages are the one vocabulary of features and actions; the Command Picker orders and filters by them. The settings are grouped by what a person does
+([Settings UI Map](#settings-ui-map)), not by stage.
 
 ### The SSOT — workflow stages
-- `src/core/workflowStages.ts` (neutral, pure): `WorkflowStage = 'capture'|'create'|'refine'|'find'|'maintain'`, `WORKFLOW_STAGES` (display order), `FeatureBoundary = 'external-account'` (v1, single member). NO i18n labels (live in `t.workflowStages[stage]`), NO Lucide icons (live in `ui`). Stage rule: **capture pulls NEW content in; find operates over EXISTING vault content.**
-- `src/core/features.ts`: `FeatureDef` carries `stage: WorkflowStage` + `boundary?: readonly FeatureBoundary[]` (replaced the old `cluster`/`FeatureCluster`/`FEATURE_CLUSTERS`). All 24 features re-staged.
+- `src/core/workflowStages.ts` (neutral, pure): `WorkflowStage = 'capture'|'create'|'refine'|'find'|'maintain'`, `WORKFLOW_STAGES` (display order). NO i18n labels (live in `t.workflowStages[stage]`), NO Lucide icons (live in `ui`). Stage rule: **capture pulls NEW content in; find operates over EXISTING vault content.**
+- `src/core/features.ts`: `FeatureDef` carries `stage: WorkflowStage` (replaced the old `cluster`/`FeatureCluster`/`FEATURE_CLUSTERS`). All 24 features re-staged.
 
-### Two projections (rhyme, not identical)
-- **Settings** (`src/services/featureProjection.ts` — pure, structure-only, no `t`/icon): `projectSettingsGroups(registry)` folds → Core (the `core` flag wins) → the 5 stages → **Integrations** (features whose `boundary∋'external-account'`), `defaultOn`-first within each group. `FeaturesSettingsSection` renders it; `src/ui/settings/featureStagePresentation.ts` maps group→icon/label (keeps Lucide/i18n out of `services`).
+### In the picker
 - **Picker** (`CommandPickerModal.buildCommandCategories`, built from the action registry since the navigation plan): the top level is the picker **sections**, not the stages (contract revision, docs/plans/navigation-discoverability.md decision 8). Each action declares its `stage` in the registry; All actions is ordered by stage, the stage chips filter it, and each row's stage chip shows the declared stage. "Manage"/"Essentials" retired earlier (`Essentials→Pinned`); the old stage category ids in `pickerExpandedCategoryIds` migrate to `all`.
 
 ### The drift-killer (the deliverable)
-`tests/crossSurfaceTaxonomy.test.ts` asserts both surfaces are derivable from ONE declared dataset — **no UNDECLARED divergence**: every feature/leaf `stage` ∈ vocab; every top-level picker category is a section (never a stage) and every All actions row's stage chip equals its declared stage (this replaced the old "leaf stage === category id" assertion); `pinned` holds only genuine cross-listings (real stage + same object in the stage category + `canonicalCategoryId === 'pinned'`); the Integrations float is driven ONLY by `external-account` (kindle/newsletter float; **bases + notebooklm do NOT** — both are LOCAL tools, no remote-account auth); every cross-stage `leaf.stage` is an enumerated declared override; completeness (every non-core feature reachable). Any new feature/leaf placed inconsistently fails CI.
+`tests/crossSurfaceTaxonomy.test.ts` asserts that the picker is derivable from ONE declared dataset — **no UNDECLARED divergence**: every feature/leaf `stage` ∈ vocab; every top-level picker category is a section (never a stage) and every All actions row's stage chip equals its declared stage (this replaced the old "leaf stage === category id" assertion); `pinned` holds only genuine cross-listings (real stage + same object in the stage category + `canonicalCategoryId === 'pinned'`); every cross-stage `leaf.stage` is an enumerated declared override; completeness (every non-core feature reachable). Any new feature/leaf placed inconsistently fails CI.
 
 ### Key patterns
-- **`stage`/`boundary` are declared data.** Since the navigation plan the picker is built from the action registry (`src/core/actionRegistry.ts`), and an action's `stage` drives the All actions order, its filter chip and its row chip.
-- **`external-account` = genuinely authenticates/transmits to a remote account** — never "relates to an external product." Mislabeling a local tool would pollute the settings privacy signal.
+- **`stage` is declared data.** Since the navigation plan the picker is built from the action registry (`src/core/actionRegistry.ts`), and an action's `stage` drives the All actions order, its filter chip and its row chip.
 - **`stage` is required on every `ActionDef`** (the registry type); it stays optional on `PickerCommand` only because group rows carry none.
 
 ### Tests
-`tests/{featureProjection,featureRegistry,crossSurfaceTaxonomy,commandPicker,commandPickerFeatureGating,settingsMigration}.test.ts`.
+`tests/{featureRegistry,crossSurfaceTaxonomy,commandPicker,commandPickerFeatureGating,settingsMigration}.test.ts`.
 
 **Plan** (completed): [docs/completed/unified-feature-taxonomy.md](../completed/unified-feature-taxonomy.md). `/cycle` autonomous: GPT per-cluster audits + consolidated Gemini gate **APPROVE** ("brilliant architectural enforcement mechanism").
 
@@ -165,92 +162,35 @@ Kills the taxonomy-drift class between the **Features settings menu** and the **
 
 ## Settings UI Map
 
-Where every settings group lives, and the collapsible mechanics behind them. The
-[Unified Feature Taxonomy](#unified-feature-taxonomy-one-ssot-two-projected-surfaces)
-above is what keeps this map and the command picker from drifting apart.
+The settings are a first page and one page per place. **`src/core/settingsPlaces.ts` is the one list of what stands where**; a feature is a card with its
+switch and its own sections, and `settingsPlaces.test.ts` fails when a feature or a section stands nowhere, or twice.
 
-### User Task-Based Organization
+| Page | Holds |
+|---|---|
+| First page (`settingsHome.ts`) | The search, Your AI, a line for each place in which something is on (with what it still needs), "More you can do", Privacy, Advanced |
+| Your AI | What works and what is missing; folds: AI provider, Specialist providers |
+| The places (Notes and summaries, Meetings and recordings, Inbox and tasks, Files and cloud storage, Search and chat, Research, reading and listening, Slides, documents and diagrams, Other AI apps) | `PLACES`: the cards that are on, then "Also possible here" with the switches of the rest |
+| Privacy | Protected folders, review before a change, where each job sends its text, folder holds |
+| Advanced | Folds: pinned commands, language and interface, mobile, configuration files |
 
+- **A page** (`placePage.ts`) starts with "You still need": the steps only a person can do (`services/setupNeeds.ts`, read from the settings that the feature itself
+  checks) and the AI jobs that nothing can do now (`services/aiLines.ts`), with the way on right there. A job that somebody left out is not counted.
+- **"More options"** (`moreOptions.ts`): the rarely used rows of a section by their names in the language file. A row that is not named stays in view, so a new one is
+  never hidden by accident.
+- **"What do you want to do?"** (`services/wants.ts`, `WantListModal`): fourteen ticks, each one thing. Beside each stands what it needs with the keys that are there.
+  Shown once after the first summary of a new install and at any time from "More you can do". One write for all changes; it is worked out from the settings of that moment.
+- **Search** (`settingsFinder.ts`, `settingsSearch.ts`): the rows of features that are on are read from the sections themselves; those of a feature that is off from the
+  language file (`sectionTexts.ts`), and lead to its switch; a setting that is gone says what the app does now (`settingsSearch.gone`).
+- **Ways in from elsewhere**: `openSettingsPage(plugin, page)` and `openSettingsSection(plugin, sectionId)` (`utils/noticeUtils.ts`), never a look at the page's elements.
+- **Drawing writes nothing**: `settingsPages.test.ts` draws every page twice and expects no save and no request.
 
-Organize by **user mental model**, not technical implementation:
-
-**Settings:** Collapsible sections (10 groups) - Setup → Core → Advanced → Preferences → Config
-```
-▾ Your AI                  — What works, what is missing, the check           [open by default]
-▾ AI Provider              — Configure your main LLM provider                [open by default]
-▸ Specialist Providers     — Dedicated providers for YouTube, PDF, Audio, Flashcards
-▸ Tagging                  — AI-powered tag generation and management
-▸ Summarization            — Summary styles, personas, and output options
-▸ Capture & Input          — Audio recording, image digitisation, sketch pad
-    h2 Audio & Recording
-    h2 Smart Digitisation
-    h2 Sketch Pad
-▸ Meeting Minutes          — Generate structured meeting minutes from transcripts
-▸ Vault Intelligence       — Semantic search, RAG, and canvas visualizations
-    h2 Semantic Search
-    h2 Canvas Boards
-▸ Integrations             — External tools and export options
-    h2 Obsidian Bases
-    h2 NotebookLM
-    h2 Document Export
-▸ Preferences              — Language, interface, and mobile settings
-    h2 Language & Interface
-    h2 Mobile
-▸ Advanced                 — Configuration files and management
-```
 **AI provider section** (`LLMSettingsSection`) has two layouts, each with exactly one Advanced `<details>` (closed; its summary counts the settings inside that differ from defaults, list in `azureEffectiveFields.ts`):
 - An Azure main provider: Connection, Chat, Search, Transcription, Read aloud, Web search, Replace a model name, Advanced.
 - Otherwise: service, provider, key, model, endpoint (custom / OpenAI-compatible only), test, Replace a model name, Advanced.
 
 A model field that changes a request is never hidden. A deployment field edits whichever stored value is in effect (`resolveDeploymentField`) and says so for a per-feature override. Opening the section writes nothing, and `tests/requestFidelityGolden.test.ts` pins request bytes: a UI change must not update that snapshot.
 
-**Collapsible state:** Persists across re-renders via `expandedSections: Set<string>` on tab instance. Toggle listener updates Set; `createCollapsibleSection()` reads from Set on re-render.
-
-**Sub-collapsible sections:** Umbrella groups (Capture & Input, Vault Intelligence, Integrations, Preferences) use `createSubCollapsibleSection(container, id, title, icon)` to wrap each child section class in its own nested `<details>`. The same `expandedSections` Set tracks state. CSS class `ai-organiser-settings-sub-section*` styles the nested headers; inner `h2.ai-organiser-settings-header` is hidden via CSS (sub-collapsible summary is the visual header).
-
-**Command Picker Categories** (`CommandPickerModal.ts`) — output-anchored, two-layer:
-```
-Essentials   ← User-configurable favourites (max 5; default = chat / search / quick peek)
-Create       ← Write + Visualise sub-groups + 3 direct leaves
-Refine       ← Mutations on existing notes (flat)
-Find         ← Search at top + Discover / Audit-vault sub-groups
-Manage       ← Recurring + admin (flat)
-```
-
-**Modal Sections:** Inputs first → Options → Actions last
-
-### Visual Hierarchy
-
-**Settings structure:**
-- `<details>/<summary>`: Collapsible top-level containers (with chevron indicators)
-- `h1` + icon: Main sections (`createSectionHeader(title, icon, 1)`) - hidden inside collapsibles via CSS
-- `h2` + icon: Subsections (`createSectionHeader(title, icon, 2)`)
-- `h4` plain: Group labels (`createEl('h4')`)
-
-**Summary sections:** Title + icon + description in collapsible header
-**CSS:** `.ai-organiser-settings-section-content > h1` hidden (summary already shows title)
-
-**Icons:** Every section/command needs contextual Lucide icon. Use `sparkles` for AI actions.
-
-**Buttons:** Primary = `mod-cta`, destructive = `mod-warning`
-
-
-### Visual Hierarchy
-
-
-**Settings structure:**
-- `<details>/<summary>`: Collapsible top-level containers (with chevron indicators)
-- `h1` + icon: Main sections (`createSectionHeader(title, icon, 1)`) - hidden inside collapsibles via CSS
-- `h2` + icon: Subsections (`createSectionHeader(title, icon, 2)`)
-- `h4` plain: Group labels (`createEl('h4')`)
-
-**Summary sections:** Title + icon + description in collapsible header
-**CSS:** `.ai-organiser-settings-section-content > h1` hidden (summary already shows title)
-
-**Icons:** Every section/command needs contextual Lucide icon. Use `sparkles` for AI actions.
-
-**Buttons:** Primary = `mod-cta`, destructive = `mod-warning`
-
+**Modal sections:** inputs first, then options, actions last. Primary button = `mod-cta`, destructive = `mod-warning`.
 
 ### Async Rendering
 
@@ -401,7 +341,7 @@ Manage       ← Recurring + admin: Kindle, Newsletter, recording, dashboards,
 
 **Cross-listing**: a starred action stands in Pinned and in All actions. Browse mode renders both; the search shows it once.
 
-**Search of the full window** (`src/core/actionSearch.ts` decides what matches, `searchActions` in `commandPickerViewModel.ts` where it stands, `src/ui/modals/settingsResults.ts` the settings). Up to four parts, each with a heading but the first: what can run now, **Not ready yet** (a requirement, the wrong kind of note, or an AI that cannot do it: known, never guessed), **Turned off** (choosing one opens activation), **Settings** (set-up actions and tools, settings sections, and what became of settings that are gone). Every typed word must be there; a whole word beats the start of one, a name beats the other words (`synonyms`, `synonymKeys`, the names in `menuNames.ts`), and a row for the thing the window was opened for gets a bonus: only the exact name of another action comes before it. Descriptions, stages, old homes, parts of words and Obsidian's loose match are asked only when nothing else is found. Everyday words go into the action's `synonyms`; `tests/menuSearchWords.test.ts` holds 44 typed texts with the action each should find. The settings use the matching, texts and gone list of the settings page; a section added, moved or renamed there changes `SETTINGS_PLACES`, and `tests/menuSearchSettings.test.ts` draws the page and fails until it does.
+**Search of the full window** (`src/core/actionSearch.ts` decides what matches, `searchActions` in `commandPickerViewModel.ts` where it stands, `src/ui/modals/settingsResults.ts` the settings). Up to four parts, each with a heading but the first: what can run now, **Not ready yet** (a requirement, the wrong kind of note, or an AI that cannot do it: known, never guessed), **Turned off** (choosing one opens activation), **Settings** (set-up actions and tools, settings sections, and what became of settings that are gone). Every typed word must be there; a whole word beats the start of one, a name beats the other words (`synonyms`, `synonymKeys`, the names in `menuNames.ts`), and a row for the thing the window was opened for gets a bonus: only the exact name of another action comes before it. Descriptions, stages, old homes, parts of words and Obsidian's loose match are asked only when nothing else is found. Everyday words go into the action's `synonyms`; `tests/menuSearchWords.test.ts` holds 44 typed texts with the action each should find. The settings use the matching, texts and gone list of the settings page; which sections there are comes from `core/settingsPlaces.ts` too, and `tests/menuSearchSettings.test.ts` fails when one is not found by its title.
 
 **Requirement gating**: Each leaf declares `requires?: RequirementKind` (`'none' | 'active-note' | 'selection' | 'vault' | 'semantic-search'`). The picker renders an orange chip + dims the row + intercepts clicks with a Notice when the precondition isn't met. Built into `pickerRequirements.ts` with a minimal `RequirementContext` (no Obsidian `App` dependency — fully unit-testable). Context is rebuilt per render AND per click — no cache leak across the boundary.
 
