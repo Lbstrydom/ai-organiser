@@ -14,11 +14,11 @@ const TOO_LONG_MS = 100;
 /** From here on, finding a note by its words alone gets hard. */
 const MANY_NOTES = 500;
 
-const BY_ENDING: Readonly<Record<string, GuideItemId>> = {
+const BY_ENDING = new Map<string, GuideItemId>(Object.entries({
     pdf: 'pdf', mp3: 'minutes', m4a: 'minutes', wav: 'minutes', ogg: 'minutes', webm: 'minutes', flac: 'minutes',
     png: 'digitisation', jpg: 'digitisation', jpeg: 'digitisation', heic: 'digitisation', webp: 'digitisation',
-};
-const ALL_FITS = new Set<GuideItemId>([...Object.values(BY_ENDING), 'youtube', 'web-reader', 'semantic-search']).size;
+}));
+const ALL_FITS = new Set<GuideItemId>([...BY_ENDING.values(), 'youtube', 'web-reader', 'semantic-search']).size;
 
 export interface LookedAt { readonly path: string; readonly extension: string }
 
@@ -30,7 +30,7 @@ export function fitsNotes<F extends LookedAt>(files: readonly F[], propertiesOf:
         if (i % 250 === 249 && now() - start > TOO_LONG_MS) return new Set();
         const file = files[i];
         if (file.extension !== 'md') {
-            const thing = BY_ENDING[file.extension.toLowerCase()];
+            const thing = BY_ENDING.get(file.extension.toLowerCase());
             if (thing) fits.add(thing);
             continue;
         }

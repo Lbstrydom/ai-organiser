@@ -6,7 +6,7 @@ describe('what fits the notes', () => {
     const file = (path: string, props?: Record<string, unknown>) => ({ path, extension: path.split('.').at(-1)!, props });
     const look = (files: ReturnType<typeof file>[]) => [...fitsNotes(files, (f) => f.props, () => 0)].sort();
     it('knows by the ending and by the addresses in the properties', () => {
-        expect(look([file('a.PDF'), file('b.m4a'), file('c.jpg'), file('d.zip'), file('e.md')])).toEqual(['digitisation', 'minutes', 'pdf']);
+        expect(look([file('a.PDF'), file('b.m4a'), file('c.jpg'), file('d.zip'), file('x.constructor'), file('x.__proto__'), file('e.md')])).toEqual(['digitisation', 'minutes', 'pdf']);
         expect(look([file('a.md', { source: 'https://youtu.be/dQw4w9WgXcQ' })])).toEqual(['youtube']);
         expect(look([file('a.md', { links: ['x', 'https://example.com/a'], n: 3, none: null })])).toEqual(['web-reader']);
     });
