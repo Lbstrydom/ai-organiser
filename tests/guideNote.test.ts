@@ -46,7 +46,7 @@ describe('the guide note', () => {
         const text = vault.get(PATH)!;
         expect(folders).toEqual(['AI-Organiser']);
         expect(text.match(/```mermaid/g)).toHaveLength(1);
-        expect(text.match(/^ {4}s\d\["/gm)!.length).toBeLessThanOrEqual(6);
+        expect(text.match(/^ {4}s\d\["[^"]+"\]$/gm)).toEqual(['    s0["Capture"]', '    s1["Make notes"]', '    s2["Decide"]', '    s3["File"]', '    s4["Find again"]']);
         expect(text).toContain('## Find again');
         expect(text).toContain('- **Summarize**: ');
         expect(text.startsWith(GUIDE_MARKERS.start)).toBe(true);
@@ -82,6 +82,14 @@ describe('the guide note', () => {
 
     it('writes nothing into a protected folder', async () => {
         const { plugin, vault } = makePlugin({}, { protectedFolders: ['AI-Organiser'] });
+        expect(await write(plugin)).toEqual({ ok: false, error: 'protected-path' });
+        expect(vault.size).toBe(0);
+    });
+
+    it('writes nothing when the folder is protected while it is made', async () => {
+        const { plugin, vault } = makePlugin();
+        const p = plugin as unknown as { settings: { protectedFolders: string[] }; app: { vault: { createFolder: () => Promise<void> } } };
+        p.app.vault.createFolder = async () => { p.settings.protectedFolders = ['AI-Organiser']; };
         expect(await write(plugin)).toEqual({ ok: false, error: 'protected-path' });
         expect(vault.size).toBe(0);
     });

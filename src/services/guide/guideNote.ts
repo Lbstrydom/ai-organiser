@@ -76,10 +76,20 @@ export async function writeGuideNote(plugin: AIOrganiserPlugin, command: string)
 
         let file = vault.getAbstractFileByPath(path);
         if (!file) {
-            const writable = assertWritable(plugin.settings.protectedFolders, 'create', path);
+            const mayCreate = (): Result<void> => assertWritable(plugin.settings.protectedFolders, 'create', path);
+            let writable = mayCreate();
             if (!writable.ok) return err(writable.error);
             const folder = path.slice(0, path.lastIndexOf('/'));
-            if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined); // made meanwhile: the next line tells
+            if (!vault.getAbstractFileByPath(folder)) {
+                try {
+                    await vault.createFolder(folder);
+                } catch (e) {
+                    if (!vault.getAbstractFileByPath(folder)) throw e; // not simply made meanwhile
+                }
+                // The person may have protected the folder while it was made.
+                writable = mayCreate();
+                if (!writable.ok) return err(writable.error);
+            }
             try {
                 await vault.create(path, `${block}\n`);
                 return ok({ path, write: 'created' });

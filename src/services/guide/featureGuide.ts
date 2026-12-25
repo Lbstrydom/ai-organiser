@@ -65,7 +65,7 @@ export const GUIDE_ITEMS = {
     tagging: { step: 'file', jobs: ['text'] },
     'note-filing': { step: 'file' },
     bases: { step: 'file' },
-    'cloud-offload': { step: 'file', setupId: 'cloud-offload' },
+    'cloud-offload': { step: 'file' },
     'embed-scan': { step: 'file' },
     'vault-upkeep': { step: 'file', setupId: 'vault-upkeep' },
     'folder-holds': { step: 'file' },
@@ -137,7 +137,7 @@ function setupLeft(id: GuideItemId, setupId: SetupId | undefined, input: GuideIn
     if (id === 'newsletter') return !settings.newsletterScriptUrl.trim();
     if (id === 'claude-import') return !settings.claudeImportSourceFolder.trim();
     if (id === 'ai-workspaces') return settings.aiShareFolders.length === 0;
-    if (!setupId || setupId === 'cloud-offload') return false;
+    if (!setupId) return false;
     const { state, reason } = evaluateSetup(setupId, settings, { existingFolders: input.existingFolders });
     // Whether a connection still answers is not looked at here, so nothing is said about it.
     if (state === 'not-set-up' || reason === 'incomplete' || reason === 'missing-folder') return true;

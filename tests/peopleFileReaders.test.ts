@@ -53,6 +53,7 @@ const READERS: Record<string, Reader> = {
     'src/services/rhythm/personNotes.ts': { count: 1, guarded: true },
     'src/services/rhythm/raiseTopic.ts': { count: 1, why: 'compares note paths to find a name taken in other capitals; reads no text, and a people file is not in the people folder' },
     'src/services/filing/noteLinkHandler.ts': { count: 1, why: BY_PROPERTY },
+    'src/services/guide/guideNote.ts': { count: 1, why: MD_FOLDERS },
     'src/services/inboxSweep/sweepCommit.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/join/meetingHold.ts': { count: 1, why: 'leaves people files out by name before it looks at a note' },
     'src/services/meetingPipeline/join/latePages.ts': { count: 2, why: 'takes pictures by their extension, and reads the links of meeting notes from the metadata cache' },
