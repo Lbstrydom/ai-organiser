@@ -2389,7 +2389,8 @@ export default class AIOrganiserPlugin extends Plugin {
             jobs: () => this.openCommandPicker(undefined, ['jobs']),
             browse: () => this.openCommandPicker(undefined, ['all']),
             seen: (summarised, wanted) => {
-                const list = summarised && !this.settings.wantListSeen;
+                // Also when somebody ticked something in "Help me choose" and left before a summary: what was ticked is not dropped without a word.
+                const list = (summarised || wanted.size > 0) && !this.settings.wantListSeen;
                 if (this.settings.welcomeSeen && !list) return;
                 this.settings.welcomeSeen = true;
                 if (list) this.settings.wantListSeen = true;
@@ -2399,7 +2400,7 @@ export default class AIOrganiserPlugin extends Plugin {
         }).open();
     }
 
-    /** "What do you want to do?": once after the first summary, and from the settings. */
+    /** "What do you want to do?": once after the first use, and from the settings. */
     public openWantList(also?: ReadonlySet<WantId>): void {
         new WantListModal(this.app, this, also).open();
     }

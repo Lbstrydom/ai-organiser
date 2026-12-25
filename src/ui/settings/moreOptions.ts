@@ -18,7 +18,7 @@ export const RARE_ROWS: Readonly<Record<string, Names>> = {
     'sub-semantic-search': (t) => { const a = t.settings.semanticSearch; return [a.indexAttachmentText.name, a.useSharedExcludedFolders.name, a.chatExportFolder, a.ragContextChunks.name, a.relatedNotesCount.name]; },
     'sub-visual-search': (t) => { const a = t.settings.visualSearch; return [a.maxPagesLabel]; },
     'ai-chat': (t) => { const a = t.settings.aichat; return [a.chatRootFolderTitle, a.chatRetentionTitle]; },
-    'sub-research': (t) => { const a = t.settings.research; return [a.claudeMaxSearches, a.preferredSites, a.excludedSites, a.outputFolder, a.webUnlockerKey, a.scrapingBrowserUrl, a.citationStyle, a.vaultPrecheck, a.perspectives, a.perspectivePreset, a.zotero]; },
+    'sub-research': (t) => { const a = t.settings.research; return [a.claudeMaxSearches, a.preferredSites, a.excludedSites, a.outputFolder, a.webUnlockerKey, a.scrapingBrowserUrl, a.citationStyle, a.vaultPrecheck, a.perspectives, a.perspectivePreset, a.perspectiveCustom, a.zotero, a.zoteroCollection]; },
     'sub-newsletter': (t) => { const a = t.settings.newsletter; return [a.fetchLimit, a.outputFolder, a.homeRegion, a.storyMemory, a.readMode, a.forgetRead, a.markCaughtUp, a.briefCutoffHour, a.briefCutoffMinute, a.autoTag, a.resetHistory]; },
     'sub-kindle': (t) => { const a = t.settings.kindle; return [a.amazonEmail, a.amazonPassword, a.outputFolder, a.highlightStyle, a.groupByColor, a.includeCoverImage, a.autoTag]; },
     'sub-audio-narration': (t) => { const a = t.settings.audioNarration; return [a.outputFolder, a.embedInNote, a.modes.codeBlockLabel, a.modes.tableLabel, a.modes.imageLabel, a.defaultPlaybackSpeed, a.enhancement.label]; },

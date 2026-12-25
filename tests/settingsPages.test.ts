@@ -54,8 +54,19 @@ describe('leaving the settings', () => {
         expect(document.activeElement).toBe(elsewhere);
         await tab.render();
         await flushRender();
-        expect(el.querySelector('h2')!.textContent).toBe(p.home.uses);
+        expect(el.querySelector('h2')).toBeNull();
+        expect(doorOf(el, 'more')).not.toBeNull();
     });
+});
+
+it('with Azure, "Specialist providers" says what Azure cannot do as well', async () => {
+    const { el, show } = await open({ cloudServiceType: 'azure-openai' });
+    await show('your-ai');
+    const part = el.querySelector('[data-section-id="specialist-providers"]')!;
+    const row = Array.from(part.querySelectorAll('.setting-item')).find((r) => r.querySelector('.setting-item-name')?.textContent === en.aiJobs.names.recordings)!;
+    const says = row.querySelector('.setting-item-description')!.textContent!;
+    expect(says).not.toBe('');
+    expect(says).not.toBe(en.yourAi.by.replace('{company}', 'Azure'));
 });
 
 describe('nothing is lost', () => {
@@ -77,7 +88,7 @@ describe('nothing is lost', () => {
     }, 60000);
 
     it('every row that is put behind "More options" is drawn under that name', async () => {
-        const { el, show } = await open();
+        const { el, show } = await open({ researchPerspectivePreset: 'custom', enableResearchZoteroIntegration: true });
         const inFold: Record<string, string[]> = {};
         for (const page of SETTINGS_PAGES) {
             await show(page.id);

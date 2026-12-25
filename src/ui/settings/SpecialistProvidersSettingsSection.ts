@@ -36,18 +36,13 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         // === YOUTUBE (Gemini) — visible in all modes (Azure has no YouTube path) ===
         await this.renderYouTubeProvider(hasSecretStorage, mainProvider);
 
-        if (isAzureMode(this.plugin.settings)) {
-            // In Azure mode, Audio / PDF / Embeddings route through Azure
-            // automatically — replace their provider dropdowns with a read-only
-            // "Handled automatically by Azure" status. NOT a fallback: these are
-            // genuinely served by the configured Azure resource.
-            this.renderAzureAutoStatus();
-        } else {
-            const facts = await readAiFacts(this.plugin);
-            if (facts.ok) {
-                this.renderPdfProvider(facts.value);
-                this.renderAudioProvider(facts.value);
-            } else this.containerEl.createEl('p', { text: t.yourAi.unreadable });
+        const facts = await readAiFacts(this.plugin);
+        if (!facts.ok) this.containerEl.createEl('p', { text: t.yourAi.unreadable });
+        // In Azure the company's resource does these; what it cannot do, or what goes elsewhere, is said as well. Each is changed under "Your AI" or "AI provider".
+        else if (isAzureMode(this.plugin.settings)) this.renderAzureStatus(facts.value);
+        else {
+            this.renderPdfProvider(facts.value);
+            this.renderAudioProvider(facts.value);
         }
 
         // === AUDIT (Any provider, Opus recommended) ===
@@ -57,15 +52,10 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
     // ─── Azure auto-routing status (Audio / PDF / Embeddings) ───────────
 
     /** Read-only status replacing Audio/PDF/Embeddings dropdowns in Azure mode. */
-    private renderAzureAutoStatus(): void {
-        const az = this.plugin.t.settings.llm.azure;
-        const box = this.containerEl.createDiv({ cls: 'ai-organiser-azure-auto-status' });
-        box.createEl('strong', { text: az.handledByAzureHeading });
-        box.createEl('p', { text: az.handledByAzureDesc, cls: 'setting-item-description' });
-        const list = box.createEl('ul');
-        list.createEl('li', { text: az.autoAudio, cls: 'setting-item-description' });
-        list.createEl('li', { text: az.autoPdf, cls: 'setting-item-description' });
-        list.createEl('li', { text: az.autoEmbeddings, cls: 'setting-item-description' });
+    private renderAzureStatus(facts: AiFacts): void {
+        for (const job of ['recordings', 'pdf', 'search'] as const) {
+            new Setting(this.containerEl).setName(this.plugin.t.aiJobs.names[job]).setDesc(this.whoText(job, facts));
+        }
     }
 
     // ─── YouTube (Gemini) ───────────────────────────────────────────────
@@ -199,12 +189,16 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
     // ─── One company for one job ────────────────────────────────────────
 
     /** Who does the job now, as the job itself decides it; a stored key alone proves nothing. */
-    private renderWho(job: AiJobId, facts: AiFacts): void {
+    private whoText(job: AiJobId, facts: AiFacts): string {
         const { t } = this.plugin;
         const answer = answerJob(job, facts);
-        const by = answer.now && answer.now !== 'azure' ? t.yourAi.by.replace('{company}', companyName(answer.now.company, true)) : jobNeedText(t, answer);
+        if (!answer.now) return jobNeedText(t, answer);
+        return t.yourAi.by.replace('{company}', answer.now === 'azure' ? 'Azure' : companyName(answer.now.company, true));
+    }
+
+    private renderWho(job: AiJobId, facts: AiFacts): void {
         this.containerEl.createDiv({ cls: 'ai-organiser-settings-status' })
-            .createEl('span', { text: by, cls: answer.now ? 'ai-organiser-status-success' : 'ai-organiser-status-warning' });
+            .createEl('span', { text: this.whoText(job, facts), cls: answerJob(job, facts).now ? 'ai-organiser-status-success' : 'ai-organiser-status-warning' });
     }
 
     /** The key for a chosen company, when the job has none that it can use. */

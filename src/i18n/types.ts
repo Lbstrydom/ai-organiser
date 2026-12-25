@@ -174,11 +174,6 @@ export interface Translations {
                 providerAzureClaude: string;
                 providerAzureOpenAI: string;
                 useDifferentProvider: string;
-                handledByAzureHeading: string;
-                handledByAzureDesc: string;
-                autoAudio: string;
-                autoPdf: string;
-                autoEmbeddings: string;
                 youtubeSeparateNote: string;
                 perDeploymentRpm: string;
                 perDeploymentRpmDesc: string;

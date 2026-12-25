@@ -52,6 +52,9 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     showPage(page: SettingsPageId | null): void {
         this.page = page;
         this.target = null;
+        // What was to be asked or focused on the other page is over.
+        this.yourAi.ask = [];
+        this.yourAi.focus = null;
     }
 
     go(page: SettingsPageId | null): void {

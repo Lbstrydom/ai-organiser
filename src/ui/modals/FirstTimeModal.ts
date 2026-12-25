@@ -45,7 +45,7 @@ export class FirstTimeModal extends Modal {
     /** Drawn again when what the person typed changed, and after a check. */
     private idleButtons: () => void = () => undefined;
     private summarised = false;
-    /** What was ticked in "Help me choose". Only for the advice: nothing is stored or turned on. */
+    /** What was ticked in "Help me choose". Used for the advice; when this window closes, the list of ticks opens with them for a new install. */
     private readonly wanted = new Set<WantId>();
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly actions: FirstTimeActions) {

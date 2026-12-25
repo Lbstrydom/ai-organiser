@@ -105,10 +105,11 @@ export class SettingsFinder {
             logger.error('Settings', 'The settings could not be read for the search', error);
             // The next letter tries again.
             if (this.index === reading) this.index = null;
-            return [];
+            return null;
         });
         // Newer letters, or another page: that search draws itself.
         if (query !== this.query.trim() || !el.isConnected) return;
+        if (!index) { status.setText(this.plugin.t.yourAi.unreadable); return; }
         const t = this.plugin.t.settingsSearch;
         const { lines, named } = findLines(index, query, t.synonyms);
         const gone = goneLines(t.gone, query, named);

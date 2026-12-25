@@ -410,7 +410,6 @@ export interface AIOrganiserSettings {
     // === FEATURE TOGGLES (outer feature flags — distinct from inner enable* configs) ===
     /** Per-feature on/off. Absent/undefined entries resolve to the registry's defaultOn (FT-3 coalesce). */
     featureFlags: Partial<Record<FeatureId, boolean>>;
-    /** Once-only marker for the first-run "new Features section" Notice (L2). */
 
     // === PROTECTED FOLDERS (F1) ===
     /** Folders the plugin never modifies, renames, trashes or creates inside. Empty = no protection
