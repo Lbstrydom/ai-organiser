@@ -433,7 +433,7 @@ describe('ResearchUsageService', () => {
         expect(mockApp.vault.rename).toHaveBeenCalled();
     });
 
-    it('writes nothing over a file that cannot be read now, and reads it again the next time', async () => {
+    it('writes nothing over a file that cannot be read now, reads it again the next time, and loses no count', async () => {
         const month = new Date().toISOString().slice(0, 7);
         mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
         mockApp.vault.read.mockRejectedValueOnce(new Error('locked'))
@@ -442,7 +442,8 @@ describe('ResearchUsageService', () => {
         await service.recordOperation('brightdata-serp');
         expect(mockApp.vault.modify).not.toHaveBeenCalled();
         await service.recordOperation('brightdata-serp');
-        expect(service.getLedger().totals.operations).toBe(6);
+        expect(service.getLedger().totals.operations).toBe(7);
+        expect(service.getLedger().byProvider['brightdata-serp'].count).toBe(2);
         expect(mockApp.vault.modify).toHaveBeenCalledTimes(1);
     });
 

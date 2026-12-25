@@ -606,8 +606,10 @@ export default class AIOrganiserPlugin extends Plugin {
                 await this.saveSettings();
             } catch (err) {
                 // Full-snapshot revert (cascade-safe), unless something else has set the flags since.
-                if (this.settings.featureFlags === newFlags) this.settings.featureFlags = prev;
-                if (this.settings.aiJobsLeftOut === leftOut) this.settings.aiJobsLeftOut = wasLeftOut;
+                if (this.settings.featureFlags === newFlags) {
+                    this.settings.featureFlags = prev;
+                    if (this.settings.aiJobsLeftOut === leftOut) this.settings.aiJobsLeftOut = wasLeftOut;
+                }
                 logger.error('Core', 'Failed to persist feature flags — reverted', err);
                 await this.settingTab?.render();
                 new Notice(this.t.features.saveError, 6000);

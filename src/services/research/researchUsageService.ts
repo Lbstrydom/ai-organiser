@@ -54,6 +54,22 @@ function isLedger(value: unknown): value is UsageLedger {
         && Object.values(dailyCounts ?? {}).every((day: unknown) => typeof day === 'object' && day !== null);
 }
 
+/** What the file holds and what was counted while it could not be read. */
+function added(kept: UsageLedger, more: UsageLedger): UsageLedger {
+    const sum = { ...kept, totals: { ...kept.totals }, byProvider: { ...kept.byProvider }, dailyCounts: { ...kept.dailyCounts } };
+    sum.totals.estimatedUsd += more.totals.estimatedUsd;
+    sum.totals.operations += more.totals.operations;
+    for (const [name, { count, estimatedUsd }] of Object.entries(more.byProvider)) {
+        const was = sum.byProvider[name] ?? { count: 0, estimatedUsd: 0 };
+        sum.byProvider[name] = { count: was.count + count, estimatedUsd: was.estimatedUsd + estimatedUsd };
+    }
+    for (const [day, counts] of Object.entries(more.dailyCounts ?? {})) {
+        sum.dailyCounts[day] = { ...sum.dailyCounts[day] };
+        for (const [name, count] of Object.entries(counts)) sum.dailyCounts[day][name] = (sum.dailyCounts[day][name] ?? 0) + count;
+    }
+    return sum;
+}
+
 export class ResearchUsageService {
     private ledger: UsageLedger;
     private readonly filePath: string;
@@ -74,11 +90,11 @@ export class ResearchUsageService {
     /** Ensure ledger is loaded from disk, once: two operations at the same time wait for the same reading. */
     ensureLoaded(): Promise<void> {
         return this.loading ??= this.loadLedger().then((ledger) => {
-            this.unreadable = ledger === null;
             // Not read now: count on in memory, write nothing over the file, and read it again the next time.
-            if (ledger === null) this.loading = null;
-            else this.ledger = ledger;
+            this.unreadable = ledger === null;
             this.checkMonthRollover();
+            if (ledger === null) this.loading = null;
+            else if (ledger.month === this.ledger.month) this.ledger = added(ledger, this.ledger);
         });
     }
 
