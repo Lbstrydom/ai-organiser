@@ -241,6 +241,16 @@ describe('opening the page', () => {
     });
 });
 
+describe('set up wrongly', () => {
+    it('Azure without its key: every line is there and says what is missing', async () => {
+        const ui = await open({ settings: { ...AZURE }, secrets: {} }, { auto: true });
+        expect(ui.text()).not.toContain(t.unreadable);
+        expect(ui.state('text')).toContain(t.missing);
+        expect(ui.state('pdf')).toContain(t.missing);
+        expect(http).not.toHaveBeenCalled();
+    });
+});
+
 describe('a key that is missing', () => {
     it('is entered at the job, asked, stored and used; the same key does the others too', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude', embeddingProvider: 'openai' }, secrets: keyOf('claude') });

@@ -219,8 +219,10 @@ const ASK: Record<AiJobId, (plugin: AIOrganiserPlugin) => Promise<JobAsk | null>
         const config = await getPdfProviderConfig(plugin);
         if (!config) return null;
         if (pdfUsesMainService(plugin.settings, config)) {
+            // While nothing is set up, or set up wrongly, a service stands in that nobody can ask.
             const main = plugin.llmService as CloudLLMService;
-            return { use: main.use('pdf'), kind: 'pdf', ask: () => readTest(main, 'pdf') };
+            const use = (main as Partial<CloudLLMService>).use?.('pdf');
+            return use ? { use, kind: 'pdf', ask: () => readTest(main, 'pdf') } : null;
         }
         const service = await pdfServiceFor(plugin.app, config);
         return {

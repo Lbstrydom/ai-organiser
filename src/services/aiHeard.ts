@@ -70,20 +70,24 @@ export class AiHeardStore {
     private unsaved: Stored = {};
     /** The last reading failed. Writing then would put the few results of now in the place of all the earlier ones. */
     private unreadable = false;
-    /** Tests without an answer that could not be written. */
-    private silent: Silent = {};
+    private unwritable = false;
+    /** All tests without an answer, while they could not be written. */
+    private silent: Silent | null = null;
 
     /** `noAnswers`: why the last test of something said nothing, so that it is not tested again by itself. */
     constructor(private readonly storage: HeardStorage, private readonly now: () => number = Date.now, private readonly noAnswers?: HeardStorage) {}
 
     private silence(): Silent {
+        if (this.silent) return this.silent;
         try {
             const value = this.noAnswers?.load();
             const stored = typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.entries(value as Record<string, Partial<Silent[string]> | null>) : [];
-            return { ...Object.fromEntries(stored.filter((entry): entry is [string, Silent[string]] => typeof entry[1]?.at === 'number' && isUnclear(entry[1].why))), ...this.silent };
+            return Object.fromEntries(stored.filter((entry): entry is [string, Silent[string]] => typeof entry[1]?.at === 'number' && isUnclear(entry[1].why)));
         } catch (error) {
             logger.warn('AI', 'The tests without an answer could not be read', error);
-            return this.silent;
+            // From here on this session keeps its own, and does not write over what could not be read.
+            this.unwritable = true;
+            return {};
         }
     }
 
@@ -92,9 +96,9 @@ export class AiHeardStore {
         if (!was && !why) return;
         const next: Silent = Object.fromEntries([...(why ? [[mark, { at: this.now(), why }] as const] : []), ...Object.entries(others)].slice(0, KEPT));
         try {
-            if (!this.noAnswers) throw new Error('no storage');
+            if (!this.noAnswers || this.unwritable) throw new Error('no storage');
             this.noAnswers.save(next);
-            this.silent = {};
+            this.silent = null;
         } catch {
             this.silent = next;
         }

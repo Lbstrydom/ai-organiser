@@ -104,3 +104,39 @@ describe('listening', () => {
         expect(later).toHaveBeenCalledWith(USE, 'busy');
     });
 });
+
+describe('a test without an answer', () => {
+    const silent = () => {
+        const w = world();
+        let kept: unknown = null;
+        const box = { load: vi.fn((): unknown => kept), save: vi.fn((v: unknown) => { kept = structuredClone(v); }) };
+        return { box, open: () => new AiHeardStore(w.storage, () => w.clock.now, box), raw: () => JSON.stringify(kept) };
+    };
+    it('is kept for exactly that set-up, also after a restart, until there is an answer', async () => {
+        const w = silent();
+        await w.open().noteUnclear(USE, 'busy');
+        expect(await w.open().unclearOf(USE)).toBe('busy');
+        expect(await w.open().unclearOf({ ...USE, key: 'other' })).toBeNull();
+        expect(w.raw()).not.toMatch(/SECRET|example|openai/);
+        await w.open().note(USE, null, true);
+        expect(await w.open().unclearOf(USE)).toBeNull();
+    });
+    it('one that was answered does not come back when that cannot be written', async () => {
+        const w = silent();
+        const store = w.open();
+        await store.noteUnclear(USE, 'busy');
+        w.box.save.mockImplementation(() => { throw new Error('full'); });
+        await store.note(USE, null, true);
+        expect(await store.unclearOf(USE)).toBeNull();
+    });
+    it('what cannot be read is not written over', async () => {
+        const w = silent();
+        await w.open().noteUnclear(USE, 'busy');
+        const before = w.raw();
+        w.box.load.mockImplementationOnce(() => { throw new Error('locked'); });
+        const store = w.open();
+        await store.noteUnclear({ ...USE, job: 'pdf' }, 'busy');
+        expect(await store.unclearOf({ ...USE, job: 'pdf' })).toBe('busy');
+        expect(w.raw()).toBe(before);
+    });
+});

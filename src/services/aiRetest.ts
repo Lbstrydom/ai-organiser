@@ -35,11 +35,13 @@ export class AiRetest {
     /** What did the jobs when a window opened, or after the last change. */
     private known: Promise<Uses | null> | null = null;
     /** The key that was stored last: entering the same one again asks again. */
-    private entered = '';
+    private entered = new Set<string>();
     private timer: number | null = null;
     private typing: HTMLElement | null = null;
     /** Something changed while somebody was typing. */
     private wanted = false;
+    /** The first tests wait for the same reason. */
+    private firstWanted = false;
     private doc: Document | null = null;
     private run: { abort: AbortController; news: Retest } | null = null;
     /** The latest tests, down to the note of the last answer. */
@@ -63,6 +65,7 @@ export class AiRetest {
             this.doc?.removeEventListener('input', this.onInput, true);
             this.doc?.removeEventListener('focusout', this.onLeave, true);
             this.typing = null;
+            this.firstWanted = false;
             const { known } = this;
             this.known = null;
             if (this.wanted || this.timer !== null) this.compare(known);
@@ -72,17 +75,19 @@ export class AiRetest {
     /** A setting or a key was stored on this device. */
     changed(key = ''): void {
         if (this.listeners.size === 0) return;
-        if (key) this.entered = key;
+        if (key) this.entered.add(key);
         this.wanted = true;
         this.wait();
     }
 
     /** "Your AI" is open: what is set up and was never tested as it is now is tested, once. While other tests run nothing starts; the page looks again when they end. */
     first(): void {
+        this.firstWanted = false;
         this.queue = this.queue.then(async () => {
             if (this.run || this.listeners.size === 0) return;
             await this.ended;
             const look = await lookAtAi(this.plugin);
+            if (this.typingAgain(() => { this.firstWanted = true; })) return;
             const lines = look?.lines.filter((line) => line.toTest) ?? [];
             if (lines.length > 0 && this.listeners.size > 0) this.start(lines.map((line) => line.job), [], new Set(lines.map((line) => line.job)));
         }).catch((error: unknown) => logger.error('AI', 'What is set up could not be tested', error));
@@ -108,12 +113,20 @@ export class AiRetest {
     private readonly onLeave = (): void => {
         this.typing = null;
         if (this.wanted) this.wait();
+        if (this.firstWanted) this.first();
     };
 
     /** A key field that was stored with Enter is empty again. */
     private isTyping(): boolean {
         const field = this.typing as HTMLInputElement | null;
         return !!field?.isConnected && !(field.type === 'password' && field.value === '');
+    }
+
+    /** Half an address must not be asked: what was wanted waits until the field is left. */
+    private typingAgain(later: () => void): boolean {
+        if (!this.isTyping()) return false;
+        later();
+        return true;
     }
 
     private wait(): void {
@@ -129,16 +142,17 @@ export class AiRetest {
         this.wanted = false;
         if (this.timer !== null) window.clearTimeout(this.timer);
         this.timer = null;
-        const key = this.entered;
-        this.entered = '';
-        this.queue = this.queue.then(() => this.testChanged(before, key))
+        const keys = this.entered;
+        this.entered = new Set();
+        this.queue = this.queue.then(() => this.testChanged(before, keys))
             .catch((error: unknown) => logger.error('AI', 'What changed could not be tested', error));
     }
 
-    private async testChanged(last: Promise<Uses | null> | null, key: string): Promise<void> {
+    private async testChanged(last: Promise<Uses | null> | null, keys: ReadonlySet<string>): Promise<void> {
         const from = last ?? this.known;
         const uses = await this.look();
         const before = await from;
+        if (this.typingAgain(() => { for (const key of keys) this.entered.add(key); this.wanted = true; })) return;
         // Unknown before or now: nothing is asked on a guess.
         if (!uses) return;
         if (!last && this.known) this.known = Promise.resolve(uses);
@@ -148,7 +162,7 @@ export class AiRetest {
         const jobs = shown.filter((job) => {
             const use = uses.get(job);
             const was = before.get(job);
-            return use && (!was || markOf(use) !== markOf(was) || (key !== '' && use.key === key));
+            return use && (!was || markOf(use) !== markOf(was) || keys.has(use.key));
         });
         if (jobs.length === 0) return;
         // An older test that is still running and is not about something that changed goes on in this one.

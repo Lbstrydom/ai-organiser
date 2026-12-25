@@ -77,5 +77,6 @@ it('every job says what its test sends, and every reason for "no result" has its
     const [line] = (await lookAtAi(plugin))?.lines ?? [];
     const texts = (['busy', 'no-connection', 'no-video', 'test-refused', 'loading', 'stopped'] as const).map((unclear) => lineText(en, { ...line, state: 'no-answer', unclear }, false));
     expect(new Set(texts).size).toBe(6);
-    for (const text of texts) expect(text).not.toContain(en.guidance.unknown.message);
+    const codes = ['ai-busy', 'ai-no-connection', 'ai-test-no-video', 'ai-test-refused', 'ai-test-loading', 'ai-test-stopped'] as const;
+    texts.forEach((text, i) => expect(text).toContain(en.guidance[codes[i]].message));
 });

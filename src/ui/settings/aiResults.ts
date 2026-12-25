@@ -43,10 +43,15 @@ export function sentText(t: Translations['yourAi'], jobs: readonly AiJobId[]): s
     return parts.length > 0 ? `${parts.join(', ')} ${t.sends.and} ${last}` : last ?? '';
 }
 
+/** The latest drawing in a place: an earlier one that is still looking things up gives way. */
+const latest = new WeakMap<HTMLElement, object>();
+
 /** One line per job that was tested because of a change. `place` keeps its element, so that a screen reader hears what is new. */
 export async function drawResults(plugin: AIOrganiserPlugin, place: HTMLElement, run: Retest): Promise<void> {
     const { t } = plugin;
     if (run.changed.length === 0) return;
+    const mine = {};
+    latest.set(place, mine);
     let facts: AiFacts;
     let lines: AiLine[];
     try {
@@ -58,6 +63,7 @@ export async function drawResults(plugin: AIOrganiserPlugin, place: HTMLElement,
         logger.warn('Settings', 'What was tested could not be shown'); // no error text: it could hold an address or a key
         return;
     }
+    if (latest.get(place) !== mine) return;
     place.empty();
     place.addClass('ai-organiser-tested');
     place.createDiv({ text: run.changed.some((job) => run.waiting.has(job)) ? t.yourAi.testing : t.yourAi.tested, cls: 'ai-organiser-tested-title' });

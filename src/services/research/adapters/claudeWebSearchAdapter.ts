@@ -258,7 +258,9 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
             use = this.use(apiKey);
             sentDynamic = !!headers['anthropic-beta'];
             const response = await send(headers, { ...body, ...fields });
-            if (!options?.test) heard(use, response.searchFailure ?? null);
+            // An answer without a search says nothing about the search.
+            const searched = response.searchCount > 0 || response.searchResults.length > 0 || searchOutcome(response.rawContent ?? []).ran;
+            if (!options?.test && (searched || response.searchFailure)) heard(use, response.searchFailure ?? null);
             return this.constrain(response, options);
         };
         const told = (error: unknown): unknown => {

@@ -102,7 +102,7 @@ describe('while somebody is typing', () => {
     it('half an address gets no key; leaving the field tests the whole one, once', async () => {
         const { plugin, save, last } = await open({ settings: { ...AZURE, azureOpenAIEndpoint: '', embeddingProvider: 'openai' }, secrets: AZURE_KEYS });
         const address = field();
-        for (const part of ['https://b', 'https://b.openai', 'https://b.openai.azure.com']) {
+        for (const part of ['https://example', 'https://example-resource.openai', 'https://example-resource.openai.azure.com']) {
             write(address, part);
             plugin.settings.azureOpenAIEndpoint = part;
             await save();
@@ -112,7 +112,22 @@ describe('while somebody is typing', () => {
         leave(address);
         await later();
         expect(last()?.jobs).toContain('search');
-        expect(new Set(http.mock.calls.map(([req]) => host(req as Sent)))).toEqual(new Set(['b.openai.azure.com']));
+        expect(new Set(http.mock.calls.map(([req]) => host(req as Sent)))).toEqual(new Set(['example-resource.openai.azure.com']));
+    });
+    it('typing again while it looks up what changed: nothing is sent until the field is left', async () => {
+        const { plugin, save } = await open({ settings: { ...AZURE, azureOpenAIEndpoint: '', embeddingProvider: 'openai' }, secrets: AZURE_KEYS });
+        const address = field();
+        plugin.settings.azureOpenAIEndpoint = 'https://example-resource.openai.azure.com';
+        const find = plugin.secretStorageService.getSecret.bind(plugin.secretStorageService);
+        const slow = vi.spyOn(plugin.secretStorageService, 'getSecret').mockImplementation(async (id: string) => { write(address, 'https://ex'); return find(id); });
+        await save();
+        await later(3000);
+        expect(slow).toHaveBeenCalled();
+        expect(http).not.toHaveBeenCalled();
+        slow.mockRestore();
+        leave(address);
+        await later();
+        expect(http).toHaveBeenCalled();
     });
     it('a key that was stored with Enter is tested although its field still has the focus', async () => {
         const { plugin, last } = await open(CLAUDE);
