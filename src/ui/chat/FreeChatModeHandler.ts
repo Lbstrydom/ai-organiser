@@ -116,7 +116,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
     /** The files being read for this chat. */
     private attaching: Promise<unknown> = Promise.resolve();
     /** Files that were asked for and could not be read: the AI is told, so it does not answer as if it had them. */
-    private readonly unread = new Set<string>();
+    private readonly unread = new Set<string>(); // by path
     private closed = false;
 
     isAvailable(_ctx: ModalContext): boolean {
@@ -484,10 +484,10 @@ export class FreeChatModeHandler implements ChatModeHandler {
     private async readAndAttach(file: TFile, ctx: ModalContext, callbacks: Pick<ActionCallbacks, 'notify'>): Promise<void> {
         if (this.attachments.some(a => a.path === file.path)) return;
         try {
-            this.unread.add(file.name);
+            this.unread.add(file.path);
             const read = await this.readVaultAttachment(file);
             // Asked for twice: the first one that was read is enough
-            if (this.closed || this.attachments.some(a => a.path === file.path)) { this.unread.delete(file.name); return; }
+            if (this.closed || this.attachments.some(a => a.path === file.path)) { this.unread.delete(file.path); return; }
             if (!read.ok) {
                 callbacks.notify(this.attachmentMessage(ctx, file.name, read.error));
                 return;
@@ -497,7 +497,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
                 callbacks.notify(this.attachmentMessage(ctx, file.name, 'attachment-empty'));
                 return;
             }
-            this.unread.delete(file.name);
+            this.unread.delete(file.path);
             if (text.length > this.getMaxAttachmentChars(ctx)) {
                 await this.handleLargeAttachment(file.name, file.path, text, file.stat.mtime, ctx, callbacks);
             } else {
