@@ -48,6 +48,8 @@ import { ACTION_BY_ID, ACTIONS, actionName } from '../src/core/actionRegistry';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
+import type { PickerContextItem } from '../src/ui/modals/CommandPickerModal';
+import { prepareActionSearch, searchActions } from '../src/ui/modals/commandPickerViewModel';
 import { rowNameKey } from '../src/core/menuNames';
 import type { MenuFact } from '../src/core/menuGroups';
 import { LINK_NOTE_MAX_SIZE, TextMarks } from '../src/services/textMarks';
@@ -460,11 +462,13 @@ describe('the approved menu', () => {
         const touch = drawn(open[what]());
         expect(touch.slice(1)).toEqual([...rows, '—', last, "What's waiting, in all notes (5)"]);
     });
-    it('the search of the full window finds a row by its old name too', () => {
+    it('the search of the full window finds a row by its old name too', async () => {
+        const { buildCommandCategories } = await vi.importActual<typeof import('../src/ui/modals/CommandPickerModal')>('../src/ui/modals/CommandPickerModal');
         const w = world(ALL, 'Note.md');
-        const row = (id: string) => (w.searchAll('Note.md').find((x) => x.id === id) as unknown as { title: string; aliases: string[] });
-        expect(row('chat-with-ai')).toMatchObject({ title: 'Ask about this note' });
-        expect(row('chat-with-ai').aliases).toContain(actionName(en, 'chat-with-ai'));
+        const items = w.searchAll('Note.md') as unknown as PickerContextItem[];
+        const search = prepareActionSearch(buildCommandCategories(en, vi.fn(), [], { context: { label: 'Note', items } }));
+        const { ready } = searchActions(search, actionName(en, 'chat-with-ai'), null, () => true).parts;
+        expect(ready.map((r) => r.command.name)).toContain('Ask about this note');
     });
 });
 
