@@ -2198,11 +2198,17 @@ export default class AIOrganiserPlugin extends Plugin {
                     return;
                 }
             }
-            const { commands } = this.app as App & { commands: { commands?: Record<string, unknown>; executeCommandById: (id: string) => unknown } };
+            const { commands } = this.app as App & { commands: { commands?: Record<string, { checkCallback?: (checking: boolean) => unknown } | undefined>; executeCommandById: (id: string) => void } };
+            const w = this.t.pluginMenu.window;
             // A favourite of a setting that is off now, or a feature turned off behind this window
-            if (commands.commands && !(commandId in commands.commands)) { new Notice(this.t.pluginMenu.window.notNow, 6000); return; }
-            // Registered, but not for what is open: without a word the window would just close
-            if (commands.executeCommandById(commandId) === false) new Notice(this.t.pluginMenu.window.notForThis, 8000);
+            if (commands.commands && !(commandId in commands.commands)) { new Notice(w.notNow, 6000); return; }
+            // Registered, but not for what is open: Obsidian would do nothing and say nothing
+            if (commands.commands?.[commandId]?.checkCallback?.(true) === false) {
+                const def = ACTION_BY_ID.get(commandId.replace(/^ai-organiser:/, ''));
+                new Notice(def && readsOpenNote(def) ? w.notForThis : w.notNow, 8000);
+                return;
+            }
+            commands.executeCommandById(commandId);
         };
         const model = buildWindow({
             t: this.t,

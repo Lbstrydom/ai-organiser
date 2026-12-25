@@ -307,6 +307,15 @@ describe('a note that is not open', () => {
         // This one is offered by its feature, bound to the clicked note
         expect(without.filter((id) => id !== 'regenerate-meeting-summary').sort()).toEqual(Object.keys(STAYS).sort());
     });
+    it('an action that does not fit the open note, or whose setting is off, says so and does not run', () => {
+        const w = world(NOTES, 'Note.md');
+        w.hotkey();
+        clearMockNotices();
+        given.execute!('ai-organiser:share-meeting');
+        given.execute!('ai-organiser:write-agent-instructions');
+        expect(mockNotices).toEqual([en.pluginMenu.window.notForThis, en.pluginMenu.window.notNow]);
+        expect(w.executed).toEqual([]);
+    });
     it('the full window for it: an action found by searching runs on it too, and one that cannot says so', async () => {
         const w = world(NOTES, 'Note.md');
         w.searchAll('Inbox/Idea.md');
