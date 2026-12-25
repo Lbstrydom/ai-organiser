@@ -157,7 +157,7 @@ describe('sources that fail', () => {
         const { el } = await open();
         await press(el, 'Start weekly review');
         for (let i = 0; i < 3; i++) await press(el, 'Next');
-        expect(el.textContent).toContain('Your sweep report could not be read.');
+        expect(el.textContent).toContain('Your task report could not be read.');
         expect(el.querySelector('ul')).toBeNull();
         const before = calls.load;
         data = goodData();
@@ -170,10 +170,10 @@ describe('sources that fail', () => {
         const { el } = await open();
         await press(el, 'Start weekly review');
         for (let i = 0; i < 4; i++) await press(el, 'Next');
-        expect(el.textContent).toContain('Your sweep report could not be read, so some of these may have a next action there.');
+        expect(el.textContent).toContain('Your task report could not be read, so some of these may have a next action there.');
         await press(el, 'Next');
         await press(el, 'Next');
-        expect(el.textContent).toContain('Waiting for others: could not be checked, Projects: sweep report could not be read, 2 agendas');
+        expect(el.textContent).toContain('Waiting for others: could not be checked, Projects: task report could not be read, 2 agendas');
     });
 });
 
@@ -352,7 +352,7 @@ describe('cluster G review fixes', () => {
         await press(el, 'Start weekly review');
         for (let i = 0; i < 6; i++) await press(el, 'Next');
         const end = el.querySelector('.ai-organiser-review-body')!.textContent;
-        expect(end).toBe('Still open: 2 things waiting in your inbox, 1 note set aside, 1 meeting waiting for a decision, Projects: sweep report could not be read.');
+        expect(end).toBe('Still open: 2 things waiting in your inbox, 1 note set aside, 1 meeting waiting for a decision, Projects: task report could not be read.');
     });
     it('6: Open on a missing note creates nothing and a note that exists opens; a report link resolves first', async () => {
         const { el } = await open();

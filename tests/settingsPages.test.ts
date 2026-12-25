@@ -82,7 +82,9 @@ describe('nothing is lost', () => {
         }
         // Moved on purpose: what asks before it changes a note stands with the privacy settings.
         now['sub-interface'].push(...now['sub-privacy']);
-        const lost = Object.entries(before).flatMap(([id, rows]) => rows.filter((row) => !now[id]?.includes(row)).map((row) => `${id}: ${row}`));
+        const names = new Map([...en.settingsSearch.renamed.flatMap(({ now: name, was }) => was.split(', ').map((x) => [x, name] as const)).concat([['Weekly review, return dates and agendas', 'Weekly review']]),
+            ['Agent index', en.features['agent-index'].label], ['Drive folder inventory', en.features['cloud-inventory'].label]]);
+        const lost = Object.entries(before).flatMap(([id, rows]) => rows.filter((row) => !now[id]?.includes(row) && !now[id]?.includes(names.get(row)!)).map((row) => `${id}: ${row}`));
         // A line without a control: it only said that the brand has a section of its own. The search still answers to its name.
         expect(lost).toEqual(['sub-pres-models: Brand guidelines path']);
     }, 60000);

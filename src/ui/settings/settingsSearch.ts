@@ -31,6 +31,11 @@ export function findLines<E extends SearchEntry>(entries: readonly E[], query: s
     return { lines: found.map((x) => x.entry), named: found[0]?.rank === 0 };
 }
 
+/** The names that a row, or a text that starts with the name of a row, had before. */
+export function namesBefore(renamed: readonly { now: string; was: string }[], text: string): string {
+    return renamed.filter(({ now }) => text === now || text.startsWith(`${now} `)).map(({ was }) => was).join(', ');
+}
+
 /** Settings that the app decides now, by their old names; not beside a setting that has this name today. */
 export function goneLines<G extends { was: string }>(gone: readonly G[], query: string, named: boolean): G[] {
     return named || query.trim().length < 3 ? [] : gone.filter((line) => matchesQuery([line.was], query));

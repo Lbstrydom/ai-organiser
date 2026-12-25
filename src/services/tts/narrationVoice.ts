@@ -21,7 +21,7 @@ export async function resolveNarrationVoice(plugin: AIOrganiserPlugin): Promise<
     let id: string = settings.audioNarrationProvider || 'gemini';
     if (isAzureMode(settings)) {
         const speech = await resolveAzureCapability(plugin, 'tts');
-        if (speech.kind === 'unavailable') return err('Audio narration is not configured for Azure.');
+        if (speech.kind === 'unavailable') return err('Listen to notes is not set up for Azure.');
         // The surface picks the engine (plan D1): in-region Speech and the Azure OpenAI route are never interchanged.
         if (speech.kind === 'azure') id = speech.surface === 'azure-speech' ? 'azure-speech' : 'azure-openai';
     }

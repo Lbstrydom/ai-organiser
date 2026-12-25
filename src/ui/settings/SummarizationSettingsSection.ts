@@ -29,7 +29,7 @@ export class SummarizationSettingsSection extends BaseSettingSection {
     this.personas = await plugin.configService.getSummaryPersonas();
 
     // Main section header
-    this.createSectionHeader(t.title, 'file-text');
+    this.createSectionHeader(this.plugin.t.features.summarize.label, 'file-text');
 
     // On for everybody; shown only to who once turned it off, so that it can be turned on again.
     if (!plugin.settings.enableWebSummarization) new Setting(containerEl)

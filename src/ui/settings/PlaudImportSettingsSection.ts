@@ -29,7 +29,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.plaudImport;
         const s = this.plugin.settings;
         const el = this.containerEl;
-        this.createSectionHeader(t.sectionTitle, 'mic', 2);
+        this.createSectionHeader(this.plugin.t.features['plaud-import'].label, 'mic', 2);
         el.createEl('p', { cls: 'setting-item-description', text: t.settingsIntro });
         if (Platform.isMobile || !this.plugin.plaudImport) {
             el.createEl('p', { cls: 'setting-item-description', text: this.plugin.t.guidance[Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload'].message });

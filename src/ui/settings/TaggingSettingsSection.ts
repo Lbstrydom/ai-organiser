@@ -5,7 +5,7 @@ import { ExcludedFilesModal } from '../modals/ExcludedFilesModal';
 export class TaggingSettingsSection extends BaseSettingSection {
 
     display(): void {
-        this.createSectionHeader(this.plugin.t.settings.tagging.title, 'tag');
+        this.createSectionHeader(this.plugin.t.features.tagging.label, 'tag');
 
         // Max Tags Setting
         new Setting(this.containerEl)

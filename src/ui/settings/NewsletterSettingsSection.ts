@@ -86,7 +86,7 @@ export class NewsletterSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const nl = t.settings.newsletter;
 
-        this.createSectionHeader(nl?.title || 'Newsletter digest', 'mail', 2);
+        this.createSectionHeader(this.plugin.t.features.newsletter.label, 'mail', 2);
 
         if (nl?.description) {
             this.containerEl.createEl('p', {

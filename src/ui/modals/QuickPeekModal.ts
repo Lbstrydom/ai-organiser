@@ -117,7 +117,7 @@ export class QuickPeekModal extends Modal {
         this.contentEl.empty();
 
         // Title
-        this.titleEl.setText('Quick peek');
+        this.titleEl.setText(this.plugin.t.features['quick-peek'].label);
 
         if (this.phase !== 'done') {
             this.renderProgress();

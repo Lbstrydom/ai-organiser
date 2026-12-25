@@ -22,7 +22,7 @@ export class AgentIndexSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const a = t.agentIndex;
         const s = this.plugin.settings;
-        this.createSectionHeader(a.sectionTitle, 'list-tree', 2);
+        this.createSectionHeader(this.plugin.t.features['agent-index'].label, 'list-tree', 2);
 
         const folders = this.plugin.app.vault.getAllLoadedFiles().filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path);
         renderSetupStatusRow({

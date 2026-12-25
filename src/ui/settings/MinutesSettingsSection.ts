@@ -15,7 +15,7 @@ export class MinutesSettingsSection extends BaseSettingSection {
 
     display(): void {
         const t = this.plugin.t;
-        this.createSectionHeader(t.settings.minutes?.title || 'Meeting minutes', 'clipboard-check');
+        this.createSectionHeader(this.plugin.t.features.minutes.label, 'clipboard-check');
 
         if (t.settings.minutes?.description) {
             this.containerEl.createEl('p', {

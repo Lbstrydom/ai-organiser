@@ -24,7 +24,7 @@ export class ResearchSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.settings as unknown as Record<string, Record<string, string>>;
         const rt = t.research || {};
 
-        this.createSectionHeader(rt.title || 'Research assistant', 'telescope', 2);
+        this.createSectionHeader(this.plugin.t.features.research.label, 'telescope', 2);
 
         // Search Provider
         new Setting(this.containerEl)

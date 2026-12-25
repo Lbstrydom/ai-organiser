@@ -15,7 +15,7 @@ export class MermaidChatSettingsSection extends BaseSettingSection {
     display(): void {
         const t = this.plugin.t.modals.mermaidChat;
 
-        this.createSectionHeader(t.settingsTitle, 'share-2', 2);
+        this.createSectionHeader(this.plugin.t.features['mermaid-chat'].label, 'share-2', 2);
         this.containerEl.createEl('p', {
             text: t.settingsDescription,
             cls: 'setting-item-description',

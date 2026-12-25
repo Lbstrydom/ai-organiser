@@ -39,12 +39,12 @@ describe('what a typed text finds', () => {
     });
 
     it('a section of a feature that is off says which feature', () => {
-        const { rows } = findSettings(en, en.settings.newsletter.title, (f) => f !== 'newsletter', false, none);
+        const { rows } = findSettings(en, en.features.newsletter.label, (f) => f !== 'newsletter', false, none);
         expect(rows.find((r) => r.id === 'sub-newsletter')?.off).toBe('newsletter');
     });
 
     it('but not beside an action that turns the same feature on', () => {
-        const { rows } = findSettings(en, en.settings.newsletter.title, (f) => f !== 'newsletter', false, new Set(['newsletter'] as const));
+        const { rows } = findSettings(en, en.features.newsletter.label, (f) => f !== 'newsletter', false, new Set(['newsletter'] as const));
         expect(rows.map((r) => r.id)).not.toContain('sub-newsletter');
     });
 

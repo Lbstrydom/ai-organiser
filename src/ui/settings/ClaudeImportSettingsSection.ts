@@ -29,7 +29,7 @@ export class ClaudeImportSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.claudeImport;
         const s = this.plugin.settings;
         const el = this.containerEl;
-        this.createSectionHeader(t.sectionTitle, 'download', 2);
+        this.createSectionHeader(this.plugin.t.features['claude-import'].label, 'download', 2);
         el.createEl('p', { cls: 'setting-item-description', text: t.settingsIntro });
         el.createEl('p', { cls: 'ai-organiser-claude-import-warning', text: t.trustWarning });
         if (Platform.isMobile || !this.plugin.claudeImport) {

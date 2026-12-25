@@ -18,7 +18,7 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
     display(): void {
         const t = this.plugin.t.settings.audioNarration;
         const newsletterT = this.plugin.t.settings.newsletter;
-        this.createSectionHeader(t.title, 'audio-lines', 2);
+        this.createSectionHeader(this.plugin.t.features['audio-narration'].label, 'audio-lines', 2);
 
         // Azure-mode honesty: narration routes via the tts capability (Azure AI
         // Speech / Azure OpenAI / BYO Gemini) — the provider dropdown below is
