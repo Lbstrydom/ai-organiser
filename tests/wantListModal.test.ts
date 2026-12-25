@@ -14,6 +14,7 @@ import { asPlugin } from './helpers/pluginFixtures';
 import { Platform } from './mocks/obsidian';
 
 vi.mock('obsidian', async (orig) => (await import('./helpers/domObsidian')).domObsidian(await orig() as object));
+vi.mock('../src/services/vector/hashUtils', async (orig) => (await import('./helpers/plainHash')).plainHash(await orig<object>()));
 const reloadSelf = vi.hoisted(() => vi.fn(() => ({ ok: true })));
 vi.mock('../src/services/pluginLifecycle', () => ({ reloadSelf }));
 

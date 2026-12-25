@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => vi.fn());
 vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), requestUrl: http }));
+vi.mock('../src/services/vector/hashUtils', async (orig) => (await import('./helpers/plainHash')).plainHash(await orig<object>()));
 
 import { PLUGIN_SECRET_IDS as OWN, PROVIDER_TO_SECRET_ID } from '../src/core/secretIds';
 import { HEARD_KEY } from '../src/services/aiHeard';
@@ -22,7 +23,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 const OPENAI = PROVIDER_TO_SECRET_ID.openai as string;
-/** The hash of a result is made by the browser itself, outside the clock of the test. */
+/** Promises that wait for each other need a few turns after the clock. */
 const later = async (ms = 1000): Promise<void> => { await vi.advanceTimersByTimeAsync(ms); for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r)); };
 
 async function open(who: Person) {
