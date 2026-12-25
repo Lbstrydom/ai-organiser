@@ -10,12 +10,16 @@
  */
 import { MarkdownView, Notice, TFile, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
+import { resolveRoles, type ContextRole } from '../core/contextResolver';
 import type { ActionTarget, ActionTargetKind } from '../core/actionTarget';
 import type { Availability } from '../core/actionAvailability';
 import { handleNarrateActiveNote, openAudioPlayer } from '../commands/audioNarrationCommands';
 import { openHandbackReview } from '../commands/aiWorkspaceCommands';
 import { openExport } from '../commands/exportCommands';
-import { exportMinutesToDocx } from '../commands/minutesCommands';
+import { exportMinutesToDocx, openMinutesFor } from '../commands/minutesCommands';
+import { askAboutFile } from '../commands/chatCommands';
+import { digitisePicture } from '../commands/digitisationCommands';
+import { summarizePdfFile } from '../commands/summarizeCommands';
 import { runMarkBriefRead, runMarkCatchUpListened } from '../commands/newsletterCommands';
 import { adoptAsProject } from '../commands/projectCommands';
 import { runQuickTask } from '../commands/quickTaskCommands';
@@ -27,6 +31,8 @@ type FilesHandler = (plugin: AIOrganiserPlugin, files: readonly TFile[]) => void
 
 interface TargetBinding {
     file?: FileHandler;
+    /** The only files this handler is for. On a note such an action runs as its command does. */
+    only?: ContextRole;
     files?: FilesHandler;
 }
 
@@ -35,6 +41,10 @@ export const ACTION_TARGET_HANDLERS: Readonly<Record<string, TargetBinding>> = O
     'narrate-note': { file: (p, f) => handleNarrateActiveNote(p, f) },
     'play-narration': { file: (p, f) => openAudioPlayer(p, f) },
     'transcribe-audio': { file: (p, f) => new TranscribeOnlyModal(p.app, p, f).open() },
+    'create-meeting-minutes': { file: (p, f) => openMinutesFor(p, f), only: 'audio' },
+    'smart-summarize': { file: (p, f) => summarizePdfFile(p, f), only: 'pdf' },
+    'chat-with-ai': { file: (p, f) => askAboutFile(p, f), only: 'pdf' },
+    'digitise-image': { file: (p, f) => digitisePicture(p, f), only: 'image' },
     'make-google-task': { file: (p, f) => runQuickTask(p, f) },
     'export-note': { file: (p, f) => openExport(p, f) },
     'export-minutes-docx': { file: (p, f) => exportMinutesToDocx(p, f) },
@@ -48,11 +58,14 @@ export const ACTION_TARGET_HANDLERS: Readonly<Record<string, TargetBinding>> = O
     },
 });
 
-/** Does the action accept this kind of target? */
-export function acceptsTarget(actionId: string, kind: ActionTargetKind): boolean {
+const NO_FOLDERS = { sweepInboxFolders: [], sweepReportPath: '' };
+const fileRole = (file: TFile, role: ContextRole): boolean => resolveRoles({ kind: 'file', path: file.path, extension: file.extension, frontmatter: null }, NO_FOLDERS).includes(role);
+
+/** Does the action accept this kind of target, and this file? */
+export function acceptsTarget(actionId: string, kind: ActionTargetKind, file?: TFile): boolean {
     if (kind === 'active') return true;
     const binding = ACTION_TARGET_HANDLERS[actionId];
-    if (kind === 'file') return !!binding?.file;
+    if (kind === 'file') return !!binding?.file && (!binding.only || (!!file && fileRole(file, binding.only)));
     if (kind === 'files') return !!binding?.files;
     return false;
 }
@@ -98,7 +111,7 @@ export function runAction(plugin: AIOrganiserPlugin, actionId: string, target: A
             .commands.executeCommandById(`ai-organiser:${actionId}`);
         return;
     }
-    if (!acceptsTarget(actionId, target.kind) || !targetStillValid(plugin, target)) {
+    if (!acceptsTarget(actionId, target.kind, target.kind === 'file' ? target.file : undefined) || !targetStillValid(plugin, target)) {
         new Notice(ctx.staleTarget, 6000);
         return;
     }

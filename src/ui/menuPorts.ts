@@ -10,7 +10,6 @@
 import type { App, CachedMetadata, TFile, WorkspaceLeaf } from 'obsidian';
 import { getNewsletterOutputFullPath, type AIOrganiserSettings } from '../core/settings';
 import type { ActionDef } from '../core/actionRegistry';
-import { acceptsTarget } from '../services/actionRunner';
 import type { ContextRole } from '../core/contextResolver';
 import type { MenuFact } from '../core/menuGroups';
 import { isFeatureEnabled } from '../services/featureService';
@@ -142,10 +141,12 @@ export interface MenuHost {
     readonly settings: AIOrganiserSettings;
     /** Feature on, right platform, and what the vault itself must have. */
     offered: (def: ActionDef) => boolean;
-    label: (id: string) => string;
+    label: (id: string, facts: ReadonlySet<MenuFact>) => string;
     rolesOf: (file: TFile) => readonly ContextRole[];
     knowledgeOf: (file: TFile) => NoteKnowledge;
     readonly touch: boolean;
+    /** The action has a handler of its own that takes this file. */
+    acceptsFile: (id: string, file: TFile) => boolean;
     runOnFile: (id: string, file: TFile) => void;
     /** Runs on the open note only while it is still `file` (and the selection unchanged). */
     runOnOpen: (id: string, file: TFile, selection?: string) => void;
@@ -160,18 +161,19 @@ export function menuPortsFor(host: MenuHost, target: MenuTarget | null, contribu
     const { app } = host;
     const file = target?.kind === 'file' || target?.kind === 'editor' ? target.file : null;
     const selection = target?.kind === 'editor' ? target.selection : undefined;
+    const facts = file ? menuFactsOf(app, host.settings, file, host.rolesOf(file), host.knowledgeOf(file))
+        : target?.kind === 'folder' ? folderFactsOf(host.settings, target.folder.path) : new Set<MenuFact>();
     return {
         kind: target?.kind ?? 'none',
-        facts: file ? menuFactsOf(app, host.settings, file, host.rolesOf(file), host.knowledgeOf(file))
-            : target?.kind === 'folder' ? folderFactsOf(host.settings, target.folder.path) : new Set(),
+        facts,
         marked: (selection ?? '').trim() !== '',
         touch: host.touch,
         isOpenFile: file !== null && app.workspace.getActiveFile() === file,
         contributions,
         offered: host.offered,
         commandReady: (id) => commandReady(app, id),
-        acceptsFile: (id) => acceptsTarget(id, 'file'),
-        label: (def) => host.label(def.id),
+        acceptsFile: (id) => file !== null && host.acceptsFile(id, file),
+        label: (def) => host.label(def.id, facts),
         runOnFile: (id) => { if (file) host.runOnFile(id, file); },
         canOpenFor: (id) => canOpenFor(app, id),
         runOpening: (id) => { if (file) host.runOpening(id, file); },

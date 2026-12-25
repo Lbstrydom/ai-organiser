@@ -1736,6 +1736,10 @@ export interface Translations {
         readingPdf: string;
         summaryInserted: string;
         summaryInsertedIn: string;
+        readingFile: string;
+        savedAsNewNote: string;
+        summaryNoteName: string;
+        pictureNoteName: string;
         writtenInNote: string;
         companionCreated: string;
         companionCreateFailed: string;
@@ -2711,6 +2715,7 @@ export interface Translations {
             urlPlaceholder: string;
         };
         summaryResult: {
+            saveAsNote: string;
             title: string;
             unwritten: string;
             insertAtCursor: string;
@@ -6619,6 +6624,8 @@ export interface Translations {
         opensFirst: string;
         needsOpen: string;
         needsNote: string;
+        summarizePdf: string;
+        askAboutPdf: string;
     };
     activation: {
         title: string;

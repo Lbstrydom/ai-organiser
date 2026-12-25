@@ -55,6 +55,8 @@ describe('summarizeNote', () => {
         expect(shown).toEqual([{ content: 'A short summary.', label: 'Put it in' }]);
         expect(w.content()).toMatch(/^---\ntags: \[a\]\n---\nWords of the trip\.[\s\S]*A short summary\.\s*$/);
         expect(onInserted).toHaveBeenCalledTimes(1);
+        // A button with a name of its own does not silence what is said after the write
+        expect(mockNotices).toEqual([en.messages.summaryInserted]);
     });
     it('a note that is gone by then: the summary is copied, and does not count as written', async () => {
         const w = world('Words.', async () => ({ success: true, content: 'A short summary.' }));

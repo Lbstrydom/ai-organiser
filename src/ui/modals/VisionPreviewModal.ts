@@ -50,7 +50,9 @@ export class VisionPreviewModal extends Modal {
         private imageDataUrl: string,
         /** The note the picture was read in; null when there was none. */
         private readonly into: NoteTarget | null,
-        onAction?: (action: DigitiseAction) => void
+        onAction?: (action: DigitiseAction) => void,
+        /** The text goes to a new note in place of the open one; false keeps the window, so nothing is lost. */
+        private readonly saveAsNote?: (text: string) => Promise<boolean>
     ) {
         super(plugin.app);
         this.component = new Component();
@@ -119,9 +121,9 @@ export class VisionPreviewModal extends Modal {
 
         this.insertButtonEl = buttonContainer.createEl('button', {
             cls: 'mod-cta',
-            text: t.insertBelow || 'Insert Below'
+            text: this.saveAsNote ? this.plugin.t.modals.summaryResult.saveAsNote : t.insertBelow || 'Insert Below'
         });
-        this.insertButtonEl.onclick = () => void this.handleInsert();
+        this.insertButtonEl.onclick = () => void (this.saveAsNote ? this.handleSave(this.saveAsNote) : this.handleInsert());
         this.refreshInsertButtonState();
     }
 
@@ -253,6 +255,28 @@ export class VisionPreviewModal extends Modal {
         }
     }
 
+    /** One click writes once. Not written: the text stays in this window. */
+    private async write(run: () => Promise<boolean>): Promise<void> {
+        if (this.writing) return;
+        this.writing = true;
+        try {
+            if (!(await run())) return;
+        } catch (e) {
+            logger.error('Digitise', 'Could not write the text', e);
+            new Notice(this.plugin.t.messages.couldNotWriteNote, 6000);
+            return;
+        } finally {
+            this.writing = false;
+        }
+        this.fireAction('insert');
+        this.close();
+    }
+
+    private async handleSave(save: (text: string) => Promise<boolean>): Promise<void> {
+        const text = this.draftMarkdown;
+        if (text.trim().length > 0) await this.write(() => save(text));
+    }
+
     private async handleInsert(): Promise<void> {
         if (this.draftMarkdown.trim().length === 0) return;
         // Only finalize on confirmed insertion — if no active markdown view
@@ -264,16 +288,12 @@ export class VisionPreviewModal extends Modal {
             return;
         }
         const text = this.draftMarkdown;
-        // Not written: the text stays in this window, and why is said by then. One click writes once.
-        if (this.writing) return;
-        this.writing = true;
-        const written = await writeInto(this.plugin, into, (m, snap) => m.insertBlock(snap, text));
-        this.writing = false;
-        if (!written) return;
-        // The next picture of the same note goes below this one
-        into.after(text);
-        this.fireAction('insert');
-        this.close();
+        await this.write(async () => {
+            if (!(await writeInto(this.plugin, into, (m, snap) => m.insertBlock(snap, text)))) return false;
+            // The next picture of the same note goes below this one
+            into.after(text);
+            return true;
+        });
     }
 
     private async handleCopy(): Promise<void> {
