@@ -4,17 +4,17 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0 }));
+const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0, page: 'Words.', pdf: null as unknown }));
 vi.mock('../src/ui/modals/MultiSourceModal', () => ({ MultiSourceModal: class { constructor(_a: unknown, _p: unknown, _c: unknown, done: (r: unknown) => void) { at.choose = done; } open() { /* the test chooses */ } } }));
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void) {} open() { at.shown++; this.done(at.action); } } }));
 vi.mock('../src/ui/modals/HighlightColorModal', async (real) => ({ ...(await real<object>()), HighlightColorModal: class { constructor(_a: unknown, _t: unknown, pick: (c: unknown) => void) { at.pick = pick; } open() { /* the test picks */ } } }));
 vi.mock('../src/services/llmFacade', () => ({ pluginContext: () => ({}), summarizeText: async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true, resetPrivacyNotice: () => undefined }));
 vi.mock('../src/services/apiKeyHelpers', () => ({ checkMainProviderConfigured: async () => null, getYouTubeGeminiApiKey: async () => 'k', getAudioTranscriptionApiKey: async () => null }));
-vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fetchArticle: async (url: string) => ({ success: true, content: { title: 'Page', url, content: 'Words.', textContent: 'Words.', links: [], fetchedAt: new Date(0) } }) }));
+vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fetchArticle: async (url: string) => ({ success: true, content: { title: 'Page', url, content: at.page, textContent: at.page, links: [], fetchedAt: new Date(0) } }) }));
 vi.mock('../src/services/youtubeService', async (real) => ({ ...(await real<object>()), summarizeYouTubeWithGemini: async () => { at.wait(); return at.answer ? { success: true, content: at.answer, videoInfo: { title: 'Video', channelName: 'C' } } : { success: false, error: 'busy' }; } }));
 vi.mock('../src/services/pdfTranslationService', () => ({ getPdfProviderConfig: async () => ({ provider: 'claude' }), pdfUsesMainService: () => true }));
-vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { readPdfAsBase64 = async () => ({ success: true, content: { fileName: 'a.pdf', filePath: 'a.pdf', base64Data: '' } }); } }));
+vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { downloadPdfToVault = async () => at.pdf; readPdfAsBase64 = async () => ({ success: true, content: { fileName: 'a.pdf', filePath: 'a.pdf', base64Data: '' } }); } }));
 vi.mock('../src/services/documentExtractionService', () => ({ DocumentExtractionService: class { extractText = async () => ({ success: true, text: 'Words.' }); } }));
 vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: async (...a: unknown[]) => { at.marked.push(a); return true; } }));
 
@@ -28,7 +28,8 @@ import { HIGHLIGHT_COLORS, NO_HIGHLIGHT } from '../src/ui/modals/HighlightColorM
 
 const LINK = 'https://example.org/page';
 const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-const ASKED = `# Asked\n\nMy own words.\n\n${LINK}\n\n${VIDEO}\n`;
+const PDF_LINK = 'https://example.org/paper.pdf';
+const ASKED = `# Asked\n\nMy own words.\n\n${LINK}\n\n${VIDEO}\n\n${PDF_LINK}\n`;
 const OTHER = '# Other\n\nNothing to do with it.\n';
 
 /** One tab on a vault of two notes; `turn` opens another note in that tab, as Obsidian does: same view, same editor. */
@@ -47,15 +48,17 @@ function desk() {
     const view = Object.assign(new (MarkdownView as any)(), { file: files.asked, editor });
     const process = vi.fn(async (f: { path: string }, fn: (s: string) => string) => { disk.set(f.path, fn(disk.get(f.path)!)); });
     const all = Object.values(files);
+    at.pdf = files.pdf;
     const app = {
         workspace: { getLeavesOfType: () => [{ view }], getActiveViewOfType: () => view, getActiveFile: () => view.file },
         vault: { process, read: async (f: { path: string }) => disk.get(f.path), getAbstractFileByPath: (p: string) => all.find((f) => f.path === p) ?? null },
         metadataCache: { getFirstLinkpathDest: (p: string) => all.find((f) => f.path === p) ?? null, getFileCache: () => null },
     };
     const commands = new Map<string, any>();
+    const answer = async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; };
     const plugin = {
         app, t: en, addCommand: (c: { id: string }) => commands.set(c.id, c), withForeground: (f: () => unknown) => f(),
-        llmService: { sendMultimodal: async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; } },
+        llmService: { sendMultimodal: answer, summarizeText: answer },
         configService: { getSummaryPersonaPrompt: async () => 'P' },
         settings: { serviceType: 'cloud', cloudServiceType: 'claude', summaryLength: 'brief', summaryLanguage: 'en', saveTranscripts: 'none', enableStructuredMetadata: false, defaultSummaryPersona: 'p', summarizeTimeoutSeconds: 1, featureFlags: {} },
     } as any;
@@ -85,7 +88,7 @@ async function summarize(d: ReturnType<typeof desk>, what: object, before = () =
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0 }); vi.mocked(Notice as any).mockClear?.(); });
+beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0, page: 'Words.' }); vi.mocked(Notice as any).mockClear?.(); });
 
 describe('the summary of one source', () => {
     it.each(SOURCES)('of %s goes into the note it was asked in, also when that tab shows another note by then', async (_n, what, marks) => {
@@ -133,7 +136,8 @@ describe('the summary of one source', () => {
         expect(d.disk.get('asked.md')).toContain('Typed while waiting.');
         expect(d.process).not.toHaveBeenCalled();
     });
-    it.each([['a web page', SOURCES[0][1], LINK], ['a video', SOURCES[1][1], VIDEO]])('takes the link to %s out of the text only when the summary is in the note', async (_n, what, link) => {
+    it.each([['a web page', SOURCES[0][1], LINK], ['a video', SOURCES[1][1], VIDEO], ['a long web page', SOURCES[0][1], LINK, 'A sentence about sowing. '.repeat(4000)], ['a PDF by its link', { sources: { ...nothing, urls: [PDF_LINK] } }, PDF_LINK]])('takes the link to %s out of the text only when the summary is in the note', async (_n, what, link, page = 'Words.') => {
+        at.page = page;
         const body = (d: ReturnType<typeof desk>) => d.disk.get('asked.md')!.split('## References')[0];
         const done = desk();
         await summarize(done, what);
@@ -204,13 +208,16 @@ describe('the highlight colour window', () => {
         at.pick!(pink);
         expect(d.editor.getValue()).toBe(ASKED);
         const e = desk();
-        e.disk.set('other.md', 'their own note');
+        // The same words at the same place: only the note tells them apart
+        const twin = '# Other\n\nMy own list.\n';
+        expect(twin.indexOf('own')).toBe(ASKED.indexOf('own'));
+        e.disk.set('other.md', twin);
         e.select('own');
         start(e);
         e.turn();
         e.select('own');
         at.pick!(pink);
-        expect(e.disk.get('other.md')).toBe('their own note');
+        expect(e.disk.get('other.md')).toBe(twin);
     });
     it.each(open)('%s writes nothing when the same word at another place of the note is selected by then', (_n, start) => {
         const d = desk();
