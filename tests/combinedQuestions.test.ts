@@ -252,6 +252,44 @@ describe('the question on the page', () => {
         expect(page.control(en.settings.research.citationStyle)!.value).toBe('numeric');
     });
 
+    it('while a newer choice waits or is saved, the list keeps showing it and the rows stay shut', async () => {
+        const page = await open('sources', true);
+        const list = page.question();
+        const go: (() => void)[] = [];
+        vi.mocked(page.plugin.saveSettings).mockImplementation(() => new Promise<void>((yes) => { go.push(yes); }));
+        const first = list.change!('authors');
+        await flushRender();
+        list.value = 'none';
+        const second = list.change!('none');
+        go[0]();
+        await first;
+        await flushRender();
+        expect(go).toHaveLength(2);
+        expect(page.list()).toBe('none');
+        expect(page.rows().inert).toBe(true);
+        go[1]();
+        await second;
+        await flushRender();
+        expect(page.list()).toBe('none');
+        expect(page.rows().inert).toBe(false);
+    });
+
+    it('a choice, its parts, and the same choice again while it is saved: the choice stands', async () => {
+        const page = await open('sources', true);
+        const list = page.question();
+        let go = (): void => {};
+        vi.mocked(page.plugin.saveSettings).mockImplementationOnce(() => new Promise<void>((yes) => { go = yes; }));
+        const choice = list.change!('authors');
+        await flushRender();
+        await list.change!(OWN);
+        await list.change!('authors');
+        go();
+        await choice;
+        await flushRender();
+        expect(page.list()).toBe('authors');
+        expect(page.rows().hasChildNodes()).toBe(false);
+    });
+
     it('where meeting notes are off, the rows of imported recordings stay with them', async () => {
         const over = { featureFlags: { ...settingsWith(true).featureFlags, minutes: false } };
         const { control, plugin } = await open('speaking', true, over).catch(() => { throw new Error('the page could not be drawn'); });
