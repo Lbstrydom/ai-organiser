@@ -4360,7 +4360,8 @@
 /* The shadow hides what would show below the buttons while the list is scrolled. */
 .ai-organiser-wants .ai-organiser-setup-buttons { position: sticky; bottom: 0; background: var(--modal-background); box-shadow: 0 var(--size-4-8) 0 var(--modal-background); }
 .ai-organiser-wants .ai-organiser-first-time-tick { padding-block: var(--size-4-1); }
-.ai-organiser-wants .ai-organiser-settings-door-open { font-size: var(--font-ui-smaller); }
+.ai-organiser-want-need, .ai-organiser-want-note { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ai-organiser-wants input:checked + span .ai-organiser-want-need { color: var(--text-warning); }
 
 /* Settings Tab - H1 Major Section Headers (with line separator) */
 .ai-organiser-settings h1 {

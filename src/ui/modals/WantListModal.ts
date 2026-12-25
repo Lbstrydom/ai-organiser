@@ -55,18 +55,22 @@ export class WantListModal extends Modal {
         for (const group of Object.keys(WANT_GROUPS) as WantGroup[]) {
             const box = list.createDiv({ attr: { role: 'group' } });
             nameByHeading(box, box.createEl('h3', { text: this.t.groups[group] }));
-            for (const id of WANT_GROUPS[group]) this.drawTick(box, id, this.needText(id, facts));
+            for (const id of WANT_GROUPS[group]) this.drawTick(box, id, facts);
         }
         list.querySelector<HTMLElement>('input')?.focus();
     }
 
-    private drawTick(box: HTMLElement, id: WantId, need: string): void {
+    private drawTick(box: HTMLElement, id: WantId, facts: AiFacts | null): void {
         const label = box.createEl('label', { cls: 'ai-organiser-first-time-tick' });
         const tick = label.createEl('input', { type: 'checkbox' });
         tick.checked = this.ticked.has(id);
         const texts = label.createSpan();
         texts.createSpan({ text: this.t.names[id] });
-        if (need) texts.createDiv({ text: need, cls: 'ai-organiser-settings-door-open' });
+        // Plain until it is ticked (styles.css): a need is no warning before somebody wants the thing.
+        const need = this.needText(id, facts);
+        if (need) texts.createDiv({ text: need, cls: 'ai-organiser-want-need' });
+        const note = this.noteText(id);
+        if (note) texts.createDiv({ text: note, cls: 'ai-organiser-want-note' });
         // On a phone, what only a computer can do is no choice; one that is on stays as it is.
         tick.disabled = this.computerOnly(id);
         tick.addEventListener('change', () => { if (tick.checked) this.ticked.add(id); else this.ticked.delete(id); this.changed(); });
@@ -80,18 +84,23 @@ export class WantListModal extends Modal {
     /** What stands between a tick and the result, as it is now. */
     private needText(id: WantId, facts: AiFacts | null): string {
         const { t, settings } = this.plugin;
-        if (this.computerOnly(id)) return t.settingsPages.computerOnly;
+        if (this.computerOnly(id)) return '';
         const { features, job } = WANTS[id];
         const answer = job && facts ? answerJob(job, facts) : null;
         const flags = features.reduce((now, feature) => resolveEnable(now, feature).flags, settings.featureFlags);
         const steps = setupNeeds({ ...settings, featureFlags: flags }, Platform.isMobile, features);
-        const also = wantAlso(settings, id);
         return [
             answer && !answer.now ? jobNeedText(t, answer) : '',
             ...steps.map((need) => t.settingsPages.needs[need.step].short),
             id === 'kindle' && !this.before.has(id) ? this.t.kindle : '',
-            also.length > 0 ? this.t.also.replace('{features}', also.map((other) => t.features[other].label).join(', ')) : '',
         ].filter(Boolean).join(' · ');
+    }
+
+    private noteText(id: WantId): string {
+        const { t, settings } = this.plugin;
+        if (this.computerOnly(id)) return t.settingsPages.computerOnly;
+        const also = wantAlso(settings, id);
+        return also.length > 0 ? this.t.also.replace('{features}', also.map((other) => t.features[other].label).join(', ')) : '';
     }
 
     private changed(): void {

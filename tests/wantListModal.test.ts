@@ -46,7 +46,7 @@ describe('the ticks', () => {
         const ui = await open();
         expect(ui.modal.contentEl.querySelectorAll('input:checked')).toHaveLength(0);
         expect(ui.label('youtube').textContent).toContain('Gemini');
-        expect(ui.label('pdf').querySelector('.ai-organiser-settings-door-open')).toBeNull();
+        expect(ui.label('pdf').querySelector('.ai-organiser-want-need')).toBeNull();
         expect(ui.label('newsletters').textContent).toContain(en.settingsPages.needs.newsletter.short);
     });
 
