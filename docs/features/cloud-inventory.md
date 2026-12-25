@@ -4,7 +4,7 @@ A read-only list of the files in Drive folders the user approves, written into a
 
 ## What the user does
 
-One guided setup (`Set up Drive folder inventory`, or Settings → Files and cloud storage): pick a vault folder, paste its Drive folder link, copy the generated script into a new Apps Script project, deploy it, paste the web-app link back, press Test connection, Finish. Everything else is automatic. Refresh is `Refresh Drive inventories`; `Check Drive inventories` reports what changed without writing.
+One guided setup (`Set up: Lists of Google Drive folders`, or Settings → Files and cloud storage): pick a vault folder, paste its Drive folder link, copy the generated script into a new Apps Script project, deploy it, paste the web-app link back, press Test connection, Finish. Everything else is automatic. Refresh is `Refresh Drive inventories`; `Check Drive inventories` reports what changed without writing.
 
 ## Moving parts
 

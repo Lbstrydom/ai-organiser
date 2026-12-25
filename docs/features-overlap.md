@@ -4,8 +4,6 @@ Living document tracking every user-facing feature in AI Organiser, how personas
 
 Populated incrementally as persona-test sessions run against `C:\obsidian\Second Brain`. Each pass updates the tables below rather than appending new sections.
 
-**Status**: scaffolded. Command picker pass pending smoke-test confirmation.
-
 ---
 
 ## 0. Entry-point inventory
@@ -22,59 +20,17 @@ Captured via `npm run persona:entry-points` (2026-04-19).
 | File tree right-click, folder | Create bases dashboard | via dashboardCommands |
 | Editor right-click, no selection | The rows of the note, the same as in the file list | |
 | Editor right-click, selection | Ask about this text · Translate this text · Make a task of it · Highlight · Keep it for later in this note | selection non-empty |
-| Editor right-click, selection with link | + Quick Peek | selection contains a link |
+| Editor right-click, selection with link | + Quick look at the links | selection contains a link |
 | Editor right-click, cursor on image embed | Read the text in this picture | cursor on `![[...]]` image |
 | Editor right-click, cursor inside mermaid fence | AI: edit diagram | cursor inside ```mermaid fence |
-| Command palette (Ctrl+P) | 54 commands, all prefixed "AI Organiser:" | always |
-| Command picker modal (command, hotkey, the last row of the short menu) | ~36 leaves across 4 top-level categories | always |
-
-Key observation: **command palette exposes 54 commands, the picker exposes ~36** — the 18-command gap is palette-only (highlight colours, quick-add variants, metadata upgrade, ensure-structure, collect-all-tags, drop-selection-pending, manage-index, show-tag-network, newsletter-open-digest). Worth reviewing whether any of these should appear in the picker or be removed/consolidated.
+| Command palette (Ctrl+P) | Every action, under the same name as in the window | always |
+| The full window (command, hotkey, ribbon, the last row of the short menu) | Every action, by place | always |
 
 ---
 
-## 1. Command Picker Map
+## 1. The full window
 
-The Command Picker is the primary entry point. All commands are listed below in their picker grouping so we can audit ordering, naming, and duplication at a glance.
-
-Source: [src/ui/modals/CommandPickerModal.ts](../src/ui/modals/CommandPickerModal.ts)
-
-### Active Note
-_Commands that operate on the currently open note._
-
-| Sub-group | Command ID | User-facing name | Notes |
-|---|---|---|---|
-| — | _(to fill)_ | | |
-
-### Capture
-_Bring external content into the vault._
-
-| Sub-group | Command ID | User-facing name | Notes |
-|---|---|---|---|
-| — | `smart-summarize` | Smart summarize | |
-| — | `create-meeting-minutes` | Create meeting minutes | |
-| — | `record-audio` | Record audio | |
-| — | `web-reader` | Web reader | |
-| — | `research-web` | Research | |
-| — | `kindle-sync` | Kindle sync | |
-| — | `newsletter-fetch` | Fetch newsletters | Recently flattened from sub-group (2026-04-19) |
-| — | `new-sketch` | New sketch | |
-
-### Vault
-_Explore the knowledge base._
-
-| Sub-group | Command ID | User-facing name | Notes |
-|---|---|---|---|
-| Ask & search | `chat-with-ai` | Chat with AI | |
-| Ask & search | `semantic-search` | Semantic search | |
-| Visualize | _(to fill)_ | | |
-| — | `find-embeds` | Find embeds | Flattened from single-child group |
-
-### Tools
-_Specialized / bulk operations._
-
-| Sub-group | Command ID | User-facing name | Notes |
-|---|---|---|---|
-| NotebookLM | _(to fill)_ | | |
+Eight places, the same as in the settings, with one row for each job. Which actions stand together and where: `src/core/actionEntries.ts`, approved in `tests/fixtures/action-entries.ts`. How it works: [platform](features/platform.md#the-full-window).
 
 ---
 

@@ -15,6 +15,8 @@ export interface MenuRow {
     readonly icon: string;
     readonly run: () => void | Promise<void>;
     readonly opens?: true;
+    /** It is no row of the short menu. */
+    readonly rest?: true;
 }
 
 export type MoreKey = 'note' | 'meeting' | 'pdf' | 'picture' | 'sound' | 'folder' | 'files' | 'text' | 'file';
@@ -59,7 +61,7 @@ export function shortRows(plan: MenuPlan, input: ShortMenuInput): MenuRow[] {
 const openOffer = (offer: MenuOfferRow, input: ShortMenuInput) => (): void => input.openOffer(offer);
 
 /** What the full window lists for the clicked thing: the same rows, then everything else that fits it. */
-export const windowRows = (plan: MenuPlan, input: ShortMenuInput): MenuRow[] => [...shortRows(plan, input), ...plan.more.map((a) => plain(a, 'action'))];
+export const windowRows = (plan: MenuPlan, input: ShortMenuInput): MenuRow[] => [...shortRows(plan, input), ...plan.more.map((a) => ({ ...plain(a, 'action'), rest: true as const }))];
 
 /** The rows, and below the line the stars, the way to the rest, and on touch what waits in all notes. */
 export function shortMenu(plan: MenuPlan, input: ShortMenuInput): { readonly rows: readonly MenuRow[]; readonly tail: readonly MenuRow[] } {

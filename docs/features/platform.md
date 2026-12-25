@@ -217,27 +217,37 @@ await this.summarizationSection.display();  // Correct
 
 ## Command Picker Architecture
 
-### Current layout (navigation plan, 2026-11)
+### The full window
 
 ```
-What's waiting      ← one row "What's waiting for me (N)" while something waits (opens the waiting page)
-For this context   ← the menu's rows for what is open or was clicked, then what else is bound to it
-Pinned             ← user favourites (max 5; default Chat / Semantic search / Quick peek)
-Jobs               ← Meeting recording to minutes, Process my inbox (GuidedJobModal)
-All actions        ← every ready daily action, flat, by stage; stage chips filter it
-                     └ Available to turn on (n)   ← actions of off features: open activation
-Setup and tools    ← every ready setup / tool action (Set up …, Manage index …)
+Search…                                    [5 waiting]
+This note            For "Garden plan"         ← the rows of the short menu, then what else fits this note, by place
+Favourites           All the person's own, with their full names (or a few to start with)
+Notes and writing    ┐
+Meetings and audio   │ the eight places of the settings (`PLACES`), same names, order and icons:
+…                    │ one row for each job, then "Set up", then what is off here
+AI apps              ┘
+More you can do      ← what is off, by place: choosing one opens activation
+Settings
 ```
+
+A computer has the places beside the list; a phone, or a window narrower than 640 px, has one page with a row for each and a Back row.
+
+- **Three parts.** `src/ui/fullWindow/windowModel.ts` (`buildWindow`) collects what is known once, when the window opens; `src/ui/fullWindow/pages.ts` (`pageRows(page, model)`, pure) says which rows a page has; `CommandPickerModal.ts` draws them and has no rule about actions. A page that throws shows Try again and a way back, never an empty window.
+- **Entries** (`src/core/actionEntries.ts`): which actions stand together. An entry has one place, a part (`daily` / `setup`), its `forms` (the ways to do that job) and `within` (actions that the window of an entry already offers). One way that works: the row runs it, under the entry's name when it is the first form, else under its own full name. More than one: the row opens a small page with all of them. An action named in `within` has a row of its own only while that window cannot be used (`heldBy`), and the search then shows the window's row for its names. The guide note (`open-feature-guide`) stands in no place: it is the first row of "More you can do". Every registry action is in exactly one entry or in `WITHOUT_ENTRY`; `tests/actionEntries.test.ts` compares the table with `tests/fixtures/action-entries.ts` and holds a test for each `within` claim. Never add one without it: it would hide an action.
+- **Favourites** (`src/core/favourites.ts`): `pickerPinnedCommandIds`, any number, in the person's order. The short menu shows the first two that fit. A star is a button in the row's second cell; a save that fails undoes that one change and leaves the others. An id this version does not know is kept and not shown.
+- **What waits** is the button beside the search field, never a row: it closes this window and opens the waiting page.
+- **For the eyes and for a screen reader** the list is a `grid` driven by the search field (`aria-activedescendant`): up and down between rows, right to the star (only from the end of the typed text), Alt with up and down between places. The focus stays in the field.
 
 - **One action registry** (`src/core/actionRegistry.ts`): one `ActionDef` per public command.
-  `kind` picks the section, `stage` the order and chip, `labelKey` the one label on every
+  `kind` says daily, setup or tool, `stage` is the class of its feature, `labelKey` the one label on every
   surface (`actionName(t, id)` in every `addCommand`). `HIDDEN_COMMANDS` lists the deliberate
   exceptions (highlight colours, the picker itself). `tests/actionRegistry.test.ts` runs every
   registrar on desktop and on mobile with every feature on and fails on an unclassified id.
 - **Availability** (`src/core/actionAvailability.ts`): `desktop-only` → `feature-off` →
   `needs-setup` → `missing-key` → `wrong-target` → `ready`, with every unmet reason.
-- **Off features are discoverable, never runnable.** Their actions sit under "Available to turn
-  on" (open until the user closes it: `pickerAvailableExpanded`). The row is operable (not
+- **Off features are discoverable, never runnable.** Their actions stand under "More you can do"
+  and at the end of their place. The row is operable (not
   `aria-disabled`), says "Feature off", and opens `FeatureActivationModal`: what the feature
   does, the actions it adds, the features turned on with it, its setup, "Turn on and reload".
 - **Activation** (`src/services/featureActivation.ts`): one `saveSettings` holds the flags and
@@ -252,7 +262,12 @@ Setup and tools    ← every ready setup / tool action (Set up …, Manage index
 - **Adding an action**: one registry entry + its i18n label and description. Every surface
   picks it up; the classification test forces the decision for any new command id. A `daily`
   action must also say where it sits in the right-click menu (`menu`: a group, or
-  `'search-only'`); the type and `tests/actionRegistry.test.ts` refuse one that does not.
+  `'search-only'`); the type and `tests/actionRegistry.test.ts` refuse one that does not. Give it a
+  place in `ENTRIES` too, as a job of its own or as one more form of a job that is there.
+- **Changing a name**: put the old one in `synonyms`. `tests/formerActionNames.test.ts` types every
+  former name and expects the action (or the window that holds it) among the first three, and fails
+  while a text still sends people to a name that is gone. A `Set up: …` name is built from the
+  feature's own name in `en.ts`.
 
 ### The short menu
 
@@ -269,7 +284,7 @@ Computer: right-click > AI organiser ▸      Phone and tablet: AI organiser… 
 opens the full window for the same thing, which starts with the same rows (`windowRows`) and then lists everything else. The star icon on the
 left and the hotkey open that window. The approved rows are a fixture, `tests/fixtures/shortMenuRows.ts`: change it only with the design.
 
-- **Names.** `src/core/menuNames.ts` gives an action its name for the clicked thing ("Ask about this PDF"). Ctrl+P and All actions keep the registry name, which stays an alias of the row, so the search finds both. A feature's own title is used only where the table has none, such as protect or unprotect.
+- **Names.** `src/core/menuNames.ts` gives an action its name for the clicked thing ("Ask about this PDF"). Ctrl+P and the places keep the registry name, which stays an alias of the row, so the search finds both. A feature's own title is used only where the table has none, such as protect or unprotect.
 - **A step that only the computer can do** is shown on a phone or tablet while it waits, and a tap says where to do it. Who still has to be named is known only on the computer that runs the meeting pipeline, so on a phone that row is about the actions.
 - **The main action of a PDF or picture that cannot run** (`MAIN_ACTION`) has a row "…: turn on…" (feature off) or "…: set up…" (no AI can do it). It opens `MenuOfferModal` and never runs the action itself. "Don't show this row again" is kept in `menuHiddenOffers`.
 - **What the AI can do** is `answerJob` on the last look-up (`src/services/aiFactsSnapshot.ts`): made after the start and after each save, and again when a menu finds it older than 10 seconds. A menu never waits for it. Not known means that nothing is said to be missing. The job per action is in `src/core/actionAi.ts`.
@@ -319,50 +334,21 @@ Without Obsidian's submenu API the same rows stand flat in the first menu.
 - **Limits** are data: at most `MENU_GROUP_MAX` per group (counted with every feature on), 5 rows at the top (`MENU_TOP_MAX`).
   Nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
   index and vault upkeep, offload, Bases, embed scans and the smaller NotebookLM commands.
-- **Labels name the outcome and where it goes** ("Review meeting actions for Google Tasks"), and
-  keep the old wording as a synonym.
+- **Labels say what happens in everyday words**, and keep the old wording as a synonym.
 
-### Earlier layouts (mechanics still apply)
+### Search, needs and the window on a phone
 
-The taxonomy block below is the **pre-2026-06 layout**, kept for the mechanics it documents
-(cross-listing, requirement gating, legacy aliases).
+**Search of the full window** (`src/core/actionSearch.ts` decides what matches, `searchActions` in `commandPickerViewModel.ts` where it stands, `src/ui/modals/settingsResults.ts` the settings). Up to four parts, each with a heading but the first: what can run now, **Not ready yet** (a requirement, the wrong kind of note, or an AI that cannot do it: known, never guessed), **Turned off** (choosing one opens activation), **Settings** (set-up actions and tools, settings sections, and what became of settings that are gone). Every typed word must be there; a whole word beats the start of one, a name beats the other words (`synonyms`, `synonymKeys`, the names in `menuNames.ts`, and the names and words of what its window holds), and a row for the thing the window was opened for gets a bonus: only the exact name of another action comes before it. Descriptions, places, old homes, parts of words and Obsidian's loose match are asked only when nothing else is found. Everyday words go into the action's `synonyms`; `tests/menuSearchWords.test.ts` holds 44 typed texts with the action each should find. The settings use the matching, texts and gone list of the settings page; which sections there are comes from `core/settingsPlaces.ts` too, and `tests/menuSearchSettings.test.ts` fails when one is not found by its title.
 
-**Command Picker Categories** (`CommandPickerModal.ts`) — output-anchored, two-layer (locked 2026-05-02):
-```
-Essentials   ← User-configurable favourites (max 5; default = Chat / Search / Quick peek)
-Create       ← Outputs (verb-anchored sub-groups + 3 direct leaves):
-               • Write       (summarize, minutes, translate, export note, export minutes)
-               • Visualise   (presentation, diagram, sketch, 3 canvas variants)
-               • Audio narration / Flashcards / Tags (direct leaves)
-Refine       ← Mutations on existing notes (improve, integrate, digitise, etc.)
-Find         ← Search (chat + semantic-search at top via cross-listing) +
-               • Discover    (web reader, research, find related, insert related)
-               • Audit vault (find embeds, tag network, collect tags)
-Manage       ← Recurring + admin: Kindle, Newsletter, recording, dashboards,
-               metadata migration, NotebookLM export
-```
+**What a row needs** (`pickerRequirements.ts`): each action declares `requires`; the window builds the context once when it opens, shows the need as a chip and answers a click with what to do first. `legacyHomes` are the places an action had in earlier versions, still found by the search.
 
-**User-configurable Essentials** (added 2026-05-02): `settings.pickerEssentialsCommandIds` (max 5). Empty = static defaults. UI in *Settings → Preferences → Quick commands* — its own collapsible sub-section (`QuickCommandsSettingsSection`, `sub-quick-commands` registered in `INFRA_SECTIONS`, extracted from `InterfaceSettingsSection` 2026-06-07) — pick from any leaf via FuzzySuggestModal. Selected leaves keep cross-listing identity (same `PickerCommand` object reference), so search dedup still works.
-
-**Sub-grouping**: only Create + Find. Refine and Manage stay flat (≤ 8 leaves each). Sub-group labels are action-verbs (`Write`, `Visualise`, `Discover`, `Audit vault`) — sub-groups collapse by default; user expands via chevron click.
-
-**Cross-listing**: a starred action stands in Pinned and in All actions. Browse mode renders both; the search shows it once.
-
-**Search of the full window** (`src/core/actionSearch.ts` decides what matches, `searchActions` in `commandPickerViewModel.ts` where it stands, `src/ui/modals/settingsResults.ts` the settings). Up to four parts, each with a heading but the first: what can run now, **Not ready yet** (a requirement, the wrong kind of note, or an AI that cannot do it: known, never guessed), **Turned off** (choosing one opens activation), **Settings** (set-up actions and tools, settings sections, and what became of settings that are gone). Every typed word must be there; a whole word beats the start of one, a name beats the other words (`synonyms`, `synonymKeys`, the names in `menuNames.ts`), and a row for the thing the window was opened for gets a bonus: only the exact name of another action comes before it. Descriptions, stages, old homes, parts of words and Obsidian's loose match are asked only when nothing else is found. Everyday words go into the action's `synonyms`; `tests/menuSearchWords.test.ts` holds 44 typed texts with the action each should find. The settings use the matching, texts and gone list of the settings page; which sections there are comes from `core/settingsPlaces.ts` too, and `tests/menuSearchSettings.test.ts` fails when one is not found by its title.
-
-**Requirement gating**: Each leaf declares `requires?: RequirementKind` (`'none' | 'active-note' | 'selection' | 'vault' | 'semantic-search'`). The picker renders an orange chip + dims the row + intercepts clicks with a Notice when the precondition isn't met. Built into `pickerRequirements.ts` with a minimal `RequirementContext` (no Obsidian `App` dependency — fully unit-testable). Context is rebuilt per render AND per click — no cache leak across the boundary.
-
-**Backward-compat search**: Each leaf optionally declares `legacyHomes: string[]` (e.g. `'active-note-export'`); the helper auto-derives legacy aliases (`'active note'`, `'export'`) so users who learned the old taxonomy still find moved commands.
-
-**Command Picker Architecture**: Custom `Modal` (not FuzzySuggestModal) with inline tree expansion. Pure view-model logic in `commandPickerViewModel.ts` (`buildVisibleItems`, `flattenSingleChildGroups`, `searchActions`). Browse mode = expandable tree; search mode = the parts of `searchActions` (see above), with `prepareFuzzySearch()` as the last fallback for typing errors. 38 unique commands surfaced (41 picker rows including 3 cross-listings). All commands have i18n descriptions shown on highlight.
-
-**The picker's window on a phone** draws its own box (`ai-organiser-command-picker-box`), never Obsidian's `.prompt`. On a phone Obsidian lays a `.prompt` out as a sheet with its search box at the bottom; inside a `Modal` that box lay below the screen, and focusing it made the browser scroll the menu out of its own sheet, which left it blank. So: only the list scrolls (the box is `overflow: clip`, and the list is positioned, because an absolutely placed label inside a row otherwise stretches the box), the box ends above `--keyboard-height`, and on a phone or tablet the list takes the focus on opening, so the keyboard comes only with a tap in the search box (`tests/commandPickerFocus.test.ts`).
+**The window on a phone** draws its own box (`ai-organiser-command-picker-box`), never Obsidian's `.prompt`. On a phone Obsidian lays a `.prompt` out as a sheet with its search box at the bottom; inside a `Modal` that box lay below the screen, and focusing it made the browser scroll the menu out of its own sheet, which left it blank. So: only the list scrolls (the box is `overflow: clip`, and the list is positioned, because an absolutely placed label inside a row otherwise stretches the box), the box ends above `--keyboard-height`, and on a phone or tablet the list takes the focus on opening, so the keyboard comes only with a tap in the search box (`tests/fullWindow.test.ts`).
 
 ### Inbox menu, names and icons (flow cluster D)
 
-- **One inbox entry.** The menu's tasks group holds **Process my inbox** (`process-inbox`) where *Find tasks in inbox*, *Read new captures* and *Review captures* used to be. Those three stay registered, are `search-only` in the menu, and stay in Ctrl+P and the picker by their own names (their old names are also search words on the new action). With no inbox folder chosen the command opens the job's checklist; otherwise it opens the waiting page at its **Inbox strip** (`inboxStrip`, pure: "28 notes: 15 meeting notes, 3 recordings to read, 10 other notes", with *Read captures (N)* and *Find tasks in N notes*, which start the existing commands and their existing consent; opening the page sends nothing). `What's waiting for me` is a daily action and the first of its group.
+- **One inbox entry.** The menu's tasks group holds **Process my inbox** (`process-inbox`) where *Find tasks in my inbox*, *Read what is new in my inbox* and *Review what was read in my inbox* used to be. Those three stay registered, are `search-only` in the menu, and stay in Ctrl+P and the picker by their own names (their old names are also search words on the new action). With no inbox folder chosen the command opens the job's checklist; otherwise it opens the waiting page at its **Inbox strip** (`inboxStrip`, pure: "28 notes: 15 meeting notes, 3 recordings to read, 10 other notes", with *Read captures (N)* and *Find tasks in N notes*, which start the existing commands and their existing consent; opening the page sends nothing). `What's waiting for me` is a daily action and the first of its group.
 - **File this note** (`file-note`) is in the tasks group, scope `item` on a meeting or note, and `boundOnly`: only the contribution `registerFilingCommands` adds (`addMenuProvider`: a Markdown file inside an inbox folder, while `noteFilingOn`) puts it in the menu, so it never shows where it would only say "not in inbox"; Ctrl+P and the picker are unchanged. Outside the inbox nothing offers it. The waiting page keeps its scroll place and the focus on the inbox heading across redraws (`ProcessView.draw`); only the inbox request and "Show more" move it. A meeting note's rows are Name meeting speakers and Review meeting actions while they wait, then Update, Add, Share and, in the inbox, File this note.
-- **A meeting note: one item per job.** **Share this meeting…** (`share-meeting`) opens the window with the short version, to copy or save as Word. **Add to this meeting…** (`add-to-meeting`: documents, or the call's transcript, each while its own setting is on) opens `PickActionModal`; one choice runs at once. `copy-meeting-actions`, `export-meeting-docx`, `add-meeting-documents` and `add-call-transcript` stay registered and `search-only`. On a meeting note the Meetings group lists the actions declared `on: ['meeting']` and, after them, the ones that start something new and read no open note (`scope: 'global'`: import, record, from a transcript). An action that would read the open note and is not declared for a meeting stays out (new minutes). Its top items are its own (the note's summarize and enhance do not fill a free slot).
+- **A meeting note: one item per job.** **Share this meeting** (`share-meeting`) opens the window with the short version, to copy or save as Word. **Add to this meeting** (`add-to-meeting`: documents, or the call's transcript, each while its own setting is on) opens `PickActionModal`; one choice runs at once. `copy-meeting-actions`, `export-meeting-docx`, `add-meeting-documents` and `add-call-transcript` stay registered and `search-only`. On a meeting note the Meetings group lists the actions declared `on: ['meeting']` and, after them, the ones that start something new and read no open note (`scope: 'global'`: import, record, from a transcript). An action that would read the open note and is not declared for a meeting stays out (new minutes). Its top items are its own (the note's summarize and enhance do not fill a free slot).
 - **Limits.** The tasks group has at most 9 declared actions (`MENU_GROUP_MAX.tasks`, lowered from 10); no other limit changed.
 - **Icons: one meaning each.** No two daily actions of one menu group share an icon (`tests/ingestionMenusD.test.ts`). Page `list-todo`, Review meeting actions `list-checks`, Process my inbox and the tasks group `inbox`, File `folder-input`, Find tasks `search-check`, Read captures `scan-text`, Review captures `clipboard-check`, AI hand-back `package-check`.
 

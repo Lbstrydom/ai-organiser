@@ -29,7 +29,12 @@ describe('words', () => {
 
 describe('order', () => {
     it('a whole word in the name, then another word of it, then the start of a word', () => {
-        expect(find({ c: { name: 'Noted' }, b: { name: 'Write', words: ['note'] }, a: { name: 'New note' } }, 'note')).toEqual(['a', 'b', 'c']);
+        expect(find({ c: { name: 'Noted' }, b: { name: 'Write', words: ['a note to keep'] }, a: { name: 'New note' } }, 'note')).toEqual(['a', 'b', 'c']);
+    });
+
+    it('an everyday word that is all that was typed counts as much as the same word in a name', () => {
+        expect(find({ b: { name: 'Bring back', words: ['later'] }, a: { name: 'Keep for later' } }, 'later')).toEqual(['b', 'a']);
+        expect(find({ a: { name: 'Keep for later' }, b: { name: 'Bring back', words: ['later'] } }, 'later')).toEqual(['a', 'b']);
     });
 
     it('equal ones stay as they came', () => {

@@ -180,7 +180,7 @@ describe('the window', () => {
         const { modal } = await open();
         const el = (modal as never as { modalEl: HTMLElement }).modalEl;
         expect(el.getAttribute('role')).toBe('dialog');
-        expect(el.getAttribute('aria-label')).toBe('Newsletter audio');
+        expect(el.getAttribute('aria-label')).toBe('Listen to my newsletters');
     });
 
     it('pending: previews days, length and cost BEFORE any spend', async () => {

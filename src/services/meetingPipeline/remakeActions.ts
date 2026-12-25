@@ -5,7 +5,7 @@
  */
 import { err, ok, type Result } from '../../core/result';
 import { finalizeBrief } from './execBriefFinish';
-import { ACTIONS_GUIDANCE, AWAY_LINE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, NO_ACTIONS, fencedLines, hasStoredBrief, isLevels, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
+import { AWAY_LINE, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_OPEN, NO_ACTIONS, fencedLines, hasStoredBrief, isActionsGuidance, isLevels, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
 import { replaceOwnedBlocks } from './meetingNoteWriter';
 import type { ExecBriefV1 } from './execBrief';
 import { keepLevelsSections, type LevelsKept } from './levelsKeep';
@@ -59,7 +59,7 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     for (const raw of section.split(/\r?\n/).slice(1)) {
         const l = raw.replace(/\r$/, '');
         if (l.startsWith('### ')) { person = l.slice(4).trim(); found.push(`H ${person}`); continue; }
-        if (l.trim() === '' || l === ACTIONS_GUIDANCE || l === NO_ACTIONS) continue;
+        if (l.trim() === '' || isActionsGuidance(l) || l === NO_ACTIONS) continue;
         found.push(`A ${person}\u0000${l}`);
     }
     return found.length === expected.length && found.every((x, i) => x === expected[i]) && parsed.lines.length === written.length ? section : null;
@@ -101,7 +101,7 @@ export function withoutGuidance(current: string): string {
     const lines = current.slice(s.start, s.end).split('\n');
     let i = 1;
     while (i < lines.length && lines[i].replace(/\r$/, '').trim() === '') i++;
-    if (i >= lines.length || lines[i].replace(/\r$/, '') !== ACTIONS_GUIDANCE) return current;
+    if (i >= lines.length || !isActionsGuidance(lines[i].replace(/\r$/, ''))) return current;
     lines.splice(i, i + 1 < lines.length && lines[i + 1].replace(/\r$/, '').trim() === '' ? 2 : 1);
     return current.slice(0, s.start) + lines.join('\n') + current.slice(s.end);
 }
@@ -197,7 +197,7 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
         const emptied = at.length === 0 && plan.target === 'info' && parseMeetingActions(out, myNames, false).lines.length === 0;
         if (at.length !== 1 && !emptied) return changed;
         // An information meeting with nothing under the heading has no section, not an empty one
-        const nothing = plan.target === 'info' && at.length === 1 && lines.slice(at[0] + 1, open).every((l) => ['', NO_ACTIONS, ACTIONS_GUIDANCE].includes(l.trim()));
+        const nothing = plan.target === 'info' && at.length === 1 && lines.slice(at[0] + 1, open).every((l) => ['', NO_ACTIONS].includes(l.trim()) || isActionsGuidance(l.trim()));
         if (nothing) raw.splice(at[0], open - at[0]);
         else if (!emptied) raw[at[0]] = `${edit.to}${raw[at[0]].endsWith('\r') ? '\r' : ''}`;
         out = raw.join('\n');

@@ -23,12 +23,6 @@ describe('brand folder seeding', () => {
     });
 });
 
-describe('picker category ids', () => {
-    it('keeps an inherited-property name as the string it is', () => {
-        expect(migrate({ pickerExpandedCategoryIds: ['constructor'] }).pickerExpandedCategoryIds).toEqual(['constructor']);
-    });
-});
-
 describe('managed folders under a split output root', () => {
     it('include the sweep archive', () => {
         const settings = { ...DEFAULT_SETTINGS, pluginFolder: 'Config', outputRootFolder: 'Output' };

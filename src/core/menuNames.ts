@@ -8,10 +8,7 @@ import type { MenuFact } from './menuGroups';
 export type RowNameKey = keyof Translations['pluginMenu']['rows'];
 
 const NAMES: Readonly<Record<string, RowNameKey>> = {
-    'enhance-note': 'improve', 'chat-with-ai': 'askNote', 'find-related': 'related', 'make-google-task': 'task', 'bring-back-on': 'bringBack', 'file-note': 'file',
-    'name-meeting-speakers': 'nameSpeakers', 'review-meeting-actions': 'reviewActions', 'review-ai-handback': 'reviewHandback', 'add-to-meeting': 'addToMeeting', 'share-meeting': 'shareMeeting',
-    'new-meeting-note': 'newMeeting', 'note-for-meeting': 'notesToMeeting', 'new-sketch': 'writeByHand', 'record-audio': 'record', 'quick-peek': 'peek', 'create-ai-context-pack': 'pack', 'digitise-image': 'readPicture',
-    'play-narration': 'play', 'process-inbox': 'processInbox', 'ask-ai-selection': 'askText', 'translate-selection': 'translateText', 'drop-selection-pending': 'keepText',
+    'chat-with-ai': 'askNote', 'digitise-image': 'readPicture', 'ask-ai-selection': 'askText', 'translate-selection': 'translateText', 'drop-selection-pending': 'keepText',
 };
 /** The first fact that is true decides. */
 const BY_FACT: Readonly<Record<string, readonly (readonly [MenuFact, RowNameKey | null])[]>> = {
@@ -19,7 +16,6 @@ const BY_FACT: Readonly<Record<string, readonly (readonly [MenuFact, RowNameKey 
     // On an empty note there is nothing to ask about, and the window itself chooses what the talk is about
     'chat-with-ai': [['pdf', 'askPdf'], ['meeting', 'askMeeting'], ['empty', null]],
     'quick-peek': [['video', 'peekOne']],
-    'create-meeting-minutes': [['audio', 'meetingFromSound']],
     'transcribe-audio': [['audio', 'textFromSound']],
 };
 
@@ -35,4 +31,4 @@ export function menuNamesOf(t: Translations, id: string): string[] {
     return [...new Set(keys.filter((k): k is RowNameKey => !!k))].map((k) => t.pluginMenu.rows[k]);
 }
 /** Every action with a name of its own in a menu, for the tests. */
-export const NAMED_IDS: readonly string[] = [...new Set([...Object.keys(NAMES), ...Object.keys(BY_FACT), 'smart-tag'])];
+export const NAMED_IDS: readonly string[] = [...new Set([...Object.keys(NAMES), ...Object.keys(BY_FACT), 'smart-tag', 'make-google-task'])];

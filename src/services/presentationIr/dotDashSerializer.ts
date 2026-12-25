@@ -44,7 +44,7 @@ function oneLine(s: string): string {
 }
 
 /** The italic line under the thesis when the caller gives none (the saved note's wording). */
-export const DEFAULT_OUTLINE_INTRO = '_Edit the titles and points below, then run **Create slides from this outline**, or click **Create slides** in the chat. To change a chart, say it in the chat (for example "make slide 3 a 2×2"). Leave the hidden lines in place: they hold the chart data._';
+export const DEFAULT_OUTLINE_INTRO = '_Edit the titles and points below, then run **Make slides from this outline**, or click **Create slides** in the chat. To change a chart, say it in the chat (for example "make slide 3 a 2×2"). Leave the hidden lines in place: they hold the chart data._';
 
 /**
  * Every finding in one collapsed callout at the end, so the outline itself reads cleanly.

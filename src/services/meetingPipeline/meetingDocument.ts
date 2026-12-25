@@ -5,7 +5,7 @@
  */
 import { toOrderOne } from './meetingNoteOrder';
 import { err, ok, type Result } from '../../core/result';
-import { ACTIONS_GUIDANCE, AWAY_LINE, LAYOUT_KEY, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, fenceCloses, fenceOpener, isLevels, type Layout } from './meetingNoteFormat';
+import { AWAY_LINE, LAYOUT_KEY, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, fenceCloses, fenceOpener, isActionsGuidance, isLevels, type Layout } from './meetingNoteFormat';
 import { WHY_LINE, actionsHeadingFor, layoutOf, parseMeetingActions } from './meetingActions';
 import { BRIEF_HEADING, LEVELS_HEADING, type SectionId } from './execBriefShape';
 
@@ -361,7 +361,7 @@ const hasText = (lines: readonly Line[]): boolean => lines.some((l) => {
     return !RULE.test(t) && !/^Transcript: \[\[[^\]]*\|Full transcript\]\]$/.test(t) && plainText(inlineRuns(t)).trim() !== '';
 });
 
-const isActionsText = (l: Line): boolean => !l.fenced && (l.text.trim() === '' || [ACTIONS_GUIDANCE, NO_ACTIONS].includes(l.text.trim()) || /^###\s/.test(l.text) || /^\s*[-*+]\s+\[[ xX]\]\s/.test(l.text));
+const isActionsText = (l: Line): boolean => !l.fenced && (l.text.trim() === '' || l.text.trim() === NO_ACTIONS || isActionsGuidance(l.text.trim()) || /^###\s/.test(l.text) || /^\s*[-*+]\s+\[[ xX]\]\s/.test(l.text));
 
 const realDate = (s: string | undefined): string | undefined => {
     if (!s) return undefined;

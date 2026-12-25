@@ -31,7 +31,7 @@ write exists. It adds `ai-workspaces` as a consumer of the project service (`pro
 
 ## Hand-back (markdown `## Handoff`)
 
-Command **Review AI hand-back** on the open note. Gate: `ai-workspaces` AND `capture-inbox` enabled (either off: no command, nothing changes). While it is active the inbox sweep and the capture inbox both skip hand-back notes, so only this review reads them and a capture Accept never changes a hand-back's id. In this version it is command-driven; routing a capture-inbox file to the review automatically, Office files, `captureDocuments` and the "Read it anyway" fallback extraction are not built.
+Command **Review what the AI app handed back** on the open note. Gate: `ai-workspaces` AND `capture-inbox` enabled (either off: no command, nothing changes). While it is active the inbox sweep and the capture inbox both skip hand-back notes, so only this review reads them and a capture Accept never changes a hand-back's id. In this version it is command-driven; routing a capture-inbox file to the review automatically, Office files, `captureDocuments` and the "Read it anyway" fallback extraction are not built.
 
 | Part | File | What it is |
 |---|---|---|
@@ -78,7 +78,7 @@ such a file through Drive search; an in-place local edit reached Drive in about 
 | Service | `livePackService.ts` | One queue for review, confirm, refresh, turn off and revocations. An authorization epoch bumped synchronously by every settings save and consent change; each write re-checks epoch, approval, policy and source hashes immediately before it. Unchanged digest + verified file = no write. Status in `aiWorkspaceLiveStatus` (status only). |
 | Scheduler | `livePackScheduler.ts` | Quiet time (5 minutes, `FIXED.livePackDelayMs`) with a 30-minute maximum wait; watches the paths of the newest snapshot of each project (a changed `area` link is picked up when the project note changes). |
 | Runtime | `livePackRuntime.ts` | Desktop only. Revoke-only reconciler at start-up (runs with the feature off; writes stubs only, saves nothing when nothing is pending), the settings-save hook, `onExternalSettingsChange`, the feature teardown. |
-| UI | `LivePackReviewModal.ts`, `AiWorkspaceModal.ts`, `AiWorkspacesSettingsSection.ts` | Review with one checkbox per note (project note required, approved ticked, **new unticked**), the selected size from the exact live output, previews one at a time. Command **Refresh live pack now** (desktop). |
+| UI | `LivePackReviewModal.ts`, `AiWorkspaceModal.ts`, `AiWorkspacesSettingsSection.ts` | Review with one checkbox per note (project note required, approved ticked, **new unticked**), the selected size from the exact live output, previews one at a time. Command **Update the live pack in Google Drive** (desktop). |
 
 Invariants:
 - **Off is unchanged.** No `live` key, no `<live_pack>` section, the same escaping, the same pack bytes (`tests/aiWorkspaceLiveOffPath.test.ts` pins them at `2b29b6b`), and nothing is saved at start-up when nothing is pending.

@@ -1,9 +1,7 @@
-/**
- * Serialise the picker tree to plain data for the navigation migration oracles
- * (docs/plans/navigation-discoverability.md §2 decision 1). One row per executable leaf:
- * where it sits, what it is called, what owns it and what it needs. Callbacks are dropped.
- */
-import type { CommandCategory, PickerCommand } from '../../src/ui/modals/CommandPickerModal';
+/** The actions of the window as plain data, one row for each, to compare with an earlier state. Callbacks are dropped. */
+import { ACTION_BY_ID } from '../../src/core/actionRegistry';
+import type { WindowModel } from '../../src/ui/fullWindow/windowModel';
+import { listedActions } from './windowFixtures';
 
 export interface LeafRow {
     category: string;
@@ -18,30 +16,15 @@ export interface LeafRow {
     alsoRequiresFeatures: string[] | null;
 }
 
-export function snapshotPickerTree(categories: readonly CommandCategory[]): LeafRow[] {
-    const rows: LeafRow[] = [];
-    const push = (leaf: PickerCommand, category: string, group: string | null): void => {
-        rows.push({
-            category,
-            group,
-            id: leaf.id,
-            name: leaf.name,
-            feature: leaf.feature ?? null,
-            stage: leaf.stage ?? null,
-            requires: leaf.requires ?? 'none',
-            platform: (leaf as { platform?: string }).platform ?? 'all',
-            anyOfFeatures: leaf.anyOfFeatures ? [...leaf.anyOfFeatures] : null,
-            alsoRequiresFeatures: leaf.alsoRequiresFeatures ? [...leaf.alsoRequiresFeatures] : null,
-        });
-    };
-    for (const cat of categories) {
-        for (const cmd of cat.commands) {
-            if (cmd.subCommands && cmd.subCommands.length > 0) {
-                for (const sub of cmd.subCommands) push(sub, cat.id, cmd.id);
-            } else {
-                push(cmd, cat.id, null);
-            }
-        }
-    }
-    return rows;
-}
+export const snapshotActions = (m: WindowModel): LeafRow[] => listedActions(m).map((c) => ({
+    category: ACTION_BY_ID.get(c.id)!.kind === 'daily' ? 'all' : 'setup',
+    group: null,
+    id: c.id,
+    name: c.name,
+    feature: c.feature ?? null,
+    stage: c.stage ?? null,
+    requires: c.requires ?? 'none',
+    platform: c.platform ?? 'all',
+    anyOfFeatures: c.anyOfFeatures ? [...c.anyOfFeatures] : null,
+    alsoRequiresFeatures: c.alsoRequiresFeatures ? [...c.alsoRequiresFeatures] : null,
+}));

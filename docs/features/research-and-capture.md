@@ -441,7 +441,7 @@ paid audio every day that may never be heard.
 | Mode | Behaviour | Who gets it |
 |---|---|---|
 | `daily` | The original pipeline, **byte-identical** (`brief-<date>-<fp>.mp3`, embed under the H1, 3-day recovery sweep) | An install that had audio ON when the mode shipped (`migrateNewsletterAudioSettings`) |
-| `on-demand` | Nothing automatic. The `Newsletter audio` window makes ONE catch-up episode | **Default** — new installs, and installs that had audio off |
+| `on-demand` | Nothing automatic. The `Listen to my newsletters` window makes ONE catch-up episode | **Default** — new installs, and installs that had audio off |
 | `smart-daily` | After each fetch: an episode only if the previous one is heard, nothing is unresolved and a CLOSED day is pending | Opt-in |
 
 `newsletterAudioPodcast` still defaults to **off**: nothing paid happens until the user turns audio on.
@@ -674,7 +674,7 @@ a read story lands in the already-told lists, and the existing "running stories 
 | Mode | What counts as read |
 |---|---|
 | `off` | Nothing collected, nothing used — **byte-identical** (proved by `tests/newsletterReadOffParity.test.ts`, baseline recorded before the feature) |
-| `explicit` | The `Mark newsletter brief as read` command on a digest note |
+| `explicit` | The `Mark this newsletter brief as read` command on a digest note |
 | `read-through` | The command, plus the Reading-view detector |
 
 A value outside the shipped set is coerced to `off` by `migrateNewsletterAudioSettings`.

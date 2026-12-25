@@ -1,3 +1,4 @@
+import { ACTIONS_GUIDANCE } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { describe, it, expect } from 'vitest';
 import { swapActions, untouchedActions, withoutGuidance } from '../src/services/meetingPipeline/remakeActions';
 
@@ -55,8 +56,8 @@ describe('the swap', () => {
 
 describe('the old guidance line', () => {
     const G = 'Ticks mark done. Send from Review meeting actions.';
-    it('goes where the app put it, and nothing else changes', () => {
-        expect(withoutGuidance(noteWith(`${G}\n\n${LIST}`))).toBe(noteWith(LIST));
+    it.each([G, ACTIONS_GUIDANCE])('goes where the app put it, and nothing else changes: %s', (line) => {
+        expect(withoutGuidance(noteWith(`${line}\n\n${LIST}`))).toBe(noteWith(LIST));
     });
     it('stays anywhere else, in a code example too', () => {
         const fenced = noteWith(`${LIST}\n\n\`\`\`\n${G}\n\`\`\``);

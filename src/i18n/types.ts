@@ -260,7 +260,6 @@ export interface Translations {
             pinnedDesc: string;
             pinnedAddButton: string;
             pinnedRemoveAria: string;
-            pinnedLimitNotice: string;
             pinnedResetButton: string;
             pinnedPickerPlaceholder: string;
             pinnedEmpty: string;
@@ -1181,15 +1180,7 @@ export interface Translations {
 
     // Commands
     commands: {
-        generateForCurrentNote: string;
         generateTagsForCurrentNote: string;
-        generateForCurrentFolder: string;
-        generateTagsForCurrentFolder: string;
-        generateForVault: string;
-        generateTagsForVault: string;
-        clearTagsForCurrentNote: string;
-        clearTagsForCurrentFolder: string;
-        clearTagsForVault: string;
         collectAllTags: string;
         showTagNetwork: string;
         aiTagSelectedNotes: string;
@@ -1210,18 +1201,15 @@ export interface Translations {
         findResources: string;
         openCommandPicker: string;
         ribbonTooltip: string;
-        generateMermaidDiagram: string;
         highlightSelection: string;
         highlightWith: string;
         removeHighlight: string;
         exportFlashcards: string;
-        buildSemanticIndex: string;
-        updateSemanticIndex: string;
-        clearSemanticIndex: string;
         manageIndex: string;
         showRelatedNotes: string;
         searchSemanticVault: string;
         chatWithAI: string;
+        askAllNotes: string;
         insertRelatedNotes: string;
         upgradeToBases: string;
         upgradeFolderToBases: string;
@@ -1233,12 +1221,6 @@ export interface Translations {
         notebookLMClear: string;
         notebookLMOpenFolder: string;
         exportNote: string;
-        mapRelatedConcepts: string;
-        mapAttachments: string;
-        summarizeNote: string;
-        summarizeWebYouTube: string;
-        groupNotesByTag: string;
-        visualizeTagGraph: string;
         createMeetingMinutes: string;
         /** Plan F3 — new top-level "Transcribe audio" command */
         transcribeAudio: string;
@@ -1337,6 +1319,7 @@ export interface Translations {
         buildFromStoryline: string;
         quickPeek: string;
         quickPeekNoSources: string;
+        quickPeekInsertAll: string;
     };
 
     // Context Menu (right-click)
@@ -1555,7 +1538,6 @@ export interface Translations {
         noTagsInVault: string;
         successfullyClearedAllVault: string;
         failedToClearVaultTags: string;
-        viewTagNetwork: string;
         noMatchingFiles: string;
         errorLoadingFiles: string;
         noActiveFile: string;
@@ -3064,17 +3046,7 @@ export interface Translations {
             navigateHint: string;
             selectHint: string;
             closeHint: string;
-            // Output-anchored category labels (locked 2026-05-01)
-            // Pinned favourites cross-cut; the 5 stage categories use `t.workflowStages.*`.
-            categoryPinned: string;
-            categoryAll: string;
-            categoryJobs: string;
-            categoryWaiting: string;
-            waitingRow: string;
             contextFor: string;
-            categorySetup: string;
-            availableTitle: string;
-            availableDesc: string;
             /** Heading of what the search finds that is on, but misses something */
             partNotReady: string;
             partOff: string;
@@ -3087,15 +3059,8 @@ export interface Translations {
             opensSettings: string;
             noMatch: string;
             chipFeatureOff: string;
+            chipHidden: string;
             featureOffAria: string;
-            stageFilterLabel: string;
-            stageFilterAll: string;
-            // Verb-anchored sub-group labels (within a stage; presentation detail)
-            groupCreateWrite: string;
-            groupCreateVisualise: string;
-            groupRefinePending: string;
-            groupMaintainBases: string;
-            groupCaptureNewsletter: string;
             // Requirement chip + reason strings (4 chips + 5 reasons; semantic-search has 2)
             requiresChipNote: string;
             requiresChipSelection: string;
@@ -3115,12 +3080,10 @@ export interface Translations {
             requiresReasonDesktop: string;
             requiresReasonUnknown: string;
             descriptions: {
-                mapsGroup: string;
                 buildInvestigationCanvas: string;
                 buildContextCanvas: string;
                 findRelated: string;
                 insertRelatedNotes: string;
-                refineGroup: string;
                 smartTag: string;
                 enhanceNote: string;
                 smartTranslate: string;
@@ -3161,7 +3124,6 @@ export interface Translations {
                 newMeetingNote: string;
                 noteForMeeting: string;
                 addCallTranscript: string;
-                tellNoteChanges: string;
                 updateMeetingNote: string;
                 regenerateMeetingSummary: string;
                 reviewAiHandback: string;
@@ -3171,12 +3133,10 @@ export interface Translations {
                 quickAddUrlPending: string;
                 dropSelectionPending: string;
                 manageIndex: string;
-                pendingGroup: string;
                 ensureNoteStructure: string;
                 addToPending: string;
                 integratePending: string;
                 resolveEmbeds: string;
-                exportGroup: string;
                 exportNote: string;
                 exportFlashcards: string;
                 exportMinutesDocx: string;
@@ -3191,17 +3151,15 @@ export interface Translations {
                 researchWeb: string;
                 kindleSync: string;
                 newsletter: string;
-                newsletterFetch: string;
                 newsletterRegenerateAudio: string;
                 newsletterMarkCaughtUp: string;
                 newsletterAudio: string;
                 newsletterMarkCatchUpListened: string;
                 newsletterMarkBriefRead: string;
                 newSketch: string;
-                askSearchGroup: string;
                 chatWithAI: string;
+                askAllNotes: string;
                 semanticSearch: string;
-                visualizeGroup: string;
                 buildClusterCanvas: string;
                 showTagNetwork: string;
                 createDashboard: string;
@@ -3234,7 +3192,6 @@ export interface Translations {
                 openProject: string;
                 insertOneDriveLink: string;
                 refreshOneDriveEmbed: string;
-                notebookLMGroup: string;
                 notebookLMExport: string;
                 notebookLMToggle: string;
                 notebookLMClear: string;
@@ -3242,11 +3199,6 @@ export interface Translations {
                 upgradeMetadata: string;
                 upgradeFolderMetadata: string;
                 moveAiStatusMarks: string;
-                groupCreateWrite: string;
-                groupCreateVisualise: string;
-                groupRefinePending: string;
-                groupMaintainBases: string;
-                groupCaptureNewsletter: string;
             };
             badgeComingSoonExplanation: string;
             badgeDevelopingExplanation: string;
@@ -3470,10 +3422,6 @@ export interface Translations {
         fallbackNotice: string;
     };
 
-    // File menu items
-    fileMenu: {
-        tagNetwork: string;
-    };
 
     /** Names of the jobs an AI does, and what they need: the one place for them (src/services/aiJobs.ts). */
     aiJobs: {
@@ -3782,8 +3730,6 @@ export interface Translations {
         failedReason: string;           // added to `complete` when notes failed: {failed}, {reason}
     };
     integration: {
-        resolveEmbeds: string;
-        resolveEmbedsDesc: string;
         embedsFound: string;
         resolveConfirm: string;
         resolveSuccess: string;
@@ -4525,8 +4471,6 @@ export interface Translations {
     projects: {
         sectionTitle: string;
         description: string;
-        adoptCommand: string;
-        openCommand: string;
         adoptedNotice: string;
         adoptReplacesMark: string;
         adoptedReplacedMarkNotice: string;
@@ -6629,9 +6573,16 @@ export interface Translations {
         setUpRow: string;
         waiting: string;
         computerStep: string;
-        rows: Record<'improve' | 'askNote' | 'askMeeting' | 'askPdf' | 'askText' | 'related' | 'task' | 'taskOfText' | 'bringBack' | 'file' | 'nameSpeakers' | 'reviewActions'
-            | 'reviewHandback' | 'addToMeeting' | 'shareMeeting' | 'newMeeting' | 'notesToMeeting' | 'writeByHand' | 'record' | 'peek' | 'peekOne' | 'pack' | 'readPicture' | 'summarizePdf' | 'summarizeVideo'
-            | 'meetingFromSound' | 'textFromSound' | 'play' | 'tagFiles' | 'processInbox' | 'translateText' | 'keepText', string>;
+        /** Names that depend on what was clicked; every other row has the name of its action. */
+        rows: Record<'askNote' | 'askMeeting' | 'askPdf' | 'askText' | 'taskOfText' | 'peekOne' | 'readPicture' | 'summarizePdf' | 'summarizeVideo' | 'textFromSound' | 'tagFiles' | 'translateText' | 'keepText', string>;
+        /** Rows of the full window that open a choice, by the id of the entry (src/core/actionEntries.ts). */
+        entries: Readonly<Record<string, string>>;
+        /** What a choice is called on the page of its row, by action id. */
+        forms: Readonly<Record<string, string>>;
+        /** What the full window was opened for. */
+        forThis: { note: string; folder: string; files: string; text: string; file: string };
+        window: { openFirst: string; nothingForThis: string; allOn: string; notForThis: string; everythingElse: string; favourites: string; toStartWith: string; allActions: string; alsoHere: string; setUp: string; moreYouCanDo: string; jobs: string; places: string;
+            back: string; backTo: string; failed: string; tryAgain: string; star: string; starFailed: string; rows: string; waiting: string; waitingAria: string; notNow: string };
         offer: { title: string; off: string; ready: string; turnOn: string; settings: string; hide: string; hiddenOff: string; hiddenSetup: string; cancel: string; unknown: string };
         staleTarget: string;
         opensNote: string;

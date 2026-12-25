@@ -339,7 +339,7 @@ describe('the daily pipeline runs ONLY in daily mode', () => {
         const vault = makeVault({ [DIGEST]: DIGEST_BODY });
         const res = await new NewsletterService(makePlugin(vault, { newsletterAudioMode: mode })).regenerateAudioForToday();
         expect(res.ok).toBe(false);
-        expect((res as { error: string }).error).toContain('Newsletter audio');
+        expect((res as { error: string }).error).toContain('Listen to my newsletters');
         expect(generateAudioPodcast).not.toHaveBeenCalled();
         expect(vault.files.get(DIGEST)).toBe(DIGEST_BODY);
     });

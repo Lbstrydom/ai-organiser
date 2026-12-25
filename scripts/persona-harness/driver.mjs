@@ -308,12 +308,7 @@ export async function dismissModal(page) {
 }
 
 /**
- * Read the AI Organiser command picker's current structure directly from the
- * plugin — not via DOM scraping. Returns the category tree exactly as the
- * picker sees it, useful for documenting the UX in docs/features-overlap.md.
- *
- * Relies on the plugin's buildCommandCategories being re-derivable from its
- * settings + translations. We call through the Obsidian app reference.
+ * The plugin's commands (id, name, icon) as Obsidian has them registered: read from the app, not from the drawn window.
  */
 export async function dumpCommandPickerStructure(page) {
     return await page.evaluate(() => {

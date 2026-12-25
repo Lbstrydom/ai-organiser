@@ -3,14 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { en } from '../src/i18n/en';
 import { registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
 import { planActivation } from '../src/services/featureActivation';
-import { buildCommandCategories, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
+import { searchableRows } from '../src/ui/modals/commandPickerViewModel';
+import { windowOf } from './helpers/windowFixtures';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
-
-const ids = (commands: readonly PickerCommand[]): string[] => commands.flatMap((c) => [c.id, ...ids(c.subCommands ?? [])]);
 
 describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcript', 'meetingAddTranscript']] as const)('%s while its setting is off', (ID, setting) => {
     const picker = (on: boolean, featureOn: boolean): string[] =>
-        buildCommandCategories(en, () => {}, [], { settings: { [setting]: on }, isEnabled: () => featureOn }).flatMap((c) => ids(c.commands));
+        searchableRows(windowOf({ settings: { [setting]: on }, isEnabled: () => featureOn })).map((r) => r.command.id);
 
     it('is off by default', () => expect(DEFAULT_SETTINGS[setting]).toBe(false));
 

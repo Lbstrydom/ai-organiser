@@ -4,7 +4,7 @@ An optional scheduler that checks the vault and **proposes** what needs attentio
 
 ## What the user does
 
-`Set up vault upkeep` (two steps: how often and what to check, defaults daily and the checks whose feature is on; then a **dry run** that shows the counts and writes nothing). Afterwards `Run vault upkeep now` is always available, whatever the interval. A review window lists what was found; every button opens the place that already handles that change safely.
+`Set up: Regular tidy-up` (two steps: how often and what to check, defaults daily and the checks whose feature is on; then a **dry run** that shows the counts and writes nothing). Afterwards `Check what needs tidying up` is always available, whatever the interval. A review window lists what was found; every button opens the place that already handles that change safely.
 
 ## Checks and proposals
 
