@@ -170,4 +170,44 @@ describe('what is typed in the search box', () => {
         type('   ');
         expect(list().textContent).toBe(before);
     });
+
+    const openWith = (options: Parameters<typeof buildCommandCategories>[3], run = vi.fn()): ReturnType<typeof vi.fn> => {
+        const plugin = { t: en, settings: { ...DEFAULT_SETTINGS }, vectorStore: null, app: { workspace: { getActiveFile: () => null, activeEditor: null }, vault: { getMarkdownFiles: () => [] } } };
+        new CommandPickerModal(plugin.app as never, plugin as never, en, buildCommandCategories(en, run, [], options)).open();
+        return run;
+    };
+
+    it('an AI that cannot do it: the row says so under "Not ready yet", also the one for the open note, and a click opens what is missing', () => {
+        const opened = vi.fn(), ran = vi.fn();
+        const need = (id: string): string | null => (id === 'smart-summarize' ? 'Needs a key of a company that reads PDF files.' : null);
+        openWith({ context: { label: 'x', items: [{ id: 'smart-summarize', title: 'Summarize this PDF', icon: 'x', run: ran }] }, aiNeed: need, onAiNeed: opened });
+        type('summarize this');
+        expect(parts()[0]).toBe(cp.partNotReady);
+        const row = list().querySelector<HTMLElement>('.ai-organiser-command-picker-item')!;
+        expect(row.textContent).toContain('Needs a key');
+        row.click();
+        expect(opened).toHaveBeenCalledWith('smart-summarize');
+        expect(ran).not.toHaveBeenCalled();
+    });
+
+    it('one row for the open note and the action itself, and it runs on the note', () => {
+        const ran = vi.fn();
+        const run = openWith({ context: { label: 'x', items: [{ id: 'chat-with-ai', title: 'Ask about this note', icon: 'x', run: ran }] } });
+        type(en.commands.chatWithAI);
+        const rows = Array.from(list().querySelectorAll<HTMLElement>('.ai-organiser-command-picker-item')).filter((r) => /Ask about this note|Chat with AI/.test(r.querySelector('.ai-organiser-command-picker-name')?.textContent ?? ''));
+        expect(rows.map((r) => r.querySelector('.ai-organiser-command-picker-name')?.textContent)).toEqual(['Ask about this note']);
+        rows[0].click();
+        expect(ran).toHaveBeenCalledOnce();
+        expect(run).not.toHaveBeenCalled();
+    });
+
+    it('a row drawn under a resting mouse is not chosen, a move chooses it', () => {
+        openPicker();
+        type('note');
+        const rows = list().querySelectorAll<HTMLElement>('.ai-organiser-command-picker-item');
+        rows[1].dispatchEvent(new MouseEvent('mouseenter'));
+        expect(chosen()).toBe(rows[0]);
+        rows[1].dispatchEvent(new MouseEvent('mousemove'));
+        expect(chosen()).toBe(rows[1]);
+    });
 });

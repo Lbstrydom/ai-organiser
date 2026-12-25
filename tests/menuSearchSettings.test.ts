@@ -68,7 +68,7 @@ describe('what a typed text finds', () => {
 
     it('a setting inside a section says which one it is', () => {
         const text = en.settings.newsletter.homeRegion;
-        expect(findSettings(en, text, () => true, false, none).rows.find((r) => r.id === 'sub-newsletter')?.text).toContain(text);
+        expect(findSettings(en, text, () => true, false, none).rows.find((r) => r.id === 'sub-newsletter')).toMatchObject({ titled: false, text: expect.stringContaining(text) });
     });
 
     it('a section of a feature that is off says which feature', () => {

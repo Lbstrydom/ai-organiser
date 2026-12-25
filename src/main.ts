@@ -38,7 +38,7 @@ import { rowsForWindow, targetLabel, type MenuDeps, type MenuTarget } from './ui
 import type { MenuOfferRow, MenuRow, ShortMenuInput } from './ui/shortMenu';
 import { MenuOfferModal } from './ui/modals/MenuOfferModal';
 import { rowNameKey } from './core/menuNames';
-import { aiJobFor, aiJobOfMain } from './core/actionAi';
+import { aiJobAlways, aiJobFor, aiJobOfMain } from './core/actionAi';
 import type { MenuFact } from './core/menuGroups';
 import { AiFactsSnapshot } from './services/aiFactsSnapshot';
 import { readAiFacts } from './services/aiJobFacts';
@@ -2219,7 +2219,8 @@ export default class AIOrganiserPlugin extends Plugin {
             // An off feature's action opens activation; it never runs.
             onActivate: (actionId) => new FeatureActivationModal(this.app, this, actionId).open(),
             aiNeed: (id) => {
-                const job = aiJobOfMain(id);
+                // For the thing the window was opened for, the menu already found that its AI is missing
+                const job = aiJobAlways(id) ?? (context?.items.some((i) => i.id === id && i.missing) ? aiJobOfMain(id) : null);
                 const facts = job ? this.aiFacts.current() : null;
                 const answer = job && facts ? answerJob(job, facts) : null;
                 return answer?.now === null ? jobNeedText(this.t, answer) : null;

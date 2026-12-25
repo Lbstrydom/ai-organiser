@@ -53,6 +53,8 @@ export interface SettingsRow {
     readonly id: string;
     readonly parent: string;
     readonly title: string;
+    /** The section's own title holds the words */
+    readonly titled: boolean;
     /** The text of the setting that holds the words; null when the section itself is meant */
     readonly text: string | null;
     /** The feature that has to be turned on before the section is there */
@@ -81,7 +83,7 @@ export function findSettings(t: Translations, query: string, isEnabled: (feature
     const begins = (texts: readonly string[]): boolean => { const words = foldWords(texts.join(' ')); return typed.every((w) => words.some((x) => x.startsWith(w))); };
     const titled = (title: string): boolean => begins([title]);
     const rows = plan.off.filter((s) => begins([s.title, ...s.texts])).map(({ id, parent, title, own, off }) => ({
-        id, parent, title, off, text: titled(title) ? null : own.find((x) => begins([title, x])) ?? own.find((x) => matchesQuery([title, x], query)) ?? null,
+        id, parent, title, off, titled: titled(title), text: titled(title) ? null : own.find((x) => begins([title, x])) ?? own.find((x) => matchesQuery([title, x], query)) ?? null,
     }));
-    return { rows: [...rows.filter((r) => titled(r.title)), ...rows.filter((r) => !titled(r.title))], gone: plan.gone };
+    return { rows: [...rows.filter((r) => r.titled), ...rows.filter((r) => !r.titled)], gone: plan.gone };
 }

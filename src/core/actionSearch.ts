@@ -31,14 +31,14 @@ export interface Searchable {
     readonly more?: readonly string[];
 }
 
-interface Folded { readonly name: readonly string[]; readonly names: readonly string[]; readonly words: readonly string[]; readonly more: readonly string[]; readonly text: string }
+interface Folded { readonly name: readonly string[]; readonly names: readonly string[]; readonly words: readonly string[]; readonly more: readonly string[]; readonly texts: readonly string[] }
 
 const run = (words: readonly string[]): string => ` ${words.join(' ')} `;
 
 function fold(item: Searchable): Folded {
     const name = foldWords(item.name);
     const phrases = (item.words ?? []).map(foldWords);
-    return { name, names: [name, ...phrases].map(run), words: phrases.flat(), more: (item.more ?? []).flatMap(foldWords), text: [item.name, ...(item.words ?? [])].join(' ') };
+    return { name, names: [name, ...phrases].map(run), words: phrases.flat(), more: (item.more ?? []).flatMap(foldWords), texts: [item.name, ...(item.words ?? [])] };
 }
 
 const begins = (words: readonly string[], typed: string): boolean => words.some((w) => w.startsWith(typed));
@@ -77,8 +77,9 @@ export class ActionSearch<T> {
         }
         if (!loose) return [];
         return this.folded.flatMap(({ item, f }) => {
-            const hit = loose(f.text);
-            return hit ? [{ item, score: hit.score, named: false }] : [];
+            // Each name by itself: letters picked together from ten names say nothing
+            const score = Math.max(...f.texts.map((text) => loose(text)?.score ?? -Infinity));
+            return score > -Infinity ? [{ item, score, named: false }] : [];
         }).sort((a, b) => b.score - a.score);
     }
 }

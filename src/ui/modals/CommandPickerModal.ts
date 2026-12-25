@@ -361,14 +361,17 @@ export class CommandPickerModal extends Modal {
 		this.cachedRequirementCtx ??= this.buildRequirementContext();
 		const ctx = this.cachedRequirementCtx;
 		const { parts, named, off } = searchActions(this.search, query, prepareFuzzySearch(query),
-			(c) => c.contextItem === true || c.jobItem === true || (!c.otherKind && checkLeaf(c, ctx, this.t).met && (c.ai?.need() ?? null) === null));
+			(c) => (c.contextItem === true || c.jobItem === true || (!c.otherKind && checkLeaf(c, ctx, this.t).met)) && (c.ai?.need() ?? null) === null);
 		const { rows, gone } = findSettings(this.t, query, enabled, named, off);
 		const all: Record<SearchPart, readonly VisibleItem[]> = {
 			...parts,
 			// A missing AI is said in the row; every other reason has its chip
 			notReady: parts.notReady.map((item) => ({ ...item, command: { ...item.command, description: sentences([item.command.description, item.command.ai?.need()]) } })),
 			off: [...parts.off.map((item) => this.offItem(item)), ...rows.filter((r) => r.off).map((r) => this.settingsItem(r))],
-			settings: [...parts.settings, ...rows.filter((r) => !r.off).map((r) => this.settingsItem(r))],
+			settings: [
+				...rows.filter((r) => !r.off && r.titled).map((r) => this.settingsItem(r)), ...parts.settings,
+				...rows.filter((r) => !r.off && !r.titled).map((r) => this.settingsItem(r)),
+			],
 		};
 		const title: Record<SearchPart, string | null> = { ready: null, notReady: cp.partNotReady, off: cp.partOff, settings: cp.categorySettings };
 		const heads = new Map<number, string>();
@@ -510,7 +513,8 @@ export class CommandPickerModal extends Modal {
 		// `this.cleanups` and are released only in onClose().
 		this.rowCleanups.push(
 			listen(el, 'click', () => this.selectItem(index)),
-			listen(el, 'mouseenter', () => { this.activeIndex = index; this.updateActiveHighlight(); }),
+			// A row that is drawn or scrolled under a resting mouse gets `mouseenter` too: only a real move chooses
+			listen(el, 'mousemove', () => { if (this.activeIndex !== index) { this.activeIndex = index; this.updateActiveHighlight(); } }),
 		);
 	}
 
@@ -763,7 +767,7 @@ export class CommandPickerModal extends Modal {
 			return;
 		}
 
-		if (!item.command.contextItem && item.command.ai && item.command.ai.need() !== null) {
+		if (item.command.ai && item.command.ai.need() !== null) {
 			this.close();
 			item.command.ai.open();
 			return;
@@ -1074,6 +1078,7 @@ export function buildCommandCategories(
 					...(description ? { description } : {}),
 					// Its name everywhere else finds it too
 					...(leaf ? { words: [leaf.name, ...(leaf.words ?? [])], sameAs: leaf.id } : {}),
+					...(leaf?.ai ? { ai: leaf.ai } : {}),
 					...(item.missing && leaf ? { unsearched: true as const } : {}),
 				};
 			}),

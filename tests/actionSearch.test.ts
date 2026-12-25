@@ -45,6 +45,11 @@ describe('order', () => {
         expect(find(items, 'wriet', loose)).toEqual(['a']);
     });
 
+    it('a typing error is looked for in one name at a time, not in letters picked from several', () => {
+        const loose = (text: string): { score: number } | null => (/z.*z.*z/i.test(text) ? { score: 1 } : null);
+        expect(find({ a: { name: 'Summarize', words: ['summarize', 'size', 'freeze'] } }, 'zzz', loose)).toEqual([]);
+    });
+
     it('signs alone, and nothing, find nothing', () => {
         expect(find({ a: { name: 'Note' } }, '???', () => ({ score: 1 }))).toEqual([]);
         expect(find({ a: { name: 'Note' } }, '')).toEqual([]);
