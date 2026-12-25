@@ -6562,6 +6562,7 @@ export interface Translations {
         addressName: string;
         addressPlaceholder: string;
         addressDesc: string;
+        addressAlso: string;
         azureKeyName: string;
         azureKeyPlaceholder: string;
         modelName: string;

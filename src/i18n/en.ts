@@ -7401,6 +7401,7 @@ export const en: Translations = {
         addressName: "Address",
         addressPlaceholder: "https://…azure.com",
         addressDesc: "As IT gave it to you. A longer address is fine.",
+        addressAlso: "The set-up text also names {address}. Your key goes to both.",
         azureKeyName: "Key",
         azureKeyPlaceholder: "Paste the key from IT",
         modelName: "What did IT call the model?",

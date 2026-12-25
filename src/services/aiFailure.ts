@@ -5,10 +5,11 @@
 import { describeError, formatGuidance, type GuidanceCode } from '../core/friendlyErrors';
 import type { Translations } from '../i18n/types';
 import { getTranslations } from '../i18n';
+import { logger } from '../utils/logger';
 import { isModelNotFound } from './modelNames/modelNotFound';
 import { ConnectionTestResult, type ConnectionTestError } from './types';
 
-export type AiFailure = 'key-refused' | 'no-access' | 'no-credit' | 'model-unknown' | 'not-there' | 'busy' | 'no-connection' | 'no-answer';
+export type AiFailure = 'key-refused' | 'no-access' | 'no-credit' | 'model-unknown' | 'not-there' | 'busy' | 'no-connection' | 'not-running' | 'no-answer';
 
 const GUIDANCE: Record<AiFailure, GuidanceCode> = {
     'key-refused': 'ai-key-refused',
@@ -18,6 +19,7 @@ const GUIDANCE: Record<AiFailure, GuidanceCode> = {
     'not-there': 'ai-not-there',
     busy: 'ai-busy',
     'no-connection': 'ai-no-connection',
+    'not-running': 'local-ai-not-running',
     'no-answer': 'ai-no-answer',
 };
 
@@ -38,7 +40,7 @@ export function aiFailureOf(status: number, body = ''): AiFailure {
     if (status === 401 || KEY_WRONG.test(body)) return 'key-refused';
     if (isModelNotFound(status, body)) return 'model-unknown';
     if (status === 403) return 'no-access';
-    if (status === 404) return 'not-there';
+    if (status === 404 || status === 405) return 'not-there';
     if (status === 429 || status >= 500) return 'busy';
     return 'no-answer';
 }
@@ -74,6 +76,7 @@ export function isAiReply(text: string): boolean {
 export async function connectionAnswer(
     signal: AbortSignal | undefined,
     request: () => Promise<{ status: number; text: string }>,
+    noReply: AiFailure = 'no-connection',
 ): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
     const failed = (failure: AiFailure): { result: ConnectionTestResult; error: ConnectionTestError } =>
         ({ result: ConnectionTestResult.Failed, error: { failure, message: aiFailureText(getTranslations(), failure) } });
@@ -84,7 +87,9 @@ export async function connectionAnswer(
         if (signal?.aborted) return stopped;
         if (status < 200 || status >= 300) return failed(aiFailureOf(status, text));
         return isAiReply(text) ? { result: ConnectionTestResult.Success } : failed('not-there');
-    } catch {
-        return signal?.aborted ? stopped : failed('no-connection');
+    } catch (error) {
+        if (signal?.aborted) return stopped;
+        logger.warn('AI', 'The connection test got no reply', error);
+        return failed(failureIn(error) ?? noReply);
     }
 }

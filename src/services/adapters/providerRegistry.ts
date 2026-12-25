@@ -126,7 +126,8 @@ export const PROVIDER_ENDPOINT: Record<AdapterType, string> = {
  */
 export function reconcileCloudEndpoint(type: AdapterType, endpoint: string): string {
   const usual = PROVIDER_ENDPOINT[type];
-  if (!usual) return endpoint;
+  // Of a service that is only an address, every address is the person's own.
+  if (!usual || (type === 'openai-compatible' && endpoint)) return endpoint;
   return !endpoint || Object.values(PROVIDER_ENDPOINT).includes(endpoint) ? usual : endpoint;
 }
 

@@ -21,6 +21,8 @@ const useMainAi = vi.hoisted(() => vi.fn());
 const findLocal = vi.hoisted(() => vi.fn());
 vi.mock('../src/services/mainAi', async (orig) => ({ ...await orig() as object, checkMainAi, useMainAi, findLocal }));
 const summarizeNote = vi.hoisted(() => vi.fn());
+const setupText = vi.hoisted(() => ({ value: '' }));
+vi.mock('../src/ui/modals/AzureConfigImportModal', () => ({ AzureConfigImportModal: class { constructor(_a: unknown, _t: unknown, private readonly done: (raw: string) => void) {} open(): void { this.done(setupText.value); } } }));
 vi.mock('../src/commands/summarizeCommands', () => ({ summarizeNote }));
 
 const w = en.welcome;
@@ -158,7 +160,7 @@ describe('a key', () => {
         await ui.press(w.check);
         expect(useMainAi.mock.calls.map((c) => (c[1] as MainAi).key)).toEqual(['sk-ant-new']);
     });
-    it.each(['stop', 'back', 'close'] as const)('%s ends the check', async (how) => {
+    it.each(['stop', 'again', 'close'] as const)('%s ends the check', async (how) => {
         let answer: (v: unknown) => void = () => undefined;
         checkMainAi.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
         const ui = await open();
@@ -166,10 +168,12 @@ describe('a key', () => {
         await ui.type(0, 'sk-ant-old', true);
         if (how === 'close') ui.modal.close();
         else await ui.press(w.stop);
-        if (how === 'back') await ui.press(w.back);
+        if (how === 'again') await ui.press(w.check);
         answer({ ok: true, value: candidatesOf(0)[0] });
         await flush();
-        expect(useMainAi).not.toHaveBeenCalled();
+        // The second check answered first and was stored; the late answer of the first one stores nothing.
+        expect(useMainAi).toHaveBeenCalledTimes(how === 'again' ? 1 : 0);
+        if (how === 'again') expect(useMainAi.mock.calls[0][1]).toBe(candidatesOf(1)[0]);
         if (how === 'close') expect(ui.actions.seen).toHaveBeenCalledTimes(1);
     });
     it('while it is stored, nothing can be changed', async () => {
@@ -210,6 +214,23 @@ describe('Azure', () => {
         expect(candidatesOf(1)[0]).toMatchObject({ company: 'azure-openai', key: 'K', set: { cloudModel: 'our-gpt' } });
         expect(ui.status()).toContain('OpenAI in Azure');
     });
+    it('a set-up text: both addresses are on screen; editing one makes only that one count', async () => {
+        setupText.value = JSON.stringify({ azureAIEndpoint: 'https://example-resource.services.ai.azure.com', azureOpenAIEndpoint: 'https://example.openai.azure.com' });
+        checkMainAi.mockResolvedValue({ ok: false, error: 'busy' });
+        const ui = await open();
+        await ui.press(w.doorAzure);
+        await ui.press(w.pasteSetup);
+        expect(ui.inputs()[0].value).toBe('https://example-resource.services.ai.azure.com');
+        expect(ui.text()).toContain(w.addressAlso.replace('{address}', 'https://example.openai.azure.com'));
+        await ui.type(1, 'K');
+        await ui.press(w.check);
+        expect(candidatesOf(0)[0].set).toMatchObject({ azureOpenAIEndpoint: 'https://example.openai.azure.com' });
+        await ui.type(0, 'https://res.services.ai.azure.com');
+        await ui.press(w.check);
+        const sets = JSON.stringify(candidatesOf(1).map((c) => c.set));
+        expect(sets).toContain('https://res.services.ai.azure.com');
+        expect(sets).not.toMatch(/example/);
+    });
     it('another address is refused before anything is sent', async () => {
         const ui = await open();
         await ui.press(w.doorAzure);
@@ -239,11 +260,13 @@ describe('on this computer', () => {
         expect(candidatesOf(0)[0].set.localModel).toBe('b');
     });
     it('Look again offers nothing from the earlier look', async () => {
-        findLocal.mockResolvedValueOnce({ ok: true, value: { endpoint: 'http://localhost:1/v1', models: ['a', 'b'] } }).mockResolvedValueOnce({ ok: false, error: 'local-ai-not-running' });
+        findLocal.mockResolvedValueOnce({ ok: true, value: { endpoint: 'http://localhost:1/v1', models: ['a', 'b'] } }).mockReturnValueOnce(new Promise(() => undefined));
         const ui = await open();
         await ui.press(w.doorLocal);
+        expect(ui.find(w.localUse)).toBeDefined();
         await ui.press(w.lookAgain);
-        expect(ui.find(w.localUse)).toBeUndefined();
+        expect(ui.status()).toBe(w.localLooking);
+        expect(ui.buttons()).toEqual([w.back]);
     });
     it('not running, and running without a model, are different answers', async () => {
         findLocal.mockResolvedValueOnce({ ok: false, error: 'local-ai-not-running' }).mockResolvedValueOnce({ ok: true, value: { endpoint: 'x', models: [] } });

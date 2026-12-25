@@ -18,7 +18,7 @@
 
 import { chunkPlainTextAsync } from '../utils/textChunker';
 import { logger } from '../utils/logger';
-import type { AiFailure } from './aiFailure';
+import { failureIn, type AiFailure } from './aiFailure';
 import type { SummarizableLLMService, SummarizeOptions } from './types';
 import type { ContentAssessment, ContentType } from './contentSizePolicy';
 import { HIERARCHICAL_CHUNK_THRESHOLD } from './contentSizePolicy';
@@ -148,7 +148,7 @@ export async function orchestrateChunked(
         // Reduce phase silently returned undefined. Append a synthetic
         // ChunkError so the reduce failure is surfaced in `errors` — map-
         // phase errors alone would hide it (Gemini final-review fix). */
-        const reduceError: ChunkError = { chunkIndex: -1, error: 'Reduce phase returned empty' };
+        const reduceError: ChunkError = { chunkIndex: -1, error: 'Reduce phase returned empty', failure: 'no-answer' };
         return { ok: false, errors: [...errors, reduceError] };
     }
 
@@ -184,7 +184,7 @@ async function runSingleChunk(
         if (!response.success || !response.content) {
             return {
                 ok: false,
-                errors: [{ chunkIndex: 0, error: response.error || 'Empty response', failure: response.failure }],
+                errors: [{ chunkIndex: 0, error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') }],
             };
         }
         const parsed = parseMapOutput(response.content);
@@ -192,7 +192,7 @@ async function runSingleChunk(
     } catch (e) {
         return {
             ok: false,
-            errors: [{ chunkIndex: 0, error: e instanceof Error ? e.message : String(e) }],
+            errors: [{ chunkIndex: 0, error: e instanceof Error ? e.message : String(e), failure: failureIn(e) ?? 'no-answer' }],
         };
     }
 }
@@ -217,7 +217,7 @@ async function executeMapPhase(
         try {
             const response = await llmService.summarizeText(prompt, callOptions);
             if (!response.success || !response.content) {
-                errors.push({ chunkIndex: i, error: response.error || 'Empty response', failure: response.failure });
+                errors.push({ chunkIndex: i, error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') });
                 continuationContext = undefined;
             } else {
                 const parsed = parseMapOutput(response.content);
@@ -225,7 +225,7 @@ async function executeMapPhase(
                 continuationContext = parsed.continuationContext;
             }
         } catch (e) {
-            errors.push({ chunkIndex: i, error: e instanceof Error ? e.message : String(e) });
+            errors.push({ chunkIndex: i, error: e instanceof Error ? e.message : String(e), failure: failureIn(e) ?? 'no-answer' });
             continuationContext = undefined;
         }
         options.onProgress?.(i + 1, chunks.length);

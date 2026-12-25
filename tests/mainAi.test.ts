@@ -115,6 +115,17 @@ describe('azureCandidates', () => {
         expect(after(s, first)).toMatchObject({ azureAIEndpoint: setup.azureAIEndpoint, azureOpenAIEndpoint: setup.azureOpenAIEndpoint, cloudModel: 'claude-ours', azureSpeechRequired: true });
         expect(s.azureSpeechRequired).toBeFalsy();
     });
+    it('a set-up text with an address that is not Azure is refused', () => {
+        const setup = { azureAIEndpoint: 'https://example-resource.services.ai.azure.com', azureOpenAIEndpoint: 'https://example.com' };
+        expect(azureCandidates(makeFullSettings(), true, { address: setup.azureAIEndpoint, key: 'K', setup })).toEqual({ ok: false, error: 'azure-address-invalid' });
+    });
+    it('a set-up text whose addresses are taken out: only the typed address counts, its names stay', () => {
+        const s = makeFullSettings({ azureAIEndpoint: 'https://other.services.ai.azure.com' });
+        const setup = { azureAIEndpoint: '', azureOpenAIEndpoint: '', azureClaudeDeployment: 'claude-ours' };
+        const [claude, openai] = value(azureCandidates(s, true, { address: 'https://res.services.ai.azure.com', key: 'K', setup }));
+        expect(after(s, claude)).toMatchObject({ azureAIEndpoint: 'https://res.services.ai.azure.com', azureOpenAIEndpoint: '', cloudModel: 'claude-ours' });
+        expect(after(s, openai)).toMatchObject({ azureAIEndpoint: '', azureOpenAIEndpoint: 'https://res.openai.azure.com' });
+    });
     it('a gateway gets the settings a gateway needs', () => {
         const s = makeFullSettings();
         const [openai, claude] = value(azureCandidates(s, true, { address: 'https://example-apim.azure-api.net/foundry', key: 'K' }));

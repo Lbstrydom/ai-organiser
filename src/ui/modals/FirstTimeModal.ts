@@ -62,7 +62,8 @@ export class FirstTimeModal extends Modal {
         this.buttons = this.contentEl.createDiv({ cls: 'ai-organiser-setup-buttons' });
         this.titleEl.setText(this.t.title);
         const run = this.begin();
-        void checkMainProviderConfigured(this.plugin).then((missing) => {
+        // When it cannot be read, the doors are still the right start.
+        void checkMainProviderConfigured(this.plugin).catch(() => true).then((missing) => {
             if (run.signal.aborted) return;
             if (missing) this.showDoors();
             else this.showReady(this.t.homeNow.replace('{company}', this.nameOf(this.currentCompany())), true);
@@ -270,7 +271,7 @@ export class FirstTimeModal extends Modal {
 
     private showAzure(): void {
         this.view(this.t.doorAzure, () => {
-            const typed: { address: string; key: string; name: string; setup?: unknown } = { address: '', key: '', name: '' };
+            const typed: { address: string; key: string; name: string; setup?: Record<string, unknown> } = { address: '', key: '', name: '' };
             const start = (): void => {
                 const candidates = azureCandidates(this.plugin.settings, this.hasKeyStore(), typed);
                 if (!candidates.ok) this.say(formatGuidance(describeError(this.plugin.t, candidates.error)), 'bad');
@@ -289,7 +290,13 @@ export class FirstTimeModal extends Modal {
                 });
                 return { setting, text };
             };
-            const address = line(this.t.addressName, this.t.addressDesc, this.t.addressPlaceholder, (value) => { typed.address = value; });
+            const address = line(this.t.addressName, this.t.addressDesc, this.t.addressPlaceholder, (value) => {
+                typed.address = value;
+                if (!typed.setup) return;
+                // The key goes only where this field says: the addresses of the set-up text no longer count, its names do.
+                typed.setup = { ...typed.setup, azureAIEndpoint: '', azureOpenAIEndpoint: '' };
+                address.setting.setDesc(this.t.addressDesc);
+            });
             this.keyField(this.t.azureKeyName, this.hasKeyStore() ? '' : this.t.keyDescPlain, this.t.azureKeyPlaceholder, (value) => {
                 typed.key = value.trim();
                 this.edited();
@@ -301,7 +308,10 @@ export class FirstTimeModal extends Modal {
                 this.button(this.t.back, () => this.showDoors());
                 this.button(this.t.pasteSetup, () => this.readSetupText((setup, where) => {
                     typed.setup = setup;
-                    if (where) address.text.setValue(typed.address = where);
+                    address.text.setValue(typed.address = where);
+                    const second = setup.azureOpenAIEndpoint;
+                    const also = typeof second === 'string' && second.trim() && second !== where;
+                    address.setting.setDesc(also ? this.t.addressAlso.replace('{address}', () => second) : this.t.addressDesc);
                     this.edited();
                     this.say(this.t.setupRead);
                 }));

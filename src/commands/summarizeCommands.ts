@@ -2076,18 +2076,10 @@ async function summarizePlainTextAndInsert(
     const prompt = insertContentIntoPrompt(promptTemplate, content);
     const title = plugin.t.commands.summarize || plugin.t.commands.summarizeSmart || 'Summary';
 
-    try {
-        const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt, false, run.signal));
-        if (run.signal?.aborted) return undefined;
-
-        if (response.success && response.content?.trim()) {
-            return await insertTextSummary(into, response.content, plugin, title, true, undefined, run);
-        }
-        showSummaryFailure(plugin, run, response);
-    } catch (error) {
-        logger.error('Summarize', 'The summary could not be made', error);
-        showSummaryFailure(plugin, run, { failure: 'no-answer' });
-    }
+    const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt, false, run.signal));
+    if (run.signal?.aborted) return undefined;
+    if (response.success && response.content?.trim()) return insertTextSummary(into, response.content, plugin, title, true, undefined, run);
+    showSummaryFailure(plugin, run, response);
     return undefined;
 }
 

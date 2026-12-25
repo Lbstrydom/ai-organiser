@@ -1,5 +1,5 @@
 /** What the replies of the companies mean, from their documented forms. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { en } from '../src/i18n/en';
 import { aiFailureOf, aiFailureText, connectionAnswer, isAiReply, type AiFailure } from '../src/services/aiFailure';
 import { ConnectionTestResult } from '../src/services/types';

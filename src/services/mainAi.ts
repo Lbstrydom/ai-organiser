@@ -129,11 +129,14 @@ export function azureCandidates(
     if (!read.ok) return read;
     const address = read.value;
     const named = name.trim();
+    // A set-up text with both addresses: they belong together, also when they are of two resources.
+    const { azureAIEndpoint, azureOpenAIEndpoint } = (setup ?? {}) as { azureAIEndpoint?: unknown; azureOpenAIEndpoint?: unknown };
+    const pair = [azureAIEndpoint, azureOpenAIEndpoint].filter((a): a is string => typeof a === 'string' && a.trim() !== '');
+    if (pair.some((a) => !readAzureAddress(a).ok)) return err('azure-address-invalid');
     const candidate = (company: 'azure-claude' | 'azure-openai'): MainAi => ({
         company, key,
         set: changed(settings, (draft) => {
             if (draft.cloudServiceType !== company) switchMainProvider(draft, hasKeyStore, company);
-            const { azureAIEndpoint, azureOpenAIEndpoint } = draft;
             // After the switch: the names in the text are for the model that is sent now.
             if (setup !== undefined) applyAzureConfigImport(draft, setup);
             draft.serviceType = 'cloud';
@@ -145,14 +148,12 @@ export function azureCandidates(
                 applyAzureGptModel(draft, named);
                 if (draft.azureRoutingMode === 'deployment-based') draft.azureDeployments = { ...draft.azureDeployments, chat: named };
             }
+            if (pair.length === 2) return;
             if (address.gateway) {
                 draft.azureOpenAIEndpoint = address.openai;
                 applyGatewayFixes(draft);
                 return;
             }
-            // The set-up text brought both addresses: they belong together, also when they are of two resources.
-            if (draft.azureAIEndpoint && draft.azureOpenAIEndpoint
-                && (draft.azureAIEndpoint !== azureAIEndpoint || draft.azureOpenAIEndpoint !== azureOpenAIEndpoint)) return;
             // One key for one resource: an address of another resource would get a key that is not its own.
             const mine = company === 'azure-claude' ? 'azureAIEndpoint' : 'azureOpenAIEndpoint';
             const other = company === 'azure-claude' ? 'azureOpenAIEndpoint' : 'azureAIEndpoint';
@@ -203,7 +204,7 @@ async function withCurrentModel(settings: AIOrganiserSettings, candidate: MainAi
 }
 
 /** What says most to the person when several ways were tried. */
-const TELLING: readonly CheckFailure[] = ['stopped', 'model-unknown', 'no-credit', 'busy', 'key-refused', 'no-access', 'no-answer', 'not-there', 'no-connection'];
+const TELLING: readonly CheckFailure[] = ['stopped', 'model-unknown', 'no-credit', 'busy', 'key-refused', 'no-access', 'no-answer', 'not-there', 'not-running', 'no-connection'];
 
 /** Ask each candidate for one short answer until one gives it. Ok holds exactly the one that answered; nothing is stored. Never rejects. */
 export async function checkMainAi(app: App, settings: AIOrganiserSettings, candidates: readonly MainAi[], signal: AbortSignal): Promise<Result<MainAi>> {

@@ -8,7 +8,8 @@ import { abortableRequestUrl } from '../utils/abortableRequestUrl';
 import { abortableSleep } from '../utils/abortableSleep';
 import { joinPromptParts } from './prompts/promptParts';
 import { SYSTEM_PROMPT } from '../utils/constants';
-import { AiRequestError, aiFailureOf, connectionAnswer, failureIn } from './aiFailure';
+import { isLikelyLocalEndpoint } from '../utils/smallHelpers';
+import { AiRequestError, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
 import { withModelGuidance } from './modelNames/modelNotFound';
 import { BaseLLMService } from './baseService';
 import { TaggingMode } from './prompts/types';
@@ -129,7 +130,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
             } catch (error) {
                 // A caller abort ends the call: never retry it.
                 if (signal?.aborted) throw error;
-                lastError = new AiRequestError(error instanceof Error ? error.message : 'Unknown error', 'no-connection');
+                lastError = new AiRequestError(error instanceof Error ? error.message : 'Unknown error', this.noReply());
             }
 
             await abortableSleep(this.RETRY_DELAY * (i + 1), signal);
@@ -145,7 +146,12 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
         return connectionAnswer(signal, () => this.makeRequest({
             method: 'POST',
             body: JSON.stringify({ model: this.modelName, messages: [{ role: 'user', content: 'Connection test' }], max_tokens: 5 }),
-        }, this.getSummarizeTimeoutMs(), signal));
+        }, this.getSummarizeTimeoutMs(), signal), this.noReply());
+    }
+
+    /** No reply from a program on this computer means that it does not run. */
+    private noReply(): AiFailure {
+        return isLikelyLocalEndpoint(this.endpoint) ? 'not-running' : 'no-connection';
     }
 
     /**
