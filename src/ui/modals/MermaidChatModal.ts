@@ -38,6 +38,8 @@ import { ensurePrivacyConsent } from '../../services/privacyNotice';
 import { getServiceType, summarizeText, summarizeTextStream, pluginContext } from '../../services/llmFacade';
 
 import { guardActiveNote } from '../../utils/protectedGuard';
+import { holdEditorNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
+import { writeResult } from '../resultWindow';
 import { insertAtCursor } from '../../utils/editorUtils';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
 interface ConversationTurn {
@@ -98,6 +100,8 @@ export class MermaidChatModal extends Modal {
     // Phase 3: version history
     private readonly diagramHistory: string[] = [];
     private historyIndex = -1;
+    /** The note this window belongs to. */
+    private readonly note: NoteTarget | null;
 
     // Phase 3: edit coalescing
     private lastApplyMs = 0;
@@ -132,6 +136,7 @@ export class MermaidChatModal extends Modal {
     ) {
         super(plugin.app);
         this.component = new Component();
+        this.note = holdEditorNote(plugin.app, editor);
         this.originalBlock = initialBlock;
         this.currentDiagram = initialBlock?.code ?? '';
         this.blockFingerprint = initialBlock ? buildBlockFingerprint(initialBlock) : '';
@@ -171,7 +176,7 @@ export class MermaidChatModal extends Modal {
         if (this.currentDiagram && this.plugin.settings.mermaidChatStalenessNotice) {
             const { isStale } = this.changeDetector.checkStaleness(
                 this.blockFingerprint,
-                this.editor.getValue(),
+                this.noteText(),
             );
             if (isStale) {
                 this.showStalenessNotice();
@@ -420,7 +425,7 @@ export class MermaidChatModal extends Modal {
 
             const promptOptions: MermaidChatPromptOptions = {
                 currentDiagram: this.currentDiagram,
-                noteContent: this.plugin.settings.mermaidChatIncludeNoteContext ? this.editor.getValue() : '',
+                noteContent: this.plugin.settings.mermaidChatIncludeNoteContext ? this.noteText() : '',
                 userMessage: userInput,
                 conversationHistory: historyText,
                 outputLanguage: this.plugin.settings.summaryLanguage || 'en',
@@ -657,6 +662,11 @@ export class MermaidChatModal extends Modal {
         }
     }
 
+    /** The text of this window's own note, never of another one that was opened in its tab. */
+    private noteText(): string {
+        return this.note ? this.note.snapshot().baseline : this.editor.getValue();
+    }
+
     private async applyToNote(): Promise<void> {
         if (!this.currentDiagram) return;
 
@@ -664,6 +674,12 @@ export class MermaidChatModal extends Modal {
         const t = this.plugin.t.modals.mermaidChat;
         const now = Date.now();
         const newFenceContent = altPrefix + '```mermaid\n' + this.currentDiagram + '\n```';
+
+        // The tab shows another note by now: the diagram goes into its own note, and the lines counted below are not of this one
+        if (this.note?.openText() === undefined && this.note) {
+            await this.applyToClosedNote(this.note, newFenceContent, t.applied);
+            return;
+        }
 
         // Edit coalescing: if within window and we know the last applied range, apply directly
         const withinWindow = this.lastApplyMs > 0 &&
@@ -690,6 +706,11 @@ export class MermaidChatModal extends Modal {
         this.insertAtCursor();
         this.changeDetector.captureSnapshot(this.blockFingerprint, this.editor.getValue());
         new Notice(t.applied, 2500);
+    }
+
+    private async applyToClosedNote(note: NoteTarget, fence: string, said: string): Promise<void> {
+        const { blockFingerprint, originalStartLine } = this;
+        await writeResult(this.plugin, note, fence, (m, snap) => m.replaceLines((c) => (blockFingerprint ? resolveBlockByFingerprint(c, blockFingerprint, originalStartLine) : null), snap, fence), said);
     }
 
     /** Attempt in-place replacement via fingerprint resolution. Returns true if block was found and replaced. */

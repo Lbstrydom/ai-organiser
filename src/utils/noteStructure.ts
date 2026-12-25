@@ -359,20 +359,6 @@ function extractTitleFromUrl(url: string): string {
 }
 
 /**
- * Get the text content of the References section for deduplication checks
- */
-export function getReferencesContent(editor: Editor): string {
-    const structure = analyzeNoteStructure(editor);
-    if (!structure.references.found) return '';
-
-    const lines: string[] = [];
-    for (let i = structure.references.startLine; i <= structure.references.endLine; i++) {
-        lines.push(editor.getLine(i));
-    }
-    return lines.join('\n');
-}
-
-/**
  * Pending integration source with content
  */
 export interface PendingSource {
@@ -416,88 +402,6 @@ export function addToPendingIntegration(
 
     if (!guardActiveNote(editor)) return;
     editor.replaceRange(pendingContent + '\n', insertPos);
-}
-
-/**
- * Get the content of the Pending Integration section
- */
-export function getPendingIntegrationContent(editor: Editor): string | null {
-    const structure = analyzeNoteStructure(editor);
-
-    if (!structure.pendingIntegration.found) {
-        return null;
-    }
-
-    const lines: string[] = [];
-    for (let i = structure.pendingIntegration.startLine; i <= structure.pendingIntegration.endLine; i++) {
-        lines.push(editor.getLine(i));
-    }
-
-    const content = lines.join('\n').trim();
-    return content || null;
-}
-
-/**
- * Replace the content of the Pending Integration section (keeps the header)
- */
-export function setPendingIntegrationContent(editor: Editor, content: string): void {
-    const structure = analyzeNoteStructure(editor);
-
-    if (!structure.pendingIntegration.found) {
-        return;
-    }
-
-    const startPos = {
-        line: structure.pendingIntegration.startLine,
-        ch: 0
-    };
-    const endPos = {
-        line: structure.pendingIntegration.endLine + 1,
-        ch: 0
-    };
-
-    const trimmedContent = content.trim();
-    const replacement = trimmedContent ? trimmedContent + '\n' : '\n';
-    if (!guardActiveNote(editor)) return;
-    editor.replaceRange(replacement, startPos, endPos);
-}
-
-/**
- * Get the main content of the note (before References/Pending sections)
- */
-export function getMainContent(editor: Editor): string {
-    const structure = analyzeNoteStructure(editor);
-    const lines: string[] = [];
-
-    for (let i = 0; i <= structure.mainContentEndLine; i++) {
-        lines.push(editor.getLine(i));
-    }
-
-    return lines.join('\n').trim();
-}
-
-/**
- * Clear the Pending Integration section content (keep the header)
- */
-export function clearPendingIntegration(editor: Editor): void {
-    const structure = analyzeNoteStructure(editor);
-
-    if (!structure.pendingIntegration.found) {
-        return;
-    }
-
-    // Delete content between header and end of section
-    const startPos = {
-        line: structure.pendingIntegration.startLine,
-        ch: 0
-    };
-    const endPos = {
-        line: structure.pendingIntegration.endLine + 1,
-        ch: 0
-    };
-
-    if (!guardActiveNote(editor)) return;
-    editor.replaceRange('\n', startPos, endPos);
 }
 
 /**
@@ -640,47 +544,6 @@ export function stripTrailingSections(content: string): string {
     }
 
     return lines.slice(0, cutLine).join('\n');
-}
-
-/**
- * Replace the main content while preserving References and Pending Integration sections
- */
-export function replaceMainContent(editor: Editor, newContent: string): void {
-    const structure = analyzeNoteStructure(editor);
-
-    // Get the preserved sections
-    let preservedSections = '';
-
-    if (structure.references.found) {
-        // Find the start of the divider before References
-        let dividerStart = structure.references.headerLine;
-        while (dividerStart > 0 && editor.getLine(dividerStart - 1).trim() === '---') {
-            dividerStart--;
-        }
-
-        // Collect everything from divider to end
-        const lines: string[] = [];
-        for (let i = dividerStart; i < editor.lineCount(); i++) {
-            lines.push(editor.getLine(i));
-        }
-        preservedSections = '\n' + lines.join('\n');
-    } else if (structure.pendingIntegration.found) {
-        let dividerStart = structure.pendingIntegration.headerLine;
-        while (dividerStart > 0 && editor.getLine(dividerStart - 1).trim() === '---') {
-            dividerStart--;
-        }
-
-        const lines: string[] = [];
-        for (let i = dividerStart; i < editor.lineCount(); i++) {
-            lines.push(editor.getLine(i));
-        }
-        preservedSections = '\n' + lines.join('\n');
-    }
-
-    // Replace entire document
-    const fullContent = newContent + preservedSections;
-    if (!guardActiveNote(editor)) return;
-    editor.setValue(fullContent);
 }
 
 /**

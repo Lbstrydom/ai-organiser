@@ -11,11 +11,11 @@ import type { QuickPeekSource } from '../../services/quickPeekService';
 import { QuickPeekService } from '../../services/quickPeekService';
 import { ensurePrivacyConsent } from '../../services/privacyNotice';
 import { openInBrowser } from '../../services/webContentService';
-import { removeProcessedSources } from '../../utils/sourceDetection';
-import { insertOrReplaceQuickPeekSection } from '../../utils/editorUtils';
+import { holdEditorNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
+import { cleanupSourcesText, quickPeekText } from '../../services/noteEdit/noteMutation';
+import { writeInto, writeResult } from '../resultWindow';
 import { openQuickPeekFullSummary } from '../../commands/summarizeCommands';
 
-import { guardActiveNote } from '../../utils/protectedGuard';
 type Phase = 'detecting' | 'extracting' | 'triaging' | 'done';
 
 const CONTENT_TYPE_ICON: Record<string, string> = {
@@ -33,6 +33,8 @@ export class QuickPeekModal extends Modal {
     private progressTotal = 0;
     private progressLabel = '';
     private abortController: AbortController | null = null;
+    /** The note whose sources are shown. */
+    private readonly into: NoteTarget | null;
 
     constructor(
         private readonly plugin: AIOrganiserPlugin,
@@ -40,6 +42,7 @@ export class QuickPeekModal extends Modal {
         private readonly editor: Editor
     ) {
         super(plugin.app);
+        this.into = holdEditorNote(plugin.app, editor);
     }
 
     onOpen(): void {
@@ -181,7 +184,7 @@ export class QuickPeekModal extends Modal {
                 .setButtonText(t.commands.quickPeek + ' — Insert All')
                 .setCta()
                 .onClick(() => {
-                    this.insertAllPeeks();
+                    void this.insertAllPeeks();
                 });
         }
     }
@@ -238,7 +241,7 @@ export class QuickPeekModal extends Modal {
         new ButtonComponent(actions)
             .setButtonText('Remove from note')
             .onClick(() => {
-                this.removeFromNote(source, card);
+                void this.removeFromNote(source, card);
             });
     }
 
@@ -284,14 +287,16 @@ export class QuickPeekModal extends Modal {
         }
     }
 
-    private removeFromNote(source: QuickPeekSource, cardEl: HTMLElement): void {
-        const originalContent = this.editor.getValue();
+    private async removeFromNote(source: QuickPeekSource, cardEl: HTMLElement): Promise<void> {
+        const { into } = this;
+        if (!into) return;
         // Split external URLs from vault file paths — removeProcessedSources handles each differently
         const urls = source.detected.isExternal ? [source.detected.url] : [];
-        const vaultFiles = source.detected.isExternal ? undefined : [source.detected.url];
-        const cleaned = removeProcessedSources(originalContent, urls, vaultFiles);
-        if (!guardActiveNote(this.editor)) return;
-        this.editor.setValue(cleaned);
+        const vaultFiles = source.detected.isExternal ? [] : [source.detected.url];
+        let before = '';
+        let after = '';
+        const taken = await writeInto(this.plugin, into, (m) => m.transform((c) => { before = c; after = cleanupSourcesText(c, urls, vaultFiles); return after; }));
+        if (!taken) return;
 
         // Prune from sources so Insert All Peeks doesn't re-insert removed items
         this.sources = this.sources.filter(s => s !== source);
@@ -302,13 +307,13 @@ export class QuickPeekModal extends Modal {
         // 5s undo notice
         const notice = new Notice('Source removed. Click to undo.', 5000);
         notice.messageEl.addEventListener('click', () => {
-            if (!guardActiveNote(this.editor)) return;
-            this.editor.setValue(originalContent);
+            // Only while the note is as this left it: what was typed since is not thrown away
+            void writeInto(this.plugin, into, (m) => m.swapWhole(after, before));
             notice.hide();
         });
     }
 
-    private insertAllPeeks(): void {
+    private async insertAllPeeks(): Promise<void> {
         const t = this.plugin.t;
         const lines: string[] = ['## Quick Peek', ''];
         for (const source of this.sources) {
@@ -323,8 +328,8 @@ export class QuickPeekModal extends Modal {
             lines.push('');
         }
 
-        insertOrReplaceQuickPeekSection(this.editor, lines.join('\n'));
-        new Notice(t.messages.quickPeekInserted);
+        const text = lines.join('\n');
         this.close();
+        if (this.into) await writeResult(this.plugin, this.into, text, (m) => m.transform((c) => quickPeekText(c, text)), t.messages.quickPeekInserted);
     }
 }

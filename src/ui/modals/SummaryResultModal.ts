@@ -19,7 +19,8 @@ export class SummaryResultModal extends Modal {
         app: App,
         plugin: AIOrganiserPlugin,
         content: string,
-        onAction: (action: SummaryResultAction) => void
+        onAction: (action: SummaryResultAction) => void,
+        private readonly title?: string
     ) {
         super(app);
         this.plugin = plugin;
@@ -35,7 +36,7 @@ export class SummaryResultModal extends Modal {
         contentEl.addClass('ai-organiser-modal-content');
         contentEl.addClass('ai-organiser-summary-result-modal');
 
-        contentEl.createEl('h2', { text: sr.title });
+        contentEl.createEl('h2', { text: this.title ?? sr.title });
 
         // Scrollable preview area
         const previewEl = contentEl.createDiv({ cls: 'ai-organiser-summary-preview' });

@@ -1,0 +1,92 @@
+/**
+ * What an AI wrote for a note: put in that note, wherever the person is by now, and never lost when it cannot be written.
+ */
+import { Notice } from 'obsidian';
+import type AIOrganiserPlugin from '../main';
+import { applyNoteEdit, type EditSnapshot, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
+import { findEditorForFile } from '../services/noteEdit/noteWritePort';
+import { NoteMutation } from '../services/noteEdit/noteMutation';
+import { logger } from '../utils/logger';
+import { SummaryResultModal, type SummaryResultAction } from './modals/SummaryResultModal';
+
+/** What to do with the note, in order. The place is the one in `snap`: as it is now, or as it was when another note is open there. */
+export type NoteSteps = (note: NoteMutation, snap: EditSnapshot) => NoteMutation;
+
+/** True when the text was copied, false when the clipboard refused it. Says which. */
+export async function copyText(plugin: AIOrganiserPlugin, text: string): Promise<boolean> {
+    try {
+        await navigator.clipboard.writeText(text);
+        new Notice(plugin.t.messages.copiedToClipboard);
+        return true;
+    } catch (e) {
+        logger.warn('NoteEdit', 'Could not copy the text', e);
+        new Notice(plugin.t.digitisation.copyFailed);
+        return false;
+    }
+}
+
+/**
+ * Show a result in a window with insert, copy and discard, or insert it directly. Returns the user's action, undefined when inserting
+ * directly. A text that could be neither written nor copied stays in its window; one that was only copied counts as not inserted.
+ */
+export async function showResultOrInsert(
+    plugin: AIOrganiserPlugin,
+    output: string,
+    doInsert: () => Promise<boolean>,
+    showPreview: boolean,
+    noticeMessage?: string,
+    title?: string
+): Promise<SummaryResultAction | undefined> {
+    if (!showPreview) {
+        await doInsert();
+        return undefined;
+    }
+    for (;;) {
+        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve, title).open());
+        if (action === 'discard') return action;
+        // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
+        if (action === 'cursor' && await doInsert()) {
+            new Notice(noticeMessage || plugin.t.messages.summaryInserted);
+            return action;
+        }
+        if (await copyText(plugin, output)) return 'copy';
+    }
+}
+
+/** What to say after a write: `said`, or the note's name when another note is in front by now. */
+export function writtenIn(plugin: AIOrganiserPlugin, into: NoteTarget, said: string): string {
+    return plugin.app.workspace.getActiveFile() === into.file ? said : plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename);
+}
+
+/** The held note's text as it is now, wherever it is open. As it was at the start when it can no longer be read. */
+export async function textOf(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<string> {
+    try {
+        return into.openText() ?? findEditorForFile(plugin.app, into.file)?.getValue() ?? await plugin.app.vault.read(into.file);
+    } catch {
+        return into.snapshot().baseline;
+    }
+}
+
+/** Change the held note. A write that did not happen has been explained by then. */
+export async function writeInto(plugin: AIOrganiserPlugin, into: NoteTarget, steps: NoteSteps): Promise<boolean> {
+    const snap = into.snapshot();
+    const recompute = steps(new NoteMutation(), snap).build();
+    // Tried on the text of now: the note can have been changed between the start and the moment its tab was given another note
+    return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: await textOf(plugin, into), recompute }, { review: false })).ok;
+}
+
+/** Write `text` in the held note, and say so with `said` (null: only when another note is in front by now). When that cannot be done the text is copied, and when that fails too it stays in a window. */
+export async function writeResult(plugin: AIOrganiserPlugin, into: NoteTarget, text: string, steps: NoteSteps, said: string | null): Promise<boolean> {
+    if (await writeInto(plugin, into, steps)) {
+        const message = writtenIn(plugin, into, said ?? '');
+        if (message) new Notice(message, 3000);
+        return true;
+    }
+    return keepText(plugin, text, () => writeInto(plugin, into, steps), said ?? plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename));
+}
+
+/** Copy a text that could not be written; a window with another try when the clipboard refuses it. True when it was written after all. */
+export async function keepText(plugin: AIOrganiserPlugin, text: string, again: () => Promise<boolean>, said: string): Promise<boolean> {
+    if (await copyText(plugin, text)) return false;
+    return await showResultOrInsert(plugin, text, again, true, said, plugin.t.modals.summaryResult.unwritten) === 'cursor';
+}

@@ -27,11 +27,16 @@ import {
     PENDING_INTEGRATION_HEADER,
     SECTION_DIVIDER,
     findSectionInText,
+    formatPendingContent,
     formatSourceReference,
+    stripTrailingSections,
+    type PendingSource,
     type SourceReference,
 } from '../../utils/noteStructure';
+import { findAppendSectionOffset } from '../../utils/editorUtils';
 import { removeProcessedSources } from '../../utils/sourceDetection';
 import type { ApplyOutcome } from './noteWritePort';
+import type { EditSnapshot } from './applyNoteEdit';
 
 /** Character offset of the start of line `line` (0-based) in `content`. */
 function lineStartOffset(content: string, line: number): number {
@@ -134,6 +139,68 @@ export function replaceMainContentText(content: string, newMain: string): string
     return newMain + preserved;
 }
 
+/** The note above its References / Pending sections, without the dividers. Mirrors `getMainContent`. */
+export function mainContentText(content: string): string {
+    const refs = findSectionInText(content, REFERENCES_HEADER);
+    const section = refs.found ? refs : findSectionInText(content, PENDING_INTEGRATION_HEADER);
+    if (!section.found) return content.trim();
+    const lines = content.split('\n').slice(0, section.headerLine);
+    while (lines.length > 1 && lines[lines.length - 1].trim() === '---') lines.pop();
+    return lines.join('\n').trim();
+}
+
+/** The text of a section, without its header; '' when there is none. */
+function sectionText(content: string, header: string): string {
+    const at = findSectionInText(content, header);
+    return at.found ? content.split('\n').slice(at.startLine, at.endLine + 1).join('\n').trim() : '';
+}
+
+export const pendingText = (content: string): string => sectionText(content, PENDING_INTEGRATION_HEADER);
+
+/** The frontmatter block with its last line end, or ''. */
+export function frontmatterText(content: string): string {
+    return /^---\n[\s\S]*?\n---\n?/.exec(content)?.[0] ?? '';
+}
+
+/** Put `next` in the place of `asked`, a part of the Pending section. Null when that part is not there as it was. */
+function swapPendingText(content: string, asked: string, next: string): string | null {
+    const at = findSectionInText(content, PENDING_INTEGRATION_HEADER);
+    if (!at.found || asked === '') return null;
+    const from = lineStartOffset(content, at.startLine);
+    const to = lineStartOffset(content, at.endLine + 1) || content.length;
+    const end = to > from ? to : content.length;
+    const i = content.slice(from, end).indexOf(asked);
+    return i === -1 ? null : content.slice(0, from + i) + next + content.slice(from + i + asked.length);
+}
+
+/** Add a source at the top of the Pending section, made when it is not there. Mirrors `addToPendingIntegration`. */
+export function addPendingText(content: string, source: PendingSource): string {
+    const ensured = ensurePendingText(content);
+    const at = lineStartOffset(ensured, findSectionInText(ensured, PENDING_INTEGRATION_HEADER).startLine);
+    return ensured.slice(0, at) + formatPendingContent(source) + '\n' + ensured.slice(at);
+}
+
+/** See NoteMutation.insertBlock. */
+function insertBlockText(content: string, snap: EditSnapshot, text: string, overSelection: boolean): Result<ApplyOutcome> {
+    const sel = overSelection ? snap.selection : null;
+    if (sel) {
+        const needle = sel.before + sel.selected + sel.after;
+        const at = content.indexOf(needle);
+        const from = at + sel.before.length;
+        const fitted = at !== -1 && content.indexOf(needle, at + 1) === -1 ? standaloneBlock(content, from, from + sel.selected.length, text) : null;
+        if (fitted) return ok({ content: content.slice(0, fitted.from) + fitted.text + content.slice(fitted.to) });
+    }
+    if (content === snap.baseline) return ok({ content: spliceText(content, snap.cursorOffset, text, true) });
+    return insertAtAnchorText(content, snap.cursorAnchor, text, { block: true });
+}
+
+/** Put the Quick Peek section in the place of the one that is there, else before the trailing sections. */
+export function quickPeekText(content: string, section: string): string {
+    const old = /(?:^|\n)## Quick Peek\n[\s\S]*?(?=\n## |\n*$)/.exec(content);
+    if (!old) return insertBeforeTrailingSectionsText(content, `\n\n${section}\n`);
+    return content.slice(0, old.index) + (old[0].startsWith('\n') ? '\n' : '') + section + content.slice(old.index + old[0].length);
+}
+
 /**
  * Insert `addition` before the earliest trailing structural section (References /
  * Pending Integration), or at end of document. Mirrors the multi-source translate
@@ -145,12 +212,7 @@ export function insertBeforeTrailingSectionsText(content: string, addition: stri
 
 /** The offset `insertBeforeTrailingSectionsText` inserts at. */
 function trailingSectionsOffset(content: string): number {
-    const refIndex = content.indexOf('\n## References');
-    const pendingIndex = content.indexOf('\n## Pending Integration');
-
-    let insertIndex = content.length;
-    if (refIndex > -1 && refIndex < insertIndex) insertIndex = refIndex;
-    if (pendingIndex > -1 && pendingIndex < insertIndex) insertIndex = pendingIndex;
+    let insertIndex = findAppendSectionOffset(content);
 
     const hrBeforeRef = content.lastIndexOf('\n---\n', insertIndex);
     if (hrBeforeRef > -1 && insertIndex - hrBeforeRef < 10) {
@@ -260,6 +322,70 @@ export class NoteMutation {
     /** Insert a standalone block after a content anchor, degrading to append on anchor loss. */
     insertBlockAtAnchor(anchorSnippet: string, text: string): this {
         this.steps.push((c) => insertAtAnchorText(c, anchorSnippet, text, { block: true }));
+        return this;
+    }
+
+    /**
+     * Insert a standalone block at the cursor: exactly there while the note is as it was captured, else after the cursor's anchor.
+     * With `overSelection` it takes the place of what was selected, when that is still found.
+     */
+    insertBlock(snap: EditSnapshot, text: string, { overSelection = false }: { overSelection?: boolean } = {}): this {
+        this.steps.push((c) => insertBlockText(c, snap, text, overSelection));
+        return this;
+    }
+
+    /** Replace the lines that find() points at; when it finds none, insert the text at the cursor. */
+    replaceLines(find: (content: string) => { startLine: number; endLine: number } | null, snap: EditSnapshot, text: string): this {
+        this.steps.push((c) => {
+            const at = find(c);
+            if (!at) return insertBlockText(c, snap, text, false);
+            const lines = c.split('\n');
+            return ok({ content: [...lines.slice(0, at.startLine), text, ...lines.slice(at.endLine + 1)].join('\n') });
+        });
+        return this;
+    }
+
+    /** Replace the text of the note, keeping its properties and trailing sections. Aborts when that text is no longer the one asked about. */
+    replaceBody(askedBody: string, next: string): this {
+        this.steps.push((c) => {
+            const head = frontmatterText(c);
+            if (stripTrailingSections(c.slice(head.length)) !== askedBody) return err('baseline-changed');
+            return ok({ content: replaceMainContentText(c, head + next) });
+        });
+        return this;
+    }
+
+    /** Replace everything above the trailing sections. Aborts when that is no longer what was asked about. */
+    replaceMain(askedMain: string, next: string): this {
+        this.steps.push((c) => (mainContentText(c) === askedMain ? ok({ content: replaceMainContentText(c, next) }) : err('baseline-changed')));
+        return this;
+    }
+
+    /** Put back a whole note, only while it is exactly as it was left. */
+    swapWhole(left: string, back: string): this {
+        this.steps.push((c) => (c === left ? ok({ content: back }) : err('baseline-changed')));
+        return this;
+    }
+
+    /** Add a source to the Pending section. */
+    addPending(source: PendingSource): this {
+        this.steps.push((c) => ok({ content: addPendingText(c, source) }));
+        return this;
+    }
+
+    /** Change a part of the Pending section; aborts when it is no longer there as it was. */
+    swapPending(asked: string, next: string): this {
+        this.steps.push((c) => { const content = swapPendingText(c, asked, next); return content === null ? err('baseline-changed') : ok({ content }); });
+        return this;
+    }
+
+    /** Take what was used out of the Pending section and list its sources. What was added there meanwhile stays. */
+    settlePending(used: string, sources: SourceReference[]): this {
+        this.steps.push((c) => {
+            let content = swapPendingText(c, used, '') ?? c;
+            for (const s of sources) if (!sectionText(content, REFERENCES_HEADER).includes(s.isInternal ? `[[${s.link}]]` : s.link)) content = addReferenceText(content, s);
+            return ok({ content });
+        });
         return this;
     }
 

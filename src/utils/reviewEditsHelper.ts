@@ -8,6 +8,7 @@ import type AIOrganiserPlugin from '../main';
 import { computeLineDiff, getDiffStats, hasMeaningfulChanges } from './mermaidDiff';
 import { ReviewEditsModal, type ReviewAction } from '../ui/modals/ReviewEditsModal';
 import type { ResultOptions } from '../ui/components/ChangeResultView';
+import { logger } from './logger';
 export type { ReviewAction } from '../ui/modals/ReviewEditsModal';
 
 /**
@@ -43,25 +44,36 @@ export async function showReviewOrApply(
     const stats = getDiffStats(diff);
 
     return new Promise<ReviewAction>((resolve, reject) => {
-        const modal = new ReviewEditsModal(
-            plugin.app,
-            plugin,
-            diff,
-            stats,
-            newContent,
-            (action: ReviewAction) => { void (async () => {
-                if (action === 'accept') {
-                    await applyFn();
-                } else if (action === 'copy') {
-                    await navigator.clipboard.writeText(newContent);
-                    new Notice(plugin.t.messages.copiedToClipboard || 'Copied to clipboard', 3000);
-                }
-                // 'reject' — do nothing
-                resolve(action);
-            })().catch(reject); },
-            note,
-            result
-        );
-        modal.open();
+        const show = (): void => {
+            const modal = new ReviewEditsModal(
+                plugin.app,
+                plugin,
+                diff,
+                stats,
+                newContent,
+                (action: ReviewAction) => { void (async () => {
+                    if (action === 'accept') {
+                        await applyFn();
+                    } else if (action === 'copy') {
+                        try {
+                            await navigator.clipboard.writeText(newContent);
+                        } catch (e) {
+                            // The text is nowhere else yet: the window comes back with it
+                            logger.warn('NoteEdit', 'Could not copy the text', e);
+                            new Notice(plugin.t.digitisation.copyFailed);
+                            show();
+                            return;
+                        }
+                        new Notice(plugin.t.messages.copiedToClipboard || 'Copied to clipboard', 3000);
+                    }
+                    // 'reject' — do nothing
+                    resolve(action);
+                })().catch(reject); },
+                note,
+                result
+            );
+            modal.open();
+        };
+        show();
     });
 }

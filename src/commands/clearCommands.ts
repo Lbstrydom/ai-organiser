@@ -1,6 +1,7 @@
 import { actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice } from 'obsidian';
 import AIOrganiserPlugin from '../main';
+import { ensureStructureIfInBatch } from './generateCommands';
 import { ensureNoteStructureIfEnabled } from '../utils/noteStructure';
 import { ClearTagsScopeModal, ClearTagsScope } from '../ui/modals/ClearTagsScopeModal';
 import { isProtectedPath, splitByProtection } from '../core/protectedPaths';
@@ -39,8 +40,9 @@ async function clearTagsForCurrentNote(plugin: AIOrganiserPlugin): Promise<void>
             new Notice(plugin.t.messages.protectedNoteNotModified, 6000); // one notice, and no structure edit to refuse a second time
             return;
         }
+        const { file } = view;
         await plugin.clearNoteTags();
-        ensureNoteStructureIfEnabled(view.editor, plugin.settings);
+        ensureStructureIfInBatch(plugin, [file]);
     } else {
         new Notice(plugin.t.messages.openNoteFirst);
     }
@@ -87,10 +89,7 @@ async function clearTagsForCurrentFolder(plugin: AIOrganiserPlugin): Promise<voi
     const result = await plugin.clearDirectoryTags(writable);
     if (result.success) {
         new Notice([plural(m.tagsClearedFrom, result.successCount), protectedOut.length > 0 ? plural(m.clearTagsProtectedResult, protectedOut.length) : ''].filter(Boolean).join('. '), protectedOut.length > 0 ? 6000 : undefined);
-        const activeView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-        if (activeView?.editor) {
-            ensureNoteStructureIfEnabled(activeView.editor, plugin.settings);
-        }
+        ensureStructureIfInBatch(plugin, writable);
     } else {
         new Notice(plugin.t.messages.failedToClearTags);
     }

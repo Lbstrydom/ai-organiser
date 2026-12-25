@@ -1742,6 +1742,7 @@ export interface Translations {
         readingPdf: string;
         summaryInserted: string;
         summaryInsertedIn: string;
+        writtenInNote: string;
         companionCreated: string;
         companionCreateFailed: string;
         copiedToClipboard: string;
@@ -2717,6 +2718,7 @@ export interface Translations {
         };
         summaryResult: {
             title: string;
+            unwritten: string;
             insertAtCursor: string;
             copyToClipboard: string;
             discard: string;

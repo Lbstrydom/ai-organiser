@@ -7,7 +7,8 @@ import { Modal, Notice, MarkdownRenderer, Platform, Component, MarkdownView } fr
 import { logger } from '../../utils/logger';
 import AIOrganiserPlugin from '../../main';
 import type { DigitiseResult } from '../../services/visionService';
-import { insertAtCursor } from '../../utils/editorUtils';
+import { holdNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
+import { writeInto } from '../resultWindow';
 import { buildDigitiseMarkdown } from '../../utils/digitiseUtils';
 import { ConfirmationModal } from './ConfirmationModal';
 
@@ -27,6 +28,7 @@ export class VisionPreviewModal extends Modal {
     /** Pristine result string — used to compute the dirty flag. */
     private originalMarkdown = '';
     private mode: EditMode = 'edit';
+    private writing = false;
 
     private editTab: HTMLButtonElement | null = null;
     private previewTab: HTMLButtonElement | null = null;
@@ -46,6 +48,8 @@ export class VisionPreviewModal extends Modal {
         private plugin: AIOrganiserPlugin,
         private result: DigitiseResult,
         private imageDataUrl: string,
+        /** The note the picture was read in; null when there was none. */
+        private readonly into: NoteTarget | null,
         onAction?: (action: DigitiseAction) => void
     ) {
         super(plugin.app);
@@ -117,7 +121,7 @@ export class VisionPreviewModal extends Modal {
             cls: 'mod-cta',
             text: t.insertBelow || 'Insert Below'
         });
-        this.insertButtonEl.onclick = () => this.handleInsert();
+        this.insertButtonEl.onclick = () => void this.handleInsert();
         this.refreshInsertButtonState();
     }
 
@@ -249,16 +253,23 @@ export class VisionPreviewModal extends Modal {
         }
     }
 
-    private handleInsert(): void {
+    private async handleInsert(): Promise<void> {
         if (this.draftMarkdown.trim().length === 0) return;
         // Only finalize on confirmed insertion — if no active markdown view
         // we leave the modal open with a toast so the user can correct state
         // (e.g. focus a note) and retry rather than silently dropping the work.
-        const ok = this.insertIntoNote(this.draftMarkdown);
-        if (!ok) {
+        const into = this.into ?? holdNote(this.app, this.app.workspace.getActiveViewOfType(MarkdownView));
+        if (!into) {
             new Notice(this.plugin.t.digitisation.noActiveView || 'Open a note first, then click insert.');
             return;
         }
+        const text = this.draftMarkdown;
+        // Not written: the text stays in this window, and why is said by then. One click writes once.
+        if (this.writing) return;
+        this.writing = true;
+        const written = await writeInto(this.plugin, into, (m, snap) => m.insertBlock(snap, text));
+        this.writing = false;
+        if (!written) return;
         this.fireAction('insert');
         this.close();
     }
@@ -292,16 +303,6 @@ export class VisionPreviewModal extends Modal {
             },
             this.plugin,
         ).open();
-    }
-
-    private insertIntoNote(markdown: string): boolean {
-        const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
-        if (!activeView) {
-            logger.warn('Digitise', 'No active markdown view for insertion');
-            return false;
-        }
-        insertAtCursor(activeView.editor, markdown);
-        return true;
     }
 
     private fireAction(action: DigitiseAction) {

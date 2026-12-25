@@ -37,10 +37,6 @@ const NOTE_EDIT_SELECTORS = [
         message: 'replaceSelectionWithBlock bypasses the write seam — use applyNoteEdit (src/services/noteEdit).',
     },
     {
-        selector: "CallExpression[callee.name='appendAsNewSections']",
-        message: 'appendAsNewSections bypasses the write seam — use applyNoteEdit (src/services/noteEdit).',
-    },
-    {
         selector: "CallExpression[callee.property.name='modify'][callee.object.property.name='vault']",
         message: 'vault.modify bypasses the write seam — use applyNoteEdit (src/services/noteEdit).',
     },
@@ -165,6 +161,9 @@ export default defineConfig([
         // commit mechanism).
         files: [
             'src/commands/chatCommands.ts',
+            'src/commands/digitisationCommands.ts',
+            'src/commands/integrationCommands.ts',
+            'src/commands/smartNoteCommands.ts',
             'src/commands/summarizeCommands.ts',
             'src/commands/translateCommands.ts',
             'src/services/multiSource/**/*.ts',

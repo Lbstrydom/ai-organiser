@@ -1,4 +1,4 @@
-import { App, ButtonComponent, Component, Editor, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
+import { App, ButtonComponent, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { enableAutoExpand } from '../../utils/uiUtils';
 import { renderProviderBadge } from '../components/providerBadge';
@@ -36,6 +36,8 @@ import { isFeatureEnabled } from '../../services/featureService';
 
 import { replaceSelectionWithBlock } from '../../utils/editorUtils';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
+import { holdNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
+import { writeResult } from '../resultWindow';
 interface ChatMessage {
     role: 'user' | 'assistant' | 'system';
     content: string;
@@ -134,7 +136,8 @@ export class UnifiedChatModal extends Modal {
     private thinkingHandle?: ProgressIndicatorHandle;
 
     private component?: Component;
-    private cachedEditor?: Editor;
+    /** The note that was open when the window opened: a tab can be given another note while the AI works. */
+    private heldNote: NoteTarget | null = null;
 
     private compactionService?: ConversationCompactionService;
     private persistenceService?: ConversationPersistenceService;
@@ -171,7 +174,7 @@ export class UnifiedChatModal extends Modal {
         }
 
         // Cache editor reference before modal takes focus
-        this.cachedEditor = this.app.workspace.activeEditor?.editor;
+        this.heldNote = holdNote(this.app, this.app.workspace.activeEditor);
         // The note of the text the window was given, taken before the first wait
         const noteFile = this.app.workspace.getActiveFile() ?? undefined;
 
@@ -570,7 +573,7 @@ export class UnifiedChatModal extends Modal {
         this.actionsEl.empty();
 
         const t = this.plugin.t.modals.unifiedChat;
-        const hasEditor = !!this.cachedEditor;
+        const hasEditor = this.heldNote !== null;
         const lastAnswer = this.getLastAssistantMessage();
 
         const clearButton = new ButtonComponent(this.actionsEl)
@@ -1325,7 +1328,7 @@ export class UnifiedChatModal extends Modal {
                 hideThinking: () => this.hideThinkingIndicator(),
                 rerenderActions: () => this.renderActionsBar(),
                 rerenderContext: () => this.renderContextPanel(),
-                getEditor: () => this.cachedEditor ?? null,
+                getNote: () => this.heldNote,
                 notify: (msg) => this.notify(msg),
                 closeModal: () => this.close(),
             };
@@ -1352,8 +1355,8 @@ export class UnifiedChatModal extends Modal {
     }
 
     private async handleInsertSummary(): Promise<void> {
-        const editor = this.app.workspace.activeEditor?.editor;
-        if (!editor) {
+        const into = holdNote(this.app, this.app.workspace.activeEditor);
+        if (!into) {
             this.notify(this.plugin.t.modals.unifiedChat.noEditor);
             return;
         }
@@ -1384,9 +1387,8 @@ export class UnifiedChatModal extends Modal {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
 
             if (response.success && response.content) {
-                if (!replaceSelectionWithBlock(editor, response.content)) return;
-                ensureNoteStructureIfEnabled(editor, this.plugin.settings);
-                this.notify(this.plugin.t.modals.unifiedChat.summaryInserted);
+                const text = response.content;
+                await writeResult(this.plugin as unknown as import('../../main').default, into, text, (m, snap) => m.insertBlock(snap, text, { overSelection: true }).ensureStructure(this.plugin.settings.autoEnsureNoteStructure), this.plugin.t.modals.unifiedChat.summaryInserted);
             } else {
                 this.notify(this.plugin.t.modals.unifiedChat.responseFailed);
             }
