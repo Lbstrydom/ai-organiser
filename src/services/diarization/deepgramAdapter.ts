@@ -244,7 +244,7 @@ export class DeepgramAdapter implements DiarizationProvider {
         } catch (e) {
             // Distinguish abort/timeout vs transport
             const message = e instanceof Error ? e.message : String(e);
-            if (didTimeout) return err('timeout');
+            if (didTimeout) { heard(deepgramUse(apiKey), 'no-connection'); return err('timeout'); }
             if (
                 message.includes('cancelled')
                 || message.includes('aborted')
@@ -252,6 +252,7 @@ export class DeepgramAdapter implements DiarizationProvider {
             ) {
                 return err('aborted');
             }
+            heard(deepgramUse(apiKey), 'no-connection');
             return err(classifyTransportError(message));
         } finally {
             window.clearTimeout(timeoutHandle);

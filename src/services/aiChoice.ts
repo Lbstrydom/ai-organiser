@@ -75,8 +75,10 @@ export async function prepareWay(plugin: AIOrganiserPlugin, job: AiJobId, way: A
         }
         let ask = await askOf(asIf(plugin, set, secrets), job);
         if (key && ask?.use.key !== key && way.ownSecret) {
-            // A key entered for this job alone goes first: this one was entered for the job too, so it takes that place.
-            secrets = { ...secrets, ...await secretsFor(way.ownSecret, key, way.company) };
+            // A key entered for this job alone goes first: this one was entered for the job too, so it takes that place. A key that all the other jobs use stays.
+            const shared = boxOf(way);
+            const there = shared && await plugin.secretStorageService.getSecret(shared);
+            secrets = { ...(there ? {} : secrets), ...await secretsFor(way.ownSecret, key, way.company) };
             ask = await askOf(asIf(plugin, set, secrets), job);
         }
         if (!ask || (key && ask.use.key !== key)) return err('ai-settings-changed');

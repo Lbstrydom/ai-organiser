@@ -92,11 +92,11 @@ export class OpenAIEmbeddingService implements IEmbeddingService {
     private classifyHttpFailure(
         response: { status: number; headers?: Record<string, string>; json: { error?: { message?: string } } },
     ): { success: false; error: string; reason: 'rate-limit' | 'error'; status: number } {
+        const error = refusalText(response, (body) => body?.error?.message);
         if (response.status === 429) {
             this.cooldown?.note429(this.readHeader(response.headers, 'retry-after'));
-            return { success: false, error: 'Rate limited (429)', reason: 'rate-limit', status: 429 };
+            return { success: false, error: `Rate limited (429): ${error}`, reason: 'rate-limit', status: 429 };
         }
-        const error = refusalText(response, (body) => body?.error?.message);
         return { success: false, error, reason: 'error', status: response.status };
     }
 

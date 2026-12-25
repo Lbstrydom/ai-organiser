@@ -61,7 +61,7 @@ export function waysOn(line: JobLine, facts: AiFacts, lines: readonly JobLine[])
     // The main AI does these itself.
     if (job === 'text' || job === 'pictures') return isOpen(line) ? [...ways, { kind: 'main' }] : ways;
     // The key that is there was refused, or has no credit: another one of the same company comes first.
-    if (state === 'failed' && now && now !== 'azure') {
+    if (state === 'failed' && now && now !== 'azure' && job !== 'page-pictures') {
         if (now.company === facts.cloud && job === 'pdf') ways.push({ kind: 'main' });
         else if (now.takes === 'key' || now.takes === 'main-key' || now.takes === 'own-key') ways.push({ kind: 'key', way: now });
     }

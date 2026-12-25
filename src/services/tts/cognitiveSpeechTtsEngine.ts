@@ -51,8 +51,12 @@ export class CognitiveSpeechTtsEngine implements CheckableTtsEngine {
         private readonly boundVoice: string, // settings.azureSpeechVoice — the validated selection
     ) {}
 
+    private voiceOf(voice: string): string {
+        return isValidAzureVoiceName(voice) ? voice : this.boundVoice;
+    }
+
     use(job: AiJobId, voice: string): AiUse {
-        return { job, company: this.providerId, address: this.endpoint, model: isValidAzureVoiceName(voice) ? voice : this.boundVoice, key: this.apiKey };
+        return { job, company: this.providerId, address: this.endpoint, model: this.voiceOf(voice), key: this.apiKey };
     }
 
     async synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array> {
@@ -61,7 +65,7 @@ export class CognitiveSpeechTtsEngine implements CheckableTtsEngine {
         // The narration voice setting carries OTHER providers' voice ids
         // (Gemini names like 'Charon') — use the bound Azure voice unless the
         // caller passed a valid Azure voice name explicitly.
-        const effectiveVoice = isValidAzureVoiceName(voice) ? voice : this.boundVoice;
+        const effectiveVoice = this.voiceOf(voice);
         const ssml = buildSsml(text, effectiveVoice);
         if (!ssml.ok) {
             // Not transient — a malformed chunk/voice will not improve on retry.

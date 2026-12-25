@@ -367,8 +367,9 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
             }
 
             if (!response.ok) {
-                void response.body?.cancel().catch(() => undefined);
-                if (!options?.modelOverride) this.tell('text', aiFailureOf(response.status));
+                // The words say whether it is the model or the address that is not there.
+                const words = await response.text().catch(() => '');
+                if (!options?.modelOverride) this.tell('text', aiFailureOf(response.status, words));
                 throw new Error(`HTTP ${response.status}`);
             }
 

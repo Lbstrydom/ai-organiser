@@ -198,9 +198,19 @@ describe('a key that is missing', () => {
     it('typing a key while a check runs leaves the check alone', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
         await ui.press(t.whatNow, ui.row('recordings'));
+        const answer = http.getMockImplementation() as (r: unknown) => Promise<unknown>;
+        let go = (): void => undefined;
+        const gate = new Promise<void>((resolve) => { go = resolve; });
+        http.mockImplementation(async (r: unknown) => { await gate; return answer(r); });
         await ui.press(t.check);
+        expect(ui.state('text')).toContain(t.checking);
         await ui.typeKey(ui.row('recordings'), 'sk-new');
-        await vi.waitFor(() => expect(ui.state('text')).toContain(t.workedToday));
+        go();
+        await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
+        await flush();
+        expect(ui.state('text')).toContain(t.workedToday);
+        // and the key is still in its field
+        expect(ui.row('recordings').querySelector('input')?.value).toBe('sk-new');
     });
     it('left out: quiet, turned back with one click, and nothing else changes', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });

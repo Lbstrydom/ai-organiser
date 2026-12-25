@@ -59,6 +59,9 @@ export class YourAiSection extends BaseSettingSection {
         this.t = plugin.t.yourAi;
     }
 
+    /** A key that was typed and not yet tried: a line that is drawn again keeps it. */
+    private typed: { job: AiJobId; route: string; key: string } | null = null;
+
     private get memory(): YourAiMemory {
         return this.settingTab.yourAi;
     }
@@ -121,6 +124,7 @@ export class YourAiSection extends BaseSettingSection {
             }
         }
         if (this.memory.look !== look) return false;
+        const writing = this.typed && this.list.querySelector<HTMLElement>('input:focus') ? this.typed.job : null;
         this.facts = facts;
         this.lines = lines;
         this.head.empty();
@@ -137,6 +141,7 @@ export class YourAiSection extends BaseSettingSection {
         this.memory.focus = null;
         const row = focus && this.rows.get(focus);
         if (row) (row.querySelector<HTMLElement>('button') ?? row).focus();
+        else if (writing) this.rows.get(writing)?.querySelector<HTMLElement>('input.has-typed-key')?.focus();
         return true;
     }
 
@@ -298,6 +303,7 @@ export class YourAiSection extends BaseSettingSection {
         // A key that is being asked belongs to the place that closes now.
         if (this.asking.size === 0) this.stop();
         this.memory.openJob = before === job ? null : job;
+        this.typed = null;
         for (const line of this.lines) if (line.job === job || line.job === before) this.drawLine(line);
         this.rows.get(job)?.querySelector<HTMLElement>('button')?.focus();
     }
@@ -414,13 +420,17 @@ export class YourAiSection extends BaseSettingSection {
         const row = new Setting(place).setName((way === line.answer.now ? t.wayKeyNew : facts.azure ? t.wayKeyOnlyThis : t.wayKey).replace('{company}', company))
             .setDesc([this.leavesText(line.job, way, facts), also.length > 0 ? t.alsoDoes.replace('{jobs}', also.join(', ')) : ''].filter(Boolean).join(' '));
         row.settingEl.addClass('ai-organiser-your-ai-key');
-        let key = '';
+        let key = this.typed?.job === line.job && this.typed.route === way.route ? this.typed.key : '';
         const go = (): void => { if (key) void this.tryWay(line.job, way, key, row); };
         row.addText((text) => {
             Object.assign(text.inputEl, { type: 'password', autocomplete: 'off' });
+            if (key) {
+                text.setValue(key).inputEl.addClass('has-typed-key');
+                place.closest('details')?.setAttribute('open', '');
+            }
             text.setPlaceholder(this.plugin.t.welcome.keyPlaceholder);
             text.inputEl.setAttribute('aria-label', t.keyName.replace('{company}', company));
-            text.onChange((value) => { key = value.trim(); if (this.asking.size === 0) this.stop(); this.wayStatus(row, ''); });
+            text.onChange((value) => { key = value.trim(); this.typed = { job: line.job, route: way.route, key }; text.inputEl.addClass('has-typed-key'); if (this.asking.size === 0) this.stop(); this.wayStatus(row, ''); });
             text.inputEl.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go(); } });
         });
         row.addButton((b) => b.setButtonText(t.checkAndUse).setCta().onClick(go));

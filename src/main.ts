@@ -2342,7 +2342,7 @@ export default class AIOrganiserPlugin extends Plugin {
             },
             turnOn: (actionId) => new FeatureActivationModal(this.app, this, actionId, jobId).open(),
             run: exec,
-            openSettings: () => openSettingsSection(this, 'ai-provider', 'ai-provider'),
+            openSettings: () => openSettingsSection(this, 'your-ai', 'your-ai'),
             start: (job, input) => {
                 if (job.id === 'meeting-minutes') {
                     void import('./ui/modals/MinutesCreationModal')
@@ -2436,7 +2436,7 @@ export default class AIOrganiserPlugin extends Plugin {
                 };
             },
             turnOn: () => new FeatureActivationModal(this.app, this, id).open(),
-            openSettings: () => openSettingsSection(this, 'ai-provider', 'ai-provider'),
+            openSettings: () => openSettingsSection(this, 'your-ai', 'your-ai'),
             run,
             hide: async () => {
                 const before = this.settings.menuHiddenOffers;

@@ -64,6 +64,12 @@ describe('a new key', () => {
         await applyWay(p, value(await prepareWay(p, 'recordings', way('recordings', 'openai'), 'sk-new', never)));
         expect((await askOf(p, 'recordings'))?.use.key).toBe('sk-new');
     });
+    it('and leaves the key of all the other jobs as it is', async () => {
+        const p = await started({ settings: { audioTranscriptionProvider: 'openai' }, secrets: { ...keyOf('openai'), [OWN.AUDIO]: 'sk-old' } });
+        await applyWay(p, value(await prepareWay(p, 'recordings', way('recordings', 'openai'), 'sk-new', never)));
+        expect((await askOf(p, 'recordings'))?.use.key).toBe('sk-new');
+        expect(await secret(p, PROVIDER_TO_SECRET_ID.openai as string)).toBe('KEY-openai');
+    });
     it.each<[AiJobId, string, string]>([['web-research', 'tavily', OWN.RESEARCH_TAVILY_API_KEY], ['speakers', 'deepgram', OWN.DEEPGRAM], ['search', 'voyage', OWN.EMBEDDING]])('%s with %s has a place of its own', async (job, route, id) => {
         const p = await started({});
         await applyWay(p, value(await prepareWay(p, job, way(job, route), 'some-key', never)));
