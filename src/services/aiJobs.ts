@@ -241,7 +241,7 @@ export function jobNeedText(t: Translations, answer: AiJobAnswer): string {
         names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} ${t.aiJobs.or} ${names[names.length - 1]}`;
     if (way === 'azure') return t.aiJobs.worksInAzure;
     if (way) return way.takes === 'server' || way.takes === 'consent' ? t.aiJobs.worksHere : t.aiJobs.worksWithKey;
-    if (answer.azure && answer.azure.support !== 'none') return t.aiJobs.needsAzure;
+    if (answer.azure && answer.azure.support !== 'none') return answer.azure.reason === 'off' ? t.aiJobs.offInAzure : t.aiJobs.needsAzure;
     const there = listed(answer.ready);
     if (there.length > 0) return t.aiJobs.keyNotChosen.replace('{companies}', oneOf(there));
     const names = listed(answer.add);

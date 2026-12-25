@@ -3627,6 +3627,7 @@ export interface Translations {
         needsKey: string;
         needsMain: string;
         needsAzure: string;
+        offInAzure: string;
         notAvailable: string;
         or: string;
     };

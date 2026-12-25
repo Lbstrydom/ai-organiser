@@ -46,6 +46,7 @@ describe('ways on', () => {
         ['Azure cannot read videos: no request to IT', 'youtube', azureText(), ['key gemini', 'leave']],
         ['strict sound: no other company', 'recordings', azureText({}, { strictSound: true }), ['it', 'leave']],
         ['turned off by the person: Azure can take it back', 'recordings', azureText({ recordings: { by: 'nothing', reason: 'off' } }), ['azure', 'key openai', 'key groq', 'leave']],
+        ['the speech service is there, telling speakers apart is not chosen: no request to IT', 'speakers', azureText({ speakers: { by: 'nothing', reason: 'off' } }), ['azure', 'key deepgram', 'leave']],
         ['PDFs in Azure: only IT can add Claude', 'pdf', azureText(), ['it', 'leave']],
         ['a key that is there is offered before a new one', 'recordings', azureText({}, { companyKeys: new Set(['openai']) }), ['it', 'use openai', 'key groq', 'leave']],
         ['texts are filled in: nothing to do', 'text', azureText(), []],

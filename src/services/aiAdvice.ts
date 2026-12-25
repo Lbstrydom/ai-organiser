@@ -55,7 +55,7 @@ export function waysOn(line: JobLine, facts: AiFacts, lines: readonly JobLine[])
     if (answer.azure && now !== 'azure') {
         // Outside by choice, or turned off: Azure itself may have all it needs. What is missing there shows after the change.
         const outside = now !== null || reason === 'off' || reason === 'no-byo-key';
-        if (outside && (now || answer.azure.support !== 'none') && (azurePartOf(job) || job === 'search')) ways.push({ kind: 'azure' });
+        if (outside && (now || answer.azure.support !== 'none') && (azurePartOf(job) || job === 'search' || job === 'speakers' || job === 'web-research')) ways.push({ kind: 'azure' });
         else if (!now && answer.azure.support !== 'none' && job !== 'text') ways.push({ kind: 'it' });
     }
     // The main AI does these itself.

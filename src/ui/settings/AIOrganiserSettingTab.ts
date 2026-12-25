@@ -548,7 +548,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         // the panel first. preventScroll keeps the scroll position stable
         // across re-renders triggered by toggling.
         containerEl.setAttribute('tabindex', '-1');
-        containerEl.focus({ preventScroll: true });
+        // A section that put the focus where the person was working keeps it.
+        if (!containerEl.querySelector(':focus')) containerEl.focus({ preventScroll: true });
 
         // Deep-link consumer — scroll the requested sub-section into view.
         // One-shot: cleared after consumption so a later display() doesn't

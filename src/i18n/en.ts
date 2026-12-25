@@ -3660,6 +3660,7 @@ export const en: Translations = {
         needsKey: 'Needs a key from {companies}',
         needsMain: 'Needs {companies} as your main AI',
         needsAzure: 'Not set up in your Azure yet',
+        offInAzure: 'Not chosen. Your Azure may be able to do it',
         notAvailable: 'Not available',
         or: 'or',
     },
