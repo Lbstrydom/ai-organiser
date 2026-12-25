@@ -13,9 +13,6 @@ export function favouriteIds(settings: Partial<Pick<AIOrganiserSettings, 'picker
     return Array.isArray(stored) ? [...new Set(stored.filter((id): id is string => typeof id === 'string'))] : [];
 }
 
-/** `at`: the place it had, when a failed save is taken back. */
-export function withFavourite(ids: readonly string[], id: string, at = ids.length): string[] {
-    return ids.includes(id) ? [...ids] : [...ids.slice(0, at), id, ...ids.slice(at)];
-}
+export const withFavourite = (ids: readonly string[], id: string): string[] => (ids.includes(id) ? [...ids] : [...ids, id]);
 
 export const withoutFavourite = (ids: readonly string[], id: string): string[] => ids.filter((x) => x !== id);

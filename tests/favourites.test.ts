@@ -8,10 +8,9 @@ describe('favourites', () => {
         expect(favouriteIds({})).toEqual([]);
         expect(favouriteIds({ pickerPinnedCommandIds: 'a' as never })).toEqual([]);
     });
-    it('a new one goes last, an old one stays where it is, and one put back gets its place', () => {
+    it('a new one goes last, an old one stays where it is', () => {
         expect(withFavourite(['a', 'b'], 'c')).toEqual(['a', 'b', 'c']);
         expect(withFavourite(['a', 'b'], 'a')).toEqual(['a', 'b']);
-        expect(withFavourite(['a', 'c'], 'b', 1)).toEqual(['a', 'b', 'c']);
         expect(withoutFavourite(['a', 'b'], 'a')).toEqual(['b']);
     });
 });

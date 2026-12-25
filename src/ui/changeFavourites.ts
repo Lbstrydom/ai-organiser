@@ -7,28 +7,37 @@ import { logger } from '../utils/logger';
 import { inTurn } from './settings/saveSetting';
 
 type Ids = readonly string[];
+/** Doing one twice changes nothing more, so the changes that wait can be done again on what is saved. */
+type Change = (ids: Ids) => string[];
+interface Line { saved: Ids; readonly waiting: Set<Change> }
 
-function changeFavourites(plugin: AIOrganiserPlugin, next: (ids: Ids) => string[], back: (ids: Ids) => string[], draw: () => void): Promise<void> {
-    const set = (change: (ids: Ids) => string[]): void => { plugin.settings.pickerPinnedCommandIds = change(favouriteIds(plugin.settings)); draw(); };
-    set(next);
+const lines = new WeakMap<object, Line>();
+
+export function changeFavourites(plugin: AIOrganiserPlugin, change: Change, draw: () => void): Promise<void> {
+    const line = lines.get(plugin) ?? { saved: [], waiting: new Set<Change>() };
+    lines.set(plugin, line);
+    if (line.waiting.size === 0) line.saved = favouriteIds(plugin.settings);
+    line.waiting.add(change);
+    plugin.settings.pickerPinnedCommandIds = change(favouriteIds(plugin.settings));
+    draw();
     return inTurn(plugin, 'pickerPinnedCommandIds', async () => {
-        try { await saveSettingsData(plugin, plugin.settings); } catch (e) {
+        const written = favouriteIds(plugin.settings);
+        try {
+            await saveSettingsData(plugin, plugin.settings);
+            line.saved = written;
+            line.waiting.delete(change);
+        } catch (e) {
             logger.warn('UI', 'A favourite could not be saved', e);
-            // Only this change is taken back, so one made after it stays
-            set(back);
+            line.waiting.delete(change);
+            // What is saved, with the changes that still wait: only this one is taken back
+            plugin.settings.pickerPinnedCommandIds = [...line.waiting].reduce<Ids>((ids, next) => next(ids), line.saved).slice();
+            draw();
             new Notice(plugin.t.pluginMenu.window.starFailed, 10000);
         }
     });
 }
 
 export function toggleFavourite(plugin: AIOrganiserPlugin, id: string, draw: () => void): Promise<void> {
-    const at = favouriteIds(plugin.settings).indexOf(id);
-    const add = (ids: Ids): string[] => withFavourite(ids, id, at < 0 ? undefined : at);
-    const remove = (ids: Ids): string[] => withoutFavourite(ids, id);
-    return at < 0 ? changeFavourites(plugin, add, remove, draw) : changeFavourites(plugin, remove, add, draw);
-}
-
-export function removeAllFavourites(plugin: AIOrganiserPlugin, draw: () => void): Promise<void> {
-    const had = favouriteIds(plugin.settings);
-    return changeFavourites(plugin, () => [], (now) => [...had, ...now.filter((id) => !had.includes(id))], draw);
+    const has = favouriteIds(plugin.settings).includes(id);
+    return changeFavourites(plugin, (ids) => (has ? withoutFavourite(ids, id) : withFavourite(ids, id)), draw);
 }

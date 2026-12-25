@@ -1,6 +1,6 @@
 import { App, ButtonComponent, FuzzySuggestModal, Setting } from 'obsidian';
 import { favouriteIds } from '../../core/favourites';
-import { removeAllFavourites, toggleFavourite } from '../changeFavourites';
+import { changeFavourites, toggleFavourite } from '../changeFavourites';
 import { ACTION_BY_ID, actionName } from '../../core/actionRegistry';
 import { actionChoices } from '../fullWindow/windowModel';
 import { BaseSettingSection } from './BaseSettingSection';
@@ -46,7 +46,7 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
             const free = actionChoices(this.plugin.t, settings).filter((a) => !ids.includes(a.id));
             new FavouriteChooser(this.plugin.app, free, t.pinnedPickerPlaceholder, ({ id }) => toggle(id, true)).open();
         });
-        if (known.length > 0) new ButtonComponent(actions).setButtonText(t.pinnedResetButton).onClick(() => { void removeAllFavourites(this.plugin, redraw); });
+        if (known.length > 0) new ButtonComponent(actions).setButtonText(t.pinnedResetButton).onClick(() => { void changeFavourites(this.plugin, () => [], redraw); });
     }
 }
 
