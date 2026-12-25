@@ -1825,6 +1825,8 @@
 .suggestion-item.is-selected .ai-organiser-command-picker-chevron { color: var(--text-normal); }
 
 /* More you can do: what is still needed, and the way there */
+/* Brought up from there: the head of the settings lies over the top on a phone */
+.ai-organiser-your-ai-job { scroll-margin-top: 60px; }
 .ai-organiser-picker-need { color: var(--text-normal); }
 .ai-organiser-picker-does { flex: none; padding: var(--size-4-1) var(--size-4-3); border-radius: var(--button-radius); background-color: var(--interactive-normal); box-shadow: var(--input-shadow); font-size: var(--font-ui-smaller); }
 .suggestion-item.is-selected .ai-organiser-picker-does { background-color: var(--interactive-accent); color: var(--text-on-accent); }

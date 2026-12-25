@@ -124,12 +124,15 @@ export function openSettingsPage(plugin: Pick<AIOrganiserPlugin, 'app' | 'manife
     openSettings(plugin, (tab) => tab.showPage?.(page));
 }
 
-/** The page puts the focus on the job when it has read the keys. Its ways stand below that line, so the line goes to the top. */
-function bringUp(tab: OurSettingTab, job: AiJobId, tries: number): void {
+/** The page draws its lines when it has read the keys, and Obsidian then puts the focus on the whole page: the line is looked for until both are done. */
+function bringUp(tab: OurSettingTab, job: AiJobId, tries: number, seen = 0): void {
     window.setTimeout(() => {
         const line = tab.containerEl?.querySelector(`#ai-organiser-your-ai-${job}`)?.closest('.ai-organiser-your-ai-job');
-        if (line?.contains(line.ownerDocument.activeElement)) line.scrollIntoView({ block: 'start' });
-        else if (tries > 0) bringUp(tab, job, tries - 1);
+        if (line) {
+            line.querySelector<HTMLElement>('button')?.focus();
+            line.scrollIntoView({ block: 'start' });
+        }
+        if (tries > 0 && seen < 3) bringUp(tab, job, tries - 1, line ? seen + 1 : 0);
     }, 100);
 }
 
