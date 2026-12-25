@@ -169,7 +169,9 @@ function swapPendingText(content: string, asked: string, next: string): string |
     const lines = content.split('\n');
     const count = at.endLine + 1 - at.startLine;
     const part = lines.slice(at.startLine, at.endLine + 1).join('\n');
-    const i = part.indexOf(asked);
+    // Whole lines only: a newer source can start with the same words
+    let i = part.indexOf(asked);
+    while (i !== -1 && ((i > 0 && part[i - 1] !== '\n') || !['\n', '\r', undefined].includes(part[i + asked.length]))) i = part.indexOf(asked, i + 1);
     if (i === -1) return null;
     lines.splice(at.startLine, count, part.slice(0, i) + next + part.slice(i + asked.length));
     return lines.join('\n');
@@ -205,7 +207,7 @@ function insertBlockText(content: string, snap: EditSnapshot, text: string, over
 
 /** Put the Quick Peek section in the place of the one that is there, else before the trailing sections. */
 export function quickPeekText(content: string, section: string): string {
-    const old = /(?:^|\n)## Quick Peek\n[\s\S]*?(?=\n## |\n*$)/.exec(content);
+    const old = /(?:^|\n)## Quick Peek\n[\s\S]*?(?=\n##? |\n*$)/.exec(content);
     if (!old) return insertBeforeTrailingSectionsText(content, `\n\n${section}\n`);
     return content.slice(0, old.index) + (old[0].startsWith('\n') ? '\n' : '') + section + content.slice(old.index + old[0].length);
 }
@@ -359,7 +361,7 @@ export class NoteMutation {
         this.steps.push((c) => {
             const head = frontmatterText(c);
             if (stripTrailingSections(c.slice(head.length)) !== askedBody) return err('baseline-changed');
-            return ok({ content: replaceMainContentText(c, head + next) });
+            return ok({ content: replaceMainContentText(c, (head && !head.endsWith('\n') ? head + '\n' : head) + next) });
         });
         return this;
     }

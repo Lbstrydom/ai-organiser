@@ -711,12 +711,12 @@ export class MermaidChatModal extends Modal {
 
     private async applyToClosedNote(note: NoteTarget, fence: string, said: string): Promise<void> {
         const { blockFingerprint, originalStartLine } = this;
+        const code = this.currentDiagram;
         const written = await writeResult(this.plugin, note, fence, (m, snap) => m.replaceLines((c) => (blockFingerprint ? resolveBlockByFingerprint(c, blockFingerprint, originalStartLine) : null), snap, fence), said);
         if (!written) return;
         // The next one takes the place of this one
-        const code = this.currentDiagram.slice(0, 80);
-        this.originalStartLine = findAllMermaidBlocks(await textOf(this.plugin, note)).find((b) => b.code.startsWith(code))?.startLine ?? originalStartLine;
-        this.blockFingerprint = code;
+        this.originalStartLine = findAllMermaidBlocks(await textOf(this.plugin, note)).find((b) => b.code.trim() === code.trim())?.startLine ?? originalStartLine;
+        this.blockFingerprint = code.slice(0, 80);
         // The lines of the last apply were counted in the text before this one
         this.lastApplyMs = 0;
     }

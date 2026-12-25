@@ -27,7 +27,7 @@ import { EnhanceNoteModal } from '../src/ui/modals/EnhanceNoteModal';
 import { registerIntegrationCommands } from '../src/commands/integrationCommands';
 import { holdNote } from '../src/services/noteEdit/applyNoteEdit';
 import { showResultOrInsert } from '../src/ui/resultWindow';
-import { frontmatterText } from '../src/services/noteEdit/noteMutation';
+import { frontmatterText, NoteMutation, quickPeekText } from '../src/services/noteEdit/noteMutation';
 import { ResearchModeHandler } from '../src/ui/chat/ResearchModeHandler';
 import { HighlightModeHandler } from '../src/ui/chat/HighlightModeHandler';
 import { UnifiedChatModal } from '../src/ui/modals/UnifiedChatModal';
@@ -414,6 +414,17 @@ describe('a result that comes from a window', () => {
             expect(askedNote(e).includes(LINK)).toBe(typed === '');
         }
     });
+});
+
+it('takes out a used source, not a newer one that starts with the same words', () => {
+    const note = '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n### Plan\nCall\n';
+    const out = new NoteMutation().settlePending('### Plan\nCall', []).build()(note);
+    expect(out).toMatchObject({ ok: true, value: { content: '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n\n' } });
+});
+
+it('leaves a chapter below Quick Peek alone, and starts a line below properties without a line end', () => {
+    expect(quickPeekText('## Quick Peek\n\nOld\n# Mine\n\nWords', '## Quick Peek\n\nNew')).toBe('## Quick Peek\n\nNew\n# Mine\n\nWords');
+    expect(new NoteMutation().replaceBody('', 'Text').build()('---\na: 1\n---')).toMatchObject({ ok: true, value: { content: '---\na: 1\n---\nText' } });
 });
 
 it('finds the properties of a note with Windows line ends too', () => {
