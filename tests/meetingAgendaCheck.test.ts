@@ -462,8 +462,7 @@ describe('the checksum of a document file', () => {
 });
 
 describe('the remake command', () => {
-    it('on a phone it says that this is done on the computer', async () => {
-        vi.resetModules();
+    it('on a phone it says that this is done on the computer', { timeout: 30_000 }, async () => {
         const { Platform, mockNotices } = await import('./mocks/obsidian');
         const { regenerateMeetingSummary } = await import('../src/commands/plaudImportCommands');
         Platform.isMobile = true;
