@@ -23,7 +23,7 @@ const NOTE = createTFile('note.md');
 function setup({ mode = 'source', focused = true, on = true, cursor = 0 } = {}) {
     const lines = ['Text', '![[img/one.png]]', 'More', 'And more', '![[img/two.png]]', 'End'];
     const at = { line: cursor, ch: 0 };
-    const editor = { getValue: () => lines.join('\n'), getLine: (n: number) => lines[n], getCursor: () => ({ ...at }), setCursor: vi.fn((p: { line: number; ch: number }) => Object.assign(at, p)) };
+    const editor = { getValue: () => lines.join('\n'), getLine: (n: number) => lines[n], getCursor: () => ({ ...at }), getSelection: () => '', posToOffset: (p: { line: number; ch: number }) => lines.slice(0, p.line).join('\n').length + (p.line ? 1 : 0) + p.ch, setCursor: vi.fn((p: { line: number; ch: number }) => Object.assign(at, p)) };
     const view = Object.assign(new (MarkdownView as any)(), { file: NOTE, editor, getMode: () => mode });
     const files = [ONE, TWO, OTHER];
     const app = {
