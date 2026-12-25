@@ -31,7 +31,7 @@ import { ReplaceModelNameModal } from './ui/modals/ReplaceModelNameModal';
 import { consumePendingResume } from './services/featureActivation';
 import { actionAvailability, type Availability } from './core/actionAvailability';
 import { resolveRoles } from './core/contextResolver';
-import { runAction, type RunContext } from './services/actionRunner';
+import { acceptsTarget, runAction, type RunContext } from './services/actionRunner';
 import { TextMarks } from './services/textMarks';
 import { planForTarget, planRows, showRibbonMenu, targetLabel, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
 import type { PlannedAction } from './ui/menuPlan';
@@ -40,7 +40,7 @@ import { planMenu } from './ui/menuPlan';
 import { commandReady, menuPortsFor, needsEditing, type MenuHost } from './ui/menuPorts';
 import type { PickerContextItem } from './ui/modals/CommandPickerModal';
 import type { RequirementKind } from './core/actionRegistry';
-import { ACTION_BY_ID, readsOpenNote, actionName, type ActionDef } from './core/actionRegistry';
+import { ACTION_BY_ID, readsOpenNote, actionName, menuName, type ActionDef } from './core/actionRegistry';
 import { buildContext, checkRequirement } from './ui/modals/pickerRequirements';
 import { noticeWithAction, openSettingsSection } from './utils/noticeUtils';
 import { GuidedJobModal } from './ui/modals/GuidedJobModal';
@@ -2397,10 +2397,11 @@ export default class AIOrganiserPlugin extends Plugin {
             app: this.app,
             settings: this.settings,
             offered: (def) => ready(def).state === 'ready',
-            label: (id) => actionName(this.t, id),
+            label: (id, facts) => menuName(this.t, id, facts),
             touch: Platform.isMobile,
             rolesOf: (file) => resolveRoles({ kind: 'file', path: file.path, extension: file.extension, frontmatter: this.app.metadataCache.getFileCache(file)?.frontmatter ?? null }, this.settings),
             knowledgeOf: (file) => ({ marks: this.textMarks.of(file), namesWaiting: this.plaudImport?.names.namesWaitFor(file.path) ?? false }),
+            acceptsFile: (id, file) => acceptsTarget(id, 'file', file),
             runOnFile: (id, file) => runAction(this, id, { kind: 'file', file }, this.runContext()),
             runOnOpen: (id, file, selection) => this.runOnActive(id, file, selection),
             runOpening: (id, file) => {

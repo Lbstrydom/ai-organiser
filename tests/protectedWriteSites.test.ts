@@ -46,6 +46,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/commands/generateCommands.ts': { count: 1, cls: 'guarded', reason: 'editor write calls guardActiveNote' },
 	'src/commands/highlightCommands.ts': { count: 1, cls: 'guarded', reason: 'selection edits call guardActiveNote' },
 	'src/commands/smartNoteCommands.ts': { count: 1, cls: 'guarded', reason: 'new-note create is guarded; editor inserts go through editorUtils' },
+	'src/services/resultNote.ts': { count: 1, cls: 'guarded', reason: 'a new note for a result, made at a click; the path is checked just before' },
 	'src/commands/summarizeCommands.ts': { count: 1, cls: 'guarded', exempt: 1, reason: 'note edits go through applyNoteEdit; the create is the transcript output file' },
 	'src/ui/modals/MermaidChatModal.ts': { count: 2, cls: 'guarded', reason: 'editor writes call guardActiveNote' },
 	'src/ui/modals/QuickPeekModal.ts': { count: 2, cls: 'guarded', reason: 'editor writes call guardActiveNote' },

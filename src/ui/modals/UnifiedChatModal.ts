@@ -173,7 +173,7 @@ export class UnifiedChatModal extends Modal {
         // Cache editor reference before modal takes focus
         this.cachedEditor = this.app.workspace.activeEditor?.editor;
         // The note of the text the window was given, taken before the first wait
-        const noteFile = this.app.workspace.getActiveFile() ?? undefined;
+        const noteFile = this.options.attachFile ? undefined : this.app.workspace.getActiveFile() ?? undefined;
 
         // Initialize persistence and project services
         // Audit R1 H4: serialize pruning BEFORE the resume picker reads
@@ -260,7 +260,9 @@ export class UnifiedChatModal extends Modal {
         // one-shot command that opens straight into slides and builds them. So does
         // Create slides: it opens on the create panel, which offers Saved presentations.
         const opensSlides = !!this.options.buildStorylineNotePath || this.options.initialMode === 'presentation';
-        if (this.persistenceService && this.projectService && !opensSlides) {
+        // Opened about one file: an earlier conversation is about something else
+        const { attachFile } = this.options;
+        if (this.persistenceService && this.projectService && !opensSlides && !attachFile) {
             const resumeResult = await this.showResumePicker();
             if (resumeResult?.action === 'resume') {
                 resumedMode = await this.resumeConversation(resumeResult.filePath);
@@ -292,6 +294,11 @@ export class UnifiedChatModal extends Modal {
         this.ensureIntroMessage(initialMode);
         this.renderShell();
         this.renderAll();
+
+        if (attachFile && this.freeChatHandler) {
+            const reading = this.notify(this.plugin.t.messages.readingFile.replace('{name}', () => attachFile.name), 0);
+            void this.freeChatHandler.attachVaultFile(attachFile, this.ctx, { notify: (message) => this.notify(message) }).finally(() => reading.hide());
+        }
 
         // B3: rebuild a deck from a saved storyline note, then re-render so the
         // canvas mounts with the new deck. Contained (never rejects).

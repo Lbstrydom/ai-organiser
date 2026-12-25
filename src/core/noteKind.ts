@@ -65,7 +65,7 @@ const LISTS: Readonly<Record<NoteKind, readonly RowSlot[]>> = Object.freeze({
     files: ['smart-tag'],
     folder: ['change-protection', 'protect-folder', 'create-bases-dashboard'],
     picture: ['digitise-image', 'open-sketch-page'],
-    pdf: [],
+    pdf: ['smart-summarize', 'chat-with-ai'],
     sound: ['create-meeting-minutes', 'transcribe-audio', 'play-narration'],
     canvas: [],
     other: [],

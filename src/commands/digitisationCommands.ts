@@ -4,6 +4,7 @@
 import { actionName } from '../core/actionRegistry';
 import { Notice, MarkdownView, TFile, Editor, MarkdownFileInfo, Modal } from 'obsidian';
 import AIOrganiserPlugin from '../main';
+import { saveResultNote } from '../services/resultNote';
 import { logger } from '../utils/logger';
 import { VisionService, type DigitiseResult } from '../services/visionService';
 import { VisionPreviewModal } from '../ui/modals/VisionPreviewModal';
@@ -51,6 +52,11 @@ export async function digitiseClickedImage(plugin: AIOrganiserPlugin, view: Mark
     await digitiseImageCommand(plugin, new VisionService(plugin), editor, view, image);
 }
 
+/** Digitise a picture that was clicked in the list of files: no note is part of this, so the text goes to a note of its own. */
+export function digitisePicture(plugin: AIOrganiserPlugin, image: TFile): Promise<void> {
+    return digitiseImages(plugin, new VisionService(plugin), () => Promise.resolve([image]), true);
+}
+
 /**
  * Main digitise command handler — supports batch processing of multiple images
  */
@@ -61,6 +67,10 @@ async function digitiseImageCommand(
     view: MarkdownView,
     clicked?: TFile
 ) {
+    await digitiseImages(plugin, visionService, () => (clicked ? Promise.resolve([clicked]) : findTargetImages(plugin, visionService, editor, view)), false);
+}
+
+async function digitiseImages(plugin: AIOrganiserPlugin, visionService: VisionService, targets: () => Promise<TFile[]>, newNote: boolean): Promise<void> {
     // Check if provider supports vision
     const canDigitise = visionService.canDigitise();
     if (!canDigitise.supported) {
@@ -72,7 +82,7 @@ async function digitiseImageCommand(
     // there's nothing to digitise (persona round 7 error-audit P2: Maya was
     // shown a privacy dialog on an empty note, only to be told "no image
     // found" after approving).
-    const imageFiles = clicked ? [clicked] : await findTargetImages(plugin, visionService, editor, view);
+    const imageFiles = await targets();
     if (imageFiles.length === 0) {
         new Notice(plugin.t.digitisation?.noImageFound || 'No image found to digitise');
         return;
@@ -91,7 +101,7 @@ async function digitiseImageCommand(
         const progressMsg = imageFiles.length > 1
             ? `Digitising ${i + 1}/${imageFiles.length}: ${imageFiles[i].basename}...`
             : (plugin.t.digitisation?.digitising || 'Digitising image...');
-        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg);
+        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, newNote);
     }
 }
 
@@ -102,7 +112,8 @@ async function digitiseSingleImage(
     plugin: AIOrganiserPlugin,
     visionService: VisionService,
     imageFile: TFile,
-    progressMsg: string
+    progressMsg: string,
+    newNote: boolean
 ): Promise<void> {
     type Phase = 'processing' | 'extracting' | 'raw';
     const tp = plugin.t.progress;
@@ -137,9 +148,9 @@ async function digitiseSingleImage(
 
     const { result, processedImage } = r.value;
     const imageDataUrl = await loadImageDataUrl(plugin.app, imageFile);
-    const action = await showVisionPreview(plugin, result, imageDataUrl);
+    const action = await showVisionPreview(plugin, result, imageDataUrl, newNote ? (text) => saveResultNote(plugin, imageFile, plugin.t.messages.pictureNoteName.replace('{name}', () => imageFile.basename), text) : undefined);
 
-    if (action === 'insert') {
+    if (action === 'insert' && !newNote) {
         new Notice(plugin.t.digitisation?.inserted || 'Digitised content inserted');
     } else if (action === 'copy') {
         new Notice(plugin.t.digitisation?.copied || 'Copied to clipboard');
@@ -156,10 +167,11 @@ async function digitiseSingleImage(
 function showVisionPreview(
     plugin: AIOrganiserPlugin,
     result: DigitiseResult,
-    imageDataUrl: string
+    imageDataUrl: string,
+    saveAsNote?: (text: string) => Promise<boolean>
 ): Promise<'insert' | 'copy' | 'discard'> {
     return new Promise(resolve => {
-        new VisionPreviewModal(plugin, result, imageDataUrl, resolve).open();
+        new VisionPreviewModal(plugin, result, imageDataUrl, resolve, saveAsNote).open();
     });
 }
 

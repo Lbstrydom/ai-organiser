@@ -222,10 +222,13 @@ export class MinutesCreationModal extends Modal {
     private readonly attachedAudio: TFile[] = [];
     /** "Ignore" on the detected prompt: the note's own recordings stay out of this window. */
     private noteAudioIgnored = false;
+    /** False when the window was opened for a file: the note that is open is another matter, and nothing of it is taken along. */
+    private readonly withOpenNote: boolean;
 
-    constructor(app: App, plugin: AIOrganiserPlugin, deps?: MinutesModalDependencies, options?: { initialAudio?: TFile }) {
+    constructor(app: App, plugin: AIOrganiserPlugin, deps?: MinutesModalDependencies, options?: { initialAudio?: TFile; withOpenNote?: boolean }) {
         super(app);
         this.plugin = plugin;
+        this.withOpenNote = options?.withOpenNote ?? true;
         if (options?.initialAudio) this.attachedAudio.push(options.initialAudio);
         // Support dependency injection for testing, with default implementations
         this.minutesService = deps?.minutesService ?? new MinutesService(plugin);
@@ -311,7 +314,7 @@ export class MinutesCreationModal extends Modal {
             this.audioController = new AudioController(this.app);
             this.dictController = new DictionaryController(this.dictionaryService);
             this.sectionRegistry = new SectionRegistryController();
-            this.sourceFileAtOpen = this.app.workspace.getActiveFile();
+            this.sourceFileAtOpen = this.openNote();
             this.controllersInitialized = true;
         }
 
@@ -1258,8 +1261,12 @@ export class MinutesCreationModal extends Modal {
         return inner;
     }
 
+    private openNote(): TFile | null {
+        return this.withOpenNote ? this.app.workspace.getActiveFile() : null;
+    }
+
     private async autoFillTranscriptFromActiveFile(): Promise<void> {
-        const activeFile = this.app.workspace.getActiveFile();
+        const activeFile = this.openNote();
         if (!activeFile || !(activeFile instanceof TFile)) {
             return;
         }
@@ -1506,7 +1513,7 @@ export class MinutesCreationModal extends Modal {
      */
     private async detectEmbeddedAudioOnly(): Promise<void> {
         if (this.noteAudioIgnored) return;
-        const activeFile = this.app.workspace.getActiveFile();
+        const activeFile = this.openNote();
         if (!activeFile || activeFile.extension !== 'md') return;
 
         try {
@@ -1529,7 +1536,7 @@ export class MinutesCreationModal extends Modal {
      * / Pick which… / Ignore"). User decides; nothing extracted silently.
      */
     private async detectEmbeddedDocumentsForPreview(): Promise<void> {
-        const activeFile = this.app.workspace.getActiveFile();
+        const activeFile = this.openNote();
         if (!activeFile || activeFile.extension !== 'md') return;
 
         try {

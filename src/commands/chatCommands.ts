@@ -56,6 +56,11 @@ export function openAIChat(plugin: AIOrganiserPlugin): void {
     modal.open();
 }
 
+/** Ask about a file that is no note: a chat with that file attached. The open note is not taken along. */
+export function askAboutFile(plugin: AIOrganiserPlugin, file: TFile): void {
+    new UnifiedChatModal(plugin.app, plugin, { initialMode: 'free', attachFile: file }).open();
+}
+
 /**
  * Register chat commands. `chat-with-ai` is the ONLY core command here; the
  * presentation + related-notes commands are extracted into their own

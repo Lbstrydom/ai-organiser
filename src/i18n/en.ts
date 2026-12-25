@@ -1790,6 +1790,10 @@ export const en: Translations = {
         readingPdf: "Reading PDF...",
         summaryInserted: "Summary added",
         summaryInsertedIn: "Summary added to {note}",
+        readingFile: "Reading {name}…",
+        savedAsNewNote: "Saved as a new note: {note}",
+        summaryNoteName: "{name} (summary)",
+        pictureNoteName: "{name} (text)",
         companionCreated: "Study companion note created",
         companionCreateFailed: "Could not create companion note",
         copiedToClipboard: "Copied to clipboard",
@@ -2753,6 +2757,7 @@ export const en: Translations = {
         summaryResult: {
             title: "Summary result",
             insertAtCursor: "Insert at cursor",
+            saveAsNote: "Save as a new note",
             copyToClipboard: "Copy to clipboard",
             discard: "Discard"
         },
@@ -7402,6 +7407,8 @@ export const en: Translations = {
         opensFirst: "Opens this note first.",
         needsOpen: "This works in the note that is open. Open {name} first, then try again.",
         needsNote: "This works on one note. Right-click the note, or open it, then try again.",
+        summarizePdf: "Summarize this PDF",
+        askAboutPdf: "Ask about this PDF",
     },
     activation: {
         title: "Turn on {feature}",

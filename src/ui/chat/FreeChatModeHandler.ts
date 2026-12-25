@@ -113,6 +113,10 @@ export class FreeChatModeHandler implements ChatModeHandler {
         this.projectConfig = null;
     }
 
+    /** The files being read for this chat. */
+    private attaching: Promise<unknown> = Promise.resolve();
+    private closed = false;
+
     isAvailable(_ctx: ModalContext): boolean {
         return true;
     }
@@ -212,6 +216,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
     }
 
     async buildPrompt(query: string, history: string, ctx: ModalContext): Promise<SendResult> {
+        await this.attaching;
         const { provider, model } = this.resolveProviderAndModel(ctx);
         const totalBudget = getMaxContentCharsForModel(provider, model);
 
@@ -373,6 +378,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
     }
 
     dispose(): void {
+        this.closed = true;
         this.onClear();
     }
 
@@ -461,40 +467,45 @@ export class FreeChatModeHandler implements ChatModeHandler {
     private openVaultFilePicker(ctx: ModalContext, callbacks: ActionCallbacks): void {
         openVaultFilePicker(this.app, {
             placeholder: ctx.plugin.t.modals.unifiedChat.freeAttachPickerPlaceholder,
-            onChoose: (file: TFile) => {
-                void (async () => {
-                    if (this.attachments.some(a => a.path === file.path)) return;
-
-                    try {
-                        const read = await this.readVaultAttachment(file);
-                        if (!read.ok) {
-                            callbacks.notify(this.attachmentMessage(ctx, file.name, read.error));
-                            return;
-                        }
-                        const text = read.value;
-                        if (!text.trim()) {
-                            callbacks.notify(this.attachmentMessage(ctx, file.name, 'attachment-empty'));
-                            return;
-                        }
-
-                        const maxChars = this.getMaxAttachmentChars(ctx);
-                        if (text.length > maxChars) {
-                            await this.handleLargeAttachment(file.name, file.path, text, file.stat.mtime, ctx, callbacks);
-                        } else {
-                            this.attachments.push({
-                                path: file.path, name: file.name,
-                                extractedText: text, mtime: file.stat.mtime,
-                                included: true, charCount: text.length, truncated: false,
-                            });
-                            this.rerenderContext(ctx);
-                        }
-                    } catch (e) {
-                        logger.warn('Chat', `Attaching ${file.name} failed`, e);
-                        callbacks.notify(this.attachmentMessage(ctx, file.name, 'attachment-read-failed'));
-                    }
-                })();
-            }
+            onChoose: (file: TFile) => { void this.attachVaultFile(file, ctx, callbacks); },
         });
+    }
+
+    /** Attach a file of the vault. When it cannot be read, the reason is shown and nothing is attached. A question asked meanwhile waits for it. */
+    attachVaultFile(file: TFile, ctx: ModalContext, callbacks: Pick<ActionCallbacks, 'notify'>): Promise<void> {
+        const done = this.readAndAttach(file, ctx, callbacks);
+        this.attaching = Promise.all([this.attaching, done]);
+        return done;
+    }
+
+    private async readAndAttach(file: TFile, ctx: ModalContext, callbacks: Pick<ActionCallbacks, 'notify'>): Promise<void> {
+        if (this.attachments.some(a => a.path === file.path)) return;
+        try {
+            const read = await this.readVaultAttachment(file);
+            if (this.closed) return;
+            if (!read.ok) {
+                callbacks.notify(this.attachmentMessage(ctx, file.name, read.error));
+                return;
+            }
+            const text = read.value;
+            if (!text.trim()) {
+                callbacks.notify(this.attachmentMessage(ctx, file.name, 'attachment-empty'));
+                return;
+            }
+            if (text.length > this.getMaxAttachmentChars(ctx)) {
+                await this.handleLargeAttachment(file.name, file.path, text, file.stat.mtime, ctx, callbacks);
+            } else {
+                this.attachments.push({
+                    path: file.path, name: file.name,
+                    extractedText: text, mtime: file.stat.mtime,
+                    included: true, charCount: text.length, truncated: false,
+                });
+                this.rerenderContext(ctx);
+            }
+        } catch (e) {
+            logger.warn('Chat', `Attaching ${file.name} failed`, e);
+            callbacks.notify(this.attachmentMessage(ctx, file.name, 'attachment-read-failed'));
+        }
     }
 
     /**
@@ -531,7 +542,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
         text: string,
         mtime: number,
         ctx: ModalContext,
-        callbacks: ActionCallbacks,
+        callbacks: Pick<ActionCallbacks, 'notify'>,
     ): Promise<void> {
         if (!this.embeddingService) {
             await this.tryAutoBootstrapEmbeddings(ctx.fullPlugin.settings);
@@ -593,7 +604,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
         entry: IndexedAttachmentEntry,
         fullText: string,
         ctx: ModalContext,
-        callbacks: ActionCallbacks,
+        callbacks: Pick<ActionCallbacks, 'notify'>,
     ): Promise<void> {
         if (!this.embeddingService) {
             entry.indexState = 'error';

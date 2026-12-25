@@ -48,7 +48,10 @@ export type MenuScope =
 export interface ActionMenu {
     readonly group: MenuGroupId;
     readonly scope: MenuScope;
-    /** The action works on a clicked file with ANY of these facts. Required for `item`. */
+    /**
+     * The action works on a clicked file with ANY of these facts. Required for `item`. On an `aware` action: files it has a handler
+     * of its own for (`ACTION_TARGET_HANDLERS`), which takes that file and leaves the open note alone.
+     */
     readonly on?: readonly MenuFact[];
     /**
      * Offered only where the feature's own provider bound it to the clicked thing. For a command

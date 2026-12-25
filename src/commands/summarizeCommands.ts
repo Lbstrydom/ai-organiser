@@ -64,6 +64,7 @@ import {
     viewOfEditor,
     type NoteTarget,
 } from '../services/noteEdit/applyNoteEdit';
+import { saveResultNote } from '../services/resultNote';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
@@ -81,18 +82,20 @@ async function showSummaryPreviewOrInsert(
     output: string,
     doInsert: () => Promise<boolean>,
     showPreview: boolean,
-    noticeMessage?: string
+    noticeMessage?: string,
+    newNote = false
 ): Promise<SummaryResultAction | undefined> {
     if (!showPreview) {
         await doInsert();
         return undefined;
     }
     for (;;) {
-        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve).open());
+        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve, newNote ? plugin.t.modals.summaryResult.saveAsNote : undefined).open());
         if (action === 'discard') return action;
         // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
         if (action === 'cursor' && await doInsert()) {
-            new Notice(noticeMessage || plugin.t.messages.summaryInserted);
+            // A new note was named when it was made
+            if (!newNote) new Notice(noticeMessage || plugin.t.messages.summaryInserted);
             return action;
         }
         try {
@@ -1121,6 +1124,40 @@ async function handleTextSummarization(
     await summarizePlainTextAndInsert(plugin, into, text, personaPrompt, userContext);
 }
 
+/** Asks for consent, reads the PDF and has it summarised. Null when there is no summary; the person has been told why. */
+async function readAndSummarizePdf(
+    plugin: AIOrganiserPlugin,
+    pdfService: PdfService,
+    pdf: { path: string; isVaultFile: boolean },
+    personaPrompt: string,
+    userContext?: string
+): Promise<{ summary: string; pdfContent: PdfContent } | null> {
+    const serviceType = plugin.settings.serviceType === 'cloud'
+        ? plugin.settings.cloudServiceType
+        : 'local';
+    if (!(await ensurePrivacyConsent(plugin, serviceType))) return null;
+
+    new Notice(plugin.t.messages.readingPdf);
+    const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(plugin, pdfService, pdf.path, pdf.isVaultFile, { personaPrompt, userContext }));
+    if (!result.success || !result.summary || !result.pdfContent) {
+        new Notice(result.error || 'Failed to summarize PDF');
+        return null;
+    }
+    return { summary: result.summary, pdfContent: result.pdfContent };
+}
+
+/** The PDF that was clicked, summarised. No note is part of this, so the summary goes to a note of its own, once the person says so. */
+export async function summarizePdfFile(plugin: AIOrganiserPlugin, pdf: TFile): Promise<void> {
+    if (!(await canSummarizePdf(plugin))) {
+        new Notice(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
+        return;
+    }
+    const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(plugin.settings.defaultSummaryPersona);
+    const done = await readAndSummarizePdf(plugin, new PdfService(plugin.app), { path: pdf.path, isVaultFile: true }, personaPrompt);
+    if (!done) return;
+    await showSummaryPreviewOrInsert(plugin, done.summary, () => saveResultNote(plugin, pdf, plugin.t.messages.summaryNoteName.replace('{name}', () => pdf.basename), done.summary), true, undefined, true);
+}
+
 /**
  * Handle PDF summarization
  */
@@ -1133,31 +1170,8 @@ async function handlePdfSummarization(
     userContext?: string,
     personaId?: string
 ): Promise<boolean> {
-    const serviceType = plugin.settings.serviceType === 'cloud'
-        ? plugin.settings.cloudServiceType
-        : 'local';
-
-    // Privacy notice gating (centralized)
-    {
-        const proceed = await ensurePrivacyConsent(plugin, serviceType);
-        if (!proceed) return false;
-    }
-
-    new Notice(plugin.t.messages.readingPdf);
-
-    // LLM work — wrapped with busy indicator
-    const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(
-        plugin,
-        pdfService,
-        pdf.path,
-        pdf.isVaultFile,
-        { personaPrompt, userContext }
-    ));
-
-    if (!result.success || !result.summary || !result.pdfContent) {
-        new Notice(result.error || 'Failed to summarize PDF');
-        return false;
-    }
+    const result = await readAndSummarizePdf(plugin, pdfService, pdf, personaPrompt, userContext);
+    if (!result) return false;
 
     // Preview modal + metadata — outside busy indicator
     const action = await insertPdfSummary(into, result.summary, result.pdfContent, plugin, pdf.isVaultFile, true);

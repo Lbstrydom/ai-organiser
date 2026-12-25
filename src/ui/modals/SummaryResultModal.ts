@@ -19,7 +19,9 @@ export class SummaryResultModal extends Modal {
         app: App,
         plugin: AIOrganiserPlugin,
         content: string,
-        onAction: (action: SummaryResultAction) => void
+        onAction: (action: SummaryResultAction) => void,
+        /** What the main button says, when the summary does not go to the cursor. */
+        private readonly insertLabel?: string
     ) {
         super(app);
         this.plugin = plugin;
@@ -62,7 +64,7 @@ export class SummaryResultModal extends Modal {
                     this.fireAction('copy');
                 }))
             .addButton(btn => btn
-                .setButtonText(sr.insertAtCursor)
+                .setButtonText(this.insertLabel ?? sr.insertAtCursor)
                 .setCta()
                 .onClick(() => {
                     this.fireAction('cursor');

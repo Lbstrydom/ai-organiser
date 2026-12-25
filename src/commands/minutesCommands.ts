@@ -13,6 +13,11 @@ import { saveWordInVault, saveWordWithDialog } from '../ui/utils/saveWordFile';
 import { currentNoteText } from './meetingWordExport';
 import { openShareMeeting } from './shareMeetingCommand';
 
+/** The minutes window for a recording that was clicked: about that file, not about the note that is open. */
+export function openMinutesFor(plugin: AIOrganiserPlugin, recording: TFile): void {
+    new MinutesCreationModal(plugin.app, plugin, undefined, { initialAudio: recording, withOpenNote: false }).open();
+}
+
 export function registerMinutesCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'create-meeting-minutes',

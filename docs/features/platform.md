@@ -350,6 +350,9 @@ picker** command and its hotkey, and everything on mobile, open the picker.
   An action with neither is not offered on a closed note, and `tests/menuWaysIn.test.ts` names it
   with the reason. In the full window for a note, a folder or several files, an action found by
   searching follows the same rule: it runs on that, or says what to open first.
+  A handler with `only` (`src/services/actionRunner.ts`) is for one kind of file: a PDF, a recording or a picture that was clicked.
+  On a note the same action runs as its command does. Nothing of the open note is taken along, and a result goes to a note of its
+  own at a click (`src/services/resultNote.ts`). Where the name would not say what happens, `menuName` gives the row its own.
   `boundOnly` keeps an action to the first of these, for a command that by itself may open something
   else (**Name meeting speakers** opens the waiting meetings first).
 - **Which files an action fits** is `on`, a list of facts (`meeting`, `audio`, `handback`, …)

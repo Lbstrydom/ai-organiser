@@ -41,7 +41,7 @@ const EMBEDDED = file('Audio/embedded.mp3');
 const PICKED = file('Audio/picked.mp3');
 const SECOND = file('Audio/second.mp3');
 
-async function openWindow(options?: { initialAudio?: TFile }) {
+async function openWindow(options?: { initialAudio?: TFile; withOpenNote?: boolean }) {
     const app = new App() as any;
     app.workspace.getActiveFile = () => file('Meetings/weekly.md');
     app.vault.read = async () => 'Notes\n\n![[embedded.mp3]]\n';
@@ -69,6 +69,7 @@ async function openWindow(options?: { initialAudio?: TFile }) {
         pick: async (...files: TFile[]) => { stubPicker(files); await modal.handlePickVaultIntent(); await rendered; },
         attach: async (...files: TFile[]) => { stubPicker(files); await modal.handleAttachIntent(); await rendered; },
         ignore: async () => { modal.handleDetectedDismiss(); await rendered; },
+        source: () => modal.sourceFileAtOpen,
         use: () => { modal.handleDetectedAccept(); },
     };
 }
@@ -99,6 +100,14 @@ describe('minutes window: attached recordings survive a refresh', () => {
         const w = await openWindow({ initialAudio: PICKED });
         await w.attach(SECOND);
         expect(w.listed()).toEqual([EMBEDDED.path, PICKED.path, SECOND.path]);
+    });
+
+    it('opened for a recording that was clicked, takes nothing of the note that is open', async () => {
+        const w = await openWindow({ initialAudio: PICKED, withOpenNote: false });
+        expect(w.listed()).toEqual([PICKED.path]);
+        expect(w.source()).toBeNull();
+        await w.refresh();
+        expect(w.listed()).toEqual([PICKED.path]);
     });
 
     it('Ignore drops the note\'s recording for good but keeps attached ones', async () => {

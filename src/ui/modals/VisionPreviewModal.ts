@@ -20,6 +20,7 @@ type DigitiseAction = 'insert' | 'copy' | 'discard';
 export class VisionPreviewModal extends Modal {
     private readonly component: Component;
     private actionFired = false;
+    private saving = false;
     private readonly onActionCallback?: (action: DigitiseAction) => void;
 
     /** Single source of truth for edits — Insert/Copy consume this. */
@@ -46,7 +47,9 @@ export class VisionPreviewModal extends Modal {
         private plugin: AIOrganiserPlugin,
         private result: DigitiseResult,
         private imageDataUrl: string,
-        onAction?: (action: DigitiseAction) => void
+        onAction?: (action: DigitiseAction) => void,
+        /** The text goes to a new note in place of the open one; false keeps the window, so nothing is lost. */
+        private readonly saveAsNote?: (text: string) => Promise<boolean>
     ) {
         super(plugin.app);
         this.component = new Component();
@@ -115,9 +118,9 @@ export class VisionPreviewModal extends Modal {
 
         this.insertButtonEl = buttonContainer.createEl('button', {
             cls: 'mod-cta',
-            text: t.insertBelow || 'Insert Below'
+            text: this.saveAsNote ? this.plugin.t.modals.summaryResult.saveAsNote : t.insertBelow || 'Insert Below'
         });
-        this.insertButtonEl.onclick = () => this.handleInsert();
+        this.insertButtonEl.onclick = () => { if (this.saveAsNote) void this.handleSave(this.saveAsNote); else this.handleInsert(); };
         this.refreshInsertButtonState();
     }
 
@@ -247,6 +250,16 @@ export class VisionPreviewModal extends Modal {
         } else {
             this.insertButtonEl.removeAttribute('title');
         }
+    }
+
+    private async handleSave(save: (text: string) => Promise<boolean>): Promise<void> {
+        if (this.saving || this.draftMarkdown.trim().length === 0) return;
+        this.saving = true;
+        const saved = await save(this.draftMarkdown);
+        this.saving = false;
+        if (!saved) return;
+        this.fireAction('insert');
+        this.close();
     }
 
     private handleInsert(): void {
