@@ -16,6 +16,7 @@ import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings
 import type { SettingsPageId } from '../src/core/settingsPlaces';
 import { en } from '../src/i18n/en';
 import { answerOf, QUESTIONS, type QuestionId } from '../src/services/combinedQuestions';
+import { wantedLayout } from '../src/services/meetingPipeline/meetingFunctions';
 import { AIOrganiserSettingTab } from '../src/ui/settings/AIOrganiserSettingTab';
 import { flushRender, makeSettingsPlugin, recordedSettings, setupSettingsDom } from './helpers/settingsHarness';
 
@@ -82,12 +83,34 @@ describe('the answers', () => {
         const met = new Set<string>();
         for (const over of all) {
             const s = settingsWith(recordings, over);
-            const fitting = QUESTIONS[id](s).filter((answer) => (Object.keys(answer.sets) as Key[]).every((key) => s[key] === answer.sets[key]));
+            const fitting = QUESTIONS[id](s).filter((answer) => (Object.keys(answer.sets) as Key[]).every((key) => key === answer.idle || s[key] === answer.sets[key]));
             expect(fitting.length, JSON.stringify(over)).toBeLessThanOrEqual(1);
             expect(answerOf(id, s)).toBe(fitting[0]?.id ?? null);
             if (fitting[0]) met.add(fitting[0].id);
         }
         expect([...met].sort()).toEqual(QUESTIONS[id](settingsWith(recordings)).map((answer) => answer.id).sort());
+    });
+
+    it('only one setting is ever left out of the comparison, and only where it changes nothing', () => {
+        const idle = [true, false].flatMap((r) => ids.flatMap((id) => QUESTIONS[id](settingsWith(r)).filter((answer) => answer.idle).map((answer) => `${id}.${answer.id}: ${answer.idle}`)));
+        expect(idle).toEqual(['look.short: meetingExecLayout']);
+        for (const over of combinations('look', true)) {
+            const s = settingsWith(true, over);
+            // The answer says what the meeting notes really look like
+            expect(answerOf('look', s) === 'short', JSON.stringify(over)).toBe(wantedLayout(s) === 'levels' && s.minutesStyle === 'standard');
+        }
+    });
+
+    it('both layouts on is the short page: shown as that, without a write', async () => {
+        const both = { minutesStyle: 'standard', meetingLevelsLayout: true, meetingExecLayout: true, meetingNoteFunctions: true, meetingReadWhole: true } as const;
+        const page = await open('look', true, both);
+        expect(page.list()).toBe('short');
+        expect(page.rows().hasChildNodes()).toBe(false);
+        expect(page.plugin.saveSettings).not.toHaveBeenCalled();
+        expect(page.plugin.settings).toMatchObject(both);
+        await page.question().change!('minutes');
+        await page.question().change!('short');
+        expect(page.plugin.settings).toMatchObject({ ...both, meetingExecLayout: false });
     });
 
     it('every answer has its own words', () => {

@@ -7279,7 +7279,7 @@ export const en: Translations = {
             answers: {
                 numbers: { name: "Numbers", does: "Like [1] and [2]." },
                 authors: { name: "Author and year", does: "Like (Smith, 2024)." },
-                none: { name: "None", does: "The text has no source marks." },
+                none: { name: "None", does: "The text has no source marks. Where Claude searches the web itself, they stay." },
             },
         },
         aloud: {

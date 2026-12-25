@@ -180,7 +180,8 @@ switch and its own sections, and `settingsPlaces.test.ts` fails when a feature o
 - **"What do you want to do?"** (`services/wants.ts`, `WantListModal`): fourteen ticks, each one thing. Beside each stands what it needs with the keys that are there.
   Shown once after the first summary of a new install and at any time from "More you can do". One write for all changes; it is worked out from the settings of that moment.
 - **One question instead of several rows** (`services/combinedQuestions.ts`, drawn by `combinedQuestion.ts`): the answer is read from the stored settings each time and nothing new is
-  stored. An answer fits only when every setting it stands for has exactly its value; choosing it writes exactly those. When none fits, "As I set it below" shows the rows themselves, so every
+  stored. An answer fits only when every setting it stands for has exactly its value; choosing it writes exactly those. A setting that has no effect
+  beside the others (`idle`: the brief layout under the layout in levels) is written but not compared. When none fits, "As I set it below" shows the rows themselves, so every
   combination can still be made. A consent, a folder, a key or an amount of money is never part of an answer: `combinedQuestions.test.ts` holds the list of settings a question may write.
   A row that another row can change is redrawn through `tab.watch` / `tab.changed`.
 - **One name for each feature**: `t.features.<id>.label` is its home, and section titles read it. The names it had before are search words (`settingsSearch.oldNames` for features, `renamed` for rows);

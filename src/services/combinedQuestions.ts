@@ -1,7 +1,7 @@
 /**
  * One question in place of several settings that belong together. The settings stay what they are and nothing new is stored: the answer is read
- * from them each time, so every stored combination keeps its result. An answer fits only when every setting it stands for has exactly its value;
- * when none fits, the page shows the settings themselves. Pure.
+ * from them each time, so every stored combination keeps its result. An answer fits only when every setting it stands for has exactly its value
+ * (a setting that has no effect beside the others is named in `idle` and not compared); when none fits, the page shows the settings themselves. Pure.
  */
 import { isFeatureEnabled } from './featureService';
 import type { AIOrganiserSettings } from '../core/settings';
@@ -12,6 +12,8 @@ export interface Answer {
     readonly id: string;
     /** What is compared, and all that choosing it writes. */
     readonly sets: Partial<S>;
+    /** The one of `sets` that changes nothing while the others have these values: written, not compared. */
+    readonly idle?: keyof S;
 }
 
 const recordings = (s: S): boolean => isFeatureEnabled(s, 'plaud-import');
@@ -40,7 +42,8 @@ export const QUESTIONS = {
     look: (s: S): readonly Answer[] => recordings(s)
         ? [
             // The short page does nothing without reading the whole meeting at once
-            { id: 'short', sets: { ...page('standard', true), meetingReadWhole: true } },
+            // With both layouts on, the one in levels is used (`wantedLayout`)
+            { id: 'short', sets: { ...page('standard', true), meetingReadWhole: true }, idle: 'meetingExecLayout' },
             { id: 'quick', sets: page('smart-brevity') },
             { id: 'minutes', sets: page('standard') },
             { id: 'full', sets: page('detailed') },
@@ -82,7 +85,7 @@ export const QUESTIONS = {
 
 export type QuestionId = keyof typeof QUESTIONS;
 
-const fits = (s: S, sets: Partial<S>): boolean => (Object.keys(sets) as (keyof S)[]).every((key) => s[key] === sets[key]);
+const fits = (s: S, { sets, idle }: Answer): boolean => (Object.keys(sets) as (keyof S)[]).every((key) => key === idle || s[key] === sets[key]);
 
 /** The answer that the stored settings give; null when none fits exactly. */
-export const answerOf = (id: QuestionId, s: S): string | null => QUESTIONS[id](s).find((answer) => fits(s, answer.sets))?.id ?? null;
+export const answerOf = (id: QuestionId, s: S): string | null => QUESTIONS[id](s).find((answer) => fits(s, answer))?.id ?? null;
