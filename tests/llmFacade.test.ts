@@ -49,7 +49,7 @@ describe('summarizeText', () => {
         });
         const ctx = pluginContext(plugin);
         const result = await summarizeText(ctx, 'test prompt');
-        expect(result).toEqual({ success: false, error: 'API error' });
+        expect(result).toEqual({ success: false, error: 'API error', failure: 'no-answer' });
     });
 });
 
