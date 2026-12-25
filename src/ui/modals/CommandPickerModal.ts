@@ -11,18 +11,29 @@ import { Translations } from '../../i18n/types';
 import { listen } from '../utils/domUtils';
 import {
 	type VisibleItem,
+	type SearchPart,
+	SEARCH_PARTS,
 	buildVisibleItems,
+	prepareActionSearch,
+	searchActions,
 	flattenSingleChildGroups,
+	filterCategoriesByFeature,
 	stageFilterView,
 	stageChipFor,
 } from './commandPickerViewModel';
 import { checkLeaf, buildContext, legacyHomeAliases, type RequirementContext } from './pickerRequirements';
+import { findSettings, type SettingsRow } from './settingsResults';
+import { featureToActivate } from '../../services/featureActivation';
+import { menuNamesOf } from '../../core/menuNames';
+import type { ActionSearch } from '../../core/actionSearch';
 import type { FeatureId } from '../../core/features';
 import { ACTIONS, ACTION_BY_ID, DEFAULT_PINNED, actionListed, type ActionDef, type OwnSettings, type RequirementKind } from '../../core/actionRegistry';
 import { actionFeatureOn } from '../../core/actionAvailability';
 import { WORKFLOW_STAGES, type WorkflowStage } from '../../core/workflowStages';
 import { isFeatureEnabled } from '../../services/featureService';
 import { nameContainer } from '../utils/domUtils';
+import { openSettingsSection } from '../../utils/noticeUtils';
+import { FeatureActivationModal } from './FeatureActivationModal';
 
 export interface CommandCategory {
 	id: string;
@@ -39,6 +50,8 @@ export interface PickerCommand {
 	icon: string;
 	description?: string;
 	aliases?: string[];
+	/** Of the aliases, those that name this action; the others (its stage, old homes) count only when nothing else is found. Absent = all of them. */
+	words?: readonly string[];
 	callback: () => void | Promise<void>;
 	/**
 	 * Owning feature (FT-4). REQUIRED on every executable LEAF — an untagged leaf
@@ -79,6 +92,18 @@ export interface PickerCommand {
 	featureOff?: true;
 	/** A "For this context" row: the caller already checked it is ready for its target. */
 	contextItem?: true;
+	/** The action whose row this one replaces in the search: while the window is about a note or file, that action works on it too. */
+	sameAs?: string;
+	/** Not in the search: it offers what its action still needs, and the row of that action says so there. */
+	unsearched?: true;
+	/** No menu offers it, only the search: it comes after one that a menu does offer. */
+	rare?: true;
+	/** A set-up action or a tool: the search lists it with the settings. */
+	setupItem?: true;
+	/** It works on one kind of note, and the note this window was opened for is another. Choosing it still asks the action, which knows best. */
+	otherKind?: true;
+	/** What its AI still needs, or null. `open` shows what is missing in place of a run that would fail. */
+	ai?: { readonly need: () => string | null; readonly open: () => void };
 	/** A guided job: it opens the job window, which checks its own prerequisites. */
 	jobItem?: true;
 }
@@ -101,6 +126,12 @@ export class CommandPickerModal extends Modal {
 	private activeIndex = 0;
 	private query = '';
 	private visibleItems: VisibleItem[] = [];
+	/** The drawn rows, one for each visible item; headings stand between them in the list */
+	private rowEls: HTMLElement[] = [];
+	/** Made with the first typed letter, kept while the window is open */
+	private search: ActionSearch<VisibleItem> | null = null;
+	/** While a text is typed: where each part begins, and the settings that are gone */
+	private results: { heads: ReadonlyMap<number, string>; gone: ReadonlyArray<{ was: string; now: string }> } | null = null;
 	private isExecuting = false;
 	/** All actions stage filter (null = every stage). Session-only. */
 	private stageFilter: WorkflowStage | null = null;
@@ -299,25 +330,87 @@ export class CommandPickerModal extends Modal {
 		for (const cleanup of this.rowCleanups) cleanup();
 		this.rowCleanups.length = 0;
 
-		const fuzzyMatcher = this.query
-			? prepareFuzzySearch(this.query)
-			: null;
-
-		const categories = this.stageFilter && !this.query
-			? stageFilterView(this.categories, 'all', this.stageFilter)
-			: this.categories;
-		this.visibleItems = buildVisibleItems(
-			categories, this.expandedGroups, fuzzyMatcher, this.expandedCategories,
-			(feature) => isFeatureEnabled(this.plugin.settings, feature),
-		);
+		const query = this.query.trim();
+		if (query) this.findResults(query);
+		else this.browse();
 
 		// Clamp active index
 		if (this.activeIndex >= this.visibleItems.length) {
 			this.activeIndex = Math.max(0, this.visibleItems.length - 1);
 		}
 
-		this.chipsEl?.toggleClass('ai-organiser-hidden', !!this.query || !this.expandedCategories.has('all'));
+		this.chipsEl?.toggleClass('ai-organiser-hidden', !!query || !this.expandedCategories.has('all'));
 		this.renderList();
+	}
+
+	private browse(): void {
+		this.results = null;
+		const categories = this.stageFilter
+			? stageFilterView(this.categories, 'all', this.stageFilter)
+			: this.categories;
+		this.visibleItems = buildVisibleItems(
+			categories, this.expandedGroups, this.expandedCategories,
+			(feature) => isFeatureEnabled(this.plugin.settings, feature),
+		);
+	}
+
+	private findResults(query: string): void {
+		const cp = this.t.modals.commandPicker;
+		const enabled = (feature: FeatureId): boolean => isFeatureEnabled(this.plugin.settings, feature);
+		this.search ??= prepareActionSearch(filterCategoriesByFeature(this.categories, enabled));
+		this.cachedRequirementCtx ??= this.buildRequirementContext();
+		const ctx = this.cachedRequirementCtx;
+		const { parts, named, off } = searchActions(this.search, query, prepareFuzzySearch(query),
+			(c) => (c.contextItem === true || c.jobItem === true || (!c.otherKind && checkLeaf(c, ctx, this.t).met)) && (c.ai?.need() ?? null) === null);
+		const { rows, gone } = findSettings(this.t, query, enabled, named, off);
+		const all: Record<SearchPart, readonly VisibleItem[]> = {
+			...parts,
+			// A missing AI is said in the row; every other reason has its chip
+			notReady: parts.notReady.map((item) => ({ ...item, command: { ...item.command, description: item.command.ai?.need() ?? item.command.description } })),
+			off: [...parts.off.map((item) => this.offItem(item)), ...rows.filter((r) => r.off).map((r) => this.settingsItem(r))],
+			settings: [
+				...rows.filter((r) => !r.off && r.titled).map((r) => this.settingsItem(r)), ...parts.settings,
+				...rows.filter((r) => !r.off && !r.titled).map((r) => this.settingsItem(r)),
+			],
+		};
+		const title: Record<SearchPart, string | null> = { ready: null, notReady: cp.partNotReady, off: cp.partOff, settings: cp.categorySettings };
+		const heads = new Map<number, string>();
+		this.visibleItems = [];
+		for (const part of SEARCH_PARTS) {
+			const head = title[part];
+			if (head !== null && all[part].length > 0) heads.set(this.visibleItems.length, head);
+			this.visibleItems.push(...all[part]);
+		}
+		this.results = { heads, gone };
+	}
+
+	/** An action of a feature that is off says what it takes to have it. */
+	private offItem(item: VisibleItem): VisibleItem {
+		const c = item.command;
+		const cp = this.t.modals.commandPicker;
+		const feature = featureToActivate(c.id);
+		const parts = [c.description, feature ? cp.turnsOn.replace('{feature}', this.t.features[feature].label) : null,
+			c.platform === 'desktop' && Platform.isMobile ? cp.requiresReasonDesktop : c.ai?.need()];
+		return { ...item, command: { ...c, description: sentences(parts) } };
+	}
+
+	private settingsItem(row: SettingsRow): VisibleItem {
+		const cp = this.t.modals.commandPicker;
+		const { off } = row;
+		const t = this.t.settingsSearch;
+		return {
+			kind: 'leaf', category: cp.categorySettings, categoryIcon: 'settings', categoryId: 'settings', depth: 0,
+			command: {
+				id: `settings:${row.id}`, icon: off ? 'power' : 'settings', contextItem: true,
+				name: off ? t.inOff.replace('{section}', row.title) : row.title,
+				description: off ? t.offDesc.replace('{feature}', this.t.features[off].label) : row.text ?? cp.opensSettings,
+				callback: () => {
+					const action = off ? ACTIONS.find((a) => featureToActivate(a.id) === off) : undefined;
+					if (action) new FeatureActivationModal(this.app, this.plugin, action.id).open();
+					else openSettingsSection(this.plugin, row.id);
+				},
+			},
+		};
 	}
 
 	private renderStageChips(): void {
@@ -349,12 +442,12 @@ export class CommandPickerModal extends Modal {
 
 	private renderList(): void {
 		this.listEl.empty();
+		this.rowEls = [];
+		const cp = this.t.modals.commandPicker;
+		const gone = this.results?.gone ?? [];
 
-		if (this.visibleItems.length === 0) {
-			this.listEl.createDiv({
-				cls: 'suggestion-empty',
-				text: this.t.modals.commandPicker.emptyState,
-			});
+		if (this.visibleItems.length === 0 && gone.length === 0) {
+			this.listEl.createDiv({ cls: 'suggestion-empty', text: cp.noMatch.replace('{query}', () => this.query.trim()) });
 			return;
 		}
 
@@ -364,21 +457,40 @@ export class CommandPickerModal extends Modal {
 		// to catch any state change between render and execution.
 		this.cachedRequirementCtx ??= this.buildRequirementContext();
 		const ctx = this.cachedRequirementCtx;
+		let into = this.listEl;
 		for (let i = 0; i < this.visibleItems.length; i++) {
-			this.renderItem(i, ctx);
+			const head = this.results?.heads.get(i);
+			if (head !== undefined) into = this.renderPart(head);
+			this.renderItem(i, ctx, into);
+		}
+		if (gone.length === 0) return;
+		const part = this.renderPart(cp.partGone);
+		for (const { was, now } of gone) {
+			const note = part.createDiv({ cls: 'ai-organiser-picker-gone', attr: { role: 'option', 'aria-disabled': 'true' } });
+			note.createDiv({ cls: 'ai-organiser-command-picker-name', text: was });
+			note.createDiv({ cls: 'ai-organiser-command-picker-description', text: now });
 		}
 	}
 
-	private renderItem(index: number, ctx: RequirementContext): void {
+	/** A part of the results, named by its heading. The heading is no row: the arrow keys pass it. */
+	private renderPart(title: string): HTMLElement {
+		const id = `picker-part-${this.listEl.childElementCount}`;
+		const part = this.listEl.createDiv({ cls: 'ai-organiser-picker-part', attr: { role: 'group', 'aria-labelledby': id } });
+		part.createDiv({ cls: 'ai-organiser-picker-part-title', text: title, attr: { id, role: 'presentation' } });
+		return part;
+	}
+
+	private renderItem(index: number, ctx: RequirementContext, into: HTMLElement): void {
 		const item = this.visibleItems[index];
 		// Audit M9: cross-listed commands (chat/search/peek) render twice in
 		// browse mode — option IDs must be unique per RENDERED row, not per
 		// command, so ARIA references resolve to the correct DOM node. The
 		// row index is stable across the lifetime of one render pass.
-		const el = this.listEl.createDiv({
+		const el = into.createDiv({
 			cls: 'suggestion-item ai-organiser-command-picker-item',
 			attr: { 'role': 'option', 'id': `picker-opt-${item.command.id}-${index}` },
 		});
+		this.rowEls.push(el);
 		el.dataset.category = item.categoryId;
 
 		this.applyItemClasses(el, item, index, ctx);
@@ -401,7 +513,8 @@ export class CommandPickerModal extends Modal {
 		// `this.cleanups` and are released only in onClose().
 		this.rowCleanups.push(
 			listen(el, 'click', () => this.selectItem(index)),
-			listen(el, 'mouseenter', () => { this.activeIndex = index; this.updateActiveHighlight(); }),
+			// A row that is drawn or scrolled under a resting mouse gets `mouseenter` too: only a real move chooses
+			listen(el, 'mousemove', () => { if (this.activeIndex !== index) { this.activeIndex = index; this.updateActiveHighlight(); } }),
 		);
 	}
 
@@ -428,7 +541,7 @@ export class CommandPickerModal extends Modal {
 			el.setAttribute('aria-expanded', item.categoryExpanded ? 'true' : 'false');
 			el.setAttribute('role', 'button');
 		}
-		if (item.kind === 'sub-leaf' && !this.query) el.addClass('is-sub-command');
+		if (item.kind === 'sub-leaf') el.addClass('is-sub-command');
 		if (item.command.badge) el.addClass('is-unavailable');
 		if (index === this.activeIndex) {
 			el.addClass('is-selected');
@@ -443,17 +556,6 @@ export class CommandPickerModal extends Modal {
 	}
 
 	private renderItemName(textEl: HTMLElement, item: VisibleItem): void {
-		if (this.query && item.kind === 'sub-leaf' && item.parentGroupName) {
-			const breadcrumb = textEl.createEl('span', {
-				cls: 'ai-organiser-command-picker-breadcrumb',
-				text: `${item.parentGroupName} > `,
-			});
-			breadcrumb.createEl('span', {
-				text: item.command.name,
-				cls: 'ai-organiser-command-picker-name',
-			});
-			return;
-		}
 		textEl.createEl('span', {
 			text: item.command.name,
 			cls: 'ai-organiser-command-picker-name',
@@ -505,7 +607,8 @@ export class CommandPickerModal extends Modal {
 	}
 
 	private renderItemCategory(el: HTMLElement, item: VisibleItem): void {
-		if (item.kind === 'sub-leaf' && !this.query) return;
+		// The heading of its part says it already
+		if (item.kind === 'sub-leaf' || item.categoryId === 'settings') return;
 		const stage = stageChipFor(item);
 		if (stage) {
 			const chip = el.createEl('span', { cls: 'ai-organiser-command-picker-category' });
@@ -529,7 +632,11 @@ export class CommandPickerModal extends Modal {
 			chip.createEl('span', { cls: 'ai-organiser-command-picker-requires-text', text: this.t.modals.commandPicker.chipFeatureOff });
 			return;
 		}
-		const reqState = checkLeaf(item.command, ctx, this.t);
+		let reqState = checkLeaf(item.command, ctx, this.t);
+		if (reqState.met && item.command.otherKind && this.results) {
+			const cp = this.t.modals.commandPicker;
+			reqState = { met: false, chipIcon: 'file-question', chipText: cp.chipOtherKind, reason: cp.reasonOtherKind };
+		}
 		if (reqState.met) return;
 		const chip = metaEl.createEl('span', {
 			cls: 'ai-organiser-command-picker-requires',
@@ -606,9 +713,7 @@ export class CommandPickerModal extends Modal {
 	}
 
 	private updateActiveHighlight(): void {
-		const children = this.listEl.children;
-		for (let i = 0; i < children.length; i++) {
-			const child = children[i] as HTMLElement;
+		for (const [i, child] of this.rowEls.entries()) {
 			if (i === this.activeIndex) {
 				child.addClass('is-selected');
 				this.announceActive(child.id);
@@ -624,10 +729,7 @@ export class CommandPickerModal extends Modal {
 	}
 
 	private scrollActiveIntoView(): void {
-		const activeEl = this.listEl.children[this.activeIndex] as HTMLElement;
-		if (activeEl) {
-			activeEl.scrollIntoView({ block: 'nearest' });
-		}
+		this.rowEls[this.activeIndex]?.scrollIntoView({ block: 'nearest' });
 	}
 
 	private selectItem(index: number): void {
@@ -662,6 +764,12 @@ export class CommandPickerModal extends Modal {
 		const reqState = checkLeaf(item.command, ctx, this.t);
 		if (!reqState.met) {
 			new Notice(reqState.reason!);
+			return;
+		}
+
+		if (item.command.ai && item.command.ai.need() !== null) {
+			this.close();
+			item.command.ai.open();
 			return;
 		}
 
@@ -703,7 +811,7 @@ export class CommandPickerModal extends Modal {
 	private toggleCategory(categoryId: string, index: number): void {
 		const wasExpanded = this.expandedCategories.has(categoryId);
 		const container = this.listEl;
-		const anchorEl = container.children[index] as HTMLElement;
+		const anchorEl = this.rowEls[index];
 		const offsetFromTop = anchorEl
 			? anchorEl.getBoundingClientRect().top - container.getBoundingClientRect().top
 			: 0;
@@ -741,7 +849,7 @@ export class CommandPickerModal extends Modal {
 
 		// Anchor-based scroll preservation
 		const container = this.listEl;
-		const anchorEl = container.children[index] as HTMLElement;
+		const anchorEl = this.rowEls[index];
 		const offsetFromTop = anchorEl
 			? anchorEl.getBoundingClientRect().top - container.getBoundingClientRect().top
 			: 0;
@@ -808,6 +916,9 @@ export const DESKTOP_ONLY_LEAVES: ReadonlySet<string> = new Set(
 	ACTIONS.filter((a) => a.platform === 'desktop').map((a) => a.id),
 );
 
+/** Sentences behind each other, each with one full stop between them. */
+const sentences = (parts: ReadonlyArray<string | null | undefined>): string => parts.filter(Boolean).join('. ').replace(/([.!?])\. /g, '$1 ');
+
 /** Build one picker leaf from its registry entry. */
 function leafFromAction(
 	def: ActionDef,
@@ -816,6 +927,7 @@ function leafFromAction(
 ): PickerCommand {
 	const desc = t.modals.commandPicker.descriptions;
 	const legacyHomes = [...(def.legacyHomes ?? [])];
+	const words = [...(def.synonymKeys ?? []).map((k) => t.commands[k]), ...(def.synonyms ?? []), ...menuNamesOf(t, def.id)];
 	return {
 		id: def.id,
 		name: t.commands[def.labelKey],
@@ -826,11 +938,13 @@ function leafFromAction(
 		requires: def.requires,
 		description: desc[def.descKey] || def.descFallback,
 		aliases: [
-			...(def.synonymKeys ?? []).map((k) => t.commands[k]),
-			...(def.synonyms ?? []),
+			...words,
 			...legacyHomes.flatMap(legacyHomeAliases),
 		],
+		words,
 		legacyHomes,
+		...(def.kind === 'daily' ? {} : { setupItem: true as const }),
+		...(def.menu === 'search-only' ? { rare: true as const } : {}),
 		...(def.platform ? { platform: def.platform } : {}),
 		...(def.anyOfFeatures ? { anyOfFeatures: [...def.anyOfFeatures] } : {}),
 		...(def.alsoRequiresFeatures ? { alsoRequiresFeatures: [...def.alsoRequiresFeatures] } : {}),
@@ -856,20 +970,23 @@ export interface PickerBuildOptions {
 	onJob?: (jobId: string) => void;
 	/** "For this context": the target's name and its items (ready, already ranked and capped). */
 	context?: { readonly label: string; readonly items: readonly PickerContextItem[] };
+	/** What the AI of an action still needs (null: nothing, or not known), and the window that says so. */
+	aiNeed?: (actionId: string) => string | null;
+	onAiNeed?: (actionId: string) => void;
 	/** What waits for the person: while it is above zero, the first row of the picker opens the waiting page. */
 	waiting?: { readonly count: number; readonly open: () => void };
 }
 
 /** One "For this context" row: already checked ready by the caller, run as given. */
 export interface PickerContextItem {
+	/** It cannot run yet: something has to be turned on or set up, or it needs the computer. */
+	readonly missing?: true;
 	readonly id: string;
 	readonly title: string;
 	readonly icon: string;
 	readonly run: () => void;
 	/** Said after the action's own description, such as that the note is opened first. */
 	readonly note?: string;
-	/** Its other names, for the search. */
-	readonly aliases?: readonly string[];
 }
 
 /**
@@ -895,12 +1012,21 @@ export function buildCommandCategories(
 	const leaves = new Map(ordered.map((def) => {
 		const leaf = leafFromAction(def, t, executeCommand);
 		leaf.aliases = [...(leaf.aliases ?? []), t.workflowStages[def.stage]];
+		const { aiNeed, onAiNeed } = options;
+		if (aiNeed && onAiNeed) leaf.ai = { need: () => aiNeed(def.id), open: () => onAiNeed(def.id) };
 		if (!actionFeatureOn(def, isEnabled)) {
 			leaf.featureOff = true;
 			leaf.callback = () => options.onActivate?.(def.id);
 		}
 		return [def.id, leaf] as const;
 	}));
+
+	const shown = new Set(options.context?.items.map((i) => i.id));
+	for (const { id, menu, requires } of ordered) {
+		// One that needs no open note finds its own ("Name the speakers" lists the meetings that wait)
+		const oneKind = requires !== 'none' && typeof menu === 'object' && menu.scope === 'item' && menu.on !== undefined && !menu.on.includes('note');
+		if (shown.size > 0 && oneKind && !shown.has(id)) leaves.get(id)!.otherKind = true;
+	}
 
 	const ready = (def: ActionDef): boolean => !leaves.get(def.id)!.featureOff;
 	const all: PickerCommand[] = ordered.filter((d) => d.kind === 'daily' && ready(d)).map((d) => leaves.get(d.id)!);
@@ -931,7 +1057,7 @@ export function buildCommandCategories(
 		const def = ACTION_BY_ID.get('open-process');
 		sections.push({
 			id: 'waiting', name: cp.categoryWaiting, icon: 'list-todo',
-			commands: [{ id: 'waiting:open-process', name: cp.waitingRow.replace('{count}', String(count)), icon: 'list-todo', callback: open, contextItem: true as const, ...(def ? { feature: def.feature, stage: def.stage } : {}) }],
+			commands: [{ id: 'waiting:open-process', name: cp.waitingRow.replace('{count}', String(count)), icon: 'list-todo', callback: open, contextItem: true as const, sameAs: 'open-process', words: leaves.get('open-process')?.words ?? [], ...(def ? { feature: def.feature, stage: def.stage } : {}) }],
 		});
 	}
 	if (options.context && options.context.items.length > 0) {
@@ -941,7 +1067,8 @@ export function buildCommandCategories(
 			icon: 'crosshair',
 			commands: options.context.items.map((item) => {
 				const def = ACTION_BY_ID.get(item.id);
-				const description = [def ? leaves.get(def.id)?.description : undefined, item.note].filter(Boolean).join('. ').replace(/([.!?])\. /g, '$1 ');
+				const leaf = leaves.get(item.id);
+				const description = sentences([leaf?.description, item.note]);
 				return {
 					id: `context:${item.id}`,
 					name: item.title,
@@ -950,7 +1077,10 @@ export function buildCommandCategories(
 					contextItem: true as const,
 					...(def ? { feature: def.feature, stage: def.stage } : {}),
 					...(description ? { description } : {}),
-					...(item.aliases ? { aliases: [...item.aliases] } : {}),
+					// Its name everywhere else finds it too
+					...(leaf ? { words: [leaf.name, ...(leaf.words ?? [])], sameAs: leaf.id } : {}),
+					...(leaf?.ai ? { ai: leaf.ai } : {}),
+					...(item.missing && leaf ? { unsearched: true as const } : {}),
 				};
 			}),
 		});

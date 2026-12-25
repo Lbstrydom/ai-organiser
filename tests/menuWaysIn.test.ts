@@ -24,10 +24,10 @@ vi.mock('../src/services/actionRunner', async (importOriginal) => {
 });
 
 // The window itself is not drawn; what it is given for this context is kept
-const given = vi.hoisted(() => ({ context: undefined } as { execute?: (id: string) => void; context?: { items: { id: string; title: string; run: () => void }[] } }));
+const given = vi.hoisted(() => ({ context: undefined } as { aiNeed?: (id: string) => string | null; execute?: (id: string) => void; context?: { items: { id: string; title: string; run: () => void }[] } }));
 vi.mock('../src/ui/modals/CommandPickerModal', async (importOriginal) => ({
     ...await importOriginal<typeof import('../src/ui/modals/CommandPickerModal')>(),
-    buildCommandCategories: (_t: unknown, run: (id: string) => void, _pins: unknown, options: { context?: typeof given.context }) => { given.context = options.context; given.execute = run; return []; },
+    buildCommandCategories: (_t: unknown, run: (id: string) => void, _pins: unknown, options: { context?: typeof given.context; aiNeed?: typeof given.aiNeed }) => { given.context = options.context; given.aiNeed = options.aiNeed; given.execute = run; return []; },
     CommandPickerModal: class { open(): void { /* not drawn */ } },
 }));
 
@@ -48,6 +48,8 @@ import { ACTION_BY_ID, ACTIONS, actionName } from '../src/core/actionRegistry';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
+import type { PickerContextItem } from '../src/ui/modals/CommandPickerModal';
+import { prepareActionSearch, searchActions } from '../src/ui/modals/commandPickerViewModel';
 import { rowNameKey } from '../src/core/menuNames';
 import type { MenuFact } from '../src/core/menuGroups';
 import { LINK_NOTE_MAX_SIZE, TextMarks } from '../src/services/textMarks';
@@ -460,11 +462,13 @@ describe('the approved menu', () => {
         const touch = drawn(open[what]());
         expect(touch.slice(1)).toEqual([...rows, '—', last, "What's waiting, in all notes (5)"]);
     });
-    it('the search of the full window finds a row by its old name too', () => {
+    it('the search of the full window finds a row by its old name too', async () => {
+        const { buildCommandCategories } = await vi.importActual<typeof import('../src/ui/modals/CommandPickerModal')>('../src/ui/modals/CommandPickerModal');
         const w = world(ALL, 'Note.md');
-        const row = (id: string) => (w.searchAll('Note.md').find((x) => x.id === id) as unknown as { title: string; aliases: string[] });
-        expect(row('chat-with-ai')).toMatchObject({ title: 'Ask about this note' });
-        expect(row('chat-with-ai').aliases).toContain(actionName(en, 'chat-with-ai'));
+        const items = w.searchAll('Note.md') as unknown as PickerContextItem[];
+        const search = prepareActionSearch(buildCommandCategories(en, vi.fn(), [], { context: { label: 'Note', items } }));
+        const { ready } = searchActions(search, actionName(en, 'chat-with-ai'), null, () => true).parts;
+        expect(ready.map((r) => r.command.name)).toContain('Ask about this note');
     });
 });
 
@@ -507,6 +511,24 @@ describe('what a file is for, while it cannot run', () => {
         expect(w.list(PDF.path)[0]).toBe('Summarize this PDF');
         ai.facts = null;
         expect(w.list(PDF.path)[0]).toBe('Summarize this PDF');
+    });
+});
+
+describe('the search says what an AI cannot do', () => {
+    const PDF = 'Files/Report.pdf';
+    // This main AI reads text, but no pictures and no PDF
+    const textOnly: AiFacts = { cloud: 'groq', ownServerIsMain: false, mainReady: true, companyKeys: new Set(['groq']), ownKeys: new Map(), ownServerForSearch: false, builtInAllowed: false, strictSound: false, chosen: {}, azure: null };
+    it('for a picture always, for Summarize only when the window is about a PDF, and nothing while it is not known', () => {
+        const w = world([...NOTES, { path: PDF, text: 'x' }], 'Note.md');
+        ai.facts = textOnly;
+        w.searchAll('Note.md');
+        expect(given.aiNeed!('digitise-image')).toEqual(expect.any(String));
+        expect(given.aiNeed!('smart-summarize')).toBeNull();
+        expect(given.aiNeed!('enhance-note')).toBeNull();
+        w.searchAll(PDF);
+        expect(given.aiNeed!('smart-summarize')).toEqual(expect.any(String));
+        ai.facts = null;
+        expect(given.aiNeed!('digitise-image')).toBeNull();
     });
 });
 

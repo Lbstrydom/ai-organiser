@@ -29,5 +29,10 @@ export function rowNameKey(id: string, facts: ReadonlySet<MenuFact>, on: { reado
     const found = BY_FACT[id]?.find(([fact]) => facts.has(fact));
     return found ? found[1] : NAMES[id] ?? null;
 }
+/** All names an action has in the menus, for the search. */
+export function menuNamesOf(t: Translations, id: string): string[] {
+    const keys = [NAMES[id], ...(BY_FACT[id] ?? []).map(([, key]) => key), ...(id === 'make-google-task' ? ['taskOfText' as const] : []), ...(id === 'smart-tag' ? ['tagFiles' as const] : [])];
+    return [...new Set(keys.filter((k): k is RowNameKey => !!k))].map((k) => t.pluginMenu.rows[k]);
+}
 /** Every action with a name of its own in a menu, for the tests. */
 export const NAMED_IDS: readonly string[] = [...new Set([...Object.keys(NAMES), ...Object.keys(BY_FACT), 'smart-tag'])];

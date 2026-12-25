@@ -10,6 +10,8 @@ const NEEDS: Readonly<Record<string, readonly (readonly [MenuFact, AiJobId])[]>>
     'smart-summarize': [['pdf', 'pdf']],
     'digitise-image': [['picture', 'pictures']],
 };
+/** The job an action needs whatever it runs on. Summarize is not one: only a PDF needs more than the main AI. */
+export const aiJobAlways = (id: string): AiJobId | null => (id === 'digitise-image' ? 'pictures' : null);
 /** For the row that says what is missing: the job of the file type the action is the main one of. */
 export const aiJobOfMain = (id: string): AiJobId | null => NEEDS[id]?.[0]?.[1] ?? null;
 export const aiJobFor = (id: string, facts: ReadonlySet<MenuFact>): AiJobId | null => NEEDS[id]?.find(([fact]) => facts.has(fact))?.[1] ?? null;

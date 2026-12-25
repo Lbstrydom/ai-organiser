@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildCommandCategories, AVAILABLE_GROUP_ID, type CommandCategory, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
-import { buildVisibleItems, filterCategoriesByFeature, stageChipFor } from '../src/ui/modals/commandPickerViewModel';
+import { filterCategoriesByFeature, prepareActionSearch, searchActions, stageChipFor, buildVisibleItems } from '../src/ui/modals/commandPickerViewModel';
 import { en } from '../src/i18n/en';
 import type { FeatureId } from '../src/core/features';
 import { noop } from './helpers/testUtils';
@@ -47,7 +47,7 @@ describe('the newsletter commands in All actions', () => {
     });
 
     it('each row shows the Capture stage chip', () => {
-        const items = buildVisibleItems(categories, new Set(), null, new Set(['all']));
+        const items = buildVisibleItems(categories, new Set(), new Set(['all']));
         for (const id of NEWSLETTER) {
             const row = items.find((i) => i.command.id === id)!;
             expect(stageChipFor(row), id).toBe('capture');
@@ -78,13 +78,9 @@ describe('feature gating', () => {
 });
 
 describe('search finds the catch-up audio', () => {
-    // The fuzzy matcher the modal passes is per-text; this one accepts any text mentioning "catch".
-    const matcher = (text: string) => (text.toLowerCase().includes('catch') ? { score: 1 } : null);
-    const items = buildVisibleItems(categories, new Set(), matcher, new Set(['all']), () => true);
-
-    it('by its words, in All actions', () => {
-        const hit = items.find((i) => i.command.id === 'newsletter-audio');
-        expect(hit).toBeDefined();
-        expect(hit!.categoryId).toBe('all');
+    it.each(['catch up', 'podcast', 'missed'])('by "%s", in All actions', (words) => {
+        const { ready } = searchActions(prepareActionSearch(categories), words, null, () => true).parts;
+        const hit = ready.find((i) => i.command.id === 'newsletter-audio');
+        expect(hit?.categoryId).toBe('all');
     });
 });

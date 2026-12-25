@@ -267,3 +267,15 @@ it('what was still to be asked on one page is not asked on another, whatever way
         expect(tab.yourAi).toMatchObject({ ask: [], focus: null });
     }
 });
+
+it('a link to a section ends at that section, also when what stands above it fills in later', async () => {
+    const { tab, el } = await open();
+    const put = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    tab.revealSection('sub-brand');
+    await tab.render();
+    await flushRender();
+    put.mockClear();
+    await new Promise((done) => { window.setTimeout(done, 850); });
+    expect(put.mock.contexts.at(-1)).toBe(el.querySelector('[data-section-id="sub-brand"]'));
+    put.mockRestore();
+});

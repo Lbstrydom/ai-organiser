@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildVisibleItems, flattenSingleChildGroups, type VisibleItem } from '../src/ui/modals/commandPickerViewModel';
+import { buildVisibleItems, prepareActionSearch, searchActions, flattenSingleChildGroups, type VisibleItem } from '../src/ui/modals/commandPickerViewModel';
 import type { CommandCategory, PickerCommand } from '../src/ui/modals/CommandPickerModal';
 
 function makeCategories(): CommandCategory[] {
@@ -24,14 +24,6 @@ function makeCategories(): CommandCategory[] {
             ]
         }
     ];
-}
-
-function simpleMatcher(query: string) {
-    return (text: string) => {
-        const lower = text.toLowerCase();
-        const q = query.toLowerCase();
-        return lower.includes(q) ? { score: lower.indexOf(q) === 0 ? 1 : 0.5 } : null;
-    };
 }
 
 describe('flattenSingleChildGroups', () => {
@@ -85,20 +77,20 @@ describe('flattenSingleChildGroups', () => {
 describe('buildVisibleItems — collapsible categories (added 2026-05-02)', () => {
     it('legacy callers (no expandedCategories arg) see no category-header rows', () => {
         const categories = makeCategories();
-        const items = buildVisibleItems(categories, new Set(), null);
+        const items = buildVisibleItems(categories, new Set());
         expect(items.every(i => i.kind !== 'category-header')).toBe(true);
     });
 
     it('collapsibility opt-in: pass an empty Set → only headers visible', () => {
         const categories = makeCategories();
-        const items = buildVisibleItems(categories, new Set(), null, new Set());
+        const items = buildVisibleItems(categories, new Set(), new Set());
         expect(items.every(i => i.kind === 'category-header')).toBe(true);
         expect(items.length).toBe(categories.length);
     });
 
     it('expanding a category shows its header + that category contents', () => {
         const categories = makeCategories();
-        const items = buildVisibleItems(categories, new Set(), null, new Set(['cat-a']));
+        const items = buildVisibleItems(categories, new Set(), new Set(['cat-a']));
         const headers = items.filter(i => i.kind === 'category-header');
         // Both categories get headers; only cat-a is expanded
         expect(headers.length).toBe(2);
@@ -111,7 +103,7 @@ describe('buildVisibleItems — collapsible categories (added 2026-05-02)', () =
 
     it('category-header carries leaf count for scent-of-content', () => {
         const categories = makeCategories();
-        const items = buildVisibleItems(categories, new Set(), null, new Set());
+        const items = buildVisibleItems(categories, new Set(), new Set());
         const catA = items.find(i => i.categoryId === 'cat-a' && i.kind === 'category-header')!;
         // cat-a has group-1 (with 2 sub-commands) + leaf-1 = 3 leaves
         expect(catA.categoryLeafCount).toBe(3);
@@ -121,7 +113,7 @@ describe('buildVisibleItems — collapsible categories (added 2026-05-02)', () =
 describe('buildVisibleItems — browse mode', () => {
     it('shows only top-level items when all groups collapsed', () => {
         const categories = makeCategories();
-        const items = buildVisibleItems(categories, new Set(), null);
+        const items = buildVisibleItems(categories, new Set());
         const ids = items.map(i => i.command.id);
         // group-1 (group), leaf-1 (leaf), single-group (group), badged (leaf)
         expect(ids).toEqual(['group-1', 'leaf-1', 'single-group', 'badged']);
@@ -131,7 +123,7 @@ describe('buildVisibleItems — browse mode', () => {
     it('shows children when one group is expanded', () => {
         const categories = makeCategories();
         const expanded = new Set(['group-1']);
-        const items = buildVisibleItems(categories, expanded, null);
+        const items = buildVisibleItems(categories, expanded);
         const ids = items.map(i => i.command.id);
         expect(ids).toEqual(['group-1', 'sub-1', 'sub-2', 'leaf-1', 'single-group', 'badged']);
     });
@@ -139,7 +131,7 @@ describe('buildVisibleItems — browse mode', () => {
     it('shows children for multiple expanded groups', () => {
         const categories = makeCategories();
         const expanded = new Set(['group-1', 'single-group']);
-        const items = buildVisibleItems(categories, expanded, null);
+        const items = buildVisibleItems(categories, expanded);
         const ids = items.map(i => i.command.id);
         expect(ids).toEqual(['group-1', 'sub-1', 'sub-2', 'leaf-1', 'single-group', 'only-child', 'badged']);
     });
@@ -147,7 +139,7 @@ describe('buildVisibleItems — browse mode', () => {
     it('expanded group children have kind sub-leaf and depth 1', () => {
         const categories = makeCategories();
         const expanded = new Set(['group-1']);
-        const items = buildVisibleItems(categories, expanded, null);
+        const items = buildVisibleItems(categories, expanded);
         const subItems = items.filter(i => i.kind === 'sub-leaf');
         expect(subItems).toHaveLength(2);
         for (const sub of subItems) {
@@ -157,51 +149,23 @@ describe('buildVisibleItems — browse mode', () => {
     });
 });
 
-describe('buildVisibleItems — search mode', () => {
-    it('returns flat result when query matches sub-command name', () => {
-        const categories = makeCategories();
-        const matcher = simpleMatcher('alpha');
-        const items = buildVisibleItems(categories, new Set(), matcher);
-        expect(items).toHaveLength(1);
-        expect(items[0].command.id).toBe('sub-1');
-        expect(items[0].kind).toBe('sub-leaf');
+describe('what a typed text finds', () => {
+    const find = (query: string, isReady: (c: PickerCommand) => boolean = () => true) => searchActions(prepareActionSearch(makeCategories()), query, null, isReady).parts;
+
+    it('an action inside a group is found by itself', () => {
+        expect(find('alpha').ready.map((i) => [i.command.id, i.kind])).toEqual([['sub-1', 'leaf']]);
     });
 
-    it('returns empty array when query matches nothing', () => {
-        const categories = makeCategories();
-        const matcher = simpleMatcher('zzzznonexistent');
-        const items = buildVisibleItems(categories, new Set(), matcher);
-        expect(items).toHaveLength(0);
+    it('nothing for a word that is nowhere', () => {
+        expect(Object.values(find('zzzznonexistent')).flat()).toEqual([]);
     });
 
-    it('includes badged commands in search results (audit-code R3 M10 fix)', () => {
-        // Earlier behaviour silently dropped badged commands from search,
-        // creating inconsistent discoverability vs browse mode where they
-        // remain visible with .is-unavailable styling. Audit M10 (Gemini
-        // wrongly-dismissed) corrected this — search now mirrors browse.
-        const categories = makeCategories();
-        const matcher = simpleMatcher('coming');
-        const items = buildVisibleItems(categories, new Set(), matcher);
-        const ids = items.map(i => i.command.id);
-        expect(ids).toContain('badged');
+    it('an action with a badge is found too', () => {
+        expect(find('coming').ready.map((i) => i.command.id)).toContain('badged');
     });
 
-    it('sorts results by score descending', () => {
-        const categories = makeCategories();
-        // 'Sub Command' matches both sub-1 and sub-2; 'Standalone' matches leaf-1
-        // Use a matcher where 'sub command' gives different scores
-        const matcher = (text: string) => {
-            const lower = text.toLowerCase();
-            if (lower.includes('standalone')) return { score: 0.9 };
-            if (lower.includes('sub command alpha')) return { score: 0.7 };
-            if (lower.includes('sub command beta')) return { score: 0.3 };
-            if (lower.includes('only child')) return { score: 0.1 };
-            return null;
-        };
-        const items = buildVisibleItems(categories, new Set(), matcher);
-        const scores = items.map(i => i.score);
-        for (let i = 1; i < scores.length; i++) {
-            expect(scores[i - 1]!).toBeGreaterThanOrEqual(scores[i]!);
-        }
+    it('what is not ready stands apart', () => {
+        const { ready, notReady } = find('sub command', (c) => c.id !== 'sub-1');
+        expect([ready.map((i) => i.command.id), notReady.map((i) => i.command.id)]).toEqual([['sub-2'], ['sub-1']]);
     });
 });

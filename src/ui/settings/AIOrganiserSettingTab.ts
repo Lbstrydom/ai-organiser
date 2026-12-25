@@ -152,6 +152,9 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         for (let fold = found.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
         if (line || !part) found.addClass('ai-organiser-settings-hit');
         found.querySelector<HTMLElement>('input, select, textarea, button, .checkbox-container')?.focus({ preventScroll: true });
-        window.requestAnimationFrame(() => found.scrollIntoView({ block: line || !part ? 'center' : 'start' }));
+        const show = (): void => { if (found.isConnected) found.scrollIntoView({ block: line || !part ? 'center' : 'start' }); };
+        window.requestAnimationFrame(show);
+        // Some sections above fill in just after the page is drawn, which moves this one.
+        for (const ms of [150, 400, 800]) window.setTimeout(show, ms);
     }
 }

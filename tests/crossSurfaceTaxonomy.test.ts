@@ -77,7 +77,7 @@ describe('cross-surface taxonomy — picker sections and stage chips', () => {
     });
 
     it('every All actions row shows a stage chip equal to its declared stage', () => {
-        const rows = buildVisibleItems(categories, new Set(), null, new Set(['all']));
+        const rows = buildVisibleItems(categories, new Set(), new Set(['all']));
         const allRows = rows.filter((r) => r.categoryId === 'all' && r.kind === 'leaf');
         expect(allRows.length).toBeGreaterThan(50);
         for (const row of allRows) {

@@ -20,15 +20,15 @@ describe('picker stage chips', () => {
         for (const stage of WORKFLOW_STAGES) {
             const view = stageFilterView(categories, 'all', stage);
             expect(view.map((c) => c.id)).toEqual(['all']);
-            const rows = buildVisibleItems(view, new Set(), null, expanded).filter((r) => r.kind === 'leaf');
+            const rows = buildVisibleItems(view, new Set(), expanded).filter((r) => r.kind === 'leaf');
             expect(rows.length, stage).toBeGreaterThan(0);
             for (const row of rows) expect(row.command.stage, `${stage}: ${row.command.id}`).toBe(stage);
         }
     });
 
     it('the first rows change when a chip is pressed (the list does not look the same)', () => {
-        const all = buildVisibleItems(categories, new Set(), null, expanded).slice(0, 5).map((r) => r.command?.id ?? r.categoryId);
-        const maintain = buildVisibleItems(stageFilterView(categories, 'all', 'maintain'), new Set(), null, expanded).slice(0, 5).map((r) => r.command?.id ?? r.categoryId);
+        const all = buildVisibleItems(categories, new Set(), expanded).slice(0, 5).map((r) => r.command?.id ?? r.categoryId);
+        const maintain = buildVisibleItems(stageFilterView(categories, 'all', 'maintain'), new Set(), expanded).slice(0, 5).map((r) => r.command?.id ?? r.categoryId);
         expect(maintain).not.toEqual(all);
     });
 });
