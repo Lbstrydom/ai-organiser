@@ -358,6 +358,14 @@ companies, and one line of text per answer (`t.aiJobs`). It holds data and pure 
 - **To add a company or a job**: the entry in `WAYS`, the route of the feature, and a case in `tests/aiJobsContract.test.ts`, which runs the
   routes with fake keys in about 20,000 situations and compares. Pictures and documents per adapter are in `PROVIDER_READS`.
 
+## The main AI: check and store
+
+- **One meaning per failure** (`src/services/aiFailure.ts`): `aiFailureOf(status, body)` gives one kind (key refused, no access, no credit, model unknown, not there, busy, no connection, no answer), each a guidance code. `testConnection` and a failed summary carry it as `failure`, so a screen never reads English error texts. `testConnection` is one request, without retries, and can be stopped.
+- **`src/services/mainAi.ts` is the only place that changes the main AI.** A candidate (company, key, the settings that differ) never changes; `checkMainAi` asks it without storing anything, and `useMainAi` stores exactly the one that answered: key, settings, save, and all of it back when a part fails (`ai-setup-unfinished` when that fails too).
+- A `latest-*` name that the company no longer knows is looked up once in its list, and the name that answered is stored. A name that a person or IT gave is never replaced.
+- Azure: one address gives the surfaces to try, all of the same resource; only the surface that answered is stored, and the address of another resource is cleared, because the key is not its own. A host that is not Azure is refused before anything is sent.
+- Tests: `aiFailure`, `mainAi`, `firstTimeModal`, `firstSummary`.
+
 ## Which company a key belongs to
 
 - The search key can be a key of any search company. `labelSearchKey` (`apiKeyHelpers.ts`) stores its company beside it on the device (`EMBEDDING_COMPANY`, with a hash of the key, so a key that an older version writes later counts as unlabelled). It runs at load, when the key is typed and when the keys move out of the settings. `getEmbeddingApiKey` uses the key only for that company; the key is never deleted, so going back works.

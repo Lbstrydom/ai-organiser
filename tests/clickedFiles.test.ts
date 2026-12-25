@@ -19,7 +19,7 @@ vi.mock('../src/ui/modals/VisionPreviewModal', async (real) => ({ ...(await real
 vi.mock('../src/services/progress', async (real) => ({ ...(await real<object>()), withProgress: async (_o: unknown, work: (r: object) => Promise<unknown>) => ({ ok: true, value: await work({ setPhase: () => undefined }) }) }));
 
 import { TFolder } from 'obsidian';
-import { createTFile } from './mocks/obsidian';
+import { clearMockNotices, createTFile, mockNotices } from './mocks/obsidian';
 import { en } from '../src/i18n/en';
 import { ACTION_TARGET_HANDLERS, acceptsTarget } from '../src/services/actionRunner';
 import { VisionPreviewModal } from '../src/ui/modals/VisionPreviewModal';
@@ -53,6 +53,7 @@ function desk(protectedFolders: string[] = []) {
 }
 
 beforeEach(() => {
+    clearMockNotices();
     Object.assign(at, { action: ['cursor'], label: undefined, shown: 0, provider: true, consent: true, answer: 'THE SUMMARY', chat: null, save: null, end: null, looked: [] });
     vi.stubGlobal('window', globalThis);
     vi.stubGlobal('FileReader', class { result = 'data:'; onload: (() => void) | null = null; onloadend: (() => void) | null = null; readAsDataURL() { this.onload?.(); this.onloadend?.(); } });
@@ -66,6 +67,9 @@ describe('Summarize this PDF', () => {
         expect(at.looked).toEqual([FILES.pdf]);
         expect(at.label).toBe(en.modals.summaryResult.saveAsNote);
         expect([...d.made]).toEqual([['Files/Report (summary).md', '[[Files/Report.pdf]]\n\nTHE SUMMARY\n']]);
+        // The new note says its own name, and nothing says that a summary was put in the open note
+        expect(mockNotices).not.toContain(en.messages.summaryInserted);
+        expect(mockNotices.at(-1)).toBe(en.messages.savedAsNewNote.replace('{note}', 'Report (summary)'));
         d.untouched();
     });
     it('asks for consent for the company that reads the PDF, not for the main AI', async () => {

@@ -1,4 +1,5 @@
 import { pluginContext, summarizeText, getServiceType } from '../src/services/llmFacade';
+import { AiRequestError } from '../src/services/aiFailure';
 
 function createMockPlugin(overrides: Record<string, any> = {}) {
     return {
@@ -49,7 +50,12 @@ describe('summarizeText', () => {
         });
         const ctx = pluginContext(plugin);
         const result = await summarizeText(ctx, 'test prompt');
-        expect(result).toEqual({ success: false, error: 'API error' });
+        expect(result).toEqual({ success: false, error: 'API error', failure: 'no-answer' });
+    });
+
+    it('a failed request keeps its kind', async () => {
+        const plugin = createMockPlugin({ llmService: { summarizeText: vi.fn().mockRejectedValue(new AiRequestError('HTTP error 401', 'key-refused')) } });
+        expect(await summarizeText(pluginContext(plugin), 'test prompt')).toMatchObject({ success: false, failure: 'key-refused' });
     });
 });
 

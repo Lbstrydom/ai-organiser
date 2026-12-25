@@ -294,7 +294,7 @@ Preview modal for all summary insert functions with insert/copy/discard actions.
 
 **Key Files**:
 - `src/ui/modals/SummaryResultModal.ts`: Modal with MarkdownRenderer preview
-- `src/commands/summarizeCommands.ts`: `showSummaryPreviewOrInsert()` DRY helper
+- `src/ui/resultWindow.ts`: `showResultOrInsert()`, the one loop behind the window
 
 **Patterns**: Action-based return type, ESC-safe `onClose()` fires discard, metadata gated on cursor action only, scrollable `.ai-organiser-summary-preview` CSS.
 
