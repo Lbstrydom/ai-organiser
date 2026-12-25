@@ -95,7 +95,7 @@ describe('the list of a series', () => {
 });
 
 describe('what the record and the report say of an action', () => {
-    const withService = (over: Record<string, unknown> = {}) => { const all = world({ meetingActionsDeviceId: '', meetingMyNames: [], sweepReportPath: 'Report.md', ...over }); Object.assign(all.p, { manifest: { dir: 'x' }, plaudImport: { actions: new MeetingActionsService(all.plugin) } }); return all; };
+    const withService = (over: Record<string, unknown> = {}) => { const all = world({ meetingActionsDeviceId: '', meetingMyNames: [], sweepReportPath: 'Report.md', ...over }); Object.assign(all.p, { manifest: { dir: 'x' }, meetingActions: new MeetingActionsService(all.plugin) }); return all; };
     const texts = async (plugin: never) => (await get(plugin)).rows.filter((r) => r.kind === 'action').map((r) => [r.text, r.sent]);
     it('dismissed for exactly this line is gone; an edited line is open again', async () => {
         const { w, plugin } = withService();

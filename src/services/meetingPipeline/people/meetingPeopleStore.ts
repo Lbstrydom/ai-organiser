@@ -17,7 +17,7 @@ import { getOs } from '../../../utils/desktopRequire';
 import { logger } from '../../../utils/logger';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import {
-    MAX_READ_BYTES, MAX_WRITE_CHARS, canonical, decodePeopleFile, emptyPeopleFile, encodePeopleFile, isPeopleFile, peopleFileId, type PeopleFile, type Sha256,
+    MAX_READ_BYTES, MAX_WRITE_CHARS, canonical, decodePeopleFile, emptyPeopleFile, encodePeopleFile, peopleFileId, type PeopleFile, type Sha256,
 } from './peopleFile';
 import { applyPatch, combinePeople, withoutRemoved, type CombinedPeople, type PeoplePatch } from './meetingPeople';
 
@@ -396,20 +396,25 @@ export class MeetingPeopleStore {
 
 class Changed extends Error {}
 
-/** The people files of this vault. Every write asks the protected folders for that exact path first. */
-export function peopleVaultPorts(app: App, settings: ProtectedSource): Pick<PeopleStorePorts, 'list' | 'read' | 'create' | 'replace' | 'writable'> {
+export type DataNotePorts = Pick<PeopleStorePorts, 'list' | 'read' | 'create' | 'replace' | 'writable'>;
+/** Which files these are, and the codes for a protected folder and for any other failure */
+export interface DataNoteKind { is: (path: string) => boolean; what: string; protectedCode: string; failedCode: string }
+const PEOPLE_NOTES: DataNoteKind = { is: (path) => peopleFileId(path) !== null, what: 'people', protectedCode: 'meeting-people-protected', failedCode: 'meeting-people-not-saved' };
+
+/** The plugin's own data notes of one kind in this vault. Every write asks the protected folders for that exact path first. */
+export function peopleVaultPorts(app: App, settings: ProtectedSource, kind: DataNoteKind = PEOPLE_NOTES): DataNotePorts {
     const fileAt = (path: string): TFile => {
         const f = app.vault.getAbstractFileByPath(path);
         if (!(f instanceof TFile)) throw new Error('not there');
         return f;
     };
     return {
-        list: () => app.vault.getMarkdownFiles().filter((f) => isPeopleFile(f.path)).map((f) => ({ path: f.path, mtime: f.stat.mtime, size: f.stat.size })),
+        list: () => app.vault.getMarkdownFiles().filter((f) => kind.is(f.path)).map((f) => ({ path: f.path, mtime: f.stat.mtime, size: f.stat.size })),
         writable: (path) => assertWritable(settings, 'modify', path).ok,
         read: (path) => app.vault.read(fileAt(path)),
         create: async (path, text) => {
             const parts = path.split('/').slice(0, -1);
-            if (!assertWritable(settings, 'create', path).ok) return err('meeting-people-protected');
+            if (!assertWritable(settings, 'create', path).ok) return err(kind.protectedCode);
             try {
                 for (let i = 1; i <= parts.length; i++) {
                     const folder = parts.slice(0, i).join('/');
@@ -418,12 +423,12 @@ export function peopleVaultPorts(app: App, settings: ProtectedSource): Pick<Peop
                 await app.vault.create(path, text);
                 return ok(undefined);
             } catch (e) {
-                logger.warn('MeetingPipeline', `The people file could not be created (${e instanceof Error ? e.message : 'unknown'})`);
-                return err('meeting-people-not-saved');
+                logger.warn('MeetingPipeline', `The ${kind.what} file could not be created (${e instanceof Error ? e.message : 'unknown'})`);
+                return err(kind.failedCode);
             }
         },
         replace: async (path, was, text) => {
-            if (!assertWritable(settings, 'modify', path).ok) return err('meeting-people-protected');
+            if (!assertWritable(settings, 'modify', path).ok) return err(kind.protectedCode);
             try {
                 await app.vault.process(fileAt(path), (current) => {
                     if (current !== was) throw new Changed('changed');
@@ -432,8 +437,8 @@ export function peopleVaultPorts(app: App, settings: ProtectedSource): Pick<Peop
                 return ok(undefined);
             } catch (e) {
                 if (e instanceof Changed) return err('changed');
-                logger.warn('MeetingPipeline', `The people file could not be saved (${e instanceof Error ? e.message : 'unknown'})`);
-                return err('meeting-people-not-saved');
+                logger.warn('MeetingPipeline', `The ${kind.what} file could not be saved (${e instanceof Error ? e.message : 'unknown'})`);
+                return err(kind.failedCode);
             }
         },
     };
@@ -441,7 +446,7 @@ export function peopleVaultPorts(app: App, settings: ProtectedSource): Pick<Peop
 
 /** Calls `fn` when a people file appears, changes, is renamed or goes. Returns how to stop. */
 export function watchPeopleFiles(app: App, fn: () => void): () => void {
-    const hit = (f: TAbstractFile, old?: string): void => { if (f instanceof TFolder || isPeopleFile(f.path) || (old !== undefined && isPeopleFile(old))) fn(); };
+    const hit = (f: TAbstractFile, old?: string): void => { if (f instanceof TFolder || PEOPLE_NOTES.is(f.path) || (old !== undefined && PEOPLE_NOTES.is(old))) fn(); };
     const refs = [app.vault.on('create', (f) => hit(f)), app.vault.on('modify', (f) => hit(f)), app.vault.on('delete', (f) => hit(f)), app.vault.on('rename', (f, old) => hit(f, old))];
     return () => { for (const r of refs) app.vault.offref(r); };
 }

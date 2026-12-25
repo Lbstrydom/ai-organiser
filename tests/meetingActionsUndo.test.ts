@@ -25,7 +25,7 @@ function world(reviewer: 'this' | 'other' = 'this') {
         manifest: { dir: 'plugin' },
         app: {
             loadLocalStorage: () => 'aaaa0000-0000', saveLocalStorage: () => undefined,
-            vault: { adapter: { exists: async (p: string) => files.has(p), read: async (p: string) => files.get(p) ?? '', append: async (p: string, t: string) => { files.set(p, (files.get(p) ?? '') + t); }, write: async (p: string, t: string) => { files.set(p, t); }, mkdir: async () => undefined } },
+            vault: { getMarkdownFiles: () => [], adapter: { exists: async (p: string) => files.has(p), read: async (p: string) => files.get(p) ?? '', append: async (p: string, t: string) => { files.set(p, (files.get(p) ?? '') + t); }, write: async (p: string, t: string) => { files.set(p, t); }, mkdir: async () => undefined } },
         },
     };
     const s = new MeetingActionsService(plugin as never);
@@ -216,6 +216,6 @@ describe('a meeting with a raised row is not marked reviewed until its window cl
         expect(looked).toEqual([]);
         await s.releaseReviewed(['n.md']);
         await priv.markReviewed(scanned, model);
-        expect(looked).toEqual(['n.md']);
+        expect(looked.filter((p) => p.endsWith('.md') && !p.includes('Decisions') && p !== 'Inbox sweep report.md')).toEqual(['n.md']);
     });
 });

@@ -83,6 +83,8 @@ export class PlaudRuntime {
     /** Opens the naming window (set by the surface that has one). */
     openNames: (() => void) | null = null;
 
+    private readonly confirmed = (id: string): ReadonlyArray<{ label: string; name: string }> => this.names.confirmedLabels(id);
+
     constructor(private readonly plugin: AIOrganiserPlugin) {
         this.store = new PlaudLedgerStore(plugin);
         this.cli = createPlaudCli(() => nodeCliDeps(), this.supervisor, {
@@ -90,7 +92,7 @@ export class PlaudRuntime {
             cliEntry: () => plugin.settings.plaudCliEntry,
         });
         this.setup = createPlaudSetup(() => nodeCliDeps(), this.supervisor, { nodePath: () => plugin.settings.plaudNodePath, cliEntry: () => plugin.settings.plaudCliEntry }, this.cli);
-        this.actions = new MeetingActionsService(plugin);
+        this.actions = plugin.meetingActions ??= new MeetingActionsService(plugin);
         this.names = new MeetingNamesService(plugin, {
             journalReady: () => this.processing.isStarted(),
             entries: () => this.processing.entries(),
@@ -118,7 +120,7 @@ export class PlaudRuntime {
                 noticeWithAction(plural(t.namesWaiting, n), t.namesOpen, () => this.openNames?.());
             },
         });
-        this.actions.confirmedNames = (id) => this.names.confirmedLabels(id);
+        this.actions.confirmedNames = this.confirmed;
         this.calls = new CallTranscripts(callPorts(plugin, () => this));
         this.processing = new ProcessingRuntime(plugin, {
             names: () => this.names,
@@ -406,6 +408,8 @@ export class PlaudRuntime {
         this.scheduler.stop();
         this.syncInbox();
         this.names.stop();
+        // The review stays when the import stops; it must not hold on to this one
+        if (this.actions.confirmedNames === this.confirmed) this.actions.confirmedNames = () => [];
         this.processing.stop();
         this.service.abort();
         this.supervisor.killAll();

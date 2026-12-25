@@ -6,7 +6,7 @@ import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { looseTimeOf } from '../minutes/looseTime';
 import { inListKey, type InList } from './meetingDocs/taskBlock';
 import { actionFingerprint, lineKey, type ActionLine, type OwnerKind, type ParsedActions } from './meetingActions';
-import { currentRevision, revisionMark, rowStatus, type ActionKind, type MeetingActionsLedger } from './meetingActionsLedger';
+import { currentRevision, revisionMark, rowStatus, takenInGoogle, type ActionKind, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 
 export interface ScannedMeeting {
     notePath: string;
@@ -84,7 +84,7 @@ function outboxState(task: ApprovedTask | undefined): { state: 'queued' | 'sent'
     return { state: 'queued' };
 }
 
-export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledger: MeetingActionsLedger, tasks: readonly ApprovedTask[]): Promise<ReviewModel> {
+export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledger: MeetingActionsLedger, tasks: readonly ApprovedTask[], elsewhere: (rev: Revision) => boolean = () => false): Promise<ReviewModel> {
     const byExport = new Map(tasks.map((t) => [t.id, t]));
     const out: ReviewMeeting[] = [];
     for (const m of meetings) {
@@ -114,8 +114,10 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
             if (status === 'queued' || status === 'failed') {
                 const rev = currentRevision(ledger, key);
                 const task = rev?.exportId ? byExport.get(rev.exportId) : undefined;
-                const o = status === 'failed' ? { state: 'failed' as const, code: rev?.code } : outboxState(task);
-                rows.push({ ...base, state: o.state, selectable: o.state === 'failed', ...(o.code ? { code: o.code } : {}) });
+                const o = status === 'failed' ? { state: 'failed' as const, code: takenInGoogle(ledger.entries[key].revisions) ? 'tasks-conflict' : rev?.code }
+                    // Another device was sending it and its approval is not here: it can be sent from this one too, the id is the same
+                    : !task && rev && elsewhere(rev) ? { state: 'failed' as const, code: 'meeting-actions-sending-elsewhere' } : outboxState(task);
+                rows.push({ ...base, state: o.state, selectable: o.state === 'failed' && o.code !== 'tasks-conflict', ...(o.code ? { code: o.code } : {}) });
                 continue;
             }
             // open: a ticked line with no decision is done (completion is a review state, not a send)

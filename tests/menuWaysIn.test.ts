@@ -113,7 +113,7 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     for (const { file: f, note } of files.values()) if (f.stat.size > 0 && f.stat.size <= LINK_NOTE_MAX_SIZE) textMarks.remember(f, note.text ?? '');
     const names = over({ namesWaitFor: () => false, wanted: () => false, meetingOf: (path: string) => files.get(path)?.note.fm?.['aio-meeting-id'] ?? null }, base);
     const own = Object.assign(Object.create(AIOrganiserPlugin.prototype) as object, {
-        t: en, settings, textMarks, aiFacts: { current: () => ai.facts, refresh: async () => {} }, waitingStore: { snapshot: () => ({ count: 5 }), follow: () => () => {}, request: () => {} }, vectorStore: {}, plaudImport: over({ names }, base), registerEvent: () => {}, addRibbonIcon: () => ({}),
+        t: en, settings, textMarks, aiFacts: { current: () => ai.facts, refresh: async () => {} }, waitingStore: { snapshot: () => ({ count: 5 }), follow: () => () => {}, request: () => {} }, vectorStore: {}, plaudImport: over({ names }, base), meetingActions: over({}, base), registerEvent: () => {}, addRibbonIcon: () => ({}),
         app: over({ workspace, vault, metadataCache, commands: { commands, executeCommandById: (id: string) => { executed.push(id); } } }, base),
         // Obsidian gives a command for the editor a check of its own
         addCommand: (c: { id: string; editorCallback?: unknown }) => { commands[`ai-organiser:${c.id}`] = c.editorCallback ? { ...c, checkCallback: () => openFile !== null } : c; return c; },
@@ -409,16 +409,12 @@ describe('the approved menu', () => {
         expect(menu.items[0]).toMatchObject({ label: true });
         expect(titles(w.phone(path)).slice(0, rows.length)).toEqual(rows);
     });
-    it('the next step has the dot, and the step for the computer is only told', () => {
+    it('the next step has the dot, on a phone too', () => {
         const w = world(ALL, 'Note.md');
         expect(w.menu('Meetings/Team.md').item('Review the actions').icon).toBe('circle-dot');
         expect(w.menu('Meetings/Team.md').item('Share this meeting').icon).not.toBe('circle-dot');
         mobile.isMobile = true;
-        clearMockNotices();
-        ran.calls.length = 0;
-        world(ALL, 'Note.md').menu('Meetings/Team.md').item('On your computer: review the actions').click!();
-        expect(mockNotices).toEqual([en.pluginMenu.computerStep.replace('{action}', 'Review the actions')]);
-        expect(ran.calls).toEqual([]);
+        expect(world(ALL, 'Note.md').menu('Meetings/Team.md').item('Review the actions').icon).toBe('circle-dot');
     });
     it('own stars: at most two that work on this note and are not there yet, none by default', async () => {
         const w = world(ALL, 'Note.md');

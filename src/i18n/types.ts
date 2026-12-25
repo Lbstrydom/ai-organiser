@@ -2156,6 +2156,8 @@ export interface Translations {
         translate: {
             title: string;
             description: string;
+            markedTitle: string;
+            markedDescription: string;
             languageLabel: string;
             languageDesc: string;
             translateButton: string;
@@ -5966,6 +5968,9 @@ export interface Translations {
         stateOther: string;
         forOwner: string;
         sendAsNew: string;
+        sendAgain: string;
+        stateElsewhere: string;
+        reviewFilesUnreadable: string;
         dismissChange: string;
         notSentButton: string;
         sendNeedsTasks: string;

@@ -1,5 +1,5 @@
 /**
- * The people files (who was in which meeting) must reach no model, index, export or list of notes to choose from. This file holds the
+ * The people files (who was in which meeting) and the decision files (what was decided about its actions) must reach no model, index, export or list of notes to choose from. This file holds the
  * complete list of code that lists vault files: each either leaves people files out (`guarded`) or says why it never meets one. A new reader
  * that is not on the list fails here. Then the ways out are tried, also with indexes an older version filled.
  */
@@ -62,7 +62,7 @@ const READERS: Record<string, Reader> = {
     'src/services/meetingPipeline/meetingActionsService.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts.ts': { count: 2, why: 'takes only notes with a transcript marker, and documents by their extension; a people file is neither' },
     'src/services/meetingPipeline/people/meetingNamesService.ts': { count: 1, why: 'it takes only transcript files and notes with a meeting id; a people file has neither marker' },
-    'src/services/meetingPipeline/people/meetingPeopleStore.ts': { count: 1, guarded: true },
+    'src/services/meetingPipeline/people/meetingPeopleStore.ts': { count: 1, why: 'reads the people files or the decision files themselves, by their exact kind' },
     'src/services/meetingPipeline/processingRuntime.ts': { count: 4, why: 'picks notes by a property (the added transcript and the notes the person kept about a meeting, each by its own; one of the places only looks whether the note of a meeting exists), and the meeting inbox takes recordings and transcript files; a people file is neither (it has no transcript marker and no timed lines)' },
     'src/services/migrationService.ts': { count: 2, guarded: true },
     'src/services/notebooklm/selectionService.ts': { count: 3, guarded: true },
@@ -164,8 +164,11 @@ describe('every reader of vault files is known', () => {
     });
 });
 
-const NAMES = ['aio-people-0123456789ab.md', 'aio-people-0123456789ab 2.md', 'AIO-People-0123456789AB (Conflicted copy x 202612151200).md', 'aio-people-0123456789ab.sync-conflict-20261215-120000-ABCDEFG.md'];
-const NOT = ['aio-people-0123456789abc.md', 'People.md', 'aio-people-0123456789ab.txt', 'my aio-people-0123456789ab.md'];
+const NAMES = ['aio-people-0123456789ab.md', 'aio-people-0123456789ab 2.md', 'AIO-People-0123456789AB (Conflicted copy x 202612151200).md', 'aio-people-0123456789ab.sync-conflict-20261215-120000-ABCDEFG.md',
+    'aio-decisions-0123456789ab-2026.md', 'aio-decisions-0123456789ab-2026-2.md', 'aio-decisions-0123456789ab-2026 (Conflicted copy x 202612151200).md'];
+/** One of each kind: the people, and the decisions about their actions */
+const KINDS = [NAMES[0], NAMES[4]];
+const NOT = ['aio-people-0123456789abc.md', 'aio-decisions-0123456789abc.md', 'aio-decisions.md', 'People.md', 'aio-people-0123456789ab.txt', 'my aio-people-0123456789ab.md'];
 const OPEN = { includeFolders: [], excludeFolders: [], protectedFolders: [], includeAliases: false, includeHeadings: false, frontmatterKeys: [], exportUnresolvedLinks: false };
 
 describe('the index scope and the connector', () => {
@@ -187,9 +190,9 @@ describe('the index scope and the connector', () => {
     });
 });
 
-describe('semantic search', () => {
+describe.each(KINDS)('semantic search: %s', (KIND) => {
     const doc = (filePath: string, i = 0): never => ({ id: `${filePath}-${i}`, filePath, chunkIndex: i, content: 'text', embedding: [1, 0], metadata: { title: 'x', createdTime: 0, modifiedTime: 0, contentHash: 'h', wordCount: 1, tokens: 1 } }) as never;
-    const OLD = `Moved/${NAMES[0]}`;
+    const OLD = `Moved/${KIND}`;
 
     it('never returns one that an older version indexed', async () => {
         const store = new SimpleVectorStore();
@@ -235,8 +238,8 @@ describe('semantic search', () => {
     });
 });
 
-describe('picked or linked by hand', () => {
-    const PEOPLE = createTFile(`Moved/${NAMES[0]}`);
+describe.each(KINDS)('picked or linked by hand: %s', (KIND) => {
+    const PEOPLE = createTFile(`Moved/${KIND}`);
     const NOTE = createTFile('Note.md');
     const read = vi.fn(async () => 'text');
     const byPath = (p: string): unknown => [PEOPLE, NOTE].find((f) => f.path === p) ?? null;

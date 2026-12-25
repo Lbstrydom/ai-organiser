@@ -38,7 +38,7 @@ function setup(over: Record<string, unknown> = {}, present: string[] = ['Anna Be
     const meeting: ReviewMeeting = { notePath: '0 Inbox/Meeting.md', title: 'Plan', recorded: '2026-12-18', meetingId: MEETING, rows: [row('k1', 'Agree the budget', 'open', 'mine'), row('k2', 'Find a venue', 'open', 'unassigned'), row('k3', 'Send the deck', 'other-person', 'other', 'Ben Olsen')], pending: 2, needsId: false };
     model = { meetings: [meeting], pending: 2 };
     const service = {
-        open: async () => ok(structuredClone(model)), reviewer: () => 'this', claimReviewer: async () => undefined, canSend: () => false,
+        open: async () => ok(structuredClone(model)), reviewer: () => 'this', claimReviewer: async () => undefined, canSend: () => false, hasSecret: async () => true, files: { unreadable: 0, unshared: null },
         dismissForRaise: async (sel: { row: { key: string } }) => { calls.dismiss++; if (failDismiss) return err('write-failed'); model.meetings[0].rows = model.meetings[0].rows.filter((r) => r.key !== sel.row.key); model.pending--; return ok({ blockId: sel.row.key, rev: 1, fingerprint: 'f' }); },
         undoRaise: async () => { calls.undo++; model.meetings[0].rows.unshift(row('k1', 'Agree the budget', 'open', 'mine')); model.pending++; return ok(undefined); },
         holdReviewed: (p: string) => { calls.hold.push(p); },

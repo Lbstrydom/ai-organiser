@@ -28,6 +28,8 @@ const frontmatterOf = (text: string): Record<string, unknown> | undefined => {
 export class ChoiceWorld extends World {
     data: Record<string, unknown> = {};
     settings!: typeof DEFAULT_SETTINGS;
+    /** What this device keeps for itself */
+    readonly local = new Map<string, unknown>([['ai-organiser-device', DEVICE]]);
 
     folder(path: string): void {
         let at = '';
@@ -79,8 +81,8 @@ export class ChoiceWorld extends World {
             },
             on: () => ({}),
         } as never;
-        (base.app as Record<string, unknown>).loadLocalStorage = () => DEVICE;
-        (base.app as Record<string, unknown>).saveLocalStorage = () => undefined;
+        (base.app as Record<string, unknown>).loadLocalStorage = (k: string) => w.local.get(k) ?? null;
+        (base.app as Record<string, unknown>).saveLocalStorage = (k: string, v: unknown) => { w.local.set(k, v); };
         const plugin = {
             ...base, settings: this.settings, manifest: { dir: 'plugin' },
             loadData: async () => structuredClone(w.data),

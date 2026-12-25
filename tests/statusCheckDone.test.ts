@@ -11,7 +11,7 @@ import { refreshStatuses } from '../src/services/inboxSweep/sweepCommit';
 
 const plugin = (rememberDone: () => Promise<unknown>) => ({
     settings: { tasksReadBack: true, tasksListId: 'list', tasksScriptUrl: 'https://script.google.com/macros/s/AKfycbxInventedInventedInventedInvented/exec', sweepApprovals: [{ runId: 'a', tasks: [] }, { runId: 'b', tasks: [] }], sweepReportPath: '' },
-    secretStorageService: { getSecret: async () => 'invented' }, plaudImport: { actions: { rememberDone } },
+    secretStorageService: { getSecret: async () => 'invented' }, meetingActions: { rememberDone },
     app: { vault: { getAbstractFileByPath: () => null } },
 }) as never;
 

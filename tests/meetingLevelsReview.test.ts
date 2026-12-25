@@ -47,7 +47,7 @@ const model = (): Promise<ReviewModel> => buildReviewModel([0, 1].map((i) => ({
     notePath: `m${i}.md`, title: `Meeting ${i}`, recorded: '2027-01-12', meetingId: `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`, voice: false, parsed: parseMeetingActions(NOTE, ['Nina'], false),
 })), emptyLedger(), []);
 async function open(on = true, more: object = {}): Promise<void> {
-    const service = { open: async () => ({ ok: true, value: await model() }), reviewer: () => 'this', canSend: () => true, ...more };
+    const service = { open: async () => ({ ok: true, value: await model() }), reviewer: () => 'this', canSend: () => true, hasSecret: async () => true, files: { unreadable: 0, unshared: null }, ...more };
     new MeetingActionsReviewModal({} as never, { t: en, settings: { ...DEFAULT_SETTINGS, meetingLevelsLayout: on, meetingReadWhole: true, meetingNoteFunctions: true, meetingMyNames: ['Nina'] } } as never, service as never).open();
     await flush(20);
 }

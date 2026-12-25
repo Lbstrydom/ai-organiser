@@ -41,7 +41,7 @@ describe('File this note takes its place among the rows, with what the providers
     const settings = (noteFiling: boolean) => ({ ...DEFAULT_SETTINGS, noteFiling, sweepInboxFolders: ['Inbox'], meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true, 'capture-inbox': true } });
     const top = (path: string, fm: Record<string, unknown>, noteFiling = true, facts: MenuFact[] = ['meeting', 'actions-pending', 'note', ...(path.startsWith('Inbox/') ? ['inbox' as const] : [])]): string[] => {
         const file = { path, extension: 'md' };
-        const plugin = { t: en, settings: settings(noteFiling), addCommand: () => {}, registerEvent: () => {}, plaudImport: { names: { wanted: () => false, meetingOf: () => id } }, app: { vault: { on: () => ({}) }, metadataCache: { on: () => ({}), getFileCache: () => ({ frontmatter: fm }) } } };
+        const plugin = { t: en, settings: settings(noteFiling), addCommand: () => {}, registerEvent: () => {}, meetingActions: {}, plaudImport: { names: { wanted: () => false, meetingOf: () => id } }, app: { vault: { on: () => ({}) }, metadataCache: { on: () => ({}), getFileCache: () => ({ frontmatter: fm }) } } };
         registerPlaudImportCommands(plugin as never);
         registerFilingCommands(plugin as never);
         const contributions = menuProviders(plugin).flatMap((p) => p({ kind: 'file', file, editor: {}, selection: '' } as never));

@@ -435,7 +435,7 @@ export async function refreshStatuses(plugin: AIOrganiserPlugin, signal?: AbortS
     // Done in Google: tick the report line, once. A failure here never fails the read (the observation is already saved).
     const ticked = failure === null ? await runExclusive(() => tickDoneInReports(plugin)) : 0;
     // Also after a check that stopped half-way: what it learned is saved
-    const kept = await plugin.plaudImport?.actions?.rememberDone();
+    const kept = await plugin.meetingActions?.rememberDone();
     if (kept && !kept.ok) logger.warn('Sweep', `What is done could not be kept in the actions record (${kept.error})`);
     dropMeetingIndex(plugin);
     return failure === null ? ok({ checked, failed, ticked }) : err(failure);

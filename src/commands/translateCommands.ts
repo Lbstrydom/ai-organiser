@@ -108,7 +108,8 @@ export function translateSelectionFromMenu(plugin: AIOrganiserPlugin, editor: Ed
         plugin.t,
         (result) => { void (async () => {
             await translateSelection(plugin, snapshot, result.targetLanguageName);
-        })(); }
+        })(); },
+        true
     );
     modal.open();
 }
@@ -155,7 +156,8 @@ export function registerTranslateCommands(plugin: AIOrganiserPlugin): void {
                     plugin.t,
                     (result) => { void (async () => {
                         await translateSelection(plugin, snapshot, result.targetLanguageName);
-                    })(); }
+                    })(); },
+                    true
                 );
                 modal.open();
                 return;

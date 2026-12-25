@@ -110,7 +110,7 @@ What is still open from the last note of the same recurring meeting, on that mee
 - **Taken off**: a key bound to the meeting id and the words (for an action also its id, owner and date) in `aio-taken-off` of the note the row stands in. A change of the line brings it back.
 - **Drawn** by `ui/components/OpenPointsList.ts` (`mountLastTime`) in both places; `ui/openPointsBlock.ts` puts it into a note. Every block reads again when meeting notes change and when the day turns, and releases its listeners with its element.
 - Command **Same meeting as…** (`same-meeting-as`, search-only) for a meeting the note did not ask about.
-- Not here: a list inside the weekly review or on a person's note. An action decided on another computer shows as open until that computer's plugin data has arrived.
+- Not here: a list inside the weekly review or on a person's note. An action decided on another device shows as open until that device's decision file has arrived.
 
 ## Later folder and Feeds folder (`later-folder-and-feeds`)
 

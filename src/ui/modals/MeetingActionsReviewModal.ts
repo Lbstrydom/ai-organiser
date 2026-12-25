@@ -28,7 +28,7 @@ import { laterChoices, dayString } from '../../services/filing/laterDate';
 import { tickReportItem } from '../../services/rhythm/reportItems';
 import { renderPersonAgendaRow } from '../components/PersonAgendaRow';
 import { normaliseName, type PersonEntry } from '../../services/rhythm/personNotes';
-import { linkAttendees } from '../../services/rhythm/attendeeLinks';
+import { attendeeNames, linkAttendees } from '../../services/rhythm/attendeeLinks';
 import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
 import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
 import { ConfirmationModal } from './ConfirmationModal';
@@ -66,6 +66,9 @@ export class MeetingActionsReviewModal extends Modal {
     /** The agenda of the people at each meeting, read after the window is drawn */
     private agendas = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
     private closed = false;
+    /** This device is not connected to the person's Google script: nothing can be sent from it */
+    private noSecret = false;
+    private refreshRun = 0;
     private agendaRun = 0;
 
     /** "Someday" and "Project…": the marks on rows, held until Send. */
@@ -109,15 +112,22 @@ export class MeetingActionsReviewModal extends Modal {
     }
 
     private async refresh(): Promise<void> {
+        // The newest read is drawn; an older one that finishes later, or one after the window closed, is dropped.
+        const run = ++this.refreshRun;
+        const old = (): boolean => run !== this.refreshRun || this.closed;
         try {
             let res = await this.service.open();
             // Nobody has claimed review yet, so no other device can conflict: the first window to open on this one claims it, with no extra step.
             if (res.ok && this.service.reviewer() === 'none') { await this.service.claimReviewer(); res = await this.service.open(); }
+            const noSecret = this.service.canSend() && !(await this.service.hasSecret());
+            if (old()) return;
+            this.noSecret = noSecret;
             if (res.ok) {
                 this.model = res.value; this.error = null;
                 if (this.choices.reconcile(new Map(res.value.meetings.flatMap((x) => x.rows.map((r) => [r.key, r] as const))), true)) this.dropped = true;
             } else this.error = res.error;
         } catch (e) {
+            if (old()) return;
             // refresh() runs voided from onOpen: a throw must still end in a rendered, explained window.
             logger.warn('MeetingPipeline', 'Could not open the review', e);
             this.error = 'unknown';
@@ -131,6 +141,12 @@ export class MeetingActionsReviewModal extends Modal {
      * the first meetings at once, the rest in later batches. Each batch is put into the meetings already on screen; the window is never drawn
      * again for it, so an open picker, an unfolded meeting and the focus stay as they are.
      */
+    private present(m: ReviewMeeting): string[] {
+        if (!m.meetingId) return [];
+        // On a phone, where nothing is imported, the note itself says who was there
+        return this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? attendeeNames(this.plugin, m.notePath);
+    }
+
     private async readAgendas(): Promise<void> {
         if (!this.raise.available() || !this.model) return;
         // The newest read wins: an older one that finishes later is dropped.
@@ -138,13 +154,12 @@ export class MeetingActionsReviewModal extends Modal {
         try {
             const index = personIndex(this.plugin);
             if (!index.ok) return;
-            const names = this.plugin.plaudImport?.names;
             const all = this.model.meetings;
             for (let from = 0; from < all.length; from += AGENDA_BATCH) {
                 const slice = all.slice(from, from + AGENDA_BATCH);
                 const found = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
                 for (const m of slice) {
-                    const there = m.meetingId && names ? names.presentNames(m.meetingId) : [];
+                    const there = this.present(m);
                     const owners = m.rows.filter((r) => r.ownerKind === 'other').map((r) => plainLine(r.line.heading).trim());
                     const people = peopleForNames(index.value, presentOthers([...there, ...owners], this.plugin.settings.meetingMyNames));
                     if (people.length === 0) continue;
@@ -207,6 +222,8 @@ export class MeetingActionsReviewModal extends Modal {
         return changed;
     }
 
+    private maySend(): boolean { return this.service.canSend() && !this.noSecret; }
+
     private selections(): Selection[] {
         const out: Selection[] = [];
         for (const meeting of this.model?.meetings ?? []) {
@@ -239,6 +256,10 @@ export class MeetingActionsReviewModal extends Modal {
             el.createEl('button', { text: t.reviewHere }).addEventListener('click', () => { void this.service.claimReviewer().then(() => this.refresh()); });
         }
         if (!this.service.canSend()) el.createEl('p', { cls: 'ai-organiser-meeting-warning', text: t.sendNeedsTasks });
+        const warn = (text: string): void => { el.createEl('p', { cls: 'ai-organiser-meeting-warning', text }); };
+        if (this.noSecret) warn(formatGuidance(describeError(this.plugin.t, 'tasks-no-secret')));
+        if (reviewer === 'this' && this.service.files.unreadable > 0) warn(t.reviewFilesUnreadable);
+        if (reviewer === 'this' && this.service.files.unshared !== null) warn(formatGuidance(describeError(this.plugin.t, this.service.files.unshared)));
         if (reviewer === 'this') this.renderChoices(el);
         // A meeting whose last open action was raised stays on screen, with its raised row, until the window closes.
         // One the person cleared is shown as a line with Undo instead, unless it still has something to decide.
@@ -265,7 +286,7 @@ export class MeetingActionsReviewModal extends Modal {
             p.createEl('strong', { text: word });
             p.createSpan({ text: `: ${says}` });
         };
-        if (this.service.canSend()) line(t.sendWord, t.sendSays.replace('{list}', () => meetingActionsDestination(this.plugin.settings).title || t.listMain), 'send');
+        if (this.maySend()) line(t.sendWord, t.sendSays.replace('{list}', () => meetingActionsDestination(this.plugin.settings).title || t.listMain), 'send');
         line(t.notMineSelected, t.notMineSays, 'not-mine');
         line(t.dismissSelected, t.dismissSays, 'dismiss');
     }
@@ -442,7 +463,7 @@ export class MeetingActionsReviewModal extends Modal {
         // Whose it is stays to be read when it is tracked or was sent.
         const owner = row.ownerKind === 'other' ? plainLine(row.line.heading).trim() : '';
         if (owner !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });
-        const label = row.state === 'other-person' && owner !== '' ? '' : this.stateLabel(row.state);
+        const label = row.state === 'other-person' && owner !== '' ? '' : row.code === 'meeting-actions-sending-elsewhere' ? t.stateElsewhere : this.stateLabel(row.state);
         if (label !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
         if (row.ownerKind === 'unassigned' && row.state === 'open' && !list.closest('.ai-organiser-meeting-fold')) body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.noOwner}` });
         if (row.inList) body.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
@@ -459,17 +480,22 @@ export class MeetingActionsReviewModal extends Modal {
         if (row.state === 'open' && this.waiting.has(row.key)) actions.createSpan({ cls: 'ai-organiser-meeting-state', text: t.waitingLabel });
         if (row.state === 'needs-id') act(t.giveId, () => { void this.service.giveId(m.notePath, row.line.text).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); else new Notice(t.idStamped, 3000); return this.refresh(); }); });
         if (row.state === 'changed') {
-            act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
+            if (this.maySend()) act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action', asNew: true }], 'send'); });
             act(t.dismissChange, () => { void this.run([{ meeting: m, row }], 'dismiss'); });
         }
         if (row.state === 'quarantined') {
             act(t.notSentButton, () => { void this.run([{ meeting: m, row }], 'dismiss'); });
         }
-        if (row.state === 'failed') act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
-        if (!this.waiting.has(row.key) && (marked || this.choices.offered(row, this.service.canSend()))) this.choices.draw(body, actions, m, row);
+        if (row.state === 'failed') {
+            // It exists in Google Tasks with other words or in another list: a second one only when asked for. Any other goes again under its own id.
+            const exists = row.code === 'tasks-conflict';
+            if (this.maySend()) act(exists ? t.sendAsNew : t.sendAgain, () => { void this.run([{ meeting: m, row, kind: 'next_action', ...(exists ? { asNew: true as const } : {}) }], 'send'); });
+            if (exists) act(t.dismissSelected, () => { void this.run([{ meeting: m, row }], 'dismiss'); });
+        }
+        if (!this.waiting.has(row.key) && (marked || this.choices.offered(row, this.maySend()))) this.choices.draw(body, actions, m, row);
         if (this.raise.picking.has(row.key)) {
             const sel: Selection = { meeting: m, row };
-            const there = m.meetingId ? this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? [] : [];
+            const there = this.present(m);
             this.raise.drawPicker(body, row.key, there, async (target) => {
                 // The mark `reviewed` waits for this window to close, from the first raise on.
                 if (!this.heldPaths.has(m.notePath)) { this.heldPaths.add(m.notePath); this.service.holdReviewed(m.notePath); }
@@ -540,7 +566,7 @@ export class MeetingActionsReviewModal extends Modal {
         this.footer.empty();
         const sel = this.selections();
         const send = this.footer.createEl('button', { cls: 'mod-cta', text: t.sendSelected.replace('{count} ', sel.length > 0 ? `${sel.length} ` : ''), attr: { 'aria-describedby': 'ai-organiser-meeting-says-send' } });
-        send.disabled = !canAct || sel.length === 0 || !this.service.canSend() || this.busy;
+        send.disabled = !canAct || sel.length === 0 || !this.maySend() || this.busy;
         send.addEventListener('click', () => { if (!this.showHidden(sel)) void this.run(sel, 'send'); });
         const dismiss = this.footer.createEl('button', { text: t.dismissSelected, attr: { 'aria-describedby': 'ai-organiser-meeting-says-dismiss' } });
         dismiss.disabled = !canAct || sel.length === 0 || this.busy;

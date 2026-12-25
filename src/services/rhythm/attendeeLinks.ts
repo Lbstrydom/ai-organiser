@@ -24,6 +24,16 @@ export const ATTENDEES_KEY = 'aio-attendees';
 /** The link as it stands in the property: the person's note by its path, without the extension. */
 export const attendeeLink = (personPath: string): string => `[[${personPath.replace(/\.md$/i, '')}]]`;
 
+/** The names in a note's property: the file names of the linked people */
+export function attendeeNames(plugin: AIOrganiserPlugin, notePath: string): string[] {
+    const file = plugin.app.vault.getAbstractFileByPath(notePath);
+    const raw = file instanceof TFile ? (plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined)?.[ATTENDEES_KEY] : undefined;
+    return (Array.isArray(raw) ? raw : [raw]).flatMap((l: unknown) => {
+        const target = typeof l === 'string' ? /^\[\[([^|\]]+)(?:\|[^\]]*)?\]\]$/.exec(l.trim())?.[1] : undefined;
+        return target === undefined ? [] : [target.slice(target.lastIndexOf('/') + 1)];
+    });
+}
+
 /**
  * Can a wikilink name this note? `#`, `^` and `|` change what a link means (a heading, a block, a label) and `[` `]` end it, so a path holding one
  * would be written as a link to something else, or as none. Such a person is not linked, and is said not to be, rather than given a broken link.

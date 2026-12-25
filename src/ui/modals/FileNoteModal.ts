@@ -540,7 +540,7 @@ export class FileNoteModal extends Modal {
         if (s.unknown) host.createDiv({ text: this.plugin.t.filing.standingUnknown, cls: 'setting-item-description' });
         if (s.undecided > 0) host.createDiv({ text: s.undecided === 1 ? t.undecidedOne : t.undecidedMany.replace('{count}', String(s.undecided)), cls: 'setting-item-description' });
         const file = this.app.vault.getAbstractFileByPath(this.path);
-        const actions = this.plugin.plaudImport?.actions;
+        const actions = this.plugin.meetingActions;
         if (actions && file instanceof TFile) {
             // A meeting that is done or tracked elsewhere is cleared here, with Undo while the window is open, or reviewed in its own window.
             if (this.cleared) {
@@ -625,7 +625,7 @@ export class FileNoteModal extends Modal {
     }
 
     private async clear(file: TFile): Promise<void> {
-        const actions = this.plugin.plaudImport?.actions;
+        const actions = this.plugin.meetingActions;
         if (!actions) return;
         this.lock(true);
         try {
@@ -645,7 +645,7 @@ export class FileNoteModal extends Modal {
     }
 
     private async undoClear(file: TFile): Promise<void> {
-        const actions = this.plugin.plaudImport?.actions;
+        const actions = this.plugin.meetingActions;
         if (!actions || !this.cleared) return;
         this.lock(true);
         try {
@@ -679,7 +679,7 @@ export class FileNoteModal extends Modal {
         if (!this.held) return;
         this.held = false;
         this.cleared = null;
-        const r = await this.plugin.plaudImport?.actions.releaseReviewed([this.path]);
+        const r = await this.plugin.meetingActions?.releaseReviewed([this.path]);
         if (r && !r.ok) logger.warn('Filing', 'Could not mark the meeting reviewed (' + r.error + ')');
         refreshProcessViews(this.app);
     }

@@ -193,7 +193,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
         plaudAutoCheck: false, plaudAutoProcess: true, plaudAutoProcessConsent: CONSENT, meetingMyNames: ['Louis'], ...over,
     } as AIOrganiserSettings;
     const plugin = {
-        settings, registerInterval: vi.fn(), registerEvent: vi.fn(), registerDomEvent: vi.fn(), register: vi.fn(), manifest: { dir: '.obsidian/plugins/x' }, foregroundGate: { isActive: () => false },
+        settings, registerInterval: vi.fn(), registerEvent: vi.fn(), registerDomEvent: vi.fn(), register: vi.fn(), manifest: { dir: '.obsidian/plugins/x' }, secretStorageService: { getSecret: async () => 'S', setSecret: async () => undefined }, foregroundGate: { isActive: () => false },
         computerNameForTests: name,
         app: {
             keymap: { scopes, pushScope: (s: Scope) => { scopes.push(s); }, popScope: (s: Scope) => { const i = scopes.indexOf(s); if (i >= 0) scopes.splice(i, 1); } },
