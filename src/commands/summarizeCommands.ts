@@ -1079,6 +1079,8 @@ async function handleTextSummarization(
     await summarizePlainTextAndInsert(plugin, into, text, personaPrompt, userContext);
 }
 
+const mainService = (plugin: AIOrganiserPlugin): string => (plugin.settings.serviceType === 'cloud' ? plugin.settings.cloudServiceType : 'local');
+
 /** Asks for consent, reads the PDF and has it summarised. Null when there is no summary; the person has been told why. */
 async function readAndSummarizePdf(
     plugin: AIOrganiserPlugin,
@@ -1087,10 +1089,9 @@ async function readAndSummarizePdf(
     personaPrompt: string,
     userContext?: string
 ): Promise<{ summary: string; pdfContent: PdfContent } | null> {
-    const serviceType = plugin.settings.serviceType === 'cloud'
-        ? plugin.settings.cloudServiceType
-        : 'local';
-    if (!(await ensurePrivacyConsent(plugin, serviceType))) return null;
+    // The company that reads the PDF, which need not be the one of the main AI
+    const reader = (await getPdfProviderConfig(plugin))?.provider ?? mainService(plugin);
+    if (!(await ensurePrivacyConsent(plugin, reader))) return null;
 
     new Notice(plugin.t.messages.readingPdf);
     const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(plugin, pdfService, pdf.path, pdf.isVaultFile, { personaPrompt, userContext }));
@@ -2415,6 +2416,8 @@ export async function summarizePdfWithFullWorkflow(
         if (isPdfPageLimitError(response.error)) {
             new Notice('PDF exceeds multimodal page limit. Falling back to text extraction and chunked summarization.', 5000);
 
+            // The words go to the main AI
+            if (!(await ensurePrivacyConsent(plugin, mainService(plugin)))) return { success: false, error: plugin.t.messages.operationCancelled };
             const fallback = await withBusyIndicator(plugin, () => summarizePdfByTextFallback(
                 plugin,
                 pdfPath,

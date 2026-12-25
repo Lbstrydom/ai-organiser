@@ -142,7 +142,10 @@ describe('a chat opened to ask about a file', () => {
         expect(handler.getAttachments()).toHaveLength(0);
         expect(notify).toHaveBeenCalledWith(expect.stringContaining(readFailed('a.pdf')));
         // The AI knows that it does not have the file, and no longer once it was read after all
-        expect((await handler.buildPrompt('q', '', ctx)).prompt).toMatch(/could not be read: a\.pdf/);
+        expect((await handler.buildPrompt('q', '', ctx)).prompt).toMatch(/could not be read: .*a\.pdf/);
+        handler.onClear();
+        expect((await handler.buildPrompt('q', '', ctx)).prompt).not.toContain('could not be read');
+        await handler.attachVaultFile(pdf(), ctx, { notify });
         extractText.mockResolvedValue({ success: true, text: 'WORDS' });
         await handler.attachVaultFile(pdf(), ctx, { notify });
         expect((await handler.buildPrompt('q', '', ctx)).prompt).not.toContain('could not be read');

@@ -4,13 +4,13 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const at = vi.hoisted(() => ({
+const at = vi.hoisted(() => ({ who: '',
     action: ['cursor'] as string[], label: undefined as string | undefined, shown: 0, provider: true, consent: true, answer: 'THE SUMMARY', chat: null as unknown,
     save: null as null | ((text: string) => Promise<boolean>), end: null as null | ((a: string) => void), looked: [] as unknown[],
 }));
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void, _title?: string, label?: string) { at.label = label; } open() { at.shown++; this.done(at.action.shift() ?? 'discard'); } } }));
 vi.mock('../src/ui/modals/UnifiedChatModal', () => ({ UnifiedChatModal: class { constructor(_a: unknown, _p: unknown, options: unknown) { at.chat = options; } open() { /* not drawn */ } } }));
-vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => at.consent, resetPrivacyNotice: () => undefined }));
+vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async (_p: unknown, who: string) => { at.who = who; return at.consent; }, resetPrivacyNotice: () => undefined }));
 vi.mock('../src/services/pdfTranslationService', () => ({ getPdfProviderConfig: async () => (at.provider ? { provider: 'claude' } : null), pdfUsesMainService: () => true }));
 vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { readPdfAsBase64 = async (f: { path: string }) => { at.looked.push(f); return { success: true, content: { fileName: 'Report.pdf', filePath: f.path, base64Data: '' } }; }; } }));
 vi.mock('../src/services/visionService', () => ({ VisionService: class { canDigitise = () => ({ supported: at.provider, reason: 'none' }); digitiseWithImage = async (f: unknown) => { at.looked.push(f); return { result: { extractedText: 'WORDS', rawResponse: '' }, processedImage: {} }; }; } }));
@@ -67,6 +67,12 @@ describe('Summarize this PDF', () => {
         expect(at.label).toBe(en.modals.summaryResult.saveAsNote);
         expect([...d.made]).toEqual([['Files/Report (summary).md', '[[Files/Report.pdf]]\n\nTHE SUMMARY\n']]);
         d.untouched();
+    });
+    it('asks for consent for the company that reads the PDF, not for the main AI', async () => {
+        const d = desk();
+        Object.assign(d.plugin.settings, { serviceType: 'local' });
+        await d.run('smart-summarize', FILES.pdf);
+        expect(at.who).toBe('claude');
     });
     it('never writes over a note that is there', async () => {
         const d = desk();

@@ -378,6 +378,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
             }
         }
         this.attachments = [];
+        this.unread.clear();
     }
 
     dispose(): void {
@@ -565,6 +566,7 @@ export class FreeChatModeHandler implements ChatModeHandler {
         );
         modal.open();
         const choice = await modal.waitForChoice();
+        if (this.closed || this.attachments.some(a => a.path === path)) return;
 
         if (choice === 'project' || choice === 'temporary') {
             const entry: IndexedAttachmentEntry = {
