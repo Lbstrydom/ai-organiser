@@ -602,6 +602,16 @@ export const GUIDANCE_CODES = [
     'slide-template-geometry',
     'slide-template-protected',
     'slide-template-cancelled',
+    'ai-key-refused',
+    'ai-no-access',
+    'ai-no-credit',
+    'ai-not-there',
+    'ai-busy',
+    'ai-no-connection',
+    'ai-no-answer',
+    'ai-setup-unfinished',
+    'azure-address-invalid',
+    'local-ai-not-running',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

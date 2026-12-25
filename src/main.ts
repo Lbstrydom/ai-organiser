@@ -44,13 +44,11 @@ import { ACTION_BY_ID, readsOpenNote, actionName, menuName, type ActionDef } fro
 import { buildContext, checkRequirement } from './ui/modals/pickerRequirements';
 import { noticeWithAction, openSettingsSection } from './utils/noticeUtils';
 import { GuidedJobModal } from './ui/modals/GuidedJobModal';
-import { WelcomeModal } from './ui/modals/WelcomeModal';
+import { FirstTimeModal } from './ui/modals/FirstTimeModal';
 import { JOBS, JOB_BY_ID, type JobId } from './core/jobs';
 import { markWelcomeForExistingInstall } from './core/welcome';
 import { toModelText } from './utils/excalidrawContent';
 import {
-    ConnectionTestError,
-    ConnectionTestResult,
     SummarizableLLMService,
     LocalLLMService,
     CloudLLMService,
@@ -98,6 +96,7 @@ import { ALL_DOCUMENT_EXTENSIONS } from './core/constants';
 import { IEmbeddingService, createEmbeddingServiceFromSettings } from './services/embeddings';
 import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
+import { reconcileCloudEndpoint } from './services/adapters/providerRegistry';
 import { PLUGIN_SECRET_IDS } from './core/secretIds';
 import { getAzureApiKey, getEmbeddingApiKey, labelSearchKey, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
 import { embeddingUnavailableText } from './services/embeddings/embeddingUnavailable';
@@ -337,6 +336,8 @@ export default class AIOrganiserPlugin extends Plugin {
             DEFAULT_SETTINGS,
             migrated ? stripDataOnlyKeys(migrated) : migrated,
         );
+        // Written down with the first save, so a new install whose window was never closed (Obsidian quit first) sees it again.
+        this.settings.welcomeSeen ??= false;
         this.t = getTranslations(this.settings.interfaceLanguage);
         this.lastEmbeddingConfig = {
             provider: this.settings.embeddingProvider,
@@ -1025,27 +1026,6 @@ export default class AIOrganiserPlugin extends Plugin {
         return endpointMap[type] || this.settings.cloudEndpoint;
     }
 
-    /**
-     * Replace a stale `cloudEndpoint` (one that matches a DIFFERENT provider's
-     * default) with the current provider's default. Leaves custom endpoints
-     * alone — detected as "does not match any known default URL".
-     */
-    private reconcileCloudEndpoint(cloudType: AdapterType, endpoint: string): string {
-        const endpointMap = cloudEndpoints as Record<string, string>;
-        const correctDefault = endpointMap[cloudType];
-        if (!correctDefault) return endpoint;
-        if (!endpoint) return correctDefault;
-        if (endpoint === correctDefault) return endpoint;
-
-        // If the stored endpoint matches ANY other provider's default, it's
-        // stale leftover from a swap — replace it with the correct default.
-        const knownDefaults = Object.values(endpointMap);
-        if (knownDefaults.includes(endpoint)) return correctDefault;
-
-        // Otherwise it's a custom endpoint — keep it.
-        return endpoint;
-    }
-
     private async initializeLLMService(): Promise<void> {
         // H5: claim an epoch up front. If a later init starts while this one is
         // awaiting (secret lookups, profile resolution), the stale call bails
@@ -1072,7 +1052,7 @@ export default class AIOrganiserPlugin extends Plugin {
         // provider's default, replace it with the current provider's default.
         // Custom endpoints (that don't match any known default) are left
         // alone — they're opt-in configuration users rely on.
-        cloudEndpoint = this.reconcileCloudEndpoint(cloudType, cloudEndpoint);
+        cloudEndpoint = reconcileCloudEndpoint(cloudType, cloudEndpoint);
 
         // Get API key from SecretStorage first, fallback to settings
         let cloudApiKey = await this.secretStorageService.getProviderKey(cloudType) ||
@@ -2351,11 +2331,11 @@ export default class AIOrganiserPlugin extends Plugin {
         }).open();
     }
 
-    /** The first-run welcome: three ways in. */
+    /** Set up the AI and try it on a note: at the first start, when Summarise has no AI, and from the settings, which close for it. */
     public openWelcome(): void {
-        new WelcomeModal(this.app, this, {
+        (this.app as unknown as { setting?: { close?: () => void } }).setting?.close?.();
+        new FirstTimeModal(this.app, this, {
             jobs: () => this.openCommandPicker(undefined, ['jobs']),
-            setupAi: () => openSettingsSection(this, 'ai-provider', 'ai-provider'),
             browse: () => this.openCommandPicker(undefined, ['all']),
             seen: () => {
                 if (this.settings.welcomeSeen) return;
@@ -2480,10 +2460,6 @@ export default class AIOrganiserPlugin extends Plugin {
         } finally {
             statusNotice.hide();
         }
-    }
-
-    public async testConnection(): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
-        return await this.llmService.testConnection();
     }
 
     public async showConfirmationDialog(message: string): Promise<boolean> {
