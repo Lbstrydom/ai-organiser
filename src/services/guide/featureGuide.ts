@@ -16,7 +16,10 @@ import { isFeatureEnabled } from '../featureService';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 
-export const GUIDE_STEPS = ['capture', 'make', 'decide', 'file', 'find'] as const;
+/** The flow a note goes through: the diagram's boxes. */
+export const GUIDE_FLOW = ['capture', 'make', 'decide', 'file', 'find'] as const;
+/** The groups of the list: the flow, then what stands beside it. */
+export const GUIDE_STEPS = [...GUIDE_FLOW, 'apps'] as const;
 export type GuideStep = (typeof GUIDE_STEPS)[number];
 
 /** Things that have no tick of their own in the feature list: two jobs of summaries, and two settings switches. */
@@ -58,7 +61,7 @@ export const GUIDE_ITEMS = {
     flashcards: { step: 'make', jobs: ['text'] },
     'audio-narration': { step: 'make', jobs: ['read-aloud'] },
     export: { step: 'make' },
-    'ai-workspaces': { step: 'make' },
+    'ai-workspaces': { step: 'apps' },
     'inbox-sweep': { step: 'decide', jobs: ['text'], setupId: 'inbox-sweep' },
     'google-tasks-export': { step: 'decide', setupId: 'google-tasks' },
     'weekly-rhythm': { step: 'decide' },
@@ -72,10 +75,10 @@ export const GUIDE_ITEMS = {
     chat: { step: 'find', jobs: ['text'] },
     'semantic-search': { step: 'find', jobs: ['search'] },
     'visual-search': { step: 'find', jobs: ['page-pictures'] },
-    'quick-peek': { step: 'find', jobs: ['text'] },
-    'agent-index': { step: 'find', setupId: 'agent-index' },
-    'agent-connectors': { step: 'find' },
-    notebooklm: { step: 'find' },
+    'quick-peek': { step: 'make', jobs: ['text'] },
+    'agent-index': { step: 'apps', setupId: 'agent-index' },
+    'agent-connectors': { step: 'apps' },
+    notebooklm: { step: 'apps' },
 } satisfies Record<GuideItemId, GuideItem>;
 
 export type GuideNeed =
@@ -112,23 +115,22 @@ function desktopOnly(id: FeatureId): boolean {
     return actions.length > 0 && actions.every((a) => a.platform === 'desktop');
 }
 
-const firstSentence = (text: string): string => /^.*?\.(?=\s|$)/.exec(text)?.[0] ?? text;
+interface Subject { featureId: FeatureId | null; name: string; on: boolean }
 
-interface Subject { featureId: FeatureId | null; name: string; sentence: string; on: boolean }
-
+/** Every name comes from the key that names the thing elsewhere, so a rename reaches this list by itself. */
 function subject(t: Translations, settings: AIOrganiserSettings, id: GuideItemId): Subject {
     switch (id) {
         case 'youtube':
         case 'pdf': {
             const on = isFeatureEnabled(settings, 'summarize') || (id === 'pdf' && isFeatureEnabled(settings, 'translate'));
-            return { featureId: 'summarize', name: t.guide.extras[id].label, sentence: t.guide.extras[id].desc, on };
+            return { featureId: 'summarize', name: t.guide.extras[id], on };
         }
         case 'note-filing':
-            return { featureId: null, name: t.filing.settingName, sentence: firstSentence(t.filing.settingDesc), on: noteFilingOn(settings) };
+            return { featureId: null, name: t.filing.settingName, on: noteFilingOn(settings) };
         case 'weekly-rhythm':
-            return { featureId: null, name: t.rhythm.settingName, sentence: firstSentence(t.rhythm.settingDesc), on: weeklyRhythmOn(settings) };
+            return { featureId: null, name: t.rhythm.settingName, on: weeklyRhythmOn(settings) };
         default:
-            return { featureId: id, name: t.features[id].label, sentence: t.features[id].desc, on: isFeatureEnabled(settings, id) };
+            return { featureId: id, name: t.features[id].label, on: isFeatureEnabled(settings, id) };
     }
 }
 
@@ -148,11 +150,14 @@ function setupLeft(id: GuideItemId, setupId: SetupId | undefined, input: GuideIn
 function needsOf(t: Translations, input: GuideInput, id: GuideItemId, on: boolean): GuideNeed[] {
     const item: GuideItem = GUIDE_ITEMS[id];
     const needs: GuideNeed[] = [];
-    if (id === 'note-filing' || id === 'weekly-rhythm') {
-        const fed = (['capture-inbox', 'inbox-sweep', 'plaud-import'] as const).some((f) => isFeatureEnabled(input.settings, f));
-        if (!fed) needs.push({ kind: 'first', text: t.guide.need.inboxFirst });
-    }
     if (!on) needs.push({ kind: 'switch-on', text: t.guide.need.switchOn });
+    if (id === 'note-filing' || id === 'weekly-rhythm') {
+        const feeders = ['capture-inbox', 'inbox-sweep', 'plaud-import'] as const;
+        if (!feeders.some((f) => isFeatureEnabled(input.settings, f))) {
+            const [a, b, c] = feeders.map((f) => t.features[f].label);
+            needs.push({ kind: 'first', text: t.guide.need.inboxFirst.replace('{a}', a).replace('{b}', b).replace('{c}', c) });
+        }
+    }
     const facts = input.facts;
     if (facts) {
         for (const job of item.jobs ?? []) {
@@ -171,7 +176,8 @@ function needsOf(t: Translations, input: GuideInput, id: GuideItemId, on: boolea
 /** Everything the person can do, step by step, with what each still needs. */
 export function featureGuide(t: Translations, input: GuideInput): GuideEntry[] {
     const entries = (Object.keys(GUIDE_ITEMS) as GuideItemId[]).map((id) => {
-        const { featureId, name, sentence, on } = subject(t, input.settings, id);
+        const { featureId, name, on } = subject(t, input.settings, id);
+        const sentence = t.guide.sentences[id];
         const computerOnly = featureId !== null && id !== 'youtube' && id !== 'pdf' && desktopOnly(FEATURE_BY_ID[featureId].id);
         return { id, featureId, step: GUIDE_ITEMS[id].step, name, sentence, on, needs: needsOf(t, input, id, on), computerOnly };
     });

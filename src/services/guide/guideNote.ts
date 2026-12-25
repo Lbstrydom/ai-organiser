@@ -13,7 +13,7 @@ import { logger } from '../../utils/logger';
 import { findMarkedBlock, replaceMarkedBlock, type BlockMarkers } from '../../utils/ownedBlock';
 import { readAiFacts } from '../aiJobFacts';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
-import { featureGuide, guideStatus, GUIDE_STEPS, type GuideEntry } from './featureGuide';
+import { featureGuide, guideStatus, GUIDE_FLOW, GUIDE_STEPS, type GuideEntry } from './featureGuide';
 
 export const GUIDE_MARKERS: BlockMarkers = { start: '<!-- aio:guide -->', end: '<!-- /aio:guide -->', nestedPrefixes: ['<!-- aio:guide', '<!-- /aio:guide'] };
 
@@ -22,8 +22,8 @@ export const guideNotePath = (plugin: AIOrganiserPlugin): string => `${getEffect
 /** The block's text: a short intro, the flow, then one line per thing under each step. */
 export function renderGuideBlock(t: Translations, entries: readonly GuideEntry[], command: string): string {
     const g = t.guide;
-    const flow = GUIDE_STEPS.map((step, i) => `    s${i}["${g.steps[step]}"]`);
-    const arrows = GUIDE_STEPS.slice(1).map((_step, i) => `    s${i} --> s${i + 1}`);
+    const flow = GUIDE_FLOW.map((step, i) => `    s${i}["${g.steps[step]}"]`);
+    const arrows = GUIDE_FLOW.slice(1).map((_step, i) => `    s${i} --> s${i + 1}`);
     const lines = [
         GUIDE_MARKERS.start,
         g.introAsWritten.replace('{command}', command),

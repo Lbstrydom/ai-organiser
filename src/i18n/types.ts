@@ -76,7 +76,9 @@ export interface Translations {
         writtenAt: string;          // "{path}"
         steps: Record<import('../services/guide/featureGuide').GuideStep, string>;
         /** The things that have no entry of their own under `features`. */
-        extras: Record<'youtube' | 'pdf', { label: string; desc: string }>;
+        extras: Record<'youtube' | 'pdf', string>;
+        /** One sentence per thing, in a newcomer's words: what the person gets. */
+        sentences: Record<import('../services/guide/featureGuide').GuideItemId, string>;
         need: { on: string; mainAi: string; switchOn: string; inboxFirst: string; setup: string; computerOnly: string };
     };
     // Shared workflow-stage labels — the unified taxonomy vocabulary used by BOTH the

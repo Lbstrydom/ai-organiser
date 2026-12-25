@@ -34,6 +34,15 @@ describe('the list', () => {
         for (const id of Object.keys(SETUP_SPECS).filter((x) => x !== 'protected-folders')) expect(named.has(id), id).toBe(true);
     });
 
+    it('takes each name from its own key, so a rename reaches the list', () => {
+        const renamed = structuredClone(en);
+        renamed.features.kindle.label = 'New name';
+        renamed.features['capture-inbox'].label = 'Other name';
+        const entries = new Map(featureGuide(renamed, { settings: settingsWith(), facts: null }).map((e) => [e.id, e]));
+        expect(entries.get('kindle')!.name).toBe('New name');
+        expect(guideStatus(renamed, entries.get('note-filing')!)).toContain('Other name');
+    });
+
     it('lists by step', () => {
         const steps = featureGuide(en, { settings: settingsWith(), facts: null }).map((e) => GUIDE_STEPS.indexOf(e.step));
         expect(steps).toEqual([...steps].sort((a, b) => a - b));
@@ -46,7 +55,7 @@ describe('what each still needs', () => {
     });
 
     it('a feature that is off is to be switched on', () => {
-        expect(status(guide().get('web-reader'))).toBe('Off, switch it on.');
+        expect(status(guide().get('web-reader'))).toBe('Off.');
     });
 
     it('a job nobody can do names who could', () => {
@@ -88,7 +97,7 @@ describe('what each still needs', () => {
     });
 
     it('the two inbox switches need an inbox first', () => {
-        expect(status(guide().get('note-filing'))).toMatch(/^First turn on Capture inbox.*\. Off, switch it on\.$/);
+        expect(status(guide().get('note-filing'))).toBe(`Off. First turn on ${en.features['capture-inbox'].label}, ${en.features['inbox-sweep'].label} or ${en.features['plaud-import'].label}.`);
         const fed = settingsWith({ featureFlags: { 'plaud-import': true }, noteFiling: true, weeklyRhythm: true });
         expect(status(guide(fed).get('note-filing'))).toBe('On.');
         expect(status(guide(fed).get('weekly-rhythm'))).toBe('On.');
