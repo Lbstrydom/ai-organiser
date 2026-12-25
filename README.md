@@ -8,7 +8,7 @@
 
 **Drop in a URL** and get a structured summary with tags — or paste five URLs and get a single synthesized note. **Record a meeting** and walk away with structured minutes, action items in GTD format, and a Word document ready to send. **Ask "what do I know about X?"** and get answers grounded in your own vault, with citations. **Say "make me a deck about Q3 results"** and watch slides appear in a live preview, then export to PowerPoint.
 
-Everything works from a single **Command Picker** — press one hotkey, browse by category, search by keyword. No menus to memorize.
+Everything works from a single **Command Picker** — press one hotkey, pick a place, or type what you want. No menus to memorize.
 
 ---
 

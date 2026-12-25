@@ -262,28 +262,10 @@ describe('migrateOldSettings', () => {
             expect('pickerEssentialsCommandIds' in result).toBe(false);
         });
 
-        it('remaps expanded category ids (essentials→pinned, every stage and manage→all) preserving order', () => {
-            const old = { pickerExpandedCategoryIds: ['essentials', 'create', 'manage'] } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.pickerExpandedCategoryIds).toEqual(['pinned', 'all']);
-        });
-
-        it('is idempotent on the new section ids', () => {
-            const old = { pickerExpandedCategoryIds: ['pinned', 'all', 'setup'] } as any;
-            const once = migrateOldSettings(old)!;
-            expect(migrateOldSettings({ ...once } as any)!.pickerExpandedCategoryIds).toEqual(['pinned', 'all', 'setup']);
-        });
-
-        it('de-duplicates when a remap collapses two ids onto one', () => {
-            const old = { pickerExpandedCategoryIds: ['essentials', 'pinned', 'find', 'refine'] } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.pickerExpandedCategoryIds).toEqual(['pinned', 'all']);
-        });
-
-        it('leaves unrecognised expanded ids untouched (harmless — expand nothing)', () => {
-            const old = { pickerExpandedCategoryIds: ['all', 'totally-unknown'] } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.pickerExpandedCategoryIds).toEqual(['all', 'totally-unknown']);
+        it('which sections of the former window were open is dropped, and that alone', () => {
+            const result = migrateOldSettings({ pickerExpandedCategoryIds: ['pinned', 'all'], pickerAvailableExpanded: false, pickerPinnedCommandIds: ['smart-tag'] } as any)!;
+            expect(Object.keys(result).filter((k) => k.startsWith('picker'))).toEqual(['pickerPinnedCommandIds']);
+            expect(result.pickerPinnedCommandIds).toEqual(['smart-tag']);
         });
 
         it('keeps a valid pending resume and drops one this version cannot read', () => {

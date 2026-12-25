@@ -1,14 +1,10 @@
 /**
- * The action registry: one entry per public command (docs/plans/navigation-discoverability.md,
- * decision 1). Every surface that names or lists a command reads it from here: the command
- * palette (`actionName`), the picker (`buildCommandCategories`) and, later, the menus.
+ * The action registry: one entry per public command. Every surface that names or lists a command reads it from here: the command palette
+ * (`actionName`), the full window (`src/ui/fullWindow/`, places in `actionEntries.ts`), the menus and the search.
  *
  * Pure data. It imports types only and nothing from `src/commands/`, so a command module can
  * read its own name from here without a cycle. Every registered command id is either an action
  * here or listed in `HIDDEN_COMMANDS`; `tests/actionRegistry.test.ts` fails on any other.
- *
- * Generated once from the Phase 1 picker tree; edit it by hand from now on. The picker groups
- * those leaves into sections by `kind` and orders All actions by `stage`.
  */
 import type { Translations } from '../i18n/types';
 import type { FeatureId } from './features';
