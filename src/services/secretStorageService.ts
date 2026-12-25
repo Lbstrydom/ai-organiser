@@ -98,6 +98,7 @@ export class SecretStorageService implements ISecretStorageService {
 
         return Promise.resolve()
             .then(() => this.app.secretStorage.setSecret(id, value) as unknown as void)
+            .then(() => this.plugin.aiRetest?.changed(value))
             .catch(error => {
                 logger.error('Core', `SecretStorage: Failed to set secret ${id}:`, error);
                 throw error instanceof Error ? error : new Error(String(error));

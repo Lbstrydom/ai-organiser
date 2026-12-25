@@ -5,7 +5,7 @@
  * a hash of job, company, address, model and key: after a change of any of them there is no result, without anybody clearing it.
  * Nothing in here can be turned back into a key, and nothing of it is in the settings.
  */
-import type { AiFailure } from './aiFailure';
+import type { AiFailure, Unclear } from './aiFailure';
 import type { AiJobId } from './aiJobs';
 import { logger } from '../utils/logger';
 import { createContentHash } from './vector/hashUtils';
@@ -45,7 +45,7 @@ export function heard(use: AiUse, failure: AiFailure | null): void {
 }
 
 /** Only these take back that something worked: they stay until somebody changes something. */
-const LASTING: ReadonlySet<AiFailure> = new Set<AiFailure>(['key-refused', 'no-access', 'no-credit', 'model-unknown', 'not-there']);
+const LASTING: ReadonlySet<AiFailure> = new Set<AiFailure>(['key-refused', 'no-access', 'no-credit', 'model-unknown', 'not-there', 'wrong-answer', 'search-refused']);
 
 export const HEARD_KEY = 'ai-organiser-ai-heard';
 /** Far more than the jobs of one person; keeps old keys and models from piling up. */
@@ -67,6 +67,8 @@ export class AiHeardStore {
     private unsaved: Stored = {};
     /** The last reading failed. Writing then would put the few results of now in the place of all the earlier ones. */
     private unreadable = false;
+    /** Why the last test said nothing. About a moment, so it is not stored. */
+    private readonly unclear = new Map<string, Unclear>();
 
     constructor(private readonly storage: HeardStorage, private readonly now: () => number = Date.now) {}
 
@@ -94,13 +96,24 @@ export class AiHeardStore {
         return this.read()[mark] ?? null;
     }
 
-    async note(use: AiUse, failure: AiFailure | null): Promise<void> {
+    /** A test of exactly this ended without an answer that says anything. What was heard before stays. */
+    async noteUnclear(use: AiUse, why: Unclear): Promise<void> {
+        this.unclear.set(await markOf(use), why);
+    }
+
+    async unclearOf(use: AiUse): Promise<Unclear | null> {
+        return this.unclear.get(await markOf(use)) ?? null;
+    }
+
+    /** `tested`: the answer to a question that was made to prove the job, so it counts whatever was heard before. */
+    async note(use: AiUse, failure: AiFailure | null, tested = false): Promise<void> {
         const mark = await markOf(use);
+        this.unclear.delete(mark);
         // Read and written without a pause in between, so two answers at once cannot undo each other.
         const all = this.read();
         const before = all[mark];
         const at = this.now();
-        if (failure && before && !before.failure && !LASTING.has(failure)) return;
+        if (failure && !tested && before && !before.failure && !LASTING.has(failure)) return;
         if (before && (before.failure ?? null) === failure && sameDay(before.at, at)) return;
         delete all[mark];
         // The new one comes first, so it stays also when others were heard in the same moment.

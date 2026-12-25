@@ -1,7 +1,7 @@
 /**
  * "Your AI": for every job of a feature that is on, whether this person's AI can do it, what is proven, and what to do when it cannot.
  * Draws only. What does a job is in `aiJobs.ts`, what was heard in `aiHeard.ts`, the ways on in `aiAdvice.ts`; asking is `aiCheck.ts` and
- * storing `aiChoice.ts`. Nothing is asked without a click.
+ * storing `aiChoice.ts`. Nothing is asked by opening the page; what was changed is asked by `aiRetest.ts`.
  */
 import { ButtonComponent, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -9,13 +9,15 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { partsForIt, waysOn, type WayOn } from '../../services/aiAdvice';
 import { checkJobs } from '../../services/aiCheck';
 import { applyWay, prepareWay, proposeAddress, proposeAzure, type Proposal } from '../../services/aiChoice';
-import { aiFailureText } from '../../services/aiFailure';
-import { companyName, jobNeedText, mainAiName, waysFor, type AiFacts, type AiJobId, type AiWay } from '../../services/aiJobs';
+import { toldText } from '../../services/aiFailure';
+import { companyName, mainAiName, waysFor, type AiFacts, type AiJobId, type AiWay } from '../../services/aiJobs';
 import { lineOf, lookAtAi, type AiLine } from '../../services/aiLines';
+import type { Retest } from '../../services/aiRetest';
 import { KEY_PAGES } from '../../services/keyCompany';
 import { logger } from '../../utils/logger';
 import { isLikelyLocalEndpoint } from '../../utils/smallHelpers';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
+import { lineText, sentText, SIGN } from './aiResults';
 import { BaseSettingSection } from './BaseSettingSection';
 
 /** What must survive a redraw of the whole page. */
@@ -25,16 +27,15 @@ export interface YourAiMemory {
     openJob: AiJobId | null;
     /** Where the focus goes after a redraw. */
     focus: AiJobId | null;
-    /** To be asked after a redraw, because it was just given back to Azure. */
-    ask: AiJobId[];
+    /** Draws what the test after a change says. */
+    retested: ((run: Retest) => void) | null;
     /** The latest look at the settings. An older one that is still waiting for keys draws nothing and takes no question. */
     look: symbol | null;
     found: Map<AiJobId, Proposal>;
 }
 
-export const newYourAiMemory = (): YourAiMemory => ({ run: null, openJob: null, focus: null, ask: [], look: null, found: new Map() });
+export const newYourAiMemory = (): YourAiMemory => ({ run: null, openJob: null, focus: null, retested: null, look: null, found: new Map() });
 
-const SIGN = { worked: '✓', failed: '✗', untested: '?', missing: '✗', impossible: '✗', 'left-out': '–' } as const;
 const SOUND: ReadonlySet<AiJobId> = new Set<AiJobId>(['recordings', 'speakers', 'read-aloud', 'podcast']);
 
 export class YourAiSection extends BaseSettingSection {
@@ -70,13 +71,28 @@ export class YourAiSection extends BaseSettingSection {
         this.status = this.containerEl.createDiv({ cls: 'ai-organiser-first-time-status', attr: { role: 'status', 'aria-live': 'polite' } });
         this.list = this.containerEl.createDiv();
         this.list.createEl('p', { text: this.t.looking, cls: 'setting-item-description' });
-        void this.load().then((shown) => {
-            if (!shown) return undefined;
-            const { ask } = this.memory;
-            this.memory.ask = [];
-            if (this.facts && ask.length > 0) return this.check(ask);
-            return undefined;
-        }).catch((error: unknown) => logger.error('Settings', 'Your AI could not be shown', error));
+        this.memory.retested = (run) => void this.onRetest(run);
+        void this.load().catch((error: unknown) => logger.error('Settings', 'Your AI could not be shown', error));
+    }
+
+    private isAsked(job: AiJobId): boolean {
+        return this.asking.has(job) || !!this.plugin.aiRetest.now?.waiting.has(job);
+    }
+
+    /** The test after a change that was seen last. */
+    private seen: Retest | null = null;
+
+    /** A change is being tested: at the start and the end the lines are read again, in between only the one that answered. */
+    private async onRetest(run: Retest): Promise<void> {
+        if (!this.containerEl.isConnected) return;
+        if (this.seen !== run || run.waiting.size === 0) {
+            this.seen = run;
+            const at = this.typed ? null : [...this.rows].find(([, row]) => row.contains(row.ownerDocument.activeElement))?.[0];
+            if (at) this.memory.focus = at;
+            await this.load();
+            return;
+        }
+        for (const job of run.jobs) if (!run.waiting.has(job)) await this.refresh(job);
     }
 
     private stop(): void {
@@ -148,14 +164,16 @@ export class YourAiSection extends BaseSettingSection {
         if (!facts) return;
         this.head.empty();
         if (this.only) { this.head.createDiv({ cls: 'ai-organiser-your-ai-request' }); return; }
-        const running = this.asking.size > 0;
-        const row = new Setting(this.head).setName(this.introText(facts)).setDesc(this.t.checkDesc);
+        const running = this.lines.some(({ job }) => this.isAsked(job));
+        const asked = this.lines.filter((line) => line.ask).map(({ job }) => job);
+        const row = new Setting(this.head).setName(this.introText(facts));
+        if (asked.length > 0) row.setDesc(this.t.checkDesc.replace('{what}', () => sentText(this.t, asked)));
         const parts = partsForIt(this.lines, facts);
         if (parts.length > 0) {
             row.addButton((b) => b.setButtonText(this.t.requestButton.replace('{n}', String(parts.length))).onClick(() => this.showRequest()));
         }
-        if (running) row.addButton((b) => b.setButtonText(this.t.stop).onClick(() => { this.stop(); this.say(this.t.checkStopped); void this.afterCheck(true); }));
-        else if (this.lines.some((line) => line.ask?.ask)) {
+        if (running) row.addButton((b) => b.setButtonText(this.t.stop).onClick(() => { this.stop(); this.plugin.aiRetest.stop(); this.say(this.t.checkStopped); void this.afterCheck(true); }));
+        else if (asked.length > 0) {
             row.addButton((b) => {
                 b.setButtonText(this.t.check).setCta().onClick(() => void this.check(this.lines.map((line) => line.job)));
                 b.buttonEl.addClass('ai-organiser-your-ai-check');
@@ -192,7 +210,8 @@ export class YourAiSection extends BaseSettingSection {
 
     private async check(jobs: readonly AiJobId[]): Promise<void> {
         const run = this.begin();
-        const asked = this.lines.filter((line) => jobs.includes(line.job) && line.ask?.ask);
+        this.plugin.aiRetest.stop();
+        const asked = this.lines.filter((line) => jobs.includes(line.job) && line.ask);
         for (const { job } of asked) this.asking.add(job);
         this.memory.found.clear();
         this.say(this.t.checking);
@@ -203,7 +222,11 @@ export class YourAiSection extends BaseSettingSection {
             this.asking.delete(job);
             void this.refresh(job);
         });
-        if (run.signal.aborted) return;
+        if (run.signal.aborted) {
+            // The lines say that they were stopped.
+            if (this.containerEl.isConnected) for (const { job } of asked) await this.refresh(job);
+            return;
+        }
         this.memory.run = null;
         if (checked.ok) for (const found of checked.value.found) this.memory.found.set(found.job, proposeAddress(this.plugin, found));
         this.say(checked.ok ? this.t.checkDone : formatGuidance(describeError(this.plugin.t, checked.error)), checked.ok ? '' : 'bad');
@@ -231,42 +254,25 @@ export class YourAiSection extends BaseSettingSection {
 
     // ── A line ───────────────────────────────────────────────────────────────
 
-    private stateText(line: AiLine): string {
-        const { t } = this;
-        const { state, result, answer } = line;
-        const day = result ? new Date(result.at) : null;
-        const today = day?.toDateString() === new Date().toDateString();
-        const date = day?.toLocaleDateString() ?? '';
-        switch (state) {
-            case 'worked': return `${today ? t.workedToday : t.worked.replace('{date}', date)}. ${this.byText(answer.now)}`;
-            case 'failed': return `${today ? t.failedToday : t.failed.replace('{date}', date)}. ${result?.failure ? aiFailureText(this.plugin.t, result.failure) : ''}`;
-            case 'untested': return `${t.untested}. ${this.byText(answer.now)}${!line.ask?.ask || line.ask.kind === 'ping' ? ` ${t.onlyUse}` : ''}`;
-            case 'missing': return `${t.missing}. ${jobNeedText(this.plugin.t, answer)}.`;
-            case 'impossible': return `${t.impossible}. ${answer.azure ? t.impossibleAzure : ''}`;
-            default: return `${t.leftOut}.`;
-        }
-    }
-
-    private byText(now: AiWay | 'azure' | null): string {
-        if (now === 'azure') return this.t.byAzure;
-        if (!now) return '';
-        if (now.takes === 'server' || now.takes === 'consent') return this.t.byHere;
-        return (this.facts?.azure ? this.t.byChoice : this.t.by).replace('{company}', companyName(now.company, true));
-    }
-
     private drawLine(line: AiLine): void {
         const { facts, t } = this;
         if (!facts || (this.only && !this.only.includes(line.job))) return;
         const { job, state } = line;
         const old = this.rows.get(job);
         const row = this.list.createDiv({ cls: 'ai-organiser-your-ai-job', attr: { tabindex: '-1' } });
-        const asking = this.asking.has(job);
+        const asking = this.isAsked(job);
         const setting = new Setting(row).setName(this.plugin.t.aiJobs.names[job]);
         setting.nameEl.id = `ai-organiser-your-ai-${job}`;
         setting.descEl.createSpan({ text: asking ? '…' : SIGN[state], cls: 'ai-organiser-your-ai-sign', attr: { 'aria-hidden': 'true' } });
-        setting.descEl.createSpan({ text: asking ? t.checking : this.stateText(line) });
+        setting.descEl.createSpan({ text: asking ? t.checking : lineText(this.plugin.t, line, !!facts.azure) });
         setting.settingEl.addClass(`is-${asking ? 'asking' : state}`);
         const ways = asking ? [] : waysOn(line, facts, this.lines);
+        if (line.ask && !asking && (state === 'untested' || state === 'failed' || line.unclear)) {
+            setting.addButton((b) => {
+                b.setButtonText(t.test).onClick(() => { this.memory.focus = job; void this.check([job]); });
+                b.buttonEl.setAttribute('aria-describedby', setting.nameEl.id);
+            });
+        }
         if (state === 'left-out' && !asking) {
             setting.addButton((b) => b.setButtonText(t.undo).onClick(() => void this.leaveOut(job, false)));
         } else if (ways.length > 0) {
@@ -277,7 +283,10 @@ export class YourAiSection extends BaseSettingSection {
             });
             if (open) this.drawWays(row, line, ways, facts);
         }
+        const active = old?.contains(old.ownerDocument.activeElement) ? old.ownerDocument.activeElement : null;
         old?.replaceWith(row);
+        // Somebody who is writing goes on writing.
+        if (active) (row.querySelector<HTMLElement>(active.matches('input') ? 'input.has-typed-key' : 'button') ?? row).focus();
         this.rows.set(job, row);
     }
 
@@ -358,7 +367,7 @@ export class YourAiSection extends BaseSettingSection {
                 // Only when a key does the job now: the person's own server and the model on this computer have none.
                 const kept = now && now !== 'azure' && now.takes !== 'server' && now.takes !== 'consent';
                 this.wayRow(place, none ? t.wayStop.replace('{company}', companyName(now.company, true)) : t.wayAzure, none ? t.wayStopDesc : kept ? `${t.wayAzureDesc} ${t.wayAzureKept}` : t.wayAzureDesc, none ? t.stop : t.useIt, (row) => {
-                    void this.store(proposeAzure(this.plugin, job), row, !none);
+                    void this.store(proposeAzure(this.plugin, job), row);
                 });
                 return;
             }
@@ -452,16 +461,17 @@ export class YourAiSection extends BaseSettingSection {
             return;
         }
         const { told } = prepared.value;
-        if (!told) {
+        // It did the job, or the key was taken and only this test could not show more.
+        if (!told || told === 'no-video' || told === 'test-refused' || told === 'loading') {
             await this.store(prepared.value, row);
             return;
         }
         // A refused key never works; anything else can be right and only not reachable now.
-        this.wayStatus(row, `✗ ${aiFailureText(this.plugin.t, told)}`, told === 'key-refused' ? [] : [[this.t.keepUntested, () => void this.store(prepared.value, row)]]);
+        this.wayStatus(row, `✗ ${toldText(this.plugin.t, told)}`, told === 'key-refused' ? [] : [[this.t.keepUntested, () => void this.store(prepared.value, row)]]);
         done();
     }
 
-    private async store(proposal: Proposal, row: Setting, ask = false): Promise<void> {
+    private async store(proposal: Proposal, row: Setting): Promise<void> {
         row.setDisabled(true);
         const stored = await applyWay(this.plugin, proposal);
         if (!stored.ok) {
@@ -474,7 +484,6 @@ export class YourAiSection extends BaseSettingSection {
         this.memory.openJob = null;
         this.memory.focus = proposal.job;
         this.memory.found.delete(proposal.job);
-        this.memory.ask = ask ? [proposal.job] : [];
         // Other sections show the same settings.
         this.settingTab.display();
     }

@@ -6439,7 +6439,25 @@ export interface Translations {
         failedToday: string;
         failed: string;
         untested: string;
-        onlyUse: string;
+        noResult: string;
+        thisTime: string;
+        test: string;
+        testing: string;
+        tested: string;
+        sends: {
+            text: string;
+            pictures: string;
+            pdf: string;
+            recordings: string;
+            speakers: string;
+            youtube: string;
+            search: string;
+            "read-aloud": string;
+            podcast: string;
+            "web-research": string;
+            "page-pictures": string;
+            and: string;
+        };
         missing: string;
         impossible: string;
         impossibleAzure: string;

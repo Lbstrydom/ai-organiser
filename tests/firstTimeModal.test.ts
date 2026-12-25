@@ -41,7 +41,7 @@ async function open(o: { settings?: Partial<AIOrganiserSettings>; note?: string 
         workspace: { getActiveFile: () => note, getLeaf: () => ({ openFile }) },
         vault: { cachedRead: async () => o.note ?? 'Some words', getAbstractFileByPath: (path: string) => (gone.value ? null : path === note?.path ? note : null) },
     };
-    const plugin = asPlugin({ app, settings, t: en, secretStorageService: { isAvailable: () => true, getProviderKey: async () => null, getSecret: async () => null } });
+    const plugin = asPlugin({ app, settings, t: en, aiRetest: { open: () => () => undefined }, secretStorageService: { isAvailable: () => true, getProviderKey: async () => null, getSecret: async () => null } });
     const actions = { jobs: vi.fn(), browse: vi.fn(), seen: vi.fn() };
     const modal = new FirstTimeModal(app as never, plugin, actions);
     modal.open();

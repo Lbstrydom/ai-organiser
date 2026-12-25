@@ -23,6 +23,7 @@ import { logger } from '../../utils/logger';
 import { extractHost, isLikelyLocalEndpoint } from '../../utils/smallHelpers';
 import { listen, nameByHeading } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
+import { drawResults } from '../settings/aiResults';
 import { AzureConfigImportModal } from './AzureConfigImportModal';
 
 const OLLAMA_PAGE = 'https://ollama.com/download';
@@ -42,6 +43,9 @@ export class FirstTimeModal extends Modal {
     private body!: HTMLElement;
     private status!: HTMLElement;
     private buttons!: HTMLElement;
+    /** What else the AI that was just stored does. */
+    private results!: HTMLElement;
+    private leaveTests: () => void = () => undefined;
     /** Drawn again when what the person typed changed, and after a check. */
     private idleButtons: () => void = () => undefined;
     private summarised = false;
@@ -58,7 +62,9 @@ export class FirstTimeModal extends Modal {
         this.contentEl.addClass('ai-organiser-first-time');
         this.body = this.contentEl.createDiv({ cls: 'ai-organiser-setup-body' });
         this.status = this.contentEl.createDiv({ cls: 'ai-organiser-first-time-status', attr: { role: 'status', 'aria-live': 'polite' } });
+        this.results = this.contentEl.createDiv({ attr: { role: 'status', 'aria-live': 'polite' } });
         this.buttons = this.contentEl.createDiv({ cls: 'ai-organiser-setup-buttons' });
+        this.leaveTests = this.plugin.aiRetest.open((run) => void drawResults(this.plugin, this.results, run), this.contentEl.ownerDocument);
         this.titleEl.setText(this.t.title);
         const run = this.begin();
         // When it cannot be read, the doors are still the right start.
@@ -71,6 +77,7 @@ export class FirstTimeModal extends Modal {
 
     onClose(): void {
         this.end();
+        this.leaveTests();
         for (const cleanup of this.cleanups) cleanup();
         this.cleanups = [];
         this.contentEl.empty();
@@ -197,6 +204,7 @@ export class FirstTimeModal extends Modal {
     // ── Which AI ─────────────────────────────────────────────────────────────
 
     private showDoors(): void {
+        this.results.empty();
         this.view(this.t.title, () => {
             this.body.createEl('p', { text: this.t.doorsIntro });
             this.door(this.t.doorKey, this.t.doorKeyDesc, () => this.showKey());

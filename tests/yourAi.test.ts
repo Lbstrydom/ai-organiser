@@ -13,6 +13,7 @@ import { en } from '../src/i18n/en';
 import type { AiJobId } from '../src/services/aiJobs';
 import type { AIOrganiserSettingTab } from '../src/ui/settings/AIOrganiserSettingTab';
 import { newYourAiMemory, YourAiSection } from '../src/ui/settings/YourAiSection';
+import { good, reply, type Sent } from './helpers/aiServer';
 import { AZURE, AZURE_KEYS, keyOf, own, started, type Person } from './helpers/aiPerson';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 
@@ -28,10 +29,7 @@ beforeEach(() => {
     document.body.replaceChildren();
     status = 200;
     http.mockReset();
-    http.mockImplementation(async () => ({
-        status, headers: {}, text: status === 200 ? '{"choices":[{}],"content":[{}]}' : '{"error":{"message":"no"}}', arrayBuffer: new ArrayBuffer(0),
-        json: { text: 'x', data: [{ embedding: [1], index: 0 }], embedding: { values: [1] } },
-    }));
+    http.mockImplementation(async (req: Sent & { throw?: boolean }) => reply(status === 200 ? good(req) : { status, text: '{"error":{"message":"no"}}' }, req));
 });
 
 async function open(who: Person) {
@@ -74,18 +72,19 @@ describe('what a line says', () => {
         const ui = await open(GEMINI);
         expect(() => ui.row('web-research')).toThrow();
         expect(ui.state('text')).toBe(`?${t.untested}. ${t.by.replace('{company}', 'Gemini (Google)')}`);
-        expect(ui.state('pictures')).toContain(t.onlyUse);
+        expect(ui.state('pictures')).toContain(t.untested);
         expect(ui.state('recordings')).toContain(t.missing);
         expect(ui.text()).not.toContain('✓');
         expect(http).not.toHaveBeenCalled();
     });
-    it('after the check: worked, with what cannot be checked still "not tested"', async () => {
+    it('after the check no job that is set up stays without an answer', async () => {
         const ui = await open(GEMINI);
         await ui.press(t.check);
         await vi.waitFor(() => expect(ui.state('text')).toContain(`✓${t.workedToday}`));
         await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
-        expect(ui.state('search')).toContain(t.workedToday);
-        expect(ui.state('youtube')).toContain(t.untested);
+        for (const job of ['search', 'pictures', 'pdf', 'youtube', 'read-aloud'] as const) expect(ui.state(job)).toContain(t.workedToday);
+        expect(ui.text()).not.toContain(t.untested);
+        expect(ui.text()).not.toContain(t.noResult);
         expect(ui.state('recordings')).toContain(t.missing);
     });
     it('a refused key: the reason and what to do', async () => {
@@ -110,13 +109,60 @@ describe('what a line says', () => {
         await ui.press(t.tryAgain);
         expect(ui.state('text')).toContain(t.untested);
     });
+    it('an own test for a line that is not tested, and only for that job', async () => {
+        const ui = await open(GEMINI);
+        await ui.press(t.test, ui.row('pictures'));
+        await vi.waitFor(() => expect(ui.state('pictures')).toContain(t.workedToday));
+        expect(http).toHaveBeenCalledTimes(1);
+        expect(ui.state('pdf')).toContain(t.untested);
+        expect(ui.find(t.test, ui.row('pictures'))).toBeUndefined();
+        expect(document.activeElement?.closest('.ai-organiser-your-ai-job')).toBe(ui.row('pictures'));
+    });
+    it('busy after it worked: still worked, with what happened this time', async () => {
+        const ui = await open(GEMINI);
+        await ui.press(t.check);
+        await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
+        status = 503;
+        await ui.press(t.check);
+        await vi.waitFor(() => expect(ui.state('pictures')).toContain(t.thisTime));
+        await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
+        expect(ui.state('pictures')).toContain(`✓${t.workedToday}`);
+        expect(ui.state('pictures')).toContain(en.guidance['ai-busy'].message);
+    });
+    it('beside the button: exactly what these jobs send', async () => {
+        const ui = await open(GEMINI);
+        const said = ui.text();
+        for (const job of ['text', 'pictures', 'pdf', 'youtube'] as const) expect(said).toContain(t.sends[job]);
+        expect(said).not.toContain(t.sends.recordings); // nobody would do it
+        expect(said).not.toContain(t.sends['web-research']); // off
+        expect(said).not.toContain('{what}');
+    });
+    describe('pictures of pages with the company\'s Azure', () => {
+        const flags = { ...FLAGS, 'visual-search': true } as never;
+        it('no name for the model: missing, not "not tested"', async () => {
+            const ui = await open({ settings: { ...AZURE, featureFlags: flags }, secrets: AZURE_KEYS });
+            expect(ui.state('page-pictures')).toContain(t.missing);
+            expect(ui.find(t.test, ui.row('page-pictures'))).toBeUndefined();
+        });
+        it('named and tested, and it cannot: said, and it can be tested again', async () => {
+            const ui = await open({ settings: { ...AZURE, featureFlags: flags, azureCapabilities: { 'visual-embeddings': { mode: 'azure', deployment: 'embed-x' } } }, secrets: AZURE_KEYS });
+            expect(ui.state('page-pictures')).toContain(t.untested);
+            status = 400;
+            await ui.press(t.test, ui.row('page-pictures'));
+            await vi.waitFor(() => expect(ui.state('page-pictures')).toContain(`✗${t.failedToday}`));
+            expect(ui.plugin.settings.azureVisualImageProbe?.status).toBe('unsupported');
+            status = 200;
+            await ui.press(t.test, ui.row('page-pictures'));
+            await vi.waitFor(() => expect(ui.state('page-pictures')).toContain(`✓${t.workedToday}`));
+        });
+    });
     it('stop: every line is as it was', async () => {
         const ui = await open(GEMINI);
         http.mockImplementation(() => new Promise(() => undefined));
         await ui.press(t.check);
         expect(ui.state('text')).toContain(t.checking);
         await ui.press(t.stop);
-        expect(ui.state('text')).toContain(t.untested);
+        await vi.waitFor(() => expect(ui.state('text')).toContain(en.guidance['ai-test-stopped'].message));
         expect(ui.find(t.check)).toBe(document.activeElement);
     });
 });
@@ -149,7 +195,7 @@ describe('a key that is missing', () => {
         await ui.press(t.checkAndUse, ui.row('recordings'));
         await vi.waitFor(() => expect(ui.find(t.keepUntested)).toBeDefined());
         await ui.press(t.keepUntested);
-        await vi.waitFor(() => expect(ui.state('recordings')).toContain(t.failedToday));
+        await vi.waitFor(() => expect(ui.state('recordings')).toBe(`?${t.noResult} ${en.guidance['ai-busy'].message} ${en.guidance['ai-busy'].nextStep}`));
     });
     it('leaving the page while a key is asked stores nothing', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
@@ -184,17 +230,8 @@ describe('a key that is missing', () => {
         expect(ui.state('text')).toContain(t.checking);
         await ui.typeKey(ui.row('recordings'), 'sk-new');
         await ui.press(t.checkAndUse, ui.row('recordings'));
-        expect(ui.state('text')).toContain(t.untested);
+        await vi.waitFor(() => expect(ui.state('text')).toContain(en.guidance['ai-test-stopped'].message));
         expect(ui.find(t.check)).toBeDefined();
-    });
-    it('two redraws at once: one check for the key that was just chosen', async () => {
-        const ui = await open(GEMINI);
-        ui.tab.yourAi.ask = ['text'];
-        ui.tab.display();
-        ui.tab.display();
-        await flush();
-        await vi.waitFor(() => expect(ui.state('text')).toContain(t.workedToday));
-        expect(http).toHaveBeenCalledTimes(1);
     });
     it('a stored key that is refused can be replaced where it stands', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude', audioTranscriptionProvider: 'openai' }, secrets: { ...keyOf('claude'), ...keyOf('openai') } });

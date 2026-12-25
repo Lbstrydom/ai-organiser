@@ -1,0 +1,167 @@
+/**
+ * Testing what was just set up: when a key or a setting changes what does a job, that job is tested straight away.
+ *
+ * It compares what every job uses, so no field has to ask for a test and a new setting is covered by itself. Only while the settings or the
+ * set-up window are open, only for features that are on, and never while somebody is typing: half an address would get the key.
+ */
+import type AIOrganiserPlugin from '../main';
+import { logger } from '../utils/logger';
+import { askOf, checkJobs } from './aiCheck';
+import type { AiUse } from './aiHeard';
+import { AI_JOBS, JOB_FEATURES, type AiJobId } from './aiJobs';
+import { isFeatureEnabled } from './featureService';
+
+/** The tests of one change. The same object from the first news to the last. */
+export interface Retest {
+    readonly jobs: readonly AiJobId[];
+    /** Not answered yet. */
+    readonly waiting: Set<AiJobId>;
+}
+type Listener = (run: Retest) => void;
+type Uses = ReadonlyMap<AiJobId, AiUse>;
+
+/** A save writes the key and the settings one after the other. */
+const QUIET_MS = 600;
+/** Some places ask a key before they store it: that answer counts, and nothing is asked twice. */
+const JUST_NOW_MS = 10_000;
+
+const markOf = ({ company, address, model, key }: AiUse): string => JSON.stringify([company, address, model, key]);
+
+export class AiRetest {
+    private readonly listeners = new Set<Listener>();
+    /** What did the jobs when a window opened, or after the last change. */
+    private known: Promise<Uses | null> | null = null;
+    /** The key that was stored last: entering the same one again asks again. */
+    private entered = '';
+    private timer: number | null = null;
+    private typing: HTMLElement | null = null;
+    /** Something changed while somebody was typing. */
+    private wanted = false;
+    private doc: Document | null = null;
+    private run: { abort: AbortController; news: Retest } | null = null;
+    /** One comparison after the other, so that no change is seen twice or missed. */
+    private queue: Promise<void> = Promise.resolve();
+
+    constructor(private readonly plugin: AIOrganiserPlugin) {}
+
+    /** A window in which an AI is set up is open. Returns the way to leave; what was changed before that is still tested. */
+    open(listener: Listener, doc: Document): () => void {
+        if (this.listeners.size === 0) {
+            this.known = this.look();
+            this.doc = doc;
+            doc.addEventListener('input', this.onInput, true);
+            doc.addEventListener('focusout', this.onLeave, true);
+        }
+        this.listeners.add(listener);
+        return () => {
+            if (!this.listeners.delete(listener) || this.listeners.size > 0) return;
+            this.doc?.removeEventListener('input', this.onInput, true);
+            this.doc?.removeEventListener('focusout', this.onLeave, true);
+            this.typing = null;
+            const { known } = this;
+            this.known = null;
+            if (this.wanted || this.timer !== null) this.compare(known);
+        };
+    }
+
+    /** A setting or a key was stored on this device. */
+    changed(key = ''): void {
+        if (this.listeners.size === 0) return;
+        if (key) this.entered = key;
+        this.wanted = true;
+        this.wait();
+    }
+
+    /** What is being tested now, for a page that is drawn meanwhile. */
+    get now(): Retest | null {
+        return this.run?.news ?? null;
+    }
+
+    stop(): void {
+        this.run?.abort.abort();
+        this.run = null;
+    }
+
+    private readonly onInput = (event: Event): void => {
+        const field = event.target as HTMLElement;
+        if (field.matches('textarea, input:not([type="checkbox"], [type="range"], [type="radio"])')) this.typing = field;
+    };
+
+    private readonly onLeave = (): void => {
+        this.typing = null;
+        if (this.wanted) this.wait();
+    };
+
+    /** A key field that was stored with Enter is empty again. */
+    private isTyping(): boolean {
+        const field = this.typing as HTMLInputElement | null;
+        return !!field?.isConnected && !(field.type === 'password' && field.value === '');
+    }
+
+    private wait(): void {
+        if (this.timer !== null) window.clearTimeout(this.timer);
+        this.timer = window.setTimeout(() => {
+            this.timer = null;
+            if (!this.isTyping()) this.compare(null);
+        }, QUIET_MS);
+    }
+
+    /** `before`: what was known when the last window closed. */
+    private compare(before: Promise<Uses | null> | null): void {
+        this.wanted = false;
+        if (this.timer !== null) window.clearTimeout(this.timer);
+        this.timer = null;
+        const key = this.entered;
+        this.entered = '';
+        this.queue = this.queue.then(() => this.testChanged(before, key))
+            .catch((error: unknown) => logger.error('AI', 'What changed could not be tested', error));
+    }
+
+    private async testChanged(last: Promise<Uses | null> | null, key: string): Promise<void> {
+        const from = last ?? this.known;
+        const uses = await this.look();
+        const before = await from;
+        // Unknown before or now: nothing is asked on a guess.
+        if (!uses) return;
+        if (!last && this.known) this.known = Promise.resolve(uses);
+        if (!before) return;
+        const { settings, aiHeard } = this.plugin;
+        const shown = AI_JOBS.filter((job) => JOB_FEATURES[job].length === 0 || JOB_FEATURES[job].some((id) => isFeatureEnabled(settings, id)));
+        const jobs = shown.filter((job) => {
+            const use = uses.get(job);
+            const was = before.get(job);
+            return use && (!was || markOf(use) !== markOf(was) || (key !== '' && use.key === key));
+        });
+        if (jobs.length === 0) return;
+        // An older test that is still running and is not about something that changed goes on in this one.
+        const left = this.run?.news.waiting ?? new Set<AiJobId>();
+        const all = shown.filter((job) => jobs.includes(job) || (left.has(job) && uses.has(job)));
+        const waiting = new Set<AiJobId>();
+        for (const job of all) {
+            const heard = await aiHeard.of(uses.get(job) as AiUse);
+            if (!heard || Date.now() - heard.at > JUST_NOW_MS) waiting.add(job);
+        }
+        if (waiting.size === 0) return;
+        this.stop();
+        const run = { abort: new AbortController(), news: { jobs: all, waiting } };
+        this.run = run;
+        const tell = (): void => { if (this.run === run) for (const listener of this.listeners) listener(run.news); };
+        tell();
+        // Not waited for: the next change must be able to end it.
+        void checkJobs(this.plugin, [...waiting], run.abort.signal, (job) => { waiting.delete(job); tell(); }).then(() => {
+            waiting.clear();
+            tell();
+            if (this.run === run) this.run = null;
+        }).catch((error: unknown) => logger.error('AI', 'What changed could not be tested', error));
+    }
+
+    private async look(): Promise<Uses | null> {
+        try {
+            const found = await Promise.all(AI_JOBS.map(async (job) => [job, (await askOf(this.plugin, job))?.use] as const));
+            return new Map(found.filter((entry): entry is [AiJobId, AiUse] => entry[1] !== undefined));
+        } catch {
+            logger.warn('AI', 'What does the jobs could not be looked up'); // no error text: it could hold an address or a key
+            return null;
+        }
+    }
+}

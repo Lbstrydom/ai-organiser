@@ -41,6 +41,7 @@ import { rowNameKey } from './core/menuNames';
 import { aiJobAlways, aiJobFor, aiJobOfMain } from './core/actionAi';
 import type { MenuFact } from './core/menuGroups';
 import { AiFactsSnapshot } from './services/aiFactsSnapshot';
+import { AiRetest } from './services/aiRetest';
 import { readAiFacts } from './services/aiJobFacts';
 import { answerJob, jobNeedText, type AiJobAnswer } from './services/aiJobs';
 import { openThenRun } from './ui/openThenRun';
@@ -282,6 +283,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** What the text of the notes seen this session says, for the menus. */
     private readonly textMarks = new TextMarks();
     private readonly aiFacts = new AiFactsSnapshot(() => readAiFacts(this));
+    /** Tests what was just set up, while a window for that is open. */
+    public readonly aiRetest = new AiRetest(this);
     private lastUpkeepKey = '';
     /** Keeps the read-only connector's scope file true to the settings (created on first use) */
     private connectorScope: ScopePublisher | null = null;
@@ -512,6 +515,7 @@ export default class AIOrganiserPlugin extends Plugin {
         await this.applyPart('AI provider', () => this.initializeLLMService(), runner);
         // Not waited for: a menu that opens meanwhile knows nothing and claims nothing
         void this.aiFacts.changed();
+        this.aiRetest.changed();
         await this.applyPart('meeting consent', () => this.consentWatch?.(), runner);
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         await this.applyPart('newsletter playback', () => this.catchUpPlayback?.onSettingsChanged(), runner);
@@ -2131,6 +2135,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     public onunload(): void {
+        this.aiRetest.stop();
         this.livePacks?.stop();
         this.claudeImport?.stop();
         this.laterReturn?.stop();

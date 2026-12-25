@@ -31,7 +31,7 @@ const shown = (job: AiJobId, facts: AiFacts, jobs?: readonly AiJobId[], failed?:
 describe('what a line says', () => {
     const ready = answerJob('youtube', withKeys('gemini', 'gemini'));
     it('worked, failed and filled in are three things', () => {
-        expect([stateOf(ready, { at: 1 }), stateOf(ready, { at: 1, failure: 'busy' }), stateOf(ready, null)]).toEqual(['worked', 'failed', 'untested']);
+        expect([stateOf(ready, { at: 1 }), stateOf(ready, { at: 1, failure: 'busy' }), stateOf(ready, null)]).toEqual(['worked', 'untested', 'untested']);
     });
     it('missing, impossible in Azure, and left out', () => {
         expect(stateOf(answerJob('recordings', azureText()), null)).toBe('missing');

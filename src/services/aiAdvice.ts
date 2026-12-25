@@ -2,14 +2,19 @@
  * What the page "Your AI" says about a job and what a person can do about it, best way first. Pure: facts and answers in, plain values out.
  * The words are in `i18n` (`yourAi`); what can do a job is in `aiJobs.ts`.
  */
+import type { AiFailure } from './aiFailure';
 import type { Heard } from './aiHeard';
 import { azurePartOf, waysFor, type AiFacts, type AiJobAnswer, type AiJobId, type AiWay } from './aiJobs';
 
 /** `failed` was asked and did not do it; `untested` everything is filled in; `impossible` the company's Azure cannot do it, and IT cannot add it. */
 export type JobState = 'worked' | 'failed' | 'untested' | 'missing' | 'impossible' | 'left-out';
 
+/** Passing by itself: heard in real use, it says no more than a test that was too early. */
+export const momentary = (failure: AiFailure | undefined): failure is 'busy' | 'no-connection' => failure === 'busy' || failure === 'no-connection';
+
 export function stateOf(answer: AiJobAnswer, result: Heard | null, leftOut = false): JobState {
-    if (answer.now) return !result ? 'untested' : result.failure ? 'failed' : 'worked';
+    // "Busy" and "no answer" say nothing about the job.
+    if (answer.now) return !result || momentary(result.failure) ? 'untested' : result.failure ? 'failed' : 'worked';
     if (leftOut) return 'left-out';
     return answer.azure?.support === 'none' || (!answer.azure && answer.ready.length + answer.add.length === 0) ? 'impossible' : 'missing';
 }

@@ -45,7 +45,8 @@ export type VisualUnavailableReason =
 export type VisualBackendSelection =
     | { kind: 'ready'; cfg: CohereV4Config }
     | { kind: 'probe-needed'; cfg: CohereV4Config }
-    | { kind: 'unavailable'; reason: VisualUnavailableReason };
+    /** `cfg`: the company's Azure that was asked and cannot do it, so that it can be asked again. */
+    | { kind: 'unavailable'; reason: VisualUnavailableReason; cfg?: CohereV4Config };
 
 /**
  * Select the visual embedding backend for the current settings. Never throws.
@@ -58,6 +59,7 @@ export async function selectVisualBackend(plugin: AIOrganiserPlugin, hash: HashF
     if (isAzureMode(settings)) {
         const choice = capabilityChoice(plugin, 'visual-embeddings');
         if (choice.mode === 'off') return { kind: 'unavailable', reason: 'off' };
+        let refused: CohereV4Config | undefined;
 
         if (choice.mode === 'azure') {
             const res = await resolveAzureCapability(plugin, 'visual-embeddings');
@@ -80,6 +82,7 @@ export async function selectVisualBackend(plugin: AIOrganiserPlugin, hash: HashF
                 if (isProbeFresh(cached, cfg, hash)) {
                     if (cached?.status === 'supported') return { kind: 'ready', cfg };
                     // Fresh `unsupported` → fall through to the BYO fallback below.
+                    refused = cfg;
                 } else {
                     return { kind: 'probe-needed', cfg };
                 }
@@ -97,8 +100,7 @@ export async function selectVisualBackend(plugin: AIOrganiserPlugin, hash: HashF
         // choice.mode === 'byo' → native path below.
         const byoKey = await getCohereVisualApiKey(plugin);
         if (!byoKey) {
-            const probeWasRed = settings.azureVisualImageProbe?.status === 'unsupported';
-            return { kind: 'unavailable', reason: probeWasRed && choice.mode === 'azure' ? 'azure-unsupported-no-byo' : 'missing-key' };
+            return refused ? { kind: 'unavailable', reason: 'azure-unsupported-no-byo', cfg: refused } : { kind: 'unavailable', reason: 'missing-key' };
         }
         return { kind: 'ready', cfg: nativeConfig(byoKey, dim) };
     }

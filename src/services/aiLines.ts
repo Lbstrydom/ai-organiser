@@ -1,14 +1,17 @@
 /** Every AI job of the features that are on, with who does it and what was heard: what "Your AI", the pages of the settings and the privacy page show. */
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
-import { stateOf, type JobLine } from './aiAdvice';
+import { momentary, stateOf, type JobLine } from './aiAdvice';
 import { askOf, type JobAsk } from './aiCheck';
+import type { Unclear } from './aiFailure';
 import { readAiFacts } from './aiJobFacts';
 import { AI_JOBS, answerJob, JOB_FEATURES, type AiFacts, type AiJobId } from './aiJobs';
 import { isFeatureEnabled } from './featureService';
 
 export interface AiLine extends JobLine {
     ask: JobAsk | null;
+    /** Why the last question said nothing about the job. */
+    unclear?: Unclear;
 }
 export interface AiLook { facts: AiFacts; lines: AiLine[] }
 
@@ -16,7 +19,8 @@ export async function lineOf(plugin: AIOrganiserPlugin, job: AiJobId, facts: AiF
     const answer = answerJob(job, facts);
     const ask = answer.now ? await askOf(plugin, job) : null;
     const result = ask ? await plugin.aiHeard.of(ask.use) : null;
-    return { job, answer, ask, result, state: stateOf(answer, result, plugin.settings.aiJobsLeftOut?.includes(job) ?? false) };
+    const unclear = (ask && await plugin.aiHeard.unclearOf(ask.use)) ?? (momentary(result?.failure) ? result?.failure : undefined);
+    return { job, answer, ask, result, unclear, state: stateOf(answer, result, plugin.settings.aiJobsLeftOut?.includes(job) ?? false) };
 }
 
 /** Null when it cannot be read: calling a job missing because a key could not be read would be wrong. */

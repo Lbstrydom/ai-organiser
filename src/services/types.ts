@@ -195,6 +195,8 @@ export interface MultimodalOptions {
     maxTokens?: number;
     /** Overrides the summarize timeout for this request. */
     timeoutMs?: number;
+    /** A test of the job: one try, the kind of a failure in the result, and whoever tests decides what the answer is worth. */
+    test?: boolean;
 }
 
 /** The result of a multimodal request. */
@@ -206,6 +208,8 @@ export interface MultimodalResult {
     truncated?: boolean;
     /** The output budget that was sent, reported with `truncated` (an adapter may raise the requested one). */
     outputBudget?: number;
+    /** The kind of a failure, only for a test. */
+    failure?: AiFailure;
 }
 
 /**

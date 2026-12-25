@@ -7,7 +7,11 @@ import { drawReloadBanner } from './reloadBanner';
 import { SettingsFinder, type Place } from './settingsFinder';
 import { drawHome } from './settingsHome';
 import type { QuestionId } from '../../services/combinedQuestions';
+import type { Retest } from '../../services/aiRetest';
+import { drawResults } from './aiResults';
 import { newYourAiMemory } from './YourAiSection';
+
+const nameOf = (row: Element): string => (row.querySelector('.setting-item-name')?.firstChild?.textContent ?? '').trim();
 
 /** The settings: a first page with what is in use, and one page for each place (`core/settingsPlaces.ts`). */
 export class AIOrganiserSettingTab extends PluginSettingTab {
@@ -33,6 +37,12 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     /** The page that was drawn last, so that a new one starts at its top. */
     private drawn: SettingsPageId | null | undefined = undefined;
 
+    /** Leaves the tests of what is changed here. */
+    private leaveTests: (() => void) | null = null;
+    /** The row that was changed last, and the test that followed. */
+    private touched: { section: string; row: string } | null = null;
+    private tested: { run: Retest; at: { section: string; row: string } | null } | null = null;
+
     constructor(app: App, private readonly plugin: AIOrganiserPlugin) {
         super(app, plugin);
         this.finder = new SettingsFinder(plugin, this);
@@ -48,6 +58,42 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         for (const [el, draw] of Array.from(this.watchers)) if (el.isConnected) draw(); else this.watchers.delete(el);
     }
 
+    private readonly touch = (event: Event): void => {
+        const row = (event.target as Element | null)?.closest?.('.setting-item');
+        const section = row?.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId;
+        if (row && section) this.touched = { section, row: nameOf(row) };
+    };
+
+    /** The row itself; a key row gets a longer name once there is a key ("Replace …"); else the first row of its part. */
+    private rowOf(section: string, row: string): HTMLElement | undefined {
+        const rows = Array.from(this.containerEl.querySelectorAll<HTMLElement>(`[data-section-id="${section}"] .setting-item`));
+        const name = row.toLowerCase();
+        return rows.find((el) => nameOf(el) === row) ?? (name ? rows.find((el) => nameOf(el).toLowerCase().includes(name)) : undefined) ?? rows[0];
+    }
+
+    /** What was changed is being tested: said at the row that was changed, and in the lines of "Your AI". */
+    private onRetest(run: Retest): void {
+        if (this.left) return;
+        if (this.tested?.run !== run) this.tested = { run, at: this.touched };
+        this.yourAi.retested?.(run);
+        this.drawTested();
+    }
+
+    private drawTested(): void {
+        const { tested, page } = this;
+        if (!tested || !page) return;
+        const { at, run } = tested;
+        // There the line itself says it.
+        if (at?.section === 'your-ai') return;
+        let place = this.containerEl.querySelector<HTMLElement>('.ai-organiser-tested');
+        if (!place) {
+            place = this.containerEl.createDiv({ cls: 'ai-organiser-tested', attr: { role: 'status', 'aria-live': 'polite' } });
+            const beside = (at && this.rowOf(at.section, at.row)) ?? this.containerEl.querySelector('.ai-organiser-settings-page-title');
+            beside?.insertAdjacentElement('afterend', place);
+        }
+        void drawResults(this.plugin, place, run);
+    }
+
     /** Leaving the settings ends a search; the next visit starts on the first page. */
     hide(): void {
         this.left = true;
@@ -56,6 +102,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         // A key that is still being asked is not stored after the person left.
         this.yourAi.run?.abort();
         this.yourAi.openJob = null;
+        this.leaveTests?.();
+        this.leaveTests = null;
         this.showPage(null);
         this.drawn = undefined;
         this.openFolds.clear();
@@ -68,8 +116,9 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         this.target = null;
         this.openQuestions.clear();
         // What was to be asked or focused on the other page is over.
-        this.yourAi.ask = [];
         this.yourAi.focus = null;
+        this.touched = null;
+        this.tested = null;
     }
 
     go(page: SettingsPageId | null): void {
@@ -103,6 +152,10 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     /** The same, to be waited for: a change of the features is done when the page shows it. */
     render(): Promise<void> {
         this.left = false;
+        if (!this.leaveTests) {
+            this.leaveTests = this.plugin.aiRetest.open((run) => this.onRetest(run), this.containerEl.ownerDocument);
+            for (const kind of ['input', 'change', 'click']) this.containerEl.addEventListener(kind, this.touch, true);
+        }
         // The page is drawn across awaits, so two at once would draw every section twice.
         if (this.rendering) {
             this.redrawWanted = true;
@@ -144,6 +197,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         }
         if (this.left) return;
         this.drawn = id;
+        this.drawTested();
 
         // Without a focus inside, the arrow keys do not scroll the page. A section that put the focus where the person was working keeps it.
         containerEl.setAttribute('tabindex', '-1');
