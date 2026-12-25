@@ -60,8 +60,6 @@ export interface PdfProviderConfig {
     capabilityModel?: string;
     /** azure-claude only: how a service built from this config authenticates. */
     azureClaudeAuthHeader?: 'bearer' | 'api-key';
-    /** A deployment chosen for PDFs: the main service, which carries the chat model, must not answer. */
-    ownModel?: boolean;
 }
 
 /** Whether the main service can answer this PDF request as it stands. */
@@ -69,7 +67,7 @@ export function pdfUsesMainService(
     settings: { serviceType?: string; cloudServiceType?: string },
     config: PdfProviderConfig,
 ): boolean {
-    return settings.serviceType === 'cloud' && settings.cloudServiceType === config.provider && !config.ownModel;
+    return settings.serviceType === 'cloud' && settings.cloudServiceType === config.provider;
 }
 
 /** The text service for PDFs. Azure brings its own address, Claude and Gemini have a fixed one. Whoever asks for it disposes of it. */
@@ -105,8 +103,7 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
         const endpoint = resolveEndpoint('azure-claude', plugin);
         if (azureKey && endpoint) {
             // The Claude deployment, not the chat model: with GPT as main that is a GPT name.
-            const claude = effectiveAzureClaudeDeployment(plugin.settings);
-            const model = plugin.settings.azurePdfDeployment?.trim() || claude;
+            const model = effectiveAzureClaudeDeployment(plugin.settings);
             return {
                 provider: 'azure-claude',
                 apiKey: azureKey,
@@ -114,7 +111,6 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
                 endpoint,
                 capabilityModel: azureCapabilityModel(plugin.settings, 'azure-claude', model),
                 azureClaudeAuthHeader: plugin.settings.azureClaudeViaOpenAIGateway ? 'api-key' : 'bearer',
-                ...(model !== claude ? { ownModel: true } : {}),
             };
         }
         return null;
@@ -178,7 +174,7 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
             return {
                 provider: pdfProvider,
                 apiKey: dedicatedKey,
-                model: plugin.settings.pdfModel || plugin.settings.providerSettings?.[pdfProvider]?.model || ''
+                model: plugin.settings.providerSettings?.[pdfProvider]?.model || ''
             };
         }
     }

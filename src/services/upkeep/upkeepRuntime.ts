@@ -32,6 +32,7 @@ import {
 } from './upkeepService';
 import type { AttachmentFinding, InventoryCheck, Proposal, RunSummary, TaskName, UpkeepEnv } from './upkeepTasks';
 import { notPeopleFile } from '../../core/peopleFiles';
+import { FIXED } from '../../core/fixedValues';
 
 const browserClock: JobClock = {
     now: () => Date.now(),
@@ -247,10 +248,10 @@ export class UpkeepController {
         const policy: ExecutionPolicy = { allowIndexPublish: s.upkeepAutoRefreshIndex, retainResult: true, notify: trigger === 'scheduled' };
         const ctl = new AbortController();
         this.active = ctl;
-        const timer = window.setTimeout(() => ctl.abort(), s.upkeepRunCapSeconds * 1000);
+        const timer = window.setTimeout(() => ctl.abort(), FIXED.upkeepRunCapMs);
         let run: ExecutedRun;
         try {
-            run = await executeTasks(config, policy, trigger, buildEnv(this.plugin, config), makeContext(s.upkeepRunCapSeconds * 1000, () => Date.now(), ctl.signal));
+            run = await executeTasks(config, policy, trigger, buildEnv(this.plugin, config), makeContext(FIXED.upkeepRunCapMs, () => Date.now(), ctl.signal));
         } catch (e) {
             logger.error('Upkeep', 'Run failed', e);
             return err('upkeep-task-failed');
@@ -305,10 +306,10 @@ export async function previewUpkeep(plugin: AIOrganiserPlugin, draftTasks: Recor
     const s = plugin.settings;
     if (isProtectionPaused(s)) return err(PROTECTION_UNREADABLE_ERROR);
     const ctl = new AbortController();
-    const timer = window.setTimeout(() => ctl.abort(), s.upkeepRunCapSeconds * 1000);
+    const timer = window.setTimeout(() => ctl.abort(), FIXED.upkeepRunCapMs);
     try {
         const config = snapshotConfig(plugin, draftTasks);
-        return ok(await executeTasks(config, { allowIndexPublish: false, retainResult: false, notify: false }, 'preview', buildEnv(plugin, config), makeContext(s.upkeepRunCapSeconds * 1000, () => Date.now(), ctl.signal)));
+        return ok(await executeTasks(config, { allowIndexPublish: false, retainResult: false, notify: false }, 'preview', buildEnv(plugin, config), makeContext(FIXED.upkeepRunCapMs, () => Date.now(), ctl.signal)));
     } catch (e) {
         logger.error('Upkeep', 'Preview failed', e);
         return err('upkeep-task-failed');

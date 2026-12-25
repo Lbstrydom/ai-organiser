@@ -37,6 +37,7 @@ import { ContentExtractionService, ExtractedContent, ExtractionResult } from '..
 import { DocumentExtractionService } from '../src/services/documentExtractionService';
 import * as embeddedDetector from '../src/utils/embeddedContentDetector';
 import type { DetectedContent } from '../src/utils/embeddedContentDetector';
+import { FIXED } from '../src/core/fixedValues';
 
 const baseMessages = {
     operationCancelled: 'Operation cancelled',
@@ -54,7 +55,6 @@ function createPlugin(app: App, overrides: Record<string, unknown> = {}) {
         settings: {
             serviceType: 'cloud',
             cloudServiceType: 'claude',
-            youtubeGeminiModel: 'gemini-3-flash-preview',
             summarizeTimeoutSeconds: 120
         },
         pdfService: Object.create({}),
@@ -148,7 +148,7 @@ describe('resolveAllPendingContent', () => {
 
         expect(setYouTubeConfigSpy).toHaveBeenCalledWith({
             apiKey: 'gemini-key',
-            model: 'gemini-3-flash-preview',
+            model: FIXED.youtubeModel,
             timeoutMs: 120000
         });
 
@@ -220,7 +220,6 @@ describe('resolveAllPendingContent', () => {
             settings: {
                 serviceType: 'cloud',
                 cloudServiceType: 'claude',
-                youtubeGeminiModel: 'gemini-3-flash-preview',
                 summarizeTimeoutSeconds: 120,
                 summaryLanguage: 'auto'
             }
@@ -243,7 +242,6 @@ describe('resolveAllPendingContent', () => {
             settings: {
                 serviceType: 'cloud',
                 cloudServiceType: 'claude',
-                youtubeGeminiModel: 'gemini-3-flash-preview',
                 summarizeTimeoutSeconds: 120,
                 summaryLanguage: 'Chinese'
             }
@@ -391,7 +389,6 @@ describe('resolveAllPendingContent', () => {
             settings: {
                 serviceType: 'local',
                 cloudServiceType: 'claude',
-                youtubeGeminiModel: 'gemini-3-flash-preview',
                 summarizeTimeoutSeconds: 120
             }
         });
@@ -411,7 +408,6 @@ describe('resolveAllPendingContent', () => {
             settings: {
                 serviceType: 'cloud',
                 cloudServiceType: 'claude',
-                youtubeGeminiModel: 'gemini-3-flash-preview',
                 summarizeTimeoutSeconds: 120
             }
         });

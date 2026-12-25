@@ -163,7 +163,6 @@ describe('live approval record', () => {
 
     it('a pre-feature settings object gains only the live defaults', () => {
         const migrated = migrateOldSettings({});
-        expect(migrated).toMatchObject({ aiWorkspaceLiveFolder: '', aiWorkspaceLiveDelayMinutes: 5, aiWorkspaceLiveStatus: {}, aiWorkspaceLiveRevocations: [] });
-        expect(migrateOldSettings({ aiWorkspaceLiveDelayMinutes: 500 })?.aiWorkspaceLiveDelayMinutes).toBe(60);
+        expect(migrated).toMatchObject({ aiWorkspaceLiveFolder: '', aiWorkspaceLiveStatus: {}, aiWorkspaceLiveRevocations: [] });
     });
 });

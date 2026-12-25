@@ -30,7 +30,6 @@ import type { LabelledTimedTranscript } from '../../services/transcriptTypes';
 import { getConfigFolderFullPath, getMinutesOutputFullPath, getTranscriptFullPath } from '../../core/settings';
 import {
     ALL_DOCUMENT_EXTENSIONS,
-    DEFAULT_MAX_DOCUMENT_CHARS,
     MinutesStyle,
     TruncationChoice
 } from '../../core/constants';
@@ -62,6 +61,7 @@ import { sanitizeTranscriptPaste } from '../../utils/transcriptSanitizer';
 import { listen } from '../utils/domUtils';
 import { transcriptionUnavailableMessage } from '../../services/azure/resolveAzureCapability';
 import { notPeopleFile } from '../../core/peopleFiles';
+import { documentChars } from '../../core/fixedValues';
 
 // ContextDocument interface removed - using DocumentItem from DocumentHandlingController
 
@@ -3828,7 +3828,7 @@ export class MinutesCreationModal extends Modal {
      * Single source of truth for the limit value
      */
     private getMaxDocumentChars(): number {
-        return this.plugin.settings.maxDocumentChars || DEFAULT_MAX_DOCUMENT_CHARS;
+        return documentChars(this.plugin.settings.maxDocumentChars);
     }
 
     private getExcludedMessage(): string {

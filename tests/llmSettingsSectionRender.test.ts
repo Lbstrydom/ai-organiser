@@ -66,7 +66,7 @@ async function outline(fixture: string, extra: Record<string, unknown> = {}) {
 }
 
 const AZURE_ADVANCED_NAMES = [
-    az.routingMode, az.claudeViaGateway, az.maxConcurrent, az.maxRpm, az.perDeploymentRpm,
+    az.routingMode, az.claudeViaGateway, az.maxRpm, az.perDeploymentRpm,
     en.settings.azureSpeech.apiKey, en.settings.azureSpeech.maxSpeakers, en.settings.azureSpeech.strictMode,
     en.settings.azureCapabilities.youtube, en.settings.llm.debugMode,
 ];
@@ -76,7 +76,7 @@ describe('Azure-first layout', () => {
         const { all } = await outline('azure deployment-based (OpenAI main)');
         const caps = en.settings.azureCapabilities;
         expect(all.filter(Boolean)).toEqual([
-            en.settings.llm.setUp, az.firstMode,
+            en.settings.llm.setUp,
             `# ${az.groupConnection}`, az.apiKey, az.aiEndpoint, az.openAIEndpoint, az.testConfig, az.configTransfer,
             `# ${az.groupChat}`, az.mainProviderChoice, az.defaultModel, az.gptModel, az.chatDeployment,
             `# ${az.groupSearch}`, az.source, az.embeddingModel, az.embeddingsDeployment, caps.visualEmbeddings, caps.deploymentLabel,
@@ -177,11 +177,6 @@ describe('Azure-first layout', () => {
         const described = recordedSettings.filter(r => r.name === az.deployment).map(r => r.desc);
         expect(described).toContain(az.ttsDeploymentDesc);
     });
-
-    it('labels the toggle as changing the provider and model', async () => {
-        await outline('azure model-based (Claude main)');
-        expect(recordedSettings.find(r => r.name === az.firstMode)!.desc).toBe(az.firstModeDesc);
-    });
 });
 
 describe('Azure controls write the same settings as before', () => {
@@ -191,7 +186,6 @@ describe('Azure controls write the same settings as before', () => {
         [az.openAIEndpoint, 'https://o.openai.azure.com', s => s.azureOpenAIEndpoint],
         [az.routingMode, 'model-based', s => s.azureRoutingMode],
         [az.claudeViaGateway, true, s => s.azureClaudeViaOpenAIGateway],
-        [az.maxConcurrent, '7', s => String(s.azureMaxConcurrentRequests)],
         [az.maxRpm, '90', s => String(s.azureMaxRpm)],
         [en.settings.azureSpeech.region, 'swedencentral', s => s.azureSpeechRegion],
         [en.settings.azureSpeech.endpoint, 'https://r.cognitiveservices.azure.com', s => s.azureSpeechEndpoint],
@@ -212,14 +206,13 @@ describe('Azure controls write the same settings as before', () => {
 });
 
 describe('other layouts', () => {
-    it('direct cloud: provider, key and model first, endpoint under Advanced, Azure at the bottom', async () => {
+    it('direct cloud: provider, key and model first, endpoint under Advanced', async () => {
         const { all, advanced, details } = await outline('direct openai');
         const llm = en.settings.llm;
         expect(all.filter(Boolean)).toEqual([
             llm.setUp, llm.serviceType, llm.cloudProvider, llm.apiKey, llm.modelName, 'Refresh models from provider',
             llm.localWizard, en.commands.replaceModelName,
             `# ${az.advanced}`, llm.apiEndpoint, llm.debugMode,
-            `# ${az.usingAzureHeading}`, az.firstMode,
         ]);
         expect(details).toHaveLength(1);
         expect(advanced).toContain(llm.apiEndpoint);

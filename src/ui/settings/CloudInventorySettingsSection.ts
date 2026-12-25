@@ -16,7 +16,7 @@ import { logger } from '../../utils/logger';
 
 /**
  * Drive folder inventory settings: a status row, the paired folders, the script link with a
- * "Test connection" button, and a collapsed Advanced group for the traversal limits.
+ * "Test connection" button.
  */
 export class CloudInventorySettingsSection extends BaseSettingSection {
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
@@ -135,17 +135,5 @@ export class CloudInventorySettingsSection extends BaseSettingSection {
             }));
         linkProblem = this.containerEl.createDiv({ cls: 'setting-item-description ai-organiser-field-problem', attr: { role: 'alert' } });
         showLinkProblem(s.cloudInventoryScriptUrl);
-
-        const details = this.containerEl.createEl('details', { cls: 'ai-organiser-advanced-group' });
-        details.createEl('summary', { text: c.advancedTitle });
-        const num = (name: string, get: () => number, set: (n: number) => void): void => {
-            new Setting(details).setName(name).addText((tx) => tx.setValue(String(get())).onChange((v) => {
-                const n = Math.floor(Number(v));
-                if (Number.isFinite(n) && n > 0) { set(n); void this.plugin.saveSettings(); }
-            }));
-        };
-        num(c.maxFoldersName, () => s.cloudInventoryMaxFolders, (n) => { s.cloudInventoryMaxFolders = n; });
-        num(c.maxFilesName, () => s.cloudInventoryMaxFiles, (n) => { s.cloudInventoryMaxFiles = n; });
-        num(c.deadlineName, () => s.cloudInventoryDeadlineMinutes, (n) => { s.cloudInventoryDeadlineMinutes = n; });
     }
 }

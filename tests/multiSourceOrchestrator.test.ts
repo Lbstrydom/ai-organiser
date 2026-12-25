@@ -49,7 +49,6 @@ function makePlugin(app: App) {
             cloudServiceType: 'claude',
             summaryLength: 'standard',
             summaryLanguage: 'en',
-            youtubeGeminiModel: 'gemini',
             summarizeTimeoutSeconds: 120,
         },
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

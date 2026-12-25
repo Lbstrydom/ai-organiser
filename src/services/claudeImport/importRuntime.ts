@@ -20,6 +20,7 @@ import { classifyHandoff } from './handoffRoute';
 import { ImportLedgerStore } from './ledgerStore';
 import { createImportVaultPort } from './importWriter';
 import { resolveAmbiguous, runImport, type ImportReport, type ImportSnapshot, type Trigger } from './importService';
+import { FIXED } from '../../core/fixedValues';
 
 export type Ownership = 'this' | 'other' | 'none';
 
@@ -35,8 +36,6 @@ const snapshotOf = (plugin: AIOrganiserPlugin): string => JSON.stringify([
     isFeatureEnabled(plugin.settings, 'claude-import'),
     plugin.settings.claudeImportSourceFolder,
     plugin.settings.claudeImportDestination,
-    plugin.settings.claudeImportMaxKB,
-    plugin.settings.claudeImportStabilitySeconds,
     plugin.settings.claudeImportAutoMinutes,
     plugin.settings.claudeImportDeviceId,
 ]);
@@ -216,8 +215,8 @@ export class ClaudeImportRuntime {
         const snapshot: ImportSnapshot = {
             sourceFolder: s.claudeImportSourceFolder,
             destination: s.claudeImportDestination,
-            maxKB: s.claudeImportMaxKB,
-            stabilitySeconds: s.claudeImportStabilitySeconds,
+            maxKB: FIXED.importMaxKB,
+            stabilitySeconds: FIXED.importStabilitySeconds,
         };
         const gen = this.generation;
         const adapter = this.plugin.app.vault.adapter;

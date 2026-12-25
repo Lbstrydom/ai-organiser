@@ -104,7 +104,6 @@ The Bases integration enables structured metadata and dashboard generation for s
 **Bases Settings Section** ([src/ui/settings/BasesSettingsSection.ts](../../src/ui/settings/BasesSettingsSection.ts))
 - 3 toggle settings:
   - `enableStructuredMetadata`: Enable Bases integration (default: true)
-  - `includeModelInMetadata`: Add `model` property (default: true)
   - `autoDetectContentType`: Auto-detect content type from keywords (default: true)
 - Info box with usage guidance (3 bullet points)
 - Migration action button (icon: database): Calls `upgrade-metadata` command

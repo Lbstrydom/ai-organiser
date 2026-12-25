@@ -31,8 +31,8 @@ export class SummarizationSettingsSection extends BaseSettingSection {
     // Main section header
     this.createSectionHeader(t.title, 'file-text');
 
-    // Enable summarization feature toggle
-    new Setting(containerEl)
+    // On for everybody; shown only to who once turned it off, so that it can be turned on again.
+    if (!plugin.settings.enableWebSummarization) new Setting(containerEl)
       .setName(t.enableFeature || 'Enable summarization')
       .setDesc(t.enableFeatureDesc || 'Enable URL and PDF summarization commands')
       .addToggle(toggle =>
@@ -119,23 +119,6 @@ export class SummarizationSettingsSection extends BaseSettingSection {
 
     // Multi-source Documents subheader
     containerEl.createEl('h4', { text: t.multiSourceDocuments || 'Multi-source documents' });
-
-    // Multi-source max document characters
-    new Setting(containerEl)
-      .setName(t.multiSourceMaxDocumentChars || 'Maximum document size (multi-source)')
-      .setDesc(t.multiSourceMaxDocumentCharsDesc || 'Documents larger than this will be truncated or handled per setting')
-      .addText(text =>
-        text
-          .setPlaceholder('100000')
-          .setValue(String(plugin.settings.multiSourceMaxDocumentChars))
-          .onChange(value => {
-            const num = parseInt(value, 10);
-            if (!isNaN(num) && num >= 1000) {
-              plugin.settings.multiSourceMaxDocumentChars = num;
-              void plugin.saveSettings();
-            }
-          })
-      );
 
     // Multi-source oversized behavior
     new Setting(containerEl)

@@ -95,20 +95,6 @@ export class MermaidChatSettingsSection extends BaseSettingSection {
                     }),
             );
 
-        new Setting(this.containerEl)
-            .setName(t.exportScale)
-            .setDesc(t.exportScaleDesc)
-            .addSlider(slider =>
-                slider
-                    .setLimits(1, 4, 1)
-                    .setValue(this.plugin.settings.mermaidChatExportScale)
-                    .setDynamicTooltip()
-                    .onChange(value => {
-                        this.plugin.settings.mermaidChatExportScale = value;
-                        void this.plugin.saveSettings();
-                    }),
-            );
-
         // ── Experimental ──────────────────────────────────────────────────
 
         this.containerEl.createEl('h4', { text: t.settingsExperimentalTitle });

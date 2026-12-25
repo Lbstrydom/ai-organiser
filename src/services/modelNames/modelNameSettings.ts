@@ -12,8 +12,7 @@ import { logger } from '../../utils/logger';
 /** Top-level settings whose value is a name. */
 export const MODEL_NAME_KEYS = [
     'cloudModel', 'localModel', 'mobileFallbackModel', 'embeddingModel', 'azureGPTModel', 'azureClaudeModel',
-    'azurePdfDeployment', 'azureWhisperDeployment', 'flashcardModel', 'auditModel', 'quickPeekModel', 'pdfModel',
-    'youtubeGeminiModel',
+    'azureWhisperDeployment',
 ] as const;
 
 /** Top-level settings that are objects whose string values are names. */

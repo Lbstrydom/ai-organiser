@@ -3,9 +3,11 @@ import type AIOrganiserPlugin from '../../main';
 import { BaseSettingSection } from './BaseSettingSection';
 import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, modelAfterSwitch, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { DEFAULT_SETTINGS } from '../../core/settings';
 import { companyName, waysFor } from '../../services/aiJobs';
 import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
 import { renderWholeNotesRow } from './wholeNotesRow';
+import { renderStoppedModelRow } from './stoppedModelRow';
 import { renderOldIndexRow } from './oldIndexRow';
 import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { classifyEmbeddingAvailability } from '../../services/embeddings/embeddingServiceFactory';
@@ -14,6 +16,8 @@ import { LocalOnnxConsentModal } from '../modals/LocalOnnxConsentModal';
 import { logger } from '../../utils/logger';
 import { inTurn } from './saveSetting';
 import { putBack } from '../../core/settingsRollback';
+
+const OLLAMA_ADDRESS = 'http://localhost:11434';
 
 export class SemanticSearchSettingsSection extends BaseSettingSection {
     private sectionEl: HTMLElement | null = null;
@@ -216,8 +220,11 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     .onChange((value) => {
                         plugin.settings.embeddingModel = value;
                         void plugin.saveSettings();
+                        this.settingTab.display();
                     });
             });
+
+        renderStoppedModelRow(sectionEl, plugin, () => this.settingTab.display());
 
         // local-onnx: show "ready" notice instead of API key/endpoint.
         // audit-caught (M6): gating on the raw provider field alone let this
@@ -273,19 +280,17 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
 
         // Embedding Endpoint (for Ollama or custom endpoints)
         if (plugin.settings.embeddingProvider === 'ollama') {
+            // The same address as the one of a local main AI: that is what the search reads.
             new Setting(sectionEl)
-                .setName(t.settings.semanticSearch.embeddingEndpoint.name)
-                .setDesc(t.settings.semanticSearch.embeddingEndpoint.description)
-                .addText(text => {
-                    const endpointPlaceholder = 'http://localhost:11434';
-                    return text
-                        .setPlaceholder(endpointPlaceholder)
-                        .setValue(plugin.settings.embeddingEndpoint)
-                        .onChange((value) => {
-                            plugin.settings.embeddingEndpoint = value;
-                            void plugin.saveSettings();
-                        });
-                });
+                .setName(t.settings.semanticSearch.ollamaAddress.name)
+                .setDesc(t.settings.semanticSearch.ollamaAddress.description)
+                .addText(text => text
+                    .setPlaceholder(OLLAMA_ADDRESS)
+                    .setValue(plugin.settings.localEndpoint)
+                    .onChange((value) => {
+                        plugin.settings.localEndpoint = value.trim();
+                        void plugin.saveSettings();
+                    }));
 
             // Local Setup Wizard button
             new Setting(sectionEl)
@@ -323,12 +328,14 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                 .onChange((value) => {
                     plugin.settings.indexAttachmentText = value;
                     void plugin.saveSettings();
+                    this.settingTab.display();
                 }));
-        new Setting(sectionEl)
+        // Everything is read in a new install. Who has a lower limit keeps it, because a higher one sends more, and can raise it here.
+        if (plugin.settings.indexAttachmentText && plugin.settings.maxAttachmentCharsPerNote < DEFAULT_SETTINGS.maxAttachmentCharsPerNote) new Setting(sectionEl)
             .setName(t.settings.semanticSearch.maxAttachmentCharsPerNote.name)
             .setDesc(t.settings.semanticSearch.maxAttachmentCharsPerNote.description)
             .addText(text => text
-                .setPlaceholder('50000')
+                .setPlaceholder(DEFAULT_SETTINGS.maxAttachmentCharsPerNote.toString())
                 .setValue(plugin.settings.maxAttachmentCharsPerNote.toString())
                 .onChange((value) => {
                     const n = parseInt(value, 10);
@@ -393,36 +400,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                 });
         }
 
-        // Chunk size
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.chunkSize.name)
-            .setDesc(t.settings.semanticSearch.chunkSize.description)
-            .addText(text => text
-                .setPlaceholder('2000')
-                .setValue(plugin.settings.chunkSize.toString())
-                .onChange((value) => {
-                    const numValue = parseInt(value);
-                    if (!isNaN(numValue) && numValue > 0) {
-                        plugin.settings.chunkSize = numValue;
-                        void plugin.saveSettings();
-                    }
-                }));
-
-        // Chunk overlap
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.chunkOverlap.name)
-            .setDesc(t.settings.semanticSearch.chunkOverlap.description)
-            .addText(text => text
-                .setPlaceholder('200')
-                .setValue(plugin.settings.chunkOverlap.toString())
-                .onChange((value) => {
-                    const numValue = parseInt(value);
-                    if (!isNaN(numValue) && numValue >= 0) {
-                        plugin.settings.chunkOverlap = numValue;
-                        void plugin.saveSettings();
-                    }
-                }));
-
         renderWholeNotesRow(sectionEl, plugin);
         renderOldIndexRow(sectionEl, plugin);
 
@@ -441,28 +418,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
 
         // === RAG Settings ===
         sectionEl.createEl('h3', { text: t.settings.semanticSearch.rag.title });
-
-        // Enable Vault Chat
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.enableVaultChat.name)
-            .setDesc(t.settings.semanticSearch.enableVaultChat.description)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.enableVaultChat)
-                .onChange((value) => {
-                    plugin.settings.enableVaultChat = value;
-                    void plugin.saveSettings();
-                    // Refresh to show/hide RAG options
-                    void this.display();
-                }));
-
-        // Only show RAG options if Vault Chat is enabled
-        if (!plugin.settings.enableVaultChat) {
-            sectionEl.createEl('p', {
-                text: t.settings.semanticSearch.enableVaultChatForRag,
-                cls: 'setting-item-description mod-warning'
-            });
-            return;
-        }
 
         // Chat export folder
         new Setting(sectionEl)
@@ -489,17 +444,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                         plugin.settings.ragContextChunks = numValue;
                         void plugin.saveSettings();
                     }
-                }));
-
-        // Include metadata in RAG context
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.ragIncludeMetadata.name)
-            .setDesc(t.settings.semanticSearch.ragIncludeMetadata.description)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.ragIncludeMetadata)
-                .onChange((value) => {
-                    plugin.settings.ragIncludeMetadata = value;
-                    void plugin.saveSettings();
                 }));
 
         new Setting(sectionEl)

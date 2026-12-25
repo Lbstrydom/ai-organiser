@@ -31,7 +31,6 @@ function createMockPlugin(opts?: {
         settings: {
             serviceType: opts?.serviceType ?? 'cloud',
             cloudServiceType: opts?.cloudServiceType ?? 'openai',
-            flashcardProvider: 'main',
             flashcardModel: ''
         },
         secretStorageService: {

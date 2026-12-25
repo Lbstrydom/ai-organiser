@@ -51,6 +51,7 @@ import {
     AudioWorkflowProgress,
     ResolvedTranscriptionConfig
 } from '../services/audioTranscriptionService';
+import { FIXED } from '../core/fixedValues';
 
 /**
  * Processed source tracking for translate orchestrator
@@ -864,7 +865,7 @@ async function extractAndTranslateYouTube(
     const transcriptResult = await transcribeYouTubeWithGemini(
         url,
         geminiKey,
-        plugin.settings.youtubeGeminiModel,
+        FIXED.youtubeModel,
         plugin.settings.summarizeTimeoutSeconds * 1000
     );
 
@@ -878,7 +879,7 @@ async function extractAndTranslateYouTube(
             url,
             geminiKey,
             prompt,
-            plugin.settings.youtubeGeminiModel,
+            FIXED.youtubeModel,
             plugin.settings.summarizeTimeoutSeconds * 1000
         );
 

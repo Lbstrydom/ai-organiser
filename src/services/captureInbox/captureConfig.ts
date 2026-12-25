@@ -8,11 +8,12 @@ import { normalisePath, rewriteOnRename, isProtectionPaused, PROTECTION_UNREADAB
 import { propertiesAreReadable } from '../inboxSweep/sweepGuard';
 import { validateCaptureSetup } from './capturePolicy';
 import type { CaptureConfig } from './captureTypes';
+import { FIXED } from '../../core/fixedValues';
 
 type SettingsSlice = Pick<
     AIOrganiserSettings,
     | 'sweepInboxFolders' | 'captureDestinationRoot' | 'captureSince' | 'captureOnOpen' | 'captureOnOpenMaxPerRun' | 'captureMaxPerRun'
-    | 'captureMaxAttachmentMB' | 'captureMinWords' | 'captureDigitiseImages' | 'captureMaxImagesPerCapture' | 'captureMaxTextChars'
+    | 'captureMaxAttachmentMB' | 'captureDigitiseImages' | 'captureMaxImagesPerCapture' | 'captureMaxTextChars'
     | 'captureStabilitySeconds' | 'captureRequireMarker'
 >;
 
@@ -28,7 +29,7 @@ export function readCaptureConfig(s: SettingsSlice): CaptureConfig {
         onOpenMaxPerRun: s.captureOnOpenMaxPerRun,
         maxPerRun: s.captureMaxPerRun,
         maxAttachmentBytes: s.captureMaxAttachmentMB * 1024 * 1024,
-        minWords: s.captureMinWords,
+        minWords: FIXED.captureWords,
         digitiseImages: s.captureDigitiseImages,
         maxImagesPerCapture: s.captureMaxImagesPerCapture,
         maxTextChars: s.captureMaxTextChars,

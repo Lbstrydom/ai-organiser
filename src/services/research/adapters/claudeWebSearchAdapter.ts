@@ -12,7 +12,7 @@
 import { requestUrl } from 'obsidian';
 import { AiRequestError, aiFailureOf, failureIn } from '../../aiFailure';
 import { heard, type AiUse } from '../../aiHeard';
-import type { SearchProvider, SearchResult, SearchOptions, ClaudeWebSearchResponse, ParsedCitation, ClaudeWebSearchStreamCallbacks, SearchConstraintReport } from '../researchTypes';
+import type { SearchProvider, SearchResult, SearchOptions, ClaudeWebSearchResponse, ParsedCitation, SearchConstraintReport } from '../researchTypes';
 import { applyDateRange, mergeConstraintReports } from '../dateRangeFilter';
 import { classifyUrlSource, extractDomain } from '../../../utils/urlUtils';
 import { ACADEMIC_DOMAINS } from '../academicUtils';
@@ -24,24 +24,6 @@ import { logger } from '../../../utils/logger';
 import { abortableSleep } from '../../../utils/abortableSleep';
 import { withAzureLease, buildAzureClaudeDeploymentKey } from '../../azure/azureRequestPacer';
 import { parseAzureRateLimitHeaders, logAzureRateLimitHeaders } from '../../azure/azureRateLimitHeaders';
-
-/** Internal state tracked during SSE stream parsing. */
-interface StreamState {
-    currentBlockIndex: number;
-    currentBlockType: string | null;
-    searchResults: SearchResult[];
-    textParts: string[];
-    citations: ParsedCitation[];
-    searchQueries: string[];
-    rawContent: unknown[];
-    inputJsonBuffer: string;
-    currentTextBlock: { text: string; citations: unknown[] } | null;
-    currentServerToolUse: { id: string; name: string; input: unknown } | null;
-    currentSearchToolResult: unknown;
-    usage: { inputTokens: number; outputTokens: number; searchRequests: number };
-    stopReason: string | null;
-    lastSearchResultBlockIndex: number;
-}
 
 /** Shared options for all Claude Web Search methods. */
 export type ClaudeWebSearchOptions = SearchOptions & {
@@ -100,17 +82,7 @@ function resolveLatestSonnetSentinel(requested: string, azure: boolean, chosen?:
 function isDynamicToolRejection(error: unknown): boolean {
     const message = error instanceof Error ? error.message : '';
     return /web_search_20260209|code[_-]execution/i.test(message)
-        && /not supported|unsupported|not available|not enabled/i.test(message);
-}
-
-/** The provider's own error text from a failed streaming response, or '' when it has none. */
-async function readErrorMessage(response: Response): Promise<string> {
-    try {
-        const parsed = await response.json() as { error?: { message?: unknown } };
-        return typeof parsed.error?.message === 'string' ? parsed.error.message : '';
-    } catch {
-        return '';
-    }
+        && /not supported|unsupported|not available|not enabled|expected tags|unexpected value/i.test(message);
 }
 
 export class ClaudeWebSearchAdapter implements SearchProvider {
@@ -123,7 +95,6 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
             /** The model behind `model` when that is a custom Azure deployment name. */
             capabilityModel?: string;
             maxSearches?: number;
-            useDynamicFiltering?: boolean;
             /**
              * Azure AI Foundry endpoint base (e.g.
              * https://<your-resource>.services.ai.azure.com). When set, the adapter
@@ -237,41 +208,6 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
     }
 
     /**
-     * Streaming search + synthesis call.
-     * Uses native fetch() for SSE streaming (requestUrl doesn't support ReadableStream).
-     * Reconstructs full content blocks in rawContent for pause_turn continuation fidelity.
-     */
-    async searchAndSynthesizeStream(
-        question: string,
-        options?: ClaudeWebSearchOptions,
-        callbacks?: ClaudeWebSearchStreamCallbacks,
-        signal?: AbortSignal,
-    ): Promise<ClaudeWebSearchResponse> {
-        return this.withToolFallback(options, { stream: true, messages: [{ role: 'user', content: question }] },
-            (headers, body) => this.runStreamLoop(headers, body, callbacks, signal));
-    }
-
-    /**
-     * Streaming continuation for a paused research turn.
-     * Same as continueSearch() but with SSE streaming.
-     */
-    async continueSearchStream(
-        originalQuestion: string,
-        pausedContent: unknown[],
-        options?: ClaudeWebSearchOptions,
-        callbacks?: ClaudeWebSearchStreamCallbacks,
-        signal?: AbortSignal,
-    ): Promise<ClaudeWebSearchResponse> {
-        const messages = [
-            { role: 'user', content: originalQuestion },
-            { role: 'assistant', content: pausedContent },
-            { role: 'user', content: 'Please continue.' },
-        ];
-        return this.withToolFallback(options, { stream: true, messages },
-            (headers, body) => this.runStreamLoop(headers, body, callbacks, signal));
-    }
-
-    /**
      * Multi-turn search: send a follow-up question with full conversation history.
      * Enables Claude to reference previous search results via encrypted_content/encrypted_index.
      */
@@ -281,19 +217,6 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
     ): Promise<ClaudeWebSearchResponse> {
         return this.withToolFallback(options, { messages },
             (headers, body) => this.sendNonStreaming(headers, body, 'Claude Web Search multi-turn failed', options?.signal));
-    }
-
-    /**
-     * Streaming multi-turn search with full conversation history.
-     */
-    async searchAndSynthesizeMultiTurnStream(
-        messages: Array<{ role: string; content: unknown }>,
-        options?: ClaudeWebSearchOptions,
-        callbacks?: ClaudeWebSearchStreamCallbacks,
-        signal?: AbortSignal,
-    ): Promise<ClaudeWebSearchResponse> {
-        return this.withToolFallback(options, { stream: true, messages },
-            (headers, body) => this.runStreamLoop(headers, body, callbacks, signal));
     }
 
     /** Set once the server has refused the dynamic-filtering tool, so later calls skip it. */
@@ -507,7 +430,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         return parts.join(' ');
     }
 
-    // ═══ STREAMING INTERNALS ═══
+    // ═══ REQUEST INTERNALS ═══
 
     /** Send a non-streaming request and parse the response.
      *
@@ -603,7 +526,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         return key ? headers[key] : undefined;
     }
 
-    /** Build shared request parts (headers, body without messages) for both streaming and non-streaming. */
+    /** Build shared request parts (headers, body without messages). */
     private async buildRequestParts(options?: ClaudeWebSearchOptions): Promise<{ headers: Record<string, string>; body: Record<string, unknown>; apiKey: string }> {
         const apiKey = await this.getApiKey();
         if (!apiKey) throw new Error('Claude API key not configured for web search');
@@ -617,11 +540,10 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         // hardcoded static registry as fallback.
         const model = this.resolvedModel;
         // Dynamic filtering (web_search_20260209 + the code-execution-web-tools
-        // beta header) is asked for when the model and the user's toggle allow it.
+        // beta header) is asked for when the model can do it.
         // Some deployments refuse it (Azure-hosted Claude offers only the basic
         // tool); withToolFallback handles that.
         const useDynamic = !this.dynamicToolRejected
-            && this.options.useDynamicFiltering !== false
             && claudeSupportsDynamicWebSearch(this.options.capabilityModel || model);
         const toolType = useDynamic ? TOOL_VERSION_DYNAMIC : TOOL_VERSION_BASIC;
         const tool = this.buildToolDefinition(toolType, options);
@@ -653,256 +575,4 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         return { headers, body, apiKey };
     }
 
-    /** Execute an SSE streaming request and parse events into a ClaudeWebSearchResponse. */
-    private async runStreamLoop(
-        headers: Record<string, string>,
-        body: Record<string, unknown>,
-        callbacks?: ClaudeWebSearchStreamCallbacks,
-        signal?: AbortSignal,
-    ): Promise<ClaudeWebSearchResponse> {
-        // SSE streaming requires native fetch(); requestUrl doesn't support ReadableStream
-        const doFetch = (): Promise<Response> => window.fetch(this.messagesUrl, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(body),
-            signal,
-        });
-        // Azure: admission-ONLY lease — covers just the initial fetch + status read so
-        // the RPM start is counted, then it releases; the SSE body streams un-leased
-        // (never ties up a concurrency slot for the stream's life).
-        const pacerKey = this.azureClaudeKey();
-        const response = pacerKey ? await withAzureLease(pacerKey, signal, doFetch) : await doFetch();
-
-        if (!response.ok) {
-            const detail = await readErrorMessage(response);
-            throw new AiRequestError(`Claude Web Search streaming failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`, aiFailureOf(response.status, detail));
-        }
-
-        const state = this.createStreamState();
-        const reader = response.body!.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        try {
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
-                for (const line of lines) {
-                    this.parseStreamingLine(line, state, callbacks);
-                }
-            }
-            // Process remaining buffer
-            if (buffer.trim()) {
-                this.parseStreamingLine(buffer, state, callbacks);
-            }
-        } finally {
-            reader.releaseLock();
-        }
-
-        return this.assembleStreamResponse(state);
-    }
-
-    private createStreamState(): StreamState {
-        return {
-            currentBlockIndex: -1,
-            currentBlockType: null,
-            searchResults: [],
-            textParts: [],
-            citations: [],
-            searchQueries: [],
-            rawContent: [],
-            inputJsonBuffer: '',
-            currentTextBlock: null,
-            currentServerToolUse: null,
-            currentSearchToolResult: null,
-            usage: { inputTokens: 0, outputTokens: 0, searchRequests: 0 },
-            stopReason: null,
-            lastSearchResultBlockIndex: -1,
-        };
-    }
-
-    /** Parse a single SSE line and update stream state. */
-    parseStreamingLine(line: string, state: StreamState, callbacks?: ClaudeWebSearchStreamCallbacks): void {
-        if (!line.startsWith('data: ')) return;
-        const data = line.slice(6).trim();
-        if (!data || data === '[DONE]') return;
-
-        let parsed: Record<string, unknown>;
-        try { parsed = JSON.parse(data); } catch { return; }
-
-        switch (parsed.type) {
-            case 'message_start':
-                this.handleMessageStart(parsed, state);
-                break;
-            case 'content_block_start':
-                this.handleContentBlockStart(parsed, state, callbacks);
-                break;
-            case 'content_block_delta':
-                this.handleContentBlockDelta(parsed, state, callbacks);
-                break;
-            case 'content_block_stop':
-                this.handleContentBlockStop(state, callbacks);
-                break;
-            case 'message_delta':
-                this.handleMessageDelta(parsed, state);
-                break;
-        }
-    }
-
-    private handleMessageStart(data: Record<string, unknown>, state: StreamState): void {
-        const message = data.message as Record<string, unknown> | undefined;
-        if (!message) return;
-        const usage = message.usage as Record<string, unknown> | undefined;
-        if (usage) {
-            state.usage.inputTokens = (usage.input_tokens as number) || 0;
-        }
-    }
-
-    private handleContentBlockStart(data: Record<string, unknown>, state: StreamState, callbacks?: ClaudeWebSearchStreamCallbacks): void {
-        state.currentBlockIndex = (data.index as number) ?? state.currentBlockIndex + 1;
-        const block = data.content_block as Record<string, unknown> | undefined;
-        if (!block) return;
-        const blockType = block.type as string;
-        state.currentBlockType = blockType;
-
-        if (blockType === 'server_tool_use') {
-            state.currentServerToolUse = {
-                id: (block.id as string) || '',
-                name: (block.name as string) || '',
-                input: {},
-            };
-            state.inputJsonBuffer = '';
-        } else if (blockType === 'web_search_tool_result') {
-            state.lastSearchResultBlockIndex = state.rawContent.length;
-            // Extract search results from the block immediately
-            if (Array.isArray(block.content)) {
-                const prevCount = state.searchResults.length;
-                this.extractSearchResults(block.content, state.searchResults);
-                // Only emit newly added results, not all accumulated
-                for (let i = prevCount; i < state.searchResults.length; i++) {
-                    callbacks?.onSearchResult?.(state.searchResults[i]);
-                }
-            }
-            // Store full block for rawContent (pause_turn fidelity)
-            state.currentSearchToolResult = block;
-        } else if (blockType === 'text') {
-            state.currentTextBlock = { text: '', citations: [] };
-        }
-    }
-
-    private handleContentBlockDelta(data: Record<string, unknown>, state: StreamState, callbacks?: ClaudeWebSearchStreamCallbacks): void {
-        const delta = data.delta as Record<string, unknown> | undefined;
-        if (!delta) return;
-        const deltaType = delta.type as string;
-
-        if (deltaType === 'input_json_delta' && state.currentBlockType === 'server_tool_use') {
-            state.inputJsonBuffer += (delta.partial_json as string) || '';
-        } else if (deltaType === 'text_delta' && state.currentTextBlock) {
-            const text = (delta.text as string) || '';
-            state.currentTextBlock.text += text;
-            // Only fire text chunk callback for text after search results (preamble filtering).
-            // When no search results seen yet (index === -1), this is preamble — suppress.
-            if (state.lastSearchResultBlockIndex >= 0 && state.rawContent.length > state.lastSearchResultBlockIndex) {
-                callbacks?.onTextChunk?.(text);
-            }
-        } else if (deltaType === 'citations_delta' && state.currentTextBlock) {
-            // Anthropic SSE delivers citations as individual deltas during the text block.
-            const citation = delta.citation as Record<string, unknown> | undefined;
-            if (citation) {
-                state.currentTextBlock.citations.push(citation);
-            }
-        }
-    }
-
-    private handleContentBlockStop(state: StreamState, callbacks?: ClaudeWebSearchStreamCallbacks): void {
-        if (state.currentBlockType === 'server_tool_use' && state.currentServerToolUse) {
-            this.finalizeServerToolUseBlock(state, callbacks);
-        } else if (state.currentBlockType === 'web_search_tool_result' && state.currentSearchToolResult) {
-            state.rawContent.push(state.currentSearchToolResult);
-            state.currentSearchToolResult = null;
-        } else if (state.currentBlockType === 'text' && state.currentTextBlock) {
-            this.finalizeTextBlock(state);
-        }
-        state.currentBlockType = null;
-    }
-
-    private finalizeServerToolUseBlock(state: StreamState, callbacks?: ClaudeWebSearchStreamCallbacks): void {
-        try {
-            const input = JSON.parse(state.inputJsonBuffer || '{}');
-            state.currentServerToolUse!.input = input;
-            if (input.query) {
-                state.searchQueries.push(input.query);
-                callbacks?.onSearchQuery?.(input.query);
-            }
-        } catch { /* partial JSON — best effort */ }
-        state.rawContent.push({
-            type: 'server_tool_use',
-            id: state.currentServerToolUse!.id,
-            name: state.currentServerToolUse!.name,
-            input: state.currentServerToolUse!.input,
-        });
-        state.currentServerToolUse = null;
-        state.inputJsonBuffer = '';
-    }
-
-    private finalizeTextBlock(state: StreamState): void {
-        // Only include text after search results in synthesis (preamble filtering).
-        // When no search results seen (index === -1), all text blocks have no search context yet.
-        const isAfterSearchResults = state.lastSearchResultBlockIndex >= 0
-            && state.rawContent.length > state.lastSearchResultBlockIndex;
-
-        if (isAfterSearchResults) {
-            state.textParts.push(state.currentTextBlock!.text);
-        }
-
-        const rawTextBlock: Record<string, unknown> = {
-            type: 'text',
-            text: state.currentTextBlock!.text,
-        };
-        if (state.currentTextBlock!.citations.length > 0) {
-            rawTextBlock.citations = state.currentTextBlock!.citations;
-            if (isAfterSearchResults) {
-                this.extractCitations(rawTextBlock, state.citations, state.searchResults);
-            }
-        }
-        state.rawContent.push(rawTextBlock);
-        state.currentTextBlock = null;
-    }
-
-    private handleMessageDelta(data: Record<string, unknown>, state: StreamState): void {
-        const delta = data.delta as Record<string, unknown> | undefined;
-        if (delta?.stop_reason) {
-            state.stopReason = delta.stop_reason as string;
-        }
-        const usage = data.usage as Record<string, unknown> | undefined;
-        if (usage) {
-            state.usage.outputTokens = (usage.output_tokens as number) || state.usage.outputTokens;
-        }
-        // Extract server_tool_use search count from usage if available
-        const serverToolUse = (usage ?? delta)
-            ?.server_tool_use as Record<string, unknown> | undefined;
-        if (serverToolUse?.web_search_requests) {
-            state.usage.searchRequests = serverToolUse.web_search_requests as number;
-        }
-    }
-
-    /** Convert stream state into a ClaudeWebSearchResponse. */
-    private assembleStreamResponse(state: StreamState): ClaudeWebSearchResponse {
-        this.assignCitationScores(state.citations, state.searchResults);
-        return {
-            searchResults: state.searchResults,
-            synthesis: state.textParts.join(''),
-            citations: state.citations,
-            searchCount: state.usage.searchRequests,
-            usage: {
-                inputTokens: state.usage.inputTokens,
-                outputTokens: state.usage.outputTokens,
-            },
-            paused: state.stopReason === 'pause_turn',
-            rawContent: state.rawContent,
-        };
-    }
 }

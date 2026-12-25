@@ -246,13 +246,11 @@ export class UnifiedChatModal extends Modal {
         }
 
         // Initialize compaction service
-        if (this.plugin.settings.chatAutoCompaction) {
-            this.compactionService = new ConversationCompactionService({
-                provider: this.plugin.settings.cloudServiceType,
-                model: mainCapabilityModel(this.plugin.settings),
-                summarize: async (prompt: string) => summarizeText(pluginContext(this.plugin), prompt),
-            });
-        }
+        this.compactionService = new ConversationCompactionService({
+            provider: this.plugin.settings.cloudServiceType,
+            model: mainCapabilityModel(this.plugin.settings),
+            summarize: async (prompt: string) => summarizeText(pluginContext(this.plugin), prompt),
+        });
 
         // Show resume picker if persistence is enabled and data exists.
         // H4: await pruning first so the picker's listRecent() never races
@@ -956,7 +954,7 @@ export class UnifiedChatModal extends Modal {
 
         const gen = this.requestGeneration = nextGeneration(this.requestGeneration);
         let history: string;
-        if (this.compactionService && this.plugin.settings.chatAutoCompaction && this.activeMode) {
+        if (this.compactionService && this.activeMode) {
             history = await this.compactionService.formatHistory(this.activeMode, this.getActiveHistory());
             if (isStaleGeneration(gen, this.requestGeneration)) return;
         } else {
@@ -1327,7 +1325,6 @@ export class UnifiedChatModal extends Modal {
                 addAssistantMessage: (content) => this.addMessage({
                     role: 'assistant', content, timestamp: Date.now(),
                 }),
-                updateAssistantMessage: (content) => this.updateLastAssistantMessageContent(content),
                 addSystemNotice: (content) => this.addMessage({
                     role: 'system', content, timestamp: Date.now(),
                 }),

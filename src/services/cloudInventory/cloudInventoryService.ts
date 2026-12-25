@@ -32,6 +32,7 @@ import {
     type InventoryListing,
     type RenderLabels,
 } from './inventoryBlock';
+import { FIXED } from '../../core/fixedValues';
 
 // ─── Configuration identity ──────────────────────────────────────────────────
 
@@ -328,7 +329,7 @@ export function makeLister(plugin: AIOrganiserPlugin, secret: string, signal?: A
         listDriveTree({
             rootFolderId: pair.driveFolderId,
             fetchPage: makeFetchPage(url, secret, signal),
-            limits: { maxFolders: s.cloudInventoryMaxFolders, maxFiles: s.cloudInventoryMaxFiles, deadlineMs: s.cloudInventoryDeadlineMinutes * 60_000 },
+            limits: { maxFolders: FIXED.inventoryMaxFolders, maxFiles: FIXED.inventoryMaxFiles, deadlineMs: FIXED.inventoryDeadlineMs },
             signal,
         });
 }

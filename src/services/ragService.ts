@@ -92,7 +92,7 @@ export class RAGService {
     ): Promise<RAGContext> {
         const {
             maxChunks = this.settings.ragContextChunks || 5,
-            includeMetadata = this.settings.ragIncludeMetadata ?? true,
+            includeMetadata = true,
             minSimilarity = DEFAULT_MIN_SIMILARITY,
             excludeCurrentFile = false,
             folderScope

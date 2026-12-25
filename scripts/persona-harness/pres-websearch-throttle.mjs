@@ -54,7 +54,6 @@ const profile = await page.evaluate(() => {
     return {
         cloudServiceType: p?.settings?.cloudServiceType,
         azureMaxRpm: p?.settings?.azureMaxRpm,
-        azureMaxConcurrentRequests: p?.settings?.azureMaxConcurrentRequests,
         researchProvider: p?.settings?.researchProvider,
         providerMode: p?.providerProfile?.mode,
     };

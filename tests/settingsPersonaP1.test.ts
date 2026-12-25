@@ -71,23 +71,20 @@ describe('settings redraws', () => {
     });
 });
 
-describe('Azure provider without Azure-first mode', () => {
+describe('Azure provider', () => {
     for (const name of ['azure model-based (Claude main)', 'azure deployment-based (OpenAI main)']) {
         it(`shows the connection and model fields and the provider choice: ${name}`, async () => {
-            const { plugin } = await makeSettingsPlugin(DEPS, { ...structuredClone(SETTINGS_FIXTURES[name]), azureFirstMode: false });
+            const { plugin } = await makeSettingsPlugin(DEPS, structuredClone(SETTINGS_FIXTURES[name]));
             new LLMSettingsSection(plugin as never, document.createElement('div'), { display: vi.fn() } as never).display();
             await flushRender();
 
             const az = en.settings.llm.azure;
             const names = recordedSettings.map(r => r.name);
             expect(names).toEqual(expect.arrayContaining([
-                az.firstMode, az.apiKey, az.aiEndpoint, az.openAIEndpoint, az.defaultModel, az.gptModel,
-                en.settings.llm.cloudProvider,
+                az.apiKey, az.aiEndpoint, az.openAIEndpoint, az.defaultModel, az.gptModel,
+                az.mainProviderChoice,
             ]));
-            expect(names.filter(n => n === en.settings.llm.cloudProvider)).toHaveLength(1);
-            // The choice that Azure-first mode owns stays with that mode.
-            expect(names).not.toContain(az.mainProviderChoice);
-            expect(plugin.settings.azureFirstMode).toBe(false);
+            expect(names).not.toContain(en.settings.llm.cloudProvider);
             expect(plugin.saveSettings).not.toHaveBeenCalled();
         });
     }
@@ -98,40 +95,6 @@ describe('Azure provider without Azure-first mode', () => {
         await flushRender();
 
         expect(recordedSettings.map(r => r.name)).not.toContain(en.settings.llm.azure.aiEndpoint);
-    });
-});
-
-describe('specialist PDF provider', () => {
-    async function providerDropdown(pdfProvider: 'claude' | 'gemini', pdfModel: string) {
-        const settings = { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType: 'openai', pdfProvider, pdfModel };
-        const plugin = {
-            settings, t: en, saveSettings: vi.fn(async () => {}),
-            secretStorageService: { isAvailable: () => false, hasSecret: async () => false, getSecret: async () => null, getProviderKey: async () => null },
-        };
-        new SpecialistProvidersSettingsSection(plugin as never, document.createElement('div'), { display: vi.fn() } as never).display();
-        await flushRender();
-        const control = recordedSettings.flatMap(r => r.controls).find(c => c.options?.map(o => o[0]).join() === 'auto,claude,gemini');
-        if (!control) throw new Error('no PDF provider dropdown');
-        return { plugin, control };
-    }
-
-    for (const [from, to] of [['claude', 'gemini'], ['gemini', 'claude'], ['claude', 'auto']] as const) {
-        it(`drops the model when the provider changes from ${from} to ${to}`, async () => {
-            const { plugin, control } = await providerDropdown(from, `${from}-model`);
-
-            control.change!(to);
-
-            expect(plugin.settings.pdfProvider).toBe(to);
-            expect(plugin.settings.pdfModel).toBe('');
-        });
-    }
-
-    it('keeps the model when the provider is unchanged', async () => {
-        const { plugin, control } = await providerDropdown('claude', 'claude-model');
-
-        control.change!('claude');
-
-        expect(plugin.settings.pdfModel).toBe('claude-model');
     });
 });
 
@@ -158,36 +121,5 @@ describe('the lines "Using your … key" name the company that the feature uses'
         const said = await lines({ audioTranscriptionProvider: 'openai-gpt-audio', providerSettings: { openai: { apiKey: 'k' } } });
         expect(said).toContain(en.settings.audioTranscription.usingOpenAIKey);
         expect(said).not.toContain(en.settings.audioTranscription.usingGroqKey);
-    });
-});
-
-describe('"Use main Claude API key"', () => {
-    async function press(over: Record<string, unknown>, stored: string | null) {
-        const setSecret = vi.fn(async () => {});
-        const plugin = {
-            settings: { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType: 'claude', researchProvider: 'claude-web-search', ...over }, t: en, saveSettings: vi.fn(async () => {}),
-            secretStorageService: {
-                isAvailable: () => true, hasSecret: async () => true, setSecret,
-                getSecret: async (id: string) => (id === PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY ? 'old-research-key' : null),
-                getProviderKey: async () => stored,
-            },
-        };
-        await new ResearchSettingsSection(plugin as never, document.createElement('div'), { display: vi.fn() } as never).display();
-        await flushRender();
-        const button = recordedSettings.flatMap((r) => r.controls).find((c) => c.buttonText === en.settings.research.useMainClaudeKey);
-        await button!.click!();
-        return setSecret.mock.calls;
-    }
-
-    it('copies the main key over an older research key', async () => {
-        expect(await press({}, 'main-key')).toEqual([[PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, 'main-key']]);
-    });
-
-    it('also finds a main key that is only in the settings', async () => {
-        expect(await press({ providerSettings: { claude: { apiKey: 'plain-key' } } }, null)).toEqual([[PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, 'plain-key']]);
-    });
-
-    it('copies nothing when there is no main key', async () => {
-        expect(await press({}, null)).toEqual([]);
     });
 });

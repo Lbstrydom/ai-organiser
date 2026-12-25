@@ -43,7 +43,9 @@ describe('a new key', () => {
         expect(await secret(p, company('gemini'))).toBe('AIza-new');
         expect(await now(p, 'search')).toBe('gemini');
         const ask = await askOf(p, 'search');
-        expect(ask && await p.aiHeard.of(ask.use)).toMatchObject({ at: expect.any(Number) as number }); // and that is what was heard
+        const heard = ask && await p.aiHeard.of(ask.use); // and that it answered is what was noted
+        expect(heard).toMatchObject({ at: expect.any(Number) as number });
+        expect(heard?.failure).toBeUndefined();
         expect(await now(p, 'youtube')).toBe('gemini'); // one key, every job
     });
     it('a refused key gives no way to look like it worked', async () => {

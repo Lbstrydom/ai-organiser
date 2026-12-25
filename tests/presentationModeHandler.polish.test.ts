@@ -81,7 +81,6 @@ function makeCtx(settings = makeSettings()) {
 function makeCallbacks() {
     return {
         addAssistantMessage: vi.fn(),
-        updateAssistantMessage: vi.fn(),
         addSystemNotice: vi.fn(),
         showThinking: vi.fn(),
         hideThinking: vi.fn(),

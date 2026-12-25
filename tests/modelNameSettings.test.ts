@@ -11,7 +11,7 @@ describe('replaceModelName', () => {
     const OLD = 'claude-old';
     const make = () => settings({
         cloudModel: OLD,
-        pdfModel: OLD,
+        mobileFallbackModel: OLD,
         providerSettings: { 'azure-claude': { model: OLD, apiKey: OLD }, openai: { model: 'gpt-x' } },
         azureCapabilities: { websearch: { mode: 'azure', deployment: OLD } } as AIOrganiserSettings['azureCapabilities'],
         taskModels: { ...DEFAULT_SETTINGS.taskModels, audit: OLD },
@@ -24,7 +24,7 @@ describe('replaceModelName', () => {
         const s = make();
         const changed = replaceModelName(s, OLD, 'claude-new');
         expect(changed.sort()).toEqual([
-            'azureCapabilities.websearch.deployment', 'azurePerDeploymentRpm.claude-old', 'cloudModel', 'pdfModel',
+            'azureCapabilities.websearch.deployment', 'azurePerDeploymentRpm.claude-old', 'cloudModel', 'mobileFallbackModel',
             'presentationModelRoles.storyboardGenerator', 'providerSettings.azure-claude.model', 'taskModels.audit',
         ]);
         expect(s.cloudModel).toBe('claude-new');
@@ -74,15 +74,15 @@ describe('replaceModelNameAndSave', () => {
     });
 
     it('keeps what was edited while the failed save was running', async () => {
-        const s = settings({ cloudModel: 'a', pdfModel: 'a', providerSettings: { openai: { model: 'a' } }, azurePerDeploymentRpm: { a: 5, b: 9 } });
+        const s = settings({ cloudModel: 'a', mobileFallbackModel: 'a', providerSettings: { openai: { model: 'a' } }, azurePerDeploymentRpm: { a: 5, b: 9 } });
         await replaceModelNameAndSave(s, 'a', 'b', () => {
-            s.pdfModel = 'chosen-meanwhile';
+            s.mobileFallbackModel = 'chosen-meanwhile';
             s.providerSettings.openai!.apiKey = 'typed-meanwhile';
             s.azurePerDeploymentRpm.c = 1;
             return Promise.reject(new Error('disk'));
         });
         expect(s.cloudModel).toBe('a');
-        expect(s.pdfModel).toBe('chosen-meanwhile');
+        expect(s.mobileFallbackModel).toBe('chosen-meanwhile');
         expect(s.providerSettings.openai).toEqual({ model: 'a', apiKey: 'typed-meanwhile' });
         expect(s.azurePerDeploymentRpm).toEqual({ a: 5, b: 9, c: 1 });
     });

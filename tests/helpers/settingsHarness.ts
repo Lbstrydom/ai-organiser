@@ -71,6 +71,8 @@ export function settingsObsidianOverrides() {
             this.settingEl.className = 'setting-item';
             this.nameEl = this.settingEl.appendChild(document.createElement('div'));
             this.descEl = this.settingEl.appendChild(document.createElement('div'));
+            this.nameEl.className = 'setting-item-name';
+            this.descEl.className = 'setting-item-description';
             this.rec = { name: '', desc: '', el: this.settingEl, controls: [] };
             recordedSettings.push(this.rec);
         }
@@ -78,6 +80,7 @@ export function settingsObsidianOverrides() {
         setDesc(desc: string) { this.rec.desc = desc; this.descEl.textContent = desc; return this; }
         setClass(c: string) { this.settingEl.classList.add(c); return this; }
         setHeading() { return this; }
+        then(cb: (row: this) => unknown) { cb(this); return this; }
         private add(kind: string, cb: (c: unknown) => unknown) {
             const { proxy, el } = makeControl(kind, this.rec);
             this.settingEl.appendChild(el);

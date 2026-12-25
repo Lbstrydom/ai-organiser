@@ -72,11 +72,11 @@ describe('capture inbox off path', () => {
 
   it('repairs corrupt values and clamps numbers; valid values survive and the migration is idempotent', () => {
     const out = migrateOldSettings({
-      captureOnOpen: 'yes', captureOnOpenMaxPerRun: 999, captureMaxPerRun: -1, captureMaxAttachmentMB: 500, captureMinWords: 0,
+      captureOnOpen: 'yes', captureOnOpenMaxPerRun: 999, captureMaxPerRun: -1, captureMaxAttachmentMB: 500,
       captureStabilitySeconds: 'x', captureDestinationRoot: 42, captureConfirmedAt: 7, captureSince: -5,
     }) as Record<string, unknown>;
     expect(out).toMatchObject({
-      captureOnOpen: false, captureOnOpenMaxPerRun: 10, captureMaxPerRun: 1, captureMaxAttachmentMB: 25, captureMinWords: 1,
+      captureOnOpen: false, captureOnOpenMaxPerRun: 10, captureMaxPerRun: 1, captureMaxAttachmentMB: 25,
       captureStabilitySeconds: 8, captureDestinationRoot: '', captureConfirmedAt: '', captureSince: 0,
     });
     const once = migrateOldSettings({ captureOnOpen: true, captureMaxPerRun: 20, captureSince: 1234 }) as Record<string, unknown>;

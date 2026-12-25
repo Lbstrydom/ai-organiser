@@ -158,6 +158,10 @@ import { getAudioMode, isCatchUpEnabled } from './services/newsletter/newsletter
 import { LongRunningOpController } from './services/longRunningOp/progressController';
 import { computeSmartTagBudget } from './services/smartTagBudgets';
 import { createTagProgressStatusBar } from './ui/components/TagProgressStatusBar';
+import { FIXED } from './core/fixedValues';
+import { carryRemoved, holdsRemoved, usedOtherCompany } from './core/removedSettings';
+import { keepSettingsCopy } from './services/settingsCopy';
+import { PROVIDER_DEFAULT_MODEL } from './services/adapters/providerRegistry';
 
 export default class AIOrganiserPlugin extends Plugin {
     public settings = {...DEFAULT_SETTINGS};
@@ -340,7 +344,9 @@ export default class AIOrganiserPlugin extends Plugin {
 
     public async loadSettings(): Promise<void> {
         const oldSettings = await this.loadData();
+        const before = holdsRemoved(oldSettings) ? structuredClone(oldSettings) : null;
         const migrated = migrateOldSettings(oldSettings);
+        if (before && migrated) await this.dropRemovedSettings(before, migrated);
         markWelcomeForExistingInstall(oldSettings, migrated);
         // Strip the non-settings data keys before they enter `this.settings`.
         // `migrateOldSettings` returns the WHOLE loaded object, so without this
@@ -415,6 +421,19 @@ export default class AIOrganiserPlugin extends Plugin {
         } catch (err) {
             logger.warn('Core', `Azure secret migration skipped: ${err instanceof Error ? err.message : 'unknown error'}`);
         }
+    }
+
+    /** Take out the settings that the app decides now, but only when their values are safe in the copy. Otherwise the next load tries again. */
+    private async dropRemovedSettings(before: Record<string, unknown>, migrated: Record<string, unknown>): Promise<void> {
+        const kept = await keepSettingsCopy(this.app.vault.adapter, this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`, before, new Date().toISOString());
+        if (!kept.ok) {
+            logger.warn('Settings', `The old settings could not be copied, so they stay in the file: ${kept.error}`);
+            return;
+        }
+        if (kept.value.first && usedOtherCompany(before)) {
+            this.app.workspace.onLayoutReady(() => { new Notice(this.t.messages.oneAiForSmallJobs, 15000); });
+        }
+        carryRemoved(migrated);
     }
 
     /**
@@ -1019,7 +1038,9 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     private getProviderModel(type: AdapterType): string {
-        return this.settings.providerSettings?.[type]?.model || this.settings.cloudModel;
+        const { providerSettings, cloudServiceType, cloudModel } = this.settings;
+        // The main model belongs to the main company: it is never sent to another one.
+        return providerSettings?.[type]?.model || (type === cloudServiceType && cloudModel) || PROVIDER_DEFAULT_MODEL[type];
     }
 
     /**
@@ -1083,7 +1104,8 @@ export default class AIOrganiserPlugin extends Plugin {
         // mobile would need a personal key and break the Azure-only constraint.
         if (Platform.isMobile && !isAzureMode(this.settings)) {
             const fallbackProvider = this.settings.mobileFallbackProvider || this.settings.cloudServiceType;
-            const fallbackModel = this.settings.mobileFallbackModel || this.getProviderModel(fallbackProvider);
+            // A phone does with the small Claude; every other company has one standard model for all jobs.
+            const fallbackModel = fallbackProvider === 'claude' ? DEFAULT_SETTINGS.mobileFallbackModel : this.getProviderModel(fallbackProvider);
 
             if (this.settings.mobileProviderMode === 'cloud-only') {
                 serviceType = 'cloud';
@@ -1094,7 +1116,8 @@ export default class AIOrganiserPlugin extends Plugin {
             } else if (this.settings.mobileProviderMode === 'custom') {
                 serviceType = 'local';
                 localEndpoint = this.settings.mobileCustomEndpoint || this.settings.localEndpoint;
-                localModel = this.settings.mobileFallbackModel || this.settings.localModel;
+                // The standard is a name of Claude, which an own server does not have.
+                localModel = (this.settings.mobileFallbackModel !== DEFAULT_SETTINGS.mobileFallbackModel && this.settings.mobileFallbackModel) || this.settings.localModel;
             } else if (this.settings.serviceType === 'local' && isLikelyLocalEndpoint(this.settings.localEndpoint)) {
                 serviceType = 'cloud';
                 cloudType = fallbackProvider;
@@ -1129,7 +1152,7 @@ export default class AIOrganiserPlugin extends Plugin {
         // Azure rate-limit pacing: push the current cap/RPM into the shared pacer
         // policy (set once here; runs on load + every saveSettings re-init).
         setAzurePacerPolicy({
-            maxConcurrent: this.settings.azureMaxConcurrentRequests,
+            maxConcurrent: FIXED.azureConcurrentRequests,
             maxRpm: this.settings.azureMaxRpm,
         });
         // Per-deployment RPM overrides (Phase 2): applied after the global policy so

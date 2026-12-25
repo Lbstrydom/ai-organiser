@@ -38,10 +38,9 @@ describe('switchMainProvider', () => {
         switchMainProvider(s, false, 'openai');
         expect(s).toMatchObject({ cloudServiceType: 'openai', cloudApiKey: 'old', cloudModel: 'mine' });
     });
-    it('writes no key into the settings when there is a key store, and leaves Azure-first', () => {
-        const s = makeFullSettings({ cloudServiceType: 'azure-claude', azureFirstMode: true, cloudApiKey: 'plain', providerSettings: {} });
+    it('writes no key into the settings when there is a key store', () => {
+        const s = makeFullSettings({ cloudServiceType: 'azure-claude', cloudApiKey: 'plain', providerSettings: {} });
         switchMainProvider(s, true, 'gemini');
-        expect(s.azureFirstMode).toBe(false);
         expect(JSON.stringify(s.providerSettings)).not.toContain('plain');
         expect(s.cloudApiKey).toBe('');
     });
@@ -49,7 +48,7 @@ describe('switchMainProvider', () => {
 
 describe('keyCandidate', () => {
     it('a new key for the same company keeps its model and an address of one\'s own, not a left-over address of another company', () => {
-        const own = makeFullSettings({ cloudServiceType: 'openai', cloudModel: 'mine', cloudEndpoint: 'https://proxy.example/v1/chat/completions', azureFirstMode: false });
+        const own = makeFullSettings({ cloudServiceType: 'openai', cloudModel: 'mine', cloudEndpoint: 'https://proxy.example/v1/chat/completions' });
         expect(keyCandidate(own, true, 'openai', 'x').set).toEqual({});
         const stale = makeFullSettings({ cloudServiceType: 'openai', cloudEndpoint: 'https://api.anthropic.com/v1/messages' });
         expect(keyCandidate(stale, true, 'openai', 'x').set.cloudEndpoint).toContain('api.openai.com');
@@ -92,7 +91,7 @@ describe('azureCandidates', () => {
         expect([claude.company, openai.company]).toEqual(['azure-claude', 'azure-openai']);
         expect(getClaudeMessagesEndpoint(after(s, claude))).toContain('https://res.services.ai.azure.com/anthropic/');
         expect(getOpenAIChatEndpoint(after(s, openai))).toContain('https://res.openai.azure.com/');
-        expect(after(s, claude)).toMatchObject({ serviceType: 'cloud', azureFirstMode: true, azureKeyStored: true });
+        expect(after(s, claude)).toMatchObject({ serviceType: 'cloud', azureKeyStored: true });
         expect(JSON.stringify(claude.set)).not.toContain('"K"');
     });
     it('a name goes to the fields that are sent', () => {

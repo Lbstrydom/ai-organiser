@@ -15,6 +15,7 @@ import { liveDeps, localStorageJournal } from './liveFileWriter';
 import { LivePackScheduler } from './livePackScheduler';
 import { LivePackService, type LiveEnv } from './livePackService';
 import { aiWorkspacesActive, collectPackNotes, packInputFor } from './workspaceService';
+import { FIXED } from '../../core/fixedValues';
 
 function vaultBase(plugin: AIOrganiserPlugin): string | null {
     const adapter = plugin.app.vault.adapter;
@@ -53,8 +54,7 @@ export class LivePackRuntime {
             if (r.errors.length > 0) logger.warn('AiWorkspaces', `Live pack stubs still pending: ${r.errors.map((e) => e.error).join(', ')}`);
         });
         if (!aiWorkspacesActive(this.plugin)) return;
-        const s = this.plugin.settings;
-        const scheduler = new LivePackScheduler(this.service, () => Math.min(60, Math.max(1, s.aiWorkspaceLiveDelayMinutes)) * 60_000, {
+        const scheduler = new LivePackScheduler(this.service, () => FIXED.livePackDelayMs, {
             set: (fn, ms) => window.setTimeout(fn, ms),
             clear: (id) => window.clearTimeout(id),
             now: () => Date.now(),

@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TFile } from 'obsidian';
 import { summarizeNote } from '../src/commands/summarizeCommands';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import type { SummarizeOptions, SummarizeResult } from '../src/services/types';
 import { makeFullSettings } from './helpers/fullSettingsFixtures';
@@ -57,6 +58,13 @@ describe('summarizeNote', () => {
         expect(onInserted).toHaveBeenCalledTimes(1);
         // A button with a name of its own does not silence what is said after the write
         expect(mockNotices).toEqual([en.messages.summaryInserted]);
+    });
+    it('a new install: headed "Summary", and no empty sections below it', async () => {
+        const w = world('Words.', async () => ({ success: true, content: 'A short summary.' }));
+        const { autoEnsureNoteStructure, includeSummaryMetadata } = DEFAULT_SETTINGS;
+        Object.assign(w.plugin.settings, { autoEnsureNoteStructure, includeSummaryMetadata });
+        await summarizeNote(w.plugin, w.note, {});
+        expect(w.content().match(/^#+ .*$/gm)).toEqual(['## Summary']);
     });
     it('a note that is gone by then: the summary is copied, and does not count as written', async () => {
         const w = world('Words.', async () => ({ success: true, content: 'A short summary.' }));

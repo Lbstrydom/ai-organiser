@@ -113,14 +113,10 @@ export interface SpecialistProviderConfig {
 
 // Backward-compatible type aliases
 export type AuditProviderConfig = SpecialistProviderConfig;
-export type FlashcardProviderConfig = SpecialistProviderConfig;
-export type QuickPeekProviderConfig = SpecialistProviderConfig;
 
 interface ResolveOptions {
     /** Settings key for provider selection (e.g., 'auditProvider') */
     providerKey: keyof AIOrganiserSettings;
-    /** Settings key for model override (e.g., 'auditModel') */
-    modelKey?: keyof AIOrganiserSettings;
     /** Dedicated secret ID for primary key lookup */
     primarySecretId?: string;
     /** Plain-text settings key for dedicated API key */
@@ -315,9 +311,7 @@ export async function resolveSpecialistProvider(
 
     if (!apiKey) return null;
 
-    const model = options.modelKey
-        ? (settings[options.modelKey] as string) || PROVIDER_DEFAULT_MODEL[provider] || ''
-        : PROVIDER_DEFAULT_MODEL[provider] || '';
+    const model = PROVIDER_DEFAULT_MODEL[provider] || '';
     const endpoint = resolveEndpoint(provider, plugin);
 
     return { provider, apiKey, model, endpoint };
@@ -332,7 +326,6 @@ export async function getAuditProviderConfig(
 ): Promise<SpecialistProviderConfig | null> {
     return resolveSpecialistProvider(plugin, {
         providerKey: 'auditProvider',
-        modelKey: 'auditModel',
         requiredFlag: 'enableLLMAudit',
         skipWhenProvider: 'main',
     });
@@ -342,7 +335,7 @@ export async function getAuditProviderConfig(
  * Resolve audio narration provider.
  *
  * v1: Gemini-only. Uses the canonical specialist resolver — same chain Audit
- * and Flashcard use (SecretStorage → providerSettings → main cloud key when
+ * uses (SecretStorage → providerSettings → main cloud key when
  * cloudServiceType matches the target provider). v1.1 will expand the registry
  * with OpenAI/ElevenLabs without changing this function's signature.
  *
@@ -477,7 +470,7 @@ export async function getCohereVisualApiKey(plugin: AIOrganiserPlugin): Promise<
  * violation. Callers in audioNarration combine the returned apiKey
  * with the `LLM_ENHANCEMENT_PROVIDERS` registry entry locally.
  *
- * Per Deepgram v2 lesson: `useMainKeyFallback: false` for both providers.
+ * Per Deepgram v2 lesson: `useMainKeyFallback: false`. Without a key of its own the Gemini enhancer takes the Google key that YouTube uses.
  */
 export async function resolveLlmEnhancementApiKey(
     plugin: AIOrganiserPlugin,
@@ -501,13 +494,8 @@ export async function resolveLlmEnhancementApiKey(
                 || plugin.settings.providerSettings?.gemini?.apiKey
                 || null;
         }
-        // Opt-in YouTube key reuse — uses the FULL getYouTubeGeminiApiKey
-        // chain (plaintext + provider key + main cloud when Gemini), so we
-        // don't bypass any of the user's existing fallback paths.
-        if (!resolved && plugin.settings.llmEnhancerReuseYoutubeKey) {
-            return await getYouTubeGeminiApiKey(plugin);
-        }
-        return resolved;
+        // One Google key serves every job of Google: also the one that was entered for YouTube, or for the main AI.
+        return resolved || getYouTubeGeminiApiKey(plugin);
     }
     // Haiku — Anthropic key
     if (secretStorage.isAvailable()) {
@@ -620,34 +608,6 @@ export async function getAudioTranscriptionApiKey(
         if (key) return { key, provider };
     }
     return null;
-}
-
-/**
- * Resolve dedicated flashcard LLM provider.
- * Returns null when flashcardProvider === 'main'.
- */
-export async function getFlashcardProviderConfig(
-    plugin: AIOrganiserPlugin
-): Promise<SpecialistProviderConfig | null> {
-    return resolveSpecialistProvider(plugin, {
-        providerKey: 'flashcardProvider',
-        modelKey: 'flashcardModel',
-        skipWhenProvider: 'main',
-    });
-}
-
-/**
- * Resolve dedicated Quick Peek LLM provider.
- * Returns null when quickPeekProvider === 'main'.
- */
-export async function getQuickPeekProviderConfig(
-    plugin: AIOrganiserPlugin
-): Promise<SpecialistProviderConfig | null> {
-    return resolveSpecialistProvider(plugin, {
-        providerKey: 'quickPeekProvider',
-        modelKey: 'quickPeekModel',
-        skipWhenProvider: 'main',
-    });
 }
 
 /**

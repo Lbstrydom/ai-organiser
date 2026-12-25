@@ -62,9 +62,7 @@ export class QuickPeekModal extends Modal {
     // ── Pipeline ──────────────────────────────────────────────────────────
 
     private async runPipeline(): Promise<void> {
-        const effectiveProvider = this.plugin.settings.quickPeekProvider === 'main'
-            ? (this.plugin.settings.serviceType === 'cloud' ? this.plugin.settings.cloudServiceType : 'local')
-            : this.plugin.settings.quickPeekProvider;
+        const effectiveProvider = this.plugin.settings.serviceType === 'cloud' ? this.plugin.settings.cloudServiceType : 'local';
 
         const proceed = await ensurePrivacyConsent(this.plugin, effectiveProvider);
         if (!proceed || this.abortController?.signal.aborted) {

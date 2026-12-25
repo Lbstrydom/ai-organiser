@@ -44,13 +44,13 @@ Centralized document detection and extraction supporting Office documents (docx,
 
 **Minutes** (`src/ui/modals/MinutesCreationModal.ts`):
 - Context Documents section with inline truncation controls
-- Settings: `maxDocumentChars`, `oversizedDocumentBehavior`
+- Settings: `oversizedDocumentBehavior`; the limit is `documentChars(maxDocumentChars)`: at least 100000 characters, more for somebody who had set more (no row)
 - Bulk "Apply to all" for multiple oversized documents
 
 **Multi-Source** (`src/ui/modals/MultiSourceModal.ts`):
 - Documents section between PDFs and Audio
 - Detection from note content and manual input
-- Settings: `multiSourceMaxDocumentChars`, `multiSourceOversizedBehavior`
+- Settings: `multiSourceOversizedBehavior`; the limit works as for minutes (`multiSourceMaxDocumentChars`)
 
 **NotebookLM** (`src/services/notebooklm/sourcePackService.ts`):
 - `detectLinkedDocuments()`: Find linked documents in selected notes
@@ -63,8 +63,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 ### SOLID/DRY Patterns
 
 **Centralized Constants** (`src/core/constants.ts`):
-- `DEFAULT_MAX_DOCUMENT_CHARS = 50000`: Minutes document limit
-- `DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS = 100000`: Multi-source limit
+- `DOCUMENT_CHARS = 100_000` in `src/core/fixedValues.ts`: the limit of one document, for minutes and for several sources
 - `TruncationChoice`: Type alias for 'truncate' | 'full' | 'skip'
 - `OversizedBehavior`: Type alias for 'ask' | 'truncate' | 'full'
 
@@ -79,7 +78,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 
 **Key Patterns**:
 - **DRY Extensions**: All extension checks use constants from `constants.ts`
-- **DRY Limits**: Use `DEFAULT_MAX_DOCUMENT_CHARS` / `DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS`
+- **DRY Limits**: Use `documentChars(own)` from `src/core/fixedValues.ts`
 - **DRY UI Text**: Truncation labels/tooltips via `getTruncationOptions()` helper
 - **DIP**: Modal services injectable via `MinutesModalDependencies` interface
 - **HTTPS Only**: External URLs must use HTTPS (security requirement)
@@ -239,7 +238,7 @@ after a sync changes a page this device wrote, or puts a conflict copy beside it
 ### Digitisation Settings
 
 **DigitisationSettingsSection** (`src/ui/settings/DigitisationSettingsSection.ts`):
-- `digitiseDefaultMode`, `digitiseMaxDimension`, `digitiseImageQuality`
+- `digitiseDefaultMode`; pictures are sent at 1536 px and quality 0.85 (`FIXED`)
 
 **SketchSettingsSection** (`src/ui/settings/SketchSettingsSection.ts`):
 - `sketchOutputFolder`, `sketchAutoDigitise`, `sketchDefaultPenColour`, `sketchDefaultPenWidth`

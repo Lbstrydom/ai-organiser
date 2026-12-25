@@ -15,6 +15,7 @@ import type { Result } from '../../core/result';
 import { VisionService } from '../../services/visionService';
 import { holdNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
 import { writtenIn } from '../resultWindow';
+import { logger } from '../../utils/logger';
 
 type SketchTool = 'pen' | 'eraser';
 
@@ -86,6 +87,13 @@ export class SketchPadModal extends Modal {
         if (this.page) { this.strokeManager.load(this.page.strokes); this.inFile = new Set(this.page.strokes.map(strokeKey)); }
         this.activeColor = plugin.settings.sketchDefaultPenColour;
         this.activeWidth = plugin.settings.sketchDefaultPenWidth;
+    }
+
+    /** The next sketch starts with the pen of this one. */
+    private keepPen(): void {
+        this.plugin.settings.sketchDefaultPenColour = this.activeColor;
+        this.plugin.settings.sketchDefaultPenWidth = this.activeWidth;
+        this.plugin.saveSettings().catch((e) => { logger.warn('Sketch', 'The pen was not kept', e); });
     }
 
     onOpen(): void {
@@ -296,6 +304,7 @@ export class SketchPadModal extends Modal {
             }
             btn.onclick = () => {
                 this.activeColor = color;
+                this.keepPen();
                 this.activeTool = 'pen';
                 colorBar.querySelectorAll('.ai-organiser-sketch-color').forEach((el) => el.classList.remove('is-active'));
                 btn.classList.add('is-active');
@@ -321,6 +330,7 @@ export class SketchPadModal extends Modal {
             }
             btn.onclick = () => {
                 this.activeWidth = width;
+                this.keepPen();
                 this.activeTool = 'pen';
                 widthBar.querySelectorAll('.ai-organiser-sketch-width').forEach((el) => el.classList.remove('is-active'));
                 btn.classList.add('is-active');

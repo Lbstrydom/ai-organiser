@@ -1,8 +1,9 @@
 import { App, TFile } from 'obsidian';
 import { DocumentExtractionService } from '../../services/documentExtractionService';
 import type AIOrganiserPlugin from '../../main';
-import { TruncationChoice, DEFAULT_MAX_DOCUMENT_CHARS, ALL_DOCUMENT_EXTENSIONS } from '../../core/constants';
+import { TruncationChoice, ALL_DOCUMENT_EXTENSIONS } from '../../core/constants';
 import { detectEmbeddedDocuments } from '../../utils/embeddedContentDetector';
+import { documentChars } from '../../core/fixedValues';
 
 export interface DocumentItem {
     readonly id: string;
@@ -87,7 +88,7 @@ export class DocumentHandlingController {
      * Get maximum document character limit from settings
      */
     getMaxChars(): number {
-        return this.plugin.settings.maxDocumentChars || DEFAULT_MAX_DOCUMENT_CHARS;
+        return documentChars(this.plugin.settings.maxDocumentChars);
     }
 
     /**

@@ -28,6 +28,7 @@ vi.mock('../src/ui/modals/GuidedSetupModal', () => ({
 
 import { buildSweepDeps, openInboxSweepSetup } from '../src/commands/inboxSweepCommands';
 import { openCaptureInboxSetup } from '../src/ui/modals/CaptureInboxSetupModal';
+import { FIXED } from '../src/core/fixedValues';
 
 const SINCE = 1_000_000;
 
@@ -146,7 +147,7 @@ describe('the sweep setup preview and the sweep count the same way', () => {
     setCaptureActive(true);
     setHeldMirror(['Inbox/held.md']);
     plugin.settings.sweepLedger['Inbox/swept.md'] = { sha256: await sha256Hex(new TextEncoder().encode('already swept words').buffer) };
-    const real = await estimateSweep(buildSweepDeps(plugin as never), { maxNotes: plugin.settings.sweepMaxNotes, maxChars: plugin.settings.sweepMaxChars });
+    const real = await estimateSweep(buildSweepDeps(plugin as never), { maxNotes: plugin.settings.sweepMaxNotes, maxChars: FIXED.sweepChars });
     if (!real.ok) throw new Error(real.error);
     // old.md and new.md fit this run; held.md, swept.md and the kept-out ones are not read
     expect(real.value).toMatchObject({ notes: 2, later: 0, held: 1, keptOut: 2, leftOut: 1 });

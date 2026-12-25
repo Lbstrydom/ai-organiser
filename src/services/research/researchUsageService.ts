@@ -13,6 +13,7 @@ import { resolvePluginPath } from '../../core/settings';
 import { ensureFolderExists } from '../../utils/minutesUtils';
 import type { PaidTier, UsageLedger, ResearchBudgetStatus, BudgetStatusLevel } from './researchTypes';
 import { logger } from '../../utils/logger';
+import { FIXED } from '../../core/fixedValues';
 
 /** Per-operation cost estimates (AD-18). Not billing-accurate — documented approximations. */
 const COST_PER_OPERATION: Record<PaidTier, number> = {
@@ -115,7 +116,7 @@ export class ResearchUsageService {
         if (this.settings.researchBlockAtLimit && percent >= 100) {
             level = 'blocked';
             message = `Monthly budget limit reached (~$${spent.toFixed(2)}).`;
-        } else if (percent >= this.settings.researchWarnThresholdPercent) {
+        } else if (percent >= FIXED.researchWarnPercent) {
             level = 'warn';
             message = `Estimated spend: ~$${spent.toFixed(2)} of $${budget.toFixed(2)} monthly budget (${percent}%)`;
         }

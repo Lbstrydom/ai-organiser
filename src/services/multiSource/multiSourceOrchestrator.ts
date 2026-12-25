@@ -34,6 +34,7 @@ import type {
     ResolvedSource,
     SourceOutcome,
 } from './multiSourceTypes';
+import { FIXED } from '../../core/fixedValues';
 
 /** Lazily-constructed image-digitisation context (dynamic import, mirrors legacy). */
 interface VisionContext {
@@ -215,7 +216,7 @@ export class MultiSourceOrchestrator {
                     url,
                     youtubeGeminiKey,
                     prompt,
-                    plugin.settings.youtubeGeminiModel,
+                    FIXED.youtubeModel,
                     plugin.settings.summarizeTimeoutSeconds * 1000,
                 );
                 const title = geminiResult.videoInfo?.title || url;

@@ -31,35 +31,5 @@ export class SketchSettingsSection extends BaseSettingSection {
                         void this.plugin.saveSettings();
                     })
             );
-
-        new Setting(this.containerEl)
-            .setName(t?.defaultPenColour || 'Default pen colour')
-            .setDesc(t?.defaultPenColourDesc || 'Pen color when opening the sketch pad')
-            .addDropdown((dropdown) => {
-                dropdown
-                    .addOption('#000000', t?.colours?.black || 'Black')
-                    .addOption('#2563eb', t?.colours?.blue || 'Blue')
-                    .addOption('#dc2626', t?.colours?.red || 'Red')
-                    .setValue(this.plugin.settings.sketchDefaultPenColour)
-                    .onChange((value) => {
-                        this.plugin.settings.sketchDefaultPenColour = value;
-                        void this.plugin.saveSettings();
-                    });
-            });
-
-        new Setting(this.containerEl)
-            .setName(t?.defaultPenWidth || 'Default pen width')
-            .setDesc(t?.defaultPenWidthDesc || 'Pen thickness from 1 to 8')
-            .addSlider((slider) =>
-                slider
-                    .setLimits(1, 8, 1)
-                    .setValue(this.plugin.settings.sketchDefaultPenWidth)
-                    .setDynamicTooltip()
-                    .onChange((value) => {
-                        this.plugin.settings.sketchDefaultPenWidth = value;
-                        void this.plugin.saveSettings();
-                    })
-            );
     }
 }
-

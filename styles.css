@@ -10977,6 +10977,15 @@
 .ai-organiser-settings-hidden {
     display: none;
 }
+.ai-organiser-settings-search-aside:empty {
+    display: none;
+}
+.ai-organiser-settings-search-aside {
+    margin-top: 8px;
+}
+.ai-organiser-settings-hit {
+    box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
 .ai-organiser-job-row-ready .setting-item-description {
     color: var(--text-success);
 }

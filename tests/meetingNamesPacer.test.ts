@@ -17,6 +17,7 @@ import { suggestSpeakerNames } from '../src/services/speakerNames/speakerNameSug
 import { labelledTranscript } from '../src/services/meetingPipeline/speakerLabels';
 import { makeSettingsPlugin, setupSettingsDom } from './helpers/settingsHarness';
 import { TWO_SPEAKERS } from './helpers/meetingNamesWorld';
+import { FIXED } from '../src/core/fixedValues';
 
 const request = requestUrl as unknown as ReturnType<typeof vi.fn>;
 const reply = { choices: [{ message: { content: 'done' } }] };
@@ -28,10 +29,10 @@ afterEach(() => { disposeAzurePacers(); });
 
 it('summaries go on beside a naming call that never answers, and its place comes back when it ends', async () => {
     const { plugin } = await makeSettingsPlugin({ Plugin: AIOrganiserPlugin, defaults: DEFAULT_SETTINGS, t: en }, {
-        serviceType: 'cloud', azureFirstMode: true, cloudServiceType: 'azure-openai', cloudModel: 'gpt-5.5', azureGPTModel: 'gpt-5.5',
+        serviceType: 'cloud', cloudServiceType: 'azure-openai', cloudModel: 'gpt-5.5', azureGPTModel: 'gpt-5.5',
         azureOpenAIEndpoint: 'https://my-resource.openai.azure.com', azureAIEndpoint: 'https://my-resource.services.ai.azure.com', azureApiKey: 'AZ-KEY',
     });
-    const places = DEFAULT_SETTINGS.azureMaxConcurrentRequests;
+    const places = FIXED.azureConcurrentRequests;
     expect(places).toBeGreaterThan(1);
     const open: Array<(v: unknown) => void> = [];
     request.mockReset();

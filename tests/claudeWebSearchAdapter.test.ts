@@ -96,7 +96,6 @@ describe('ClaudeWebSearchAdapter', () => {
         adapter = new ClaudeWebSearchAdapter(mockGetApiKey, {
             model: 'claude-sonnet-4-6',
             maxSearches: 5,
-            useDynamicFiltering: true,
         });
     });
 
@@ -380,7 +379,6 @@ describe('ClaudeWebSearchAdapter', () => {
         it('uses basic tool version for non-4.6 models', async () => {
             const basicAdapter = new ClaudeWebSearchAdapter(mockGetApiKey, {
                 model: 'claude-haiku-4-5-20251001',
-                useDynamicFiltering: true, // Should be ignored for Haiku
             });
 
             mockRequestUrl.mockResolvedValue({
@@ -397,23 +395,6 @@ describe('ClaudeWebSearchAdapter', () => {
             expect(call.headers['anthropic-beta']).toBeUndefined();
         });
 
-        it('uses basic tool version when dynamic filtering disabled', async () => {
-            const noFilterAdapter = new ClaudeWebSearchAdapter(mockGetApiKey, {
-                model: 'claude-sonnet-4-6',
-                useDynamicFiltering: false,
-            });
-
-            mockRequestUrl.mockResolvedValue({
-                status: 200,
-                json: buildMockResponse(),
-            });
-
-            await noFilterAdapter.searchAndSynthesize('test');
-
-            const body = JSON.parse(mockRequestUrl.mock.calls[0][0].body);
-            expect(body.tools[0].type).toBe('web_search_20250305');
-        });
-
         it('routes Claude 4.6 web search through Azure Foundry with the dynamic tool + beta header', async () => {
             // Per the Azure-web-search spec: the Foundry passthrough accepts the
             // SAME body/headers as direct Anthropic — including the dynamic
@@ -421,7 +402,6 @@ describe('ClaudeWebSearchAdapter', () => {
             // only differences are the host/path and Bearer (not x-api-key) auth.
             const azureAdapter = new ClaudeWebSearchAdapter(mockGetApiKey, {
                 model: 'claude-sonnet-4-6',
-                useDynamicFiltering: true,
                 azureEndpointBase: 'https://my-resource.services.ai.azure.com',
             });
 
@@ -460,6 +440,15 @@ describe('ClaudeWebSearchAdapter', () => {
             expect([toolOf(0), toolOf(1), toolOf(2)]).toEqual(['web_search_20260209', 'web_search_20250305', 'web_search_20250305']);
             expect(mockRequestUrl.mock.calls[1][0].headers['anthropic-beta']).toBeUndefined();
             expect(JSON.parse(mockRequestUrl.mock.calls[1][0].body).messages[0].content).toBe('first');
+        });
+
+        it.each([
+            "tools.0: Input tag 'web_search_20260209' found using 'type' does not match any of the expected tags",
+            'Unexpected value(s) `code-execution-web-tools-2026-02-09` for the `anthropic-beta` header',
+        ])('takes this for a refusal of the dynamic tool too: %s', async (message) => {
+            mockRequestUrl.mockResolvedValueOnce({ status: 400, json: { error: { message } } }).mockResolvedValue({ status: 200, json: buildMockResponse() });
+            await adapter.searchAndSynthesize('first');
+            expect([toolOf(0), toolOf(1)]).toEqual(['web_search_20260209', 'web_search_20250305']);
         });
 
         it('recovers two searches that were refused at the same time', async () => {

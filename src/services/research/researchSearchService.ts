@@ -60,7 +60,6 @@ export class ResearchSearchService {
                         ? azureCapabilityModel(plugin.settings, 'azure-claude', plugin.settings.cloudModel)
                         : undefined,
                     maxSearches: plugin.settings.researchClaudeMaxSearches ?? 5,
-                    useDynamicFiltering: plugin.settings.researchClaudeUseDynamicFiltering ?? true,
                     // Azure web search routes through the Foundry passthrough only when
                     // the websearch capability is in AZURE mode (H2 — don't hand the
                     // azure base to the Claude adapter when the user chose BYO/off).

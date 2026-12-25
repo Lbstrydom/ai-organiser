@@ -56,7 +56,8 @@ function makeSection(settings: Record<string, unknown> = {}, saveImpl?: () => Pr
             // descEl — a pre-existing shared-mock limitation).
             embeddingApiKey: 'sk-default-test-key',
             enableLocalOnnxEmbeddings: false,
-            enableVaultChat: false,
+            ragContextChunks: 5,
+            relatedNotesCount: 15,
             useSharedExcludedFolders: true,
             excludedFolders: [],
             featureFlags: { 'semantic-search': true },

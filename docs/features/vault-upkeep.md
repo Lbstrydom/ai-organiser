@@ -26,7 +26,7 @@ The matcher (`upkeepTasks.suggestLinks`) tokenises note titles once into an inve
 
 ## Settings
 
-`upkeepInterval`, `upkeepCustomMinutes`, `upkeepTasks`, `upkeepAutoRefreshIndex`, `upkeepIncludeDuplicates`, `upkeepReportFolder`, `upkeepRunOnMobile`, `upkeepRunCapSeconds`, plus the retained `upkeepLastRun`, `upkeepLastProposals` (capped), `upkeepFailures`, `upkeepLastNotified`.
+`upkeepInterval`, `upkeepCustomMinutes`, `upkeepTasks`, `upkeepAutoRefreshIndex`, `upkeepIncludeDuplicates`, `upkeepReportFolder`, `upkeepRunOnMobile`, plus the retained `upkeepLastRun`, `upkeepLastProposals` (capped), `upkeepFailures`, `upkeepLastNotified`.
 
 ## Tests
 

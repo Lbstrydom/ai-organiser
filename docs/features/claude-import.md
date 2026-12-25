@@ -55,10 +55,10 @@ section, no runtime, no data key, and the AI workspace instructions, packs and l
    never resolved automatically.
 4. **List** the whole top level (more than 5000 entries refuses the run). Links and folders are ignored; a `.md`/`.txt`
    name that cannot be a note name is refused `unsupported-name`.
-5. **Settle**: unchanged across two looks at least `claudeImportStabilitySeconds` (default 30) apart. On a run you start, a
+5. **Settle**: unchanged across two looks at least 30 seconds (`FIXED.importStabilitySeconds`) apart. On a run you start, a
    modified time older than that also counts; a background run never trusts it (Drive can stamp a still-arriving file with
    the cloud's older time). Empty files wait.
-6. **Size** before reading: over `claudeImportMaxKB` (default 512) is refused `too-large`, never read, never cut.
+6. **Size** before reading: over 4 MB (`FIXED.importMaxKB`) is refused `too-large`, never read, never cut.
 7. **Read** at most 50 files per run, in a fair order (never attempted first, then least recently attempted), so every file
    is reached and a failing read cannot hold the queue. Safe open: the handle's identity (`dev:ino`), size and
    modified time must equal the listing's, before and after the read, and the file must not be hard-linked (**more than one link** is refused;

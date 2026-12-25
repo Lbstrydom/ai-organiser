@@ -23,7 +23,6 @@ export interface AzureConfigExport {
     azureDeployments?: { chat?: string; embeddings?: string };
     azureGPTModel?: string;
     azureClaudeModel?: string;
-    azurePdfDeployment?: string;
     /** The Claude deployment in effect for the exporter. */
     azureClaudeDeployment?: string;
     azureWhisperDeployment?: string;
@@ -31,7 +30,6 @@ export interface AzureConfigExport {
     azureClaudeViaOpenAIGateway?: boolean;
     azureCapabilities?: unknown;
     azurePerDeploymentRpm?: Record<string, number>;
-    azureMaxConcurrentRequests?: number;
     azureMaxRpm?: number;
     taskModels?: {
         tagging?: string;
@@ -56,7 +54,6 @@ export function buildAzureConfigExport(settings: AIOrganiserSettings): AzureConf
         azureDeployments: { ...settings.azureDeployments },
         azureGPTModel: settings.azureGPTModel,
         azureClaudeModel: settings.azureClaudeModel,
-        azurePdfDeployment: settings.azurePdfDeployment,
         azureClaudeDeployment: settings.cloudServiceType === 'azure-claude' && settings.cloudModel
             ? settings.cloudModel
             : settings.taskModels?.chat,
@@ -65,7 +62,6 @@ export function buildAzureConfigExport(settings: AIOrganiserSettings): AzureConf
         azureClaudeViaOpenAIGateway: settings.azureClaudeViaOpenAIGateway,
         azureCapabilities: settings.azureCapabilities,
         azurePerDeploymentRpm: { ...settings.azurePerDeploymentRpm },
-        azureMaxConcurrentRequests: settings.azureMaxConcurrentRequests,
         azureMaxRpm: settings.azureMaxRpm,
         taskModels: {
             tagging: settings.taskModels?.tagging,
@@ -111,11 +107,6 @@ function applyClaudeSettings(settings: AIOrganiserSettings, raw: Record<string, 
         settings.azureClaudeModel = raw.azureClaudeModel.trim();
         applied.push('azureClaudeModel');
     }
-    if (isString(raw.azurePdfDeployment)) {
-        // Blank is a value here too: PDFs then use the Claude deployment.
-        settings.azurePdfDeployment = raw.azurePdfDeployment.trim();
-        applied.push('azurePdfDeployment');
-    }
 }
 
 /**
@@ -154,8 +145,6 @@ export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unkno
     if (isBoolean(raw.azureClaudeViaOpenAIGateway)) { settings.azureClaudeViaOpenAIGateway = raw.azureClaudeViaOpenAIGateway; applied.push('azureClaudeViaOpenAIGateway'); }
     if (isRecord(raw.azureCapabilities)) {
         settings.azureCapabilities = raw.azureCapabilities as typeof settings.azureCapabilities;
-        // An imported read aloud choice is deliberate: the old one-time flip must not undo it.
-        if (isRecord(raw.azureCapabilities.tts)) settings.azureTtsSeedV2 = true;
         applied.push('azureCapabilities');
     }
     if (isRecord(raw.azurePerDeploymentRpm)) {
@@ -168,7 +157,6 @@ export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unkno
             applied.push('azurePerDeploymentRpm');
         }
     }
-    if (isNumber(raw.azureMaxConcurrentRequests)) { settings.azureMaxConcurrentRequests = raw.azureMaxConcurrentRequests; applied.push('azureMaxConcurrentRequests'); }
     if (isNumber(raw.azureMaxRpm)) { settings.azureMaxRpm = raw.azureMaxRpm; applied.push('azureMaxRpm'); }
     applyClaudeSettings(settings, raw, applied);
     if (isString(raw.azureSpeechRegion)) { settings.azureSpeechRegion = raw.azureSpeechRegion; applied.push('azureSpeechRegion'); }

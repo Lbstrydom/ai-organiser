@@ -326,7 +326,6 @@ describe('settings migration for the sweep', () => {
 			sweepExcludedTerms: ' Falcon ',
 			sweepExcludedTags: ['a', 3, ''],
 			sweepMaxNotes: 0,
-			sweepMaxChars: 'many',
 			sweepLedger: { 'Inbox/a.md': { sha256: 'h', sweptAt: 'T', runId: 'r' }, bad: { sha256: 1 }, worse: null },
 			sweepApprovals: [{ runId: 'run-1', createdAt: 'T', reportPath: 'R.md', tasks: [{ id: 'aio-1', text: 't', sourcePath: 'a', sourceHash: 'h', state: 'reported' }, { id: 'x' }], dispositions: [{ sourcePath: 'a', sourceHash: 'h', markSwept: true }, 5] }, 'junk', { runId: 3 }],
 			tasksLastTest: { ok: 'yes' },
@@ -334,7 +333,6 @@ describe('settings migration for the sweep', () => {
 		expect(out.sweepExcludedTerms).toEqual(['Falcon']);
 		expect(out.sweepExcludedTags).toEqual(['a']);
 		expect(out.sweepMaxNotes).toBe(1);
-		expect(out.sweepMaxChars).toBe(12000);
 		expect(Object.keys(out.sweepLedger as object)).toEqual(['Inbox/a.md']);
 		// The record with an unusable task and disposition is dropped as a whole, not kept in halves.
 		expect(out.sweepApprovals as ApprovalRecord[]).toEqual([]);

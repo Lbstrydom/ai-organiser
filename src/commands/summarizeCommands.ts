@@ -19,7 +19,6 @@ import { buildStructuredSummaryPrompt, insertContentIntoStructuredPrompt } from 
 import { parseStructuredResponse } from '../utils/responseParser';
 import { createSummaryHook } from '../utils/frontmatterUtils';
 import { markNoteProcessed } from '../services/metadataPostOp';
-import { DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS } from '../core/constants';
 import { getTranscriptFullPath } from '../core/settings';
 import { ensureFolderExists } from '../utils/minutesUtils';
 import { isContentTooLarge, getMaxContentChars, truncateContent, truncateAtBoundary } from '../services/tokenLimits';
@@ -1266,7 +1265,7 @@ async function applyMultiSourceTruncation(
     text: string,
     title: string
 ): Promise<string> {
-    const maxChars = plugin.settings.multiSourceMaxDocumentChars || DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS;
+    const maxChars = documentChars(plugin.settings.multiSourceMaxDocumentChars);
     const behavior = plugin.settings.multiSourceOversizedBehavior || 'full';
 
     if (text.length <= maxChars) return text;
@@ -1758,7 +1757,7 @@ async function handleYouTubeSummarization(
             url,
             geminiKey,
             prompt,
-            plugin.settings.youtubeGeminiModel,
+            FIXED.youtubeModel,
             plugin.settings.summarizeTimeoutSeconds * 1000
         );
 
@@ -1780,7 +1779,7 @@ async function handleYouTubeSummarization(
                 const transcriptResult = await transcribeYouTubeWithGemini(
                     url,
                     geminiKey,
-                    plugin.settings.youtubeGeminiModel,
+                    FIXED.youtubeModel,
                     plugin.settings.summarizeTimeoutSeconds * 1000
                 );
                 if (transcriptResult.success && transcriptResult.transcript) {
@@ -2044,7 +2043,7 @@ async function summarizePlainTextAndInsert(
 
     const promptTemplate = buildSummaryPrompt(promptOptions);
     const prompt = insertContentIntoPrompt(promptTemplate, content);
-    const title = plugin.t.commands.summarize || plugin.t.commands.summarizeSmart || 'Summary';
+    const title = plugin.t.messages.summaryHeading;
 
     const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt, false, run.signal));
     if (run.signal?.aborted) return undefined;
@@ -2065,7 +2064,7 @@ async function summarizePlainTextInChunks(
     userContext?: string,
     run: SummaryRun = {}
 ): Promise<SummaryResultAction | undefined> {
-    const title = plugin.t.commands.summarize || plugin.t.commands.summarizeSmart || 'Summary';
+    const title = plugin.t.messages.summaryHeading;
     const combinedNotice = plugin.t.messages.summaryCombinedFromSections;
 
     const { finalContent } = await withBusyIndicator(plugin, async () => {
@@ -2352,6 +2351,7 @@ async function summarizePdfByTextFallback(
 // re-exported here for backward compatibility with existing import sites.
 import type { PdfSummarizationResult, PdfSummarizationOptions } from './summarizeTypes';
 import { transcriptionUnavailableMessage } from '../services/azure/resolveAzureCapability';
+import { documentChars, FIXED } from '../core/fixedValues';
 export type { PdfSummarizationResult, PdfSummarizationOptions };
 
 /**

@@ -101,16 +101,12 @@ Full-featured research chat mode with web search, smart escalation, usage guardr
 |---------|---------|-------------|
 | `researchProvider` | `'claude-web-search'` | Search provider |
 | `enableResearchUsageGuardrails` | `true` | Budget tracking and enforcement |
-| `researchMonthlyBudgetUsd` | `10` | Monthly budget limit |
-| `researchWarnThresholdPercent` | `80` | Warn at this % of budget |
+| `researchMonthlyBudgetUsd` | `10` | Monthly budget limit; a warning comes at 80% (`FIXED`) |
 | `researchBlockAtLimit` | `true` | Hard block at 100% |
-| `enableResearchQualityScoring` | `true` | Deterministic quality ranking |
 | `researchCitationStyle` | `'numeric'` | Citation format in synthesis |
 | `enableResearchVaultPrecheck` | `true` | Check vault before web search |
-| `researchVaultPrecheckMinSimilarity` | `0.65` | Min similarity for pre-check |
 | `enableResearchPerspectiveQueries` | `true` | Multi-perspective decomposition |
 | `researchPerspectivePreset` | `'balanced'` | Perspective preset |
-| `enableResearchStreamingSynthesis` | `false` | Streaming synthesis (feature-flagged) |
 | `enableResearchZoteroIntegration` | `false` | Zotero integration (feature-flagged) |
 
 ### Commands
@@ -123,7 +119,7 @@ Full-featured research chat mode with web search, smart escalation, usage guardr
 - `tests/academicUtils.test.ts`: 18 academic utility tests
 - `tests/zoteroBridgeService.test.ts`: 22 Zotero bridge tests (CSL-JSON + HTTP)
 - `tests/researchPrompts.test.ts`: Prompt invariant tests
-- `tests/streamingSynthesis.test.ts`: 76 tests (P2 fixes, adapter streaming, orchestrator streaming, Siliconflow)
+- `tests/streamingSynthesis.test.ts`: P2 fixes, adapter streaming, Siliconflow
 - `tests/llmFacadeStream.test.ts`: 6 facade fallback tests (incl. abort guard)
 - `scripts/automated-tests.js`: Research command + export integration checks
 
@@ -158,8 +154,7 @@ Alternative research provider using Anthropic's native web search tool. Replaces
 
 **Claude Web Search Adapter** (`src/services/research/adapters/claudeWebSearchAdapter.ts`):
 - `searchAndSynthesize()`: Single API call with web search tool, returns `ClaudeWebSearchResponse`
-- `searchAndSynthesizeStream()`: SSE streaming with progressive text rendering and `citations_delta` support
-- `searchAndSynthesizeMultiTurn()` / `searchAndSynthesizeMultiTurnStream()`: Multi-turn with conversation history
+- `searchAndSynthesizeMultiTurn()`: Multi-turn with conversation history
 - `continueSearch()`: Auto-continue for `pause_turn` responses (max 3 continuations)
 - `parseResponse()`: Extracts search results, citations, synthesis text from response blocks
 - `buildToolDefinition()`: Domain filtering — academic takes precedence, mutually exclusive `allowed_domains`/`blocked_domains`
@@ -169,8 +164,8 @@ Alternative research provider using Anthropic's native web search tool. Replaces
 - Citation-frequency scoring: implicit quality signal from citation counts
 
 **Orchestrator Branch** (`src/services/research/researchOrchestrator.ts`):
-- `executeClaudeWebSearch()` / `executeClaudeWebSearchStream()`: Unified pipeline with budget check, `pause_turn` loop, usage recording, quality scoring
-- `executeClaudeWebSearchMultiTurn()` / `executeClaudeWebSearchMultiTurnStream()`: Multi-turn with message history
+- `executeClaudeWebSearch()`: Unified pipeline with budget check, `pause_turn` loop, usage recording, quality scoring
+- `executeClaudeWebSearchMultiTurn()`: Multi-turn with message history
 - `buildSourceMetadataMap()`: Deduplicates citations by URL, propagates academic metadata (DOI, authors, year)
 - Phase transitions: `searching` → `continuing` (on pause_turn) → `done`
 
@@ -186,7 +181,7 @@ Alternative research provider using Anthropic's native web search tool. Replaces
 - **API Key Reuse** (AD-4): resolution is **provider-gated** (`getClaudeWebSearchKey`, `apiKeyHelpers.ts`). Under `azure-claude` the **Azure Foundry key wins** and any dedicated research key is IGNORED — a dedicated key is a DIRECT-Anthropic (`x-api-key`) credential, so Bearer-sending it to the Foundry passthrough 401s ("invalid subscription key"). For non-Azure providers: dedicated research key → main SecretStorage anthropic key → `cloudApiKey`. So Azure overrides while it's the selected provider; private keys reactivate when Azure is off. (Order is Azure-first by design — verified live against the Foundry endpoint June 2026; the old dedicated-first order was the root cause of a web-search 401.)
 - **Domain Filtering** (AD-5): `researchExcludedSites` → `blocked_domains`; academic mode → `allowed_domains` for academic sites
 - **Cost Tracking** (AD-6): `$0.01/search` via `usage.server_tool_use.web_search_requests` count
-- **Dynamic Filtering** (AD-7): Auto-detect based on model prefix (`claude-opus-4-6`/`claude-sonnet-4-6`)
+- **Dynamic Filtering** (AD-7): asked for when `claudeSupportsDynamicWebSearch` says the model can; a service that refuses it (Azure) gets the basic tool from then on (`withToolFallback`). No setting
 - **Phase Simplification** (AD-3): `idle` → `searching` → `done` (skips reviewing/extracting)
 
 ### Settings
@@ -194,7 +189,6 @@ Alternative research provider using Anthropic's native web search tool. Replaces
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `researchClaudeMaxSearches` | `5` | Max searches per query (1-10) |
-| `researchClaudeUseDynamicFiltering` | `true` | Dynamic filtering (requires Claude 4.6) |
 
 ### Tests
 - `tests/claudeWebSearchAdapter.test.ts`: 60 adapter tests (parseResponse, isConfigured, searchAndSynthesize, buildSystemPrompt, tool version, scoring, pause_turn, academic, perspective, multi-turn)
@@ -278,7 +272,7 @@ Fast 1-paragraph triage summaries for embedded sources (URLs, PDFs, YouTube, doc
 
 ### Key Patterns
 
-- **Specialist provider**: Follows flashcard/audit pattern — `quickPeekProvider` + `quickPeekModel` settings
+- **Provider**: the main AI, as for flashcards
 - **API key inheritance**: SecretStorage → provider key → main key (3-level fallback)
 - **Source filter**: `getQuickPeekSources()` includes web-link, youtube, pdf, document, audio; excludes image, internal-link
 - **Insert All Peeks**: Idempotent `## Quick Peek` section via `insertOrReplaceQuickPeekSection()`
@@ -286,13 +280,6 @@ Fast 1-paragraph triage summaries for embedded sources (URLs, PDFs, YouTube, doc
 - **AbortSignal**: Best-effort cancellation on modal close
 - **Privacy consent**: Gated before LLM calls
 - **Content-type hints**: `buildTriagePrompt()` receives source type for targeted prompts
-
-### Settings
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `quickPeekProvider` | `'main'` | Specialist or main LLM provider |
-| `quickPeekModel` | `''` | Model override (empty = provider default) |
 
 ### Commands
 - `quick-peek`: In Command Picker → Active Note category
@@ -425,7 +412,6 @@ Fetches unread Gmail newsletters via a deployed Google Apps Script (single `doGe
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `newsletterEnabled` | `false` | Master toggle |
-| `newsletterSource` | `'apps-script'` | Connection method |
 | `newsletterScriptUrl` | `''` | Deployed Apps Script URL |
 | `newsletterGmailLabel` | `'Newsletters'` | Gmail label to fetch from |
 | `newsletterFetchLimit` | `20` | Max emails per fetch (10/20/30/50) |

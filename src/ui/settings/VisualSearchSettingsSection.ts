@@ -105,18 +105,6 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
-        // ── Index tuning ──
-        new Setting(container)
-            .setName(t.dimLabel)
-            .setDesc(t.dimDesc)
-            .addDropdown((dd) => dd
-                .addOptions({ '256': '256', '512': '512', '1024': '1024', '1536': '1536' })
-                .setValue(String(this.plugin.settings.visualEmbeddingDim))
-                .onChange(async (value) => {
-                    this.plugin.settings.visualEmbeddingDim = Number(value);
-                    await this.plugin.saveSettings();
-                }));
-
         new Setting(container)
             .setName(t.maxPagesLabel)
             .setDesc(t.maxPagesDesc)

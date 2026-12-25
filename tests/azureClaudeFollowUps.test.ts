@@ -111,7 +111,7 @@ describe('the model behind a custom Claude deployment', () => {
     it('decides the web search tool while the deployment is what is sent', () => {
         const build = (capabilityModel?: string) => {
             const adapter = new ClaudeWebSearchAdapter(async () => 'k', {
-                model: 'team-sonnet', capabilityModel, useDynamicFiltering: true,
+                model: 'team-sonnet', capabilityModel,
                 azureEndpointBase: 'https://r.services.ai.azure.com',
             });
             return (adapter as unknown as {

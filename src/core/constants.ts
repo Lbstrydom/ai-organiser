@@ -123,9 +123,6 @@ export const DEFAULT_IMAGE_MAX_DIMENSION = 1536;  // Optimal for all VLM provide
 export const DEFAULT_IMAGE_QUALITY = 0.85;         // JPEG quality
 export const MEDIA_SIZE_WARN_BYTES = 5 * 1024 * 1024;  // 5MB threshold for compression UI
 
-// Document extraction defaults
-export const DEFAULT_MAX_DOCUMENT_CHARS = 50000;
-export const DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS = 100000;
 
 // Content detection thresholds
 export const MIN_TEXT_CONTENT_CHARS = 50;

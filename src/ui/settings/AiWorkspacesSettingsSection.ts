@@ -12,6 +12,7 @@ import { saveSetting } from './saveSetting';
 import { isFeatureEnabled } from '../../services/featureService';
 import { importFolderForInstructions } from '../../services/claudeImport/importGate';
 import { buildWeeklyReviewTask, projectNameFromLivePack, weeklyReviewBatches, type WeeklyReviewProject } from '../../services/aiWorkspaces/weeklyReviewTask';
+import { FIXED } from '../../core/fixedValues';
 
 /**
  * One saver per plugin, not per redraw: the settings page is rebuilt often, and two savers could overlap their saves. Sharing settings
@@ -104,7 +105,7 @@ export class AiWorkspacesSettingsSection extends BaseSettingSection {
         this.containerEl.createEl('p', { text: t.desc, cls: 'setting-item-description' });
         this.containerEl.createEl('p', { text: t.steps, cls: 'setting-item-description' });
         batches.forEach((batch, i) => {
-            const task = buildWeeklyReviewTask({ projects, importFolder, maxKb: s.claudeImportMaxKB }, i);
+            const task = buildWeeklyReviewTask({ projects, importFolder, maxKb: FIXED.importMaxKB }, i);
             if (task === undefined) return;
             new Setting(this.containerEl)
                 .setName(t.batch.replace('{n}', String(i + 1)).replace('{total}', String(batches.length)).replace('{names}', batch.map((p) => p.name).join(', ')))
@@ -145,12 +146,6 @@ export class AiWorkspacesSettingsSection extends BaseSettingSection {
                 };
             })
             .addButton((b) => b.setButtonText(t.folderCheck).onClick(() => { void this.checkFolder(b); }));
-
-        new Setting(this.containerEl).setName(t.delayName).setDesc(t.delayDesc)
-            .addSlider((sl) => sl.setLimits(1, 60, 1).setValue(s.aiWorkspaceLiveDelayMinutes).setDynamicTooltip().onChange((v) => {
-                // The slider saves often: only the newest change counts, and only that one is undone, to the last value that really saved.
-                void saveSetting(this.plugin, 'aiWorkspaceLiveDelayMinutes', v).then((saved) => { if (saved === 'failed') this.restore(() => undefined); });
-            }));
 
         this.containerEl.createEl('h4', { text: t.statusHeading });
         const owned = service.ownedProjects();

@@ -240,8 +240,9 @@ export class YourAiSection extends BaseSettingSection {
         const { facts } = this;
         const at = this.lines.findIndex((line) => line.job === job);
         if (!facts || at < 0) return;
-        const line = await this.lineOf(job, facts).catch(() => null);
-        if (!line || facts !== this.facts) return;
+        // Cannot be read now: the line as it was, no longer as "being asked". The end of the check reads them all again.
+        const line = await this.lineOf(job, facts).catch(() => this.lines[at]);
+        if (facts !== this.facts) return;
         this.lines[at] = line;
         this.drawLine(line);
     }
@@ -309,6 +310,8 @@ export class YourAiSection extends BaseSettingSection {
     }
 
     private async leaveOut(job: AiJobId, out: boolean): Promise<void> {
+        // A key that is being checked for this job must not be stored after this.
+        if (this.asking.size === 0) this.stop();
         const { settings } = this.plugin;
         const before = settings.aiJobsLeftOut;
         settings.aiJobsLeftOut = [...(before ?? []).filter((other) => other !== job), ...(out ? [job] : [])];

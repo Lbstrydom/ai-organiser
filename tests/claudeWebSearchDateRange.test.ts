@@ -117,7 +117,7 @@ function apiResponse(pageAges: Array<string | undefined>) {
 }
 
 describe('ClaudeWebSearchAdapter dateRange', () => {
-    const adapter = new ClaudeWebSearchAdapter(async () => 'k', { model: 'claude-sonnet-4-6', maxSearches: 5, useDynamicFiltering: true });
+    const adapter = new ClaudeWebSearchAdapter(async () => 'k', { model: 'claude-sonnet-4-6', maxSearches: 5 });
     const today = (): string => new Date().toISOString().slice(0, 10);
 
     beforeEach(() => { vi.clearAllMocks(); });
@@ -206,7 +206,7 @@ describe('ResearchOrchestrator surfaces constraint reports', () => {
             searchAndSynthesize: vi.fn().mockResolvedValue(first),
             continueSearch: vi.fn().mockResolvedValue(second),
         };
-        const orch = new ResearchOrchestrator({ getProvider: () => provider } as never, { settings: { enableResearchQualityScoring: false }, secretStorageService: { getSecret: vi.fn() } } as never);
+        const orch = new ResearchOrchestrator({ getProvider: () => provider } as never, { settings: {}, secretStorageService: { getSecret: vi.fn() } } as never);
         const out = await orch.executeClaudeWebSearch('q', { dateRange: 'recent' });
         expect(out.constraintReports).toEqual([{ constraint: 'dateRange', outcome: 'partial', undatedCount: 2, filteredCount: 1 }]);
         vi.unstubAllGlobals();

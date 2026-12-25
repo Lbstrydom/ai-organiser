@@ -4,7 +4,6 @@ Some intro the user wrote.
 
 ![[pics/p.png]]
 
-
 ## Summary
 
 Unified synthesis of all sources.

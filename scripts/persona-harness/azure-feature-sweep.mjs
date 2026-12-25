@@ -51,7 +51,7 @@ await waitForPluginReady(page);
 
 const profile = await page.evaluate(() => {
     const p = globalThis.app.plugins.plugins['ai-organiser'];
-    return { provider: p?.settings?.cloudServiceType, mode: p?.providerProfile?.mode, rpm: p?.settings?.azureMaxRpm, conc: p?.settings?.azureMaxConcurrentRequests };
+    return { provider: p?.settings?.cloudServiceType, mode: p?.providerProfile?.mode, rpm: p?.settings?.azureMaxRpm };
 });
 console.log(`[sweep] profile: ${JSON.stringify(profile)}`);
 if (profile.mode !== 'azure') console.warn('[sweep] WARNING: not in Azure mode — results will not reflect Azure routing');

@@ -1,8 +1,9 @@
 import { Platform, Setting } from 'obsidian';
 import { AdapterType } from '../../services/adapters';
-import { buildProviderOptions, PROVIDER_DEFAULT_MODEL } from '../../services/adapters/providerRegistry';
+import { buildProviderOptions } from '../../services/adapters/providerRegistry';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { BaseSettingSection } from './BaseSettingSection';
+import { DEFAULT_SETTINGS } from '../../core/settings';
 
 export class MobileSettingsSection extends BaseSettingSection {
     display(): void {
@@ -61,17 +62,6 @@ export class MobileSettingsSection extends BaseSettingSection {
                             void plugin.saveSettings();
                         })
                 );
-
-            new Setting(containerEl)
-                .setName(t.settings.mobile.fallbackModel)
-                .setDesc(t.settings.mobile.fallbackModelDesc)
-                .addText(text => text
-                    .setPlaceholder(PROVIDER_DEFAULT_MODEL[plugin.settings.mobileFallbackProvider] || '')
-                    .setValue(plugin.settings.mobileFallbackModel)
-                    .onChange((value) => {
-                        plugin.settings.mobileFallbackModel = value.trim();
-                        void plugin.saveSettings();
-                    }));
         } else {
             new Setting(containerEl)
                 .setName(t.settings.mobile.customEndpoint)
@@ -92,7 +82,7 @@ export class MobileSettingsSection extends BaseSettingSection {
                 .setDesc(t.settings.mobile.fallbackModelDesc)
                 .addText(text => text
                     .setPlaceholder(plugin.settings.localModel || '')
-                    .setValue(plugin.settings.mobileFallbackModel)
+                    .setValue(plugin.settings.mobileFallbackModel === DEFAULT_SETTINGS.mobileFallbackModel ? '' : plugin.settings.mobileFallbackModel)
                     .onChange((value) => {
                         plugin.settings.mobileFallbackModel = value.trim();
                         void plugin.saveSettings();

@@ -26,19 +26,6 @@ export class BasesSettingsSection extends BaseSettingSection {
                     });
             });
 
-        // Include model in metadata
-        new Setting(this.containerEl)
-            .setName(this.plugin.t.settings.bases.includeModelInMetadata)
-            .setDesc(this.plugin.t.settings.bases.includeModelInMetadataDesc)
-            .addToggle(toggle => {
-                toggle
-                    .setValue(this.plugin.settings.includeModelInMetadata)
-                    .onChange((value) => {
-                        this.plugin.settings.includeModelInMetadata = value;
-                        void this.plugin.saveSettings();
-                    });
-            });
-
         // Auto-detect content type
         new Setting(this.containerEl)
             .setName(this.plugin.t.settings.bases.autoDetectContentType)

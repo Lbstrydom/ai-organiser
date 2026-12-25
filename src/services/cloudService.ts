@@ -1142,7 +1142,6 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
     /**
      * Stream LLM response via SSE using native fetch().
      * Obsidian's requestUrl doesn't support streaming — native fetch is required.
-     * Feature-gated by enableResearchStreamingSynthesis (default false).
      *
      * llm-option-fidelity D5: the request is the SAME body the non-stream path builds
      * (`buildSummarizeBody`) plus `stream: true`, so `maxTokens`, thinking, `modelOverride`

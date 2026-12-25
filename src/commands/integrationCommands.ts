@@ -39,6 +39,7 @@ import { ensurePrivacyConsent } from '../services/privacyNotice';
 import { getMaxContentChars, truncateAtBoundary } from '../services/tokenLimits';
 import { validateIntegrationOutput } from '../services/validators/integrationValidator';
 import { auditIntegrationWithLLM } from '../services/validators/integrationAuditor';
+import { FIXED } from '../core/fixedValues';
 
 /**
  * Drop the current editor selection into the Pending Integration section.
@@ -466,7 +467,7 @@ export async function resolveAllPendingContent(
     const youtubeConfig = youtubeGeminiKey
         ? {
             apiKey: youtubeGeminiKey,
-            model: plugin.settings.youtubeGeminiModel,
+            model: FIXED.youtubeModel,
             timeoutMs: plugin.settings.summarizeTimeoutSeconds * 1000
         }
         : undefined;

@@ -36,7 +36,7 @@ import { en } from '../src/i18n/en';
 beforeAll(() => installObsidianDomShims());
 
 const t = en.captureInbox;
-const plugin = { t: en, settings: { sweepMaxChars: 12000 } } as never;
+const plugin = { t: en, settings: {} } as never;
 
 const base: CaptureEntry = {
 	id: 'Inbox/Idea.md', state: 'awaiting_review', fingerprint: 'f', processingVersion: 1, attempts: 0, createdAt: 1, updatedAt: 1,

@@ -14,7 +14,7 @@ import type { TaskName } from '../../services/upkeep/upkeepTasks';
 
 /**
  * Vault upkeep settings. Visible by default: the interval, the three checks, a status line and the
- * run button. The rest (rebuild automatically, report folder, mobile, run cap, identical files) sits
+ * run button. The rest (rebuild automatically, report folder, mobile, identical files) sits
  * in one collapsed Advanced group.
  */
 export class VaultUpkeepSettingsSection extends BaseSettingSection {
@@ -96,9 +96,5 @@ export class VaultUpkeepSettingsSection extends BaseSettingSection {
             tx.inputEl.addEventListener('blur', check);
         });
         new Setting(details).setName(c.mobileName).setDesc(c.mobileDesc).addToggle((tg) => tg.setValue(s.upkeepRunOnMobile).onChange((v) => { s.upkeepRunOnMobile = v; save(); }));
-        new Setting(details).setName(c.capName).addText((tx) => tx.setValue(String(s.upkeepRunCapSeconds)).onChange((v) => {
-            const n = Math.floor(Number(v));
-            if (Number.isFinite(n) && n >= 10) { s.upkeepRunCapSeconds = Math.min(900, n); save(); }
-        }));
     }
 }

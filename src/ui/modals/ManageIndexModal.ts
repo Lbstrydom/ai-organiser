@@ -6,6 +6,7 @@ import { isFeatureEnabled } from '../../services/featureService';
 import { embeddingUnavailableText, searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { noticeWithSettingsLink } from '../../utils/noticeUtils';
 import { renderWholeNotesRow } from '../settings/wholeNotesRow';
+import { renderStoppedModelRow } from '../settings/stoppedModelRow';
 import { renderOldIndexRow } from '../settings/oldIndexRow';
 
 export class ManageIndexModal extends Modal {
@@ -44,6 +45,8 @@ export class ManageIndexModal extends Modal {
         const hasEmbedding = !!this.plugin.embeddingService;
         const problem = searchProblem(this.plugin, 'Embedding service not configured. Set an embedding provider and API key in semantic search settings before building.');
         if (problem) contentEl.createEl('p', { text: problem, cls: 'ai-organiser-warning' });
+
+        renderStoppedModelRow(contentEl, this.plugin, () => this.onOpen());
 
         // Status area for progress/results
         this.statusEl = contentEl.createDiv({ cls: 'ai-organiser-index-status' });

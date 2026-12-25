@@ -103,6 +103,5 @@ export class InboxSweepSettingsSection extends BaseSettingSection {
         };
         this.renderContexts(details);
         num(c.maxNotesName, () => s.sweepMaxNotes, (n) => { s.sweepMaxNotes = Math.min(200, n); });
-        num(c.maxCharsName, () => s.sweepMaxChars, (n) => { s.sweepMaxChars = Math.min(100000, Math.max(500, n)); });
     }
 }

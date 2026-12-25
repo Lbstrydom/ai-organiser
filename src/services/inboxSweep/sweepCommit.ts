@@ -44,6 +44,7 @@ import { heldMirrorPaths, isCaptureActive, isHeldMirrorLoaded } from '../capture
 import { withHeldPaths } from '../captureInbox/capturePolicy';
 import { captureSetupConfirmed } from '../captureInbox/captureConfig';
 import { heldForMeeting } from '../meetingPipeline/join/meetingHold';
+import { FIXED } from '../../core/fixedValues';
 
 /**
  * Approval mutations run one at a time. A rollback after a failed save restores a snapshot, which is
@@ -64,7 +65,7 @@ export function sweepPolicy(plugin: AIOrganiserPlugin): SweepPolicy {
         excludedProperties: s.sweepExcludedProperties,
         excludedTerms: s.sweepExcludedTerms,
         protectedFolders: s.protectedFolders,
-        maxNoteChars: Math.max(s.sweepMaxChars, 20_000),
+        maxNoteChars: FIXED.sweepHoldChars,
     };
 }
 

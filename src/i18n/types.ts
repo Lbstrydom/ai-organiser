@@ -108,8 +108,6 @@ export interface Translations {
             localWizardDesc: string;
             localWizardButton: string;
             azure: {
-                firstMode: string;
-                firstModeDesc: string;
                 apiKey: string;
                 apiKeyDesc: string;
                 apiKeyPlaceholder: string;
@@ -160,8 +158,6 @@ export interface Translations {
                 gptModel: string;
                 gptModelDesc: string;
                 gptModelPlaceholder: string;
-                maxConcurrent: string;
-                maxConcurrentDesc: string;
                 maxRpm: string;
                 maxRpmDesc: string;
                 routingMode: string;
@@ -219,16 +215,11 @@ export interface Translations {
                 useForChat: string;
                 chatTarget: string;
                 targetDeployment: string;
-                usingAzureHeading: string;
                 deployment: string;
                 ttsDeploymentDesc: string;
                 claudeModel: string;
                 claudeModelNone: string;
                 claudeModelDesc: string;
-                pdfDeployment: string;
-                pdfDeploymentDesc: string;
-                pdfDeploymentSame: string;
-                pdfDeploymentPlaceholder: string;
                 targetModel: string;
             };
         };
@@ -263,8 +254,6 @@ export interface Translations {
         };
         interface: {
             title: string;
-            language: string;
-            languageDesc: string;
             outputLanguage: string;
             outputLanguageDesc: string;
             // Command picker — Essentials customisation (added 2026-05-02)
@@ -297,8 +286,6 @@ export interface Translations {
             editPersonasDesc: string;
             openPersonasFile: string;
             multiSourceDocuments: string;
-            multiSourceMaxDocumentChars: string;
-            multiSourceMaxDocumentCharsDesc: string;
             multiSourceOversizedBehavior: string;
             multiSourceOversizedBehaviorDesc: string;
             multiSourceOversizedAsk: string;
@@ -333,8 +320,6 @@ export interface Translations {
             defaultTimezoneDesc: string;
             obsidianTasks: string;
             obsidianTasksDesc: string;
-            maxDocumentChars: string;
-            maxDocumentCharsDesc: string;
             oversizedBehavior: string;
             oversizedBehaviorDesc: string;
             oversizedAsk: string;
@@ -472,8 +457,6 @@ export interface Translations {
             pageTextToggleDesc: string;
             synthesisImagesToggle: string;
             synthesisImagesToggleDesc: string;
-            dimLabel: string;
-            dimDesc: string;
             maxPagesLabel: string;
             maxPagesDesc: string;
             pptGuidance: string;
@@ -511,40 +494,27 @@ export interface Translations {
             integrationsSection: string;
             monthlyBudget: string;
             monthlyBudgetDesc: string;
-            warnThreshold: string;
-            warnThresholdDesc: string;
             blockAtLimit: string;
             blockAtLimitDesc: string;
             currentUsage: string;
             resetUsage: string;
             resetUsageConfirm: string;
             resetUsageSuccess: string;
-            qualityScoring: string;
-            qualityScoringDesc: string;
             citationStyle: string;
             citationStyleDesc: string;
             citationNumeric: string;
             citationAuthorYear: string;
             vaultPrecheck: string;
             vaultPrecheckDesc: string;
-            vaultPrecheckSimilarity: string;
-            vaultPrecheckSimilarityDesc: string;
             perspectives: string;
             perspectivesDesc: string;
             perspectivePreset: string;
             perspectiveCustom: string;
             perspectiveCustomDesc: string;
-            streaming: string;
-            streamingDesc: string;
             claudeWebSearch: string;
             claudeWebSearchKeyDesc: string;
-            useMainClaudeKey: string;
-            keyCopied: string;
-            noMainKey: string;
             claudeMaxSearches: string;
             claudeMaxSearchesDesc: string;
-            claudeDynamicFiltering: string;
-            claudeDynamicFilteringDesc: string;
             zotero: string;
             zoteroDesc: string;
             zoteroCollection: string;
@@ -574,8 +544,6 @@ export interface Translations {
             chatRootFolderDesc: string;
             enablePersistenceTitle: string;
             enablePersistenceDesc: string;
-            enableCompactionTitle: string;
-            enableCompactionDesc: string;
             chatRetentionTitle: string;
             chatRetentionDesc: string;
             globalMemoryTitle: string;
@@ -587,12 +555,6 @@ export interface Translations {
             presentationOutputFolderDesc: string;
             presentationBrandGuidelinesTitle: string;
             presentationBrandGuidelinesDesc: string;
-            refinementPassesTitle: string;
-            refinementPassesDesc: string;
-            refinementPassesQuick: string;
-            refinementPassesThorough: string;
-            brandToggleDefaultTitle: string;
-            brandToggleDefaultDesc: string;
             groundWebSearchTitle: string;
             groundWebSearchDesc: string;
             brandConfigMoved: string;
@@ -687,7 +649,7 @@ export interface Translations {
                 name: string;
                 description: string;
             };
-            embeddingEndpoint: {
+            ollamaAddress: {
                 name: string;
                 description: string;
             };
@@ -715,34 +677,13 @@ export interface Translations {
                 description: string;
             };
             usingTaggingExclusions: string;
-            chunkSize: {
-                name: string;
-                description: string;
-            };
-            chunkOverlap: {
-                name: string;
-                description: string;
-            };
-            maxChunksPerNote: {
-                name: string;
-                description: string;
-            };
             manageIndexAction: string;
             manageIndexActionDesc: string;
             manageIndexButton: string;
             rag: {
                 title: string;
             };
-            enableVaultChat: {
-                name: string;
-                description: string;
-            };
-            enableVaultChatForRag: string;
             ragContextChunks: {
-                name: string;
-                description: string;
-            };
-            ragIncludeMetadata: {
                 name: string;
                 description: string;
             };
@@ -812,8 +753,6 @@ export interface Translations {
             description: string;
             enableStructuredMetadata: string;
             enableStructuredMetadataDesc: string;
-            includeModelInMetadata: string;
-            includeModelInMetadataDesc: string;
             autoDetectContentType: string;
             autoDetectContentTypeDesc: string;
             infoTitle: string;
@@ -844,11 +783,6 @@ export interface Translations {
             description: string;
             outputFolder: string;
             outputFolderDesc: string;
-            flashcardProvider: string;
-            flashcardProviderDesc: string;
-            flashcardProviderMain: string;
-            flashcardModel: string;
-            flashcardModelDesc: string;
             themeHeader: string;
             colorScheme: string;
             colorSchemeDesc: string;
@@ -867,9 +801,6 @@ export interface Translations {
             description: string;
             enabled: string;
             enabledDesc: string;
-            source: string;
-            sourceAppsScript: string;
-            sourceGmailApi: string;
             scriptUrl: string;
             scriptUrlDesc: string;
             scriptUrlPlaceholder: string;
@@ -1084,7 +1015,6 @@ export interface Translations {
                 costLineLabel: string;          // cost-confirmation modal row label
                 geminiKeyLabel: string;
                 geminiKeyPlaceholder: string;
-                reuseYoutubeKeyLabel: string;
                 anthropicKeyLabel: string;
                 anthropicKeyPlaceholder: string;
                 anthropicKeyReuseHint: string;
@@ -1175,21 +1105,12 @@ export interface Translations {
             youtubeHeader: string;
             pdfHeader: string;
             audioHeader: string;
-            flashcardHeader: string;
             auditHeader: string;
             auditEnable: string;
             auditEnableDesc: string;
             auditProvider: string;
             auditProviderDesc: string;
             auditProviderMain: string;
-            auditModel: string;
-            auditModelDesc: string;
-            quickPeekHeader: string;
-            quickPeekProvider: string;
-            quickPeekProviderDesc: string;
-            quickPeekProviderMain: string;
-            quickPeekModel: string;
-            quickPeekModelDesc: string;
         };
         youtube: {
             title: string;
@@ -1206,8 +1127,6 @@ export interface Translations {
             clearStoredKeyButton: string;
             showKey: string;
             getApiKey: string;
-            model: string;
-            modelDesc: string;
             noKeyWarning: string;
         };
         pdf: {
@@ -1222,8 +1141,6 @@ export interface Translations {
             showKey: string;
             getClaudeKey: string;
             getGeminiKey: string;
-            model: string;
-            modelDesc: string;
             noProviderConfigured: string;
         };
         audioTranscription: {
@@ -1246,10 +1163,6 @@ export interface Translations {
             description: string;
             defaultMode: string;
             defaultModeDesc: string;
-            maxDimension: string;
-            maxDimensionDesc: string;
-            imageQuality: string;
-            imageQualityDesc: string;
             resetToDefault: string;
             offerCompression: string;
             offerCompressionDesc: string;
@@ -1272,15 +1185,6 @@ export interface Translations {
             outputFolderDesc: string;
             autoDigitise: string;
             autoDigitiseDesc: string;
-            defaultPenColour: string;
-            defaultPenColourDesc: string;
-            defaultPenWidth: string;
-            defaultPenWidthDesc: string;
-            colours: {
-                black: string;
-                blue: string;
-                red: string;
-            };
         };
         secretStorage: {
             deviceOnly: string;
@@ -1643,6 +1547,7 @@ export interface Translations {
 
     // Messages and notifications
     messages: {
+        oneAiForSmallJobs: string;
         keptSlideLabel: string;
         keptSlidesMore: string;
         openNote: string;
@@ -1692,7 +1597,6 @@ export interface Translations {
         progressPrefix: string;
         completedPrefix: string;
         restartRequired: string;
-        languageChangeNotice: string;
         clearTagsForFolderConfirm: string;
         clearTagsAllNotesConfirm: string;
         clearTagsProtectedConfirm: string;
@@ -1717,6 +1621,7 @@ export interface Translations {
         readingPdf: string;
         summaryInserted: string;
         summaryInsertedIn: string;
+        summaryHeading: string;
         readingFile: string;
         savedAsNewNote: string;
         summaryNoteName: string;
@@ -1905,7 +1810,6 @@ export interface Translations {
         // Kindle messages
         kindleSyncComplete: string;
         kindleSyncFailed: string;
-        quickPeekProviderFallback: string;
         quickPeekExtracting: string;
         quickPeekTriaging: string;
         quickPeekDetecting: string;
@@ -2269,6 +2173,11 @@ export interface Translations {
             clearDesc: string;
             clearButton: string;
             clearConfirm: string;
+            stoppedName: string;
+            stoppedDesc: string;
+            stoppedCount: string;
+            stoppedElsewhere: string;
+            stoppedButton: string;
             wholeNotesName: string;
             wholeNotesDesc: string;
             wholeNotesNone: string;
@@ -3109,10 +3018,6 @@ export interface Translations {
             // Research extend-card copy (Phase 3 port of soft/hard budget UX) —
             // reuses the generic extend-card DOM but with research-specific
             // framing.
-            researchExtendBudgetTitle: string;
-            researchExtendBudgetBody: string;
-            researchCancelled: string;
-            researchHardCapped: string;
             // === Presentation progress UX (Plan: presentation-progress-ux) ===
             // Split into two fragments — plan §3 ARIA. Slide-count fragment is
             // announced by SR (aria-live="polite"), elapsed fragment is
@@ -3573,8 +3478,6 @@ export interface Translations {
             exportThemeDark: string;
             exportThemeForest: string;
             exportThemeNeutral: string;
-            exportScale: string;
-            exportScaleDesc: string;
             settingsExperimentalTitle: string;
             stalenessNoticeSetting: string;
             stalenessNoticeDesc: string;
@@ -4460,10 +4363,6 @@ export interface Translations {
         appendConfirmBody: string;
         appendConfirmYes: string;
         conflictNotice: string;
-        advancedTitle: string;
-        maxFoldersName: string;
-        maxFilesName: string;
-        deadlineName: string;
         blockNotice: string;
         blockTruncated: string;
         blockEmpty: string;
@@ -4622,7 +4521,6 @@ export interface Translations {
         reportFolderDesc: string;
         mobileName: string;
         mobileDesc: string;
-        capName: string;
         advancedTitle: string;
         lastRunLine: string;
         neverRun: string;
@@ -4767,8 +4665,6 @@ export interface Translations {
             folderDesc: string;
             folderCheck: string;
             folderOk: string;
-            delayName: string;
-            delayDesc: string;
             statusHeading: string;
             statusNone: string;
             mobileNote: string;
@@ -4870,11 +4766,6 @@ export interface Translations {
         claudeToldNone: string;
         autoName: string;
         autoDesc: string;
-        limitsHeading: string;
-        maxName: string;
-        maxDesc: string;
-        settleName: string;
-        settleDesc: string;
         statusName: string;
         statusNever: string;
         statusRunning: string;
@@ -6218,7 +6109,6 @@ export interface Translations {
         sourceLinkDesc: string;
         advancedTitle: string;
         maxNotesName: string;
-        maxCharsName: string;
         contextsName: string;
         destinationLabel: string;
         destinationReportOnly: string;
@@ -6324,8 +6214,6 @@ export interface Translations {
         maxPerRunName: string;
         maxAttachmentName: string;
         maxAttachmentDesc: string;
-        minWordsName: string;
-        minWordsDesc: string;
         digitiseImagesName: string;
         digitiseImagesDesc: string;
         stabilityName: string;
@@ -6507,6 +6395,11 @@ export interface Translations {
         resetJournalDone: string;
     };
     settingsSearch: {
+        inOff: string;               // {section} = the settings section, {feature} = the feature that is off
+        offDesc: string;
+        offButton: string;
+        offButtonFor: string;        // {feature}
+        gone: ReadonlyArray<{ was: string; now: string }>; // settings that are decided by the app now, by their old names
         placeholder: string;
         stageFilterLabel: string;
         noMatch: string;

@@ -280,20 +280,14 @@ describe('setup state for the Drive inventory', () => {
 });
 
 describe('settings migration for the inventory', () => {
-	it('drops invalid pairs, clamps limits and keeps a valid test result', () => {
+	it('drops invalid pairs and keeps a valid test result', () => {
 		const out = migrateOldSettings({
 			cloudInventoryScriptUrl: '  https://script.google.com/macros/s/x/exec ',
 			cloudInventoryPairs: [pair(), { id: 'bad', driveFolderId: 'short' }, { id: 'p1', driveFolderId: 'AnotherFolder_2' }, 'x', null],
-			cloudInventoryMaxFolders: 0,
-			cloudInventoryMaxFiles: 'many',
-			cloudInventoryDeadlineMinutes: 999,
 			cloudInventoryLastTest: { ok: true, configHash: 'k', at: 'T', scriptVersion: 1 },
 		}) as Record<string, unknown>;
 		expect(out.cloudInventoryScriptUrl).toBe('https://script.google.com/macros/s/x/exec');
 		expect((out.cloudInventoryPairs as CloudInventoryPair[]).map((p) => p.id)).toEqual(['p1']);
-		expect(out.cloudInventoryMaxFolders).toBe(1);
-		expect(out.cloudInventoryMaxFiles).toBe(3000);
-		expect(out.cloudInventoryDeadlineMinutes).toBe(30);
 		expect(out.cloudInventoryLastTest).toMatchObject({ ok: true, configHash: 'k' });
 	});
 
