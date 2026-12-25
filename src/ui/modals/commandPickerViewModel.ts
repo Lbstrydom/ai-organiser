@@ -221,6 +221,8 @@ function searchableItems(categories: readonly CommandCategory[]): VisibleItem[] 
 			const key = leaf.sameAs ?? leaf.id;
 			if (found.has(key) && found.get(key)?.categoryId !== 'pinned') continue;
 			const home = byId.get(leaf.canonicalCategoryId ?? '') ?? cat;
+			// Taken out first, so that it stands where All actions has it: a star does not decide between equal ones
+			found.delete(key);
 			found.set(key, { kind: 'leaf', command: leaf, category: home.name, categoryIcon: home.icon, categoryId: home.id, depth: 0 });
 		}
 	}

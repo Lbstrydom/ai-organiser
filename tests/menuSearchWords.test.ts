@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import words from './fixtures/menu-search-words.json';
 import { en } from '../src/i18n/en';
-import { ACTIONS, actionListed } from '../src/core/actionRegistry';
+import { ACTIONS, actionListed, type OwnSettings } from '../src/core/actionRegistry';
 import { menuNamesOf } from '../src/core/menuNames';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { isFeatureEnabled } from '../src/services/featureService';
@@ -19,19 +19,29 @@ const ROWS: Record<string, readonly string[]> = {
 const everything = Object.fromEntries(['meetingDocuments', 'meetingAddTranscript', 'meetingNoteChanges', 'meetingReadWhole'].map((k) => [k, true]));
 const row = (id: string): PickerContextItem => ({ id, title: menuNamesOf(en, id)[0] ?? en.commands[ACTIONS.find((a) => a.id === id)!.labelKey], icon: 'x', run: noop });
 
-function finder(open: string, isEnabled: (f: FeatureId) => boolean): (typed: string) => Record<string, string[]> {
-    const items = ROWS[open].filter((id) => isEnabled(ACTIONS.find((a) => a.id === id)!.feature)).map(row);
-    const search = prepareActionSearch(buildCommandCategories(en, noop, [], { isEnabled, settings: everything, context: { label: 'x', items } }));
+function finder(open: string, isEnabled: (f: FeatureId) => boolean, settings: OwnSettings): (typed: string) => Record<string, string[]> {
+    const items = ROWS[open].filter((id) => { const a = ACTIONS.find((x) => x.id === id)!; return isEnabled(a.feature) && actionListed(a, settings); }).map(row);
+    const search = prepareActionSearch(buildCommandCategories(en, noop, [], { isEnabled, settings, context: { label: 'x', items } }));
     return (typed) => {
         const { parts } = searchActions(search, typed, null, (c) => !c.otherKind);
         return Object.fromEntries(SEARCH_PARTS.map((p) => [p, parts[p].map((i) => i.command.id.replace(/^context:/, ''))]));
     };
 }
-const all = { note: finder('note', () => true), meeting: finder('meeting', () => true) };
-const fresh = { note: finder('note', (f) => isFeatureEnabled(DEFAULT_SETTINGS, f)), meeting: finder('meeting', (f) => isFeatureEnabled(DEFAULT_SETTINGS, f)) };
+const all = { note: finder('note', () => true, everything), meeting: finder('meeting', () => true, everything) };
+const fresh = { note: finder('note', (f) => isFeatureEnabled(DEFAULT_SETTINGS, f), DEFAULT_SETTINGS), meeting: finder('meeting', (f) => isFeatureEnabled(DEFAULT_SETTINGS, f), DEFAULT_SETTINGS) };
 const asked = words.filter((w): w is { typed: string; action: string; open: 'note' | 'meeting' } => w.action !== null);
 
 describe('everyday words', () => {
+    it('are 46, 44 of them for an action', () => {
+        expect([words.length, asked.length]).toEqual([46, 44]);
+    });
+
+    it('news is the newsletter, not something new', () => {
+        const found = Object.values(all.note('news')).flat();
+        expect(found[0]).toMatch(/^newsletter/);
+        expect(found).not.toContain('new-meeting-note');
+    });
+
     it('with everything on: the right action first, at least 42 times, and always in the first three', () => {
         const misses = asked.map((w) => ({ ...w, place: all[w.open](w.typed).ready.indexOf(w.action) + 1, top: all[w.open](w.typed).ready.slice(0, 4) })).filter((w) => w.place !== 1);
         expect(misses.filter((m) => m.place === 0 || m.place > 3)).toEqual([]);

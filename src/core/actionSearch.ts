@@ -4,10 +4,13 @@
  * (see `find`), because one common word would otherwise bring up half the list.
  */
 
-/** Without accents, one spelling for -ise and -ize, and without the s of a plural. */
+/** Words with an s that is no plural and that would become another word without it. */
+const NO_PLURAL = new Set(['news']);
+
+/** One spelling for -ise and -ize, also while the word is half typed (so every "is", wherever it stands), and without the s of a plural. */
 function foldWord(word: string): string {
-    const w = word.replace(/is(e|es|ed|er|ing|ation|ations)$/, 'iz$1');
-    return w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
+    const w = word.replace(/is/g, 'iz');
+    return w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !NO_PLURAL.has(w) ? w.slice(0, -1) : w;
 }
 
 export function foldWords(text: string): string[] {

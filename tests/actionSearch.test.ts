@@ -10,13 +10,19 @@ describe('words', () => {
         expect(foldWords(a)).toEqual(foldWords(b));
     });
 
-    it.each([['address', 'addres'], ['bus', 'bu']])('%s is not %s', (a, b) => {
+    it('a half typed word finds it at every letter, in either spelling', () => {
+        for (const [name, typed] of [['Digitisation', 'digitization'], ['Organizing', 'organising'], ['Summarise', 'summarise']]) {
+            for (let i = 1; i <= typed.length; i++) expect(find({ a: { name } }, typed.slice(0, i)), typed.slice(0, i)).toEqual(['a']);
+        }
+    });
+
+    it.each([['news', 'new'], ['address', 'addres'], ['bus', 'bu']])('%s is not %s', (a, b) => {
         expect(foldWords(a)).not.toEqual(foldWords(b));
     });
 
     it('small words count only when there is nothing else', () => {
         expect(queryWords('what is the summary of this')).toEqual(['summary']);
-        expect(queryWords('what is it')).toEqual(['what', 'is', 'it']);
+        expect(queryWords('what is it')).toEqual(foldWords('what is it'));
     });
 });
 

@@ -17,7 +17,10 @@ vi.mock('obsidian', async (orig) => {
     return { ...real, Modal: DomModal, prepareFuzzySearch: () => () => null };
 });
 
+vi.mock('../src/utils/noticeUtils', async (orig) => ({ ...await orig<typeof import('../src/utils/noticeUtils')>(), openSettingsSection: vi.fn() }));
+
 import { en } from '../src/i18n/en';
+import { openSettingsSection } from '../src/utils/noticeUtils';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { CommandPickerModal, buildCommandCategories } from '../src/ui/modals/CommandPickerModal';
 import { readFileSync } from 'node:fs';
@@ -139,12 +142,26 @@ describe('what is typed in the search box', () => {
     const chosen = (): HTMLElement | null => list().querySelector<HTMLElement>('.is-selected');
     const cp = en.modals.commandPicker;
 
-    it('shows what works, what is turned off and the settings, each under its heading and in that order', () => {
+    const rowIn = (part: string, text: string): HTMLElement => Array.from(list().querySelectorAll<HTMLElement>('[role="group"]')).filter((g) => g.querySelector('.ai-organiser-picker-part-title')?.textContent === part)
+        .flatMap((g) => Array.from(g.querySelectorAll<HTMLElement>('.ai-organiser-command-picker-item'))).find((r) => r.textContent?.includes(text))!;
+
+    it('shows what works without a heading, then what is not ready, what is turned off and the settings', () => {
+        const activated = vi.fn();
+        const run = openWith({ isEnabled: (f) => f !== 'newsletter', onActivate: activated });
+        type('audio');
+        expect(list().firstElementChild?.classList.contains('ai-organiser-command-picker-item')).toBe(true);
+        expect(parts()).toEqual([cp.partNotReady, cp.partOff, cp.categorySettings]);
+        rowIn(cp.partOff, en.commands.newsletterAudio).click();
+        expect(activated).toHaveBeenCalledWith('newsletter-audio');
+        expect(run).not.toHaveBeenCalled();
+    });
+
+    it('a settings row opens that part of the settings', () => {
+        const opened = vi.mocked(openSettingsSection);
         openPicker();
-        type('kindle');
-        expect(parts().filter((p) => p !== cp.partNotReady)).toEqual([cp.partOff, cp.categorySettings].filter((p) => parts().includes(p)));
-        expect(parts()).toContain(cp.partOff);
-        for (const row of Array.from(list().querySelectorAll('[role="option"]'))) expect(row.textContent).toMatch(/kindle/i);
+        type('api key');
+        rowIn(cp.categorySettings, en.settings.llm.title).click();
+        expect(opened).toHaveBeenCalledWith(expect.anything(), 'ai-provider', 'ai-provider');
     });
 
     it('the arrows go from row to row past the headings, down to the last one', () => {
@@ -172,7 +189,7 @@ describe('what is typed in the search box', () => {
     });
 
     const openWith = (options: Parameters<typeof buildCommandCategories>[3], run = vi.fn()): ReturnType<typeof vi.fn> => {
-        const plugin = { t: en, settings: { ...DEFAULT_SETTINGS }, vectorStore: null, app: { workspace: { getActiveFile: () => null, activeEditor: null }, vault: { getMarkdownFiles: () => [] } } };
+        const plugin = { t: en, settings: { ...DEFAULT_SETTINGS, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'audio-narration': true } }, vectorStore: null, app: { workspace: { getActiveFile: () => null, activeEditor: null }, vault: { getMarkdownFiles: () => [] } } };
         new CommandPickerModal(plugin.app as never, plugin as never, en, buildCommandCategories(en, run, [], options)).open();
         return run;
     };

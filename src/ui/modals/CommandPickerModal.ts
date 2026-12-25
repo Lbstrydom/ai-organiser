@@ -366,7 +366,7 @@ export class CommandPickerModal extends Modal {
 		const all: Record<SearchPart, readonly VisibleItem[]> = {
 			...parts,
 			// A missing AI is said in the row; every other reason has its chip
-			notReady: parts.notReady.map((item) => ({ ...item, command: { ...item.command, description: sentences([item.command.description, item.command.ai?.need()]) } })),
+			notReady: parts.notReady.map((item) => ({ ...item, command: { ...item.command, description: item.command.ai?.need() ?? item.command.description } })),
 			off: [...parts.off.map((item) => this.offItem(item)), ...rows.filter((r) => r.off).map((r) => this.settingsItem(r))],
 			settings: [
 				...rows.filter((r) => !r.off && r.titled).map((r) => this.settingsItem(r)), ...parts.settings,
