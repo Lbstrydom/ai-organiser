@@ -88,7 +88,7 @@ describe('the ticks', () => {
         ui.tick('pdf').click();
         expect(ui.main().textContent).toBe(w.done);
         await ui.press();
-        expect(ui.settings.aiJobsLeftOut).toEqual(['youtube']);
+        expect(ui.settings.aiJobsLeftOut).toEqual(['youtube', 'recordings']);
         expect(reloadSelf).not.toHaveBeenCalled();
     });
 

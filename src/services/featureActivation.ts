@@ -17,6 +17,7 @@ import { RESUME_MAX_AGE_MS, type ResumeIntent } from '../core/resumeIntent';
 import type { StoredTarget } from '../core/actionTarget';
 import type { Availability } from '../core/actionAvailability';
 import { resolveEnable } from './featureService';
+import { leftOutWith } from './wants';
 
 export type FeatureFlags = Partial<Record<FeatureId, boolean>>;
 
@@ -33,8 +34,12 @@ export interface ActivationPlan {
     readonly blocked?: 'desktop-only';
 }
 
-/** Every action of `feature` is desktop-only: on a phone there is nothing to turn on. */
+/** These work only in the desktop app although some of their actions can be run anywhere. */
+const DESKTOP_FEATURES: readonly FeatureId[] = ['claude-import', 'plaud-import'];
+
+/** On a phone there is nothing to turn on: every action of `feature` is desktop-only, or what feeds it is. */
 export function desktopOnlyFeature(feature: FeatureId): boolean {
+    if (DESKTOP_FEATURES.includes(feature)) return true;
     const own = ACTIONS.filter((a) => a.feature === feature);
     return own.length > 0 && own.every((a) => a.platform === 'desktop');
 }
@@ -65,7 +70,7 @@ export function featureToActivate(actionId: string): FeatureId | null {
 
 /** The slice of the plugin applyActivation needs; a test passes a fake. */
 export interface ActivationHost {
-    settings: { featureFlags: FeatureFlags; pendingResume?: ResumeIntent };
+    settings: { featureFlags: FeatureFlags; pendingResume?: ResumeIntent; aiJobsLeftOut?: string[] };
     saveSettings(): Promise<void>;
 }
 
@@ -86,7 +91,10 @@ export async function applyActivation(host: ActivationHost, plan: ActivationPlan
     const prevFlags = { ...host.settings.featureFlags };
     const prevIntent = host.settings.pendingResume;
     const written = { ...resolveEnable(prevFlags, plan.feature).flags };
+    const prevLeftOut = host.settings.aiJobsLeftOut;
+    const leftOut = leftOutWith(host.settings, written);
     host.settings.featureFlags = written;
+    if (leftOut) host.settings.aiJobsLeftOut = leftOut;
     if (intent) host.settings.pendingResume = intent;
     else delete host.settings.pendingResume;
     try {
@@ -99,6 +107,7 @@ export async function applyActivation(host: ActivationHost, plan: ActivationPlan
             if (prevIntent) host.settings.pendingResume = prevIntent;
             else delete host.settings.pendingResume;
         }
+        if (host.settings.aiJobsLeftOut === leftOut) host.settings.aiJobsLeftOut = prevLeftOut;
         return err('save-failed');
     } finally {
         activating.delete(host);

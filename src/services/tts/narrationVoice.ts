@@ -16,17 +16,21 @@ export interface NarrationVoice {
     voice: string;
 }
 
+/** An error is a sentence for the person, with what to do. */
 export async function resolveNarrationVoice(plugin: AIOrganiserPlugin): Promise<Result<NarrationVoice>> {
     const { settings } = plugin;
     let id: string = settings.audioNarrationProvider || 'gemini';
     if (isAzureMode(settings)) {
         const speech = await resolveAzureCapability(plugin, 'tts');
-        if (speech.kind === 'unavailable') return err('Listen to notes is not set up for Azure.');
+        if (speech.kind === 'unavailable') return err(plugin.t.settings.audioNarration.notices.azureUnavailable);
         // The surface picks the engine (plan D1): in-region Speech and the Azure OpenAI route are never interchanged.
         if (speech.kind === 'azure') id = speech.surface === 'azure-speech' ? 'azure-speech' : 'azure-openai';
     }
     const allowed = assertAllowed(plugin, { op: 'tts', providerId: id });
-    if (!allowed.ok) return err(`Narration provider not permitted: ${allowed.error}`);
+    if (!allowed.ok) {
+        const { azureUnavailable, noKey } = plugin.t.settings.audioNarration.notices;
+        return err(isAzureMode(settings) ? azureUnavailable : noKey);
+    }
 
     const provider = NARRATION_PROVIDERS[id as NarrationProviderId];
     // Azure Speech has a voice setting of its own; the other one holds names that mean nothing there.

@@ -76,8 +76,10 @@ export function setUpSteps(t: Translations, input: GuideInput, id: GuideItemId, 
     }
     const named = entry.featureId === null ? 'inbox-folders' : setupNeeds(NOTHING_SET, false, [entry.featureId]).at(0)?.step;
     if (need('setup') || item.setupId || (named && entry.featureId !== null)) {
-        const known = named ? t.settingsPages.needs[named] : null;
-        steps.push(step('setup', known?.name ?? s.stepSetUp, known?.desc ?? s.setUpText));
+        const left = entry.needs.find((n) => n.kind === 'setup');
+        // The folders are chosen, but something else is not right: the step then says that.
+        const known = named && (!left || left.step) ? t.settingsPages.needs[named] : null;
+        steps.push(step('setup', known?.name ?? s.stepSetUp, known?.desc ?? left?.text));
     }
     return { entry, steps, ready: steps.every((x) => x.done) };
 }

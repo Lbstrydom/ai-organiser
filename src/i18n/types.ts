@@ -72,8 +72,8 @@ export interface Translations {
         sentences: Partial<Record<import('../services/guide/featureGuide').GuideItemId, string>>
             & Record<import('../services/guide/featureGuide').GuideExtraId, string>;
         /** "Set up" in "More you can do". */
-        setUp: Record<'fits' | 'setUp' | 'title' | 'done' | 'off' | 'stepFirst' | 'stepOn' | 'stepAi' | 'stepSetUp' | 'setUpText' | 'turnOn' | 'lookAgain' | 'ready' | 'goesOn' | 'untested' | 'endHolds' | 'endOffload' | 'endOffloadDrive' | 'endOffloadFolder' | 'openSettings' | 'openNote' | 'inNewNote' | 'reloadFirst' | 'reload' | 'close', string>;
-        need: { on: string; mainAi: string; switchOn: string; inboxFirst: string; setup: string; computerOnly: string };
+        setUp: Record<'fits' | 'setUp' | 'title' | 'done' | 'off' | 'stepFirst' | 'stepOn' | 'stepAi' | 'stepSetUp' | 'turnOn' | 'lookAgain' | 'ready' | 'goesOn' | 'untested' | 'endHolds' | 'endOffload' | 'endOffloadDrive' | 'endOffloadFolder' | 'openSettings' | 'openNote' | 'inNewNote' | 'reloadFirst' | 'reload' | 'close', string>;
+        need: { on: string; mainAi: string; switchOn: string; inboxFirst: string; computerOnly: string };
     };
     // Shared workflow-stage labels — the unified taxonomy vocabulary of the
     // Command Picker.
@@ -149,8 +149,6 @@ export interface Translations {
                 testButton: string;
                 testingButton: string;
                 configInvalid: string;
-                configOkWarnings: string;
-                configValid: string;
                 liveTestHeading: string;
                 surfaceClaude: string;
                 surfaceOpenAIChat: string;
@@ -249,8 +247,6 @@ export interface Translations {
         support: {
             title: string;
             description: string;
-            supportText: string;
-            buyMeACoffee: string;
             buyCoffee: string;
         };
         interface: {
@@ -304,7 +300,6 @@ export interface Translations {
             enableCompanion: string;
             enableCompanionDesc: string;
             webReaderOutputFolder: string;
-            webReaderOutputFolderDesc: string;
             azureFastModel: string;
             azureFastModelDesc: string;
             azureFastModelOpenAIPlaceholder: string;
@@ -369,8 +364,6 @@ export interface Translations {
             amazonEmailDesc: string;
             amazonPassword: string;
             amazonPasswordDesc: string;
-            credentialsSaved: string;
-            credentialsCleared: string;
         };
         azureCapabilities: {
             title: string;
@@ -408,19 +401,11 @@ export interface Translations {
             phraseHints: string; phraseHintsDesc: string; phraseHintsCount: string; phraseHintsLeft: string;
             strictMode: string; strictModeDesc: string;
             legacyGlobalStandardNotice: string;
-            strictUnavailableNotice: string;
             reasonNoRegion: string;
-            reasonNoEndpoint: string;
             reasonNoKey: string;
-            reasonNoVoice: string;
-            reasonStrictRequired: string;
-            gptAudioRequiresNonAzure: string;
-            notAzureMode: string;
             voicesLoading: string;
             voicesError: string;
             voicesEmpty: string;
-            voicesRetry: string;
-            chunkedSpeakersDisclosure: string;
         };
         visualSearch: {
             description: string;
@@ -442,7 +427,6 @@ export interface Translations {
             statusProbeNeeded: string;
             statusProbeRunning: string;
             statusNeedsRebuild: string;
-            statusIndexing: string;
             probeButton: string;
             probeSupported: string;
             probeUnsupported: string;
@@ -520,8 +504,6 @@ export interface Translations {
             outputRootFolderDesc: string;
             feedsFolder: string;
             feedsFolderDesc: string;
-            useConfigFiles: string;
-            useConfigFilesDesc: string;
             configFolder: string;
             configFolderDesc: string;
             openConfigFolder: string;
@@ -626,7 +608,6 @@ export interface Translations {
                 name: string;
                 description: string;
             };
-            enableToConfigureMessage: string;
             embeddingProvider: {
                 name: string;
                 description: string;
@@ -684,15 +665,11 @@ export interface Translations {
             chatExportFolderDesc: string;
             testConnection: string;
             testing: string;
-            connectionSuccessful: string;
-            connectionFailed: string;
             localSetup: string;
             localSetupDesc: string;
             openLocalSetup: string;
             localOnnxLabel: string;
             localOnnxDesc: string;
-            localOnnxRecommendation: string;
-            localOnnxSwitchButton: string;
             localOnnxReady: string;
             localOnnxConsentToggleName: string;
             localOnnxConsentToggleDesc: string;
@@ -730,10 +707,6 @@ export interface Translations {
             enableStructuredMetadataDesc: string;
             autoDetectContentType: string;
             autoDetectContentTypeDesc: string;
-            infoTitle: string;
-            info1: string;
-            info2: string;
-            info3: string;
             migrateAction: string;
             migrateActionDesc: string;
             migrateButton: string;
@@ -745,13 +718,6 @@ export interface Translations {
             moveMarksAction: string;
             moveMarksActionDesc: string;
             moveMarksButton: string;
-            dashboardAction: string;
-            dashboardActionDesc: string;
-            dashboardButton: string;
-            dashboardInfo: string;
-            editTemplates: string;
-            editTemplatesDesc: string;
-            editTemplatesButton: string;
         };
         export: {
             description: string;
@@ -773,9 +739,9 @@ export interface Translations {
         newsletter: {
             description: string;
             enabled: string;
-            enabledDesc: string;
             scriptUrl: string;
             scriptUrlDesc: string;
+            oldScript: string;
             scriptUrlPlaceholder: string;
             copyTemplate: string;
             copyTemplateSuccess: string;
@@ -827,9 +793,7 @@ export interface Translations {
             audioPodcast: string;
             audioPodcastDesc: string;
             audioPodcastOffNotice: string;
-            audioRegenerating: string;
             audioRegenerated: string;
-            audioRegenerateFailed: string;
             audioRegenerateForToday: string;
             audioRegenerateForTodayDesc: string;
             audioRegenerateButton: string;
@@ -999,7 +963,6 @@ export interface Translations {
         };
         notebookLM: {
             description: string;
-            selectionTitle: string;
             selectionTag: string;
             selectionTagDesc: string;
             exportFolder: string;
@@ -1015,13 +978,7 @@ export interface Translations {
             includeFrontmatterDesc: string;
             includeTitle: string;
             includeTitleDesc: string;
-            exportMode: string;
-            exportModeDesc: string;
-            modeAuto: string;
-            modeModular: string;
-            modeSingle: string;
             maxWords: string;
-            maxWordsDesc: string;
             postExport: string;
             postExportDesc: string;
             actionKeep: string;
@@ -1034,39 +991,7 @@ export interface Translations {
             pdfFontNameDesc: string;
             pdfFontSize: string;
             pdfFontSizeDesc: string;
-            pdfIncludeFrontmatter: string;
-            pdfIncludeFrontmatterDesc: string;
-            pdfIncludeTitle: string;
-            pdfIncludeTitleDesc: string;
-            sanitisationTitle: string;
-            removeFrontmatter: string;
-            removeFrontmatterDesc: string;
-            flattenCallouts: string;
-            flattenCalloutsDesc: string;
-            stripDataview: string;
-            stripDataviewDesc: string;
-            stripDataviewJs: string;
-            stripDataviewJsDesc: string;
-            imageHandling: string;
-            imageHandlingDesc: string;
-            imageStrip: string;
-            imagePlaceholder: string;
-            imageExport: string;
-            embedTitle: string;
             resolveEmbeds: string;
-            resolveEmbedsDesc: string;
-            embedNone: string;
-            embedTitleOnly: string;
-            embedExcerpt: string;
-            embedMaxDepth: string;
-            embedMaxDepthDesc: string;
-            embedMaxChars: string;
-            embedMaxCharsDesc: string;
-            linkContextTitle: string;
-            includeLinkContext: string;
-            includeLinkContextDesc: string;
-            linkContextMaxChars: string;
-            linkContextMaxCharsDesc: string;
         };
         specialistProviders: {
             title: string;
@@ -1166,15 +1091,12 @@ export interface Translations {
             migrationComplete: string;
             migrationDeclined: string;
             fallbackWarning: string;
-            fallbackConsent: string;
-            sharedKeyInfo: string;
             testKey: string;
             apiKeyPlaceholder: string;
             testing: string;
             valid: string;
             invalid: string;
             error: string;
-            clearFromKeychain: string;
             migrateNow: string;
             cancel: string;
         };
@@ -1973,10 +1895,8 @@ export interface Translations {
         };
         privacy: {
             title: string;
-            description: string;
-            bullet1: string;
-            bullet2: string;
-            bullet3: string;
+            description: string; // {provider}
+            once: string;
             proceedButton: string;
             cancelButton: string;
         };
@@ -3062,7 +2982,6 @@ export interface Translations {
             noMatch: string;
             chipFeatureOff: string;
             chipHidden: string;
-            featureOffAria: string;
             // Requirement chip + reason strings (4 chips + 5 reasons; semantic-search has 2)
             requiresChipNote: string;
             requiresChipSelection: string;
@@ -3202,8 +3121,6 @@ export interface Translations {
                 upgradeFolderMetadata: string;
                 moveAiStatusMarks: string;
             };
-            badgeComingSoonExplanation: string;
-            badgeDevelopingExplanation: string;
         };
         tagPicker: {
             title: string;
@@ -5705,6 +5622,7 @@ export interface Translations {
         processingHandedOff: string;
         regenerateDone: string;
         regenerateNoTranscript: string;
+        regenerateOnComputer: string;
         regenerateNotMeeting: string;
         reviewTitle: string;
         reviewEmpty: string;
@@ -6290,6 +6208,7 @@ export interface Translations {
         notDrawn: string;
         off: string;
         stillNeed: string;
+        connectAi: { name: string; desc: string };
         setUp: string;
         also: string;
         computerOnly: string;
@@ -6486,7 +6405,6 @@ export interface Translations {
         outsideAzure: string;
         newIndex: string;
         requestButton: string;
-        requestTitle: string;
         requestDesc: string;
         requestCopy: string;
         requestCopied: string;

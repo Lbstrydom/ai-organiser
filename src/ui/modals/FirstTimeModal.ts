@@ -23,6 +23,7 @@ import { logger } from '../../utils/logger';
 import { extractHost, isLikelyLocalEndpoint } from '../../utils/smallHelpers';
 import { listen, nameByHeading } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
+import { isInsideOrEqual } from '../../core/protectedPaths';
 import { drawResults } from '../settings/aiResults';
 import { AzureConfigImportModal } from './AzureConfigImportModal';
 
@@ -464,7 +465,8 @@ export class FirstTimeModal extends Modal {
         this.body.empty();
         this.buttons.empty();
         const choose = (): void => openVaultFilePicker(this.app, {
-            predicate: (file) => file.extension === 'md', placeholder: this.t.chooseNote, onChoose: (file) => { void this.summarise(file, home); },
+            // What AI Organiser wrote for itself is not a note to try it on
+            predicate: (file) => file.extension === 'md' && !isInsideOrEqual(file.path, this.plugin.settings.pluginFolder), placeholder: this.t.chooseNote, onChoose: (file) => { void this.summarise(file, home); },
         });
         if (note) this.door(this.t.summarise, `${this.t.summariseNote.replace('{note}', () => note.basename)} ${this.whereTo()}`, () => { void this.summarise(note, home); }, true);
         this.door(this.t.chooseNote, note ? this.t.chooseNoteDesc : `${this.t.chooseNoteDesc} ${this.whereTo()}`, choose, !note && !written);

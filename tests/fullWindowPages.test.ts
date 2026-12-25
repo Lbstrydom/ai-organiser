@@ -144,7 +144,7 @@ describe('more you can do', () => {
     it('says what it is, what it needs and what choosing it does, and opens its steps', () => {
         const onSetUp = vi.fn(), execute = vi.fn();
         const [row] = rowsOf('off', windowOf({ guide: page(fresh), onSetUp, execute })).filter((r) => r.command.id === 'guide:newsletter');
-        expect(row.command).toMatchObject({ name: en.features.newsletter.label, description: en.features.newsletter.desc, need: 'Off. A set-up step is left in settings.', does: en.guide.setUp.setUp });
+        expect(row.command).toMatchObject({ name: en.features.newsletter.label, description: en.features.newsletter.desc, need: `Off. ${en.settingsPages.needs.newsletter.short}.`, does: en.guide.setUp.setUp });
         void row.command.callback();
         expect(onSetUp).toHaveBeenCalledWith('newsletter');
         expect(execute).not.toHaveBeenCalled();

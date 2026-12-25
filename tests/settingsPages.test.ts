@@ -84,6 +84,8 @@ describe('nothing is lost', () => {
         now['sub-interface'].push(...now['sub-privacy']);
         // Which names are heard is one question now, and it stands with the meeting notes.
         now['sub-audio'].push(...now['meeting-minutes']);
+        // Two cards of one page had them: the first that is on draws them.
+        now['sub-capture-inbox'].push(...now['sub-inbox-sweep']);
         const names = new Map([...en.settingsSearch.renamed.flatMap(({ now: name, was }) => was.split(', ').map((x) => [x, name] as const)).concat([['Weekly review, return dates and agendas', 'Weekly review']]),
             ['Agent index', en.features['agent-index'].label], ['Drive folder inventory', en.features['cloud-inventory'].label]]);
         const lost = Object.entries(before).flatMap(([id, rows]) => rows.filter((row) => !now[id]?.includes(row) && !now[id]?.includes(names.get(row)!)).map((row) => `${id}: ${row}`));
@@ -134,10 +136,11 @@ describe('the first page', () => {
         expect(openWelcome).toHaveBeenCalledOnce();
     });
 
-    it('"More you can do" opens the ticks', async () => {
+    it('"What do you want to do?" opens the ticks, and has their name', async () => {
         const { plugin, el, show } = await open();
         const list = vi.spyOn(plugin, 'openWantList').mockImplementation(() => {});
         await show(null);
+        expect(doorOf(el, 'more')!.textContent).toContain(p.wants.title);
         doorOf(el, 'more')!.click();
         expect(list).toHaveBeenCalledOnce();
     });
@@ -172,6 +175,29 @@ describe('a page', () => {
         recordedSettings.filter((s) => s.name === en.features.kindle.label).at(-1)!.controls[0].change!(true);
         expect(apply).toHaveBeenCalledWith(flags(true));
         expect(el.querySelector('.ai-organiser-reload-pending')).toBeNull();
+    });
+
+    it('without an AI it asks for that one thing, and the first page counts no steps for it', async () => {
+        const { plugin, el, show } = await open({ featureFlags: flags(false, 'minutes', 'kindle') });
+        await show('meetings');
+        const box = el.querySelector('.ai-organiser-settings-needs')!;
+        expect(rowNames(box)).toEqual([p.connectAi.name]);
+        const openWelcome = vi.spyOn(plugin, 'openWelcome').mockImplementation(() => {});
+        recordedSettings.filter((s) => s.name === p.connectAi.name).at(-1)!.controls[0].click!();
+        expect(openWelcome).toHaveBeenCalledOnce();
+        await show(null);
+        expect(doorOf(el, 'meetings')!.textContent).not.toContain(p.home.stepOne);
+    });
+
+    it('what two cards of a page share is drawn once, by the first that is on', async () => {
+        const count = async (...on: FeatureId[]): Promise<number> => {
+            const { el, show } = await open({ featureFlags: flags(false, ...on) });
+            await show('tasks');
+            return rowNames(el).filter((name) => name === en.filing.settingName).length;
+        };
+        expect(await count('inbox-sweep', 'capture-inbox')).toBe(1);
+        expect(await count('capture-inbox')).toBe(1);
+        expect(await count('inbox-sweep')).toBe(1);
     });
 
     it('names what is missing at the top', async () => {
@@ -227,6 +253,15 @@ describe('search on the real pages', () => {
         const names = () => results().map((e) => e.querySelector('.ai-organiser-settings-door-name')!.textContent);
         return { ...x, results, names, status: () => x.el.querySelector('.ai-organiser-settings-search-status')!.textContent };
     }
+
+    it('a feature whose part of the settings has its name is found once', async () => {
+        const s = await search(en.features.minutes.label);
+        expect(s.names().filter((name) => name === en.features.minutes.label)).toHaveLength(1);
+    });
+
+    it('the old name of the menu finds the favourites', async () => {
+        expect((await search('picker')).names()).toContain('Favourites');
+    });
 
     it('a setting by its name, and it leads there', async () => {
         const s = await search(en.settings.newsletter.homeRegion);

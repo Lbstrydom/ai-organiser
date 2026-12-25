@@ -91,7 +91,7 @@ import { trackMetadataIndex } from './utils/metadataIndexState';
 import { createIndexRetryGate, isIndexSkip } from './services/newsletter/catchUp/catchUpCleanup';
 import { registerProtectedFolders, unregisterProtectedFolders, enforceOutputDisjointness } from './commands/protectedFolderCommands';
 import { defaultFeatureFlags, isFeatureEnabled } from './services/featureService';
-import { startOfNewInstall, type WantId } from './services/wants';
+import { leftOutWith, startOfNewInstall, type WantId } from './services/wants';
 import { FEATURE_REGISTRY, type FeatureId } from './core/features';
 import { DEFAULT_SETTINGS, getConfigFolderFullPath, getNewsletterOutputFullPath, getNotebookLMExportFullPath, getPluginManagedFolders, migrateOldSettings } from './core/settings';
 import { AIOrganiserSettingTab } from './ui/settings/AIOrganiserSettingTab';
@@ -598,12 +598,16 @@ export default class AIOrganiserPlugin extends Plugin {
                 isFeatureEnabled({ featureFlags: prev }, f.id) && !isFeatureEnabled({ featureFlags: newFlags }, f.id),
             ).map((f) => f.id);
 
+            const wasLeftOut = this.settings.aiJobsLeftOut;
+            const leftOut = leftOutWith(this.settings, newFlags);
             this.settings.featureFlags = newFlags;
+            this.settings.aiJobsLeftOut = leftOut;
             try {
                 await this.saveSettings();
             } catch (err) {
                 // Full-snapshot revert (cascade-safe), unless something else has set the flags since.
                 if (this.settings.featureFlags === newFlags) this.settings.featureFlags = prev;
+                if (this.settings.aiJobsLeftOut === leftOut) this.settings.aiJobsLeftOut = wasLeftOut;
                 logger.error('Core', 'Failed to persist feature flags — reverted', err);
                 await this.settingTab?.render();
                 new Notice(this.t.features.saveError, 6000);

@@ -193,7 +193,7 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
         try {
             const resolved = await resolveNarrationVoice(this.plugin);
             if (!resolved.ok) {
-                new Notice(t.testVoiceFailed.replace('{error}', resolved.error));
+                new Notice(resolved.error, 9000);
                 return;
             }
             const { provider, voice } = resolved.value;

@@ -1,6 +1,8 @@
 /** The first page of the settings: the AI, the places with what is on, and the ways to more. */
 import type AIOrganiserPlugin from '../../main';
 import { PLACES, SETTINGS_PAGES, type SettingsPage, type SettingsPageId } from '../../core/settingsPlaces';
+import type { FeatureId } from '../../core/features';
+import { GUIDE_ITEMS, type GuideItem } from '../../services/guide/featureGuide';
 import { isOpen } from '../../services/aiAdvice';
 import type { AiLine, AiLook } from '../../services/aiLines';
 import { JOB_FEATURES, mainAiName } from '../../services/aiJobs';
@@ -9,14 +11,19 @@ import { setupNeeds, type SetupNeed } from '../../services/setupNeeds';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { drawDoor } from './settingsParts';
 
+const usesMainAi = (id: FeatureId): boolean => id !== 'provider' && ((GUIDE_ITEMS[id] as GuideItem).jobs?.includes('text') ?? false);
+
 /** What a place still needs: the steps of its features, and the jobs of the AI that they use and that cannot be done. A shared job counts in every place. */
-export function placeNeeds(plugin: AIOrganiserPlugin, page: SettingsPage, look: AiLook | null, isMobile: boolean): { steps: SetupNeed[]; jobs: AiLine[] } {
+export function placeNeeds(plugin: AIOrganiserPlugin, page: SettingsPage, look: AiLook | null, isMobile: boolean): { steps: SetupNeed[]; jobs: AiLine[]; connect: boolean } {
     const on = page.cards.map((card) => card.feature).filter((id) => isFeatureEnabled(plugin.settings, id));
     // The visual search has its switch on the card of the search.
     if (on.includes('semantic-search') && isFeatureEnabled(plugin.settings, 'visual-search')) on.push('visual-search');
+    // Without any AI there is one thing to do, and no job by itself is worth naming.
+    const connect = !!look && !look.facts.mainReady && on.some(usesMainAi);
     return {
+        connect,
         steps: setupNeeds(plugin.settings, isMobile).filter((need) => on.includes(need.feature)),
-        jobs: (look?.lines ?? []).filter((line) => isOpen(line) && JOB_FEATURES[line.job].some((id) => on.includes(id))),
+        jobs: connect ? [] : (look?.lines ?? []).filter((line) => isOpen(line) && JOB_FEATURES[line.job].some((id) => on.includes(id))),
     };
 }
 
