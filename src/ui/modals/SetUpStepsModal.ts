@@ -153,13 +153,13 @@ export class SetUpStepsModal extends Modal {
     /** Obsidian makes and opens the note, where and with the name that the person has set; the action follows when it is open. */
     private runInNewNote(action: string): void {
         const { vault, workspace } = this.app;
-        let made: string | null = null;
+        const made = new Set<unknown>();
         const stop = (): void => { vault.offref(created); workspace.offref(opened); window.clearTimeout(late); };
         const failed = (): void => { stop(); this.sayFailed(); };
-        const created = vault.on('create', (file) => { made ??= file.path; });
-        // Another note can open meanwhile: only the one just made is written in
+        const created = vault.on('create', (file) => { made.add(file); });
+        // Another note can open meanwhile, and a sync service can make files: only a note that is new and opens is written in
         const opened = workspace.on('file-open', (file) => {
-            if (!file || file.path !== made) return;
+            if (!file || !made.has(file)) return;
             stop();
             window.setTimeout(() => this.run(action), 0);
         });
