@@ -2,8 +2,8 @@
 /** The page "Your AI", used through its buttons and fields, with the real services behind it. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => vi.fn());
-vi.mock('obsidian', async () => {
 vi.mock('../src/services/vector/hashUtils', async (orig) => (await import('./helpers/plainHash')).plainHash(await orig<object>()));
+vi.mock('obsidian', async () => {
     const { domObsidian, DomSetting } = await import('./helpers/domObsidian');
     return { ...domObsidian(await import('./mocks/obsidian')), Setting: DomSetting, requestUrl: http };
 });
