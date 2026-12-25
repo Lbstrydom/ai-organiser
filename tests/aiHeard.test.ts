@@ -58,6 +58,8 @@ describe('the store', () => {
         const store = w.open();
         await Promise.all(Array.from({ length: 70 }, (_v, i) => store.note({ ...USE, model: String(i) }, null)));
         expect(Object.keys(JSON.parse(w.kept()) as object)).toHaveLength(60);
+        await store.note({ ...USE, model: 'last' }, null);
+        expect(await store.of({ ...USE, model: 'last' })).not.toBeNull();
     });
     it('what cannot be written still counts, and goes along later', async () => {
         const w = world();

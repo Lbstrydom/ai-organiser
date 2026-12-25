@@ -102,8 +102,9 @@ export class AiHeardStore {
         const at = this.now();
         if (failure && before && !before.failure && !LASTING.has(failure)) return;
         if (before && (before.failure ?? null) === failure && sameDay(before.at, at)) return;
-        all[mark] = failure ? { at, failure } : { at };
-        const newest = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, KEPT));
+        delete all[mark];
+        // The new one comes first, so it stays also when others were heard in the same moment.
+        const newest = Object.fromEntries([[mark, failure ? { at, failure } : { at }] as const, ...Object.entries(all)].sort((a, b) => b[1].at - a[1].at).slice(0, KEPT));
         if (this.unreadable) {
             this.unsaved = newest;
             return;

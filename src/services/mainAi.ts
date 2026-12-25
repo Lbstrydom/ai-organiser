@@ -287,12 +287,15 @@ async function store(plugin: AIOrganiserPlugin, { set, secrets, was = {} }: Chan
     const written: Array<[id: string, key: string, before: string]> = [];
     /** Put back only what this change wrote itself; a key that somebody stored meanwhile stays. */
     const putKeysBack = async (): Promise<boolean> => {
-        try {
-            for (const [id, key, old] of written) if (await keys.getSecret(id) === key) await keys.setSecret(id, old);
-            return true;
-        } catch {
-            return false;
+        let all = true;
+        for (const [id, key, old] of written) {
+            try {
+                if (await keys.getSecret(id) === key) await keys.setSecret(id, old);
+            } catch {
+                all = false; // the others are still put back
+            }
         }
+        return all;
     };
     try {
         for (const [id, key] of Object.entries(secrets)) {
