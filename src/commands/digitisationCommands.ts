@@ -12,6 +12,8 @@ import { ImageProcessorService, type ProcessedImage } from '../services/imagePro
 import { withProgress } from '../services/progress';
 import { detectEmbeddedContent } from '../utils/embeddedContentDetector';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
+import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
+import { writtenIn } from '../ui/resultWindow';
 
 export function registerDigitisationCommands(plugin: AIOrganiserPlugin) {
     const visionService = new VisionService(plugin);
@@ -61,6 +63,9 @@ async function digitiseImageCommand(
     view: MarkdownView,
     clicked?: TFile
 ) {
+    // Held before the first wait: the text goes into the note the picture was read in
+    const into = holdNote(plugin.app, view);
+
     // Check if provider supports vision
     const canDigitise = visionService.canDigitise();
     if (!canDigitise.supported) {
@@ -91,7 +96,7 @@ async function digitiseImageCommand(
         const progressMsg = imageFiles.length > 1
             ? `Digitising ${i + 1}/${imageFiles.length}: ${imageFiles[i].basename}...`
             : (plugin.t.digitisation?.digitising || 'Digitising image...');
-        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg);
+        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, into);
     }
 }
 
@@ -102,7 +107,8 @@ async function digitiseSingleImage(
     plugin: AIOrganiserPlugin,
     visionService: VisionService,
     imageFile: TFile,
-    progressMsg: string
+    progressMsg: string,
+    into: NoteTarget | null
 ): Promise<void> {
     type Phase = 'processing' | 'extracting' | 'raw';
     const tp = plugin.t.progress;
@@ -137,10 +143,11 @@ async function digitiseSingleImage(
 
     const { result, processedImage } = r.value;
     const imageDataUrl = await loadImageDataUrl(plugin.app, imageFile);
-    const action = await showVisionPreview(plugin, result, imageDataUrl);
+    const action = await showVisionPreview(plugin, result, imageDataUrl, into);
 
     if (action === 'insert') {
-        new Notice(plugin.t.digitisation?.inserted || 'Digitised content inserted');
+        const said = plugin.t.digitisation.inserted;
+        new Notice(into ? writtenIn(plugin, into, said) : said);
     } else if (action === 'copy') {
         new Notice(plugin.t.digitisation?.copied || 'Copied to clipboard');
     }
@@ -156,10 +163,11 @@ async function digitiseSingleImage(
 function showVisionPreview(
     plugin: AIOrganiserPlugin,
     result: DigitiseResult,
-    imageDataUrl: string
+    imageDataUrl: string,
+    into: NoteTarget | null
 ): Promise<'insert' | 'copy' | 'discard'> {
     return new Promise(resolve => {
-        new VisionPreviewModal(plugin, result, imageDataUrl, resolve).open();
+        new VisionPreviewModal(plugin, result, imageDataUrl, into, resolve).open();
     });
 }
 

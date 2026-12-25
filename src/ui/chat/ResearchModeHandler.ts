@@ -24,8 +24,7 @@ import type {
 import { companyName, wayByRoute } from '../../services/aiJobs';
 import { PERSPECTIVE_PRESETS } from '../../services/prompts/researchPrompts';
 import { ensurePrivacyConsent } from '../../services/privacyNotice';
-import { ensureNoteStructureIfEnabled } from '../../utils/noteStructure';
-import { appendAsNewSections, replaceSelectionWithBlock } from '../../utils/editorUtils';
+
 import { normalizeUrl } from '../../utils/urlUtils';
 import { splitIntoBlocks } from '../../utils/highlightExtractor';
 import { getResearchOutputFullPath } from '../../core/settings';
@@ -36,8 +35,10 @@ import { LongRunningOpController } from '../../services/longRunningOp/progressCo
 import { RESEARCH_SOFT_BUDGET_MS, RESEARCH_HARD_BUDGET_MS } from '../../services/research/researchConstants';
 import { getExtendDisplayMs } from '../../services/chat/presentationConstants';
 
-import { guardActiveNote } from '../../utils/protectedGuard';
 import { addUrlsToPendingSection } from '../../utils/pendingSection';
+import type { EditSnapshot } from '../../services/noteEdit/applyNoteEdit';
+import type { NoteMutation } from '../../services/noteEdit/noteMutation';
+import { textOf, writeResult } from '../resultWindow';
 const PHASE_ORDER: ResearchPhase[] = ['idle', 'searching', 'continuing', 'reviewing', 'extracting', 'synthesizing', 'done'];
 
 const HIGHLIGHT_EQUAL_RE = /==([^=][\s\S]*?)==/g;
@@ -722,7 +723,7 @@ export class ResearchModeHandler implements ChatModeHandler {
                 case 'synthesize': await this.actionSynthesize(ctx, cb); break;
                 case 'insert-at-cursor': await this.actionInsertAtCursor(ctx, cb); break;
                 case 'add-as-section': await this.actionAddAsSection(ctx, cb); break;
-                case 'save-to-pending': this.actionSaveToPending(ctx, cb); break;
+                case 'save-to-pending': await this.actionSaveToPending(ctx, cb); break;
                 case 'save-findings': this.actionSaveFindings(ctx, cb); break;
                 case 'send-to-zotero': await this.actionSendToZotero(ctx, cb); break;
             }
@@ -896,37 +897,33 @@ export class ResearchModeHandler implements ChatModeHandler {
 
     private async actionInsertAtCursor(ctx: ModalContext, cb: ActionCallbacks): Promise<void> {
         const t = ctx.plugin.t.modals.unifiedChat as Record<string, string>;
-        const editor = cb.getEditor();
-        if (!editor || !this.lastSynthesis) return;
-        if (!replaceSelectionWithBlock(editor, this.lastSynthesis)) return;
-        ensureNoteStructureIfEnabled(editor, ctx.fullPlugin.settings);
-        cb.notify(t.insertedResearch || 'Research inserted into note');
-        this.sessionCleared = true;
-        await this.orchestrator.clearSession();
+        await this.writeSynthesis(ctx, cb, (m, snap, text) => m.insertBlock(snap, text, { overSelection: true }), t.insertedResearch || 'Research inserted into note');
     }
 
     private async actionAddAsSection(ctx: ModalContext, cb: ActionCallbacks): Promise<void> {
         const t = ctx.plugin.t.modals.unifiedChat as Record<string, string>;
-        const editor = cb.getEditor();
-        if (!editor || !this.lastSynthesis) return;
-        appendAsNewSections(editor, this.lastSynthesis);
-        ensureNoteStructureIfEnabled(editor, ctx.fullPlugin.settings);
-        cb.notify(t.addedAsSection || 'Research added as section');
+        await this.writeSynthesis(ctx, cb, (m, _snap, text) => m.appendSection(`\n\n${text}\n`), t.addedAsSection || 'Research added as section');
+    }
+
+    private async writeSynthesis(ctx: ModalContext, cb: ActionCallbacks, place: (m: NoteMutation, snap: EditSnapshot, text: string) => NoteMutation, said: string): Promise<void> {
+        const into = cb.getNote();
+        const text = this.lastSynthesis;
+        if (!into || !text) return;
+        const structure = ctx.fullPlugin.settings.autoEnsureNoteStructure;
+        if (!await writeResult(ctx.fullPlugin, into, text, (m, snap) => place(m, snap, text).ensureStructure(structure), said)) return;
         this.sessionCleared = true;
         await this.orchestrator.clearSession();
     }
 
-    private actionSaveToPending(ctx: ModalContext, cb: ActionCallbacks): void {
+    private async actionSaveToPending(ctx: ModalContext, cb: ActionCallbacks): Promise<void> {
         const t = ctx.plugin.t.modals.unifiedChat as Record<string, string>;
-        const editor = cb.getEditor();
-        if (!editor) return;
-        const doc = editor.getValue();
-        const next = addUrlsToPendingSection(doc, this.selectedUrls);
+        const into = cb.getNote();
+        if (!into) return;
+        const urls = this.selectedUrls;
+        const doc = await textOf(ctx.fullPlugin, into);
         // Nothing to add: write nothing and do not report success.
-        if (next === doc) return;
-        if (!guardActiveNote(editor)) return;
-        editor.setValue(next);
-        cb.notify(t.savedToPending || 'Source URLs saved to Pending section');
+        if (addUrlsToPendingSection(doc, urls) === doc) return;
+        await writeResult(ctx.fullPlugin, into, urls.join('\n'), (m) => m.transform((c) => addUrlsToPendingSection(c, urls)), t.savedToPending || 'Source URLs saved to Pending section');
     }
 
     // Phase 3: Save extracted findings as a separate research note (with folder picker)

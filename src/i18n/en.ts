@@ -1784,6 +1784,7 @@ export const en: Translations = {
         readingPdf: "Reading PDF...",
         summaryInserted: "Summary added",
         summaryInsertedIn: "Summary added to {note}",
+        writtenInNote: "Written in {note}",
         companionCreated: "Study companion note created",
         companionCreateFailed: "Could not create companion note",
         copiedToClipboard: "Copied to clipboard",
@@ -2746,6 +2747,7 @@ export const en: Translations = {
         },
         summaryResult: {
             title: "Summary result",
+            unwritten: "This text is not in your note yet",
             insertAtCursor: "Insert at cursor",
             copyToClipboard: "Copy to clipboard",
             discard: "Discard"

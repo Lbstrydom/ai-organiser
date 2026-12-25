@@ -10,11 +10,11 @@ import { asPlugin } from './helpers/pluginFixtures';
 import { clearMockNotices, createTFile, mockNotices } from './mocks/obsidian';
 
 const shown = vi.hoisted(() => [] as Array<{ content: string; label?: string }>);
-const press = vi.hoisted(() => ({ action: 'cursor' }));
+const press = vi.hoisted(() => ({ action: 'cursor', next: [] as string[] }));
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({
     SummaryResultModal: class {
-        constructor(_app: unknown, _plugin: unknown, private readonly content: string, private readonly done: (action: string) => void, private readonly label?: string) {}
-        open(): void { shown.push({ content: this.content, label: this.label }); this.done(press.action); }
+        constructor(_app: unknown, _plugin: unknown, private readonly content: string, private readonly done: (action: string) => void, _title?: string, private readonly label?: string) {}
+        open(): void { shown.push({ content: this.content, label: this.label }); this.done(press.next.shift() ?? press.action); }
     },
 }));
 vi.mock('../src/services/privacyNotice', async (orig) => ({ ...await orig() as object, ensurePrivacyConsent: async () => true }));
@@ -44,7 +44,7 @@ function world(text: string, answer: (prompt: string, options?: SummarizeOptions
     return { note: note as unknown as TFile, plugin, summarizeText, content: () => content };
 }
 
-beforeEach(() => { shown.length = 0; press.action = 'cursor'; clearMockNotices(); });
+beforeEach(() => { shown.length = 0; press.action = 'cursor'; press.next = []; vi.unstubAllGlobals(); clearMockNotices(); });
 
 describe('summarizeNote', () => {
     it('sends the note, shows the result, and writes it at the end of that note', async () => {
@@ -55,6 +55,24 @@ describe('summarizeNote', () => {
         expect(shown).toEqual([{ content: 'A short summary.', label: 'Put it in' }]);
         expect(w.content()).toMatch(/^---\ntags: \[a\]\n---\nWords of the trip\.[\s\S]*A short summary\.\s*$/);
         expect(onInserted).toHaveBeenCalledTimes(1);
+    });
+    it('a note that is gone by then: the summary is copied, and does not count as written', async () => {
+        const w = world('Words.', async () => ({ success: true, content: 'A short summary.' }));
+        w.plugin.app.vault.getAbstractFileByPath = () => null;
+        const writeText = vi.fn(async () => undefined);
+        vi.stubGlobal('navigator', { clipboard: { writeText } });
+        const onInserted = vi.fn();
+        expect(await summarizeNote(w.plugin, w.note, { onInserted })).toBe('copy');
+        expect(writeText.mock.calls).toEqual([['A short summary.']]);
+        expect([onInserted.mock.calls.length, w.content()]).toEqual([0, 'Words.']);
+    });
+    it('neither written nor copied: the summary stays in its window, with the same button', async () => {
+        const w = world('Words.', async () => ({ success: true, content: 'A short summary.' }));
+        w.plugin.app.vault.getAbstractFileByPath = () => null;
+        vi.stubGlobal('navigator', { clipboard: { writeText: async () => { throw new Error('refused'); } } });
+        press.next = ['cursor', 'discard'];
+        expect(await summarizeNote(w.plugin, w.note, { insertLabel: 'Put it in' })).toBe('discard');
+        expect(shown).toEqual([1, 2].map(() => ({ content: 'A short summary.', label: 'Put it in' })));
     });
     it('a failure is told once, with what to do, and nothing is shown or written', async () => {
         const w = world('Words.', async () => ({ success: false, error: 'HTTP error 402: secret detail', failure: 'no-credit' }));

@@ -74,7 +74,7 @@ so treat them as more than style.
 **Writes and egress**
 - **Every command note-write goes through `applyNoteEdit`** — ESLint-enforced in the
   command layer, where a direct `editor.setValue` / `replaceRange` / `vault.modify` is a
-  lint error. -> [content-pipeline](docs/features/content-pipeline.md)
+  lint error. After any wait (an AI, a window) hold the note and use `writeResult`: a tab keeps its editor when another note is opened in it. -> [content-pipeline](docs/features/content-pipeline.md)
 - **Outbound HTTP uses Obsidian's `requestUrl`** (via `abortableRequestUrl` where
   cancellation matters). Native `fetch` is only for SSE streaming, which `requestUrl`
   cannot do.

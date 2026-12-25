@@ -18,9 +18,9 @@ vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false,
 vi.mock('../src/services/documentExtractionService', () => ({ DocumentExtractionService: class { extractText = async () => ({ success: true, text: 'Words.' }); } }));
 vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: async (...a: unknown[]) => { at.marked.push(a); return true; } }));
 
-import { MarkdownView, Notice } from 'obsidian';
-import { createTFile } from './mocks/obsidian';
-import { en } from '../src/i18n/en';
+import { Notice } from 'obsidian';
+import { oneTab } from './helpers/oneTab';
+import { holdNote } from '../src/services/noteEdit/applyNoteEdit';
 import { openQuickPeekFullSummary } from '../src/commands/summarizeCommands';
 import { registerHighlightCommands } from '../src/commands/highlightCommands';
 import { editorContributions } from '../src/ui/contextMenu';
@@ -32,42 +32,10 @@ const PDF_LINK = 'https://example.org/paper.pdf';
 const ASKED = `# Asked\n\nMy own words.\n\n${LINK}\n\n${VIDEO}\n\n${PDF_LINK}\n`;
 const OTHER = '# Other\n\nNothing to do with it.\n';
 
-/** One tab on a vault of two notes; `turn` opens another note in that tab, as Obsidian does: same view, same editor. */
 function desk() {
-    const files = { asked: createTFile('asked.md'), other: createTFile('other.md'), pdf: createTFile('a.pdf'), doc: createTFile('a.docx') };
-    const disk = new Map<string, string>([['asked.md', ASKED], ['other.md', OTHER]]);
-    let text = ASKED;
-    let sel: [number, number] = [0, 0];
-    const editor = {
-        getValue: () => text, getCursor: (w?: string) => (w === 'from' ? sel[0] : sel[1]), posToOffset: (o: number) => o, offsetToPos: (o: number) => o,
-        getSelection: () => text.slice(...sel), somethingSelected: () => sel[0] !== sel[1],
-        replaceRange: (s: string, a: number, b: number) => { text = text.slice(0, a) + s + text.slice(b); disk.set(view.file.path, text); },
-        replaceSelection: (s: string) => editor.replaceRange(s, ...sel),
-        getLine: () => '',
-    };
-    const view = Object.assign(new (MarkdownView as any)(), { file: files.asked, editor });
-    const process = vi.fn(async (f: { path: string }, fn: (s: string) => string) => { disk.set(f.path, fn(disk.get(f.path)!)); });
-    const all = Object.values(files);
-    at.pdf = files.pdf;
-    const app = {
-        workspace: { getLeavesOfType: () => [{ view }], getActiveViewOfType: () => view, getActiveFile: () => view.file },
-        vault: { process, read: async (f: { path: string }) => disk.get(f.path), getAbstractFileByPath: (p: string) => all.find((f) => f.path === p) ?? null },
-        metadataCache: { getFirstLinkpathDest: (p: string) => all.find((f) => f.path === p) ?? null, getFileCache: () => null },
-    };
-    const commands = new Map<string, any>();
-    const answer = async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; };
-    const plugin = {
-        app, t: en, addCommand: (c: { id: string }) => commands.set(c.id, c), withForeground: (f: () => unknown) => f(),
-        llmService: { sendMultimodal: answer, summarizeText: answer },
-        configService: { getSummaryPersonaPrompt: async () => 'P' },
-        settings: { serviceType: 'cloud', cloudServiceType: 'claude', summaryLength: 'brief', summaryLanguage: 'en', saveTranscripts: 'none', enableStructuredMetadata: false, defaultSummaryPersona: 'p', summarizeTimeoutSeconds: 1, featureFlags: {} },
-    } as any;
-    return {
-        plugin, editor: editor as any, view, files, disk, commands, process,
-        turn: () => { view.file = files.other; text = disk.get('other.md')!; sel = [2, 7]; },
-        select: (s: string, i = text.indexOf(s)) => { sel = [i, i + s.length]; },
-        type: (s: string) => { text += s; disk.set(view.file.path, text); },
-    };
+    const d = oneTab(ASKED, OTHER, async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; });
+    at.pdf = d.files.pdf;
+    return d;
 }
 
 const nothing = { urls: [] as string[], youtube: [] as string[], pdfs: [] as unknown[], documents: [] as unknown[], audio: [], images: [] };
@@ -81,7 +49,7 @@ const SOURCES: [string, object, number][] = [
 ];
 
 async function summarize(d: ReturnType<typeof desk>, what: object, before = () => { /* chosen at once */ }) {
-    openQuickPeekFullSummary(d.plugin, d.editor, ASKED);
+    openQuickPeekFullSummary(d.plugin, holdNote(d.plugin.app, d.view), ASKED);
     before();
     at.choose!({ summarizeNote: false, personaId: 'p', ...what });
     // Every step here is a resolved promise; a few turns of the event loop finish them all

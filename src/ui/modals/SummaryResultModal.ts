@@ -20,6 +20,7 @@ export class SummaryResultModal extends Modal {
         plugin: AIOrganiserPlugin,
         content: string,
         onAction: (action: SummaryResultAction) => void,
+        private readonly title?: string,
         private readonly insertLabel?: string
     ) {
         super(app);
@@ -36,7 +37,7 @@ export class SummaryResultModal extends Modal {
         contentEl.addClass('ai-organiser-modal-content');
         contentEl.addClass('ai-organiser-summary-result-modal');
 
-        contentEl.createEl('h2', { text: sr.title });
+        contentEl.createEl('h2', { text: this.title ?? sr.title });
 
         // Scrollable preview area
         const previewEl = contentEl.createDiv({ cls: 'ai-organiser-summary-preview' });
@@ -91,9 +92,8 @@ export class SummaryResultModal extends Modal {
                 evt.stopPropagation();
                 const href = link.dataset.href || link.getAttribute('href') || '';
                 if (!href) return;
-                const newLeaf = evt.ctrlKey || evt.metaKey;
-                this.close();
-                void this.app.workspace.openLinkText(href, '', newLeaf);
+                // In a tab of its own: following a link is not throwing the text away
+                void this.app.workspace.openLinkText(href, '', true);
             });
         });
     }

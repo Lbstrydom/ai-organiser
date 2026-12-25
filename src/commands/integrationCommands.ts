@@ -4,29 +4,25 @@
  */
 
 import { actionName } from '../core/actionRegistry';
-import { Editor, MarkdownView, Notice, Modal, App, Setting, TextAreaComponent, TFile } from 'obsidian';
+import { Editor, Notice, Modal, App, Setting, TextAreaComponent, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
 import type { Translations } from '../i18n';
 import {
     addToPendingIntegration,
-    getPendingIntegrationContent,
-    setPendingIntegrationContent,
-    getMainContent,
-    clearPendingIntegration,
-    replaceMainContent,
     ensureStandardStructure,
     PendingSource,
     NoteSourceType,
     getTodayDate,
     addToReferencesSection,
     extractSourcesFromPending,
-    getReferencesContent,
     SourceReference
 } from '../utils/noteStructure';
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, PlacementStrategy, FormatStrategy, DetailStrategy, DEFAULT_PLACEMENT_STRATEGY, DEFAULT_FORMAT_STRATEGY, DEFAULT_DETAIL_STRATEGY } from '../core/constants';
 import { getPlacementInstructions, getFormatInstructions, getDetailInstructions } from '../services/prompts/integrationPrompts';
-import { insertAtCursor, appendAsNewSections } from '../utils/editorUtils';
+import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
+import { frontmatterText, mainContentText, pendingText } from '../services/noteEdit/noteMutation';
+import { textOf, writeResult } from '../ui/resultWindow';
 import { showReviewOrApply } from '../utils/reviewEditsHelper';
 import { markNoteProcessed } from '../services/metadataPostOp';
 import { detectEmbeddedContent, DetectedContent } from '../utils/embeddedContentDetector';
@@ -36,7 +32,7 @@ import { PersonaSelectModal, createPersonaButton } from '../ui/modals/PersonaSel
 import type { Persona } from '../services/configurationService';
 import { summarizeText, pluginContext } from '../services/llmFacade';
 import { withProgress } from '../services/progress';
-import { showErrorNotice, showSuccessNotice } from '../utils/executeWithNotice';
+import { showErrorNotice } from '../utils/executeWithNotice';
 import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey, getAuditProviderConfig } from '../services/apiKeyHelpers';
 import { getPdfProviderConfig } from '../services/pdfTranslationService';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
@@ -86,30 +82,24 @@ export function dropSelectionToPending(plugin: AIOrganiserPlugin, editor: Editor
     new Notice(plugin.t.messages.selectionAddedToPending);
 }
 
+/** Add a source to the Pending section of the note the window was opened in; with a link, to its References too. */
+async function addPendingSource(plugin: AIOrganiserPlugin, into: NoteTarget | null, source: PendingSource, said: string): Promise<void> {
+    if (!into) { new Notice(plugin.t.messages.openNote); return; }
+    const ref: SourceReference | null = source.link ? { type: source.type, title: source.title, link: source.link, date: source.date, isInternal: !source.link.startsWith('http') } : null;
+    await writeResult(plugin, into, source.content, (m) => (ref ? m.addPending(source).addReference(ref) : m.addPending(source)), said);
+}
+
 export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
     // Command: Add content to Pending Integration
     plugin.addCommand({
         id: 'add-to-pending-integration',
         name: actionName(plugin.t, 'add-to-pending-integration'),
         icon: 'plus-circle',
-        editorCallback: (editor: Editor) => {
+        editorCallback: (editor: Editor, ctx) => {
+            const into = holdNote(plugin.app, { file: ctx.file, editor });
             const modal = new AddContentModal(plugin.app, plugin.t, (result) => {
                 if (result) {
-                    addToPendingIntegration(editor, result);
-
-                    // If there's a link, also add to References
-                    if (result.link) {
-                        const sourceRef: SourceReference = {
-                            type: result.type,
-                            title: result.title,
-                            link: result.link,
-                            date: result.date,
-                            isInternal: !result.link.startsWith('http')
-                        };
-                        addToReferencesSection(editor, sourceRef);
-                    }
-
-                    new Notice(plugin.t.messages.contentAddedToPending);
+                    void addPendingSource(plugin, into, result, plugin.t.messages.contentAddedToPending);
                 }
             });
             modal.open();
@@ -121,15 +111,14 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
         id: 'integrate-pending-content',
         name: actionName(plugin.t, 'integrate-pending-content'),
         icon: 'git-merge',
-        editorCallback: async (editor: Editor) => {
-            const pendingContent = getPendingIntegrationContent(editor);
+        editorCallback: async (editor: Editor, ctx) => {
+            // Held before the first wait: what the AI writes belongs to this note, not to the one that is open by then
+            const into = holdNote(plugin.app, { file: ctx.file, editor });
 
-            if (!pendingContent) {
+            if (!into || !pendingText(into.snapshot().baseline)) {
                 new Notice(plugin.t.messages.noPendingContentToIntegrate);
                 return;
             }
-
-            const mainContent = getMainContent(editor);
 
             // Load personas and show confirmation modal with persona selection
             const personas = await plugin.configService.getPersonas();
@@ -141,6 +130,9 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
                 defaultPersona,
                 plugin.t,
                 (selectedPersona, placement, format, detail, autoTag) => { void (async () => {
+                    const asked = await textOf(plugin, into);
+                    const mainContent = mainContentText(asked);
+                    const pendingContent = pendingText(asked);
                     // Guard: callout/merge require main content
                     if ((placement === 'callout' || placement === 'merge') && !mainContent.trim()) {
                         new Notice(plugin.t.messages.noMainContentToIntegrateInto);
@@ -176,7 +168,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
                                 const resolutionResult = await resolveAllPendingContent(
                                     plugin,
                                     pendingContent,
-                                    plugin.app.workspace.getActiveFile() || undefined,
+                                    into.file,
                                     (message, current, total) => {
                                         reporter.setPhase({
                                             key: 'progress',
@@ -274,42 +266,30 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
                                     }
                                 }
 
-                                // Apply content based on placement strategy.
-                                // cursor/append write immediately — reviewAction stays 'accept' (no review modal).
-                                let reviewAction: 'accept' | 'copy' | 'reject' = 'accept';
+                                // The sources used go to References, and what was used leaves the Pending section
+                                const sources = extractSourcesFromPending(pendingContent);
+                                const said = plugin.t.messages.contentIntegratedSuccessfully;
+                                let written = false;
                                 if (placement === 'cursor') {
-                                    insertAtCursor(editor, contentToInsert);
+                                    written = await writeResult(plugin, into, contentToInsert, (m, snap) => m.insertBlock(snap, contentToInsert).settlePending(pendingContent, sources), said);
                                 } else if (placement === 'append') {
-                                    appendAsNewSections(editor, contentToInsert);
+                                    written = await writeResult(plugin, into, contentToInsert, (m) => m.appendSection(`\n\n${contentToInsert}\n`).settlePending(pendingContent, sources), said);
                                 } else {
-                                    // callout or merge — rewrite main content, with diff review
-                                    reviewAction = await showReviewOrApply(
-                                        plugin,
-                                        mainContent,
-                                        contentToInsert,
-                                        () => replaceMainContent(editor, contentToInsert)
-                                    );
+                                    // callout or merge — rewrite main content, with diff review. The note keeps its properties when the AI left them out
+                                    const properties = frontmatterText(contentToInsert) ? '' : frontmatterText(mainContent);
+                                    const rewritten = properties ? `${properties.trimEnd()}\n${contentToInsert}` : contentToInsert;
+                                    await showReviewOrApply(plugin, mainContent, rewritten, async () => {
+                                        written = await writeResult(plugin, into, contentToInsert, (m) => m.replaceMain(mainContent, rewritten).settlePending(pendingContent, sources), said);
+                                    });
                                 }
 
                                 // Post-processing only when content was actually applied
-                                if (reviewAction === 'accept') {
-                                    movePendingSourcesToReferences(editor, pendingContent);
-                                    clearPendingIntegration(editor);
-
-                                    const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-
-                                    // Post-op metadata refresh (FIX-04 status, FIX-05 word_count).
+                                if (written) {
                                     // Editor buffer is the source of truth — vault may not be flushed yet.
-                                    if (view?.file) {
-                                        await markNoteProcessed(plugin, view.file, {}, { contentForWordCount: editor.getValue() });
-                                    }
-
-                                    if (autoTag && view?.file) {
-                                        const noteContent = editor.getValue();
-                                        await plugin.analyzeAndTagNote(view.file, noteContent);
-                                    }
-
-                                    showSuccessNotice(plugin.t.messages.contentIntegratedSuccessfully);
+                                    const now = await textOf(plugin, into);
+                                    // Post-op metadata refresh (FIX-04 status, FIX-05 word_count).
+                                    await markNoteProcessed(plugin, into.file, {}, { contentForWordCount: now });
+                                    if (autoTag) await plugin.analyzeAndTagNote(into.file, now);
                                 }
                             } catch (error) {
                                 // Dispose (silent teardown) — NOT fail() — so we don't
@@ -331,8 +311,8 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
         id: 'resolve-pending-embeds',
         name: actionName(plugin.t, 'resolve-pending-embeds'),
         icon: 'scan-text',
-        editorCallback: async (editor: Editor) => {
-            await resolvePendingEmbeds(plugin, editor);
+        editorCallback: async (editor: Editor, ctx) => {
+            await resolvePendingEmbeds(plugin, holdNote(plugin.app, { file: ctx.file, editor }));
         }
     });
 
@@ -352,7 +332,8 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
         id: 'quick-add-text-pending',
         name: actionName(plugin.t, 'quick-add-text-pending'),
         icon: 'text',
-        editorCallback: (editor: Editor) => {
+        editorCallback: (editor: Editor, ctx) => {
+            const into = holdNote(plugin.app, { file: ctx.file, editor });
             const modal = new QuickTextModal(plugin.app, plugin.t, (text) => {
                 if (text) {
                     // Simple format - just number and content
@@ -363,8 +344,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
                         date: getTodayDate(),
                         content: text
                     };
-                    addToPendingIntegration(editor, source);
-                    new Notice(plugin.t.messages.contentAddedToPending);
+                    void addPendingSource(plugin, into, source, plugin.t.messages.contentAddedToPending);
                 }
             });
             modal.open();
@@ -376,7 +356,8 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
         id: 'quick-add-url-pending',
         name: actionName(plugin.t, 'quick-add-url-pending'),
         icon: 'link',
-        editorCallback: (editor: Editor) => {
+        editorCallback: (editor: Editor, ctx) => {
+            const into = holdNote(plugin.app, { file: ctx.file, editor });
             const modal = new QuickUrlModal(plugin.app, plugin.t, (url) => {
                 if (url) {
                     const defaultTitle = getDefaultSourceTitle(plugin.t, 'web');
@@ -387,19 +368,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
                         content: url,  // Just the URL - AI will handle during integration
                         link: url
                     };
-                    addToPendingIntegration(editor, source);
-
-                    // Also add to references
-                    const sourceRef: SourceReference = {
-                        type: 'web',
-                        title: defaultTitle,
-                        link: url,
-                        date: getTodayDate(),
-                        isInternal: false
-                    };
-                    addToReferencesSection(editor, sourceRef);
-
-                    new Notice(plugin.t.messages.urlAddedToPending);
+                    void addPendingSource(plugin, into, source, plugin.t.messages.urlAddedToPending);
                 }
             });
             modal.open();
@@ -415,21 +384,6 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
             dropSelectionToPending(plugin, editor);
         }
     });
-}
-
-/**
- * Extract sources from pending content and add them to the References section,
- * skipping any that already exist (dedup by normalized link).
- */
-function movePendingSourcesToReferences(editor: Editor, pendingContent: string): void {
-    const sources = extractSourcesFromPending(pendingContent);
-    for (const source of sources) {
-        const existingRefs = getReferencesContent(editor);
-        const normalizedLink = source.isInternal ? `[[${source.link}]]` : source.link;
-        if (!existingRefs.includes(normalizedLink)) {
-            addToReferencesSection(editor, source);
-        }
-    }
 }
 
 export interface ContentResolutionResult {
@@ -624,17 +578,16 @@ function getDefaultSourceTitle(t: Translations, type: NoteSourceType): string {
     return typeLabels[type] || t.modals.addContent.defaultTitle;
 }
 
-async function resolvePendingEmbeds(plugin: AIOrganiserPlugin, editor: Editor): Promise<void> {
+async function resolvePendingEmbeds(plugin: AIOrganiserPlugin, into: NoteTarget | null): Promise<void> {
     const t = plugin.t.integration;
-    const pendingContent = getPendingIntegrationContent(editor);
+    const pendingContent = into ? pendingText(into.snapshot().baseline) : '';
 
-    if (!pendingContent) {
+    if (!into || !pendingContent) {
         new Notice(t.noEmbedsToResolve);
         return;
     }
 
-    const activeFile = plugin.app.workspace.getActiveFile() || undefined;
-    const detected = detectEmbeddedContent(plugin.app, pendingContent, activeFile);
+    const detected = detectEmbeddedContent(plugin.app, pendingContent, into.file);
     const extractable = detected.items.filter(item => item.type === 'document' || item.type === 'pdf');
 
     if (extractable.length === 0) {
@@ -673,13 +626,9 @@ async function resolvePendingEmbeds(plugin: AIOrganiserPlugin, editor: Editor): 
         }
     }
 
-    if (resolvedCount > 0) {
-        setPendingIntegrationContent(editor, updatedContent);
-    }
-
-    new Notice(
-        t.resolveSuccess.replace('{count}', String(resolvedCount))
-    );
+    const said = t.resolveSuccess.replace('{count}', String(resolvedCount));
+    if (resolvedCount === 0) new Notice(said);
+    else await writeResult(plugin, into, updatedContent, (m) => m.swapPending(pendingContent, updatedContent.trim()), said);
 }
 
 async function extractPendingEmbedText(
