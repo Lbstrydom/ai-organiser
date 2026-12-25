@@ -435,6 +435,24 @@ describe('the approved menu', () => {
         await vi.waitFor(() => expect(ran.calls).toHaveLength(1));
         expect(ran.calls[0]).toMatchObject({ id: 'chat-with-ai', open: w.file('Inbox/Idea.md') });
     });
+    it.each(NOTES.map((n) => n.path).filter((p) => p !== 'Note.md').flatMap((p) => [[p, false], [p, true]] as const))('%s, on touch %s: every row that is drawn runs its own action on this note', async (path, touch) => {
+        mobile.isMobile = touch;
+        const first = world(NOTES, 'Note.md');
+        const plan = first.planOf(path);
+        const rows = drawn(first.menu(path)).filter((title) => plan.top.some((x) => x.title === title));
+        expect(rows.length).toBeGreaterThan(0);
+        for (const title of rows) {
+            const { id, opens } = plan.top.find((x) => x.title === title)!;
+            const w = world(NOTES, 'Note.md');
+            if (w.boundIds(path).has(id)) continue; // the feature's own item, bound to the file it was asked for
+            ran.calls.length = 0;
+            w.menu(path).item(title).click!({ clientX: 1, clientY: 1 });
+            await vi.waitFor(() => expect(ran.calls, title).toHaveLength(1));
+            expect(ran.calls[0], title).toEqual(opens
+                ? { id, target: { kind: 'active' }, open: w.file(path) }
+                : { id, target: { kind: 'file', file: w.file(path) }, open: w.file('Note.md') });
+        }
+    });
     it.each(APPROVED_OTHER)('$what', ({ what, rows, last }) => {
         const w = world(ALL, 'Note.md');
         const folder = (path: string) => Object.assign(new TFolder(), { path, name: path, children: [], isRoot: () => false });
@@ -502,6 +520,7 @@ describe('a menu opens at once', () => {
         w.list('Long.md'); // the first one also warms up the code
         const start = performance.now();
         for (let i = 0; i < 5; i++) { w.list('Long.md'); w.text(); w.hotkey(); w.list('Inbox/Team.md'); }
+        // Only a coarse guard, on a shared test computer with a fake vault. In the real app, with 5,000 notes, a menu took 1 to 5 ms
         expect((performance.now() - start) / 20).toBeLessThan(100);
         for (const spy of Object.values(w.reads)) expect(spy).not.toHaveBeenCalled();
     });

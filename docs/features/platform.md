@@ -367,7 +367,7 @@ Without Obsidian's submenu API the same rows stand flat in the first menu.
 - **An action that cannot run now is hidden**, not greyed out: feature off, wrong platform,
   missing index, or the command's own check says no (`commandReady`, which fails closed).
 - **One home per action** (`menu.group`), the subject it belongs to; it orders what the full window lists for a thing: everything about a meeting is under Meetings and audio, whatever it does.
-- **Limits** are data: 10 per group, 11 for Meetings (counted with every feature on), 5 rows at the top (`MENU_TOP_MAX`).
+- **Limits** are data: at most `MENU_GROUP_MAX` per group (counted with every feature on), 5 rows at the top (`MENU_TOP_MAX`).
   Nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
   index and vault upkeep, offload, Bases, embed scans and the smaller NotebookLM commands.
 - **Labels name the outcome and where it goes** ("Review meeting actions for Google Tasks"), and

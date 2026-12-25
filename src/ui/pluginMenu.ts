@@ -221,9 +221,16 @@ function inputFor(plugin: object, target: MenuTarget, deps: MenuDeps, openAll: (
     return { ...deps.shortInput(openAll), openOffer: (offer) => deps.openOffer(offer, () => run(offer.id)) };
 }
 
+/** The rows of the full window for a plan. When they cannot be made it is told, and the window opens with all actions. */
+function listedOf(plan: MenuPlan, input: ShortMenuInput, deps: MenuDeps): MenuRow[] {
+    try { return windowRows(plan, input).map((row) => guarded(row, deps.onError)); } catch (e) { deps.onError(e); return []; }
+}
+
 /** What the full window lists first for a target. */
-export const rowsForWindow = (plugin: object, target: MenuTarget, deps: MenuDeps): MenuRow[] =>
-    windowRows(planForTarget(plugin, target, deps), inputFor(plugin, target, deps, () => {})).map((row) => guarded(row, deps.onError));
+export function rowsForWindow(plugin: object, target: MenuTarget, deps: MenuDeps): MenuRow[] {
+    const plan = planForTarget(plugin, target, deps);
+    try { return listedOf(plan, inputFor(plugin, target, deps, () => {}), deps); } catch (e) { deps.onError(e); return []; }
+}
 
 /** The menu of a target. Whatever fails, there is a way to every action. */
 export function menuForTarget(plugin: object, target: MenuTarget, deps: MenuDeps): DrawnMenu {
@@ -236,7 +243,7 @@ export function menuForTarget(plugin: object, target: MenuTarget, deps: MenuDeps
         const input = inputFor(plugin, target, deps, openAll);
         const { rows, tail } = shortMenu(plan, input);
         const menu = { name: deps.nameOf(target), rows: rows.map(own), tail: tail.map(own), failed };
-        listed = () => windowRows(plan, input).map(own);
+        listed = () => listedOf(plan, input, deps);
         return menu;
     } catch (e) {
         deps.onError(e);

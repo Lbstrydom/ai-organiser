@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TFile, TFolder } from 'obsidian';
 import {
-    renderPluginSection, registerPluginMenu, addMenuProvider, menuForTarget, fileTarget, filesTarget,
+    renderPluginSection, registerPluginMenu, addMenuProvider, menuForTarget, rowsForWindow, fileTarget, filesTarget,
     MENU_SECTION, mobileSection, type MenuContribution, type MenuDeps,
 } from '../src/ui/pluginMenu';
 import type { MenuRow } from '../src/ui/shortMenu';
@@ -217,6 +217,13 @@ describe('when the menu cannot be made or shown', () => {
         expect(onError).toHaveBeenCalledTimes(1);
         sub!.item('All').click!();
         expect(openScoped).toHaveBeenCalledWith({ kind: 'file', file }, []);
+    });
+    it('the rows of the full window: it is told, and the window opens with all actions', () => {
+        const onError = vi.fn();
+        const deps: MenuDeps = { ...rest({ onError }), planFor: () => EMPTY, shortInput: () => { throw new Error('input'); } };
+        const file = Object.assign(new TFile(), { path: 'a.md' });
+        expect(rowsForWindow({}, { kind: 'file', file }, deps)).toEqual([]);
+        expect(onError).toHaveBeenCalledTimes(1);
     });
     it('shown on a phone: the full window opens for the same thing, with the same rows', () => {
         const { menu, onError, openScoped } = tapped({}, true);

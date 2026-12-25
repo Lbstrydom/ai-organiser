@@ -93,7 +93,7 @@ const LISTS: Readonly<Record<NoteKind, readonly RowSlot[]>> = Object.freeze({
 
 /** The kinds whose rows may be an action that needs no note: they are about starting something, or about a folder. */
 export const takesGlobal = (kind: NoteKind): boolean => kind === 'empty' || kind === 'folder';
-/** The kinds that also show whatever else a feature bound to them, after their list. A note has the groups and the full window for that. */
+/** The kinds that also show whatever else a feature bound to them, after their list. A note has the full window for that. */
 export const takesRest = (kind: NoteKind): boolean => kind === 'folder' || kind === 'canvas' || kind === 'other' || kind === 'picture' || kind === 'sound';
 
 function meetingRows({ facts, touch }: KindInput): RowSlot[] {
