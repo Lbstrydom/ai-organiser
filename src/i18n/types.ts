@@ -1735,6 +1735,7 @@ export interface Translations {
         noPdfsFound: string;
         readingPdf: string;
         summaryInserted: string;
+        summaryInsertedIn: string;
         companionCreated: string;
         companionCreateFailed: string;
         copiedToClipboard: string;
@@ -1742,6 +1743,7 @@ export interface Translations {
         noteDeletedEditCancelled: string;
         nothingToInsert: string;
         noteChangedReRun: string;
+        highlightTextChanged: string;
         couldNotWriteNote: string;
         protectedNoteNotModified: string;
         insertionPointMovedAppended: string;

@@ -150,13 +150,41 @@ export function captureSnapshot(view: MarkdownView): EditSnapshot | null {
  * when the editor isn't backed by an open markdown file.
  */
 export function captureSnapshotFromEditor(app: App, editor: Editor): EditSnapshot | null {
+    const file = viewOfEditor(app, editor)?.file;
+    return file ? buildSnapshot(file.path, editor) : null;
+}
+
+/** The view this editor belongs to, whichever note is in front. */
+export function viewOfEditor(app: App, editor: Editor): MarkdownView | null {
     for (const leaf of app.workspace.getLeavesOfType('markdown')) {
-        const view = leaf.view;
-        if (view instanceof MarkdownView && view.editor === editor && view.file) {
-            return buildSnapshot(view.file.path, editor);
-        }
+        if (leaf.view instanceof MarkdownView && leaf.view.editor === editor && leaf.view.file) return leaf.view;
     }
     return null;
+}
+
+/**
+ * One note, held from the start of a command to its last write. An `Editor` is not that: a tab keeps its editor when another note is
+ * opened in it, so what is asked of the editor after a wait can be about another note.
+ */
+export interface NoteTarget {
+    readonly file: TFile;
+    /** Where to write: as the note stands in its editor now, or as it was at the start when that editor shows another note. */
+    readonly snapshot: () => EditSnapshot;
+    /** The note's text in its editor, with what is not saved yet; undefined when the editor shows another note. */
+    readonly openText: () => string | undefined;
+}
+
+export function holdNote(app: App, view: MarkdownView): NoteTarget | null {
+    const { file, editor } = view;
+    const start = captureSnapshot(view);
+    if (!file || !start) return null;
+    const here = (): boolean => viewOfEditor(app, editor)?.file === file;
+    return {
+        file,
+        // A renamed note is found under its new name
+        snapshot: () => (here() ? buildSnapshot(file.path, editor) : { ...start, filePath: file.path }),
+        openText: () => (here() ? editor.getValue() : undefined),
+    };
 }
 
 /** Map a target to its pure commit transform (run inside the atomic write). */

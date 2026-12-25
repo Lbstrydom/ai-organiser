@@ -57,7 +57,7 @@ export async function summarizeText(
         return await context.llmService.summarizeText(prompt, options);
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return { success: false, error: errorMessage };
+        return { success: false, error: errorMessage, failure: 'no-answer' };
     }
 }
 
