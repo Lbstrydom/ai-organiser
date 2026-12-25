@@ -262,6 +262,14 @@ describe('opening the page', () => {
         await flush();
         expect(http).toHaveBeenCalledTimes(sent);
     });
+    it('a feature that is turned on later is tested too, with the same key', async () => {
+        const ui = await open({ ...GEMINI, settings: { ...GEMINI.settings, featureFlags: { ...FLAGS, digitisation: false } as never } }, { auto: true });
+        await done(ui);
+        expect(ui.text()).not.toContain(en.aiJobs.names.pictures);
+        ui.plugin.settings.featureFlags = FLAGS as never;
+        ui.tab.display();
+        await vi.waitFor(() => expect(ui.state('pictures')).toContain(t.workedToday));
+    });
     it('leaving at once does not lose the tests; the page of a place sends nothing', async () => {
         const ui = await open(GEMINI, { auto: true });
         ui.close();

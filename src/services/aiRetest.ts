@@ -91,9 +91,9 @@ export class AiRetest {
             await this.ended;
             const look = await lookAtAi(this.plugin);
             if (this.typingAgain(() => { this.firstWanted = true; })) return;
-            const lines = look?.lines.filter((line) => line.toTest && line.ask && !this.asked.has(markOf(line.ask.use))) ?? [];
+            const lines = look?.lines.filter((line) => line.toTest && line.ask && !this.asked.has(line.job + markOf(line.ask.use))) ?? [];
             if (lines.length === 0 || this.listeners.size === 0) return;
-            for (const { ask } of lines) if (ask) this.asked.add(markOf(ask.use));
+            for (const { job, ask } of lines) if (ask) this.asked.add(job + markOf(ask.use));
             this.start(lines.map((line) => line.job), [], new Set(lines.map((line) => line.job)));
         }).catch((error: unknown) => logger.error('AI', 'What is set up could not be tested', error));
     }
