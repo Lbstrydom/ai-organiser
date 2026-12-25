@@ -6559,6 +6559,10 @@ export interface Translations {
         searchAll: string;
         groups: Record<MenuGroupId, string>;
         staleTarget: string;
+        opensNote: string;
+        opensFirst: string;
+        needsOpen: string;
+        needsNote: string;
     };
     activation: {
         title: string;

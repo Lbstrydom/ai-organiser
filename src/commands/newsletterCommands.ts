@@ -226,10 +226,9 @@ export async function openCatchUpWindow(plugin: AIOrganiserPlugin): Promise<void
 }
 
 /** Mark the catch-up episode in the active note as heard. */
-export async function runMarkCatchUpListened(plugin: AIOrganiserPlugin): Promise<void> {
+export async function runMarkCatchUpListened(plugin: AIOrganiserPlugin, file: TFile | null = plugin.app.workspace.getActiveFile()): Promise<void> {
     if (!isFeatureEnabled(plugin.settings, 'newsletter')) return;
     const m = plugin.t.modals.newsletterCatchUp;
-    const file = plugin.app.workspace.getActiveFile();
     const episode = file instanceof TFile ? await readEpisode(plugin.app, file) : null;
     if (!episode) {
         new Notice(m.notAnEpisode, 5000);
@@ -259,14 +258,13 @@ const READ_REFUSAL_GUIDANCE: Record<ReadRefusal, Parameters<typeof describeError
  * credited is what the note DISPLAYS (parsed from its own text) matched to the ledger by content —
  * never "whatever the ledger says now".
  */
-export async function runMarkBriefRead(plugin: AIOrganiserPlugin): Promise<void> {
+export async function runMarkBriefRead(plugin: AIOrganiserPlugin, file: TFile | null = plugin.app.workspace.getActiveFile()): Promise<void> {
     if (!isFeatureEnabled(plugin.settings, 'newsletter')) return;
     const fail = (code: Parameters<typeof describeError>[1]) => new Notice(formatGuidance(describeError(plugin.t, code)), 6000);
     if (!isReadSignalEnabled(plugin.settings)) { fail('read-signal-off'); return; }
 
     // Captured BEFORE any await: a purge or mode change while the note is being read invalidates this mark.
     const generation = currentReadGeneration();
-    const file = plugin.app.workspace.getActiveFile();
     const date = file instanceof TFile ? digestBucketForPath(getNewsletterOutputFullPath(plugin.settings), file.path) : null;
     if (!(file instanceof TFile) || !date) { fail('read-not-digest'); return; }
 

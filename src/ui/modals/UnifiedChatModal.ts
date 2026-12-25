@@ -172,6 +172,8 @@ export class UnifiedChatModal extends Modal {
 
         // Cache editor reference before modal takes focus
         this.cachedEditor = this.app.workspace.activeEditor?.editor;
+        // The note of the text the window was given, taken before the first wait
+        const noteFile = this.app.workspace.getActiveFile() ?? undefined;
 
         // Initialize persistence and project services
         // Audit R1 H4: serialize pruning BEFORE the resume picker reads
@@ -191,7 +193,7 @@ export class UnifiedChatModal extends Modal {
         this.projectService = new ProjectService(this.app, this.plugin.settings);
         this.globalMemoryService = new GlobalMemoryService(this.app, this.plugin.settings);
 
-        this.ctx = await this.buildContext();
+        this.ctx = await this.buildContext(noteFile);
         const researchHandler = new ResearchModeHandler(this.plugin as unknown as import('../../main').default);
         researchHandler.setFillInputCallback((text: string) => {
             if (this.inputArea) {
@@ -323,16 +325,15 @@ export class UnifiedChatModal extends Modal {
         this.contentEl.empty();
     }
 
-    private async buildContext(): Promise<ModalContext> {
+    private async buildContext(noteFile: TFile | undefined): Promise<ModalContext> {
         const metadata = await this.plugin.vectorStore?.getMetadata();
-        const activeFile = this.app.workspace.getActiveFile();
         return {
             app: this.app,
             plugin: this.plugin,
             fullPlugin: this.plugin as unknown as import('../../main').default, // Cast to full plugin type
             options: {
                 ...this.options,
-                noteFile: activeFile || undefined
+                noteFile
             },
             vaultDocCount: metadata?.totalDocuments ?? 0,
             vaultIndexVersion: metadata?.version ?? 'unknown',
