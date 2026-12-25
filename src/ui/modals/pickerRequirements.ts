@@ -14,7 +14,7 @@
  */
 
 import type { Translations } from '../../i18n/types';
-import type { RequirementKind } from './CommandPickerModal';
+import type { RequirementKind } from '../../core/actionRegistry';
 import { isStorylineNote } from '../../services/chat/storylineNote';
 
 /**

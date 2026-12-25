@@ -7,8 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Platform } from 'obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
-import { buildCommandCategories, type CommandCategory, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
-import { filterCategoriesByFeature } from '../src/ui/modals/commandPickerViewModel';
+import { listedActions, windowOf } from './helpers/windowFixtures';
 import { buildCombinedScript } from '../src/services/googleScript/combinedScript';
 import { selectTasksScript } from '../src/services/inboxSweep/tasksScriptSelect';
 import { buildTasksScript } from '../src/services/inboxSweep/tasksScriptTemplate';
@@ -141,16 +140,9 @@ beforeEach(() => {
 });
 
 describe('project commands in the picker', () => {
-  const leaves = (cats: CommandCategory[]): Array<PickerCommand & { category: string }> => cats.flatMap((cat) => {
-    const walk = (cmd: PickerCommand): PickerCommand[] => (cmd.subCommands?.length ? cmd.subCommands.flatMap(walk) : [cmd]);
-    return cat.commands.flatMap(walk).map((l) => ({ ...l, category: cat.id }));
-  });
-
-  it('adopt (Refine) and open (Find) are in All actions with their stage, each running the command of that id', () => {
+  it('adopt (Refine) and open (Find) are in the window with their stage, each running the command of that id', () => {
     const run = vi.fn();
-    const all = leaves(buildCommandCategories(en, run));
-    expect(all.find((l) => l.id === 'adopt-project')?.category).toBe('all');
-    expect(all.find((l) => l.id === 'open-project')?.category).toBe('all');
+    const all = listedActions(windowOf({ execute: run }));
     expect(all.find((l) => l.id === 'adopt-project')?.stage).toBe('refine');
     expect(all.find((l) => l.id === 'open-project')?.stage).toBe('find');
     const registered: string[] = [];
@@ -161,8 +153,7 @@ describe('project commands in the picker', () => {
   });
 
   it('they are gated on the feature that registers the commands, so the picker never offers one that is not registered', () => {
-    const cats = buildCommandCategories(en, () => undefined);
-    const ids = (on: (f: string) => boolean): string[] => leaves(filterCategoriesByFeature(cats, on)).map((l) => l.id);
+    const ids = (isEnabled: (f: string) => boolean): string[] => listedActions(windowOf({ isEnabled })).filter((l) => !l.featureOff).map((l) => l.id);
     expect(ids(() => true)).toEqual(expect.arrayContaining(['adopt-project', 'open-project']));
     const off = ids((f) => f !== 'google-tasks-export');
     expect(off).not.toContain('adopt-project');

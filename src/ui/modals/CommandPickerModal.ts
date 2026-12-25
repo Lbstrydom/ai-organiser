@@ -1,1102 +1,610 @@
 /**
- * Command Picker Modal
- * A unified modal for accessing all AI Organiser commands organized by category.
- * Uses a custom Modal with inline tree expansion and Obsidian's fuzzy search.
+ * The full window: a search over every action and setting, the actions for what is open, the person's favourites and the eight places of the
+ * settings. This is the shell. It draws one page at a time and runs what is chosen; which rows stand on a page is decided in `fullWindow/pages.ts`,
+ * what a typed text finds in `commandPickerViewModel.ts`.
+ *
+ * The keys: the focus stays in the search field (on a phone or tablet in the list, so that no keyboard comes up) and `aria-activedescendant` names
+ * the active cell. A row has two cells, its name and its star, so the list is a grid.
  */
-
 import { App, Modal, Notice, Platform, prepareFuzzySearch, setIcon, setTooltip } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
-import { Translations } from '../../i18n/types';
-import { listen } from '../utils/domUtils';
-import {
-	type VisibleItem,
-	type SearchPart,
-	SEARCH_PARTS,
-	buildVisibleItems,
-	prepareActionSearch,
-	searchActions,
-	flattenSingleChildGroups,
-	filterCategoriesByFeature,
-	stageFilterView,
-	stageChipFor,
-} from './commandPickerViewModel';
-import { checkLeaf, buildContext, legacyHomeAliases, type RequirementContext } from './pickerRequirements';
-import { findSettings, type SettingsRow } from './settingsResults';
-import { featureToActivate } from '../../services/featureActivation';
-import { menuNamesOf } from '../../core/menuNames';
+import { plural } from '../../utils/plural';
+import type { Translations } from '../../i18n/types';
 import type { ActionSearch } from '../../core/actionSearch';
 import type { FeatureId } from '../../core/features';
-import { ACTIONS, ACTION_BY_ID, DEFAULT_PINNED, actionListed, type ActionDef, type OwnSettings, type RequirementKind } from '../../core/actionRegistry';
-import { actionFeatureOn } from '../../core/actionAvailability';
-import { WORKFLOW_STAGES, type WorkflowStage } from '../../core/workflowStages';
+import { ACTIONS } from '../../core/actionRegistry';
+import { favouriteIds, withFavourite, withoutFavourite } from '../../core/favourites';
+import { saveSettingsData } from '../../core/pluginDataStore';
+import { featureToActivate } from '../../services/featureActivation';
 import { isFeatureEnabled } from '../../services/featureService';
-import { nameContainer } from '../utils/domUtils';
-import { openSettingsSection } from '../../utils/noticeUtils';
+import { openSettingsPage, openSettingsSection } from '../../utils/noticeUtils';
+import { listen, nameContainer } from '../utils/domUtils';
+import { NAV_PAGES, SETTINGS_ROW, offCommand, pageName, pageRows, startPage, type PageId, type WindowPart, type WindowRow } from '../fullWindow/pages';
+import type { PickerCommand, WindowModel } from '../fullWindow/windowModel';
+import { SEARCH_PARTS, prepareActionSearch, searchActions, type SearchPart } from './commandPickerViewModel';
 import { FeatureActivationModal } from './FeatureActivationModal';
+import { buildContext, checkLeaf, type RequirementContext, type RequirementState } from './pickerRequirements';
+import { findSettings, type SettingsRow } from './settingsResults';
 
-export interface CommandCategory {
-	id: string;
-	name: string;
-	icon: string;
-	commands: PickerCommand[];
+/** Below this the places stand on a page of their own instead of beside the list. */
+const NARROW_PX = 640;
+const BACK_ROW = 'page-back';
+
+export interface WindowOptions {
+    /** The page to open with. Omitted = the open thing, else the favourites. */
+    readonly page?: PageId;
+    /** What waits for the person. Its button closes this window. */
+    readonly waiting?: { readonly count: number; readonly open: () => void } | null;
 }
 
-export type { RequirementKind } from '../../core/actionRegistry';
-
-export interface PickerCommand {
-	id: string;
-	name: string;
-	icon: string;
-	description?: string;
-	aliases?: string[];
-	/** Of the aliases, those that name this action; the others (its stage, old homes) count only when nothing else is found. Absent = all of them. */
-	words?: readonly string[];
-	callback: () => void | Promise<void>;
-	/**
-	 * Owning feature (FT-4). REQUIRED on every executable LEAF — an untagged leaf
-	 * would default-show and leak a disabled feature. Group containers (rows with
-	 * `subCommands`) are structural, not executable, and omit it; the completeness
-	 * test (`LEAF_FEATURE`) asserts every leaf carries one. Cross-listed leaves keep
-	 * their single canonical `feature` — the cross-listing is a placement, not a 2nd owner.
-	 */
-	feature?: FeatureId;
-	/**
-	 * Workflow stage this leaf belongs to (unified-feature-taxonomy). Declared
-	 * assertion metadata: it MUST equal the id of the (non-`pinned`) category the leaf is
-	 * hand-placed in — the cross-surface consistency test enforces this. Optional on the
-	 * type because group-container rows (with `subCommands`/no `feature`) carry no stage;
-	 * the test requires it on every executable leaf (parallel to `feature`).
-	 */
-	stage?: WorkflowStage;
-	/** If present, clicking opens sub-commands inline instead of executing callback */
-	subCommands?: PickerCommand[];
-	/** Optional status badge: 'coming-soon' (needs IT setup) or 'developing' (needs separate API) */
-	badge?: 'coming-soon' | 'developing';
-	/** Render-time precondition — see `pickerRequirements.ts`. Defaults to 'none'. */
-	requires?: RequirementKind;
-	/** Cross-listing canonical home for search dedup chip (Gemini-G2). */
-	canonicalCategoryId?: string;
-	/** Legacy taxonomy homes — drives backward-compat alias derivation. */
-	legacyHomes?: string[];
-	/** 'desktop' when the command registers only in the desktop app: on mobile the row is
-	 *  shown disabled with a "Desktop only" chip and never runs. Absent = every platform. */
-	platform?: 'desktop';
-	/** The leaf shows when ANY of these features is on (its `feature` stays the canonical
-	 *  owner for the taxonomy). Mirrors a command whose registration gate is an OR. */
-	anyOfFeatures?: FeatureId[];
-	/** Features that must ALSO be on, beyond `feature` (a command gated on an AND). */
-	alsoRequiresFeatures?: FeatureId[];
-	/** Its feature is off: the row is listed under "Available to turn on" and choosing it
-	 *  opens activation instead of running the command. */
-	featureOff?: true;
-	/** A "For this context" row: the caller already checked it is ready for its target. */
-	contextItem?: true;
-	/** The action whose row this one replaces in the search: while the window is about a note or file, that action works on it too. */
-	sameAs?: string;
-	/** Not in the search: it offers what its action still needs, and the row of that action says so there. */
-	unsearched?: true;
-	/** No menu offers it, only the search: it comes after one that a menu does offer. */
-	rare?: true;
-	/** A set-up action or a tool: the search lists it with the settings. */
-	setupItem?: true;
-	/** It works on one kind of note, and the note this window was opened for is another. Choosing it still asks the action, which knows best. */
-	otherKind?: true;
-	/** What its AI still needs, or null. `open` shows what is missing in place of a run that would fail. */
-	ai?: { readonly need: () => string | null; readonly open: () => void };
-	/** A guided job: it opens the job window, which checks its own prerequisites. */
-	jobItem?: true;
-}
+interface DrawnRow { readonly row: WindowRow; readonly key: string; readonly el: HTMLElement; readonly name: HTMLElement; readonly star: HTMLElement | null }
+interface Visit { readonly page: PageId; readonly key: string | null }
 
 export class CommandPickerModal extends Modal {
-	private readonly categories: CommandCategory[];
-	private readonly t: Translations;
-	/** Modal-lifetime listeners (input box, keydown). Cleared in onClose(). */
-	private readonly cleanups: (() => void)[] = [];
-	/** Per-render row listeners. Cleared in `rebuild()` BEFORE the list is
-	 *  emptied, so stale closures don't accumulate (audit M8). */
-	private rowCleanups: (() => void)[] = [];
-
-	// State
-	private readonly expandedGroups = new Set<string>();
-	/** Categories the user has expanded. Hydrated from
-	 *  `settings.pickerExpandedCategoryIds`; written back on every
-	 *  toggle so the preference persists across modal opens. */
-	private readonly expandedCategories: Set<string>;
-	private activeIndex = 0;
-	private query = '';
-	private visibleItems: VisibleItem[] = [];
-	/** The drawn rows, one for each visible item; headings stand between them in the list */
-	private rowEls: HTMLElement[] = [];
-	/** Made with the first typed letter, kept while the window is open */
-	private search: ActionSearch<VisibleItem> | null = null;
-	/** While a text is typed: where each part begins, and the settings that are gone */
-	private results: { heads: ReadonlyMap<number, string>; gone: ReadonlyArray<{ was: string; now: string }> } | null = null;
-	private isExecuting = false;
-	/** All actions stage filter (null = every stage). Session-only. */
-	private stageFilter: WorkflowStage | null = null;
-	private chipsEl: HTMLElement | null = null;
-	/** The pending focus step after Obsidian's own; cleared on close. */
-	private focusTimer: number | null = null;
-	/** Listeners of the current stage chips; released on every chip re-render and on close. */
-	private readonly chipCleanups: (() => void)[] = [];
-	/** Cached requirement context for the modal's lifetime. Built lazily on
-	 *  first render; reused across keystrokes so getFiles() doesn't scan the
-	 *  vault on every input event (audit M12). selectItem() rebuilds fresh
-	 *  to catch any state change between render and click (R2 H2). */
-	private cachedRequirementCtx: RequirementContext | null = null;
-
-	// DOM refs
-	private inputEl!: HTMLInputElement;
-	private listEl!: HTMLElement;
-
-	constructor(
-		app: App,
-		private readonly plugin: AIOrganiserPlugin,
-		t: Translations,
-		categories: CommandCategory[],
-		/** Sections to open for this opening only (the welcome's buttons). */
-		openSections: readonly string[] = [],
-	) {
-		super(app);
-		this.t = t;
-		this.categories = flattenSingleChildGroups(categories);
-		this.modalEl.addClass('ai-organiser-command-picker-modal');
-		// Hydrate expanded-categories from persisted settings. Falls back
-		// to ['pinned'] only when settings haven't been written yet.
-		const persisted = this.plugin.settings.pickerExpandedCategoryIds;
-		this.expandedCategories = new Set<string>(
-			persisted && persisted.length > 0 ? persisted : ['pinned'],
-		);
-		// "Available to turn on" starts open and stays as the user last left it.
-		if (this.plugin.settings.pickerAvailableExpanded !== false) this.expandedGroups.add(AVAILABLE_GROUP_ID);
-		// "For this context" is always open: it is the reason a scoped picker was opened.
-		if (categories.some((c) => c.id === 'context')) this.expandedCategories.add('context');
-		if (categories.some((c) => c.id === 'waiting')) this.expandedCategories.add('waiting');
-		for (const id of openSections) this.expandedCategories.add(id);
-	}
-
-	/** Build a fresh `RequirementContext` from current app state. Called
-	 *  once per modal-session render (cached after first call — audit M12)
-	 *  AND once per click in selectItem (R2 H2 — never cached across
-	 *  render/click boundary). Uses `getMarkdownFiles()` which reads from
-	 *  Obsidian's pre-built markdown cache (cheaper than `getFiles()` +
-	 *  filter). Both methods allocate an array eagerly; perf hotness is
-	 *  bounded by the `cachedRequirementCtx` once-per-modal-session caching. */
-	private buildRequirementContext(): RequirementContext {
-		return buildContext({
-			activeFile: this.app.workspace.getActiveFile(),
-			editor: this.app.workspace.activeEditor?.editor ?? null,
-			hasMarkdownFiles: this.app.vault.getMarkdownFiles().length > 0,
-			// FT-11 call-site sweep: the `enableSemanticSearch` legacy master is
-			// absorbed by the `semantic-search` feature flag, which is now the sole
-			// gating switch. Read the feature predicate, not the legacy field.
-			enableSemanticSearch: isFeatureEnabled(this.plugin.settings, 'semantic-search'),
-			hasVectorStore: !!this.plugin.vectorStore,
-			isMobile: Platform.isMobile,
-		});
-	}
-
-	onOpen(): void {
-		const { contentEl } = this;
-		contentEl.empty();
-
-		// Obsidian's .modal renders its own background/shadow at a fixed height,
-		// clipping content with overflow:hidden. Instead of fighting it, we make
-		// the .modal invisible and let a box of our own be the visual container.
-		// Never Obsidian's .prompt: on a phone that is a sheet with its search box at the
-		// bottom, which inside a .modal ends below the screen and under the keyboard.
-		this.modalEl.setCssProps({ '--bg': 'none' }); this.modalEl.addClass('ai-organiser-bg-custom');
-		this.modalEl.setCssProps({ '--shadow': 'none' }); this.modalEl.addClass('ai-organiser-shadow-custom');
-		this.modalEl.setCssProps({ '--border': 'none' }); this.modalEl.addClass('ai-organiser-border-custom');
-		this.modalEl.setCssProps({ '--overflow': 'visible' }); this.modalEl.addClass('ai-organiser-overflow-custom');
-		this.modalEl.setCssProps({ '--pad': '0' }); this.modalEl.addClass('ai-organiser-pad-custom');
-
-		// Near the top of the window (Obsidian centres it), above the keyboard on a phone: styles.css
-		this.containerEl.addClass('ai-organiser-command-picker-container');
-
-		// Obsidian's own title and close button sit on the invisible .modal, so they float outside the picker:
-		// hide them (older builds use .modal-close-button, newer ones a .modal-header with header buttons) and draw both inside.
-		this.modalEl.querySelectorAll<HTMLElement>('.modal-title, .modal-close-button, .modal-header, .modal-header-button')
-			.forEach((el) => el.addClass('ai-organiser-hidden'));
-
-		contentEl.setCssProps({ '--overflow': 'visible' }); contentEl.addClass('ai-organiser-overflow-custom');
-		contentEl.setCssProps({ '--pad': '0' }); contentEl.addClass('ai-organiser-pad-custom');
-		contentEl.setCssProps({ '--margin': '0' }); contentEl.addClass('ai-organiser-margin-custom');
-
-		const promptEl = contentEl.createDiv({ cls: 'ai-organiser-command-picker-box' });
-		const headerEl = promptEl.createDiv({ cls: 'ai-organiser-command-picker-header' });
-		headerEl.createEl('span', { cls: 'ai-organiser-command-picker-heading', text: this.t.modals.commandPicker.title, attr: { id: 'picker-title' } });
-		this.modalEl.setAttribute('aria-labelledby', 'picker-title');
-
-		// Input
-		const inputContainer = promptEl.createDiv({ cls: 'ai-organiser-command-picker-search' });
-		this.inputEl = inputContainer.createEl('input', {
-			cls: 'prompt-input',
-			type: 'text',
-			placeholder: this.t.modals.commandPicker.placeholder,
-			attr: {
-				'role': 'searchbox',
-				'aria-autocomplete': 'list',
-				'aria-controls': 'picker-listbox',
-			}
-		});
-
-		// The close button comes after the input in the document, so the input is the first thing Tab reaches; CSS draws it in the header corner.
-		const close = promptEl.createEl('button', { cls: 'clickable-icon ai-organiser-command-picker-close', attr: { type: 'button', 'aria-label': this.t.modals.commandPicker.closeLabel } });
-		setIcon(close, 'x');
-		this.cleanups.push(listen(close, 'click', () => this.close()));
-
-		// Instructions
-		const instructions = promptEl.createDiv({ cls: 'prompt-instructions' });
-		const hints = [
-			{ command: '↑↓', purpose: this.t.modals.commandPicker.navigateHint },
-			{ command: '↵', purpose: this.t.modals.commandPicker.selectHint },
-			{ command: 'esc', purpose: this.t.modals.commandPicker.closeHint },
-		];
-		for (const hint of hints) {
-			const inst = instructions.createEl('span', { cls: 'prompt-instruction' });
-			inst.createEl('span', { cls: 'prompt-instruction-command', text: hint.command });
-			inst.createEl('span', { text: hint.purpose });
-		}
-
-		// All actions stage filter. Buttons outside the listbox, so the list keeps its option roles.
-		this.chipsEl = promptEl.createDiv({
-			cls: 'ai-organiser-picker-stage-chips',
-			attr: { role: 'group' },
-		});
-		nameContainer(this.chipsEl, this.t.modals.commandPicker.stageFilterLabel);
-		this.renderStageChips();
-
-		// Suggestion list (inside the box)
-		this.listEl = promptEl.createDiv({
-			cls: 'ai-organiser-command-picker-list',
-			attr: {
-				'role': 'listbox',
-				'id': 'picker-listbox',
-				'tabindex': '-1',
-				'aria-labelledby': 'picker-title',
-			}
-		});
-
-		// Wire events
-		this.cleanups.push(listen(this.inputEl, 'input', () => {
-			this.query = this.inputEl.value;
-			this.activeIndex = 0;
-			this.rebuild();
-		}));
-
-		this.cleanups.push(listen(this.inputEl, 'keydown', (e) => this.handleKeyboard(e)));
-		// The list has the focus on a phone or tablet: with a keyboard attached, the arrows work and a letter goes into the search box
-		this.cleanups.push(listen(this.listEl, 'keydown', (e) => {
-			if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) this.inputEl.focus();
-			else this.handleKeyboard(e);
-		}));
-
-		// Initial render
-		this.rebuild();
-		this.takeFocus();
-		// Obsidian moves the focus after onOpen (to the close button): take it back, but only from there or from the page body,
-		// so a person who has already clicked elsewhere keeps their place.
-		this.focusTimer = window.setTimeout(() => {
-			this.focusTimer = null;
-			const doc = this.contentEl.ownerDocument;
-			const at = doc.activeElement;
-			if (at === null || at === doc.body || at === close || at === this.inputEl) this.takeFocus();
-		}, 0);
-	}
-
-	/** The search box on a computer. On a phone or tablet the list: the keyboard of the note behind goes away, and a new one comes only with a tap in the search box. */
-	private takeFocus(): void {
-		(Platform.isMobile ? this.listEl : this.inputEl).focus({ preventScroll: true });
-	}
-
-	onClose(): void {
-		if (this.focusTimer !== null) { window.clearTimeout(this.focusTimer); this.focusTimer = null; }
-		// Audit M8: flush both row + modal-lifetime listeners.
-		for (const cleanup of this.rowCleanups) cleanup();
-		this.rowCleanups.length = 0;
-		for (const cleanup of this.cleanups) cleanup();
-		this.cleanups.length = 0;
-		for (const cleanup of this.chipCleanups.splice(0)) cleanup();
-		this.cachedRequirementCtx = null;
-		this.contentEl.empty();
-	}
-
-	private rebuild(): void {
-		// Audit M8: drop stale per-row listeners BEFORE the DOM is wiped.
-		// Modal-lifetime cleanups (input box, keydown) live in `this.cleanups`
-		// and are NOT touched here.
-		for (const cleanup of this.rowCleanups) cleanup();
-		this.rowCleanups.length = 0;
-
-		const query = this.query.trim();
-		if (query) this.findResults(query);
-		else this.browse();
-
-		// Clamp active index
-		if (this.activeIndex >= this.visibleItems.length) {
-			this.activeIndex = Math.max(0, this.visibleItems.length - 1);
-		}
-
-		this.chipsEl?.toggleClass('ai-organiser-hidden', !!query || !this.expandedCategories.has('all'));
-		this.renderList();
-	}
-
-	private browse(): void {
-		this.results = null;
-		const categories = this.stageFilter
-			? stageFilterView(this.categories, 'all', this.stageFilter)
-			: this.categories;
-		this.visibleItems = buildVisibleItems(
-			categories, this.expandedGroups, this.expandedCategories,
-			(feature) => isFeatureEnabled(this.plugin.settings, feature),
-		);
-	}
-
-	private findResults(query: string): void {
-		const cp = this.t.modals.commandPicker;
-		const enabled = (feature: FeatureId): boolean => isFeatureEnabled(this.plugin.settings, feature);
-		this.search ??= prepareActionSearch(filterCategoriesByFeature(this.categories, enabled));
-		this.cachedRequirementCtx ??= this.buildRequirementContext();
-		const ctx = this.cachedRequirementCtx;
-		const { parts, named, off } = searchActions(this.search, query, prepareFuzzySearch(query),
-			(c) => (c.contextItem === true || c.jobItem === true || (!c.otherKind && checkLeaf(c, ctx, this.t).met)) && (c.ai?.need() ?? null) === null);
-		const { rows, gone } = findSettings(this.t, query, enabled, named, off);
-		const all: Record<SearchPart, readonly VisibleItem[]> = {
-			...parts,
-			// A missing AI is said in the row; every other reason has its chip
-			notReady: parts.notReady.map((item) => ({ ...item, command: { ...item.command, description: item.command.ai?.need() ?? item.command.description } })),
-			off: [...parts.off.map((item) => this.offItem(item)), ...rows.filter((r) => r.off).map((r) => this.settingsItem(r))],
-			settings: [
-				...rows.filter((r) => !r.off && r.titled).map((r) => this.settingsItem(r)), ...parts.settings,
-				...rows.filter((r) => !r.off && !r.titled).map((r) => this.settingsItem(r)),
-			],
-		};
-		const title: Record<SearchPart, string | null> = { ready: null, notReady: cp.partNotReady, off: cp.partOff, settings: cp.categorySettings };
-		const heads = new Map<number, string>();
-		this.visibleItems = [];
-		for (const part of SEARCH_PARTS) {
-			const head = title[part];
-			if (head !== null && all[part].length > 0) heads.set(this.visibleItems.length, head);
-			this.visibleItems.push(...all[part]);
-		}
-		this.results = { heads, gone };
-	}
-
-	/** An action of a feature that is off says what it takes to have it. */
-	private offItem(item: VisibleItem): VisibleItem {
-		const c = item.command;
-		const cp = this.t.modals.commandPicker;
-		const feature = featureToActivate(c.id);
-		const parts = [c.description, feature ? cp.turnsOn.replace('{feature}', this.t.features[feature].label) : null,
-			c.platform === 'desktop' && Platform.isMobile ? cp.requiresReasonDesktop : c.ai?.need()];
-		return { ...item, command: { ...c, description: sentences(parts) } };
-	}
-
-	private settingsItem(row: SettingsRow): VisibleItem {
-		const cp = this.t.modals.commandPicker;
-		const { off } = row;
-		const t = this.t.settingsSearch;
-		return {
-			kind: 'leaf', category: cp.categorySettings, categoryIcon: 'settings', categoryId: 'settings', depth: 0,
-			command: {
-				id: `settings:${row.id}`, icon: off ? 'power' : 'settings', contextItem: true,
-				name: off ? t.inOff.replace('{section}', row.title) : row.title,
-				description: off ? t.offDesc.replace('{feature}', this.t.features[off].label) : row.text ?? cp.opensSettings,
-				callback: () => {
-					const action = off ? ACTIONS.find((a) => featureToActivate(a.id) === off) : undefined;
-					if (action) new FeatureActivationModal(this.app, this.plugin, action.id).open();
-					else openSettingsSection(this.plugin, row.id);
-				},
-			},
-		};
-	}
-
-	private renderStageChips(): void {
-		const el = this.chipsEl;
-		if (!el) return;
-		for (const cleanup of this.chipCleanups.splice(0)) cleanup();
-		el.empty();
-		const cp = this.t.modals.commandPicker;
-		const choices: Array<{ stage: WorkflowStage | null; label: string }> = [
-			{ stage: null, label: cp.stageFilterAll },
-			...WORKFLOW_STAGES.map((stage) => ({ stage, label: this.t.workflowStages[stage] })),
-		];
-		for (const choice of choices) {
-			const pressed = this.stageFilter === choice.stage;
-			const btn = el.createEl('button', {
-				cls: 'ai-organiser-picker-stage-chip' + (pressed ? ' is-active' : ''),
-				text: choice.label,
-				attr: { type: 'button', 'aria-pressed': pressed ? 'true' : 'false' },
-			});
-			this.chipCleanups.push(listen(btn, 'click', () => {
-				this.stageFilter = choice.stage;
-				this.activeIndex = 0;
-				this.renderStageChips();
-				this.rebuild();
-				this.takeFocus();
-			}));
-		}
-	}
-
-	private renderList(): void {
-		this.listEl.empty();
-		this.rowEls = [];
-		const cp = this.t.modals.commandPicker;
-		const gone = this.results?.gone ?? [];
-
-		if (this.visibleItems.length === 0 && gone.length === 0) {
-			this.listEl.createDiv({ cls: 'suggestion-empty', text: cp.noMatch.replace('{query}', () => this.query.trim()) });
-			return;
-		}
-
-		// Audit M12: build requirement context ONCE per modal session and
-		// reuse across keystrokes. Vault scan + settings reads are not
-		// per-keystroke work. selectItem() rebuilds fresh on click (R2 H2)
-		// to catch any state change between render and execution.
-		this.cachedRequirementCtx ??= this.buildRequirementContext();
-		const ctx = this.cachedRequirementCtx;
-		let into = this.listEl;
-		for (let i = 0; i < this.visibleItems.length; i++) {
-			const head = this.results?.heads.get(i);
-			if (head !== undefined) into = this.renderPart(head);
-			this.renderItem(i, ctx, into);
-		}
-		if (gone.length === 0) return;
-		const part = this.renderPart(cp.partGone);
-		for (const { was, now } of gone) {
-			const note = part.createDiv({ cls: 'ai-organiser-picker-gone', attr: { role: 'option', 'aria-disabled': 'true' } });
-			note.createDiv({ cls: 'ai-organiser-command-picker-name', text: was });
-			note.createDiv({ cls: 'ai-organiser-command-picker-description', text: now });
-		}
-	}
-
-	/** A part of the results, named by its heading. The heading is no row: the arrow keys pass it. */
-	private renderPart(title: string): HTMLElement {
-		const id = `picker-part-${this.listEl.childElementCount}`;
-		const part = this.listEl.createDiv({ cls: 'ai-organiser-picker-part', attr: { role: 'group', 'aria-labelledby': id } });
-		part.createDiv({ cls: 'ai-organiser-picker-part-title', text: title, attr: { id, role: 'presentation' } });
-		return part;
-	}
-
-	private renderItem(index: number, ctx: RequirementContext, into: HTMLElement): void {
-		const item = this.visibleItems[index];
-		// Audit M9: cross-listed commands (chat/search/peek) render twice in
-		// browse mode — option IDs must be unique per RENDERED row, not per
-		// command, so ARIA references resolve to the correct DOM node. The
-		// row index is stable across the lifetime of one render pass.
-		const el = into.createDiv({
-			cls: 'suggestion-item ai-organiser-command-picker-item',
-			attr: { 'role': 'option', 'id': `picker-opt-${item.command.id}-${index}` },
-		});
-		this.rowEls.push(el);
-		el.dataset.category = item.categoryId;
-
-		this.applyItemClasses(el, item, index, ctx);
-		this.renderItemIcon(el, item.command.icon);
-		const textEl = el.createEl('div', { cls: 'ai-organiser-command-picker-text' });
-		this.renderItemName(textEl, item);
-		this.renderItemBadge(textEl, item);
-		this.renderItemDescription(el, textEl, item, index);
-		// Metadata sibling — chip, category, chevron live here as siblings
-		// of textEl. Stops chips from wrapping into the description on
-		// narrow widths (audit R1 M3).
-		const metaEl = el.createEl('div', { cls: 'ai-organiser-command-picker-meta' });
-		this.renderItemRequires(metaEl, item, ctx, index);
-		this.renderItemCategory(metaEl, item);
-		this.renderItemChevron(metaEl, item);
-		this.applyItemTooltip(el, item, ctx);
-
-		// Per-row listeners — go into rowCleanups so they're released on
-		// every rebuild (audit M8). Modal-lifetime listeners live in
-		// `this.cleanups` and are released only in onClose().
-		this.rowCleanups.push(
-			listen(el, 'click', () => this.selectItem(index)),
-			// A row that is drawn or scrolled under a resting mouse gets `mouseenter` too: only a real move chooses
-			listen(el, 'mousemove', () => { if (this.activeIndex !== index) { this.activeIndex = index; this.updateActiveHighlight(); } }),
-		);
-	}
-
-	private applyItemClasses(el: HTMLElement, item: VisibleItem, index: number, ctx: RequirementContext): void {
-		// Requirement gate first — render-time disable + a11y describedby.
-		if (item.command.featureOff) {
-			// Operable: choosing it opens activation, so it is NOT aria-disabled.
-			el.addClass('ai-organiser-picker-feature-off');
-			el.setAttribute('aria-label', this.t.modals.commandPicker.featureOffAria.replace('{name}', item.command.name));
-		}
-		const reqState = item.command.contextItem || item.command.jobItem ? { met: true } as const : checkLeaf(item.command, ctx, this.t);
-		if (!item.command.featureOff && !reqState.met) {
-			el.addClass('is-gated');
-			el.setAttribute('aria-disabled', 'true');
-			el.setAttribute('aria-describedby', `picker-req-${item.command.id}-${index}`);
-		}
-		if (item.kind === 'group') {
-			el.addClass('is-group');
-			if (this.expandedGroups.has(item.command.id)) el.addClass('is-expanded');
-		}
-		if (item.kind === 'category-header') {
-			el.addClass('is-category-header');
-			if (item.categoryExpanded) el.addClass('is-expanded');
-			el.setAttribute('aria-expanded', item.categoryExpanded ? 'true' : 'false');
-			el.setAttribute('role', 'button');
-		}
-		if (item.kind === 'sub-leaf') el.addClass('is-sub-command');
-		if (item.command.badge) el.addClass('is-unavailable');
-		if (index === this.activeIndex) {
-			el.addClass('is-selected');
-			this.announceActive(el.id);
-		}
-	}
-
-	private renderItemIcon(el: HTMLElement, iconName: string): void {
-		const iconEl = el.createEl('span', { cls: 'ai-organiser-command-picker-icon' });
-		const iconSvg = iconEl.createEl('span', { cls: 'ai-organiser-command-picker-icon-svg' });
-		setIcon(iconSvg, iconName);
-	}
-
-	private renderItemName(textEl: HTMLElement, item: VisibleItem): void {
-		textEl.createEl('span', {
-			text: item.command.name,
-			cls: 'ai-organiser-command-picker-name',
-		});
-		// Append leaf count hint to category headers — gives the user a
-		// scent of what's inside before they click to expand.
-		if (item.kind === 'category-header' && typeof item.categoryLeafCount === 'number') {
-			textEl.createEl('span', {
-				cls: 'ai-organiser-command-picker-category-count',
-				text: ` (${item.categoryLeafCount})`,
-			});
-		}
-	}
-
-	private renderItemBadge(textEl: HTMLElement, item: VisibleItem): void {
-		if (!item.command.badge) return;
-		const badgeText = item.command.badge === 'coming-soon' ? '⏱ Coming soon' : '⏳ Developing';
-		textEl.createEl('span', {
-			text: badgeText,
-			cls: `ai-organiser-command-picker-badge ai-organiser-command-picker-badge-${item.command.badge}`,
-		});
-	}
-
-	private renderItemDescription(el: HTMLElement, textEl: HTMLElement, item: VisibleItem, index: number): void {
-		if (!item.command.description || item.kind === 'group') return;
-		const descId = `picker-desc-${item.command.id}`;
-		textEl.createEl('span', {
-			text: item.command.description,
-			cls: 'ai-organiser-command-picker-description',
-			attr: { id: descId },
-		});
-		if (index === this.activeIndex) {
-			el.setAttribute('aria-describedby', descId);
-		}
-	}
-
-	private renderItemChevron(el: HTMLElement, item: VisibleItem): void {
-		if (item.kind === 'group') {
-			const chevronEl = el.createEl('span', { cls: 'ai-organiser-command-picker-chevron' });
-			setIcon(chevronEl.createEl('span'), 'chevron-right');
-			el.setAttribute('aria-expanded', this.expandedGroups.has(item.command.id) ? 'true' : 'false');
-			return;
-		}
-		if (item.kind === 'category-header') {
-			const chevronEl = el.createEl('span', { cls: 'ai-organiser-command-picker-chevron' });
-			setIcon(chevronEl.createEl('span'), 'chevron-right');
-			// aria-expanded is set in applyItemClasses for header rows.
-		}
-	}
-
-	private renderItemCategory(el: HTMLElement, item: VisibleItem): void {
-		// The heading of its part says it already
-		if (item.kind === 'sub-leaf' || item.categoryId === 'settings') return;
-		const stage = stageChipFor(item);
-		if (stage) {
-			const chip = el.createEl('span', { cls: 'ai-organiser-command-picker-category' });
-			chip.appendText(this.t.workflowStages[stage]);
-			return;
-		}
-		const catEl = el.createEl('span', { cls: 'ai-organiser-command-picker-category' });
-		const catIconEl = catEl.createEl('span', { cls: 'ai-organiser-command-picker-category-icon' });
-		setIcon(catIconEl, item.categoryIcon);
-		catEl.appendText(item.category);
-	}
-
-	/** Render the requires-chip into the metadata sibling — only when the
-	 *  requirement is unmet (Hick's law: don't show a chip for satisfied
-	 *  preconditions). The chip carries an icon + short label + sr-only
-	 *  full reason for screen readers (matches the row's aria-describedby). */
-	private renderItemRequires(metaEl: HTMLElement, item: VisibleItem, ctx: RequirementContext, index: number): void {
-		if (item.command.featureOff) {
-			const chip = metaEl.createEl('span', { cls: 'ai-organiser-command-picker-requires ai-organiser-picker-chip-off' });
-			setIcon(chip.createEl('span', { cls: 'ai-organiser-command-picker-requires-icon' }), 'power');
-			chip.createEl('span', { cls: 'ai-organiser-command-picker-requires-text', text: this.t.modals.commandPicker.chipFeatureOff });
-			return;
-		}
-		let reqState = checkLeaf(item.command, ctx, this.t);
-		if (reqState.met && item.command.otherKind && this.results) {
-			const cp = this.t.modals.commandPicker;
-			reqState = { met: false, chipIcon: 'file-question', chipText: cp.chipOtherKind, reason: cp.reasonOtherKind };
-		}
-		if (reqState.met) return;
-		const chip = metaEl.createEl('span', {
-			cls: 'ai-organiser-command-picker-requires',
-		});
-		const iconEl = chip.createEl('span', { cls: 'ai-organiser-command-picker-requires-icon' });
-		setIcon(iconEl, reqState.chipIcon!);
-		chip.createEl('span', {
-			cls: 'ai-organiser-command-picker-requires-text',
-			text: reqState.chipText!,
-		});
-		// Hidden reason for assistive tech — id matches the row's
-		// aria-describedby in applyItemClasses. Includes row index so
-		// cross-listed commands emit unique IDs (audit Gemini-r1 M1).
-		const reqId = `picker-req-${item.command.id}-${index}`;
-		chip.createEl('span', {
-			cls: 'sr-only',
-			attr: { id: reqId },
-			text: reqState.reason!,
-		});
-	}
-
-	private applyItemTooltip(el: HTMLElement, item: VisibleItem, ctx: RequirementContext): void {
-		// Gated row → tooltip is the requirement reason (full text). This
-		// runs before the badge tooltip so a gated badge-row prefers the
-		// gate explanation.
-		if (item.command.featureOff) {
-			// setTooltip writes aria-label: the tooltip must carry the accessible name, or a screen reader hears the group description and never 'feature off'.
-			const p = this.t.modals.commandPicker;
-			setTooltip(el, `${p.featureOffAria.replace('{name}', item.command.name)}. ${p.availableDesc}`);
-			return;
-		}
-		const reqState = checkLeaf(item.command, ctx, this.t);
-		if (!reqState.met) {
-			setTooltip(el, reqState.reason!);
-			return;
-		}
-		if (!item.command.badge) return;
-		const key = item.command.badge === 'coming-soon' ? 'badgeComingSoonExplanation' : 'badgeDevelopingExplanation';
-		const fallback = item.command.badge === 'coming-soon'
-			? 'This feature requires additional setup — check settings'
-			: 'This feature requires a separate API key — configure in settings';
-		setTooltip(el, this.t.modals.commandPicker[key] || fallback);
-	}
-
-	private handleKeyboard(e: KeyboardEvent): void {
-		switch (e.key) {
-			case 'ArrowDown':
-				e.preventDefault();
-				this.moveActive(1);
-				break;
-			case 'ArrowUp':
-				e.preventDefault();
-				this.moveActive(-1);
-				break;
-			case 'Enter':
-				e.preventDefault();
-				if (this.visibleItems.length > 0) {
-					this.selectItem(this.activeIndex);
-				}
-				break;
-			case 'Escape':
-				e.preventDefault();
-				this.close();
-				break;
-		}
-	}
-
-	private moveActive(delta: number): void {
-		const len = this.visibleItems.length;
-		if (len === 0) return;
-		this.activeIndex = ((this.activeIndex + delta) % len + len) % len;
-		this.updateActiveHighlight();
-		this.scrollActiveIntoView();
-	}
-
-	private updateActiveHighlight(): void {
-		for (const [i, child] of this.rowEls.entries()) {
-			if (i === this.activeIndex) {
-				child.addClass('is-selected');
-				this.announceActive(child.id);
-			} else {
-				child.removeClass('is-selected');
-			}
-		}
-	}
-
-	/** On both, because the list has the focus on a phone or tablet. */
-	private announceActive(id: string): void {
-		for (const el of [this.inputEl, this.listEl]) el.setAttribute('aria-activedescendant', id);
-	}
-
-	private scrollActiveIntoView(): void {
-		this.rowEls[this.activeIndex]?.scrollIntoView({ block: 'nearest' });
-	}
-
-	private selectItem(index: number): void {
-		const item = this.visibleItems[index];
-		if (!item) return;
-
-		// Category-header toggle — show/hide the category's contents.
-		if (item.kind === 'category-header') {
-			this.toggleCategory(item.categoryId, index);
-			return;
-		}
-
-		// Group toggle — fires before requirement gate. A group's children
-		// have their own per-leaf requirements; the group itself is just
-		// expand/collapse, not an executable.
-		if (item.kind === 'group') {
-			this.toggleGroup(item, index);
-			return;
-		}
-
-		// An off feature's action never runs: its callback opens activation instead.
-		if (item.command.featureOff) {
-			this.close();
-			void item.command.callback();
-			return;
-		}
-
-		// Requirement gate — rebuild context FRESH (not the render-time
-		// snapshot). User could have changed active note / opened editor /
-		// updated settings between render and click (audit R2 H2).
-		const ctx = this.buildRequirementContext();
-		const reqState = checkLeaf(item.command, ctx, this.t);
-		if (!reqState.met) {
-			new Notice(reqState.reason!);
-			return;
-		}
-
-		if (item.command.ai && item.command.ai.need() !== null) {
-			this.close();
-			item.command.ai.open();
-			return;
-		}
-
-		// Badge guard — non-executable
-		if (item.command.badge) {
-			const msg = item.command.badge === 'coming-soon'
-				? this.t.modals.commandPicker.badgeComingSoonExplanation || 'This feature requires additional setup'
-				: this.t.modals.commandPicker.badgeDevelopingExplanation || 'This feature requires a separate API key';
-			new Notice(msg);
-			return;
-		}
-
-		// Double-invocation guard
-		if (this.isExecuting) return;
-		this.isExecuting = true;
-
-		// Execute leaf command
-		this.close();
-		try {
-			const result = item.command.callback();
-			if (result instanceof Promise) {
-				result.catch((error) => {
-					logger.error('UI', 'Command error:', error);
-					new Notice(`Command failed: ${error.message || 'Unknown error'}`);
-				}).finally(() => { this.isExecuting = false; });
-			} else {
-				this.isExecuting = false;
-			}
-		} catch (error) {
-			this.isExecuting = false;
-			logger.error('UI', 'Command error:', error);
-			const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-			new Notice(`Command failed: ${errorMessage}`);
-		}
-	}
-
-	/** Toggle a category's expansion. Preserves scroll position relative to
-	 *  the clicked header so expand/collapse doesn't jolt the viewport. */
-	private toggleCategory(categoryId: string, index: number): void {
-		const wasExpanded = this.expandedCategories.has(categoryId);
-		const container = this.listEl;
-		const anchorEl = this.rowEls[index];
-		const offsetFromTop = anchorEl
-			? anchorEl.getBoundingClientRect().top - container.getBoundingClientRect().top
-			: 0;
-
-		if (wasExpanded) this.expandedCategories.delete(categoryId);
-		else this.expandedCategories.add(categoryId);
-
-		// Persist preference so the next picker open respects it.
-		this.plugin.settings.pickerExpandedCategoryIds = [...this.expandedCategories].filter((id) => id !== 'context');
-		void this.plugin.saveSettings();
-
-		this.rebuild();
-
-		const newAnchorEl = container.querySelector(
-			`[id^="picker-opt-__category__${CSS.escape(categoryId)}-"]`,
-		) as HTMLElement;
-		if (newAnchorEl) {
-			container.scrollTop = newAnchorEl.offsetTop - offsetFromTop;
-		}
-
-		// Move active index to the header (or the first child after expand)
-		const newHeaderIndex = this.visibleItems.findIndex(
-			v => v.kind === 'category-header' && v.categoryId === categoryId,
-		);
-		if (newHeaderIndex >= 0) {
-			this.activeIndex = wasExpanded ? newHeaderIndex : newHeaderIndex + 1;
-			if (this.activeIndex >= this.visibleItems.length) this.activeIndex = newHeaderIndex;
-		}
-		this.updateActiveHighlight();
-	}
-
-	private toggleGroup(item: VisibleItem, index: number): void {
-		const groupId = item.command.id;
-		const wasExpanded = this.expandedGroups.has(groupId);
-
-		// Anchor-based scroll preservation
-		const container = this.listEl;
-		const anchorEl = this.rowEls[index];
-		const offsetFromTop = anchorEl
-			? anchorEl.getBoundingClientRect().top - container.getBoundingClientRect().top
-			: 0;
-
-		// Toggle
-		if (wasExpanded) {
-			this.expandedGroups.delete(groupId);
-		} else {
-			this.expandedGroups.add(groupId);
-		}
-
-		if (groupId === AVAILABLE_GROUP_ID) {
-			this.plugin.settings.pickerAvailableExpanded = !wasExpanded;
-			void this.plugin.saveSettings();
-		}
-
-		// Rebuild
-		this.rebuild();
-
-		// Restore scroll position — group IDs are unique (groups never
-		// cross-list) so a prefix-match on `#picker-opt-${groupId}-` finds
-		// the single rendered group row regardless of its row index.
-		const newAnchorEl = container.querySelector(
-			`[id^="picker-opt-${CSS.escape(groupId)}-"]`,
-		) as HTMLElement;
-		if (newAnchorEl) {
-			container.scrollTop = newAnchorEl.offsetTop - offsetFromTop;
-		}
-
-		// Update active index: expand → first child; collapse → the group
-		const newGroupIndex = this.visibleItems.findIndex(v => v.command.id === groupId);
-		if (newGroupIndex >= 0) {
-			this.activeIndex = wasExpanded ? newGroupIndex : newGroupIndex + 1;
-			// Clamp
-			if (this.activeIndex >= this.visibleItems.length) {
-				this.activeIndex = newGroupIndex;
-			}
-		}
-		this.updateActiveHighlight();
-	}
-}
-
-/**
- * Build command categories — unified workflow-stage taxonomy.
- *
- * 6 top-level categories: Pinned + the 5 workflow stages (capture / create /
- * refine / find / maintain), labelled from the shared `t.workflowStages.*` SSOT.
- * Every top-level category id === its workflow stage (except `pinned`); each leaf
- * declares a matching `stage`, asserted by crossSurfaceTaxonomy.test. Create has
- * verb-anchored sub-groups (Write, Visualise) plus direct leaves; Refine has a
- * Process-pending sub-group; Maintain has a Bases sub-group. Cross-listing: AI Chat
- * + Vault search + Quick peek live in Pinned AND in Find (their real stage). Same
- * callback, two browse rows; search-mode dedupes by command.id.
- *
- * Pinned is user-configurable: if `pinnedCommandIds` is provided (max 5 entries),
- * the Pinned category is built from those command objects looked up across every
- * other category. Empty / undefined ⇒ static default (chat / search / quick-peek).
- *
- * Plan: docs/plans/unified-feature-taxonomy.md (audit-converged — GPT ×3 + Gemini APPROVE).
- */
-
-/** Leaves whose command exists or works only in the desktop app (from the action registry). */
-export const DESKTOP_ONLY_LEAVES: ReadonlySet<string> = new Set(
-	ACTIONS.filter((a) => a.platform === 'desktop').map((a) => a.id),
-);
-
-/** Sentences behind each other, each with one full stop between them. */
-const sentences = (parts: ReadonlyArray<string | null | undefined>): string => parts.filter(Boolean).join('. ').replace(/([.!?])\. /g, '$1 ');
-
-/** Build one picker leaf from its registry entry. */
-function leafFromAction(
-	def: ActionDef,
-	t: Translations,
-	executeCommand: (commandId: string) => void,
-): PickerCommand {
-	const desc = t.modals.commandPicker.descriptions;
-	const legacyHomes = [...(def.legacyHomes ?? [])];
-	const words = [...(def.synonymKeys ?? []).map((k) => t.commands[k]), ...(def.synonyms ?? []), ...menuNamesOf(t, def.id)];
-	return {
-		id: def.id,
-		name: t.commands[def.labelKey],
-		icon: def.icon,
-		feature: def.feature,
-		stage: def.stage,
-		callback: () => executeCommand(`ai-organiser:${def.id}`),
-		requires: def.requires,
-		description: desc[def.descKey] || def.descFallback,
-		aliases: [
-			...words,
-			...legacyHomes.flatMap(legacyHomeAliases),
-		],
-		words,
-		legacyHomes,
-		...(def.kind === 'daily' ? {} : { setupItem: true as const }),
-		...(def.menu === 'search-only' ? { rare: true as const } : {}),
-		...(def.platform ? { platform: def.platform } : {}),
-		...(def.anyOfFeatures ? { anyOfFeatures: [...def.anyOfFeatures] } : {}),
-		...(def.alsoRequiresFeatures ? { alsoRequiresFeatures: [...def.alsoRequiresFeatures] } : {}),
-		...(def.canonicalCategoryId ? { canonicalCategoryId: def.canonicalCategoryId } : {}),
-	};
-}
-
-/** Top-level picker sections, in order (docs/plans/navigation-discoverability.md, decision 4). */
-export const PICKER_SECTION_IDS = ['waiting', 'context', 'pinned', 'jobs', 'all', 'setup'] as const;
-export type PickerSectionId = typeof PICKER_SECTION_IDS[number];
-/** The group inside All actions that lists actions whose feature is off. */
-export const AVAILABLE_GROUP_ID = 'available-to-turn-on';
-
-export interface PickerBuildOptions {
-	/** Feature predicate. Omitted = every feature on (no "Available to turn on" block). */
-	isEnabled?: (feature: FeatureId) => boolean;
-	/** For actions behind their own setting. Omitted = every action is listed. */
-	settings?: OwnSettings;
-	/** Called instead of running the command when an off action is chosen. */
-	onActivate?: (actionId: string) => void;
-	/** The guided jobs; choosing one calls `onJob`. Omitted = no Jobs section. */
-	jobs?: readonly { readonly id: string; readonly title: string; readonly desc: string; readonly icon: string }[];
-	onJob?: (jobId: string) => void;
-	/** "For this context": the target's name and its items (ready, already ranked and capped). */
-	context?: { readonly label: string; readonly items: readonly PickerContextItem[] };
-	/** What the AI of an action still needs (null: nothing, or not known), and the window that says so. */
-	aiNeed?: (actionId: string) => string | null;
-	onAiNeed?: (actionId: string) => void;
-	/** What waits for the person: while it is above zero, the first row of the picker opens the waiting page. */
-	waiting?: { readonly count: number; readonly open: () => void };
-}
-
-/** One "For this context" row: already checked ready by the caller, run as given. */
-export interface PickerContextItem {
-	/** It cannot run yet: something has to be turned on or set up, or it needs the computer. */
-	readonly missing?: true;
-	readonly id: string;
-	readonly title: string;
-	readonly icon: string;
-	readonly run: () => void;
-	/** Said after the action's own description, such as that the note is opened first. */
-	readonly note?: string;
-}
-
-/**
- * The picker, built from the action registry, in five sections: For this context (Phase 4),
- * Pinned, Jobs (Phase 5), All actions and Setup & tools. Every action sits directly in its
- * section, so any leaf is at most two clicks away. Actions whose feature is off are listed,
- * never run, in the "Available to turn on" group at the end of All actions; choosing one
- * calls `onActivate`. Each leaf object is created once, so the Pinned cross-listings are the
- * SAME objects as their section placements (search-mode dedup relies on identity).
- */
-export function buildCommandCategories(
-	t: Translations,
-	executeCommand: (commandId: string) => void,
-	pinnedCommandIds: readonly string[] = [],
-	options: PickerBuildOptions = {},
-): CommandCategory[] {
-	const cp = t.modals.commandPicker;
-	const isEnabled = options.isEnabled ?? (() => true);
-	const stageOrder = new Map(WORKFLOW_STAGES.map((stage, i) => [stage, i]));
-	// Omitted settings count as all off, so a caller that forgets them hides the action rather than showing it.
-	const listed = ACTIONS.filter((a) => actionListed(a, options.settings ?? {}));
-	const ordered = [...listed].sort((x, y) => (stageOrder.get(x.stage) ?? 0) - (stageOrder.get(y.stage) ?? 0));
-	const leaves = new Map(ordered.map((def) => {
-		const leaf = leafFromAction(def, t, executeCommand);
-		leaf.aliases = [...(leaf.aliases ?? []), t.workflowStages[def.stage]];
-		const { aiNeed, onAiNeed } = options;
-		if (aiNeed && onAiNeed) leaf.ai = { need: () => aiNeed(def.id), open: () => onAiNeed(def.id) };
-		if (!actionFeatureOn(def, isEnabled)) {
-			leaf.featureOff = true;
-			leaf.callback = () => options.onActivate?.(def.id);
-		}
-		return [def.id, leaf] as const;
-	}));
-
-	const shown = new Set(options.context?.items.map((i) => i.id));
-	for (const { id, menu, requires } of ordered) {
-		// One that needs no open note finds its own ("Name the speakers" lists the meetings that wait)
-		const oneKind = requires !== 'none' && typeof menu === 'object' && menu.scope === 'item' && menu.on !== undefined && !menu.on.includes('note');
-		if (shown.size > 0 && oneKind && !shown.has(id)) leaves.get(id)!.otherKind = true;
-	}
-
-	const ready = (def: ActionDef): boolean => !leaves.get(def.id)!.featureOff;
-	const all: PickerCommand[] = ordered.filter((d) => d.kind === 'daily' && ready(d)).map((d) => leaves.get(d.id)!);
-	const off = ordered.filter((d) => !ready(d)).map((d) => leaves.get(d.id)!);
-	if (off.length > 0) {
-		all.push({
-			id: AVAILABLE_GROUP_ID,
-			name: `${cp.availableTitle} (${off.length})`,
-			icon: 'power',
-			description: cp.availableDesc,
-			callback: () => {},
-			subCommands: off,
-		});
-	}
-	const setup = ordered.filter((d) => d.kind !== 'daily' && ready(d)).map((d) => leaves.get(d.id)!);
-
-	// The user's Pinned selection (max 5), else the default. IDs not found are skipped.
-	const customPinned = pinnedCommandIds.slice(0, 5)
-		.map((id) => leaves.get(id))
-		.filter((leaf): leaf is PickerCommand => !!leaf);
-	const pinnedCommands = customPinned.length > 0
-		? customPinned
-		: DEFAULT_PINNED.map((id) => leaves.get(id)).filter((leaf): leaf is PickerCommand => !!leaf);
-
-	const sections: CommandCategory[] = [];
-	if (options.waiting && options.waiting.count > 0) {
-		const { count, open } = options.waiting;
-		const def = ACTION_BY_ID.get('open-process');
-		sections.push({
-			id: 'waiting', name: cp.categoryWaiting, icon: 'list-todo',
-			commands: [{ id: 'waiting:open-process', name: cp.waitingRow.replace('{count}', String(count)), icon: 'list-todo', callback: open, contextItem: true as const, sameAs: 'open-process', words: leaves.get('open-process')?.words ?? [], ...(def ? { feature: def.feature, stage: def.stage } : {}) }],
-		});
-	}
-	if (options.context && options.context.items.length > 0) {
-		sections.push({
-			id: 'context',
-			name: cp.contextFor.replace('{name}', options.context.label),
-			icon: 'crosshair',
-			commands: options.context.items.map((item) => {
-				const def = ACTION_BY_ID.get(item.id);
-				const leaf = leaves.get(item.id);
-				const description = sentences([leaf?.description, item.note]);
-				return {
-					id: `context:${item.id}`,
-					name: item.title,
-					icon: item.icon,
-					callback: item.run,
-					contextItem: true as const,
-					...(def ? { feature: def.feature, stage: def.stage } : {}),
-					...(description ? { description } : {}),
-					// Its name everywhere else finds it too
-					...(leaf ? { words: [leaf.name, ...(leaf.words ?? [])], sameAs: leaf.id } : {}),
-					...(leaf?.ai ? { ai: leaf.ai } : {}),
-					...(item.missing && leaf ? { unsearched: true as const } : {}),
-				};
-			}),
-		});
-	}
-	const jobs: CommandCategory[] = options.jobs && options.jobs.length > 0 ? [{
-		id: 'jobs', name: cp.categoryJobs, icon: 'route',
-		commands: options.jobs.map((j) => ({
-			id: `job:${j.id}`, name: j.title, icon: j.icon, description: j.desc,
-			callback: () => options.onJob?.(j.id), jobItem: true as const,
-		})),
-	}] : [];
-	return [
-		...sections,
-		{ id: 'pinned', name: cp.categoryPinned, icon: 'star', commands: pinnedCommands },
-		...jobs,
-		{ id: 'all', name: cp.categoryAll, icon: 'layout-list', commands: all },
-		{ id: 'setup', name: cp.categorySetup, icon: 'settings', commands: setup },
-	];
+    private readonly t: Translations;
+    /** Listeners for as long as the window is open. */
+    private readonly cleanups: (() => void)[] = [];
+    /** Listeners of the drawn rows, released before the list is drawn again. */
+    private readonly rowCleanups: (() => void)[] = [];
+
+    private narrow = false;
+    private page: PageId = 'home';
+    private readonly before: Visit[] = [];
+    private query = '';
+    private drawn: DrawnRow[] = [];
+    private active = 0;
+    /** The page could not be shown. */
+    private failed = false;
+    /** The star of the active row is the active cell. */
+    private onStar = false;
+    /** Made with the first typed letter, kept while the window is open. */
+    private search: ActionSearch<WindowRow> | null = null;
+    /** Kept while the window is open, so that no letter asks the vault again. A chosen row is checked against a new one. */
+    private context: RequirementContext | null = null;
+    private focusTimer: number | null = null;
+    /** Stars are saved one after the other. */
+    private saving: Promise<void> = Promise.resolve();
+
+    private boxEl!: HTMLElement;
+    private inputEl!: HTMLInputElement;
+    private listEl!: HTMLElement;
+    private navEl!: HTMLElement;
+    private statusEl!: HTMLElement;
+    private navButtons: { readonly page: PageId | null; readonly el: HTMLButtonElement }[] = [];
+
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly model: WindowModel, private readonly options: WindowOptions = {}) {
+        super(app);
+        this.t = model.t;
+        this.modalEl.addClass('ai-organiser-command-picker-modal');
+    }
+
+    // ── Opening and closing ──────────────────────────────────────────────────────────────
+
+    onOpen(): void {
+        const { contentEl, modalEl } = this;
+        const cp = this.t.modals.commandPicker;
+        contentEl.empty();
+        // Obsidian's .modal has a fixed height and hides what is longer, so it is made invisible and a box of our own is what the person sees.
+        // Never Obsidian's .prompt: on a phone that is a sheet with its search box at the bottom, which ends below the screen inside a .modal.
+        for (const [name, value, cls] of [['--bg', 'none', 'bg'], ['--shadow', 'none', 'shadow'], ['--border', 'none', 'border'], ['--overflow', 'visible', 'overflow'], ['--pad', '0', 'pad']] as const) {
+            modalEl.setCssProps({ [name]: value });
+            modalEl.addClass(`ai-organiser-${cls}-custom`);
+        }
+        for (const [name, value, cls] of [['--overflow', 'visible', 'overflow'], ['--pad', '0', 'pad'], ['--margin', '0', 'margin']] as const) {
+            contentEl.setCssProps({ [name]: value });
+            contentEl.addClass(`ai-organiser-${cls}-custom`);
+        }
+        // Near the top of the screen (Obsidian centres it), above the keyboard on a phone: styles.css
+        this.containerEl.addClass('ai-organiser-command-picker-container');
+        // Obsidian's own title and close button sit on the invisible .modal: hidden, and both drawn inside the box
+        modalEl.querySelectorAll<HTMLElement>('.modal-title, .modal-close-button, .modal-header, .modal-header-button').forEach((el) => el.addClass('ai-organiser-hidden'));
+
+        const box = this.boxEl = contentEl.createDiv({ cls: 'ai-organiser-command-picker-box' });
+        box.createDiv({ cls: 'ai-organiser-command-picker-header' })
+            .createEl('span', { cls: 'ai-organiser-command-picker-heading', text: cp.title, attr: { id: 'picker-title' } });
+        modalEl.setAttribute('aria-labelledby', 'picker-title');
+
+        const top = box.createDiv({ cls: 'ai-organiser-command-picker-search' });
+        this.inputEl = top.createEl('input', {
+            cls: 'prompt-input', type: 'text', placeholder: cp.placeholder,
+            attr: { role: 'combobox', 'aria-label': cp.placeholder, 'aria-autocomplete': 'list', 'aria-haspopup': 'grid', 'aria-controls': 'picker-grid', 'aria-expanded': 'true' },
+        });
+        this.drawWaiting(top);
+        const body = box.createDiv({ cls: 'ai-organiser-command-picker-body' });
+        this.navEl = body.createEl('nav', { cls: 'ai-organiser-command-picker-nav' });
+        nameContainer(this.navEl, this.t.pluginMenu.window.places);
+        // tabindex -1: the search field drives it, so Tab passes it
+        this.listEl = body.createDiv({ cls: 'ai-organiser-command-picker-list', attr: { role: 'grid', id: 'picker-grid', tabindex: '-1', 'aria-labelledby': 'picker-title' } });
+        this.drawHints(box);
+        // Last in the document, so that Tab starts in the search field; CSS draws it in the corner
+        const close = box.createEl('button', { cls: 'clickable-icon ai-organiser-command-picker-close', attr: { type: 'button', 'aria-label': cp.closeLabel } });
+        setIcon(close, 'x');
+        this.statusEl = box.createDiv({ cls: 'ai-organiser-visually-hidden', attr: { role: 'status', 'aria-live': 'polite' } });
+
+        this.cleanups.push(
+            listen(close, 'click', () => this.close()),
+            listen(this.inputEl, 'input', () => { this.query = this.inputEl.value; this.toFirst(); this.draw(); }),
+            listen(this.inputEl, 'keydown', (e) => this.onKey(e)),
+            // The list has the focus on a phone or tablet: with a keyboard attached the arrows work, and a letter goes into the search box
+            listen(this.listEl, 'keydown', (e) => {
+                if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) this.inputEl.focus();
+                else this.onKey(e);
+            }),
+            listen(this.navEl, 'keydown', (e) => this.onNavKey(e)),
+        );
+        const view = this.view();
+        const resized = (): void => this.onResize();
+        view.addEventListener('resize', resized);
+        this.cleanups.push(() => view.removeEventListener('resize', resized));
+
+        this.narrow = this.isNarrow();
+        const start = startPage(this.model, this.narrow);
+        this.page = this.options.page ?? start;
+        if (this.page !== start) this.before.push({ page: start, key: null });
+        this.drawNav();
+        this.draw();
+        this.takeFocus();
+        // Obsidian moves the focus after onOpen (to the close button): taken back, but only from there or from the page body, so that a person
+        // who has already clicked elsewhere keeps their place.
+        this.focusTimer = view.setTimeout(() => {
+            this.focusTimer = null;
+            const doc = this.contentEl.ownerDocument;
+            const at = doc.activeElement;
+            if (at === null || at === doc.body || at === close || at === this.inputEl) this.takeFocus();
+        }, 0);
+    }
+
+    onClose(): void {
+        if (this.focusTimer !== null) this.view().clearTimeout(this.focusTimer);
+        this.focusTimer = null;
+        for (const cleanup of [...this.rowCleanups.splice(0), ...this.cleanups.splice(0)]) cleanup();
+        this.drawn = [];
+        this.context = null;
+        this.contentEl.empty();
+    }
+
+    private view(): Window {
+        return this.contentEl.ownerDocument.defaultView ?? activeWindow;
+    }
+
+    /** A phone stays narrow on its side: there the places beside the list would take half of the little height. */
+    private isNarrow(): boolean {
+        return Platform.isPhone || this.view().innerWidth < NARROW_PX;
+    }
+
+    private onResize(): void {
+        const narrow = this.isNarrow();
+        if (narrow === this.narrow) return;
+        this.narrow = narrow;
+        const start = startPage(this.model, narrow);
+        const moved = (page: PageId): PageId => (narrow ? (page === 'note' || page === 'favourites' ? 'home' : page) : page === 'home' ? start : page === 'more' ? 'note' : page);
+        this.page = moved(this.page);
+        this.before.splice(0, this.before.length, ...(this.page === start ? [] : [{ page: start, key: null }]));
+        this.drawNav();
+        this.redraw();
+    }
+
+    /** The search field on a computer. On a phone or tablet the list: a keyboard comes only with a tap in the search field. */
+    private takeFocus(): void {
+        (Platform.isMobile ? this.listEl : this.inputEl).focus({ preventScroll: true });
+    }
+
+    private drawWaiting(into: HTMLElement): void {
+        const { waiting } = this.options;
+        if (!waiting || waiting.count <= 0) return;
+        const w = this.t.pluginMenu.window;
+        const count = String(waiting.count);
+        const button = into.createEl('button', { cls: 'ai-organiser-command-picker-waiting', text: w.waiting.replace('{count}', count), attr: { type: 'button', 'aria-label': w.waitingAria.replace('{count}', count) } });
+        this.cleanups.push(listen(button, 'click', () => { this.close(); waiting.open(); }));
+    }
+
+    private drawHints(box: HTMLElement): void {
+        const cp = this.t.modals.commandPicker;
+        const hints = box.createDiv({ cls: 'prompt-instructions' });
+        for (const [keys, what] of [['↑↓', cp.navigateHint], ['↵', cp.selectHint], ['esc', cp.closeHint]]) {
+            const hint = hints.createEl('span', { cls: 'prompt-instruction' });
+            hint.createEl('span', { cls: 'prompt-instruction-command', text: keys });
+            hint.createEl('span', { text: what });
+        }
+    }
+
+    // ── The places beside the list ───────────────────────────────────────────────────────
+
+    private drawNav(): void {
+        this.navEl.empty();
+        this.navButtons = [];
+        this.boxEl.toggleClass('is-narrow', this.narrow);
+        this.navEl.toggleClass('ai-organiser-hidden', this.narrow);
+        if (this.narrow) return;
+        const button = (page: PageId | null, text: string, icon: string): void => {
+            const el = this.navEl.createEl('button', { cls: 'ai-organiser-command-picker-place', attr: { type: 'button' } });
+            setIcon(el.createEl('span', { cls: 'ai-organiser-command-picker-icon', attr: { 'aria-hidden': 'true' } }), icon);
+            el.createEl('span', { text });
+            // The buttons live as long as the window or its size: their listeners go with them
+            el.addEventListener('click', () => { if (page === null) this.openSettings(); else this.goTo(page, true); this.takeFocus(); });
+            this.navButtons.push({ page, el });
+        };
+        for (const { page, icon } of NAV_PAGES) button(page, pageName(this.model, page), icon);
+        button(null, this.t.modals.commandPicker.categorySettings, 'settings');
+    }
+
+    private markPlace(): void {
+        // A page of choices belongs to the place it was opened from
+        const current = this.query.trim() ? null : this.page.startsWith('entry:') ? this.before.at(-1)?.page : this.page;
+        for (const { page, el } of this.navButtons) {
+            const here = page !== null && page === current;
+            el.toggleClass('is-active', here);
+            if (here) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+        }
+    }
+
+    private onNavKey(e: KeyboardEvent): void {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const at = this.navButtons.findIndex(({ el }) => el === e.target);
+        if (at < 0) return;
+        e.preventDefault();
+        const n = this.navButtons.length;
+        this.navButtons[(at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].el.focus();
+    }
+
+    // ── Pages ────────────────────────────────────────────────────────────────────────────
+
+    /** `fresh`: from the places, where no way back is needed. */
+    private goTo(page: PageId, fresh = false): void {
+        if (fresh) this.before.length = 0;
+        else this.before.push({ page: this.page, key: this.drawn[this.active]?.key ?? null });
+        this.show(page, null);
+    }
+
+    private goBack(): void {
+        const last = this.before.pop();
+        this.show(last?.page ?? startPage(this.model, this.narrow), last?.key ?? null);
+    }
+
+    private show(page: PageId, key: string | null): void {
+        this.page = page;
+        this.query = '';
+        this.inputEl.value = '';
+        this.toFirst();
+        this.draw();
+        const at = key === null ? -1 : this.drawn.findIndex((d) => d.key === key);
+        if (at >= 0) this.activate(at, false);
+        this.scrollToActive();
+        if (!this.failed) this.statusEl.setText(plural(this.t.pluginMenu.window.rows.replace('{page}', () => pageName(this.model, page)), this.drawn.length));
+    }
+
+    private openSettings(): void {
+        this.close();
+        openSettingsPage(this.plugin, null);
+    }
+
+    // ── What stands in the list ──────────────────────────────────────────────────────────
+
+    private draw(): void {
+        const query = this.query.trim();
+        this.clearList();
+        if (query) this.drawResults(query);
+        else this.drawPage();
+        this.markPlace();
+        // On a page with a way back the first row of its own is the active one, so that Enter does not lead away
+        const first = this.active === 0 && this.drawn.length > 1 && this.drawn[0].row.command.id === BACK_ROW && !query ? 1 : this.active;
+        this.activate(Math.min(first, Math.max(0, this.drawn.length - 1)), this.onStar);
+    }
+
+    private clearList(): void {
+        for (const cleanup of this.rowCleanups.splice(0)) cleanup();
+        this.listEl.empty();
+        this.drawn = [];
+    }
+
+    /** The same page again, on the same row and at the same height. */
+    private redraw(): void {
+        const { scrollTop } = this.listEl;
+        const key = this.drawn[this.active]?.key;
+        const star = this.onStar;
+        this.draw();
+        const at = this.drawn.findIndex((d) => d.key === key);
+        // A row that left (a favourite that is none any more): the next one now stands in its place, or else the one before
+        this.activate(at >= 0 ? at : Math.min(this.active, this.drawn.length - 1), star);
+        this.listEl.scrollTop = scrollTop;
+    }
+
+    private drawPage(): void {
+        this.failed = false;
+        try {
+            const parts = pageRows(this.page, this.model);
+            // The last choice of a page of choices went away
+            if (parts.length === 0 && this.page.startsWith('entry:') && this.before.length > 0) {
+                this.page = this.before.pop()!.page;
+                this.drawPage();
+                return;
+            }
+            const back = this.before.length > 0 ? [{ title: null, rows: [this.backRow()] }] : [];
+            this.drawParts([...back, ...parts]);
+        } catch (e) {
+            logger.error('UI', `A page of the full window could not be shown: ${this.page}`, e);
+            this.clearList();
+            this.failed = true;
+            const w = this.t.pluginMenu.window;
+            this.drawParts([{ title: null, text: w.failed, rows: [
+                { command: { id: 'page-again', name: w.tryAgain, icon: 'refresh-cw', stays: true, callback: () => { this.toFirst(); this.draw(); } } },
+                this.wayOut(),
+            ] }]);
+            this.statusEl.setText(w.failed);
+        }
+    }
+
+    private backRow(): WindowRow {
+        return { command: { id: BACK_ROW, name: this.t.pluginMenu.window.back, icon: 'arrow-left', stays: true, callback: () => this.goBack() } };
+    }
+
+    /** From a page that could not be shown: the one before, else the favourites, which need nothing of what is open. */
+    private wayOut(): WindowRow {
+        const to = this.before.at(-1)?.page ?? 'favourites';
+        const name = this.t.pluginMenu.window.backTo.replace('{page}', () => pageName(this.model, to));
+        return { command: { id: 'page-out', name, icon: 'arrow-left', stays: true, callback: () => { if (this.before.length > 0) this.goBack(); else this.show(to, null); } } };
+    }
+
+    private drawResults(query: string): void {
+        const cp = this.t.modals.commandPicker;
+        const enabled = (feature: FeatureId): boolean => isFeatureEnabled(this.plugin.settings, feature);
+        this.search ??= prepareActionSearch(this.model);
+        const ctx = this.requirements();
+        const { parts, named, off } = searchActions(this.search, query, prepareFuzzySearch(query),
+            (c) => (c.contextItem === true || c.jobItem === true || (!c.otherKind && checkLeaf(c, ctx, this.t).met)) && (c.ai?.need() ?? null) === null);
+        const { rows, gone } = findSettings(this.t, query, enabled, named, off);
+        const settings = (want: (r: SettingsRow) => boolean): WindowRow[] => rows.filter(want).map((r) => ({ command: this.settingsCommand(r) }));
+        const all: Record<SearchPart, readonly WindowRow[]> = {
+            ...parts,
+            off: [...parts.off.map((r) => ({ ...r, command: offCommand(this.model, r.command) })), ...settings((r) => r.off !== null)],
+            settings: [...settings((r) => !r.off && r.titled), ...parts.settings, ...settings((r) => !r.off && !r.titled)],
+        };
+        const title: Record<SearchPart, string | null> = { ready: null, notReady: cp.partNotReady, off: cp.partOff, settings: cp.categorySettings };
+        this.drawParts(SEARCH_PARTS.filter((p) => all[p].length > 0).map((p) => ({ title: title[p], rows: all[p] })));
+        if (gone.length > 0) this.drawGone(gone);
+        else if (this.drawn.length === 0) this.listEl.createDiv({ cls: 'suggestion-empty', text: cp.noMatch.replace('{query}', () => query) });
+    }
+
+    private settingsCommand(found: SettingsRow): PickerCommand {
+        const cp = this.t.modals.commandPicker;
+        const { off } = found;
+        const s = this.t.settingsSearch;
+        return {
+            id: `settings:${found.id}`, icon: off ? 'power' : 'settings', contextItem: true,
+            name: off ? s.inOff.replace('{section}', found.title) : found.title,
+            description: off ? s.offDesc.replace('{feature}', this.t.features[off].label) : found.text ?? cp.opensSettings,
+            callback: () => {
+                const action = off ? ACTIONS.find((a) => featureToActivate(a.id) === off) : undefined;
+                if (action) new FeatureActivationModal(this.app, this.plugin, action.id).open();
+                else openSettingsSection(this.plugin, found.id);
+            },
+        };
+    }
+
+    // ── Drawing ──────────────────────────────────────────────────────────────────────────
+
+    private drawParts(parts: readonly WindowPart[]): void {
+        const ctx = this.requirements();
+        const stars = new Set(favouriteIds(this.plugin.settings));
+        for (const part of parts) {
+            const into = this.drawPart(part.title);
+            if (part.text) into.createDiv({ cls: 'ai-organiser-picker-text', text: part.text });
+            for (const row of part.rows) this.drawRow(row, `${part.title ?? ''}|${row.command.id}`, into, ctx, stars);
+        }
+    }
+
+    /** A part of the list, named by its heading. The heading is no row: the arrow keys pass it. */
+    private drawPart(title: string | null): HTMLElement {
+        const part = this.listEl.createDiv({ cls: 'ai-organiser-picker-part', attr: { role: 'rowgroup' } });
+        if (title === null) return part;
+        const id = `picker-part-${this.listEl.childElementCount}`;
+        part.setAttribute('aria-labelledby', id);
+        part.createDiv({ cls: 'ai-organiser-picker-part-title', text: title, attr: { id, role: 'presentation' } });
+        return part;
+    }
+
+    private drawRow(row: WindowRow, key: string, into: HTMLElement, ctx: RequirementContext, stars: ReadonlySet<string>): void {
+        const at = this.drawn.length;
+        const c = row.command;
+        const el = into.createDiv({ cls: 'suggestion-item ai-organiser-command-picker-item', attr: { role: 'row' } });
+        el.dataset.row = c.id;
+        const cell = el.createDiv({ cls: 'ai-organiser-command-picker-cell', attr: { role: 'gridcell', id: `picker-cell-${at}`, ...(row.star ? {} : { 'aria-colspan': '2' }) } });
+        setIcon(cell.createEl('span', { cls: 'ai-organiser-command-picker-icon', attr: { 'aria-hidden': 'true' } }), c.icon);
+        const text = cell.createDiv({ cls: 'ai-organiser-command-picker-text' });
+        text.createEl('span', { text: c.name, cls: 'ai-organiser-command-picker-name' });
+        const state = this.stateOf(c, ctx);
+        if (state) {
+            const chip = text.createEl('span', { cls: 'ai-organiser-command-picker-requires' });
+            chip.toggleClass('ai-organiser-picker-chip-off', c.featureOff === true);
+            setIcon(chip.createEl('span', { cls: 'ai-organiser-command-picker-requires-icon', attr: { 'aria-hidden': 'true' } }), state.icon);
+            chip.createEl('span', { text: state.text });
+            if (state.reason) { chip.createEl('span', { cls: 'ai-organiser-visually-hidden', text: `. ${state.reason}` }); setTooltip(chip, state.reason); }
+            if (state.gated) { el.addClass('is-gated'); cell.setAttribute('aria-disabled', 'true'); }
+        }
+        const description = c.featureOff ? c.description : c.ai?.need() ?? c.description;
+        if (description) text.createEl('span', { text: description, cls: 'ai-organiser-command-picker-description' });
+        if (row.from) cell.createEl('span', { cls: 'ai-organiser-command-picker-from', text: row.from });
+        if (row.go) setIcon(cell.createEl('span', { cls: 'ai-organiser-command-picker-chevron', attr: { 'aria-hidden': 'true' } }), 'chevron-right');
+        const star = row.star ? this.drawStar(el, row.star, c.name, at, stars.has(row.star)) : null;
+        this.drawn.push({ row, key, el, name: cell, star });
+        this.rowCleanups.push(
+            listen(el, 'click', () => this.choose(at)),
+            // A row that is drawn or scrolled under a resting mouse gets `mouseenter` too: only a real move chooses
+            listen(el, 'mousemove', () => { if (this.active !== at || this.onStar) this.activate(at, false); }),
+        );
+    }
+
+    private drawStar(rowEl: HTMLElement, id: string, name: string, at: number, on: boolean): HTMLElement {
+        const cell = rowEl.createDiv({ cls: 'ai-organiser-command-picker-star-cell', attr: { role: 'gridcell' } });
+        const star = cell.createEl('span', {
+            cls: 'ai-organiser-command-picker-star',
+            attr: { role: 'button', id: `picker-star-${at}`, 'aria-pressed': on ? 'true' : 'false', 'aria-label': this.t.pluginMenu.window.star.replace('{name}', () => name) },
+        });
+        setIcon(star, 'star');
+        this.rowCleanups.push(listen(cell, 'click', (e) => { e.stopPropagation(); this.activate(at, true); this.toggleStar(id); this.takeFocusUnlessTyping(); }));
+        return star;
+    }
+
+    /** What stands in the way, shown beside the name; null when nothing does. */
+    private stateOf(c: PickerCommand, ctx: RequirementContext): { icon: string; text: string; reason?: string; gated: boolean } | null {
+        const cp = this.t.modals.commandPicker;
+        if (c.featureOff) return { icon: 'power', text: cp.chipFeatureOff, gated: false };
+        const met = this.checked(c, ctx);
+        if (!met.met) return { icon: met.chipIcon!, text: met.chipText!, reason: met.reason, gated: true };
+        return c.otherKind && this.query.trim() ? { icon: 'file-question', text: cp.chipOtherKind, reason: cp.reasonOtherKind, gated: false } : null;
+    }
+
+    private checked(c: PickerCommand, ctx: RequirementContext): RequirementState {
+        return c.contextItem || c.jobItem ? { met: true } : checkLeaf(c, ctx, this.t);
+    }
+
+    /** Settings that no longer exist, each with what became of it. No rows: there is nothing to choose. */
+    private drawGone(gone: Translations['settingsSearch']['gone']): void {
+        const part = this.drawPart(this.t.modals.commandPicker.partGone);
+        for (const { was, now } of gone) {
+            const note = part.createDiv({ cls: 'ai-organiser-picker-gone', attr: { role: 'row' } }).createDiv({ attr: { role: 'gridcell', 'aria-colspan': '2' } });
+            note.createDiv({ cls: 'ai-organiser-command-picker-name', text: was });
+            note.createDiv({ cls: 'ai-organiser-command-picker-description', text: now });
+        }
+    }
+
+    private requirements(): RequirementContext {
+        return this.context ??= this.askRequirements();
+    }
+
+    private askRequirements(): RequirementContext {
+        return buildContext({
+            activeFile: this.app.workspace.getActiveFile(),
+            editor: this.app.workspace.activeEditor?.editor ?? null,
+            hasMarkdownFiles: this.app.vault.getMarkdownFiles().length > 0,
+            enableSemanticSearch: isFeatureEnabled(this.plugin.settings, 'semantic-search'),
+            hasVectorStore: !!this.plugin.vectorStore,
+            isMobile: Platform.isMobile,
+        });
+    }
+
+    // ── The active cell and the keys ─────────────────────────────────────────────────────
+
+    private toFirst(): void {
+        this.active = 0;
+        this.onStar = false;
+    }
+
+    private activate(at: number, star: boolean): void {
+        this.active = Math.max(0, at);
+        const now = this.drawn[this.active];
+        this.onStar = star && now?.star != null;
+        this.drawn.forEach((d, i) => {
+            d.el.toggleClass('is-selected', i === this.active);
+            d.star?.toggleClass('is-active', i === this.active && this.onStar);
+        });
+        const id = now ? (this.onStar ? now.star! : now.name).id : null;
+        // On both, because the list has the focus on a phone or tablet
+        for (const el of [this.inputEl, this.listEl]) {
+            if (id) el.setAttribute('aria-activedescendant', id); else el.removeAttribute('aria-activedescendant');
+        }
+    }
+
+    private scrollToActive(): void {
+        // The first row brings its heading into view too
+        if (this.active <= 1) this.listEl.scrollTop = 0;
+        else this.drawn[this.active]?.el.scrollIntoView({ block: 'nearest' });
+    }
+
+    private onKey(e: KeyboardEvent): void {
+        // Enter ends a word in some writing systems, and that is not a choice
+        if (e.isComposing) return;
+        const down = e.key === 'ArrowDown';
+        if (down || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (e.altKey) this.nextPlace(down ? 1 : -1);
+            else this.move(down ? 1 : -1);
+        } else if (e.key === 'ArrowRight' && !this.onStar && this.caretAtEnd() && this.drawn[this.active]?.star) {
+            e.preventDefault();
+            this.activate(this.active, true);
+        } else if (e.key === 'ArrowLeft' && this.onStar) {
+            e.preventDefault();
+            this.activate(this.active, false);
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const star = this.onStar ? this.drawn[this.active]?.row.star : undefined;
+            if (star) this.toggleStar(star); else this.choose(this.active);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            this.close();
+        }
+    }
+
+    /** Else the right arrow moves the caret, as in every text field. */
+    private caretAtEnd(): boolean {
+        const { selectionStart, selectionEnd, value } = this.inputEl;
+        return selectionStart === selectionEnd && selectionEnd === value.length;
+    }
+
+    private move(by: number): void {
+        const n = this.drawn.length;
+        if (n === 0) return;
+        this.activate((this.active + by + n) % n, false);
+        this.scrollToActive();
+    }
+
+    private nextPlace(by: number): void {
+        if (this.narrow) return;
+        const from = this.page.startsWith('entry:') ? this.before.at(-1)?.page : this.page;
+        const at = NAV_PAGES.findIndex(({ page }) => page === from);
+        const n = NAV_PAGES.length;
+        this.goTo(NAV_PAGES[at < 0 ? 0 : (at + by + n) % n].page, true);
+    }
+
+    private takeFocusUnlessTyping(): void {
+        if (this.contentEl.ownerDocument.activeElement !== this.inputEl) this.takeFocus();
+    }
+
+    // ── Favourites ───────────────────────────────────────────────────────────────────────
+
+    private toggleStar(id: string): void {
+        const { settings } = this.plugin;
+        const ids = favouriteIds(settings);
+        const at = ids.indexOf(id);
+        settings.pickerPinnedCommandIds = at < 0 ? withFavourite(ids, id) : withoutFavourite(ids, id);
+        this.redraw();
+        this.saving = this.saving.then(async () => {
+            try { await saveSettingsData(this.plugin, settings); } catch (e) {
+                logger.warn('UI', 'A favourite could not be saved', e);
+                // Only this change is taken back, so one made after it stays
+                const now = favouriteIds(settings);
+                settings.pickerPinnedCommandIds = at < 0 ? withoutFavourite(now, id) : withFavourite(now, id, at);
+                if (this.contentEl.isConnected && this.contentEl.childElementCount > 0) this.redraw();
+                new Notice(this.t.pluginMenu.window.starFailed, 10000);
+            }
+        });
+    }
+
+    // ── Choosing ─────────────────────────────────────────────────────────────────────────
+
+    private choose(at: number): void {
+        const row = this.drawn[at]?.row;
+        if (!row) return;
+        const c = row.command;
+        if (row.go) { this.active = at; this.goTo(row.go); this.takeFocusUnlessTyping(); return; }
+        if (c.id === SETTINGS_ROW) { this.openSettings(); return; }
+        if (c.stays) { this.run(c); this.takeFocusUnlessTyping(); return; }
+        if (!c.featureOff) {
+            // Asked again: another note may be open now, or the settings may have changed
+            const state = this.checked(c, this.askRequirements());
+            if (!state.met) { new Notice(state.reason!); return; }
+            if (c.ai && c.ai.need() !== null) { this.close(); c.ai.open(); return; }
+        }
+        this.close();
+        this.run(c);
+    }
+
+    private run(c: PickerCommand): void {
+        const failed = (e: unknown): void => { logger.error('UI', 'Command error:', e); new Notice(this.t.messages.failedToGenerate, 6000); };
+        try {
+            const result = c.callback();
+            if (result instanceof Promise) result.catch(failed);
+        } catch (e) { failed(e); }
+    }
 }

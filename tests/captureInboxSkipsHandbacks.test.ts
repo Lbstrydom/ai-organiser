@@ -103,8 +103,8 @@ describe('the capture inbox leaves AI hand-backs to their own review', () => {
   it('Process lists the hand-back only under hand-backs, never under captures', async () => {
     const w = world({ 'Inbox/handback.md': HANDBACK, 'Inbox/plain.md': PLAIN });
     await w.go(() => true);
-    const captures = captureItems(w.journal(), NOW + 60_000, config.stabilityMs).map((i) => i.sourceId);
-    expect(captures).toEqual(['Inbox/plain.md']);
+    const captures = captureItems(w.journal(), NOW + 60_000, config.stabilityMs);
+    expect(captures.map((i) => [i.sourceId, i.route])).toEqual([['Inbox/plain.md', { type: 'command', id: 'review-captures' }]]);
     expect(newHandbackItems([{ path: 'Inbox/handback.md' }], {}).map((i) => [i.group, i.sourceId])).toEqual([['handbacks', 'new:Inbox/handback.md']]);
   });
 

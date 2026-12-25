@@ -73,7 +73,7 @@ export class ActionSearch<T> {
             const found = this.folded.flatMap(({ item, f, extra }) => {
                 const each = typed.map((w) => points(f, w));
                 if (each.includes(0)) return [];
-                const score = each.reduce((a, b) => a + b, 0) / typed.length + (f.names[0] === phrase ? 6 : f.names.includes(phrase) ? 4 : f.names.some((n) => n.includes(phrase)) ? 3 : 0) + extra;
+                const score = each.reduce((a, b) => a + b, 0) / typed.length + (f.names.includes(phrase) ? 6 : f.names.some((n) => n.includes(phrase)) ? 3 : 0) + extra;
                 return [{ item, score, named: typed.every((w) => begins(f.name, w)) }];
             });
             if (found.length > 0) return found.sort((a, b) => b.score - a.score);

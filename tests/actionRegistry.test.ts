@@ -17,13 +17,13 @@ import { REGISTER_BY_FEATURE } from '../src/commands/index';
 import { registerProcessCommands } from '../src/commands/processCommands';
 import { registerFilingCommands } from '../src/commands/filingCommands';
 import { registerRhythmCommands } from '../src/commands/rhythmCommands';
-import { buildCommandCategories } from '../src/ui/modals/CommandPickerModal';
+import { windowOf } from './helpers/windowFixtures';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { MENU_GROUPS, MENU_GROUP_MAX, type ActionMenu } from '../src/core/menuGroups';
 import { TABLE_IDS } from '../src/core/noteKind';
-import { snapshotPickerTree, type LeafRow } from './helpers/pickerTreeSnapshot';
+import { snapshotActions, type LeafRow } from './helpers/pickerTreeSnapshot';
 
 type Registrar = (plugin: never) => void;
 
@@ -212,39 +212,33 @@ describe('the right-click menu: every action says where it goes', () => {
 
 describe('migration oracle: the Phase 1 actions plus the enumerated additions, unchanged', () => {
     const phase1: LeafRow[] = JSON.parse(readFileSync('tests/fixtures/navigation/picker-tree-phase1.json', 'utf8'));
-    const rows = snapshotPickerTree(buildCommandCategories(en, () => {}, [], { settings: { meetingDocuments: true, meetingAddTranscript: true } }));
-    // The picker lists each action once, plus the default Pinned cross-listings.
-    const current = new Map(rows.filter((r) => r.category !== 'pinned').map((r) => [r.id, r]));
+    const rows = snapshotActions(windowOf({ settings: { meetingDocuments: true, meetingAddTranscript: true } }));
+    const current = new Map(rows.map((r) => [r.id, r]));
     /** Public commands that were palette-only before Phase 2, plus the AI workspaces settings action (Phase 3), the live pack refresh, the reviewed aio-status move and Import from Claude. */
     const ADDED = [
         'newsletter-regenerate-audio', 'refresh-task-status', 'copy-combined-google-script',
         'ensure-note-structure', 'quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending',
         'manage-index', 'notebooklm-toggle-selection', 'notebooklm-clear-selection', 'notebooklm-open-export-folder',
         'open-ai-workspaces-settings', 'open-welcome', 'refresh-ai-live-pack', 'move-ai-status-marks',
-        'import-from-claude', 'new-meeting-note', 'note-for-meeting', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'open-plaud-import-settings', 'share-meeting', 'add-to-meeting', 'replace-model-name', 'file-note', 'bring-back-on', 'link-earlier-meetings', 'same-meeting-as', 'weekly-review', 'process-inbox',
+        'import-from-claude', 'new-meeting-note', 'note-for-meeting', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'open-plaud-import-settings', 'share-meeting', 'add-to-meeting', 'replace-model-name', 'file-note', 'bring-back-on', 'link-earlier-meetings', 'same-meeting-as', 'weekly-review', 'process-inbox', 'ask-all-notes',
     ];
-    /** Labels changed since, to name the outcome and where it goes (docs/features/platform.md). */
-    const RENAMED: Record<string, Partial<LeafRow>> = {
-        'narrate-note': { name: 'Create audio narration' },
-        'open-process': { name: "What's waiting for me", anyOfFeatures: ['plaud-import', 'capture-inbox', 'inbox-sweep', 'ai-workspaces'] },
-        'process-capture-inbox': { name: 'Read new captures' },
-        'sweep-inbox': { name: 'Find tasks in inbox' },
-        'adopt-project': { name: 'Make this note a project' },
-        'presentation-chat': { name: 'Create slides or a presentation' },
-        'build-presentation-from-storyline': { name: 'Create slides from this outline', requires: 'storyline-note' },
+    /** Owners and needs changed since. The names are held by tests/formerActionNames.test.ts. */
+    const CHANGED: Record<string, Partial<LeafRow>> = {
+        'open-process': { anyOfFeatures: ['plaud-import', 'capture-inbox', 'inbox-sweep', 'ai-workspaces'] },
+        'build-presentation-from-storyline': { requires: 'storyline-note' },
     };
     const phase1Ids = new Set(phase1.filter((r) => r.category !== 'pinned').map((r) => r.id));
 
     it('lists exactly the Phase 1 actions plus the additions, each once', () => {
         expect([...current.keys()].sort()).toEqual([...phase1Ids, ...ADDED].sort());
-        expect(rows.filter((r) => r.category !== 'pinned').length).toBe(current.size);
+        expect(rows).toHaveLength(current.size);
     });
 
-    it('keeps every Phase 1 action\'s name, owner, stage, requirement, platform and gates', () => {
-        const strip = (r: LeafRow) => ({ ...r, category: undefined, group: undefined });
+    it('keeps every Phase 1 action\'s owner, stage, requirement, platform and gates', () => {
+        const strip = (r: LeafRow) => ({ ...r, name: undefined, category: undefined, group: undefined });
         for (const old of phase1) {
             if (old.category === 'pinned') continue;
-            expect(strip(current.get(old.id)!), old.id).toEqual({ ...strip(old), ...(RENAMED[old.id] ?? {}) });
+            expect(strip(current.get(old.id)!), old.id).toEqual({ ...strip(old), ...(CHANGED[old.id] ?? {}) });
         }
     });
 
