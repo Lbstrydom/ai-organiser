@@ -25,7 +25,7 @@ describe('phone review row', () => {
         expect(rule('.is-mobile .ai-organiser-meeting-row')).not.toContain('column');
     });
     it('keeps the tick target at 44 px (24 px box and 10 px around it)', () => {
-        expect(rule('.is-mobile .ai-organiser-meeting-row > input[type=checkbox]')).toMatch(/width: 24px; height: 24px; margin: 10px/);
+        expect(rule('.is-mobile .ai-organiser-meeting-row > input[type=checkbox]')).toMatch(/--checkbox-size: 24px; margin: 10px/);
     });
 });
 
