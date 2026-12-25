@@ -5,7 +5,7 @@
  * a hash of job, company, address, model and key: after a change of any of them there is no result, without anybody clearing it.
  * Nothing in here can be turned back into a key, and nothing of it is in the settings.
  */
-import type { AiFailure } from './aiFailure';
+import { isUnclear, type AiFailure, type Unclear } from './aiFailure';
 import type { AiJobId } from './aiJobs';
 import { logger } from '../utils/logger';
 import { createContentHash } from './vector/hashUtils';
@@ -45,13 +45,16 @@ export function heard(use: AiUse, failure: AiFailure | null): void {
 }
 
 /** Only these take back that something worked: they stay until somebody changes something. */
-const LASTING: ReadonlySet<AiFailure> = new Set<AiFailure>(['key-refused', 'no-access', 'no-credit', 'model-unknown', 'not-there']);
+const LASTING: ReadonlySet<AiFailure> = new Set<AiFailure>(['key-refused', 'no-access', 'no-credit', 'model-unknown', 'not-there', 'wrong-answer', 'search-refused']);
 
 export const HEARD_KEY = 'ai-organiser-ai-heard';
+/** Tests that gave no answer. Apart from the results, because an older version of the plugin reads every entry there as a result. */
+export const NO_ANSWER_KEY = 'ai-organiser-ai-no-answer';
 /** Far more than the jobs of one person; keeps old keys and models from piling up. */
 const KEPT = 60;
 
 type Stored = Record<string, Heard>;
+type Silent = Record<string, { at: number; why: Unclear }>;
 export interface HeardStorage {
     load: () => unknown;
     save: (value: unknown) => void;
@@ -67,8 +70,39 @@ export class AiHeardStore {
     private unsaved: Stored = {};
     /** The last reading failed. Writing then would put the few results of now in the place of all the earlier ones. */
     private unreadable = false;
+    private unwritable = false;
+    /** All tests without an answer, while they could not be written. */
+    private silent: Silent | null = null;
 
-    constructor(private readonly storage: HeardStorage, private readonly now: () => number = Date.now) {}
+    /** `noAnswers`: why the last test of something said nothing, so that it is not tested again by itself. */
+    constructor(private readonly storage: HeardStorage, private readonly now: () => number = Date.now, private readonly noAnswers?: HeardStorage) {}
+
+    private silence(): Silent {
+        if (this.silent) return this.silent;
+        try {
+            const value = this.noAnswers?.load();
+            const stored = typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.entries(value as Record<string, Partial<Silent[string]> | null>) : [];
+            return Object.fromEntries(stored.filter((entry): entry is [string, Silent[string]] => typeof entry[1]?.at === 'number' && isUnclear(entry[1].why)));
+        } catch (error) {
+            logger.warn('AI', 'The tests without an answer could not be read', error);
+            // From here on this session keeps its own, and does not write over what could not be read.
+            this.unwritable = true;
+            return {};
+        }
+    }
+
+    private setSilence(mark: string, why: Unclear | null): void {
+        const { [mark]: was, ...others } = this.silence();
+        if (!was && !why) return;
+        const next: Silent = Object.fromEntries([...(why ? [[mark, { at: this.now(), why }] as const] : []), ...Object.entries(others)].slice(0, KEPT));
+        try {
+            if (!this.noAnswers || this.unwritable) throw new Error('no storage');
+            this.noAnswers.save(next);
+            this.silent = null;
+        } catch {
+            this.silent = next;
+        }
+    }
 
     private read(): Stored {
         return { ...this.stored(), ...this.unsaved };
@@ -94,13 +128,24 @@ export class AiHeardStore {
         return this.read()[mark] ?? null;
     }
 
-    async note(use: AiUse, failure: AiFailure | null): Promise<void> {
+    /** A test of exactly this ended without an answer that says anything. What was heard before stays. */
+    async noteUnclear(use: AiUse, why: Unclear): Promise<void> {
+        this.setSilence(await markOf(use), why);
+    }
+
+    async unclearOf(use: AiUse): Promise<Unclear | null> {
+        return this.silence()[await markOf(use)]?.why ?? null;
+    }
+
+    /** `tested`: the answer to a question that was made to prove the job, so it counts whatever was heard before. */
+    async note(use: AiUse, failure: AiFailure | null, tested = false): Promise<void> {
         const mark = await markOf(use);
+        this.setSilence(mark, null);
         // Read and written without a pause in between, so two answers at once cannot undo each other.
         const all = this.read();
         const before = all[mark];
         const at = this.now();
-        if (failure && before && !before.failure && !LASTING.has(failure)) return;
+        if (failure && !tested && before && !before.failure && !LASTING.has(failure)) return;
         if (before && (before.failure ?? null) === failure && sameDay(before.at, at)) return;
         delete all[mark];
         // The new one comes first, so it stays also when others were heard in the same moment.

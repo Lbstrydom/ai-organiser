@@ -6,7 +6,7 @@
 
 import { requestUrl } from 'obsidian';
 import { logger } from '../utils/logger';
-import { aiFailureOf } from './aiFailure';
+import { aiFailureOf, type AiFailure } from './aiFailure';
 import { heard, type AiUse } from './aiHeard';
 import { resolveForProvider } from './specialistModelResolver';
 
@@ -52,6 +52,8 @@ export interface YouTubeGeminiResult {
     segments?: TranscriptSegment[];  // Raw transcript segments with timestamps
     videoInfo?: YouTubeVideoInfo;
     error?: string;
+    /** The kind of a failure, only for a test. */
+    failure?: AiFailure;
 }
 
 /**
@@ -69,6 +71,8 @@ export interface YouTubeGeminiConfig {
  * Mode-specific options for YouTube processing
  */
 export interface YouTubeProcessOptions {
+    /** A test of the job: no look at the page of the video, the kind of a failure in the result, and whoever tests decides what it is worth. */
+    test?: boolean;
     mode: 'transcribe' | 'summarize';
     prompt?: string;  // Required for summarize mode, ignored for transcribe
 }
@@ -92,6 +96,7 @@ export function youtubeUse(key: string, model?: string): AiUse {
 
 const DEFAULT_TIMEOUT_MS = 180000;  // 3 minutes
 const TRANSCRIBE_MAX_TOKENS = 16384;  // High for full transcripts
+const TEST_MAX_TOKENS = 4096;
 const SUMMARIZE_MAX_TOKENS = 8192;    // Moderate for summaries
 
 const TRANSCRIPTION_PROMPT = `You are a professional transcription assistant. Watch this YouTube video carefully and generate a complete, accurate transcript.
@@ -330,8 +335,9 @@ async function callGeminiWithVideo(
     model: string,
     maxOutputTokens: number,
     timeoutMs: number,
-    use: AiUse
-): Promise<{ success: boolean; content?: string; error?: string }> {
+    /** Hears whether it answered. */
+    tell: (failure: AiFailure | null) => void
+): Promise<{ success: boolean; content?: string; error?: string; unseen?: boolean }> {
     const requestBody = {
         contents: [
             {
@@ -369,11 +375,11 @@ async function callGeminiWithVideo(
         throw: false
     });
 
-    void responsePromise.catch(() => heard(use, 'no-connection'));
+    void responsePromise.catch(() => tell('no-connection'));
     const response = await Promise.race([responsePromise, timeoutPromise]);
 
     if (response.status < 200 || response.status >= 300) {
-        heard(use, aiFailureOf(response.status, response.text));
+        tell(aiFailureOf(response.status, response.text));
         // Parse Google's error envelope *without* letting the inner throw bubble
         // into the sibling catch — that pattern (throw-in-try caught by
         // surrounding catch) hid the real Google message behind a bare
@@ -396,9 +402,13 @@ async function callGeminiWithVideo(
     if (!content) {
         throw new Error('No content in Gemini response');
     }
-    heard(use, null);
+    // Google lists what it read by kind. An answer without the video in that list was made up.
+    const read: unknown = data.usageMetadata?.promptTokensDetails;
+    const unseen = Array.isArray(read) && !read.some((part: { modality?: string }) => part?.modality === 'VIDEO' || part?.modality === 'AUDIO');
+    // What was made up says nothing about the job.
+    if (!unseen) tell(null);
 
-    return { success: true, content };
+    return { success: true, content, unseen };
 }
 
 // ============================================================================
@@ -460,15 +470,16 @@ export async function processYouTubeWithGemini(
         };
     }
 
+    let failure: AiFailure | undefined = 'no-answer';
     try {
         logger.debug('Core', `${mode === 'transcribe' ? 'Transcribing' : 'Summarizing'} YouTube video with Gemini, videoId: ${videoId}`);
 
         // Fetch video info for metadata
-        const videoInfo = await fetchVideoInfo(videoId);
+        const videoInfo = options.test ? undefined : await fetchVideoInfo(videoId);
 
         // Determine prompt and token limit based on mode
         const effectivePrompt = mode === 'transcribe' ? TRANSCRIPTION_PROMPT : prompt!;
-        const maxTokens = mode === 'transcribe' ? TRANSCRIBE_MAX_TOKENS : SUMMARIZE_MAX_TOKENS;
+        const maxTokens = options.test ? TEST_MAX_TOKENS : mode === 'transcribe' ? TRANSCRIBE_MAX_TOKENS : SUMMARIZE_MAX_TOKENS;
 
         // Call Gemini API — pass the resolved (sentinel-free) model id.
         const geminiResult = await callGeminiWithVideo(
@@ -478,7 +489,7 @@ export async function processYouTubeWithGemini(
             resolvedModel,
             maxTokens,
             timeoutMs,
-            youtubeUse(apiKey, model)
+            options.test ? (told) => { failure = told ?? 'no-answer'; } : (told) => heard(youtubeUse(apiKey, model), told)
         );
 
         if (!geminiResult.success || !geminiResult.content) {
@@ -487,6 +498,8 @@ export async function processYouTubeWithGemini(
                 error: geminiResult.error || 'No content from Gemini',
             };
         }
+
+        if (options.test && geminiResult.unseen) return { success: false, error: 'The video was not read', failure: 'wrong-answer' };
 
         // Process result based on mode
         if (mode === 'transcribe') {
@@ -522,6 +535,7 @@ export async function processYouTubeWithGemini(
         return {
             success: false,
             error: `Gemini YouTube ${mode} failed: ${errorMessage}`,
+            ...(options.test ? { failure } : {}),
         };
     }
 }

@@ -10,46 +10,26 @@ import { EMBEDDING_DEFAULT_MODEL } from '../src/services/embeddings/embeddingReg
 import { askNow, askOf, checkJobs, type Checked } from '../src/services/aiCheck';
 import { listenToAi } from '../src/services/aiHeard';
 import type { AiJobId } from '../src/services/aiJobs';
+import { computeProbeIdentity } from '../src/services/visualEmbedding/azureCohereV4ImageProbe';
+import { fnv1a64Hex, selectVisualBackend } from '../src/services/visualEmbedding/visualBackendResolver';
+import { TEST_PICTURE } from '../src/services/aiTestContent';
+import { bodyText, good, host, reply, searched, type Reply, type Sent } from './helpers/aiServer';
 import { AZURE, AZURE_KEYS, keyOf, own, SPEECH, started } from './helpers/aiPerson';
 
-interface Sent { url: string; method?: string; headers?: Record<string, string>; body?: string | ArrayBuffer }
-interface Reply { status: number; json?: unknown; text?: string; arrayBuffer?: ArrayBuffer }
 const never = new AbortController().signal;
-const reply = (r: Reply) => ({ headers: {}, arrayBuffer: new ArrayBuffer(0), ...r, json: r.json ?? {}, text: r.text ?? JSON.stringify(r.json ?? {}) });
-const TEXT_OK = { choices: [{ message: { content: 'ok' } }], content: [{ type: 'text', text: 'ok' }], text: 'ok' };
-const pcm = 'AAAA';
-
-/** Every service answers in its own form. */
-function good(req: Sent): Reply {
-    const { url } = req;
-    if (url.includes('generateContent') || url.includes(':generate')) {
-        return { status: 200, json: { candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: { data: pcm, mimeType: 'audio/L16;rate=24000' } }] } }] } };
-    }
-    if (url.includes('embed')) {
-        const vector = [0.1, 0.2];
-        return { status: 200, json: { data: [{ embedding: vector, index: 0 }], embedding: { values: vector }, embeddings: [{ values: vector }] } };
-    }
-    if (url.includes('tts.speech')) return { status: 200, arrayBuffer: new Uint8Array([1, 0, 1, 0]).buffer };
-    if (url.includes('transcriptions:transcribe')) return { status: 200, json: { combinedPhrases: [], phrases: [] } };
-    if (url.includes('deepgram')) return { status: 200, json: { results: { utterances: [] } } };
-    if (url.includes('tavily') || url.includes('brightdata')) return { status: 200, json: { results: [], organic: [] } };
-    return { status: 200, json: TEXT_OK };
-}
 let answer: (req: Sent) => Reply | Promise<Reply> = good;
 beforeEach(() => {
     http.mockReset();
     answer = good;
-    http.mockImplementation(async (req: Sent) => reply(await answer(req)));
+    http.mockImplementation(async (req: Sent & { throw?: boolean }) => reply(await answer(req), req));
 });
 const sent = (): Sent[] => http.mock.calls.map((call) => call[0] as Sent);
-const host = (req: Sent): string => new URL(req.url).host;
 const check = async (p: AIOrganiserPlugin, ...jobs: AiJobId[]): Promise<Checked> => {
     const r = await checkJobs(p, jobs, never);
     if (!r.ok) throw new Error(r.error);
     return r.value;
 };
 const resultOf = async (p: AIOrganiserPlugin, job: AiJobId) => { const ask = await askOf(p, job); return ask && p.aiHeard.of(ask.use); };
-const bodyText = (req: Sent): string => (typeof req.body === 'string' ? req.body : new TextDecoder().decode(req.body));
 
 describe('what is sent', () => {
     it.each<[string, AiJobId, Parameters<typeof started>[0], string, string]>([
@@ -96,29 +76,164 @@ describe('what is sent', () => {
 });
 
 describe('what an answer counts for', () => {
-    it.each<[string, AiJobId, Parameters<typeof started>[0]]>([
-        ['YouTube', 'youtube', { settings: { cloudServiceType: 'openai' }, secrets: keyOf('gemini') }],
-        ['research with Claude', 'web-research', { settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') }],
-        ['PDFs with a second company', 'pdf', { settings: { cloudServiceType: 'openai' }, secrets: keyOf('claude') }],
-    ])('%s: "ping" proves only the key, so no tick; a refused key is told', async (_name, job, who) => {
-        const p = await started(who);
-        expect((await check(p, job)).told.size).toBe(0);
-        expect(await resultOf(p, job)).toBeNull();
-        answer = () => ({ status: 401, text: '{"error":{"message":"invalid x-api-key"}}' });
-        expect((await check(p, job)).told.get(job)).toBe('key-refused');
-        answer = () => ({ status: 404, text: '{"error":{"message":"model not found"}}' }); // says nothing about reading a video
-        http.mockClear();
-        expect((await check(p, job)).told.size).toBe(0);
+    const COHERE = { settings: {}, secrets: own(OWN.COHERE_VISUAL) };
+    const DEPLOYED = { settings: { ...AZURE, azureCapabilities: { 'visual-embeddings': { mode: 'azure', deployment: 'embed-x' } } }, secrets: AZURE_KEYS } as Parameters<typeof started>[0];
+    const ROUTES: Array<[string, AiJobId, Parameters<typeof started>[0], string]> = [
+        ['pictures, Claude', 'pictures', { settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') }, 'api.anthropic.com'],
+        ['pictures, Gemini', 'pictures', { settings: { cloudServiceType: 'gemini' }, secrets: keyOf('gemini') }, 'generativelanguage.googleapis.com'],
+        ['pictures, OpenAI', 'pictures', { settings: { cloudServiceType: 'openai' }, secrets: keyOf('openai') }, 'api.openai.com'],
+        ['pictures, Azure Claude', 'pictures', { settings: AZURE, secrets: AZURE_KEYS }, 'a.services.ai.azure.com'],
+        ['pictures, Azure OpenAI', 'pictures', { settings: { ...AZURE, cloudServiceType: 'azure-openai', cloudModel: 'gpt-x' }, secrets: AZURE_KEYS }, 'a.openai.azure.com'],
+        ['PDFs, main AI Claude', 'pdf', { settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') }, 'api.anthropic.com'],
+        ['PDFs, main AI Gemini', 'pdf', { settings: { cloudServiceType: 'gemini' }, secrets: keyOf('gemini') }, 'generativelanguage.googleapis.com'],
+        ['PDFs, Claude as second company', 'pdf', { settings: { cloudServiceType: 'openai' }, secrets: keyOf('claude') }, 'api.anthropic.com'],
+        ['PDFs, Gemini as second company', 'pdf', { settings: { cloudServiceType: 'openai' }, secrets: keyOf('gemini') }, 'generativelanguage.googleapis.com'],
+        ['PDFs, Azure', 'pdf', { settings: AZURE, secrets: AZURE_KEYS }, 'a.services.ai.azure.com'],
+        ['YouTube', 'youtube', { settings: { cloudServiceType: 'openai' }, secrets: keyOf('gemini') }, 'generativelanguage.googleapis.com'],
+        ['YouTube beside Azure', 'youtube', { settings: { ...AZURE, azureCapabilities: { youtube: { mode: 'byo' } } }, secrets: { ...AZURE_KEYS, ...own(OWN.YOUTUBE) } } as Parameters<typeof started>[0], 'generativelanguage.googleapis.com'],
+        ['research, Claude', 'web-research', { settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') }, 'api.anthropic.com'],
+        ['research, Azure', 'web-research', { settings: AZURE, secrets: AZURE_KEYS }, 'a.services.ai.azure.com'],
+        ['research, Tavily', 'web-research', { settings: { researchProvider: 'tavily' }, secrets: own(OWN.RESEARCH_TAVILY_API_KEY) }, 'api.tavily.com'],
+        ['research, Bright Data', 'web-research', { settings: { researchProvider: 'brightdata-serp' }, secrets: own(OWN.BRIGHT_DATA_SERP_KEY) }, 'api.brightdata.com'],
+        ['page pictures, Cohere', 'page-pictures', COHERE, 'api.cohere.com'],
+        ['page pictures, Azure', 'page-pictures', DEPLOYED, 'a.services.ai.azure.com'],
+    ];
+    /** The answer of a service that took the request and did not do the job. */
+    const wrong = (req: Sent): Reply => {
+        if (/tavily|brightdata/.test(req.url)) return { status: 200, json: { results: [], organic: [] } };
+        if (req.url.includes('cohere')) return { status: 200, json: { embeddings: { float: [[1, 2]] } } };
+        if (req.url.includes('images/embeddings')) return { status: 200, json: { data: [{ index: 0, embedding: [1, 2] }] } };
+        if (bodyText(req).includes('web_search_2')) return { status: 200, json: { content: [{ type: 'text', text: 'I know that already.' }] } };
+        return good(req, 'I cannot see anything.');
+    };
+
+    describe.each(ROUTES)('%s', (_name, job, who, where) => {
+        it('worked, in one request to its own address with fixed content', async () => {
+            const p = await started(who);
+            // Anything that would read the vault for a test shows up as a failure here.
+            p.app.vault.getFiles = p.app.vault.getMarkdownFiles = () => { throw new Error('the vault was read'); };
+            expect((await check(p, job)).told.get(job)).toBeNull();
+            expect(sent().map(host)).toEqual([where]);
+            const result = await resultOf(p, job);
+            expect(result).toMatchObject({ at: expect.any(Number) as number });
+            expect(result?.failure).toBeUndefined();
+        });
+        it('a refused key', async () => {
+            const p = await started(who);
+            answer = () => ({ status: 401, text: '{"error":{"message":"invalid x-api-key"}}' });
+            expect((await check(p, job)).told.get(job)).toBe('key-refused');
+            expect((await resultOf(p, job))?.failure).toBe('key-refused');
+        });
+        it('an answer that does not do the job is no success, also when it worked before', async () => {
+            const p = await started(who);
+            await check(p, job);
+            answer = wrong;
+            expect((await check(p, job)).told.get(job)).toBe('wrong-answer');
+            expect((await resultOf(p, job))?.failure).toBe('wrong-answer');
+        });
+        it('busy and no connection: one try, nothing is taken away, and the reason is known', async () => {
+            const p = await started(who);
+            await check(p, job);
+            http.mockClear();
+            answer = () => ({ status: 429, text: '{"error":{"message":"slow down"}}' });
+            expect((await check(p, job)).told.get(job)).toBe('busy');
+            expect(sent()).toHaveLength(1);
+            expect((await resultOf(p, job))?.failure).toBeUndefined();
+            answer = () => { throw new Error('net::ERR_INTERNET_DISCONNECTED'); };
+            expect((await check(p, job)).told.get(job)).toBe('no-connection');
+            const ask = await askOf(p, job);
+            expect(ask && await p.aiHeard.unclearOf(ask.use)).toBe('no-connection');
+        });
     });
-    it('pictures and PDFs of the main AI are not asked', async () => {
-        const p = await started({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
-        await check(p, 'pictures', 'pdf');
-        expect(sent()).toHaveLength(0);
+
+    it('a test does not tell anybody by itself: the check decides', async () => {
+        const told = vi.fn();
+        const stop = listenToAi(told);
+        await check(await started({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') }), 'pictures', 'pdf', 'youtube', 'web-research');
+        stop();
+        expect(told).not.toHaveBeenCalled();
+    });
+    it('a video that is gone or blocked says nothing about the key; a video that was not watched is no success', async () => {
+        const p = await started({ settings: { cloudServiceType: 'openai' }, secrets: keyOf('gemini') });
+        const gone = (req: Sent): Reply => (bodyText(req).includes('fileUri') ? { status: 403, text: '{"error":{"message":"The caller does not have permission"}}' } : good(req));
+        answer = gone;
+        expect((await check(p, 'youtube')).told.get('youtube')).toBe('no-video');
+        expect(sent()).toHaveLength(2);
+        expect(await resultOf(p, 'youtube')).toBeNull();
+        // The same refusal for everything is the key.
+        answer = () => ({ status: 403, text: '{"error":{"message":"The caller does not have permission"}}' });
+        expect((await check(p, 'youtube')).told.get('youtube')).toBe('no-access');
+        answer = (req) => ({ status: 200, json: { ...good(req).json as object, usageMetadata: { promptTokensDetails: [{ modality: 'TEXT' }] } } });
+        expect((await check(p, 'youtube')).told.get('youtube')).toBe('wrong-answer');
+    });
+    describe('the web search of Claude', () => {
+        const who = { settings: { cloudServiceType: 'claude' as const }, secrets: keyOf('claude') };
+        it.each<[string, Reply, string | null]>([
+            ['refused by the company', { status: 400, text: '{"error":{"message":"Web search is not enabled for this organization."}}' }, 'search-refused'],
+            ['not there at this address', { status: 400, text: '{"error":{"message":"tools.0: Input tag \'web_search_20250305\' found using \'type\' does not match any of the expected tags"}}' }, 'search-refused'],
+            ['an error in a good reply', searched({ type: 'web_search_tool_result_error', error_code: 'query_too_long' }), 'no-answer'],
+            ['too many in a good reply', searched({ type: 'web_search_tool_result_error', error_code: 'too_many_requests' }), 'busy'],
+            ['nothing found, but it searched', searched([]), null],
+        ])('%s', async (_name, r, told) => {
+            answer = () => r;
+            expect((await check(await started(who), 'web-research')).told.get('web-research')).toBe(told);
+        });
+        it('one search on one small site; when the search does not take the site, once without it', async () => {
+            const p = await started(who);
+            answer = (req) => (bodyText(req).includes('allowed_domains') ? { status: 400, text: '{"error":{"message":"The following domains are not accessible"}}' } : good(req));
+            expect((await check(p, 'web-research')).told.get('web-research')).toBeNull();
+            const tools = sent().map((req) => (JSON.parse(bodyText(req)) as { tools: Array<{ max_uses: number }> }).tools[0]);
+            expect(tools).toEqual([expect.objectContaining({ max_uses: 1, allowed_domains: ['example.com'] }), expect.objectContaining({ max_uses: 1 })]);
+        });
+    });
+    describe('pictures of pages in Azure', () => {
+        it('what the test shows is kept where the search inside pictures reads it', async () => {
+            const p = await started(DEPLOYED);
+            p.saveSettings = vi.fn(async () => undefined);
+            expect((await selectVisualBackend(p)).kind).toBe('probe-needed');
+            await check(p, 'page-pictures');
+            expect((await selectVisualBackend(p)).kind).toBe('ready');
+            expect(p.saveSettings).toHaveBeenCalledTimes(1);
+            await check(p, 'page-pictures');
+            expect(p.saveSettings).toHaveBeenCalledTimes(1);
+        });
+        it('"it cannot" is kept, can be asked again, and never sends pictures to the own key without a click', async () => {
+            answer = wrong;
+            const alone = await started(DEPLOYED);
+            await check(alone, 'page-pictures');
+            expect(alone.settings.azureVisualImageProbe?.status).toBe('unsupported');
+            expect((await askOf(alone, 'page-pictures'))?.use.company).toBe('azure');
+            const both = await started({ ...DEPLOYED, secrets: { ...AZURE_KEYS, ...own(OWN.COHERE_VISUAL) } });
+            await check(both, 'page-pictures');
+            expect(both.settings.azureVisualImageProbe).toBeNull();
+            expect(sent().every((req) => !req.url.includes('cohere.com'))).toBe(true);
+            answer = good;
+            await check(both, 'page-pictures');
+            answer = wrong;
+            await check(both, 'page-pictures');
+            expect(both.settings.azureVisualImageProbe?.status).toBe('supported');
+        });
+        it('settings that changed meanwhile are not overwritten with the old answer', async () => {
+            const p = await started(DEPLOYED);
+            answer = (req) => { p.settings.azureCapabilities = { 'visual-embeddings': { mode: 'azure', deployment: 'other' } } as never; return good(req); };
+            await check(p, 'page-pictures');
+            expect(p.settings.azureVisualImageProbe).toBeNull();
+        });
+        it('a stored "supported" of the same set-up names the same thing', async () => {
+            const p = await started(DEPLOYED);
+            await check(p, 'page-pictures');
+            const found = await selectVisualBackend(p);
+            expect(found.cfg && computeProbeIdentity(found.cfg, fnv1a64Hex)).toBe(p.settings.azureVisualImageProbe?.identityHash);
+        });
+    });
+    it('the picture for Cohere is the one that ships with the plugin', async () => {
+        await check(await started(COHERE), 'page-pictures');
+        expect(bodyText(sent()[0])).toContain(TEST_PICTURE.base64);
     });
     it('a company that does not like the silence is neither good nor bad', async () => {
         const p = await started({ secrets: keyOf('openai') });
         answer = () => ({ status: 400, text: '{"error":{"message":"audio too quiet"}}' });
-        expect((await check(p, 'recordings')).told.size).toBe(0);
+        expect((await check(p, 'recordings')).told.get('recordings')).toBe('test-refused');
         expect(await resultOf(p, 'recordings')).toBeNull();
     });
     it.each<[number, string]>([[401, 'key-refused'], [429, 'busy'], [500, 'busy']])('search: %i is %s', async (status, failure) => {
@@ -131,7 +246,7 @@ describe('what an answer counts for', () => {
         const stop = listenToAi((use, failure) => { void p.aiHeard.note(use, failure); });
         const old = await askOf(p, 'text');
         let arrive = (): void => undefined;
-        answer = () => new Promise((resolve) => { arrive = () => resolve({ status: 200, json: TEXT_OK }); });
+        answer = () => new Promise((resolve) => { arrive = () => resolve({ status: 200, json: { choices: [{ message: { content: 'ok' } }] } }); });
         const running = check(p, 'text');
         await vi.waitFor(() => expect(sent()).toHaveLength(1));
         await p.secretStorageService.setSecret(PROVIDER_TO_SECRET_ID.openai as string, 'NEW');
@@ -154,7 +269,7 @@ describe('stopping', () => {
         await vi.waitFor(() => expect(sent()).toHaveLength(2)); // two at a time
         run.abort();
         const done = await running;
-        expect(done.ok && done.value.told.size).toBe(0);
+        expect(done.ok && new Set(done.value.told.values())).toEqual(new Set(['stopped']));
         expect(sent()).toHaveLength(2);
         expect(await resultOf(p, 'text')).toBeNull();
     });
@@ -162,7 +277,7 @@ describe('stopping', () => {
         vi.useFakeTimers();
         try {
             const told = askNow({ use: { job: 'youtube', company: 'x', address: '', model: '', key: '' }, kind: 'x', ask: () => new Promise(() => undefined) }, never);
-            await vi.advanceTimersByTimeAsync(60_000);
+            await vi.advanceTimersByTimeAsync(90_000);
             expect(await told).toBe('no-connection');
         } finally { vi.useRealTimers(); }
     });

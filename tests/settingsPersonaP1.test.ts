@@ -31,7 +31,7 @@ beforeEach(() => { recordedSettings.length = 0; });
 describe('settings redraws', () => {
     /** The page is emptied first and filled across awaits, like the real render. */
     function tabWithSlowRender() {
-        const tab = new AIOrganiserSettingTab({} as never, { settings: { featureFlags: {} }, t: en } as never);
+        const tab = new AIOrganiserSettingTab({} as never, { settings: { featureFlags: {} }, t: en, aiRetest: { open: () => () => undefined } } as never);
         const page: string[] = [];
         const internals = tab as unknown as { draw(): Promise<void> };
         let renders = 0;

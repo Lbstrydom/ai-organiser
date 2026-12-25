@@ -6399,8 +6399,27 @@ export interface Translations {
         worked: string;
         failedToday: string;
         failed: string;
-        untested: string;
-        onlyUse: string;
+        setUpOnly: string;
+        noAnswer: string;
+        thisTime: string;
+        test: string;
+        testAgain: string;
+        testing: string;
+        tested: string;
+        sends: {
+            text: string;
+            pictures: string;
+            pdf: string;
+            recordings: string;
+            speakers: string;
+            youtube: string;
+            search: string;
+            "read-aloud": string;
+            podcast: string;
+            "web-research": string;
+            "page-pictures": string;
+            and: string;
+        };
         missing: string;
         impossible: string;
         impossibleAzure: string;
@@ -6435,7 +6454,7 @@ export interface Translations {
         keyName: string;
         checkAndUse: string;
         checkingKey: string;
-        keepUntested: string;
+        keepAnyway: string;
         saved: string;
         wayMain: string;
         wayMainDesc: string;
@@ -6539,7 +6558,7 @@ export interface Translations {
         localModel: string;
         localUse: string;
         answered: string;
-        untested: string;
+        keptAnyway: string;
         inAzure: string;
         thisComputer: string;
         homeNow: string;

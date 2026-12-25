@@ -42,6 +42,7 @@ import { rowNameKey } from './core/menuNames';
 import { aiJobAlways, aiJobFor, aiJobOfMain } from './core/actionAi';
 import type { MenuFact } from './core/menuGroups';
 import { AiFactsSnapshot } from './services/aiFactsSnapshot';
+import { AiRetest } from './services/aiRetest';
 import { readAiFacts } from './services/aiJobFacts';
 import { answerJob, jobNeedText, type AiJobAnswer } from './services/aiJobs';
 import { openThenRun } from './ui/openThenRun';
@@ -110,7 +111,7 @@ import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
 import { reconcileCloudEndpoint } from './services/adapters/providerRegistry';
 import { PLUGIN_SECRET_IDS } from './core/secretIds';
-import { AiHeardStore, HEARD_KEY, listenToAi } from './services/aiHeard';
+import { AiHeardStore, HEARD_KEY, listenToAi, NO_ANSWER_KEY } from './services/aiHeard';
 import { getAzureApiKey, getEmbeddingApiKey, labelKeys, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
 import { embeddingUnavailableText } from './services/embeddings/embeddingUnavailable';
 import { isAzureMode, getOpenAIEmbeddingsEndpoint } from './services/azure/endpointResolver';
@@ -236,6 +237,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** What every AI answered the last time, on this device. */
     public readonly aiHeard = new AiHeardStore({
         load: () => this.app.loadLocalStorage(HEARD_KEY) as unknown, save: (value) => this.app.saveLocalStorage(HEARD_KEY, value),
+    }, Date.now, {
+        load: () => this.app.loadLocalStorage(NO_ANSWER_KEY) as unknown, save: (value) => this.app.saveLocalStorage(NO_ANSWER_KEY, value),
     });
     public basesService: BasesService;
     public embeddingService: IEmbeddingService | null = null;
@@ -284,6 +287,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** What the text of the notes seen this session says, for the menus. */
     private readonly textMarks = new TextMarks();
     private readonly aiFacts = new AiFactsSnapshot(() => readAiFacts(this));
+    /** Tests what was just set up, while a window for that is open. */
+    public readonly aiRetest = new AiRetest(this);
     private lastUpkeepKey = '';
     /** Keeps the read-only connector's scope file true to the settings (created on first use) */
     private connectorScope: ScopePublisher | null = null;
@@ -514,6 +519,7 @@ export default class AIOrganiserPlugin extends Plugin {
         await this.applyPart('AI provider', () => this.initializeLLMService(), runner);
         // Not waited for: a menu that opens meanwhile knows nothing and claims nothing
         void this.aiFacts.changed();
+        this.aiRetest.changed();
         await this.applyPart('meeting consent', () => this.consentWatch?.(), runner);
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         await this.applyPart('newsletter playback', () => this.catchUpPlayback?.onSettingsChanged(), runner);
@@ -2139,6 +2145,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     public onunload(): void {
+        this.aiRetest.end();
         this.livePacks?.stop();
         this.claudeImport?.stop();
         this.laterReturn?.stop();

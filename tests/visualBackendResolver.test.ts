@@ -112,7 +112,7 @@ describe('selectVisualBackend — Azure main', () => {
 
     it('fresh unsupported probe, no BYO key → azure-unsupported-no-byo', async () => {
         const r = await selectVisualBackend(makePlugin(azureReady({ azureVisualImageProbe: freshProbe('unsupported') })));
-        expect(r).toEqual({ kind: 'unavailable', reason: 'azure-unsupported-no-byo' });
+        expect(r).toMatchObject({ kind: 'unavailable', reason: 'azure-unsupported-no-byo', cfg: { backend: 'azure-cohere-v4', modelId: 'embed-v-4-0' } }); // named, so that it can be asked again
     });
 
     it('stale probe (identity drift after key change) → probe-needed again (G2)', async () => {

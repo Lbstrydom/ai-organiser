@@ -6,7 +6,9 @@ import { App, ButtonComponent, Modal, Notice, Platform } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { readAiFacts } from '../../services/aiJobFacts';
-import { answerJob, jobNeedText, type AiFacts } from '../../services/aiJobs';
+import { answerJob, jobNeedText, type AiJobId } from '../../services/aiJobs';
+import { lineOf, type AiLine } from '../../services/aiLines';
+import { lineText } from '../settings/aiResults';
 import { desktopOnlyFeature } from '../../services/featureActivation';
 import { resolveEnable } from '../../services/featureService';
 import { reloadSelf } from '../../services/pluginLifecycle';
@@ -15,6 +17,9 @@ import { planWants, saveWants, wantAlso, WANT_GROUPS, WANTS, wantsOn, type WantG
 import { openSettingsPage, settingsPageReopener } from '../../utils/noticeUtils';
 import { nameByHeading } from '../utils/domUtils';
 
+/** What the AI does for a tick, and whether it worked. */
+type Lines = ReadonlyMap<AiJobId, AiLine>;
+
 export class WantListModal extends Modal {
     private readonly before: ReadonlySet<WantId>;
     private readonly ticked: Set<WantId>;
@@ -22,6 +27,7 @@ export class WantListModal extends Modal {
     private confirm!: HTMLElement;
     private button!: ButtonComponent;
     private busy = false;
+    private inAzure = false;
     /** The person read what else goes off, for exactly these ticks. */
     private readFor = '';
 
@@ -44,30 +50,41 @@ export class WantListModal extends Modal {
         this.button = new ButtonComponent(buttons).setCta().onClick(() => void this.save());
         this.changed();
         // The list stands without the keys as well: then it does not say what the AI needs.
-        void readAiFacts(this.plugin).then((facts) => this.draw(list, facts.ok ? facts.value : null), () => this.draw(list, null));
+        void this.look().then((lines) => this.draw(list, lines), () => this.draw(list, new Map()));
+    }
+
+    private async look(): Promise<Lines> {
+        const read = await readAiFacts(this.plugin);
+        if (!read.ok) return new Map();
+        const facts = read.value;
+        this.inAzure = !!facts.azure;
+        const jobs = [...new Set(Object.values(WANTS).flatMap(({ job }) => job ?? []))];
+        return new Map(await Promise.all(jobs.map(async (job) => [job, await lineOf(this.plugin, job, facts)
+            // What it needs is known without the last result.
+            .catch((): AiLine => ({ job, answer: answerJob(job, facts), ask: null, result: null, state: 'no-answer', toTest: false }))] as const)));
     }
 
     onClose(): void {
         this.contentEl.empty();
     }
 
-    private draw(list: HTMLElement, facts: AiFacts | null): void {
+    private draw(list: HTMLElement, lines: Lines): void {
         for (const group of Object.keys(WANT_GROUPS) as WantGroup[]) {
             const box = list.createDiv({ attr: { role: 'group' } });
             nameByHeading(box, box.createEl('h3', { text: this.t.groups[group] }));
-            for (const id of WANT_GROUPS[group]) this.drawTick(box, id, facts);
+            for (const id of WANT_GROUPS[group]) this.drawTick(box, id, lines);
         }
         list.querySelector<HTMLElement>('input')?.focus();
     }
 
-    private drawTick(box: HTMLElement, id: WantId, facts: AiFacts | null): void {
+    private drawTick(box: HTMLElement, id: WantId, lines: Lines): void {
         const label = box.createEl('label', { cls: 'ai-organiser-first-time-tick' });
         const tick = label.createEl('input', { type: 'checkbox' });
         tick.checked = this.ticked.has(id);
         const texts = label.createSpan();
         texts.createSpan({ text: this.t.names[id] });
         // Plain until it is ticked (styles.css): a need is no warning before somebody wants the thing.
-        const need = this.needText(id, facts);
+        const need = this.needText(id, lines);
         if (need) texts.createDiv({ text: need, cls: 'ai-organiser-want-need' });
         const note = this.noteText(id);
         if (note) texts.createDiv({ text: note, cls: 'ai-organiser-want-note' });
@@ -82,15 +99,16 @@ export class WantListModal extends Modal {
     }
 
     /** What stands between a tick and the result, as it is now. */
-    private needText(id: WantId, facts: AiFacts | null): string {
+    private needText(id: WantId, lines: Lines): string {
         const { t, settings } = this.plugin;
         if (this.computerOnly(id)) return '';
         const { features, job } = WANTS[id];
-        const answer = job && facts ? answerJob(job, facts) : null;
+        const line = job && lines.get(job);
         const flags = features.reduce((now, feature) => resolveEnable(now, feature).flags, settings.featureFlags);
         const steps = setupNeeds({ ...settings, featureFlags: flags }, Platform.isMobile, features);
         return [
-            answer && !answer.now ? jobNeedText(t, answer) : '',
+            line && !line.answer.now ? jobNeedText(t, line.answer) : '',
+            line && line.state === 'failed' ? lineText(t, line, this.inAzure) : '',
             ...steps.map((need) => t.settingsPages.needs[need.step].short),
             id === 'kindle' && !this.before.has(id) ? this.t.kindle : '',
         ].filter(Boolean).join(' · ');

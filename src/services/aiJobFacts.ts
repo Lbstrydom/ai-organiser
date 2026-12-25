@@ -18,6 +18,7 @@ import type { AzureCapabilityId } from './azure/azureCapabilities';
 import { resolveAzureCapability } from './azure/resolveAzureCapability';
 import { getPdfProviderConfig } from './pdfTranslationService';
 import { resolveProviderProfile } from './providerProfile';
+import { selectVisualBackend } from './visualEmbedding/visualBackendResolver';
 
 /** Keys that were typed into the settings before there was a key store. */
 const PLAIN_FIELD: Partial<Record<string, keyof AIOrganiserSettings>> = {
@@ -98,6 +99,14 @@ async function azureStates(plugin: AIOrganiserPlugin, mainReady: boolean, ownKey
         return claude.by !== 'azure' && other ? outside : claude;
     };
 
+    // The one owner of this choice also knows what the test of the deployment said.
+    const pagePictures = async (): Promise<AzureJobState> => {
+        const found = await selectVisualBackend(plugin);
+        // "Asked, and it cannot do it" is a result of the company's Azure, not something that is missing.
+        if (found.kind !== 'unavailable' || found.cfg) return found.cfg?.backend === 'azure-cohere-v4' ? azure : outside;
+        return { by: 'nothing', reason: ({ off: 'off', 'no-deployment': 'no-deployment', 'no-endpoint': 'no-endpoint', 'azure-foundry-key-missing': 'no-key', 'missing-key': 'no-byo-key', 'azure-unsupported-no-byo': 'no-azure-path' } as const)[found.reason] };
+    };
+
     const speech = await capability('tts');
     return {
         text: main,
@@ -112,7 +121,7 @@ async function azureStates(plugin: AIOrganiserPlugin, mainReady: boolean, ownKey
             ? speech : { by: 'nothing', reason: 'no-azure-path' },
         podcast: speech,
         'web-research': await research(),
-        'page-pictures': await capability('visual-embeddings'),
+        'page-pictures': await pagePictures(),
     };
 }
 
