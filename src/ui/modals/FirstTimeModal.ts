@@ -87,6 +87,7 @@ export class FirstTimeModal extends Modal {
             const failure = ask && (await this.plugin.aiHeard.of(ask.use))?.failure;
             return failure && !momentary(failure) ? failure : null;
         } catch {
+            logger.warn('AI', 'What the main AI answered last could not be looked up'); // no error text: it could hold an address or a key
             return null;
         }
     }

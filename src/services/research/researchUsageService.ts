@@ -47,16 +47,18 @@ function getTodayKey(): string {
 const isCount = (n: unknown): boolean => typeof n === 'number' && n >= 0 && Number.isFinite(n);
 
 function isLedger(value: unknown): value is UsageLedger {
-    const { version, totals, byProvider } = (value ?? {}) as Partial<UsageLedger>;
+    const { version, totals, byProvider, dailyCounts } = (value ?? {}) as Partial<UsageLedger>;
     return isCount(version) && version !== 0 && isCount(totals?.estimatedUsd) && isCount(totals?.operations)
         && typeof byProvider === 'object' && byProvider !== null
-        && Object.values(byProvider).every((entry: UsageLedger['byProvider'][string] | null) => isCount(entry?.count) && isCount(entry?.estimatedUsd));
+        && Object.values(byProvider).every((entry: UsageLedger['byProvider'][string] | null) => isCount(entry?.count) && isCount(entry?.estimatedUsd))
+        && Object.values(dailyCounts ?? {}).every((day: unknown) => typeof day === 'object' && day !== null);
 }
 
 export class ResearchUsageService {
     private ledger: UsageLedger;
     private readonly filePath: string;
     private loading: Promise<void> | null = null;
+    private unreadable = false;
     /** One write after the other, so an older count never lands last. */
     private writing: Promise<void> = Promise.resolve();
 
@@ -72,7 +74,10 @@ export class ResearchUsageService {
     /** Ensure ledger is loaded from disk, once: two operations at the same time wait for the same reading. */
     ensureLoaded(): Promise<void> {
         return this.loading ??= this.loadLedger().then((ledger) => {
-            this.ledger = ledger;
+            this.unreadable = ledger === null;
+            // Not read now: count on in memory, write nothing over the file, and read it again the next time.
+            if (ledger === null) this.loading = null;
+            else this.ledger = ledger;
             this.checkMonthRollover();
         });
     }
@@ -174,6 +179,7 @@ export class ResearchUsageService {
 
     /** Reset ledger to empty state. Used from settings UI. */
     async resetUsage(): Promise<void> {
+        await this.ensureLoaded();
         this.ledger = createEmptyLedger();
         await this.persistLedger();
     }
@@ -185,8 +191,15 @@ export class ResearchUsageService {
 
     // ═══ PRIVATE ═══
 
-    /** Load ledger from disk. Handles malformed files gracefully (AD-11). */
-    private async loadLedger(): Promise<UsageLedger> {
+    /** Keeps the broken file aside. When that cannot be done (one is there already), counting starts afresh all the same. */
+    private async setAside(file: TFile): Promise<UsageLedger> {
+        logger.warn('Research', 'Research usage ledger malformed, creating backup and starting fresh');
+        await this.app.vault.rename(file, this.filePath + '.bak').catch(() => logger.warn('Research', 'The malformed ledger could not be kept aside'));
+        return createEmptyLedger();
+    }
+
+    /** Load ledger from disk; null when the file is there and cannot be read now. Handles malformed files gracefully (AD-11). */
+    private async loadLedger(): Promise<UsageLedger | null> {
         try {
             const file = this.app.vault.getAbstractFileByPath(this.filePath);
             if (!file || !(file instanceof TFile)) return createEmptyLedger();
@@ -196,23 +209,13 @@ export class ResearchUsageService {
             try {
                 parsed = JSON.parse(content);
             } catch {
-                // JSON parse failure — backup corrupt file, start fresh
-                logger.warn('Research', 'Research usage ledger corrupt (invalid JSON), creating backup and starting fresh');
-                await this.app.vault.rename(file, this.filePath + '.bak');
-                return createEmptyLedger();
+                return await this.setAside(file);
             }
 
-            if (!isLedger(parsed)) {
-                // Parsed but malformed — rename to backup, start fresh
-                logger.warn('Research', 'Research usage ledger malformed, creating backup and starting fresh');
-                await this.app.vault.rename(file, this.filePath + '.bak');
-                return createEmptyLedger();
-            }
-
-            return parsed;
+            return isLedger(parsed) ? parsed : await this.setAside(file);
         } catch {
-            // File access failure
-            return createEmptyLedger();
+            logger.warn('Research', 'The research usage ledger could not be read');
+            return null;
         }
     }
 
@@ -230,6 +233,7 @@ export class ResearchUsageService {
     }
 
     private async writeLedger(): Promise<void> {
+        if (this.unreadable) return;
         try {
             const folder = resolvePluginPath(this.settings, 'Config', 'Config');
             await ensureFolderExists(this.app.vault, folder);
