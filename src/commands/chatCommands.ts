@@ -9,6 +9,7 @@ import AIOrganiserPlugin from '../main';
 import { RAGService } from '../services/ragService';
 import { applyNoteEdit, captureSnapshotFromEditor } from '../services/noteEdit/applyNoteEdit';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
+import { isEmptyNote } from '../ui/menuPorts';
 import { UnifiedChatModal } from '../ui/modals/UnifiedChatModal';
 import { isStorylineNote } from '../services/chat/storylineNote';
 import { getActivePresentationTarget } from '../ui/chat/presentation/presentationCommandRegistry';
@@ -46,13 +47,15 @@ export function openAIChat(plugin: AIOrganiserPlugin, aboutNote = false): void {
     const activeFile = plugin.app.workspace.getActiveFile();
     const content = activeEditor?.getValue() || undefined;
     const selection = activeEditor?.getSelection() || undefined;
+    // The menu calls a note with only properties or a title empty, and does not promise a talk about it
+    const hasText = !!content?.trim() && !!activeFile && !isEmptyNote(activeFile, plugin.app.metadataCache.getFileCache(activeFile));
 
     const modal = new UnifiedChatModal(plugin.app, plugin, {
         noteContent: content,
         noteTitle: activeFile?.basename,
         editorSelection: selection,
         // Without a mode the window picks the best one, which may be the whole vault
-        ...(aboutNote && content?.trim() ? { initialMode: 'note' as const, startNew: true } : {}),
+        ...(aboutNote && hasText ? { initialMode: 'note' as const, startNew: true } : {}),
     });
     modal.open();
 }

@@ -20,13 +20,13 @@ Captured via `npm run persona:entry-points` (2026-04-19).
 | File tree right-click, single MD file | Tag this note | md extension |
 | File tree right-click, multi-select | Tag N notes | ≥1 md selected |
 | File tree right-click, folder | Create bases dashboard | via dashboardCommands |
-| Editor right-click, no selection | _(nothing — only Obsidian core items)_ | |
+| Editor right-click, no selection | The rows of the note, the same as in the file list | |
 | Editor right-click, selection | Ask about this text · Translate this text · Make a task of it · Highlight · Keep it for later in this note | selection non-empty |
 | Editor right-click, selection with link | + Quick Peek | selection contains a link |
 | Editor right-click, cursor on image embed | Read the text in this picture | cursor on `![[...]]` image |
 | Editor right-click, cursor inside mermaid fence | AI: edit diagram | cursor inside ```mermaid fence |
 | Command palette (Ctrl+P) | 54 commands, all prefixed "AI Organiser:" | always |
-| Command picker modal (command, hotkey, Search all actions…) | ~36 leaves across 4 top-level categories | always |
+| Command picker modal (command, hotkey, the last row of the short menu) | ~36 leaves across 4 top-level categories | always |
 
 Key observation: **command palette exposes 54 commands, the picker exposes ~36** — the 18-command gap is palette-only (highlight colours, quick-add variants, metadata upgrade, ensure-structure, collect-all-tags, drop-selection-pending, manage-index, show-tag-network, newsletter-open-digest). Worth reviewing whether any of these should appear in the picker or be removed/consolidated.
 

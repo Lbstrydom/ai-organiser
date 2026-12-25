@@ -12,9 +12,9 @@ export const isoDay = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth
 /** The line ending a text already uses, so a line added to it looks like the others. */
 export const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
 
-/** The text on one line, with every run of spaces and line breaks as one space. */
 /** For a name inside a sentence. */
 export const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+/** The text on one line, with every run of spaces and line breaks as one space. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** The text on one line and at most `max` characters, cut at a word when one is near, ending in "…" when cut. */

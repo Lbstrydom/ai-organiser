@@ -48,6 +48,8 @@ describe('runAction', () => {
         const { p, exec } = plugin([]);
         let text = 'The hedge is due.';
         Object.assign(p.app.workspace, { activeEditor: { editor: { getValue: () => text, getSelection: () => '' } }, getActiveFile: () => file('Garden.md') });
+        let sections = [{ type: 'yaml' }, { type: 'heading' }, { type: 'paragraph' }];
+        Object.assign(p.app, { metadataCache: { getFileCache: () => ({ sections }) } });
         chats.length = 0;
         runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true }));
         expect(chats[0]).toMatchObject({ noteContent: text, initialMode: 'note', startNew: true });
@@ -55,9 +57,24 @@ describe('runAction', () => {
         text = '  ';
         runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true }));
         expect(chats[1]).not.toHaveProperty('initialMode');
+        // Only properties and a title: the menu calls it empty too
+        text = '---\ntags: [a]\n---\n# Garden';
+        sections = sections.slice(0, 2);
+        runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true }));
+        expect(chats[2]).not.toHaveProperty('initialMode');
         runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx());
         runAction(p as never, 'enhance-note', { kind: 'active' }, ctx({ clicked: true }));
         expect(exec.mock.calls).toEqual([['ai-organiser:chat-with-ai'], ['ai-organiser:enhance-note']]);
+    });
+
+    it('a row that fails is logged and told, as every handler', () => {
+        const { p } = plugin([]);
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        Object.defineProperty(p.app.workspace, 'activeEditor', { get: () => { throw new Error('gone'); } });
+        runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true, failed: 'It failed' }));
+        expect(mockNotices).toEqual(['It failed']);
+        expect(logged).toHaveBeenCalled();
+        logged.mockRestore();
     });
 
     it('a file target runs its binding on THAT file', async () => {

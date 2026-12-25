@@ -2380,7 +2380,7 @@ export default class AIOrganiserPlugin extends Plugin {
             openOffer: (offer, run) => this.openMenuOffer(offer, run),
             stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },
             openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: this.contextItems(items), file: target.kind === 'file' || target.kind === 'editor' ? target.file : null }),
-            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, opensNote: this.t.pluginMenu.opensNote }),
+            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, opensNote: this.t.pluginMenu.opensNote, allActions: this.t.pluginMenu.allActions }),
             openTarget: () => this.openTarget(),
             planFor: (target, contributions) => planMenu(menuPortsFor(this.menuHost(), target, contributions)),
             onError: (e) => { logger.error('Menu', 'A menu item failed', e); new Notice(this.t.messages.failedToGenerate, 6000); },

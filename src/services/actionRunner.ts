@@ -35,7 +35,7 @@ interface TargetBinding {
     only?: ContextRole;
     files?: FilesHandler;
     /** For the open note when its own menu was used: the row promises more than the command does. */
-    clicked?: (plugin: AIOrganiserPlugin) => void;
+    clicked?: (plugin: AIOrganiserPlugin) => void | Promise<void>;
 }
 
 /** Scoped-target handlers, keyed by action id. Each points at an existing exported handler. */
@@ -104,6 +104,20 @@ export function targetStillValid(plugin: AIOrganiserPlugin, target: ActionTarget
     return true;
 }
 
+/** A handler that fails is logged with its action, and the person is told. */
+function guarded(actionId: string, ctx: RunContext, handler: () => void | Promise<void>): void {
+    const fail = (e: unknown): void => {
+        logger.error('Actions', `Action ${actionId} failed`, e);
+        if (ctx.failed) new Notice(ctx.failed, 6000);
+    };
+    try {
+        const result = handler();
+        if (result instanceof Promise) result.catch(fail);
+    } catch (e) {
+        fail(e);
+    }
+}
+
 export function runAction(plugin: AIOrganiserPlugin, actionId: string, target: ActionTarget, ctx: RunContext): void {
     const availability = ctx.availabilityOf(actionId);
     if (!availability || availability.state !== 'ready') {
@@ -112,7 +126,7 @@ export function runAction(plugin: AIOrganiserPlugin, actionId: string, target: A
     }
     if (target.kind === 'active') {
         const own = ctx.clicked ? ACTION_TARGET_HANDLERS[actionId]?.clicked : undefined;
-        if (own) { own(plugin); return; }
+        if (own) { guarded(actionId, ctx, () => own(plugin)); return; }
         (plugin.app as unknown as { commands: { executeCommandById: (id: string) => void } })
             .commands.executeCommandById(`ai-organiser:${actionId}`);
         return;
@@ -122,16 +136,7 @@ export function runAction(plugin: AIOrganiserPlugin, actionId: string, target: A
         return;
     }
     const binding = ACTION_TARGET_HANDLERS[actionId];
-    const fail = (e: unknown): void => {
-        logger.error('Actions', `Action ${actionId} failed`, e);
-        if (ctx.failed) new Notice(ctx.failed, 6000);
-    };
-    try {
-        const result = target.kind === 'file' ? binding.file!(plugin, target.file)
-            : target.kind === 'files' ? binding.files!(plugin, target.files)
-                : undefined;
-        if (result instanceof Promise) result.catch(fail);
-    } catch (e) {
-        fail(e);
-    }
+    guarded(actionId, ctx, () => (target.kind === 'file' ? binding.file!(plugin, target.file)
+        : target.kind === 'files' ? binding.files!(plugin, target.files)
+            : undefined));
 }

@@ -26,3 +26,11 @@ export const APPROVED: readonly ApprovedRows[] = [
     { path: 'Files/Told.mp3', computer: ['Make a meeting note', 'Write it out as text', 'Play'], last: 'All actions…' },
     { path: 'Files/Board.canvas', computer: [], last: 'All actions…' },
 ];
+
+/** The same for what is not one file. A folder also shows what a feature offers for it: there is no other place for that. */
+export const APPROVED_OTHER: readonly { readonly what: string; readonly rows: readonly string[]; readonly last: string }[] = [
+    { what: 'marked text', rows: ['Ask about this text', 'Translate this text', 'Make a task of it', 'Highlight', 'Keep it for later in this note'], last: 'More for this text…' },
+    { what: 'an inbox folder', rows: ['Process my inbox', 'Protect this folder', 'Create bases dashboard'], last: 'All actions…' },
+    { what: 'a folder', rows: ['Protect this folder', 'Create bases dashboard'], last: 'All actions…' },
+    { what: 'several files', rows: ['Tag these files'], last: 'All actions…' },
+];

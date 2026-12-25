@@ -1,6 +1,7 @@
 /**
  * The AI job without which an action has nothing to give, for the actions whose row says so. The jobs, and who can do them, are in
  * `src/services/aiJobs.ts`; an action that needs only the main AI is not here, because it says itself what is missing.
+ * Nor are the two for a recording: their windows also record, take a transcript, and say which AI writes a recording out when there is none.
  */
 import type { AiJobId } from '../services/aiJobs';
 import type { MenuFact } from './menuGroups';

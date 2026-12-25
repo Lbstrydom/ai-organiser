@@ -42,6 +42,7 @@ vi.mock('../src/ui/modals/MeetingNoteChangesModal', () => ({ openMeetingNoteChan
 
 import { inert } from './helpers/inert';
 import AIOrganiserPlugin from '../src/main';
+import { registerProtectedFolders } from '../src/commands/protectedFolderCommands';
 import { registerCommands } from '../src/commands/index';
 import { ACTION_BY_ID, ACTIONS, actionName } from '../src/core/actionRegistry';
 import { FEATURE_REGISTRY } from '../src/core/features';
@@ -55,7 +56,7 @@ import { ACTION_TARGET_HANDLERS } from '../src/services/actionRunner';
 import { MarkdownView } from 'obsidian';
 import type { AiFacts } from '../src/services/aiJobs';
 import type { MenuPlan } from '../src/ui/menuPlan';
-import { APPROVED } from './fixtures/shortMenuRows';
+import { APPROVED, APPROVED_OTHER } from './fixtures/shortMenuRows';
 import { FakeMenu, type FakeItem } from './helpers/fakeMenu';
 
 const MEETING = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio-note-type': 'meeting', 'aio-actions': 'pending' };
@@ -119,17 +120,29 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     });
     const plugin = over(own, base) as unknown as AIOrganiserPlugin;
     registerCommands(plugin);
+    registerProtectedFolders(plugin);
     const file = (path: string) => files.get(path)!.file;
     /** The titles above the first separator of the cascade, after the search on the star icon. */
     const rowsOf = (m: FakeMenu, from = 0): string[] => { const t = m.titles().slice(from).filter((x) => x !== en.pluginMenu.opensNote); const end = t.indexOf('—'); return end < 0 ? t : t.slice(0, end); };
     const listedAfter = (open: () => void) => { delete given.context; open(); return (given as { context?: { items: { id: string; title: string; run: () => void }[] } }).context?.items ?? []; };
     const sheetOf = (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'more-options'); (m.items[0] as FakeItem).click!({ clientX: 1, clientY: 1 }); };
+    const byEvent = (event: string, ...args: unknown[]): FakeMenu => {
+        const m = new FakeMenu();
+        handlers[event](m, ...args);
+        const own = m.items[0] as FakeItem;
+        if (!Platform.isMobile) return own.sub!;
+        own.click!({ clientX: 1, clientY: 1 });
+        return shown.menus[shown.menus.length - 1] as FakeMenu;
+    };
     const inFull = (m: FakeMenu) => listedAfter(() => { const sub = (m.items[0] as FakeItem).sub!; (sub.items.find((i): i is FakeItem => i !== 'separator' && LAST.includes(i.title)))!.click!(); });
     return {
         reads,
         settings,
         /** The whole menu as it is drawn, on a computer or on a phone. */
         menu: (path: string) => { if (Platform.isMobile) { sheetOf(path); return shown.menus[shown.menus.length - 1] as FakeMenu; } const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return (m.items[0] as FakeItem).sub!; },
+        menuOfText: () => byEvent('editor-menu', editor, { file: openFile }),
+        menuOfFolder: (f: TFolder) => byEvent('file-menu', f, 'file-explorer-context-menu'),
+        menuOfFiles: (paths: string[]) => byEvent('files-menu', paths.map(file), 'file-explorer-context-menu'),
         select: (text: string) => { selection = text; },
         list: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return rowsOf((m.items[0] as FakeItem).sub!); },
         text: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return rowsOf((m.items[0] as FakeItem).sub!); },
@@ -407,7 +420,7 @@ describe('the approved menu', () => {
         expect(mockNotices).toEqual([en.pluginMenu.computerStep.replace('{action}', 'Review the actions')]);
         expect(ran.calls).toEqual([]);
     });
-    it('own stars: at most two that work on this note and are not there yet, none by default', () => {
+    it('own stars: at most two that work on this note and are not there yet, none by default', async () => {
         const w = world(ALL, 'Note.md');
         const stars = (path: string) => w.menu(path).items.flatMap((i) => (i !== 'separator' && i.icon === 'star' ? [i.title] : []));
         expect(stars('Inbox/Idea.md')).toEqual([]);
@@ -415,7 +428,23 @@ describe('the approved menu', () => {
         expect(stars('Inbox/Idea.md')).toEqual([name('export-note'), name('chat-with-ai')]);
         expect(stars('Files/Report.pdf')).toEqual([]);
         ran.calls.length = 0;
+        w.menu('Inbox/Idea.md').item(name('export-note')).click!();
+        expect(ran.calls).toEqual([{ id: 'export-note', target: { kind: 'file', file: w.file('Inbox/Idea.md') }, open: w.file('Note.md') }]);
+        ran.calls.length = 0;
         w.menu('Inbox/Idea.md').item(name('chat-with-ai')).click!();
+        await vi.waitFor(() => expect(ran.calls).toHaveLength(1));
+        expect(ran.calls[0]).toMatchObject({ id: 'chat-with-ai', open: w.file('Inbox/Idea.md') });
+    });
+    it.each(APPROVED_OTHER)('$what', ({ what, rows, last }) => {
+        const w = world(ALL, 'Note.md');
+        const folder = (path: string) => Object.assign(new TFolder(), { path, name: path, children: [], isRoot: () => false });
+        const open: Record<string, () => FakeMenu> = {
+            'marked text': () => { w.select('some words'); return w.menuOfText(); }, 'an inbox folder': () => w.menuOfFolder(folder('Inbox')), 'a folder': () => w.menuOfFolder(folder('Projects')), 'several files': () => w.menuOfFiles(['Note.md', 'Inbox/Idea.md']),
+        };
+        expect(drawn(open[what]())).toEqual([...rows, '—', last]);
+        mobile.isMobile = true;
+        const touch = drawn(open[what]());
+        expect(touch.slice(1)).toEqual([...rows, '—', last, "What's waiting, in all notes (5)"]);
     });
     it('the search of the full window finds a row by its old name too', () => {
         const w = world(ALL, 'Note.md');

@@ -64,6 +64,8 @@ export interface SectionLabels {
     readonly mobileTitle: string;
     /** Under the rows, when one of them opens the clicked note. */
     readonly opensNote: string;
+    /** The one row that is left when a menu could not be made. */
+    readonly allActions: string;
 }
 
 /** The menu of one clicked thing, ready to be drawn. */
@@ -72,6 +74,8 @@ export interface DrawnMenu {
     readonly name: string;
     readonly rows: readonly MenuRow[];
     readonly tail: readonly MenuRow[];
+    /** It could not be shown: opens the full window for the same thing instead. */
+    readonly failed: (e: unknown) => void;
 }
 
 const fill = (item: MenuItem, row: MenuRow): MenuItem => item.setTitle(row.title).setIcon(row.icon).onClick(() => { void row.run(); });
@@ -86,11 +90,13 @@ function drawRows(menu: Menu, { rows, tail }: DrawnMenu, labels: SectionLabels, 
 
 /** The menu on its own, where the finger was. */
 function openSheet(made: DrawnMenu, labels: SectionLabels, evt: MouseEvent | KeyboardEvent): void {
-    const menu = new Menu();
-    if (made.name) menu.addItem((i) => i.setTitle(made.name).setIsLabel(true));
-    drawRows(menu, made, labels);
-    if ('clientX' in evt) menu.showAtMouseEvent(evt);
-    else menu.showAtPosition({ x: activeWindow.innerWidth / 2, y: activeWindow.innerHeight / 3 });
+    try {
+        const menu = new Menu();
+        if (made.name) menu.addItem((i) => i.setTitle(made.name).setIsLabel(true));
+        drawRows(menu, made, labels);
+        if ('clientX' in evt) menu.showAtMouseEvent(evt);
+        else menu.showAtPosition({ x: activeWindow.innerWidth / 2, y: activeWindow.innerHeight / 3 });
+    } catch (e) { made.failed(e); }
 }
 
 /**
@@ -219,12 +225,23 @@ function inputFor(plugin: object, target: MenuTarget, deps: MenuDeps, openAll: (
 export const rowsForWindow = (plugin: object, target: MenuTarget, deps: MenuDeps): MenuRow[] =>
     windowRows(planForTarget(plugin, target, deps), inputFor(plugin, target, deps, () => {})).map((row) => guarded(row, deps.onError));
 
-/** The menu of a target. */
+/** The menu of a target. Whatever fails, there is a way to every action. */
 export function menuForTarget(plugin: object, target: MenuTarget, deps: MenuDeps): DrawnMenu {
-    const plan = planForTarget(plugin, target, deps);
-    const input: ShortMenuInput = inputFor(plugin, target, deps, () => deps.openScoped(target, windowRows(plan, input).map((row) => guarded(row, deps.onError))));
-    const { rows, tail } = shortMenu(plan, input);
-    return { name: deps.nameOf(target), rows: rows.map((row) => guarded(row, deps.onError)), tail: tail.map((row) => guarded(row, deps.onError)) };
+    const own = (row: MenuRow): MenuRow => guarded(row, deps.onError);
+    let listed: () => readonly MenuRow[] = () => [];
+    const openAll = (): void => deps.openScoped(target, listed());
+    const failed = (e: unknown): void => { deps.onError(e); openAll(); };
+    try {
+        const plan = planForTarget(plugin, target, deps);
+        const input = inputFor(plugin, target, deps, openAll);
+        const { rows, tail } = shortMenu(plan, input);
+        const menu = { name: deps.nameOf(target), rows: rows.map(own), tail: tail.map(own), failed };
+        listed = () => windowRows(plan, input).map(own);
+        return menu;
+    } catch (e) {
+        deps.onError(e);
+        return { name: '', rows: [], tail: [own({ kind: 'more', id: 'more', title: deps.labels().allActions, icon: 'layout-list', run: openAll })], failed };
+    }
 }
 
 function showSection(plugin: object, menu: Menu, target: MenuTarget | null, deps: MenuDeps): void {

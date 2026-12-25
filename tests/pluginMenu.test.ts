@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TFile, TFolder } from 'obsidian';
 import {
-    renderPluginSection, registerPluginMenu, addMenuProvider, fileTarget, filesTarget,
+    renderPluginSection, registerPluginMenu, addMenuProvider, menuForTarget, fileTarget, filesTarget,
     MENU_SECTION, mobileSection, type MenuContribution, type MenuDeps,
 } from '../src/ui/pluginMenu';
 import type { MenuRow } from '../src/ui/shortMenu';
@@ -22,10 +22,10 @@ vi.mock('obsidian', async (importOriginal) => {
 const c = (id: string): MenuContribution => ({ id, title: id, icon: 'x', run: vi.fn() });
 const a = (id: string) => ({ id, title: id, icon: 'x', run: vi.fn() });
 const row = (id: string, more: Partial<MenuRow> = {}): MenuRow => ({ kind: 'action', ...a(id), ...more });
-const labels = { title: 'AI organiser', mobileTitle: 'AI organiser…', opensNote: 'Opens it' };
+const labels = { title: 'AI organiser', mobileTitle: 'AI organiser…', opensNote: 'Opens it', allActions: 'All' };
 const titles = (m: FakeMenu) => m.titles();
 const EMPTY: MenuPlan = { kind: 'note', next: [], elsewhere: [], offer: null, top: [], more: [], groups: [] };
-const drawn = (rows: MenuRow[], name = 'Note') => () => ({ name, rows, tail: [row('More')] });
+const drawn = (rows: MenuRow[], name = 'Note') => () => ({ name, rows, tail: [row('More')], failed: vi.fn() });
 const last = () => shown.menus[shown.menus.length - 1] as FakeMenu;
 
 describe('renderPluginSection', () => {
@@ -200,6 +200,34 @@ describe('when planning fails', () => {
     });
 });
 
+describe('when the menu cannot be made or shown', () => {
+    const tapped = (over: Partial<MenuDeps>, mobile: boolean) => {
+        const plugin = {};
+        const onError = vi.fn(), openScoped = vi.fn();
+        const deps: MenuDeps = { ...rest({ onError, openScoped }), planFor: () => ({ ...EMPTY, top: [a('t1')] }), ...over };
+        const file = Object.assign(new TFile(), { path: 'a.md' });
+        const menu = new FakeMenu();
+        renderPluginSection(menu as never, () => menuForTarget(plugin, { kind: 'file', file }, deps), deps.labels(), mobile);
+        return { menu, onError, openScoped, file };
+    };
+    it('made: the error is told and the way to all actions is left', () => {
+        const { menu, onError, openScoped, file } = tapped({ nameOf: () => { throw new Error('name'); } }, false);
+        const { sub } = menu.items[0] as FakeItem;
+        expect(titles(sub!)).toEqual(['All']);
+        expect(onError).toHaveBeenCalledTimes(1);
+        sub!.item('All').click!();
+        expect(openScoped).toHaveBeenCalledWith({ kind: 'file', file }, []);
+    });
+    it('shown on a phone: the full window opens for the same thing, with the same rows', () => {
+        const { menu, onError, openScoped } = tapped({}, true);
+        const spy = vi.spyOn(FakeMenu.prototype, 'showAtMouseEvent').mockImplementation(() => { throw new Error('gone'); });
+        (menu.items[0] as FakeItem).click!({ clientX: 1, clientY: 1 });
+        spy.mockRestore();
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(openScoped).toHaveBeenCalledTimes(1);
+        expect((openScoped.mock.calls[0][1] as MenuRow[]).map((r) => r.id)).toEqual(['t1']);
+    });
+});
 describe('targets', () => {
     it('a folder (not the root), a file, and only a real multi-selection', () => {
         const folder = Object.assign(new TFolder(), { path: 'x', isRoot: () => false });
