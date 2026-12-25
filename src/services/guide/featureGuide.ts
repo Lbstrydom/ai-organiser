@@ -158,7 +158,9 @@ function needsOf(t: Translations, input: GuideInput, id: GuideItemId, on: boolea
         for (const job of item.jobs ?? []) {
             const answer = answerJob(job, facts);
             if (answer.now !== null) continue;
-            needs.push({ kind: 'ai', job, text: jobNeedText(t, answer) });
+            // Any company will do as the main AI, and naming them all on every line helps nobody.
+            const text = job === 'text' && !answer.azure ? t.guide.need.mainAi : jobNeedText(t, answer);
+            needs.push({ kind: 'ai', job, text });
             break;
         }
     }

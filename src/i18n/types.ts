@@ -77,7 +77,7 @@ export interface Translations {
         steps: Record<import('../services/guide/featureGuide').GuideStep, string>;
         /** The things that have no entry of their own under `features`. */
         extras: Record<'youtube' | 'pdf', { label: string; desc: string }>;
-        need: { on: string; switchOn: string; inboxFirst: string; setup: string; computerOnly: string };
+        need: { on: string; mainAi: string; switchOn: string; inboxFirst: string; setup: string; computerOnly: string };
     };
     // Shared workflow-stage labels — the unified taxonomy vocabulary used by BOTH the
     // Features settings groups and the Command Picker top-level categories (one SSOT).

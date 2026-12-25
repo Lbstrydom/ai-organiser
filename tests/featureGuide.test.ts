@@ -51,7 +51,7 @@ describe('what each still needs', () => {
 
     it('a job nobody can do names who could', () => {
         const entry = guide(settingsWith(), nobody).get('youtube')!;
-        expect(status(entry)).toMatch(/^On\. Needs .*Gemini \(Google\)/);
+        expect(status(entry)).toBe('On. Needs an AI: set up your AI first.');
         expect(entry.needs[0]).toMatchObject({ kind: 'ai', job: 'text' });
     });
 

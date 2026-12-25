@@ -71,7 +71,7 @@ export const en: Translations = {
             youtube: { label: 'YouTube videos', desc: 'Make a note from a video link.' },
             pdf: { label: 'PDFs', desc: 'Summarize or translate a PDF.' },
         },
-        need: { on: 'On', switchOn: 'Off, switch it on', inboxFirst: 'First turn on Capture inbox, Inbox sweep or Plaud import', setup: 'A set-up step is left in settings', computerOnly: 'Computer only' },
+        need: { on: 'On', mainAi: 'Needs an AI: set up your AI first', switchOn: 'Off, switch it on', inboxFirst: 'First turn on Capture inbox, Inbox sweep or Plaud import', setup: 'A set-up step is left in settings', computerOnly: 'Computer only' },
     },
     // Shared workflow-stage labels (unified taxonomy — settings groups + picker categories)
     workflowStages: {
