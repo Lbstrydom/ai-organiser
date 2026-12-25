@@ -257,3 +257,13 @@ describe('search on the real pages', () => {
         expect(doorOf(s.el, 'advanced')!.closest('.ai-organiser-hidden')).toBeNull();
     });
 });
+
+it('what was still to be asked on one page is not asked on another, whatever way leads there', async () => {
+    const { tab } = await open();
+    const ways = [() => tab.goTo({ page: 'reading' }), () => tab.revealSection('sub-kindle'), () => tab.hide()];
+    for (const go of ways) {
+        Object.assign(tab.yourAi, { ask: ['pdf'], focus: 'pdf' });
+        go();
+        expect(tab.yourAi).toMatchObject({ ask: [], focus: null });
+    }
+});

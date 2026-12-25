@@ -41,8 +41,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         // A key that is still being asked is not stored after the person left.
         this.yourAi.run?.abort();
         this.yourAi.openJob = null;
-        this.page = null;
-        this.target = null;
+        this.showPage(null);
         this.drawn = undefined;
         this.openFolds.clear();
         super.hide();
@@ -63,7 +62,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     }
 
     goTo(place: Place): void {
-        this.page = place.page;
+        this.showPage(place.page);
         this.target = place;
         this.display();
     }
@@ -72,7 +71,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     revealSection(section: string): void {
         const page = pageOfSection(section);
         if (!page) return;
-        this.page = page.id;
+        this.showPage(page.id);
         this.target = { page: page.id, section, feature: page.cards.find((card) => card.sections.includes(section))?.feature };
     }
 
