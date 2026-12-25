@@ -77,6 +77,7 @@ export const en: Translations = {
             turnOn: 'Turn on', lookAgain: 'Look again', ready: 'Ready: {name}.', goesOn: 'Turned on: {name}. The next window takes you through what is left.',
             untested: 'Set up, not tested yet: {name}.', openSettings: 'Open the settings',
             endHolds: 'It is on. Choose the folder and the date in the settings, under Protected folders.',
+            endOffloadDrive: 'It is on. First connect a Google Drive folder, with "{name}".',
             endOffloadFolder: 'It is on. One thing is left: in the settings, fill in "{field}" for one of your Google Drive folders.',
             endOffload: 'It is on. Open "{list}" and choose "{button}" beside a large file.',
             openNote: 'Open a note, then choose {action} in the menu of AI Organiser.', inNewNote: '{action} in a new note',

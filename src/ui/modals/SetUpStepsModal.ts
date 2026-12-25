@@ -182,6 +182,10 @@ export class SetUpStepsModal extends Modal {
         const { guide: { setUp: s }, offload } = plugin.t;
         if (this.id === 'folder-holds') return { text: s.endHolds, button: s.openSettings, go: () => openSettingsSection(plugin, 'sub-protected-folders') };
         if (this.id !== 'cloud-offload') return null;
+        // The field for the folder on this computer is there only for a Drive folder that is connected
+        if (plugin.settings.cloudInventoryPairs.length === 0) {
+            return { text: s.endOffloadDrive.replace('{name}', () => plugin.t.features['cloud-inventory'].label), button: s.setUp, go: () => plugin.openSetUp('cloud-inventory') };
+        }
         if (offloadablePairs(plugin.settings.cloudInventoryPairs).length === 0) {
             return { text: s.endOffloadFolder.replace('{field}', () => offload.localFolderName), button: s.openSettings, go: () => openSettingsSection(plugin, 'sub-cloud-inventory') };
         }

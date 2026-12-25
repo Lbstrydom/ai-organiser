@@ -72,7 +72,7 @@ export interface Translations {
         sentences: Partial<Record<import('../services/guide/featureGuide').GuideItemId, string>>
             & Record<import('../services/guide/featureGuide').GuideExtraId, string>;
         /** "Set up" in "More you can do". */
-        setUp: Record<'fits' | 'setUp' | 'title' | 'done' | 'off' | 'stepFirst' | 'stepOn' | 'stepAi' | 'stepSetUp' | 'setUpText' | 'turnOn' | 'lookAgain' | 'ready' | 'goesOn' | 'untested' | 'endHolds' | 'endOffload' | 'endOffloadFolder' | 'openSettings' | 'openNote' | 'inNewNote' | 'reloadFirst' | 'reload' | 'close', string>;
+        setUp: Record<'fits' | 'setUp' | 'title' | 'done' | 'off' | 'stepFirst' | 'stepOn' | 'stepAi' | 'stepSetUp' | 'setUpText' | 'turnOn' | 'lookAgain' | 'ready' | 'goesOn' | 'untested' | 'endHolds' | 'endOffload' | 'endOffloadDrive' | 'endOffloadFolder' | 'openSettings' | 'openNote' | 'inNewNote' | 'reloadFirst' | 'reload' | 'close', string>;
         need: { on: string; mainAi: string; switchOn: string; inboxFirst: string; setup: string; computerOnly: string };
     };
     // Shared workflow-stage labels — the unified taxonomy vocabulary of the

@@ -116,8 +116,10 @@ describe('the way to a thing', () => {
         await hold.press();
         const on = { 'cloud-inventory': true, 'cloud-offload': true } as const;
         await (await openFor('cloud-offload', on)).press();
-        expect(h.opened).toEqual(['section:sub-protected-folders', 'section:sub-cloud-inventory']);
-        const pairs = { cloudInventoryPairs: [{ id: 'a', driveFolderId: 'b', vaultFolder: 'C', label: '', localFolder: 'D:/x', localPath: 'D:/x' }] } as never;
+        const pair = { id: 'a', driveFolderId: 'b', vaultFolder: 'C', label: '' };
+        await (await openFor('cloud-offload', on, { cloudInventoryPairs: [pair] } as never)).press();
+        expect(h.opened).toEqual(['section:sub-protected-folders', 'steps:cloud-inventory', 'section:sub-cloud-inventory']);
+        const pairs = { cloudInventoryPairs: [{ ...pair, localMountFolder: 'D:/x' }] } as never;
         await (await openFor('cloud-offload', { ...on, 'embed-scan': false }, pairs)).press();
         expect(h.opened.at(-1)).toBe('steps:embed-scan');
         const ready = await openFor('cloud-offload', { ...on, 'embed-scan': true }, pairs);
