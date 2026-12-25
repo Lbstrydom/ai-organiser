@@ -248,6 +248,20 @@ describe('opening the page', () => {
         expect(ui.find(t.keepAnyway)).toBeDefined();
         expect(ui.find(t.check)).toBeDefined();
     });
+    it('when nothing can be noted, it is still asked only once', async () => {
+        const ui = await open(GEMINI, { auto: true });
+        await done(ui);
+        const plugin = await started({ ...GEMINI, settings: { featureFlags: FLAGS as never, ...GEMINI.settings } });
+        for (const name of ['note', 'noteUnclear'] as const) vi.spyOn(plugin.aiHeard, name).mockRejectedValue(new Error('full'));
+        http.mockClear();
+        const again = await open(GEMINI, { auto: true, plugin });
+        await vi.waitFor(() => { expect(http).toHaveBeenCalled(); expect(plugin.aiRetest.now).toBeNull(); });
+        const sent = http.mock.calls.length;
+        again.tab.display();
+        await flush();
+        await flush();
+        expect(http).toHaveBeenCalledTimes(sent);
+    });
     it('leaving at once does not lose the tests; the page of a place sends nothing', async () => {
         const ui = await open(GEMINI, { auto: true });
         ui.close();

@@ -87,7 +87,7 @@ export class YourAiSection extends BaseSettingSection {
         if (!this.containerEl.isConnected) return;
         // A way that is being checked, or that did not work, keeps its place with what it says and its buttons.
         if (this.list.querySelector('.ai-organiser-your-ai-way-status')) {
-            for (const job of run.jobs) if (job !== this.memory.openJob) await this.refresh(job);
+            for (const job of run.jobs) await this.refresh(job, job !== this.memory.openJob);
             this.drawHead();
             return;
         }
@@ -252,7 +252,7 @@ export class YourAiSection extends BaseSettingSection {
     }
 
     /** One answer came: only its own line changes. */
-    private async refresh(job: AiJobId): Promise<void> {
+    private async refresh(job: AiJobId, draw = true): Promise<void> {
         const { facts } = this;
         const at = this.lines.findIndex((line) => line.job === job);
         if (!facts || at < 0) return;
@@ -260,7 +260,7 @@ export class YourAiSection extends BaseSettingSection {
         const line = await lineOf(this.plugin, job, facts).then((l) => this.withFound(l), () => this.lines[at]);
         if (facts !== this.facts) return;
         this.lines[at] = line;
-        this.drawLine(line);
+        if (draw) this.drawLine(line);
     }
 
     // ── A line ───────────────────────────────────────────────────────────────

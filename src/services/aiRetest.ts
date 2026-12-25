@@ -43,6 +43,8 @@ export class AiRetest {
     /** The first tests wait for the same reason. */
     private firstWanted = false;
     private over = false;
+    /** What `first()` asked since the start of the plugin: once, also when the result could not be noted. */
+    private readonly asked = new Set<string>();
     private doc: Document | null = null;
     private run: { abort: AbortController; news: Retest } | null = null;
     /** The latest tests, down to the note of the last answer. */
@@ -89,8 +91,10 @@ export class AiRetest {
             await this.ended;
             const look = await lookAtAi(this.plugin);
             if (this.typingAgain(() => { this.firstWanted = true; })) return;
-            const lines = look?.lines.filter((line) => line.toTest) ?? [];
-            if (lines.length > 0 && this.listeners.size > 0) this.start(lines.map((line) => line.job), [], new Set(lines.map((line) => line.job)));
+            const lines = look?.lines.filter((line) => line.toTest && line.ask && !this.asked.has(markOf(line.ask.use))) ?? [];
+            if (lines.length === 0 || this.listeners.size === 0) return;
+            for (const { ask } of lines) if (ask) this.asked.add(markOf(ask.use));
+            this.start(lines.map((line) => line.job), [], new Set(lines.map((line) => line.job)));
         }).catch((error: unknown) => logger.error('AI', 'What is set up could not be tested', error));
     }
 
