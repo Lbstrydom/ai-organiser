@@ -1,7 +1,8 @@
 /** What a person can do for a job that does not work, and which AI to start with. */
 import { describe, expect, it } from 'vitest';
 import { PLUGIN_SECRET_IDS } from '../src/core/secretIds';
-import { adviseStart, doneHere, partsForIt, START_COMPANIES, START_JOBS, stateOf, waysOn, type JobLine, type WayOn } from '../src/services/aiAdvice';
+import { adviseStart, doneHere, partsForIt, START_COMPANIES, stateOf, waysOn, type JobLine, type WayOn } from '../src/services/aiAdvice';
+import { WANT_IDS, WANTS } from '../src/services/wants';
 import { AI_JOBS, answerJob, waysFor, type AiFacts, type AiJobId, type AzureJobState } from '../src/services/aiJobs';
 
 const NOTHING: AiFacts = {
@@ -54,7 +55,8 @@ describe('ways on', () => {
         ['pictures need another main AI', 'pictures', withKeys('deepseek', 'deepseek'), ['main']],
         ['pictures inside PDFs have a row of their own', 'page-pictures', withKeys('openai', 'openai'), ['page-pictures', 'leave']],
         ['a second key can do it too: a choice', 'recordings', { ...withKeys('openai', 'openai', 'groq'), chosen: { recordings: 'openai' } }, ['use groq']],
-        ['the main AI reads PDFs itself: no choice', 'pdf', withKeys('claude', 'claude', 'gemini'), []],
+        ['the main AI reads PDFs itself, and another company can: a choice', 'pdf', withKeys('claude', 'claude', 'gemini'), ['use gemini']],
+        ['the main AI reads PDFs itself, with one key: no choice', 'pdf', withKeys('claude', 'claude'), []],
     ])('%s', (_name, job, facts, expected) => {
         expect(shown(job, facts)).toEqual(expected);
     });
@@ -88,6 +90,8 @@ describe('what IT is asked for', () => {
 
 describe('help me choose', () => {
     const can = (company: string, job: AiJobId): boolean => waysFor(job).some((way) => way.company === company);
+    /** Every job that a tick of "What do you want to do?" stands for. */
+    const START_JOBS = WANT_IDS.flatMap((id) => WANTS[id].job ?? []);
     const every = Array.from({ length: 2 ** START_JOBS.length }, (_unused, n) => START_JOBS.filter((_job, i) => n & (1 << i)));
     it('never needs more keys than the smallest set that does it all', () => {
         for (const ticks of every) {

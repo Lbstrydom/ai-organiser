@@ -50,9 +50,10 @@ import type { PickerContextItem } from './ui/modals/CommandPickerModal';
 import type { RequirementKind } from './core/actionRegistry';
 import { ACTION_BY_ID, readsOpenNote, actionName, type ActionDef } from './core/actionRegistry';
 import { buildContext, checkRequirement } from './ui/modals/pickerRequirements';
-import { noticeWithAction, openSettingsSection } from './utils/noticeUtils';
+import { noticeWithAction, openSettingsPage } from './utils/noticeUtils';
 import { GuidedJobModal } from './ui/modals/GuidedJobModal';
 import { FirstTimeModal } from './ui/modals/FirstTimeModal';
+import { WantListModal } from './ui/modals/WantListModal';
 import { JOBS, JOB_BY_ID, type JobId } from './core/jobs';
 import { markWelcomeForExistingInstall } from './core/welcome';
 import { toModelText } from './utils/excalidrawContent';
@@ -80,7 +81,8 @@ import { referrersProtectedActive } from './utils/protectedGuard';
 import { trackMetadataIndex } from './utils/metadataIndexState';
 import { createIndexRetryGate, isIndexSkip } from './services/newsletter/catchUp/catchUpCleanup';
 import { registerProtectedFolders, unregisterProtectedFolders, enforceOutputDisjointness } from './commands/protectedFolderCommands';
-import { isFeatureEnabled } from './services/featureService';
+import { defaultFeatureFlags, isFeatureEnabled } from './services/featureService';
+import { startOfNewInstall, type WantId } from './services/wants';
 import { FEATURE_REGISTRY, type FeatureId } from './core/features';
 import { DEFAULT_SETTINGS, getConfigFolderFullPath, getNewsletterOutputFullPath, getNotebookLMExportFullPath, getPluginManagedFolders, migrateOldSettings } from './core/settings';
 import { AIOrganiserSettingTab } from './ui/settings/AIOrganiserSettingTab';
@@ -360,6 +362,9 @@ export default class AIOrganiserPlugin extends Plugin {
         );
         // Written down with the first save, so a new install whose window was never closed (Obsidian quit first) sees it again.
         this.settings.welcomeSeen ??= false;
+        this.settings.wantListSeen ??= false;
+        // Only somebody who starts today begins with little; nothing is turned on or off for anybody else.
+        if (oldSettings === null || oldSettings === undefined) startOfNewInstall(this.settings, defaultFeatureFlags());
         this.t = getTranslations(this.settings.interfaceLanguage);
         this.lastEmbeddingConfig = {
             provider: this.settings.embeddingProvider,
@@ -555,7 +560,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     /**
-     * Apply a new feature-flag set from the Features settings UI (FT-5/FT-12).
+     * Apply a new feature-flag set from the settings (FT-5/FT-12).
      *
      * 1. Persist via the canonical `saveSettings` path (which also re-inits embeddings /
      *    restarts the newsletter scheduler on the now-changed feature state).
@@ -1653,23 +1658,11 @@ export default class AIOrganiserPlugin extends Plugin {
             .then((m) => m.promptUnfinishedOffload(this))
             .catch((e: unknown) => logger.warn('Offload', 'Could not set up the unfinished-offload prompt', e));
 
-        // First-run intro (FT-7 / L2): point existing + new users at the new Features
-        // section. Once-only — the persisted `featuresIntroShown` marker is set + saved
-        // immediately so it never re-fires across reloads. Fires after layout settles.
         // A feature turned on from the picker: offer the chosen action once, after the layout settles.
         this.app.workspace.onLayoutReady(() => { void this.offerPendingResume(); });
 
-        // First run: the welcome window replaces the old one-line Features notice. An install that
-        // existed before the welcome never sees it (loadSettings marks it seen).
-        if (!this.settings.welcomeSeen) {
-            this.settings.featuresIntroShown = true;
-            this.app.workspace.onLayoutReady(() => this.openWelcome());
-        } else if (!this.settings.featuresIntroShown) {
-            this.settings.featuresIntroShown = true;
-            void saveSettingsData(this, this.settings).catch((err) =>
-                logger.warn('Core', 'Failed to persist featuresIntroShown marker', err));
-            this.app.workspace.onLayoutReady(() => new Notice(this.t.features.intro, 8000));
-        }
+        // First run. An install that existed before this window never sees it (loadSettings marks it seen).
+        if (!this.settings.welcomeSeen) this.app.workspace.onLayoutReady(() => this.openWelcome());
     }
 
     /**
@@ -2381,7 +2374,7 @@ export default class AIOrganiserPlugin extends Plugin {
             },
             turnOn: (actionId) => new FeatureActivationModal(this.app, this, actionId, jobId).open(),
             run: exec,
-            openSettings: () => openSettingsSection(this, 'your-ai', 'your-ai'),
+            openSettings: () => openSettingsPage(this, 'your-ai'),
             start: (job, input) => {
                 if (job.id === 'meeting-minutes') {
                     void import('./ui/modals/MinutesCreationModal')
@@ -2401,12 +2394,21 @@ export default class AIOrganiserPlugin extends Plugin {
         new FirstTimeModal(this.app, this, {
             jobs: () => this.openCommandPicker(undefined, ['jobs']),
             browse: () => this.openCommandPicker(undefined, ['all']),
-            seen: () => {
-                if (this.settings.welcomeSeen) return;
+            seen: (summarised, wanted) => {
+                // Also when somebody ticked something in "Help me choose" and left before a summary: what was ticked is not dropped without a word.
+                const list = (summarised || wanted.size > 0) && !this.settings.wantListSeen;
+                if (this.settings.welcomeSeen && !list) return;
                 this.settings.welcomeSeen = true;
+                if (list) this.settings.wantListSeen = true;
                 void saveSettingsData(this, this.settings).catch((err) => logger.warn('Core', 'Failed to persist welcomeSeen', err));
+                if (list) this.openWantList(wanted);
             },
         }).open();
+    }
+
+    /** "What do you want to do?": once after the first use, and from the settings. */
+    public openWantList(also?: ReadonlySet<WantId>): void {
+        new WantListModal(this.app, this, also).open();
     }
 
     /** Run an action on the active note, but only if it is still the note it was offered for. */
@@ -2475,7 +2477,7 @@ export default class AIOrganiserPlugin extends Plugin {
                 };
             },
             turnOn: () => new FeatureActivationModal(this.app, this, id).open(),
-            openSettings: () => openSettingsSection(this, 'your-ai', 'your-ai'),
+            openSettings: () => openSettingsPage(this, 'your-ai'),
             run,
             hide: async () => {
                 const before = this.settings.menuHiddenOffers;

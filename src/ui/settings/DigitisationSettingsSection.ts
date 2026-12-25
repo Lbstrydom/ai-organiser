@@ -47,7 +47,6 @@ export class DigitisationSettingsSection extends BaseSettingSection {
             });
 
         // --- Image Compression (Phase 5) ---
-        containerEl.createEl('h4', { text: t?.offerCompression || 'Image compression' });
 
         // Offer vault replacement dropdown (image-scoped; audio uses postRecordingStorage)
         new Setting(containerEl)

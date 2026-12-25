@@ -4291,129 +4291,77 @@
     border-top: 1px solid var(--background-modifier-border);
 }
 
-/* ═══ Collapsible settings sections ═══ */
-.ai-organiser-settings-section {
-    border-top: 1px solid var(--background-modifier-border);
+/* ═══ The pages of the settings ═══ */
+.ai-organiser-settings-doors,
+.ai-organiser-settings-card,
+.ai-organiser-settings-also,
+.ai-organiser-settings-needs {
+    margin-block: var(--size-4-3);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
 }
-.ai-organiser-settings-section:first-of-type {
-    border-top: none;
+.ai-organiser-settings-card,
+.ai-organiser-settings-also,
+.ai-organiser-settings-needs {
+    padding-inline: var(--size-4-4);
 }
-
-/* Summary (clickable header) */
-.ai-organiser-settings-section > summary {
-    cursor: pointer;
-    list-style: none;
-    padding: 1.5em 0 0.5em 0;
-    min-height: 44px;       /* mobile tap target */
-    user-select: none;
+.ai-organiser-settings-needs { padding-top: var(--size-4-3); background: var(--background-secondary); }
+/* Obsidian measures a list of choices with a hidden copy at full width; that copy must not make the page scroll sideways. */
+.ai-organiser-settings { overflow-x: hidden; }
+/* On a phone the page is grey, and so are buttons and fields: they need a card behind them to be seen. */
+.is-mobile :is(.ai-organiser-settings-doors, .ai-organiser-settings-card, .ai-organiser-settings-also, .ai-organiser-settings-needs, .ai-organiser-settings .ai-organiser-settings-search-input) { background: var(--background-primary); }
+.is-mobile .ai-organiser-settings summary { min-height: 44px; padding-block: var(--size-4-3); }
+.ai-organiser-settings-doors:empty { display: none; }
+/* One look for headings, texts and rows: all start at the same edge, and rows in a card are lines and no boxes in a box. */
+.ai-organiser-settings :is(h1, h2, h3, h4) { padding-inline: 0; }
+.ai-organiser-settings .setting-item-control select { max-width: 20rem; }
+.is-tablet .ai-organiser-settings .setting-item-control select { max-width: 14rem; }
+:is(.ai-organiser-settings-card, .ai-organiser-settings-also, .ai-organiser-settings-needs) .setting-item {
+    margin: 0;
+    padding-inline: 0;
+    border-radius: 0;
+    background: none;
 }
-.ai-organiser-settings-section > summary::-webkit-details-marker { display: none; }
-.ai-organiser-settings-section > summary::marker { display: none; }
-
-/* Chevron indicator */
-.ai-organiser-settings-section-header::before {
-    content: '▸';
-    font-size: 0.8em;
-    margin-right: 6px;
-    color: var(--text-muted);
-    display: inline-block;
-    transition: transform 0.15s ease;
-}
-.ai-organiser-settings-section[open] > summary .ai-organiser-settings-section-header::before {
-    content: '▾';
-}
-
-/* Focus ring for keyboard nav */
-.ai-organiser-settings-section > summary:focus-visible {
-    outline: 2px solid var(--interactive-accent);
-    outline-offset: 2px;
-    border-radius: 4px;
-}
-
-/* Title row */
-.ai-organiser-settings-section-header {
-    display: inline-flex;
+:is(.ai-organiser-settings-card, .ai-organiser-settings-also, .ai-organiser-settings-needs) .setting-item + .setting-item { border-top: 1px solid var(--background-modifier-border); }
+.ai-organiser-settings button.ai-organiser-settings-door {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 1.4em;
-    font-weight: 600;
-    color: var(--text-normal);
+    gap: var(--size-4-3);
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding: var(--size-4-2) var(--size-4-4);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    text-align: start;
+    white-space: normal;
 }
-
-/* Description below title */
-.ai-organiser-settings-section-desc {
-    color: var(--text-muted);
-    font-size: 0.85em;
-    margin: 4px 0 0 0;
-    font-weight: normal;
-    line-height: 1.4;
-}
-
-/* Content area */
-.ai-organiser-settings-section-content {
-    padding-bottom: 0.5em;
-}
-
-/* Hide section's own h1 inside collapsible — summary already shows it */
-.ai-organiser-settings-section-content > h1.ai-organiser-settings-header {
-    display: none !important;
-}
-
-/* ── Sub-collapsible sections (nested within umbrella groups) ── */
-.ai-organiser-settings-sub-section {
-    border-top: 1px solid var(--background-modifier-border-hover);
-}
-.ai-organiser-settings-sub-section:first-child {
-    border-top: none;
-}
-.ai-organiser-settings-sub-section > summary {
-    cursor: pointer;
-    list-style: none;
-    padding: 0.7em 0 0.4em 0;
-    user-select: none;
-    min-height: 36px;
-}
-.ai-organiser-settings-sub-section > summary::-webkit-details-marker { display: none; }
-.ai-organiser-settings-sub-section > summary::marker { display: none; }
-
-.ai-organiser-settings-sub-section-header {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 1em;
-    font-weight: 600;
-    color: var(--text-normal);
-}
-.ai-organiser-settings-sub-section-header::before {
-    content: '▸';
-    font-size: 0.75em;
-    margin-right: 4px;
-    color: var(--text-muted);
-    display: inline-block;
-}
-.ai-organiser-settings-sub-section[open] > summary .ai-organiser-settings-sub-section-header::before {
-    content: '▾';
-}
-.ai-organiser-settings-sub-section > summary:focus-visible {
+.ai-organiser-settings button.ai-organiser-settings-door:hover { background: var(--background-modifier-hover); }
+.ai-organiser-settings button.ai-organiser-settings-door:focus-visible {
     outline: 2px solid var(--interactive-accent);
-    outline-offset: 2px;
-    border-radius: 4px;
+    outline-offset: -2px;
 }
-.ai-organiser-settings-sub-section-content {
-    padding-bottom: 0.25em;
-}
-/* Hide the h2 the section renders — sub-collapsible summary is the visual header */
-.ai-organiser-settings-sub-section-content > h2.ai-organiser-settings-header {
-    display: none !important;
-}
-
-/* Neutralize global h1 margin/border inside collapsibles */
-.ai-organiser-settings-section-content h1,
-.ai-organiser-settings .ai-organiser-settings-section-content h1 {
-    margin-top: 0 !important;
-    padding-top: 0 !important;
-    border-top: none !important;
-}
+.ai-organiser-settings-door + .ai-organiser-settings-door { border-top: 1px solid var(--background-modifier-border); }
+.ai-organiser-settings-door-icon { display: flex; flex: none; color: var(--text-muted); }
+.ai-organiser-settings-door-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-settings-door-name { display: block; color: var(--text-normal); font-weight: var(--font-medium); }
+.ai-organiser-settings-door-desc { display: block; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.ai-organiser-settings-door-open { color: var(--text-warning); }
+.ai-organiser-settings button.ai-organiser-settings-back { min-height: 44px; background: transparent; box-shadow: none; padding-inline: 0; color: var(--text-accent); }
+.ai-organiser-settings-page-title { margin-block: var(--size-4-1); outline: none; }
+.ai-organiser-settings-fold > summary,
+.ai-organiser-more-options > summary { min-height: 44px; padding-block: var(--size-4-3); cursor: pointer; }
+.ai-organiser-settings-fold > summary .ai-organiser-settings-door-name { display: inline; }
+.ai-organiser-more-options { border-top: 1px solid var(--background-modifier-border); }
+.ai-organiser-settings-part-title { margin-block: var(--size-4-4) 0; }
+.ai-organiser-settings-gone { padding: var(--size-4-2) var(--size-4-4); }
+.ai-organiser-settings-search-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+/* The shadow hides what would show below the buttons while the list is scrolled. */
+.ai-organiser-wants .ai-organiser-setup-buttons { position: sticky; bottom: 0; background: var(--modal-background); box-shadow: 0 var(--size-4-8) 0 var(--modal-background); }
+.ai-organiser-wants .ai-organiser-first-time-tick { padding-block: var(--size-4-1); }
+.ai-organiser-want-need, .ai-organiser-want-note { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ai-organiser-wants input:checked + span .ai-organiser-want-need { color: var(--text-warning); }
 
 /* Settings Tab - H1 Major Section Headers (with line separator) */
 .ai-organiser-settings h1 {
@@ -9939,20 +9887,6 @@
     font-size: var(--font-ui-small);
 }
 
-.ai-organiser-azure-auto-status {
-    margin: 6px 0 12px;
-    padding: 10px 12px;
-    border-radius: 6px;
-    border: 1px solid var(--background-modifier-border);
-    background: var(--background-secondary-alt);
-    font-size: var(--font-ui-small);
-}
-
-.ai-organiser-azure-auto-status ul {
-    margin: 4px 0 0 0;
-    padding-left: 20px;
-}
-
 /* ── Setup kit (guided setup modal, status row, folder list) ─────────────────── */
 
 .ai-organiser-setup-body {
@@ -10158,6 +10092,7 @@
 }
 
 .ai-organiser-your-ai-key .setting-item-control {
+    flex-wrap: wrap;
     justify-content: flex-start;
 }
 
@@ -10976,19 +10911,6 @@
 .ai-organiser-settings-search-input {
     width: 100%;
 }
-.ai-organiser-settings-search-empty {
-    margin-top: 8px;
-    color: var(--text-muted);
-}
-.ai-organiser-settings-hidden {
-    display: none;
-}
-.ai-organiser-settings-search-aside:empty {
-    display: none;
-}
-.ai-organiser-settings-search-aside {
-    margin-top: 8px;
-}
 .ai-organiser-settings-hit {
     box-shadow: inset 3px 0 0 var(--interactive-accent);
 }
@@ -11011,12 +10933,6 @@
     flex-wrap: wrap;
     gap: var(--size-4-2);
     margin-top: var(--size-4-1);
-}
-
-/* Settings stage chips share the picker's chip look; the settings tab has no border line under them. */
-.ai-organiser-settings-stage-chips {
-    border-bottom: none;
-    padding: 6px 0 0;
 }
 
 /* AI provider settings: the single Advanced disclosure */

@@ -12,7 +12,7 @@ Unified synthesis of all sources.
 
 - [✓] My Research Note
 - [✓] Web Article
-- [✗] https://youtu.be/zzz - *Configure Gemini API key in Settings > YouTube to enable video processing*
+- [✗] https://youtu.be/zzz - *Configure Gemini API key in Settings > Your AI to enable video processing*
 - [✓] a.pdf
 - [✓] b.docx
 - [✓] p.png

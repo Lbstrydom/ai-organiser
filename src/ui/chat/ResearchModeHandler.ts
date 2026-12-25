@@ -169,7 +169,7 @@ export class ResearchModeHandler implements ChatModeHandler {
     }
 
     unavailableReason(t: Translations): string {
-        return (t.modals.unifiedChat as Record<string, string>).researchUnavailable || 'Configure a search provider in Settings → Research Assistant';
+        return (t.modals.unifiedChat as Record<string, string>).researchUnavailable || 'Configure a search provider in Settings → Your AI';
     }
 
     getIntroMessage(t: Translations): string {

@@ -29,3 +29,9 @@ export function nameContainer(container: HTMLElement, text: string): void {
     container.parentElement?.insertBefore(span, container);
     container.setAttribute('aria-labelledby', id);
 }
+
+/** The same, for a container whose visible heading is its name: said once, not twice. */
+export function nameByHeading(container: HTMLElement, heading: HTMLElement): void {
+    heading.id = `ai-organiser-name-${++nameCounter}`;
+    container.setAttribute('aria-labelledby', heading.id);
+}

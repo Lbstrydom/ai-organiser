@@ -75,7 +75,7 @@ export class AIChatSettingsSection extends BaseSettingSection {
                         plugin.app,
                         memSvc,
                         plugin.t.modals.unifiedChat,
-                        () => { void this.display(); },
+                        () => this.settingTab.display(),
                     ).open();
                 }));
     }

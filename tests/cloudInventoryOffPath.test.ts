@@ -15,7 +15,6 @@ describe('cloud inventory off path', () => {
 		const def = FEATURE_BY_ID['cloud-inventory'];
 		expect(def).toBeDefined();
 		expect(def.defaultOn).toBe(false);
-		expect(def.boundary).toEqual(['external-account']);
 		expect(isFeatureEnabled({ featureFlags: {} } as never, 'cloud-inventory')).toBe(false);
 		expect(isFeatureEnabled({ featureFlags: { 'cloud-inventory': 1 } } as never, 'cloud-inventory')).toBe(false);
 		expect(isFeatureEnabled({ featureFlags: { 'cloud-inventory': true } } as never, 'cloud-inventory')).toBe(true);

@@ -131,6 +131,7 @@ export async function readAiFacts(plugin: AIOrganiserPlugin): Promise<Result<AiF
             builtInAllowed: settings.enableLocalOnnxEmbeddings === true,
             strictSound: settings.azureSpeechRequired === true,
             chosen: chosenRoutes(settings),
+            pdfCompanyChosen: settings.pdfCompanyChosen === true,
             azure: isAzureMode(settings) ? await azureStates(plugin, profile.valid, ownKeys) : null,
         });
     } catch {

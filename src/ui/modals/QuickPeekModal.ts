@@ -258,7 +258,7 @@ export class QuickPeekModal extends Modal {
                 || settings.youtubeGeminiApiKey
                 || settings.cloudServiceType === 'gemini');
             if (!hasYoutubeKey) {
-                return 'Tip: YouTube captions aren\'t always available. Configure a Gemini key in Settings → Specialist providers for reliable transcription.';
+                return 'Tip: YouTube captions aren\'t always available. Configure a Gemini key in Settings → Your AI for reliable transcription.';
             }
             return null;
         }
@@ -267,7 +267,7 @@ export class QuickPeekModal extends Modal {
             const hasAudioKey = !!(settings.providerSettings?.openai?.apiKey
                 || settings.providerSettings?.groq?.apiKey);
             if (!hasAudioKey) {
-                return 'Tip: audio transcription needs an OpenAI or Groq key. Configure one in Settings → Audio transcription.';
+                return 'Tip: audio transcription needs an OpenAI or Groq key. Configure one in Settings → Your AI.';
             }
             return null;
         }

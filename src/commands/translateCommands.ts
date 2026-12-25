@@ -855,7 +855,7 @@ async function extractAndTranslateYouTube(
             title: url,
             date: today,
             success: false,
-            error: 'Configure Gemini API key in Settings > YouTube to enable video processing'
+            error: 'Configure Gemini API key in Settings > Your AI to enable video processing'
         };
     }
 
@@ -1213,7 +1213,7 @@ async function extractAndTranslateAudio(
             date: today,
             success: false,
             error: plugin.t.messages.audioTranscriptionKeyMissing ||
-                'Audio transcription requires OpenAI or Groq API key. Configure in Settings > Audio Transcription.'
+                'Audio transcription requires OpenAI or Groq API key. Configure in Settings > Your AI.'
         };
     }
 

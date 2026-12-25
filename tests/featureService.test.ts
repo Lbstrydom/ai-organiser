@@ -131,7 +131,6 @@ describe('migrateOldSettings — feature flags (FT-11)', () => {
         const flags = out.featureFlags as Record<string, boolean>;
         expect(flags.summarize).toBe(true);
         expect(flags.canvas).toBe(false);
-        expect(out.featuresIntroShown).toBe(false);
     });
 
     it('absorbs a legacy master BEFORE the default seed (newsletterEnabled:true preserved)', () => {

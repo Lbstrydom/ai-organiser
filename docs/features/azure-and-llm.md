@@ -285,7 +285,7 @@ Phase 2 work surfaced that officeparser was silently broken in the production bu
 
 ### Verifying caching is working
 
-1. Enable Debug mode (Settings → AI Organiser → AI provider)
+1. Enable Debug mode (Settings → AI Organiser → Your AI → AI provider)
 2. Open Dev Tools (Ctrl+Shift+I), filter Console by `Cache`
 3. Run any Claude-routed flow that has a long stable prefix (Minutes with a loaded dictionary, chat with a project + memory + attached doc)
 4. Look for `cache_write=N` on first call, `cache_read=N` on subsequent calls within 5 min

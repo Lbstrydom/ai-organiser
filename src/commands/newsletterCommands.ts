@@ -338,7 +338,7 @@ export function registerNewsletterCommands(plugin: AIOrganiserPlugin): void {
             }
 
             if (!plugin.settings.newsletterScriptUrl?.trim()) {
-                new Notice(t.settings.newsletter?.noScriptUrl || 'No Apps Script URL configured. Set it in Settings → Integrations → Newsletter Digest.');
+                new Notice(t.settings.newsletter?.noScriptUrl || 'No Apps Script URL configured. Set it in Settings → Research, reading and listening → Newsletter.');
                 return;
             }
 

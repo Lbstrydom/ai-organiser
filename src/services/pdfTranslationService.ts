@@ -87,8 +87,8 @@ export async function pdfServiceFor(app: App, config: PdfProviderConfig): Promis
 /**
  * Get the PDF provider configuration
  * Returns the provider and API key to use for PDF processing
- * Priority: 0) Azure mode → azure-claude (no silent fallback), 1) main provider
- * if PDF-capable, 2) dedicated PDF provider, 3) auto-detect from available keys
+ * Priority: 0) Azure mode → azure-claude (no silent fallback), 1) the company that the person chose over the main provider,
+ * 2) main provider if PDF-capable, 3) dedicated PDF provider, 4) auto-detect from available keys
  */
 export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<PdfProviderConfig | null> {
     const mainProvider = plugin.settings.cloudServiceType;
@@ -144,6 +144,18 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
         return null;
     };
 
+    const { pdfProvider, pdfApiKey, pdfCompanyChosen } = plugin.settings;
+    const chosenCompany = async (): Promise<PdfProviderConfig | null> => {
+        if (pdfProvider === 'auto') return null;
+        const box = await sharedKeyBox(plugin, PLUGIN_SECRET_IDS.PDF, pdfApiKey, pdfProvider);
+        const apiKey = await resolveProviderKey(pdfProvider, { primaryId: box.id, primaryPlain: box.plain, useMainKeyFallback: mainProvider === pdfProvider });
+        return apiKey ? { provider: pdfProvider, apiKey, model: plugin.settings.providerSettings?.[pdfProvider]?.model || '' } : null;
+    };
+    if (pdfCompanyChosen && pdfProvider !== mainProvider) {
+        const config = await chosenCompany();
+        if (config) return config;
+    }
+
     // If main provider supports PDFs and has a key, use it
     const mainReadsPdf = wayByRoute('pdf', mainProvider)?.route as PdfCompany | undefined;
     if (mainReadsPdf) {
@@ -157,27 +169,9 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
         }
     }
 
-    // Check if dedicated PDF provider is configured
-    const pdfProvider = plugin.settings.pdfProvider;
-    const pdfApiKey = plugin.settings.pdfApiKey;
-
-    // If specific PDF provider is selected (not auto)
-    if (pdfProvider !== 'auto') {
-        const box = await sharedKeyBox(plugin, PLUGIN_SECRET_IDS.PDF, pdfApiKey, pdfProvider);
-        // First try dedicated PDF API key
-        const dedicatedKey = await resolveProviderKey(pdfProvider, {
-            primaryId: box.id,
-            primaryPlain: box.plain,
-            useMainKeyFallback: mainProvider === pdfProvider
-        });
-        if (dedicatedKey) {
-            return {
-                provider: pdfProvider,
-                apiKey: dedicatedKey,
-                model: plugin.settings.providerSettings?.[pdfProvider]?.model || ''
-            };
-        }
-    }
+    // The company that is set for PDFs, when it has a key.
+    const chosen = await chosenCompany();
+    if (chosen) return chosen;
 
     // Auto mode: try to find any available PDF-capable provider
     for (const { route } of waysFor('pdf')) {

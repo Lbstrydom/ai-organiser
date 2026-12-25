@@ -161,7 +161,7 @@ describe('what is typed in the search box', () => {
         openPicker();
         type('api key');
         rowIn(cp.categorySettings, en.settings.llm.title).click();
-        expect(opened).toHaveBeenCalledWith(expect.anything(), 'ai-provider', 'ai-provider');
+        expect(opened).toHaveBeenCalledWith(expect.anything(), 'ai-provider');
     });
 
     it('the arrows go from row to row past the headings, down to the last one', () => {

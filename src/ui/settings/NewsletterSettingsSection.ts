@@ -94,13 +94,6 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                 cls: 'setting-item-description'
             });
         }
-        // The feature flag (Settings → Features) is the master switch (FT-11). This section
-        // only renders when newsletter is enabled, so it shows configuration only — the
-        // redundant inner enable toggle was removed.
-        this.containerEl.createEl('p', {
-            text: t.features.managedInFeatures,
-            cls: 'setting-item-description'
-        });
 
         // Script URL
         new Setting(this.containerEl)

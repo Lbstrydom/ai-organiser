@@ -145,7 +145,7 @@ describe('SemanticSearchSettingsSection — is there a key for search?', () => {
         const { section } = makeSection({ embeddingApiKey: '', ...settings });
         const field = vi.spyOn(section as any, 'renderApiKeyField').mockImplementation(() => undefined);
         await section.display();
-        return { text: (section as any).sectionEl.textContent as string, askedForKey: field.mock.calls.length > 0 };
+        return { text: (section as any).containerEl.textContent as string, askedForKey: field.mock.calls.length > 0 };
     }
 
     it('a main key of another company does not count: the page says what to do and asks for a key', async () => {

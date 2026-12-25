@@ -13,6 +13,7 @@ interface ObsidianElementShims {
 	toggle(this: HTMLElement, show: boolean): void;
 	hasClass(this: HTMLElement, cls: string): boolean;
 	setText(this: HTMLElement, text: string): void;
+	appendText(this: HTMLElement, text: string): void;
 	createEl(this: HTMLElement, tag: string, opts?: ElOpts): HTMLElement;
 	createDiv(this: HTMLElement, opts?: ElOpts): HTMLElement;
 	createSpan(this: HTMLElement, opts?: ElOpts): HTMLElement;
@@ -28,6 +29,7 @@ export function installObsidianDomShims(): void {
 		toggle(show) { this.style.display = show ? '' : 'none'; },
 		hasClass(cls) { return this.classList.contains(cls); },
 		setText(text) { this.textContent = text; },
+		appendText(text) { this.append(text); },
 		createEl(tag, opts = {}) {
 			const el = document.createElement(tag);
 			if (opts.cls) for (const c of opts.cls.split(/\s+/).filter(Boolean)) el.classList.add(c);

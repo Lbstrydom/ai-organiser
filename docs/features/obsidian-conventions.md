@@ -78,9 +78,9 @@ Apply consistently across all UI: settings, modals, sidebars, command palettes.
 
 ### Organize by user mental model, not implementation
 
-Settings run setup -> core -> advanced -> preferences -> config; the command picker is
+Settings are grouped by what a person does; the command picker is
 anchored on the workflow stage the user is in, not on the code that implements it. The
-concrete group-by-group map, the collapsible mechanics and the picker's construction
+concrete map and the picker's construction
 live in [platform](platform.md#settings-ui-map).
 
 **Modal sections**: inputs first -> options -> actions last.

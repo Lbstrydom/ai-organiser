@@ -65,12 +65,14 @@ export function settingsObsidianOverrides() {
         settingEl: HTMLElement;
         nameEl: HTMLElement;
         descEl: HTMLElement;
+        controlEl: HTMLElement;
         private readonly rec: RecordedSetting;
         constructor(containerEl: HTMLElement) {
             this.settingEl = containerEl.appendChild(document.createElement('div'));
             this.settingEl.className = 'setting-item';
             this.nameEl = this.settingEl.appendChild(document.createElement('div'));
             this.descEl = this.settingEl.appendChild(document.createElement('div'));
+            this.controlEl = this.settingEl.appendChild(document.createElement('div'));
             this.nameEl.className = 'setting-item-name';
             this.descEl.className = 'setting-item-description';
             this.rec = { name: '', desc: '', el: this.settingEl, controls: [] };
@@ -114,7 +116,6 @@ export function setupSettingsDom(): void {
     const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
     proto.show ??= function (this: HTMLElement) { this.hidden = false; };
     proto.hide ??= function (this: HTMLElement) { this.hidden = true; };
-    proto.appendText ??= function (this: HTMLElement, text: string) { this.append(text); };
 }
 
 /** A real plugin instance; saving settings re-initialises the LLM service (persistence skipped). */
@@ -128,6 +129,7 @@ export async function makeSettingsPlugin(
     } as never);
     plugin.settings = { ...structuredClone(deps.defaults), ...overrides } as typeof plugin.settings;
     plugin.t = deps.t as typeof plugin.t;
+    (plugin.app.vault as unknown as { configDir: string }).configDir = '.obsidian';
     (plugin as unknown as { secretStorageService: unknown }).secretStorageService = {
         isAvailable: () => false,
         getSecret: async () => null,

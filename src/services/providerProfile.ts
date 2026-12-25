@@ -81,7 +81,7 @@ export async function resolveProviderProfile(plugin: AIOrganiserPlugin): Promise
             endpointHost: extractHost(endpoint),
             model: settings.localModel || '',
             keySource: 'none',
-            error: endpoint.trim() ? undefined : 'No local LLM endpoint configured. Open Settings → AI provider to add one.',
+            error: endpoint.trim() ? undefined : 'No local LLM endpoint configured. Open Settings → Your AI to add one.',
         };
     }
 
@@ -144,6 +144,6 @@ export async function resolveProviderProfile(plugin: AIOrganiserPlugin): Promise
         endpointHost: extractHost(endpoint),
         model: settings.cloudModel || '',
         keySource: 'provider',
-        error: valid ? undefined : `No API key configured for ${companyName(provider)}. Open Settings → AI provider to add one.`,
+        error: valid ? undefined : `No API key configured for ${companyName(provider)}. Open Settings → Your AI to add one.`,
     };
 }

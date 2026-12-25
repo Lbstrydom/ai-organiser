@@ -1,0 +1,335 @@
+{
+ "your-ai": [
+  "No AI is set up yet.",
+  "Notes, summaries and chat",
+  "Read handwriting and photos",
+  "Read PDFs",
+  "Recordings to text",
+  "Who is speaking",
+  "YouTube videos",
+  "Find notes by meaning",
+  "Listen to notes",
+  "Listen to the newsletter brief",
+  "Research on the web",
+  "Find pictures inside PDFs"
+ ],
+ "ai-provider": [
+  "Set up your AI",
+  "Service type",
+  "Provider",
+  "API key",
+  "Model",
+  "Refresh models from provider",
+  "AI on this computer",
+  "Replace a model name",
+  "API endpoint",
+  "Debug mode"
+ ],
+ "specialist-providers": [
+  "Gemini API key",
+  "Transcription provider",
+  "API key",
+  "Enable LLM audit"
+ ],
+ "tagging": [
+  "Max tags",
+  "Add note sections",
+  "Validate theme & discipline",
+  "Auto-add new disciplines",
+  "Skip these folders"
+ ],
+ "summarization": [
+  "Default style",
+  "Study companion notes",
+  "Custom styles",
+  "Length",
+  "Include source info",
+  "Oversized document handling (multi-source)",
+  "Save transcripts",
+  "Folder",
+  "Request timeout"
+ ],
+ "sub-audio": [
+  "Auto-transcribe recordings",
+  "Embed audio in note",
+  "Recording quality",
+  "After transcription",
+  "Suggest speaker names from the conversation"
+ ],
+ "sub-audio-narration": [
+  "Narration provider",
+  "Voice",
+  "Test voice",
+  "Output folder",
+  "Embed link in source note",
+  "Code blocks",
+  "Tables",
+  "Images",
+  "Default playback speed",
+  "AI enhancement"
+ ],
+ "sub-digitisation": [
+  "Default mode",
+  "Offer image replacement",
+  "Large file threshold"
+ ],
+ "sub-sketch": [
+  "Sketch output folder",
+  "Auto digitise after save"
+ ],
+ "sub-kindle": [
+  "Amazon region",
+  "Amazon account",
+  "Amazon email",
+  "Amazon password",
+  "Output folder",
+  "Highlight style",
+  "Group by colour",
+  "Include cover image",
+  "Auto-tag after import"
+ ],
+ "meeting-minutes": [
+  "Output folder",
+  "Default timezone",
+  "Minutes style",
+  "Meeting note layout",
+  "Obsidian tasks format",
+  "GTD action classification",
+  "Oversized document handling",
+  "Speaker labelling",
+  "Diarisation provider"
+ ],
+ "sub-semantic-search": [
+  "Embedding provider",
+  "Enable local embeddings",
+  "Model",
+  "API key",
+  "Auto-index",
+  "Index attachment text",
+  "Use tagging exclusions",
+  "Using tagging exclusions:",
+  "Manage index",
+  "Chat export folder",
+  "Context chunks",
+  "Related notes count"
+ ],
+ "sub-visual-search": [
+  "Cohere API key (visual search)",
+  "Disable visual search",
+  "Send matching page text to the AI provider",
+  "Send page images to the AI provider",
+  "Max pages per PDF"
+ ],
+ "sub-canvas": [
+  "Canvas output folder",
+  "Open after create",
+  "Enable edge labels",
+  "AI-powered clustering"
+ ],
+ "sub-mermaid": [
+  "Include note headings",
+  "Include backlinks",
+  "Include vault search",
+  "Context chunks",
+  "Export theme",
+  "Staleness notice",
+  "Gutter indicator",
+  "Auto-generate alt text"
+ ],
+ "sub-agent-index": [
+  "Agent index",
+  "Add folder",
+  "Add folder",
+  "Rebuild automatically",
+  "Keep instructions in AGENTS.md",
+  "Index location",
+  "Include note aliases",
+  "Include headings",
+  "Frontmatter keys to include",
+  "Include links to notes that do not exist"
+ ],
+ "sub-agent-connectors": [
+  "Connector folder",
+  "Ask me in the AI app before sharing a context pack",
+  "Let the connector save notes for review",
+  "Ask me in the AI app before each save"
+ ],
+ "sub-research": [
+  "Search provider",
+  "API key",
+  "Max searches per query",
+  "Research on the web",
+  "Priority sites",
+  "Excluded sites",
+  "Output folder",
+  "Default output",
+  "Include citations",
+  "Web unlocker API key",
+  "Scraping browser URL",
+  "Monthly budget (usd)",
+  "Block at limit",
+  "Current usage",
+  "Citation style",
+  "Vault pre-check",
+  "Multi-Perspective queries",
+  "Perspective preset",
+  "Zotero integration"
+ ],
+ "ai-chat": [
+  "Chat folder",
+  "Save conversations",
+  "Conversation retention",
+  "Global chat memory"
+ ],
+ "sub-pres-models": [
+  "Slides folder",
+  "Brand guidelines path",
+  "Ground web search in attached notes",
+  "Models",
+  "Writer",
+  "Independent reviewer",
+  "Slide designer",
+  "Design slides from a menu of layouts",
+  "Slide designer",
+  "Show slide checks"
+ ],
+ "integrations": [
+  "Google Tasks",
+  "Drive inventory"
+ ],
+ "sub-bases": [
+  "Enable structured metadata",
+  "Auto-detect content type",
+  "Where the AI's processing mark is kept",
+  "Move existing marks",
+  "Migrate existing notes"
+ ],
+ "sub-notebooklm": [
+  "Selection tag",
+  "Export folder",
+  "Format",
+  "Include frontmatter",
+  "Include title",
+  "After export"
+ ],
+ "sub-newsletter": [
+  "Apps script URL",
+  "Copy script template",
+  "Gmail label",
+  "Max newsletters per fetch",
+  "Output folder",
+  "Summary language",
+  "Daily brief",
+  "Audio podcast",
+  "Written brief and story memory",
+  "Home region",
+  "Story memory",
+  "How listened, read and known fit together",
+  "Briefs you have read",
+  "Forget what I have read",
+  "Mark all stories as already known",
+  "Brief day cutoff",
+  "Brief day cutoff (minutes)",
+  "Fetching and storage",
+  "Keep newsletters for",
+  "Auto-tag newsletters",
+  "Auto-fetch",
+  "Fetch now",
+  "Reset import history"
+ ],
+ "sub-cloud-inventory": [
+  "Drive folder inventory",
+  "Web app link"
+ ],
+ "sub-inbox-sweep": [
+  "Inbox sweep setup",
+  "Help me file notes",
+  "Weekly review, return dates and agendas",
+  "Add folder",
+  "Skip clipped articles anywhere",
+  "Contexts",
+  "Notes per sweep"
+ ],
+ "sub-capture-inbox": [
+  "Capture inbox setup",
+  "Help me file notes",
+  "Weekly review, return dates and agendas",
+  "Process when I open Obsidian",
+  "Captures per automatic run",
+  "Captures per run",
+  "Largest audio or image file in MB",
+  "Read images in notes that already have text"
+ ],
+ "sub-google-tasks": [
+  "Google Tasks setup"
+ ],
+ "sub-projects": [
+  "PARA folders"
+ ],
+ "sub-ai-workspaces": [
+  "Folders shared with AI apps",
+  "Apply this list to the connector and the vault map",
+  "Pack folder"
+ ],
+ "sub-claude-import": [
+  "Folder in Google Drive for desktop",
+  "Vault folder for imported notes"
+ ],
+ "sub-plaud-import": [
+  "Vault folder for imported meetings"
+ ],
+ "sub-vault-upkeep": [
+  "Vault upkeep setup",
+  "Run automatically",
+  "Agent index",
+  "Drive inventories",
+  "Attachments",
+  "Rebuild the agent index automatically",
+  "Also look for identical attachments",
+  "Folder for the saved report",
+  "Run on mobile too"
+ ],
+ "sub-find-embeds": [
+  "Allow removing links"
+ ],
+ "sub-export": [
+  "Output folder",
+  "Colour scheme",
+  "Font family",
+  "Body font size (pt)"
+ ],
+ "sub-brand": [
+  "Brand folder path",
+  "On-brand by default",
+  "Use my PowerPoint template",
+  "Template file",
+  "Minimum body size (pt)",
+  "Minimum caption size (pt)",
+  "Minimum table size (pt)",
+  "Resolved font"
+ ],
+ "sub-quick-commands": [
+  "Quick commands"
+ ],
+ "sub-interface": [
+  "Tag language",
+  "Summary language",
+  "Review changes before applying"
+ ],
+ "sub-protected-folders": [
+  "Protected folders",
+  "Add folder",
+  "Show a shield on protected folders"
+ ],
+ "sub-mobile": [
+  "Provider mode",
+  "Fallback provider",
+  "Index mode",
+  "Index size limit (MB)"
+ ],
+ "advanced": [
+  "Output root folder",
+  "Feeds folder",
+  "Config folder"
+ ]
+}

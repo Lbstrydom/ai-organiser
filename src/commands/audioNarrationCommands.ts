@@ -33,6 +33,7 @@ import {
     type NarrationWarning,
 } from '../services/audioNarration/narrationTypes';
 import { JobInFlightError } from '../services/audioNarration/narrationJobRegistry';
+import { openSettingsSection } from '../utils/noticeUtils';
 
 /** Canonical command id — single source of truth (M5 fix). */
 export const NARRATE_NOTE_CMD_ID = 'narrate-note' as const;
@@ -235,23 +236,7 @@ export async function handleNarrateActiveNote(
     const choice = await modal.waitForChoice();
     if (choice === 'cancel') return;
     if (choice === 'settings') {
-        // Deep-link to the Audio narration sub-section. Pre-expand parent
-        // ('capture-input') + sub ('sub-audio-narration') and scroll the
-        // sub-section into view after Obsidian builds the tab.
-        const setting = (plugin.app as unknown as {
-            setting?: {
-                open: () => void;
-                openTabById: (id: string) => void;
-                activeTab?: { revealSubSection?: (parentId: string, subId: string) => void };
-            };
-        }).setting;
-        try {
-            setting?.open();
-            setting?.openTabById(plugin.manifest.id);
-            setting?.activeTab?.revealSubSection?.('capture-input', 'sub-audio-narration');
-        } catch (e) {
-            logger.debug('AudioNarration', 'Could not open settings tab', e);
-        }
+        openSettingsSection(plugin, 'sub-audio-narration');
         return;
     }
 

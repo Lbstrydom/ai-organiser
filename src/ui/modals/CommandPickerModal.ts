@@ -407,7 +407,7 @@ export class CommandPickerModal extends Modal {
 				callback: () => {
 					const action = off ? ACTIONS.find((a) => featureToActivate(a.id) === off) : undefined;
 					if (action) new FeatureActivationModal(this.app, this.plugin, action.id).open();
-					else openSettingsSection(this.plugin, row.parent, row.id);
+					else openSettingsSection(this.plugin, row.id);
 				},
 			},
 		};

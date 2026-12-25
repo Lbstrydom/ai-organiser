@@ -12,6 +12,9 @@ import type { IndexFiles } from './indexFiles';
 
 /** On a slow device a search over a large index takes half a second: after this time it lets the window do something else. */
 const SLICE_MS = 30;
+/** How often the clock is looked at: a note with thousands of pieces must not hold the app either. */
+const PIECES_PER_LOOK = 256;
+const SPARE = 50;
 
 export class SimpleVectorStore implements IVectorStore {
     /** The pieces of each note, by id. */
@@ -87,25 +90,32 @@ export class SimpleVectorStore implements IVectorStore {
     async search(queryVector: number[], topK: number = 5, filter?: (doc: VectorDocument) => boolean): Promise<SearchResult[]> {
         const query = Float32Array.from(queryVector);
         const length = Math.sqrt(dotProduct(query, query));
-        const found: Array<{ document: VectorDocument; score: number }> = [];
+        // Only the best are kept, with some to spare for what leaves the index during a pause.
+        const keep = topK + SPARE;
+        let found: Array<{ document: VectorDocument; score: number }> = [];
+        let floor = 0;
+        const best = (): typeof found => [...found].sort((a, b) => b.score - a.score).slice(0, keep);
         let since = performance.now();
         for (const [path, docs] of [...this.notes]) {
-            if (performance.now() - since > SLICE_MS) {
-                await new Promise((resolve) => window.setTimeout(resolve, 0));
-                since = performance.now();
-            }
             // Also when an older build indexed it: the people named in meetings are never a search result.
             if (isPeopleFile(path)) continue;
-            for (const document of docs.values()) {
+            for (const [i, document] of [...docs.values()].entries()) {
+                if (i % PIECES_PER_LOOK === 0 && performance.now() - since > SLICE_MS) {
+                    await new Promise((resolve) => window.setTimeout(resolve, 0));
+                    since = performance.now();
+                }
                 if (!document.embedding || (filter && !filter(document))) continue;
                 if (document.embedding.length !== query.length) continue;
                 const score = dotProduct(query, document.embedding) / (length * (this.lengths.get(document.id) ?? 0));
-                if (score > 0 && Number.isFinite(score)) found.push({ document, score });
+                if (score <= floor || !Number.isFinite(score)) continue;
+                found.push({ document, score });
+                if (found.length < keep * 2) continue;
+                found = best();
+                floor = found[keep - 1].score;
             }
         }
-        found.sort((a, b) => b.score - a.score);
         // Not what changed or left the index during a pause.
-        const there = found.filter(({ document: d }) => this.notes.get(d.filePath)?.get(d.id) === d);
+        const there = best().filter(({ document: d }) => this.notes.get(d.filePath)?.get(d.id) === d);
         return there.slice(0, topK).map((r) => ({ ...r, highlightedText: `${r.document.content.substring(0, 200)}...` }));
     }
 
