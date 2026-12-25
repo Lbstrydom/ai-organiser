@@ -5,6 +5,7 @@ export function domObsidian(real: object): object {
     class DomModal {
         contentEl = document.createElement('div');
         modalEl = document.createElement('div');
+        containerEl = this.modalEl;
         titleEl = document.createElement('h2');
         constructor(public app: unknown) {}
         setTitle(t: string): void { this.modalEl.setAttribute('data-title', t); }

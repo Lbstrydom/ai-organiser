@@ -109,7 +109,8 @@ export type ResumeOffer =
     | { readonly kind: 'none' }
     | { readonly kind: 'continue'; readonly commandId: string; readonly feature: FeatureId; readonly target?: StoredTarget }
     | { readonly kind: 'not-ready'; readonly commandId: string; readonly feature: FeatureId; readonly reason: Exclude<Availability['state'], 'ready'> }
-    | { readonly kind: 'job'; readonly jobId: string };
+    | { readonly kind: 'job'; readonly jobId: string }
+    | { readonly kind: 'guide'; readonly id: string };
 
 export interface ResumeContext {
     now: number;
@@ -126,6 +127,7 @@ export function consumePendingResume(intent: ResumeIntent | undefined, ctx: Resu
     if (!intent) return { kind: 'none' };
     if (ctx.now - intent.createdAt > RESUME_MAX_AGE_MS || intent.createdAt > ctx.now) return { kind: 'none' };
     if (intent.kind === 'job') return { kind: 'job', jobId: intent.jobId };
+    if (intent.kind === 'guide') return { kind: 'guide', id: intent.id };
     const def = ACTION_BY_ID.get(intent.commandId);
     if (!def) return { kind: 'none' };
     if (intent.target && !ctx.pathExists(intent.target.path)) return { kind: 'none' };

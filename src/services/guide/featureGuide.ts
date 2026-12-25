@@ -27,7 +27,7 @@ export type GuideStep = (typeof GUIDE_STEPS)[number];
 export type GuideExtraId = 'youtube' | 'pdf' | 'note-filing' | 'weekly-rhythm';
 export type GuideItemId = Exclude<FeatureId, 'provider'> | GuideExtraId;
 
-interface GuideItem {
+export interface GuideItem {
     step: GuideStep;
     /** What it needs the AI for. The first that nobody can do is the one said. */
     jobs?: readonly AiJobId[];
@@ -104,7 +104,7 @@ export interface GuideInput {
     /** Null: the AI could not be looked up, so nothing is claimed about it. */
     facts: AiFacts | null;
     /** Normalised paths of the folders that exist (`toFolderSet`); without it a missing folder is not noticed. */
-    existingFolders?: ReadonlySet<string>;
+    existingFolders?: Pick<ReadonlySet<string>, 'has'>;
 }
 
 /** These work only in the desktop app although some of their actions can be run anywhere. */
@@ -149,7 +149,7 @@ function sentenceOf(t: Translations, id: GuideItemId): string {
 }
 
 /** Every feature switched on, so the steps of a feature that is off are still known. */
-const ALL_ON = Object.fromEntries(FEATURE_REGISTRY.map((f) => [f.id, true]));
+export const ALL_ON = Object.fromEntries(FEATURE_REGISTRY.map((f) => [f.id, true]));
 
 function setupLeft(featureId: FeatureId | null, setupId: SetupId | undefined, input: GuideInput): boolean {
     const { settings } = input;
@@ -185,7 +185,9 @@ function needsOf(t: Translations, input: GuideInput, id: GuideItemId, { featureI
             break;
         }
     }
-    if (setupLeft(featureId, item.setupId, input)) needs.push({ kind: 'setup', text: t.guide.need.setup });
+    // A note is filed out of an inbox folder; an import can fill an inbox without one having been chosen.
+    const noInbox = id === 'note-filing' && !input.settings.sweepInboxFolders.some((f) => f.trim() !== '');
+    if (noInbox || setupLeft(featureId, item.setupId, input)) needs.push({ kind: 'setup', text: t.guide.need.setup });
     return needs;
 }
 

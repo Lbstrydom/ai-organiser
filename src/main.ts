@@ -1,4 +1,10 @@
 import { openFeatureGuide } from './commands/guideCommands';
+import { featureGuide, type GuideItemId } from './services/guide/featureGuide';
+import { fitsNotes } from './services/guide/fitsNotes';
+import { isGuideItem } from './services/guide/setUpSteps';
+import { foldersOf } from './services/guide/guideNote';
+import { SetUpStepsModal } from './ui/modals/SetUpStepsModal';
+import type { GuidePage } from './ui/fullWindow/windowModel';
 import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createConsentStaleWatch } from './services/meetingPipeline/meetingConsentNotice';
 import { showGuidance } from './ui/utils/guidanceNotice';
@@ -2205,18 +2211,9 @@ export default class AIOrganiserPlugin extends Plugin {
                     return;
                 }
             }
-            const { commands } = this.app as App & { commands: { commands?: Record<string, { checkCallback?: (checking: boolean) => unknown } | undefined>; executeCommandById: (id: string) => void } };
-            const w = this.t.pluginMenu.window;
-            // A favourite of a setting that is off now, or a feature turned off behind this window
-            if (commands.commands && !(commandId in commands.commands)) { new Notice(w.notNow, 6000); return; }
-            // Registered, but not for what is open: Obsidian would do nothing and say nothing
-            if (commands.commands?.[commandId]?.checkCallback?.(true) === false) {
-                const def = ACTION_BY_ID.get(commandId.replace(/^ai-organiser:/, ''));
-                new Notice(def && readsOpenNote(def) ? w.notForThis : w.notNow, 8000);
-                return;
-            }
-            commands.executeCommandById(commandId);
+            this.runOrSay(commandId);
         };
+        let guide: GuidePage | null = null;
         const model = buildWindow({
             t: this.t,
             execute,
@@ -2236,9 +2233,45 @@ export default class AIOrganiserPlugin extends Plugin {
             ...(context ? { context } : {}),
             jobs: JOBS.map((j) => ({ id: j.id, title: this.t.jobs[j.id].title, desc: this.t.jobs[j.id].desc, icon: j.icon })),
             onJob: (jobId) => this.openJob(jobId),
+            guide: () => (guide ??= this.guidePage()),
+            onSetUp: (id) => this.openSetUp(id),
         });
 
         new CommandPickerModal(this.app, this, model, { waiting: this.waitingRow(), ...(page ? { page } : {}) }).open();
+    }
+
+    /** Run a command as from the palette, but say why when it cannot run now. */
+    private runOrSay(commandId: string): void {
+        const { commands } = this.app as App & { commands: { commands?: Record<string, { checkCallback?: (checking: boolean) => unknown } | undefined>; executeCommandById: (id: string) => void } };
+        const w = this.t.pluginMenu.window;
+        // A favourite of a setting that is off now, or a feature turned off behind this window
+        if (commands.commands && !(commandId in commands.commands)) { new Notice(w.notNow, 6000); return; }
+        // Registered, but not for what is open: Obsidian would do nothing and say nothing
+        if (commands.commands?.[commandId]?.checkCallback?.(true) === false) {
+            const def = ACTION_BY_ID.get(commandId.replace(/^ai-organiser:/, ''));
+            new Notice(def && readsOpenNote(def) ? w.notForThis : w.notNow, 8000);
+            return;
+        }
+        commands.executeCommandById(commandId);
+    }
+
+    /** "Set up: {name}": the steps to one thing of "More you can do". */
+    public openSetUp(id: GuideItemId): void {
+        new SetUpStepsModal(this.app, this, id, (actionId) => this.runOrSay(`ai-organiser:${actionId}`)).open();
+    }
+
+    /** What fits the notes is looked at once and kept until the plugin stops, so that the order stays the same. */
+    private fits: ReadonlySet<GuideItemId> | null = null;
+
+    private guidePage(): GuidePage {
+        const { vault, metadataCache } = this.app;
+        try {
+            this.fits ??= fitsNotes(vault.getFiles(), (f) => metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined);
+        } catch (e) {
+            logger.warn('Guide', 'What fits the notes could not be looked at', e);
+            this.fits = new Set();
+        }
+        return { entries: featureGuide(this.t, { settings: this.settings, facts: this.aiFacts.current(), existingFolders: foldersOf(vault) }), fits: this.fits };
     }
 
     /**
@@ -2299,6 +2332,8 @@ export default class AIOrganiserPlugin extends Plugin {
         } else if (offer.kind === 'job' && JOB_BY_ID.has(offer.jobId)) {
             const jobId = offer.jobId as JobId;
             noticeWithAction(this.t.jobs[jobId].title, a.continueAction.replace('{action}', this.t.jobs[jobId].title), () => this.openJob(jobId));
+        } else if (offer.kind === 'guide' && isGuideItem(offer.id)) {
+            this.openSetUp(offer.id);
         } else if (offer.kind === 'not-ready') {
             new Notice(a.resumeNotReady
                 .replace('{feature}', this.t.features[offer.feature].label)
@@ -2388,7 +2423,7 @@ export default class AIOrganiserPlugin extends Plugin {
                 if (state === 'desktop-only') return 'unavailable';
                 return 'needs-setup';
             },
-            turnOn: (actionId) => new FeatureActivationModal(this.app, this, actionId, jobId).open(),
+            turnOn: (actionId) => new FeatureActivationModal(this.app, this, actionId, { kind: 'job', jobId }).open(),
             run: exec,
             openSettings: () => openSettingsPage(this, 'your-ai'),
             start: (job, input) => {

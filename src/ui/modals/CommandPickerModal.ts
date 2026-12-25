@@ -63,7 +63,6 @@ export class CommandPickerModal extends Modal {
     /** Kept while the window is open, so that no letter asks the vault again. A chosen row is checked against a new one. */
     private context: RequirementContext | null = null;
     private focusTimer: number | null = null;
-    /** Stars are saved one after the other. */
 
     private boxEl!: HTMLElement;
     private inputEl!: HTMLInputElement;
@@ -426,6 +425,8 @@ export class CommandPickerModal extends Modal {
         }
         const description = c.featureOff ? c.description : c.ai?.need() ?? c.description;
         if (description) text.createEl('span', { text: description, cls: 'ai-organiser-command-picker-description' });
+        if (c.need) text.createEl('span', { text: c.need, cls: 'ai-organiser-command-picker-description ai-organiser-picker-need' });
+        if (c.does) cell.createEl('span', { cls: 'ai-organiser-picker-does', text: c.does });
         if (row.from) cell.createEl('span', { cls: 'ai-organiser-command-picker-from', text: row.from });
         if (row.go) setIcon(cell.createEl('span', { cls: 'ai-organiser-command-picker-chevron', attr: { 'aria-hidden': 'true' } }), 'chevron-right');
         const star = row.star ? this.drawStar(el, row.star, this.model.actions.get(row.star)?.name ?? c.name, at, stars.has(row.star)) : null;

@@ -210,3 +210,14 @@ describe('resume intent shape', () => {
         expect(DEFAULT_SETTINGS.pendingResume).toBeUndefined();
     });
 });
+
+describe('the list of steps that turned a feature on', () => {
+    const ctx = { now: 1000, availabilityOf: () => ready, pathExists: () => true };
+    it('comes back once, and not when the moment has passed', () => {
+        const intent: ResumeIntent = { v: 1, kind: 'guide', id: 'newsletter', createdAt: 900 };
+        expect(isResumeIntent(intent)).toBe(true);
+        expect(isResumeIntent({ ...intent, id: '' })).toBe(false);
+        expect(consumePendingResume(intent, ctx)).toEqual({ kind: 'guide', id: 'newsletter' });
+        expect(consumePendingResume(intent, { ...ctx, now: 901 + RESUME_MAX_AGE_MS })).toEqual({ kind: 'none' });
+    });
+});

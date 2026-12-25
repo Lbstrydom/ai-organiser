@@ -1824,6 +1824,11 @@
 .suggestion-item.is-selected .ai-organiser-command-picker-icon,
 .suggestion-item.is-selected .ai-organiser-command-picker-chevron { color: var(--text-normal); }
 
+/* More you can do: what is still needed, and the way there */
+.ai-organiser-picker-need { color: var(--text-normal); }
+.ai-organiser-picker-does { flex: none; padding: var(--size-4-1) var(--size-4-3); border-radius: var(--button-radius); background-color: var(--interactive-normal); box-shadow: var(--input-shadow); font-size: var(--font-ui-smaller); }
+.suggestion-item.is-selected .ai-organiser-picker-does { background-color: var(--interactive-accent); color: var(--text-on-accent); }
+
 /* What stands in the way, beside the name */
 .ai-organiser-command-picker-requires { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-s); background-color: rgba(var(--color-orange-rgb), 0.15); color: var(--color-orange); font-size: var(--font-smallest); }
 .ai-organiser-command-picker-requires.ai-organiser-picker-chip-off { background-color: var(--background-modifier-hover); color: var(--text-muted); }

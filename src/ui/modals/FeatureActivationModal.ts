@@ -15,18 +15,28 @@ import { reloadSelf } from '../../services/pluginLifecycle';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import type { FeatureId } from '../../core/features';
 
+export type ResumeInstead = { readonly kind: 'job'; readonly jobId: string } | { readonly kind: 'guide'; readonly id: string };
+
+/** Load AI Organiser again after a saved change that adds commands. */
+export function reloadWithFeature(plugin: AIOrganiserPlugin): void {
+    const { t } = plugin;
+    plugin.featureReloadPending = true;
+    const reload = reloadSelf(plugin.app, plugin.manifest.id, formatGuidance(describeError(t, 'activation-reenable-failed')));
+    if (!reload.ok) new Notice(formatGuidance(describeError(t, reload.error)), 0);
+}
+
 export class FeatureActivationModal extends Modal {
     private busy = false;
 
-    /** `resumeJobId`: after the reload, offer this job instead of the action. */
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly actionId: string, private readonly resumeJobId?: string) {
+    /** `what`: the feature, or the feature of this action. `resume`: what comes after the reload; omitted, the action is offered. */
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly what: string | { readonly feature: FeatureId }, private readonly resume?: ResumeInstead) {
         super(app);
     }
 
     onOpen(): void {
         const t = this.plugin.t;
         const a = t.activation;
-        const feature = featureToActivate(this.actionId);
+        const feature = typeof this.what === 'string' ? featureToActivate(this.what) : this.what.feature;
         if (!feature) { this.close(); return; }
         const plan = planActivation(this.plugin.settings.featureFlags, feature, Platform.isMobile, this.plugin.settings);
         const label = (id: FeatureId): string => t.features[id].label;
@@ -71,20 +81,16 @@ export class FeatureActivationModal extends Modal {
         this.busy = true;
         const t = this.plugin.t;
         button.setDisabled(true).setButtonText(t.activation.busy);
-        const saved = await applyActivation(this.plugin, plan, this.resumeJobId
-            ? { v: 1, kind: 'job', jobId: this.resumeJobId, createdAt: Date.now() }
-            : { v: 1, kind: 'action', commandId: this.actionId, createdAt: Date.now() });
+        const next = this.resume ?? (typeof this.what === 'string' ? { kind: 'action' as const, commandId: this.what } : null);
+        const saved = await applyActivation(this.plugin, plan, next ? { v: 1, createdAt: Date.now(), ...next } : undefined);
         if (!saved.ok) {
             this.busy = false;
             button.setDisabled(false).setButtonText(t.activation.turnOn);
             new Notice(t.features.saveError, 6000);
             return;
         }
-        this.plugin.featureReloadPending = true;
         this.close();
-        const reenableFailed = formatGuidance(describeError(t, 'activation-reenable-failed'));
-        const reload = reloadSelf(this.app, this.plugin.manifest.id, reenableFailed);
-        if (!reload.ok) new Notice(formatGuidance(describeError(t, reload.error)), 0);
+        reloadWithFeature(this.plugin);
     }
 
     onClose(): void {

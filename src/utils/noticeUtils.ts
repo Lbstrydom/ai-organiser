@@ -13,6 +13,7 @@
 import { Notice, Platform } from 'obsidian';
 import type { SettingsPageId } from '../core/settingsPlaces';
 import type AIOrganiserPlugin from '../main';
+import type { AiJobId } from '../services/aiJobs';
 
 interface SettingApi { open(): void; openTabById(id: string): void }
 interface AppWithSetting { setting?: SettingApi }
@@ -99,7 +100,7 @@ export function noticeWithAction(message: string, buttonLabel: string, onClick: 
     }
 }
 
-interface OurSettingTab { id?: string; page?: SettingsPageId | null; showPage?: (page: SettingsPageId | null) => void; revealSection?: (sectionId: string) => void; display?: () => unknown }
+interface OurSettingTab { yourAi?: { openJob: string | null; focus: string | null }; id?: string; page?: SettingsPageId | null; showPage?: (page: SettingsPageId | null) => void; revealSection?: (sectionId: string) => void; display?: () => unknown }
 
 /** Open AI Organiser's settings and let `go` choose what they show. */
 function openSettings(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, go: (tab: OurSettingTab) => void): void {
@@ -121,6 +122,14 @@ export function openSettingsSection(plugin: Pick<AIOrganiserPlugin, 'app' | 'man
 /** Open AI Organiser's settings at one page; null is the first one. */
 export function openSettingsPage(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, page: SettingsPageId | null): void {
     openSettings(plugin, (tab) => tab.showPage?.(page));
+}
+
+/** Open the page "Your AI" at one job, with the ways to get it. */
+export function openSettingsAiJob(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, job: AiJobId): void {
+    openSettings(plugin, (tab) => {
+        tab.showPage?.('your-ai');
+        if (tab.yourAi) { tab.yourAi.openJob = job; tab.yourAi.focus = job; }
+    });
 }
 
 /**

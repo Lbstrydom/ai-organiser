@@ -97,8 +97,8 @@ describe('what each still needs', () => {
     });
 
     it('the two inbox switches need an inbox first', () => {
-        expect(status(guide().get('note-filing'))).toBe(`Off. First turn on ${en.features['capture-inbox'].label}, ${en.features['inbox-sweep'].label} or ${en.features['plaud-import'].label}.`);
-        const fed = settingsWith({ featureFlags: { 'plaud-import': true }, noteFiling: true, weeklyRhythm: true });
+        expect(status(guide().get('note-filing'))).toBe(`Off. First turn on ${en.features['capture-inbox'].label}, ${en.features['inbox-sweep'].label} or ${en.features['plaud-import'].label}. ${en.guide.need.setup}.`);
+        const fed = settingsWith({ featureFlags: { 'plaud-import': true }, noteFiling: true, weeklyRhythm: true, sweepInboxFolders: ['Inbox'] });
         expect(status(guide(fed).get('note-filing'))).toBe('On.');
         expect(status(guide(fed).get('weekly-rhythm'))).toBe('On.');
     });

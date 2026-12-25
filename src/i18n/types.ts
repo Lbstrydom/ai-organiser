@@ -71,6 +71,8 @@ export interface Translations {
         /** The guide's own sentence: for what has no description under `features`, and where that description does not serve a newcomer. */
         sentences: Partial<Record<import('../services/guide/featureGuide').GuideItemId, string>>
             & Record<import('../services/guide/featureGuide').GuideExtraId, string>;
+        /** "Set up" in "More you can do". */
+        setUp: Record<'fits' | 'setUp' | 'title' | 'done' | 'off' | 'stepFirst' | 'stepOn' | 'stepAi' | 'stepSetUp' | 'setUpText' | 'turnOn' | 'lookAgain' | 'ready' | 'goesOn' | 'openNote' | 'inNewNote' | 'reloadFirst' | 'reload' | 'close', string>;
         need: { on: string; mainAi: string; switchOn: string; inboxFirst: string; setup: string; computerOnly: string };
     };
     // Shared workflow-stage labels — the unified taxonomy vocabulary of the

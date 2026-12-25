@@ -1,0 +1,160 @@
+/** @vitest-environment happy-dom */
+/** The window "Set up: {name}": it leads through every step, and never says ready while one is open. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', async (orig) => { const h = await import('./helpers/domObsidian'); return { ...h.domObsidian(await orig() as object), Setting: h.DomSetting }; });
+const h = vi.hoisted(() => ({ facts: null as unknown, opened: [] as string[], reloaded: 0, fail: false, file: null as unknown, onOpen: [] as ((x: unknown) => void)[] }));
+vi.mock('../src/services/aiJobFacts', async (orig) => ({ ...await orig<typeof import('../src/services/aiJobFacts')>(), readAiFacts: async () => (h.facts ? { ok: true, value: h.facts } : { ok: false, error: 'x' }) }));
+vi.mock('../src/utils/noticeUtils', async (orig) => ({
+    ...await orig<typeof import('../src/utils/noticeUtils')>(),
+    openSettingsSection: (_p: unknown, id: string) => { if (h.fail) throw new Error('no settings'); h.opened.push(`section:${id}`); },
+    openSettingsAiJob: (_p: unknown, job: string) => { h.opened.push(`job:${job}`); },
+}));
+vi.mock('../src/services/pluginLifecycle', () => ({ reloadSelf: () => { h.reloaded++; return { ok: true, value: 'started' }; } }));
+
+import { actionName } from '../src/core/actionRegistry';
+import { en } from '../src/i18n/en';
+import type { FeatureId } from '../src/core/features';
+import { isResumeIntent } from '../src/core/resumeIntent';
+import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
+import type { GuideItemId } from '../src/services/guide/featureGuide';
+import { SetUpStepsModal } from '../src/ui/modals/SetUpStepsModal';
+import { clearMockNotices, mockNotices } from './mocks/obsidian';
+import { installObsidianDomShims } from './helpers/obsidianDom';
+
+const s = en.guide.setUp;
+const facts = (cloud: string, mainReady = true) => ({ cloud, ownServerIsMain: false, mainReady, companyKeys: new Set(mainReady ? [cloud] : []), ownKeys: new Map(), ownServerForSearch: false, builtInAllowed: false, strictSound: false, chosen: {}, azure: null });
+const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+async function openFor(id: GuideItemId, on: Partial<Record<FeatureId, boolean>> = {}, over: Partial<AIOrganiserSettings> = {}, save: () => Promise<void> = async () => undefined, newNotes = false) {
+    const settings = { ...structuredClone(DEFAULT_SETTINGS), ...over, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, ...on } };
+    const run = vi.fn(), unload: (() => void)[] = [];
+    const plugin = {
+        t: en, settings, manifest: { id: 'ai-organiser' }, featureReloadPending: false, saveSettings: vi.fn(save), openWelcome: () => { h.opened.push('welcome'); },
+        register: (f: () => void) => { unload.push(f); }, app: { vault: { getAllFolders: () => [] }, workspace: { getActiveFile: () => h.file, on: (_: string, f: (x: unknown) => void) => { h.onOpen.push(f); return f; }, offref: (f: unknown) => { h.onOpen = h.onOpen.filter((g) => g !== f); } },
+            ...(newNotes ? { commands: { commands: { 'file-explorer:new-file': {} }, executeCommandById: () => { h.opened.push('new-note'); return true; } } } : {}) },
+        registerEvent: () => undefined,
+    };
+    const modal = new SetUpStepsModal(plugin.app as never, plugin as never, id, run);
+    modal.open();
+    await settle();
+    const main = (): HTMLButtonElement | null => modal.contentEl.querySelector<HTMLButtonElement>('button.mod-cta');
+    const press = async (): Promise<void> => { main()!.click(); await settle(); };
+    return { modal, plugin, settings, run, unload, main, press, text: () => modal.contentEl.textContent ?? '' };
+}
+
+beforeEach(() => { installObsidianDomShims(); clearMockNotices(); Object.assign(h, { facts: facts('claude'), opened: [], reloaded: 0, fail: false, file: {}, onOpen: [] }); });
+afterEach(() => { document.body.replaceChildren(); });
+
+describe('the way to a thing', () => {
+    it('YouTube without an AI: the main AI, then the key for videos, then the action', async () => {
+        h.facts = facts('openai', false);
+        const w = await openFor('youtube');
+        await w.press();
+        expect(h.opened).toEqual(['welcome']);
+        expect(w.text()).not.toContain(s.ready.replace('{name}', en.guide.extras.youtube));
+        h.facts = facts('claude');
+        window.dispatchEvent(new Event('focus'));
+        await settle();
+        await w.press();
+        expect(h.opened).toEqual(['welcome', 'job:youtube']);
+        h.facts = facts('gemini');
+        window.dispatchEvent(new Event('focus'));
+        await settle();
+        expect(w.text()).toContain(s.ready.replace('{name}', en.guide.extras.youtube));
+        expect(w.main()!.textContent).toBe(actionName(en, 'smart-summarize'));
+        await w.press();
+        expect(w.run).toHaveBeenCalledWith('smart-summarize');
+    });
+    it('a job that a new installation left out is wanted now', async () => {
+        const w = await openFor('youtube', {}, { aiJobsLeftOut: ['youtube', 'pdf'] });
+        await w.press();
+        expect(w.settings.aiJobsLeftOut).toEqual(['pdf']);
+        expect(h.opened).toEqual(['job:youtube']);
+    });
+    it('ready without an open note: says to open one, instead of a button that goes nowhere', async () => {
+        h.file = null;
+        const w = await openFor('translate');
+        expect(w.main()).toBeNull();
+        expect(w.text()).toContain(s.openNote.replace('{action}', actionName(en, 'smart-translate')));
+    });
+    it('a video goes in a new note when none is open, and the action runs once, when that is there', async () => {
+        h.file = null;
+        h.facts = facts('gemini');
+        const w = await openFor('youtube', {}, {}, undefined, true);
+        await w.press();
+        expect(h.opened).toEqual(['new-note']);
+        expect(w.run).not.toHaveBeenCalled();
+        for (const f of [...h.onOpen]) f({});
+        for (const f of [...h.onOpen]) f({});
+        await settle();
+        expect(w.run).toHaveBeenCalledTimes(1);
+        expect(w.run).toHaveBeenCalledWith('smart-summarize');
+    });
+    it('looks again when a window on top of it is gone', async () => {
+        const w = await openFor('newsletter', { newsletter: true });
+        expect(w.text()).toContain(en.settingsPages.needs.newsletter.desc);
+        await w.press();
+        expect(h.opened).toEqual(['section:sub-newsletter']);
+        const top = w.modal.containerEl.parentElement!.appendChild(document.createElement('div'));
+        await settle();
+        w.settings.newsletterScriptUrl = 'https://example.com/s';
+        top.remove();
+        await settle();
+        expect(w.text()).toContain(s.ready.replace('{name}', en.features.newsletter.label));
+    });
+    it('has one main button, on the first open step', async () => {
+        const w = await openFor('newsletter');
+        expect(w.modal.contentEl.querySelectorAll('button.mod-cta')).toHaveLength(1);
+        expect(w.main()!.textContent).toBe(s.turnOn);
+    });
+    it('page pictures are agreed to in the settings, never by turning on here', async () => {
+        const w = await openFor('visual-search', { 'semantic-search': true });
+        await w.press();
+        expect(h.opened).toEqual(['section:sub-visual-search']);
+        expect(w.settings.featureFlags['visual-search']).not.toBe(true);
+    });
+    it('the weekly rhythm is saved together with the way back, then loads again', async () => {
+        const w = await openFor('weekly-rhythm', { 'plaud-import': true });
+        await w.press();
+        expect(w.settings.weeklyRhythm).toBe(true);
+        expect(w.settings.pendingResume).toMatchObject({ kind: 'guide', id: 'weekly-rhythm' });
+        expect(isResumeIntent(w.settings.pendingResume)).toBe(true);
+        expect(w.plugin.saveSettings).toHaveBeenCalledTimes(1);
+        expect(h.reloaded).toBe(1);
+    });
+    it('a save that fails changes nothing and says so', async () => {
+        const w = await openFor('weekly-rhythm', { 'plaud-import': true }, {}, async () => { throw new Error('disk full'); });
+        await w.press();
+        expect(w.settings.weeklyRhythm).toBe(false);
+        expect(w.settings.pendingResume).toBeUndefined();
+        expect(h.reloaded).toBe(0);
+        expect(mockNotices.length).toBe(1);
+    });
+    it('a switch from the settings that still waits for the reload is no "ready"', async () => {
+        const w = await openFor('sketch', { sketch: false });
+        w.settings.featureFlags = { ...w.settings.featureFlags, sketch: true };
+        w.plugin.featureReloadPending = true;
+        window.dispatchEvent(new Event('focus'));
+        await settle();
+        expect(w.text()).toContain(s.reloadFirst);
+        await w.press();
+        expect(h.reloaded).toBe(1);
+    });
+    it('a step that cannot be opened says so and can be tried again', async () => {
+        h.fail = true;
+        const w = await openFor('newsletter', { newsletter: true });
+        await w.press();
+        expect(mockNotices.length).toBe(1);
+        h.fail = false;
+        await w.press();
+        expect(h.opened).toEqual(['section:sub-newsletter']);
+    });
+    it('goes away with the plugin, and draws nothing after that', async () => {
+        const w = await openFor('youtube');
+        for (const f of w.unload) f();
+        window.dispatchEvent(new Event('focus'));
+        await settle();
+        expect(w.text()).toBe('');
+    });
+});

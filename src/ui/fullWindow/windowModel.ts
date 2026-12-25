@@ -14,6 +14,7 @@ import { entryOfAction } from '../../core/actionEntries';
 import { menuNamesOf } from '../../core/menuNames';
 import { legacyHomeAliases } from '../modals/pickerRequirements';
 import { sentences } from '../../utils/smallHelpers';
+import type { GuideEntry, GuideItemId } from '../../services/guide/featureGuide';
 
 /** One thing that can be chosen: an action, or a row of the window itself. */
 export interface PickerCommand {
@@ -56,6 +57,10 @@ export interface PickerCommand {
     ai?: { readonly need: () => string | null; readonly open: () => void };
     /** A guided job: it opens the job window, which checks its own prerequisites. */
     jobItem?: true;
+    /** What it still needs, on a line of its own. */
+    need?: string;
+    /** What choosing it does, drawn as a button at the end of the row. */
+    does?: string;
     /** The window stays open when it is chosen. */
     stays?: true;
 }
@@ -90,6 +95,9 @@ export interface WindowInput {
     readonly onActivate?: (actionId: string) => void;
     readonly jobs?: readonly { readonly id: string; readonly title: string; readonly desc: string; readonly icon: string }[];
     readonly onJob?: (jobId: string) => void;
+    readonly guide?: () => GuidePage;
+    /** The way to have one thing of the guide, step by step. */
+    readonly onSetUp?: (id: GuideItemId) => void;
     /** Omitted = nothing is open. */
     readonly context?: WindowContext;
     /** What the AI of an action still needs (null: nothing, or not known), and the window that says so. */
@@ -97,7 +105,13 @@ export interface WindowInput {
     readonly onAiNeed?: (actionId: string) => void;
 }
 
+/** What "More you can do" is made of: the shared list, and which of it fits the notes. */
+export interface GuidePage { readonly entries: readonly GuideEntry[]; readonly fits: ReadonlySet<GuideItemId> }
+
 export interface WindowModel {
+    /** Asked when the page is shown, never when the window opens. */
+    readonly guide: () => GuidePage;
+    readonly onSetUp: (id: GuideItemId) => void;
     readonly t: Translations;
     readonly settings: WindowInput['settings'];
     readonly isMobile: boolean;
@@ -196,6 +210,8 @@ export function buildWindow(input: WindowInput): WindowModel {
     return {
         t: input.t,
         settings: input.settings,
+        guide: input.guide ?? (() => ({ entries: [], fits: new Set() })),
+        onSetUp: (id) => input.onSetUp?.(id),
         isMobile: input.isMobile === true,
         actions,
         context: context ? { kind: context.kind, label: context.label, rows: context.items.map((item) => contextRow(item, actions)) } : null,
