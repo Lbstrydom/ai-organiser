@@ -1022,8 +1022,9 @@ export function buildCommandCategories(
 	}));
 
 	const shown = new Set(options.context?.items.map((i) => i.id));
-	for (const { id, menu } of ordered) {
-		const oneKind = typeof menu === 'object' && menu.scope === 'item' && menu.on !== undefined && !menu.on.includes('note');
+	for (const { id, menu, requires } of ordered) {
+		// One that needs no open note finds its own ("Name the speakers" lists the meetings that wait)
+		const oneKind = requires !== 'none' && typeof menu === 'object' && menu.scope === 'item' && menu.on !== undefined && !menu.on.includes('note');
 		if (shown.size > 0 && oneKind && !shown.has(id)) leaves.get(id)!.otherKind = true;
 	}
 

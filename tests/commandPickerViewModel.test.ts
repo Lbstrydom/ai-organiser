@@ -26,14 +26,6 @@ function makeCategories(): CommandCategory[] {
     ];
 }
 
-function simpleMatcher(query: string) {
-    return (text: string) => {
-        const lower = text.toLowerCase();
-        const q = query.toLowerCase();
-        return lower.includes(q) ? { score: lower.indexOf(q) === 0 ? 1 : 0.5 } : null;
-    };
-}
-
 describe('flattenSingleChildGroups', () => {
     it('promotes single-child group to standalone', () => {
         const categories = makeCategories();

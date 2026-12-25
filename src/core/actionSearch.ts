@@ -14,7 +14,7 @@ function foldWord(word: string): string {
 }
 
 export function foldWords(text: string): string[] {
-    return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(foldWord);
+    return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]s\b|['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(foldWord);
 }
 
 const SMALL = new Set(foldWords('a an the my me i it its is are was were be to of for from in on at by with and or this that these what how do can'));

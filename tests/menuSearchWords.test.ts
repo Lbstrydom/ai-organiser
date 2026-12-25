@@ -9,6 +9,7 @@ import { isFeatureEnabled } from '../src/services/featureService';
 import type { FeatureId } from '../src/core/features';
 import { buildCommandCategories, type PickerContextItem } from '../src/ui/modals/CommandPickerModal';
 import { SEARCH_PARTS, prepareActionSearch, searchActions } from '../src/ui/modals/commandPickerViewModel';
+import { findSettings } from '../src/ui/modals/settingsResults';
 import { noop } from './helpers/testUtils';
 
 /** The rows of the short menu for each kind of note, by the names they have there */
@@ -34,6 +35,16 @@ const asked = words.filter((w): w is { typed: string; action: string; open: 'not
 describe('everyday words', () => {
     it('are 46, 44 of them for an action', () => {
         expect([words.length, asked.length]).toEqual([46, 44]);
+    });
+
+    it.each(words.filter((w) => w.action === null).map((w) => w.typed))('"%s" finds settings', (typed) => {
+        const actions = all.note(typed).settings;
+        expect(actions.length + findSettings(en, typed, () => true, false, new Set()).rows.length).toBeGreaterThan(0);
+    });
+
+    it('an action for another kind of note says so, one that finds its own notes does not', () => {
+        expect(all.note('update this meeting note').notReady).toContain('update-meeting-note');
+        expect(all.note('name the speakers').ready).toContain('name-meeting-speakers');
     });
 
     it('news is the newsletter, not something new', () => {

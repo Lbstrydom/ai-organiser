@@ -6,7 +6,7 @@ const find = (items: Record<string, Searchable>, query: string, loose: ((s: stri
     new ActionSearch(Object.keys(items), (id) => items[id]).find(query, loose).map((f) => f.item);
 
 describe('words', () => {
-    it.each([['organise', 'organize'], ['organisation', 'organization'], ['summarising', 'summarizing'], ['notes', 'note'], ['café', 'cafe'], ['Follow-up', 'follow up']])('%s is %s', (a, b) => {
+    it.each([['organise', 'organize'], ['organisation', 'organization'], ['summarising', 'summarizing'], ['notes', 'note'], ['café', 'cafe'], ['Follow-up', 'follow up'], ['today’s note', "today's note"], ["today's note", 'today note'], ['don’t', 'dont']])('%s is %s', (a, b) => {
         expect(foldWords(a)).toEqual(foldWords(b));
     });
 
@@ -22,6 +22,7 @@ describe('words', () => {
 
     it('small words count only when there is nothing else', () => {
         expect(queryWords('what is the summary of this')).toEqual(['summary']);
+        expect(queryWords('what’s a summary')).toEqual(['summary']);
         expect(queryWords('what is it')).toEqual(foldWords('what is it'));
     });
 });
