@@ -13,6 +13,7 @@ import { actionName } from '../../core/actionRegistry';
 import { applyActivation, featureToActivate, planActivation, type ActivationPlan } from '../../services/featureActivation';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { isGuideItem, setUpSteps } from '../../services/guide/setUpSteps';
 import type { FeatureId } from '../../core/features';
 
 export type ResumeInstead = { readonly kind: 'job'; readonly jobId: string } | { readonly kind: 'guide'; readonly id: string };
@@ -49,9 +50,8 @@ export class FeatureActivationModal extends Modal {
 
         this.section(a.addsHeading, plan.adds.map((d) => actionName(t, d.id)));
         if (plan.also.length > 0) this.section(a.alsoHeading, plan.also.map(label));
-        this.section(a.setupHeading, plan.setup.length > 0
-            ? plan.setup.map((d) => a.setupStep.replace('{action}', actionName(t, d.id)))
-            : [a.setupNone]);
+        const left = this.stepsLeft(plan);
+        this.section(a.setupHeading, left.length > 0 ? left : [a.setupNone]);
 
         if (plan.blocked === 'desktop-only') {
             contentEl.createEl('p', { cls: 'mod-warning', text: a.desktopOnly.replace('{feature}', label(feature)) });
@@ -67,6 +67,15 @@ export class FeatureActivationModal extends Modal {
             // Focus the primary action; Obsidian's modal traps focus and returns it on close.
             window.setTimeout(() => turnOn.buttonEl.focus(), 0);
         }
+    }
+
+    /** What is still to do once it is on: the steps of the feature guide, and the set-up action of a feature that has no step there. */
+    private stepsLeft(plan: ActivationPlan): string[] {
+        const { t, settings, aiFacts } = this.plugin;
+        const steps = isGuideItem(plan.feature)
+            ? setUpSteps(t, { settings: { ...settings, featureFlags: plan.flags }, facts: aiFacts.current() }, plan.feature).steps.filter((s) => !s.done).map((s) => s.name)
+            : [];
+        return steps.length > 0 ? steps : plan.setup.map((d) => t.activation.setupStep.replace('{action}', () => actionName(t, d.id)));
     }
 
     private section(heading: string, items: readonly string[]): void {

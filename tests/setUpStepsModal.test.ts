@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async (orig) => { const h = await import('./helpers/domObsidian'); return { ...h.domObsidian(await orig() as object), Setting: h.DomSetting }; });
-const h = vi.hoisted(() => ({ facts: null as unknown, opened: [] as string[], reloaded: 0, fail: false, file: null as unknown, onOpen: [] as ((x: unknown) => void)[] }));
+const h = vi.hoisted(() => ({ facts: null as unknown, opened: [] as string[], reloaded: 0, fail: false, file: null as unknown, onOpen: [] as ((x: unknown) => void)[], onCreate: [] as ((x: unknown) => void)[] }));
 vi.mock('../src/services/aiJobFacts', async (orig) => ({ ...await orig<typeof import('../src/services/aiJobFacts')>(), readAiFacts: async () => (h.facts ? { ok: true, value: h.facts } : { ok: false, error: 'x' }) }));
 vi.mock('../src/utils/noticeUtils', async (orig) => ({
     ...await orig<typeof import('../src/utils/noticeUtils')>(),
@@ -28,10 +28,12 @@ const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await n
 
 async function openFor(id: GuideItemId, on: Partial<Record<FeatureId, boolean>> = {}, over: Partial<AIOrganiserSettings> = {}, save: () => Promise<void> = async () => undefined, newNotes = false) {
     const settings = { ...structuredClone(DEFAULT_SETTINGS), ...over, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, ...on } };
-    const run = vi.fn(), unload: (() => void)[] = [];
+    const run = vi.fn();
+    const children = new Set<{ unload(): void }>();
     const plugin = {
         t: en, settings, manifest: { id: 'ai-organiser' }, featureReloadPending: false, saveSettings: vi.fn(save), openWelcome: () => { h.opened.push('welcome'); },
-        register: (f: () => void) => { unload.push(f); }, app: { vault: { getAllFolders: () => [] }, workspace: { getActiveFile: () => h.file, on: (_: string, f: (x: unknown) => void) => { h.onOpen.push(f); return f; }, offref: (f: unknown) => { h.onOpen = h.onOpen.filter((g) => g !== f); } },
+        addChild: (c: { unload(): void }) => { children.add(c); }, removeChild: (c: { unload(): void }) => { if (children.delete(c)) c.unload(); },
+        app: { vault: { getAllFolders: () => [], on: (_: string, f: (x: unknown) => void) => { h.onCreate.push(f); return f; }, offref: (f: unknown) => { h.onCreate = h.onCreate.filter((g) => g !== f); } }, workspace: { getActiveFile: () => h.file, on: (_: string, f: (x: unknown) => void) => { h.onOpen.push(f); return f; }, offref: (f: unknown) => { h.onOpen = h.onOpen.filter((g) => g !== f); } },
             ...(newNotes ? { commands: { commands: { 'file-explorer:new-file': {} }, executeCommandById: () => { h.opened.push('new-note'); return true; } } } : {}) },
         registerEvent: () => undefined,
     };
@@ -40,10 +42,10 @@ async function openFor(id: GuideItemId, on: Partial<Record<FeatureId, boolean>> 
     await settle();
     const main = (): HTMLButtonElement | null => modal.contentEl.querySelector<HTMLButtonElement>('button.mod-cta');
     const press = async (): Promise<void> => { main()!.click(); await settle(); };
-    return { modal, plugin, settings, run, unload, main, press, text: () => modal.contentEl.textContent ?? '' };
+    return { modal, plugin, settings, run, children, main, press, text: () => modal.contentEl.textContent ?? '' };
 }
 
-beforeEach(() => { installObsidianDomShims(); clearMockNotices(); Object.assign(h, { facts: facts('claude'), opened: [], reloaded: 0, fail: false, file: {}, onOpen: [] }); });
+beforeEach(() => { installObsidianDomShims(); clearMockNotices(); Object.assign(h, { facts: facts('claude'), opened: [], reloaded: 0, fail: false, file: {}, onOpen: [], onCreate: [] }); });
 afterEach(() => { document.body.replaceChildren(); });
 
 describe('the way to a thing', () => {
@@ -85,11 +87,25 @@ describe('the way to a thing', () => {
         await w.press();
         expect(h.opened).toEqual(['new-note']);
         expect(w.run).not.toHaveBeenCalled();
-        for (const f of [...h.onOpen]) f({});
-        for (const f of [...h.onOpen]) f({});
+        const say = (to: ((x: unknown) => void)[], path: string): void => { for (const f of [...to]) f({ path }); };
+        say(h.onOpen, 'Another.md');
+        say(h.onCreate, 'Untitled.md');
+        say(h.onOpen, 'Another.md');
+        await settle();
+        expect(w.run).not.toHaveBeenCalled();
+        say(h.onOpen, 'Untitled.md');
+        say(h.onOpen, 'Untitled.md');
         await settle();
         expect(w.run).toHaveBeenCalledTimes(1);
         expect(w.run).toHaveBeenCalledWith('smart-summarize');
+    });
+    it('offers the button again when a note is open by now', async () => {
+        h.file = null;
+        const w = await openFor('translate');
+        h.file = {};
+        window.dispatchEvent(new Event('focus'));
+        await settle();
+        expect(w.main()!.textContent).toBe(actionName(en, 'smart-translate'));
     });
     it('looks again when a window on top of it is gone', async () => {
         const w = await openFor('newsletter', { newsletter: true });
@@ -152,9 +168,10 @@ describe('the way to a thing', () => {
     });
     it('goes away with the plugin, and draws nothing after that', async () => {
         const w = await openFor('youtube');
-        for (const f of w.unload) f();
+        for (const c of [...w.children]) c.unload();
         window.dispatchEvent(new Event('focus'));
         await settle();
         expect(w.text()).toBe('');
+        expect(w.children.size).toBe(0);
     });
 });

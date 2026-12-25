@@ -289,7 +289,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public waitingStore: WaitingStore | null = null;
     /** What the text of the notes seen this session says, for the menus. */
     private readonly textMarks = new TextMarks();
-    private readonly aiFacts = new AiFactsSnapshot(() => readAiFacts(this));
+    readonly aiFacts = new AiFactsSnapshot(() => readAiFacts(this));
     private lastUpkeepKey = '';
     /** Keeps the read-only connector's scope file true to the settings (created on first use) */
     private connectorScope: ScopePublisher | null = null;

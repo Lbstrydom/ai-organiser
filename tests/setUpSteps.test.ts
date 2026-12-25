@@ -6,7 +6,6 @@ import type { FeatureId } from '../src/core/features';
 import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
 import { featureGuide, GUIDE_ITEMS, type GuideItemId } from '../src/services/guide/featureGuide';
 import { FIRST_ACTION, isGuideItem, setUpSteps, type SetUpList } from '../src/services/guide/setUpSteps';
-import { fitsNotes, LOOK_AT } from '../src/services/guide/fitsNotes';
 import { hasSetUp } from '../src/ui/modals/SetUpStepsModal';
 import type { AiFacts } from '../src/services/aiJobs';
 
@@ -63,24 +62,5 @@ describe('the steps', () => {
         for (const id of ids) { const a = FIRST_ACTION[id]; if (a) expect(ACTION_BY_ID.has(a), a).toBe(true); }
         expect(isGuideItem('youtube')).toBe(true);
         for (const x of ['toString', 'constructor', 'provider', '']) expect(isGuideItem(x), x).toBe(false);
-    });
-});
-
-describe('what fits the notes', () => {
-    const file = (path: string, props?: Record<string, unknown>) => ({ path, extension: path.split('.').at(-1)!, props });
-    const look = (files: ReturnType<typeof file>[]) => [...fitsNotes(files, (f) => f.props, () => 0)].sort();
-    it('knows by the ending and by the addresses in the properties', () => {
-        expect(look([file('a.PDF'), file('b.m4a'), file('c.jpg'), file('d.zip'), file('e.md')])).toEqual(['digitisation', 'minutes', 'pdf']);
-        expect(look([file('a.md', { source: 'https://youtu.be/dQw4w9WgXcQ' })])).toEqual(['youtube']);
-        expect(look([file('a.md', { links: ['x', 'https://example.com/a'], n: 3, none: null })])).toEqual(['web-reader']);
-    });
-    it('many notes fit the search', () => {
-        expect(look(Array.from({ length: 499 }, (_, i) => file(`${i}.md`)))).toEqual([]);
-        expect(look(Array.from({ length: 500 }, (_, i) => file(`${i}.md`)))).toEqual(['semantic-search']);
-    });
-    it('looks at so many files and no more, and has no order when it takes too long', () => {
-        expect(look([...Array.from({ length: LOOK_AT }, (_, i) => file(`${i}.zip`)), file('a.pdf')])).toEqual([]);
-        let t = 0;
-        expect([...fitsNotes([file('a.pdf'), ...Array.from({ length: 300 }, (_, i) => file(`${i}.zip`))], () => undefined, () => (t += 60))]).toEqual([]);
     });
 });

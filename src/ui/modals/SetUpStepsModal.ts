@@ -3,7 +3,7 @@
  * still open. The steps are worked out from the settings each time (`setUpSteps.ts`). No other window reports back: this list stays under the
  * window that a step opens and looks again when that one is gone, so a step whose window was cancelled is simply still open.
  */
-import { ButtonComponent, Modal, Notice, Setting, type App } from 'obsidian';
+import { ButtonComponent, Component, Modal, Notice, Setting, type App } from 'obsidian';
 import { openAgentIndexSetup } from '../../commands/agentIndexCommands';
 import { openCloudInventorySetup } from '../../commands/cloudInventoryCommands';
 import { openInboxSweepSetup, openTasksSetup } from '../../commands/inboxSweepCommands';
@@ -57,12 +57,15 @@ export class SetUpStepsModal extends Modal {
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly id: GuideItemId, private readonly run: (actionId: string) => void) {
         super(app);
-        // A reload ends the plugin this list belongs to; it opens again by itself afterwards
-        plugin.register(() => this.close());
     }
 
     onOpen(): void {
         this.contentEl.addClass('ai-organiser-set-up-steps');
+        // A reload ends the plugin this list belongs to; it opens again by itself afterwards
+        const life = new Component();
+        life.register(() => { if (this.look) this.close(); });
+        this.plugin.addChild(life);
+        this.cleanups.push(() => this.plugin.removeChild(life));
         const around = this.containerEl.parentElement;
         const view = this.contentEl.ownerDocument.defaultView;
         if (around) {
@@ -99,7 +102,7 @@ export class SetUpStepsModal extends Modal {
         if (this.look !== look) return;
         const list = setUpSteps(this.plugin.t, { settings: this.plugin.settings, facts: facts?.ok ? facts.value : null, existingFolders: foldersOf(this.app.vault) }, this.id);
         // The same as before: the person keeps their place
-        const now = JSON.stringify([list.steps, this.plugin.featureReloadPending]);
+        const now = JSON.stringify([list.steps, this.plugin.featureReloadPending, this.app.workspace.getActiveFile() !== null, this.canMakeNote()]);
         if (now === this.shown) return;
         this.shown = now;
         this.draw(list);
@@ -149,15 +152,23 @@ export class SetUpStepsModal extends Modal {
 
     /** Obsidian makes and opens the note, where and with the name that the person has set; the action follows when it is open. */
     private runInNewNote(action: string): void {
-        const { workspace } = this.app;
+        const { vault, workspace } = this.app;
+        let made: string | null = null;
+        const stop = (): void => { vault.offref(created); workspace.offref(opened); window.clearTimeout(late); };
+        const failed = (): void => { stop(); this.sayFailed(); };
+        const created = vault.on('create', (file) => { made ??= file.path; });
+        // Another note can open meanwhile: only the one just made is written in
         const opened = workspace.on('file-open', (file) => {
-            if (!file) return;
-            workspace.offref(opened);
+            if (!file || file.path !== made) return;
+            stop();
             window.setTimeout(() => this.run(action), 0);
         });
-        this.plugin.registerEvent(opened);
-        window.setTimeout(() => workspace.offref(opened), 5000);
-        this.obsidianCommands?.executeCommandById(NEW_NOTE);
+        const late = window.setTimeout(failed, 5000);
+        if (!this.obsidianCommands?.executeCommandById(NEW_NOTE)) failed();
+    }
+
+    private sayFailed(): void {
+        new Notice(formatGuidance(describeError(this.plugin.t, 'set-up-step-failed')), 8000);
     }
 
     /** The one thing to do now, ready for Enter. */
@@ -167,7 +178,7 @@ export class SetUpStepsModal extends Modal {
             this.busy = true;
             void Promise.resolve().then(click).catch((e: unknown) => {
                 logger.error('Guide', `A step of ${this.id} could not be opened`, e);
-                new Notice(formatGuidance(describeError(this.plugin.t, 'set-up-step-failed')), 8000);
+                this.sayFailed();
             }).finally(() => { this.busy = false; });
         });
         window.setTimeout(() => { if (button.buttonEl.isConnected) button.buttonEl.focus(); }, 0);

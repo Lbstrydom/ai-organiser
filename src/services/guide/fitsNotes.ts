@@ -7,6 +7,8 @@ import type { GuideItemId } from './featureGuide';
 
 /** So many files are looked at: the whole of nearly every vault. Obsidian does not always give them in the same order, so a smaller number would find other things each time. */
 export const LOOK_AT = 20_000;
+/** Of a long list in one property, so many. */
+const IN_A_LIST = 50;
 /** Only for a computer that stands still: then there is no order of its own. */
 const TOO_LONG_MS = 50;
 /** From here on, finding a note by its words alone gets hard. */
@@ -35,7 +37,7 @@ export function fitsNotes<F extends LookedAt>(files: readonly F[], propertiesOf:
         if (++notes === MANY_NOTES) fits.add('semantic-search');
         if (fits.has('youtube') && fits.has('web-reader')) continue;
         for (const value of Object.values(propertiesOf(file) ?? {})) {
-            for (const text of Array.isArray(value) ? value as unknown[] : [value]) {
+            for (const text of Array.isArray(value) ? (value as unknown[]).slice(0, IN_A_LIST) : [value]) {
                 if (typeof text === 'string' && /^https?:\/\//i.test(text)) fits.add(isYouTubeUrl(text) ? 'youtube' : 'web-reader');
             }
         }
