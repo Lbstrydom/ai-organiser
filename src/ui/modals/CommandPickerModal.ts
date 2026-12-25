@@ -14,8 +14,8 @@ import type { Translations } from '../../i18n/types';
 import type { ActionSearch } from '../../core/actionSearch';
 import type { FeatureId } from '../../core/features';
 import { ACTIONS } from '../../core/actionRegistry';
-import { favouriteIds, withFavourite, withoutFavourite } from '../../core/favourites';
-import { saveSettingsData } from '../../core/pluginDataStore';
+import { favouriteIds } from '../../core/favourites';
+import { toggleFavourite } from '../changeFavourites';
 import { featureToActivate } from '../../services/featureActivation';
 import { isFeatureEnabled } from '../../services/featureService';
 import { openSettingsPage, openSettingsSection } from '../../utils/noticeUtils';
@@ -64,7 +64,6 @@ export class CommandPickerModal extends Modal {
     private context: RequirementContext | null = null;
     private focusTimer: number | null = null;
     /** Stars are saved one after the other. */
-    private saving: Promise<void> = Promise.resolve();
 
     private boxEl!: HTMLElement;
     private inputEl!: HTMLInputElement;
@@ -564,21 +563,7 @@ export class CommandPickerModal extends Modal {
     // ── Favourites ───────────────────────────────────────────────────────────────────────
 
     private toggleStar(id: string): void {
-        const { settings } = this.plugin;
-        const ids = favouriteIds(settings);
-        const at = ids.indexOf(id);
-        settings.pickerPinnedCommandIds = at < 0 ? withFavourite(ids, id) : withoutFavourite(ids, id);
-        this.redraw();
-        this.saving = this.saving.then(async () => {
-            try { await saveSettingsData(this.plugin, settings); } catch (e) {
-                logger.warn('UI', 'A favourite could not be saved', e);
-                // Only this change is taken back, so one made after it stays
-                const now = favouriteIds(settings);
-                settings.pickerPinnedCommandIds = at < 0 ? withoutFavourite(now, id) : withFavourite(now, id, at);
-                if (this.contentEl.isConnected && this.contentEl.childElementCount > 0) this.redraw();
-                new Notice(this.t.pluginMenu.window.starFailed, 10000);
-            }
-        });
+        void toggleFavourite(this.plugin, id, () => { if (this.contentEl.isConnected && this.contentEl.childElementCount > 0) this.redraw(); });
     }
 
     // ── Choosing ─────────────────────────────────────────────────────────────────────────

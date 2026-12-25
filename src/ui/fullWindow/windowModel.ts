@@ -135,9 +135,9 @@ function actionRow(def: ActionDef, input: WindowInput, isEnabled: (feature: Feat
         icon: def.icon,
         feature: def.feature,
         stage: def.stage,
-        // Asked again when it is chosen: the feature may have been turned off since the window was opened
+        // The rows show what was on when the window opened. Asked again when one is chosen: that may have changed since
         callback: () => (off() ? input.onActivate?.(def.id) : input.execute(`ai-organiser:${def.id}`)),
-        get featureOff() { return off(); },
+        featureOff: off(),
         requires: def.requires,
         description: t.modals.commandPicker.descriptions[def.descKey] || def.descFallback,
         words,

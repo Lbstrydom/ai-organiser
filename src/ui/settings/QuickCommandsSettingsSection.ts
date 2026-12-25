@@ -1,5 +1,6 @@
 import { App, ButtonComponent, FuzzySuggestModal, Setting } from 'obsidian';
-import { favouriteIds, withFavourite, withoutFavourite } from '../../core/favourites';
+import { favouriteIds } from '../../core/favourites';
+import { removeAllFavourites, toggleFavourite } from '../changeFavourites';
 import { ACTION_BY_ID, actionName } from '../../core/actionRegistry';
 import { actionChoices } from '../fullWindow/windowModel';
 import { BaseSettingSection } from './BaseSettingSection';
@@ -21,12 +22,9 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
         host.empty();
         const t = this.plugin.t.settings.interface;
         const { settings } = this.plugin;
-        // Read again at every change: a star may have been set in the full window meanwhile
-        const change = (next: (ids: readonly string[]) => string[]): void => {
-            settings.pickerPinnedCommandIds = next(favouriteIds(settings));
-            void this.plugin.saveSettings();
-            this.renderList(host);
-        };
+        const redraw = (): void => this.renderList(host);
+        /** A star may have been set in the full window meanwhile: nothing is done twice */
+        const toggle = (id: string, on: boolean): void => { if (favouriteIds(settings).includes(id) === on) redraw(); else void toggleFavourite(this.plugin, id, redraw); };
         const ids = favouriteIds(settings);
 
         // One whose own setting is off now still has its row, so that it can be removed. Only an action that no longer exists has none.
@@ -39,16 +37,16 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
                 const row = rows.createDiv({ cls: 'ai-organiser-pinned-row' });
                 row.createSpan({ cls: 'ai-organiser-pinned-row-name', text: name });
                 row.createEl('button', { cls: 'ai-organiser-pinned-row-remove', text: '×', attr: { type: 'button', 'aria-label': t.pinnedRemoveAria.replace('{name}', () => name) } })
-                    .addEventListener('click', () => change((now) => withoutFavourite(now, id)));
+                    .addEventListener('click', () => toggle(id, false));
             }
         }
 
         const actions = host.createDiv({ cls: 'ai-organiser-pinned-actions' });
         new ButtonComponent(actions).setButtonText(t.pinnedAddButton).onClick(() => {
             const free = actionChoices(this.plugin.t, settings).filter((a) => !ids.includes(a.id));
-            new FavouriteChooser(this.plugin.app, free, t.pinnedPickerPlaceholder, ({ id }) => change((now) => withFavourite(now, id))).open();
+            new FavouriteChooser(this.plugin.app, free, t.pinnedPickerPlaceholder, ({ id }) => toggle(id, true)).open();
         });
-        if (known.length > 0) new ButtonComponent(actions).setButtonText(t.pinnedResetButton).onClick(() => change(() => []));
+        if (known.length > 0) new ButtonComponent(actions).setButtonText(t.pinnedResetButton).onClick(() => { void removeAllFavourites(this.plugin, redraw); });
     }
 }
 
