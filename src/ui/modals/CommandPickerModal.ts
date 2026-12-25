@@ -300,10 +300,12 @@ export class CommandPickerModal extends Modal {
     /** The same page again, on the same row and at the same height. */
     private redraw(): void {
         const { scrollTop } = this.listEl;
-        const key = this.drawn[this.active]?.key;
+        const { key, row } = this.drawn[this.active] ?? {};
         const star = this.onStar;
         this.draw();
-        const at = this.drawn.findIndex((d) => d.key === key);
+        const exact = this.drawn.findIndex((d) => d.key === key);
+        // Its part may have another name now: the first favourite of one's own takes the place of those to start with
+        const at = exact >= 0 ? exact : this.drawn.findIndex((d) => d.row.command.id === row?.command.id);
         // A row that left (a favourite that is none any more): the next one now stands in its place, or else the one before
         this.activate(at >= 0 ? at : Math.min(this.active, this.drawn.length - 1), star);
         this.listEl.scrollTop = scrollTop;
@@ -319,7 +321,8 @@ export class CommandPickerModal extends Modal {
                 this.drawPage();
                 return;
             }
-            const back = this.before.length > 0 ? [{ title: null, rows: [this.backRow()] }] : [];
+            // A page that was opened from another one says which it is
+            const back = this.before.length > 0 ? [{ title: pageName(this.model, this.page), rows: [this.backRow()] }] : [];
             this.drawParts([...back, ...parts]);
         } catch (e) {
             logger.error('UI', `A page of the full window could not be shown: ${this.page}`, e);
@@ -425,7 +428,7 @@ export class CommandPickerModal extends Modal {
         if (description) text.createEl('span', { text: description, cls: 'ai-organiser-command-picker-description' });
         if (row.from) cell.createEl('span', { cls: 'ai-organiser-command-picker-from', text: row.from });
         if (row.go) setIcon(cell.createEl('span', { cls: 'ai-organiser-command-picker-chevron', attr: { 'aria-hidden': 'true' } }), 'chevron-right');
-        const star = row.star ? this.drawStar(el, row.star, c.name, at, stars.has(row.star)) : null;
+        const star = row.star ? this.drawStar(el, row.star, this.model.actions.get(row.star)?.name ?? c.name, at, stars.has(row.star)) : null;
         this.drawn.push({ row, key, el, name: cell, star });
         this.rowCleanups.push(
             listen(el, 'click', () => this.choose(at)),
@@ -451,7 +454,7 @@ export class CommandPickerModal extends Modal {
         if (c.featureOff) return { icon: 'power', text: cp.chipFeatureOff, gated: false };
         const met = this.checked(c, ctx);
         if (!met.met) return { icon: met.chipIcon!, text: met.chipText!, reason: met.reason, gated: true };
-        return c.otherKind && this.query.trim() ? { icon: 'file-question', text: cp.chipOtherKind, reason: cp.reasonOtherKind, gated: false } : null;
+        return c.otherKind ? { icon: 'file-question', text: cp.chipOtherKind, reason: cp.reasonOtherKind, gated: false } : null;
     }
 
     private checked(c: PickerCommand, ctx: RequirementContext): RequirementState {

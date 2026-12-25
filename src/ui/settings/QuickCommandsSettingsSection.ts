@@ -46,7 +46,7 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
             const free = actionChoices(this.plugin.t, settings).filter((a) => !ids.includes(a.id));
             new FavouriteChooser(this.plugin.app, free, t.pinnedPickerPlaceholder, ({ id }) => toggle(id, true)).open();
         });
-        if (known.length > 0) new ButtonComponent(actions).setButtonText(t.pinnedResetButton).onClick(() => { void changeFavourites(this.plugin, () => [], redraw); });
+        if (known.length > 0) new ButtonComponent(actions).setButtonText(t.pinnedResetButton).onClick(() => { void changeFavourites(this.plugin, (now) => now.filter((id) => !ACTION_BY_ID.has(id)), redraw); });
     }
 }
 

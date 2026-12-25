@@ -6563,7 +6563,7 @@ export interface Translations {
         forms: Readonly<Record<string, string>>;
         /** What the full window was opened for. */
         forThis: { note: string; folder: string; files: string; text: string; file: string };
-        window: { openFirst: string; nothingForThis: string; everythingElse: string; favourites: string; toStartWith: string; allActions: string; alsoHere: string; setUp: string; moreYouCanDo: string; jobs: string; places: string;
+        window: { openFirst: string; nothingForThis: string; allOn: string; notForThis: string; everythingElse: string; favourites: string; toStartWith: string; allActions: string; alsoHere: string; setUp: string; moreYouCanDo: string; jobs: string; places: string;
             back: string; backTo: string; failed: string; tryAgain: string; star: string; starFailed: string; rows: string; waiting: string; waitingAria: string; notNow: string };
         offer: { title: string; off: string; ready: string; turnOn: string; settings: string; hide: string; hiddenOff: string; hiddenSetup: string; cancel: string; unknown: string };
         staleTarget: string;

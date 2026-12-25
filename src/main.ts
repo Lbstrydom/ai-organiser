@@ -2198,10 +2198,11 @@ export default class AIOrganiserPlugin extends Plugin {
                     return;
                 }
             }
-            const { commands } = this.app as App & { commands: { commands?: Record<string, unknown>; executeCommandById: (id: string) => void } };
+            const { commands } = this.app as App & { commands: { commands?: Record<string, unknown>; executeCommandById: (id: string) => unknown } };
             // A favourite of a setting that is off now, or a feature turned off behind this window
             if (commands.commands && !(commandId in commands.commands)) { new Notice(this.t.pluginMenu.window.notNow, 6000); return; }
-            commands.executeCommandById(commandId);
+            // Registered, but not for what is open: without a word the window would just close
+            if (commands.executeCommandById(commandId) === false) new Notice(this.t.pluginMenu.window.notForThis, 8000);
         };
         const model = buildWindow({
             t: this.t,

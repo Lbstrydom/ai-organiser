@@ -168,7 +168,8 @@ function contextRow(item: PickerContextItem, actions: ReadonlyMap<string, Picker
             ...(description ? { description } : {}),
             // Its name everywhere else finds it too
             ...(leaf ? { words: [leaf.name, ...(leaf.words ?? [])], aliases: leaf.aliases ?? [], sameAs: leaf.id } : {}),
-            ...(leaf?.ai ? { ai: leaf.ai } : {}),
+            // One that is missing something says so itself when it is chosen, the first thing first
+            ...(leaf?.ai && !item.missing ? { ai: leaf.ai } : {}),
             ...(item.missing && leaf ? { unsearched: true as const } : {}),
         },
     };

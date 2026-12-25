@@ -218,12 +218,8 @@ export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): vo
                 );
 
                 const statusNotice = new Notice(plugin.t.messages.findingRelatedNotesDetailed, 0);
-                const related = await ragService.getRelatedNotes(
-                    file,
-                    content,
-                    plugin.settings.relatedNotesCount || 15
-                );
-                statusNotice.hide();
+                const related = await ragService.getRelatedNotes(file, content, plugin.settings.relatedNotesCount || 15)
+                    .finally(() => statusNotice.hide());
 
                 if (related.length === 0) {
                     new Notice(plugin.t.messages.noRelatedNotes);

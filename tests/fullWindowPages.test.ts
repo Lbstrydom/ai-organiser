@@ -130,7 +130,7 @@ describe('more you can do', () => {
         const order = PLACES.map((p) => en.settingsPages.pages[p.id].name);
         expect(parts.map((p) => order.indexOf(p.title!))).toEqual(parts.map((p) => order.indexOf(p.title!)).sort((a, b) => a - b));
         for (const r of parts.flatMap((p) => p.rows)) expect(r.command.featureOff, r.command.id).toBe(true);
-        expect(pageRows('off', windowOf())).toEqual([]);
+        expect(pageRows('off', windowOf())).toEqual([{ title: null, rows: [], text: w.allOn }]);
     });
     it('every feature that has an action can be turned on from there', () => {
         const m = windowOf({ settings: ALL_OWN, isEnabled: () => false });

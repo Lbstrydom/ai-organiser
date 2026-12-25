@@ -77,7 +77,10 @@ export function pageRows(page: PageId, m: WindowModel): WindowPart[] {
         case 'note': return [...noteRows(m), ...(m.context?.rows.length ? restRows(m) : favouriteRows(m))];
         case 'more': return restRows(m);
         case 'favourites': return favouriteRows(m);
-        case 'off': return PLACES.flatMap((p) => some(p.id, offRows(m, p.id)).map((part) => ({ ...part, title: placeName(m, p.id) })));
+        case 'off': {
+            const parts = PLACES.flatMap((p) => some(placeName(m, p.id), offRows(m, p.id)));
+            return parts.length > 0 ? parts : [{ title: null, rows: [], text: m.t.pluginMenu.window.allOn }];
+        }
         default: return some(null, m.jobs.map((command) => ({ command })));
     }
 }

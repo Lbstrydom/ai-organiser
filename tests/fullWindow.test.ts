@@ -407,3 +407,29 @@ describe('the pages', () => {
         expect(new Set(rows().map((r) => r.querySelector('[role="gridcell"]')!.id)).size).toBe(rows().length);
     });
 });
+
+describe('after the last review', () => {
+    const rowEl = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-row="${id}"]`)!;
+    const starOf = (id: string): HTMLElement => rowEl(id).querySelector<HTMLElement>('.ai-organiser-command-picker-star')!;
+    it('a page of choices says of what, and a star there has the whole name of its action', () => {
+        openWith({}, { page: 'place:notes' });
+        rowEl('page:entry:keep-for-later').click();
+        expect(document.querySelector('.ai-organiser-picker-part-title')!.textContent).toBe(en.pluginMenu.entries['keep-for-later']);
+        expect(starOf('quick-add-url-pending').getAttribute('aria-label')).toContain(en.commands.quickAddUrlPending);
+    });
+    it('the first star of all leaves the same row active, although its part has another name now', async () => {
+        Platform.isPhone = true;
+        openWith();
+        const cell = rowEl('record-audio').querySelector<HTMLElement>('.ai-organiser-command-picker-star-cell')!;
+        cell.click();
+        await vi.runAllTimersAsync();
+        expect(document.getElementById(input().getAttribute('aria-activedescendant')!)!.closest('[data-row]')!.getAttribute('data-row')).toBe('record-audio');
+    });
+    it('a row that is missing something does what it says, not what its AI needs', () => {
+        const ran = vi.fn(), need = vi.fn();
+        openWith({ aiNeed: () => 'An AI', onAiNeed: need, context: { kind: 'note', label: 'a.md', items: [{ id: 'enhance-note', title: 'Turn on X', icon: 'power', run: ran, missing: 'off' } as never] } });
+        rowEl('context:enhance-note').click();
+        expect(ran).toHaveBeenCalledOnce();
+        expect(need).not.toHaveBeenCalled();
+    });
+});
