@@ -11274,10 +11274,11 @@
 .ai-organiser-meeting-all { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); margin-block: var(--size-2-3); color: var(--text-muted); }
 .ai-organiser-meeting-all > label { margin-inline-end: auto; }
 .ai-organiser-meeting-cleared { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); margin-block: var(--size-4-2); color: var(--text-muted); overflow-wrap: anywhere; }
-.ai-organiser-meeting-footer { display: flex; flex: none; flex-wrap: wrap; gap: var(--size-4-2); justify-content: flex-end; margin-top: var(--size-4-2); padding-top: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); background: var(--background-primary); }
+.ai-organiser-meeting-footer { display: flex; flex: none; flex-wrap: wrap; gap: var(--size-4-2); justify-content: flex-end; margin-top: var(--size-4-2); padding-top: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); }
 .is-mobile .ai-organiser-meeting-review { width: 100%; }
-.is-mobile .ai-organiser-meeting-row { align-items: center; }
-.is-mobile .ai-organiser-meeting-row > input[type=checkbox] { flex: none; width: 24px; height: 24px; margin: 10px; }
+.is-mobile .ai-organiser-meeting-row { align-items: flex-start; }
+.is-mobile .ai-organiser-meeting-row > input[type=checkbox] { --checkbox-size: 24px; margin: 10px; }
+.is-mobile .ai-organiser-meeting-row > input[type=checkbox] + .ai-organiser-meeting-body > .ai-organiser-meeting-text { padding-block-start: 10px; }
 
 /* Plaud setup window */
 .ai-organiser-plaud-setup-step { margin-bottom: var(--size-4-3); }
