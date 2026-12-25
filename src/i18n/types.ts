@@ -3116,7 +3116,6 @@ export interface Translations {
             navigateHint: string;
             selectHint: string;
             closeHint: string;
-            emptyState: string;
             // Output-anchored category labels (locked 2026-05-01)
             // Pinned favourites cross-cut; the 5 stage categories use `t.workflowStages.*`.
             categoryPinned: string;
@@ -3128,6 +3127,17 @@ export interface Translations {
             categorySetup: string;
             availableTitle: string;
             availableDesc: string;
+            /** Heading of what the search finds that is on, but misses something */
+            partNotReady: string;
+            partOff: string;
+            chipOtherKind: string;
+            reasonOtherKind: string;
+            categorySettings: string;
+            /** Heading above settings that no longer exist */
+            partGone: string;
+            turnsOn: string;
+            opensSettings: string;
+            noMatch: string;
             chipFeatureOff: string;
             featureOffAria: string;
             stageFilterLabel: string;

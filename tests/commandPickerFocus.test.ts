@@ -14,7 +14,7 @@ vi.mock('obsidian', async (orig) => {
         onOpen(): void { /* the picker's own */ }
         onClose(): void { /* the picker's own */ }
     }
-    return { ...real, Modal: DomModal, prepareFuzzySearch: () => () => ({ score: 0, matches: [] }) };
+    return { ...real, Modal: DomModal, prepareFuzzySearch: () => () => null };
 });
 
 import { en } from '../src/i18n/en';
@@ -129,5 +129,45 @@ describe('command picker layout', () => {
         expect(rule('ai-organiser-command-picker-box')).toMatch(/overflow: clip/);
         expect(rule('ai-organiser-command-picker-list')).toMatch(/position: relative/);
         expect(css).toMatch(/\.is-mobile \.ai-organiser-command-picker-container \{[^}]*--keyboard-height/);
+    });
+});
+
+describe('what is typed in the search box', () => {
+    const type = (text: string): void => { input().value = text; input().dispatchEvent(new Event('input', { bubbles: true })); vi.runAllTimers(); };
+    const list = (): HTMLElement => document.querySelector<HTMLElement>('#picker-listbox')!;
+    const parts = (): Array<string | undefined> => Array.from(list().querySelectorAll<HTMLElement>('[role="group"]')).map((g) => g.querySelector('.ai-organiser-picker-part-title')?.textContent ?? undefined);
+    const chosen = (): HTMLElement | null => list().querySelector<HTMLElement>('.is-selected');
+    const cp = en.modals.commandPicker;
+
+    it('shows what works, what is turned off and the settings, each under its heading and in that order', () => {
+        openPicker();
+        type('kindle');
+        expect(parts().filter((p) => p !== cp.partNotReady)).toEqual([cp.partOff, cp.categorySettings].filter((p) => parts().includes(p)));
+        expect(parts()).toContain(cp.partOff);
+        for (const row of Array.from(list().querySelectorAll('[role="option"]'))) expect(row.textContent).toMatch(/kindle/i);
+    });
+
+    it('the arrows go from row to row past the headings, down to the last one', () => {
+        openPicker();
+        type('note');
+        const rows = list().querySelectorAll('.ai-organiser-command-picker-item');
+        expect(parts().length).toBeGreaterThan(0);
+        for (let i = 1; i < rows.length; i++) input().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(chosen()).toBe(rows[rows.length - 1]);
+        expect(list().querySelectorAll('.is-selected')).toHaveLength(1);
+    });
+
+    it('says that nothing was found, with the words as typed', () => {
+        openPicker();
+        type('zz$&zz');
+        expect(list().textContent).toBe(cp.noMatch.replace('{query}', () => 'zz$&zz'));
+    });
+
+    it('a cleared box, or only spaces, shows the window as it was', () => {
+        openPicker();
+        const before = list().textContent;
+        type('note');
+        type('   ');
+        expect(list().textContent).toBe(before);
     });
 });

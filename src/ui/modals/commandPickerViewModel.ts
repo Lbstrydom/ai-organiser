@@ -8,6 +8,7 @@ import type { CommandCategory, PickerCommand } from './CommandPickerModal';
 import type { FeatureId } from '../../core/features';
 import type { WorkflowStage } from '../../core/workflowStages';
 import { actionFeatureOn } from '../../core/actionAvailability';
+import { ActionSearch, type LooseMatch } from '../../core/actionSearch';
 
 /** Predicate: is the feature owning a leaf enabled? Supplied by the modal. */
 export type FeatureLeafPredicate = (feature: FeatureId) => boolean;
@@ -51,14 +52,8 @@ export interface VisibleItem {
 	categoryId: string;
 	/** Set for sub-leaf items — the parent group's stable ID */
 	parentGroupId?: string;
-	/** Parent group name for breadcrumb display in search results */
-	parentGroupName?: string;
 	/** 0 = top-level, 1 = sub-command */
 	depth: number;
-	/** Pre-built searchable text (name + aliases + description + category + parent group) */
-	searchText: string;
-	/** Fuzzy match score — only set during search mode */
-	score?: number;
 	/** True for `category-header` rows when the category is expanded. */
 	categoryExpanded?: boolean;
 	/** Number of leaf descendants — shown next to the category-header label. */
@@ -97,48 +92,20 @@ export function flattenSingleChildGroups(categories: CommandCategory[]): Command
 }
 
 /**
- * Build the searchable text for a command.
- * Includes: name, aliases, description, category, and parent group name.
- */
-function buildSearchText(
-	cmd: PickerCommand,
-	categoryName: string,
-	parentGroupName?: string
-): string {
-	const parts = [cmd.name];
-	if (cmd.aliases) parts.push(...cmd.aliases);
-	if (cmd.description) parts.push(cmd.description);
-	parts.push(categoryName);
-	if (parentGroupName) parts.push(parentGroupName);
-	return parts.join(' ');
-}
-
-/**
- * Derive the visible item list from commands, expansion state, and search query.
- *
- * Browse mode (query empty): tree with expandable groups.
- * Search mode (query non-empty): flat list of matching leaf commands only.
- *
- * @param fuzzyMatcher - A prepared fuzzy search function from Obsidian's `prepareFuzzySearch(query)`.
- *   Pass `null` for browse mode (empty query).
+ * The list while nothing is typed: a tree with expandable categories and groups. What a typed text finds is `searchActions`.
  */
 export function buildVisibleItems(
 	categories: CommandCategory[],
 	expandedGroups: Set<string>,
-	fuzzyMatcher: ((text: string) => { score: number } | null) | null,
 	expandedCategories?: Set<string>,
 	isFeatureLeafEnabled?: FeatureLeafPredicate,
 ): VisibleItem[] {
-	// Feature gating runs FIRST (FT-4) so both browse and search operate on the
-	// same enabled set, and empty groups/categories are suppressed before any
+	// Feature gating runs FIRST (FT-4), and empty groups/categories are suppressed before any
 	// header rows are emitted (FT-10ii). Omitting the predicate = legacy "show all"
 	// (keeps existing pure-view-model tests unchanged).
 	const gated = isFeatureLeafEnabled
 		? filterCategoriesByFeature(categories, isFeatureLeafEnabled)
 		: categories;
-	if (fuzzyMatcher) {
-		return buildSearchResults(gated, fuzzyMatcher);
-	}
 	return buildBrowseTree(gated, expandedGroups, expandedCategories);
 }
 
@@ -185,7 +152,6 @@ function buildCategoryHeader(cat: CommandCategory, isExpanded: boolean): Visible
 		categoryIcon: cat.icon,
 		categoryId: cat.id,
 		depth: 0,
-		searchText: cat.name,
 		categoryExpanded: isExpanded,
 		categoryLeafCount: countCategoryLeaves(cat),
 	};
@@ -198,25 +164,23 @@ function pushCategoryEntry(
 	expandedGroups: Set<string>,
 ): void {
 	const isGroup = !!(cmd.subCommands && cmd.subCommands.length > 0);
-	const searchText = buildSearchText(cmd, cat.name);
 	if (!isGroup) {
 		items.push({
 			kind: 'leaf', command: cmd, category: cat.name,
-			categoryIcon: cat.icon, categoryId: cat.id, depth: 0, searchText,
+			categoryIcon: cat.icon, categoryId: cat.id, depth: 0,
 		});
 		return;
 	}
 	items.push({
 		kind: 'group', command: cmd, category: cat.name,
-		categoryIcon: cat.icon, categoryId: cat.id, depth: 0, searchText,
+		categoryIcon: cat.icon, categoryId: cat.id, depth: 0,
 	});
 	if (!expandedGroups.has(cmd.id)) return;
 	for (const sub of cmd.subCommands!) {
 		items.push({
 			kind: 'sub-leaf', command: sub, category: cat.name,
 			categoryIcon: cat.icon, categoryId: cat.id,
-			parentGroupId: cmd.id, parentGroupName: cmd.name,
-			depth: 1, searchText: buildSearchText(sub, cat.name, cmd.name),
+			parentGroupId: cmd.id, depth: 1,
 		});
 	}
 }
@@ -230,110 +194,63 @@ function countCategoryLeaves(cat: CommandCategory): number {
 	return count;
 }
 
+/** The parts of the search, in the order they are shown. */
+export const SEARCH_PARTS = ['ready', 'notReady', 'off', 'settings'] as const;
+export type SearchPart = typeof SEARCH_PARTS[number];
+
+export interface ActionResults {
+	readonly parts: Readonly<Record<SearchPart, readonly VisibleItem[]>>;
+	/** An action has every typed word in its name */
+	readonly named: boolean;
+	/** Features that a found action would turn on */
+	readonly off: ReadonlySet<FeatureId>;
+}
+
 /**
- * Search mode: flat list of matching leaf commands, deduplicated by command ID.
- *
- * Cross-listed commands (chat-with-ai, semantic-search, quick-peek live in
- * Essentials AND Find/Refine) are intentionally rendered TWICE in browse
- * mode but ONCE in search. Dedup keeps the highest-scoring placement for
- * ranking, but uses the command's `canonicalCategoryId` (an explicit
- * field) for the chip text/icon — never traversal order, never reference
- * identity (audit Gemini-G2 — both would fail because cross-listings push
- * the same `PickerCommand` reference into multiple categories).
+ * What can be found, each action once. An action stands in Pinned, in All actions and perhaps under "For this note": the row for that thing stays
+ * when it does the same job (`sameAs`), else both do. The chip names the action's own home.
  */
-function buildSearchResults(
-	categories: CommandCategory[],
-	fuzzyMatcher: (text: string) => { score: number } | null
-): VisibleItem[] {
-	// Pre-compute a category lookup so reducePlacements can resolve the
-	// canonical category metadata even when the user's search string ONLY
-	// matched non-canonical placements (audit Gemini-G1). Without this,
-	// searching "Find" for a chat-with-ai cross-listing would surface only
-	// the Find placement and the chip would incorrectly read "Find" instead
-	// of the canonical "Essentials".
-	const categoryById = new Map<string, CommandCategory>();
-	for (const cat of categories) categoryById.set(cat.id, cat);
-
-	const matchesById = new Map<string, VisibleItem[]>();
+function searchableItems(categories: readonly CommandCategory[]): VisibleItem[] {
+	const byId = new Map(categories.map((c) => [c.id, c]));
+	const found = new Map<string, VisibleItem>();
 	for (const cat of categories) {
-		for (const cmd of cat.commands) {
-			collectMatches(cat, cmd, fuzzyMatcher, matchesById);
+		for (const leaf of cat.commands.flatMap((c) => (c.subCommands && c.subCommands.length > 0 ? c.subCommands : [c]))) {
+			// The row of the action itself says where it stands
+			if (leaf.unsearched) continue;
+			const key = leaf.sameAs ?? leaf.id;
+			if (found.has(key) && found.get(key)?.categoryId !== 'pinned') continue;
+			const home = byId.get(leaf.canonicalCategoryId ?? '') ?? cat;
+			found.set(key, { kind: 'leaf', command: leaf, category: home.name, categoryIcon: home.icon, categoryId: home.id, depth: 0 });
 		}
 	}
-	const results: VisibleItem[] = [];
-	for (const placements of matchesById.values()) {
-		results.push(reducePlacements(placements, categoryById));
+	return [...found.values()];
+}
+
+/** The search over one set of categories. Made once for an open window: the words of every action are prepared here. */
+export function prepareActionSearch(categories: readonly CommandCategory[]): ActionSearch<VisibleItem> {
+	return new ActionSearch(searchableItems(categories), ({ command: c }) => ({
+		name: c.name,
+		words: c.words ?? c.aliases ?? [],
+		more: [c.description ?? '', ...(c.aliases ?? [])],
+	}), ({ command: c }) => (c.contextItem ? 4 : c.rare ? -1 : 0));
+}
+
+/** What a typed text finds: first what can run, then what is not ready, then what is turned off, then set-up and tools. */
+export function searchActions(search: ActionSearch<VisibleItem>, query: string, loose: LooseMatch | null, isReady: (command: PickerCommand) => boolean): ActionResults {
+	const parts: Record<SearchPart, VisibleItem[]> = { ready: [], notReady: [], off: [], settings: [] };
+	const found = search.find(query, loose);
+	const off = new Set<FeatureId>();
+	for (const { item } of found) {
+		const c = item.command;
+		if (c.featureOff) {
+			parts.off.push(item);
+			if (c.feature) off.add(c.feature);
+		} else if (c.setupItem) parts.settings.push(item);
+		else parts[isReady(c) ? 'ready' : 'notReady'].push(item);
 	}
-	results.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-	return results;
-}
-
-/** Walk a category entry (group or standalone), record all matches. */
-function collectMatches(
-	cat: CommandCategory,
-	cmd: PickerCommand,
-	fuzzyMatcher: (text: string) => { score: number } | null,
-	matchesById: Map<string, VisibleItem[]>,
-): void {
-	if (cmd.subCommands && cmd.subCommands.length > 0) {
-		for (const sub of cmd.subCommands) {
-			tryMatchLeaf(sub, cat, fuzzyMatcher, matchesById, cmd);
-		}
-	} else {
-		tryMatchLeaf(cmd, cat, fuzzyMatcher, matchesById);
-	}
-}
-
-function tryMatchLeaf(
-	leaf: PickerCommand,
-	cat: CommandCategory,
-	fuzzyMatcher: (text: string) => { score: number } | null,
-	matchesById: Map<string, VisibleItem[]>,
-	parent?: PickerCommand,
-): void {
-	// Audit M10 fix: badged commands stay visible in search just like in
-	// browse mode — the renderer applies `.is-unavailable` styling and
-	// click-time Notice. Hiding them in search creates inconsistent
-	// discoverability ("the command is in the picker but I can't find it
-	// when I search for its name"). The execution gate is in selectItem.
-	const searchText = buildSearchText(leaf, cat.name, parent?.name);
-	const match = fuzzyMatcher(searchText);
-	if (!match) return;
-	const list = matchesById.get(leaf.id) ?? [];
-	list.push({
-		kind: parent ? 'sub-leaf' : 'leaf',
-		command: leaf,
-		category: cat.name,
-		categoryIcon: cat.icon,
-		categoryId: cat.id,
-		parentGroupId: parent?.id,
-		parentGroupName: parent?.name,
-		depth: 0,
-		searchText,
-		score: match.score,
-	});
-	matchesById.set(leaf.id, list);
-}
-
-/** Pick the best-scoring placement; rewrite its chip to the canonical home.
- *  Looks up canonical category from the pre-built categoryById map so the
- *  chip is correct even when the user's query ONLY matched non-canonical
- *  placements (audit Gemini-G1). */
-function reducePlacements(
-	placements: VisibleItem[],
-	categoryById: Map<string, CommandCategory>,
-): VisibleItem {
-	placements.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-	const best = placements[0];
-	const canonicalCatId = best.command.canonicalCategoryId ?? best.categoryId;
-	const canonicalCat = categoryById.get(canonicalCatId);
-	if (!canonicalCat) return best;  // unknown id → fall back to best
-	return {
-		...best,
-		category: canonicalCat.name,
-		categoryIcon: canonicalCat.icon,
-		categoryId: canonicalCat.id,
-	};
+	// Set-up and tools last here too
+	parts.off.sort((a, b) => Number(!!a.command.setupItem) - Number(!!b.command.setupItem));
+	return { parts, named: found.some((f) => f.named), off };
 }
 
 /**

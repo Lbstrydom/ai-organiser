@@ -2196,7 +2196,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[]; file?: TFile | null }, openSections: readonly string[] = []): void {
         const context = scope ?? this.openContext();
         const waiting = this.waitingRow();
-        const categories = buildCommandCategories(this.t, (commandId: string) => {
+        const execute = (commandId: string): void => {
             // Opened for a note, file, folder or several files: an action found by searching works on that too, or says why it does not
             if (scope) {
                 const id = commandId.replace(/^ai-organiser:/, '');
@@ -2212,11 +2212,19 @@ export default class AIOrganiserPlugin extends Plugin {
             // Execute the command via Obsidian's command system
             // @ts-ignore - commands API is internal but stable
             (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(commandId);
-        }, this.settings.pickerPinnedCommandIds ?? [], {
+        };
+        const categories = buildCommandCategories(this.t, execute, this.settings.pickerPinnedCommandIds ?? [], {
             isEnabled: (feature) => isFeatureEnabled(this.settings, feature),
             settings: this.settings,
             // An off feature's action opens activation; it never runs.
             onActivate: (actionId) => new FeatureActivationModal(this.app, this, actionId).open(),
+            aiNeed: (id) => {
+                const job = aiJobOfMain(id);
+                const facts = job ? this.aiFacts.current() : null;
+                const answer = job && facts ? answerJob(job, facts) : null;
+                return answer?.now === null ? jobNeedText(this.t, answer) : null;
+            },
+            onAiNeed: (id) => this.openMenuOffer({ id, title: actionName(this.t, id) }, () => execute(`ai-organiser:${id}`)),
             ...(context ? { context } : {}),
             ...(waiting ? { waiting } : {}),
             jobs: JOBS.map((j) => ({ id: j.id, title: this.t.jobs[j.id].title, desc: this.t.jobs[j.id].desc, icon: j.icon })),
@@ -2350,10 +2358,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
     private contextItems(items: readonly MenuRow[]): PickerContextItem[] {
         return items.map((a) => {
-            // The menu may call it something else than Ctrl+P does; both names find it
-            const def = ACTION_BY_ID.get(a.id);
-            const aliases = def ? [actionName(this.t, a.id), ...(def.synonyms ?? [])] : [];
-            return { id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); }, aliases, ...(a.opens ? { note: this.t.pluginMenu.opensFirst } : {}) };
+            return { id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); }, ...(a.kind === 'offer' || a.kind === 'computer' ? { missing: true as const } : {}), ...(a.opens ? { note: this.t.pluginMenu.opensFirst } : {}) };
         });
     }
 
@@ -2452,7 +2457,7 @@ export default class AIOrganiserPlugin extends Plugin {
         return count > 0 ? { count, open: () => openWaitingPage(this) } : null;
     }
 
-    private openMenuOffer({ id, title }: MenuOfferRow, run: () => void): void {
+    private openMenuOffer({ id, title }: Pick<MenuOfferRow, 'id' | 'title'>, run: () => void): void {
         const def = ACTION_BY_ID.get(id);
         const job = aiJobOfMain(id);
         if (!def || !job) return;

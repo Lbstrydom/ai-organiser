@@ -1,0 +1,59 @@
+/** How a typed text finds an action by its words. */
+import { describe, expect, it } from 'vitest';
+import { ActionSearch, foldWords, queryWords, type Searchable } from '../src/core/actionSearch';
+
+const find = (items: Record<string, Searchable>, query: string, loose: ((s: string) => { score: number } | null) | null = null): string[] =>
+    new ActionSearch(Object.keys(items), (id) => items[id]).find(query, loose).map((f) => f.item);
+
+describe('words', () => {
+    it.each([['organise', 'organize'], ['organisation', 'organization'], ['summarising', 'summarizing'], ['notes', 'note'], ['café', 'cafe'], ['Follow-up', 'follow up']])('%s is %s', (a, b) => {
+        expect(foldWords(a)).toEqual(foldWords(b));
+    });
+
+    it.each([['address', 'addres'], ['bus', 'bu']])('%s is not %s', (a, b) => {
+        expect(foldWords(a)).not.toEqual(foldWords(b));
+    });
+
+    it('small words count only when there is nothing else', () => {
+        expect(queryWords('what is the summary of this')).toEqual(['summary']);
+        expect(queryWords('what is it')).toEqual(['what', 'is', 'it']);
+    });
+});
+
+describe('order', () => {
+    it('a whole word in the name, then another word of it, then the start of a word', () => {
+        expect(find({ c: { name: 'Noted' }, b: { name: 'Write', words: ['note'] }, a: { name: 'New note' } }, 'note')).toEqual(['a', 'b', 'c']);
+    });
+
+    it('equal ones stay as they came', () => {
+        expect(find({ x: { name: 'Send note' }, y: { name: 'Move note' } }, 'note')).toEqual(['x', 'y']);
+    });
+
+    it('every word must be there', () => {
+        expect(find({ a: { name: 'Send note' }, b: { name: 'Send task' } }, 'send task')).toEqual(['b']);
+    });
+
+    it('descriptions, parts of words and typing errors count only when nothing else is found', () => {
+        const items = { a: { name: 'Write', more: ['about a recording'] }, b: { name: 'Recording' }, c: { name: 'Prerecorded' } };
+        expect(find(items, 'recording')).toEqual(['b']);
+        expect(find(items, 'about')).toEqual(['a']);
+        expect(find(items, 'erecord')).toEqual(['c']);
+        const asked: string[] = [];
+        const loose = (text: string): { score: number } | null => { asked.push(text); return text === 'Write' ? { score: 1 } : null; };
+        expect(find(items, 'recording', loose)).toEqual(['b']);
+        expect(asked).toEqual([]);
+        expect(find(items, 'wriet', loose)).toEqual(['a']);
+    });
+
+    it('signs alone, and nothing, find nothing', () => {
+        expect(find({ a: { name: 'Note' } }, '???', () => ({ score: 1 }))).toEqual([]);
+        expect(find({ a: { name: 'Note' } }, '')).toEqual([]);
+    });
+
+    it('a very long text is no problem', () => {
+        const items = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [String(i), { name: `Action ${i}`, words: ['one', 'two', 'three'] }]));
+        const start = performance.now();
+        expect(find(items, 'word '.repeat(5000))).toEqual([]);
+        expect(performance.now() - start).toBeLessThan(2000);
+    });
+});
