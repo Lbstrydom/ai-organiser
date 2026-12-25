@@ -2428,7 +2428,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
     private waitingRow(): { count: number; open: () => void } | null {
         const count = this.waitingStore?.snapshot()?.count ?? 0;
-        return count > 0 ? { count, open: () => { void import('./commands/processCommands').then((m) => m.openWaitingPage(this)); } } : null;
+        return count > 0 ? { count, open: () => openWaitingPage(this) } : null;
     }
 
     private openMenuOffer({ id, title }: MenuOfferRow, run: () => void): void {

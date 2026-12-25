@@ -51,6 +51,19 @@ describe('AiFactsSnapshot', () => {
         await answer(err('ai-facts-unreadable'));
         expect(s.current()).toBeNull();
     });
+    it('a save at the very moment a look-up ends still gets a look-up of its own', async () => {
+        const { s, read, answer } = snapshot();
+        const first = s.refresh();
+        let again: Promise<void> | null = null;
+        const { reading } = s as unknown as { reading: Promise<void> };
+        void reading.then(() => { again = s.changed(); });
+        await answer(ok(facts('old')));
+        await first;
+        await answer(ok(facts('new')));
+        await again;
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(s.current()?.cloud).toBe('new');
+    });
     it('a look-up that throws does not stop the next one', async () => {
         const read = vi.fn().mockRejectedValueOnce(new Error('locked')).mockResolvedValue(ok(facts('claude')));
         const s = new AiFactsSnapshot(read);

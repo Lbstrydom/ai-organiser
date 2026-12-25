@@ -34,7 +34,7 @@ export class AiFactsSnapshot {
     /** One look-up at a time; whoever asks meanwhile shares one more after it. */
     refresh(): Promise<void> {
         if (this.reading) { this.again = true; return this.reading; }
-        this.reading = this.look().finally(() => { this.reading = null; });
+        this.reading = this.look();
         return this.reading;
     }
 
@@ -48,5 +48,7 @@ export class AiFactsSnapshot {
             this.known = found?.ok ? found.value : null;
             this.readAt = this.now();
         } while (this.again);
+        // In the same step as the last check: a change after this starts a look-up of its own
+        this.reading = null;
     }
 }
