@@ -22,7 +22,7 @@ import { downsamplePcm16, dynamicNormalize } from '../tts/pcmUtils';
 import { splitForTts } from '../tts/ttsChunker';
 import { sha256Hex, CryptoUnavailableError } from '../tts/fingerprint';
 import { retryWithBackoff } from '../tts/ttsRetry';
-import { getProvider, NARRATION_PROVIDERS, type NarrationProviderId } from '../tts/ttsProviderRegistry';
+import { resolveNarrationVoice } from '../tts/narrationVoice';
 
 import { transformToSpokenProse } from './markdownToProseTransformer';
 import { estimateNarrationCost, estimateLlmEnhancementCostUsd } from './narrationCostEstimator';
@@ -43,9 +43,6 @@ import {
     type NarrationWarning,
     type PreparedNarration,
 } from './narrationTypes';
-import { isAzureMode } from '../azure/endpointResolver';
-import { resolveAzureCapability } from '../azure/resolveAzureCapability';
-import { assertAllowed } from '../azure/audioProviderPolicy';
 import { errorMessage } from '../../utils/typeGuards';
 
 const SOURCE_RATE = 24000;
@@ -152,60 +149,11 @@ export async function prepareNarration(
         return errFrom<PreparedNarration>(makeError('EMPTY_CONTENT', 'Note has no readable content after stripping frontmatter and code blocks.'));
     }
 
-    // Resolve provider. In Azure mode the tts capability decides: azure → the
-    // Azure Speech engine; byo → the configured gemini provider; off/unavailable
-    // → a clear NO_API_KEY (the command maps it to an Azure-aware message).
-    const configuredNarration: string = plugin.settings.audioNarrationProvider || 'gemini';
-    // Policy-check the CONFIGURED id FIRST (D8) — a disallowed/stale persisted
-    // provider must fail closed, never be silently remapped to an allowed default.
-    const configuredPolicy = assertAllowed(plugin, { op: 'tts', providerId: configuredNarration });
-    if (!configuredPolicy.ok) {
-        return errFrom<PreparedNarration>(makeError('NO_API_KEY', `Narration provider not permitted: ${configuredPolicy.error}`));
-    }
-    // Registry-membership narrowing AFTER the policy gate: an ALLOWED id whose
-    // engine ships in a later phase (e.g. `openai-gpt-audio`, plan Phase 4)
-    // falls back to gemini — logged, not silent.
-    let providerId: NarrationProviderId;
-    if (configuredNarration in NARRATION_PROVIDERS) {
-        providerId = configuredNarration as NarrationProviderId;
-    } else {
-        logger.warn('AudioNarration', `Configured narration provider '${configuredNarration}' has no engine yet — using gemini`);
-        providerId = 'gemini';
-    }
-    if (isAzureMode(plugin.settings)) {
-        const ttsRes = await resolveAzureCapability(plugin, 'tts');
-        // The resolved SURFACE picks the engine (plan D1): in-region Cognitive
-        // Speech vs the legacy Azure OpenAI /audio/speech — never interchanged.
-        if (ttsRes.kind === 'azure') {
-            providerId = ttsRes.surface === 'azure-speech' ? 'azure-speech' : 'azure-openai';
-        } else if (ttsRes.kind === 'unavailable') {
-            return errFrom<PreparedNarration>(makeError('NO_API_KEY', 'Audio narration is not configured for Azure.'));
-        }
-        // ttsRes.kind === 'byo' → keep the gemini providerId (existing path).
-    }
-
-    // Call-time compliance guard (plan D8): every audio entry consults the
-    // policy with the RESOLVED provider, so a stale/disallowed persisted
-    // provider fails closed here regardless of how it was reached.
-    const policyCheck = assertAllowed(plugin, { op: 'tts', providerId });
-    if (!policyCheck.ok) {
-        return errFrom<PreparedNarration>(makeError('NO_API_KEY', `Narration provider not permitted: ${policyCheck.error}`));
-    }
-
-    let provider;
-    try {
-        provider = getProvider(providerId);
-    } catch (e) {
-        return errFrom<PreparedNarration>(makeError('ESTIMATE_FAILED', `Unknown provider: ${providerId}`, e));
-    }
-
-    // Resolve voice (fallback to provider default). The azure-speech surface
-    // has its OWN voice setting (the catalog-validated selection) — using it
-    // here keeps the narration cache fingerprint voice-accurate (a voice
-    // change regenerates audio, exactly like a Gemini voice change).
-    const voice = providerId === 'azure-speech'
-        ? (plugin.settings.azureSpeechVoice || provider.defaultVoice)
-        : (plugin.settings.audioNarrationVoice || provider.defaultVoice);
+    // Who reads it and with which voice; the voice is part of the fingerprint, so a changed voice makes new audio.
+    const resolved = await resolveNarrationVoice(plugin);
+    if (!resolved.ok) return errFrom<PreparedNarration>(makeError('NO_API_KEY', resolved.error));
+    const { provider, voice } = resolved.value;
+    const providerId = provider.id;
 
     // Verify API key resolvable (do not actually call the API yet)
     const engine = await provider.factory(plugin);

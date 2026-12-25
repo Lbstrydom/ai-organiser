@@ -9,11 +9,10 @@ import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
-import { companyName, waysFor } from '../../services/aiJobs';
+import { readAiFacts } from '../../services/aiJobFacts';
+import { answerJob, companyName, jobNeedText, waysFor } from '../../services/aiJobs';
 import { resolvePlainTextKey } from '../../services/apiKeyHelpers';
-import { isAzureMode } from '../../services/azure/endpointResolver';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
-import { ResearchSearchService } from '../../services/research/researchSearchService';
 import { ResearchUsageService } from '../../services/research/researchUsageService';
 
 export class ResearchSettingsSection extends BaseSettingSection {
@@ -46,17 +45,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
         // Provider-specific API key fields
         const provider = this.plugin.settings.researchProvider;
 
-        // Azure-only honesty: Claude web search runs on the Azure Claude surface.
-        // With Azure OpenAI as the main provider it can't run (no Claude deployment
-        // is configured) — surface this instead of a silent "no results".
-        if (provider === 'claude-web-search'
-            && isAzureMode(this.plugin.settings)
-            && this.plugin.settings.cloudServiceType !== 'azure-claude') {
-            this.containerEl.createEl('div', {
-                text: rt.azureWebSearchNote,
-                cls: 'ai-organiser-settings-info',
-            });
-        }
         if (provider === 'tavily') {
             this.renderApiKeyField({
                 name: rt.apiKey || 'API key',
@@ -131,56 +119,15 @@ export class ResearchSettingsSection extends BaseSettingSection {
                         await this.plugin.saveSettings();
                     }));
 
-            this.containerEl.createEl('div', {
-                text: rt.claudeWebSearchInfo || 'Claude web search: $0.01/search. Uses claude\'s built-in web search with dynamic filtering and native citations.',
-                cls: 'setting-item-description ai-organiser-info-box',
-            });
         }
 
-        // Test Connection button with inline status
-        const testContainer = this.containerEl.createDiv('ai-organiser-connection-test-container');
-        new Setting(testContainer)
-            .setName(rt.testConnection || 'Test connection')
-            .addButton(btn => btn
-                .setButtonText(rt.testConnection || 'Test connection')
-                .onClick(async () => {
-                    try {
-                        btn.setButtonText('Testing...');
-                        btn.setDisabled(true);
-                        statusEl.textContent = '';
-                        statusEl.className = '';
-                        statusContainer.addClass('ai-organiser-hidden');
-                        const searchService = new ResearchSearchService(this.plugin);
-                        const providerType = this.plugin.settings.researchProvider;
-                        let msg: string;
-                        if (providerType === 'claude-web-search') {
-                            // Lightweight check — verify API key is configured without making a paid search call
-                            const provider = searchService.getProvider('claude-web-search');
-                            if (provider && await provider.isConfigured()) {
-                                msg = 'Claude web search configured \u2713';
-                            } else {
-                                throw new Error('No API key configured for claude web search');
-                            }
-                        } else {
-                            const results = await searchService.search(['test'], { maxResults: 1 });
-                            msg = `Connected — ${results.length} result${results.length === 1 ? '' : 's'} returned`;
-                        }
-                        statusContainer.addClass('ai-organiser-block');
-                        statusContainer.className = 'ai-organiser-connection-test-status success';
-                        statusEl.textContent = msg;
-                    } catch (error) {
-                        const errMsg = (error as Error).message || 'Unknown error';
-                        statusContainer.addClass('ai-organiser-block');
-                        statusContainer.className = 'ai-organiser-connection-test-status error';
-                        statusEl.textContent = `Connection failed: ${errMsg}`;
-                    } finally {
-                        btn.setButtonText(rt.testConnection || 'Test connection');
-                        btn.setDisabled(false);
-                    }
-                }));
-        const statusContainer = testContainer.createDiv('ai-organiser-connection-test-status');
-        const statusEl = statusContainer.createSpan();
-        statusContainer.addClass('ai-organiser-hidden');
+        // Whether it works, and what is missing, is said in one place.
+        const works = new Setting(this.containerEl).setName(this.plugin.t.aiJobs.names['web-research'])
+            .addButton((b) => b.setButtonText(this.plugin.t.yourAi.title).onClick(() => {
+                this.settingTab.revealSubSection('your-ai', 'your-ai');
+                this.settingTab.display();
+            }));
+        void readAiFacts(this.plugin).then((facts) => { if (facts.ok) works.setDesc(jobNeedText(this.plugin.t, answerJob('web-research', facts.value))); });
 
         // Preferred Sources
         this.containerEl.createEl('h4', { text: rt.preferredSitesHeader || 'Source preferences' });

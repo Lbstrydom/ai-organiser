@@ -6,6 +6,8 @@
 
 import { requestUrl } from 'obsidian';
 import { logger } from '../utils/logger';
+import { aiFailureOf } from './aiFailure';
+import { heard, type AiUse } from './aiHeard';
 import { resolveForProvider } from './specialistModelResolver';
 
 // ============================================================================
@@ -82,6 +84,11 @@ export interface YouTubeProcessOptions {
 // request time using the dynamic-model cache + static registry, matching
 // what CloudLLMService already does for the main provider path.
 const DEFAULT_MODEL = 'latest-flash';
+
+/** Exactly what reads a video. */
+export function youtubeUse(key: string, model?: string): AiUse {
+    return { job: 'youtube', company: 'gemini', address: '', model: model || DEFAULT_MODEL, key };
+}
 
 const DEFAULT_TIMEOUT_MS = 180000;  // 3 minutes
 const TRANSCRIBE_MAX_TOKENS = 16384;  // High for full transcripts
@@ -322,7 +329,8 @@ async function callGeminiWithVideo(
     apiKey: string,
     model: string,
     maxOutputTokens: number,
-    timeoutMs: number
+    timeoutMs: number,
+    use: AiUse
 ): Promise<{ success: boolean; content?: string; error?: string }> {
     const requestBody = {
         contents: [
@@ -361,9 +369,11 @@ async function callGeminiWithVideo(
         throw: false
     });
 
+    void responsePromise.catch(() => heard(use, 'no-connection'));
     const response = await Promise.race([responsePromise, timeoutPromise]);
 
     if (response.status < 200 || response.status >= 300) {
+        heard(use, aiFailureOf(response.status, response.text));
         // Parse Google's error envelope *without* letting the inner throw bubble
         // into the sibling catch — that pattern (throw-in-try caught by
         // surrounding catch) hid the real Google message behind a bare
@@ -386,6 +396,7 @@ async function callGeminiWithVideo(
     if (!content) {
         throw new Error('No content in Gemini response');
     }
+    heard(use, null);
 
     return { success: true, content };
 }
@@ -466,7 +477,8 @@ export async function processYouTubeWithGemini(
             apiKey,
             resolvedModel,
             maxTokens,
-            timeoutMs
+            timeoutMs,
+            youtubeUse(apiKey, model)
         );
 
         if (!geminiResult.success || !geminiResult.content) {

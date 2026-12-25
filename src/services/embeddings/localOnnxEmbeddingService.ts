@@ -122,23 +122,6 @@ export class LocalOnnxEmbeddingService implements IEmbeddingService {
         };
     }
 
-    async testConnection(): Promise<{ success: boolean; error?: string }> {
-        // audit-caught (H2/M15): generateEmbedding() never throws — it
-        // catches pipeline/import/inference failures internally and
-        // returns a failure Result. Awaiting it without inspecting
-        // `.success` meant this reported success unconditionally, even
-        // when the embedding backend was completely unavailable.
-        try {
-            const result = await this.generateEmbedding('test');
-            if (!result.success) {
-                return { success: false, error: result.error ?? 'Embedding test failed' };
-            }
-            return { success: true };
-        } catch (error) {
-            return { success: false, error: String(error) };
-        }
-    }
-
     async dispose(): Promise<void> {
         // Permanent — this instance never does new work again, matching the
         // real call pattern (main.ts always discards a disposed instance

@@ -5,6 +5,9 @@ import { SYSTEM_PROMPT } from '../utils/constants';
 import { isClaudeModelId } from './adapters/modelCapabilities';
 import { App, Platform } from 'obsidian';
 import { logger } from '../utils/logger';
+import type { AiFailure } from './aiFailure';
+import { heard, type AiUse } from './aiHeard';
+import type { AiJobId } from './aiJobs';
 
 /** The error text of a request that ran past its timeout. */
 export const REQUEST_TIMEOUT_ERROR = 'Request timeout';
@@ -22,15 +25,29 @@ export abstract class BaseLLMService {
     private activeRequests = new Set<{ controller: AbortController; timeoutId?: number }>();
     protected readonly app: App;
     protected debugMode: boolean = false;
+    /** What this service was made with. The settings can change while it works. */
+    private readonly madeWith: Omit<AiUse, 'job'>;
 
     /**
      * Creates a new LLM service instance
      * @param config - Configuration for the LLM service
+     * @param company - Who answers
      */
-    constructor(config: LLMServiceConfig, app: App) {
+    constructor(config: LLMServiceConfig, app: App, company = 'own-server') {
         this.endpoint = config.endpoint.trim();
         this.modelName = config.modelName.trim();
         this.app = app;
+        this.madeWith = { company, address: this.endpoint, model: this.modelName, key: config.apiKey ?? '' };
+    }
+
+    /** Exactly what would do this job through this service. */
+    public use(job: AiJobId): AiUse {
+        return { ...this.madeWith, job };
+    }
+
+    /** Pass on that this service answered (`null`) or why not. Nothing for a call without a failure of the AI, such as one that was stopped. */
+    protected tell(job: AiJobId, failure: AiFailure | null | undefined): void {
+        if (failure !== undefined) heard(this.use(job), failure);
     }
 
     /**

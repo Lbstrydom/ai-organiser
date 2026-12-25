@@ -475,7 +475,7 @@ describe('the approved menu', () => {
 describe('what a file is for, while it cannot run', () => {
     const PDF = { path: 'Files/Report.pdf', text: 'x' }, PICTURE = { path: 'Files/Board.PNG', text: 'x' };
     const files = [...NOTES, PDF, PICTURE];
-    const facts = (keys: string[] = []): AiFacts => ({ cloud: 'gemini', ownServerIsMain: false, mainReady: keys.length > 0, companyKeys: new Set(keys), ownKeys: new Set(), ownServerForSearch: false, builtInAllowed: false, strictSound: false, chosen: {}, azure: null });
+    const facts = (keys: string[] = []): AiFacts => ({ cloud: 'gemini', ownServerIsMain: false, mainReady: keys.length > 0, companyKeys: new Set(keys), ownKeys: new Map(), ownServerForSearch: false, builtInAllowed: false, strictSound: false, chosen: {}, azure: null });
     it('feature off: one row says so and opens a window; it runs nothing', () => {
         const w = world(files, 'Note.md');
         w.settings.featureFlags = { ...w.settings.featureFlags, digitisation: false, summarize: false };

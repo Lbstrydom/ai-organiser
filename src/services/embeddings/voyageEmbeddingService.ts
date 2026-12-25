@@ -8,7 +8,8 @@ import {
     IEmbeddingService,
     EmbeddingResult,
     BatchEmbeddingResult,
-    EmbeddingModelInfo
+    EmbeddingModelInfo,
+    refusalText, statusIn
 } from './types';
 import { logger } from '../../utils/logger';
 
@@ -70,14 +71,15 @@ export class VoyageEmbeddingService implements IEmbeddingService {
                     model: this.model,
                     input: [text],
                     input_type: 'document'
-                })
+                }),
+                throw: false
             };
 
             const response = await requestUrl(requestParams);
 
             if (response.status !== 200) {
-                const error = response.json?.detail || response.json?.error || `HTTP ${response.status}`;
-                return { success: false, error };
+                const error = refusalText(response, (body) => body?.detail || body?.error);
+                return { success: false, error, status: response.status };
             }
 
             const data = response.json;
@@ -93,7 +95,7 @@ export class VoyageEmbeddingService implements IEmbeddingService {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             logger.error('Search', 'Voyage embedding error:', errorMessage);
-            return { success: false, error: errorMessage };
+            return { success: false, error: errorMessage, status: statusIn(error) };
         }
     }
 
@@ -133,7 +135,7 @@ export class VoyageEmbeddingService implements IEmbeddingService {
                 const response = await requestUrl(requestParams);
 
                 if (response.status !== 200) {
-                    const error = response.json?.detail || response.json?.error || `HTTP ${response.status}`;
+                    const error = refusalText(response, (body) => body?.detail || body?.error);
                     return { success: false, error };
                 }
 
@@ -180,18 +182,6 @@ export class VoyageEmbeddingService implements IEmbeddingService {
             dimensions: this.dimensions,
             maxTokens: 32000 // Voyage-3 supports up to 32k tokens
         };
-    }
-
-    async testConnection(): Promise<{ success: boolean; error?: string }> {
-        try {
-            const result = await this.generateEmbedding('test');
-            return result.success
-                ? { success: true }
-                : { success: false, error: result.error };
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            return { success: false, error: errorMessage };
-        }
     }
 
     async dispose(): Promise<void> {

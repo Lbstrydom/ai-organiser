@@ -192,6 +192,7 @@ export const FEATURE_BY_ID: Readonly<Record<FeatureId, FeatureDef>> = Object.fre
  * not section ownership (FT-9). A feature may own >1 section (provider, minutes, export).
  */
 export const SECTION_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = Object.freeze({
+    'your-ai': 'provider',
     'ai-provider': 'provider',
     'specialist-providers': 'provider',
     'tagging': 'tagging',

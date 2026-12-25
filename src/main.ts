@@ -105,7 +105,8 @@ import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
 import { reconcileCloudEndpoint } from './services/adapters/providerRegistry';
 import { PLUGIN_SECRET_IDS } from './core/secretIds';
-import { getAzureApiKey, getEmbeddingApiKey, labelSearchKey, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
+import { AiHeardStore, HEARD_KEY, listenToAi } from './services/aiHeard';
+import { getAzureApiKey, getEmbeddingApiKey, labelKeys, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
 import { embeddingUnavailableText } from './services/embeddings/embeddingUnavailable';
 import { isAzureMode, getOpenAIEmbeddingsEndpoint } from './services/azure/endpointResolver';
 import { ProviderProfile, resolveProviderProfile } from './services/providerProfile';
@@ -223,6 +224,10 @@ export default class AIOrganiserPlugin extends Plugin {
     public llmCallCounter = 0;
     public configService: ConfigurationService;
     public secretStorageService: SecretStorageService;
+    /** What every AI answered the last time, on this device. */
+    public readonly aiHeard = new AiHeardStore({
+        load: () => this.app.loadLocalStorage(HEARD_KEY) as unknown, save: (value) => this.app.saveLocalStorage(HEARD_KEY, value),
+    });
     public basesService: BasesService;
     public embeddingService: IEmbeddingService | null = null;
     /** True while search has no service because its provider has no key (set with `embeddingService`). */
@@ -1272,8 +1277,11 @@ export default class AIOrganiserPlugin extends Plugin {
 
     public async onload(): Promise<void> {
         await this.loadSettings();
-        // Before anything can change the search company: from now on it is known whose key this is.
-        await labelSearchKey(this).catch((e: unknown) => logger.warn('Core', 'The company of the search key could not be stored', e));
+        // Before anything can change a company: from now on it is known whose keys these are.
+        this.register(listenToAi((use, failure) => {
+            this.aiHeard.note(use, failure).catch((e: unknown) => logger.warn('AI', 'What an AI answered could not be noted', e));
+        }));
+        await labelKeys(this).catch((e: unknown) => logger.warn('Core', 'The company of a key could not be stored', e));
         this.registerEvent(this.app.workspace.on('quit', (tasks) => { tasks.add(async () => { await this.vectorStoreService?.saveIndex(); }); }));
         this.consentWatch = createConsentStaleWatch(() => this.settings, () => showGuidance(this, 'plaud-process-consent-stale'));
         // Protected folders apply from the first moment settings exist, before any service starts.
@@ -2334,7 +2342,7 @@ export default class AIOrganiserPlugin extends Plugin {
             },
             turnOn: (actionId) => new FeatureActivationModal(this.app, this, actionId, jobId).open(),
             run: exec,
-            openSettings: () => openSettingsSection(this, 'ai-provider', 'ai-provider'),
+            openSettings: () => openSettingsSection(this, 'your-ai', 'your-ai'),
             start: (job, input) => {
                 if (job.id === 'meeting-minutes') {
                     void import('./ui/modals/MinutesCreationModal')
@@ -2428,7 +2436,7 @@ export default class AIOrganiserPlugin extends Plugin {
                 };
             },
             turnOn: () => new FeatureActivationModal(this.app, this, id).open(),
-            openSettings: () => openSettingsSection(this, 'ai-provider', 'ai-provider'),
+            openSettings: () => openSettingsSection(this, 'your-ai', 'your-ai'),
             run,
             hide: async () => {
                 const before = this.settings.menuHiddenOffers;

@@ -9,7 +9,8 @@ import {
     EmbeddingResult,
     BatchEmbeddingResult,
     EmbeddingModelInfo,
-    getEmbeddingDimensions
+    getEmbeddingDimensions,
+    refusalText, statusIn
 } from './types';
 import { EmbeddingCooldown } from './embeddingCooldown';
 import { logger } from '../../utils/logger';
@@ -89,14 +90,14 @@ export class OpenAIEmbeddingService implements IEmbeddingService {
      * callers MUST use throw:false so the 429 + its Retry-After reach here.
      */
     private classifyHttpFailure(
-        response: { status: number; headers?: Record<string, string>; json?: { error?: { message?: string } } },
-    ): { success: false; error: string; reason: 'rate-limit' | 'error' } {
+        response: { status: number; headers?: Record<string, string>; json: { error?: { message?: string } } },
+    ): { success: false; error: string; reason: 'rate-limit' | 'error'; status: number } {
+        const error = refusalText(response, (body) => body?.error?.message);
         if (response.status === 429) {
             this.cooldown?.note429(this.readHeader(response.headers, 'retry-after'));
-            return { success: false, error: 'Rate limited (429)', reason: 'rate-limit' };
+            return { success: false, error: `Rate limited (429): ${error}`, reason: 'rate-limit', status: 429 };
         }
-        const error = response.json?.error?.message || `HTTP ${response.status}`;
-        return { success: false, error, reason: 'error' };
+        return { success: false, error, reason: 'error', status: response.status };
     }
 
     /** Build auth + content-type headers per configured auth style. */
@@ -184,7 +185,7 @@ export class OpenAIEmbeddingService implements IEmbeddingService {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             logger.error('Search', 'OpenAI embedding error:', errorMessage);
-            return { success: false, error: errorMessage, reason: 'error' };
+            return { success: false, error: errorMessage, reason: 'error', status: statusIn(error) };
         }
     }
 
@@ -314,18 +315,6 @@ export class OpenAIEmbeddingService implements IEmbeddingService {
             dimensions: this.dimensions,
             maxTokens: 8191 // OpenAI embedding models support 8191 tokens
         };
-    }
-
-    async testConnection(): Promise<{ success: boolean; error?: string }> {
-        try {
-            const result = await this.generateEmbedding('test');
-            return result.success
-                ? { success: true }
-                : { success: false, error: result.error };
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            return { success: false, error: errorMessage };
-        }
     }
 
     async dispose(): Promise<void> {

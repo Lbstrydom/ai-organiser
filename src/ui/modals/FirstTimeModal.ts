@@ -11,9 +11,10 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { DEFAULT_SETTINGS } from '../../core/settings';
 import type { AdapterType } from '../../services/adapters';
 import { aiFailureText } from '../../services/aiFailure';
-import { companyName } from '../../services/aiJobs';
+import { adviseStart, doneHere, START_JOBS } from '../../services/aiAdvice';
+import { companyName, mainAiName, type AiJobId } from '../../services/aiJobs';
 import { checkMainProviderConfigured } from '../../services/apiKeyHelpers';
-import { companyByShape } from '../../services/keyCompany';
+import { companyByShape, KEY_PAGES } from '../../services/keyCompany';
 import {
     azureCandidates, checkMainAi, findLocal, keyCandidate, keyCompanies, ownServerCandidate, useMainAi, type CheckFailure, type MainAi,
 } from '../../services/mainAi';
@@ -23,12 +24,6 @@ import { listen } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
 import { AzureConfigImportModal } from './AzureConfigImportModal';
 
-/** Where a new key is made. Brand pages, so not translated. */
-const KEY_PAGES: ReadonlyArray<readonly [AdapterType, string]> = [
-    ['gemini', 'https://aistudio.google.com/apikey'],
-    ['openai', 'https://platform.openai.com/api-keys'],
-    ['claude', 'https://console.anthropic.com/settings/keys'],
-];
 const OLLAMA_PAGE = 'https://ollama.com/download';
 
 export interface FirstTimeActions {
@@ -128,8 +123,7 @@ export class FirstTimeModal extends Modal {
     }
 
     private nameOf(company: MainAi['company']): string {
-        if (company === 'own-server') return this.t.thisComputer;
-        return company.startsWith('azure-') ? this.t.inAzure.replace('{company}', companyName(company)) : companyName(company, true);
+        return mainAiName(this.plugin.t, company);
     }
 
     private hasKeyStore(): boolean {
@@ -205,10 +199,55 @@ export class FirstTimeModal extends Modal {
             this.door(this.t.doorAzure, this.t.doorAzureDesc, () => this.showAzure());
             // The program runs on the computer itself, so a phone cannot use it.
             if (!Platform.isMobile) this.door(this.t.doorLocal, this.t.doorLocalDesc, () => this.showLocal());
+            const { door, doorDesc } = this.plugin.t.yourAi.help;
+            this.door(door, doorDesc, () => this.showHelp(new Set()));
         });
     }
 
-    private showKey(): void {
+    /** What somebody wants to do, before an AI is chosen. Only for the advice: nothing is stored or turned on. */
+    private showHelp(ticked: Set<AiJobId>): void {
+        const { help } = this.plugin.t.yourAi;
+        const { names } = this.plugin.t.aiJobs;
+        this.view(help.door, () => {
+            this.body.createEl('p', { text: help.ticks });
+            for (const job of START_JOBS) {
+                const label = this.body.createEl('label', { cls: 'ai-organiser-first-time-tick' });
+                const box = label.createEl('input', { type: 'checkbox' });
+                box.checked = ticked.has(job);
+                label.createSpan({ text: names[job] });
+                this.cleanups.push(listen(box, 'change', () => { if (box.checked) ticked.add(job); else ticked.delete(job); }));
+            }
+            this.button(this.t.back, () => this.showDoors());
+            this.button(help.next, () => this.showFits(ticked), true);
+        });
+    }
+
+    private showFits(ticked: Set<AiJobId>): void {
+        const { help } = this.plugin.t.yourAi;
+        const { names } = this.plugin.t.aiJobs;
+        const list = (jobs: readonly AiJobId[]): string => jobs.map((job) => names[job]).join(', ');
+        const start = adviseStart([...ticked]);
+        this.view(help.title, () => {
+            const company = companyName(start.company, true);
+            this.door((start.later.length > 0 ? help.firstKey : help.oneKey).replace('{company}', company), [
+                help.does.replace('{jobs}', list(start.does)),
+                ...start.later.map((later) => help.later.replace('{jobs}', list(later.jobs)).replace('{company}', companyName(later.company, true))),
+                help.goes.replace('{company}', company),
+            ].join(' '), () => this.showKey(start.company, ticked), true);
+            if (!Platform.isMobile) {
+                const here = doneHere([...ticked]);
+                const rest = [...ticked].filter((job) => !here.includes(job));
+                this.door(help.here, [
+                    help.does.replace('{jobs}', list(here)), ...(rest.length > 0 ? [help.waits.replace('{jobs}', list(rest))] : []), help.stays,
+                ].join(' '), () => this.showLocal());
+            }
+            this.button(this.t.back, () => this.showHelp(ticked));
+            this.button(this.t.doorKey, () => this.showKey());
+        });
+    }
+
+    /** `first` is the company that was advised: its page is shown at once. Any other key is as good. */
+    private showKey(first?: AdapterType, ticked?: Set<AiJobId>): void {
         this.view(this.t.doorKey, () => {
             const companies = keyCompanies();
             let key = '';
@@ -240,15 +279,17 @@ export class FirstTimeModal extends Modal {
             list.settingEl.addClass('ai-organiser-hidden');
 
             const fold = this.body.createEl('details', { cls: 'ai-organiser-first-time-fold' });
+            fold.open = first !== undefined;
             fold.createEl('summary', { text: this.t.noKey });
             fold.createEl('p', { text: this.t.noKeySteps });
             for (const [c, page] of KEY_PAGES) {
+                if (first && c !== first) continue;
                 const open = fold.createEl('button', { text: this.t.openPage.replace('{company}', companyName(c, true)) });
                 this.cleanups.push(listen(open, 'click', () => window.open(page, '_blank')));
             }
 
             this.idleButtons = () => {
-                this.button(this.t.back, () => this.showDoors());
+                this.button(this.t.back, () => (ticked ? this.showFits(ticked) : this.showDoors()));
                 this.button(this.t.check, start, true).setDisabled(!key || !company);
             };
             this.idleButtons();
@@ -408,7 +449,7 @@ export class FirstTimeModal extends Modal {
         const choose = (): void => openVaultFilePicker(this.app, {
             predicate: (file) => file.extension === 'md', placeholder: this.t.chooseNote, onChoose: (file) => { void this.summarise(file, home); },
         });
-        if (note) this.door(this.t.summarise, `${this.t.summariseNote.replace('{note}', note.basename)} ${this.whereTo()}`, () => { void this.summarise(note, home); }, true);
+        if (note) this.door(this.t.summarise, `${this.t.summariseNote.replace('{note}', () => note.basename)} ${this.whereTo()}`, () => { void this.summarise(note, home); }, true);
         this.door(this.t.chooseNote, note ? this.t.chooseNoteDesc : `${this.t.chooseNoteDesc} ${this.whereTo()}`, choose, !note && !written);
         if (home) {
             this.button(this.t.useOther, () => this.showDoors());
@@ -444,7 +485,13 @@ export class FirstTimeModal extends Modal {
     private async summarise(note: TFile, home: boolean): Promise<void> {
         if (!this.contentEl.isConnected) return;
         const run = this.begin();
-        const again = (): void => { this.running = null; if (inserted) this.drawReady(null, home, note); else this.drawReady(note, home); };
+        const again = (): void => {
+            this.running = null;
+            // The note can be deleted while it is summarised or its summary is read.
+            const there = this.app.vault.getAbstractFileByPath(note.path) === note ? note : null;
+            if (inserted) this.drawReady(null, home, there);
+            else this.drawReady(there, home);
+        };
         let inserted = false;
         this.body.empty();
         this.buttons.empty();
@@ -469,6 +516,6 @@ export class FirstTimeModal extends Modal {
             return;
         }
         const next = (Platform.isMobile ? this.t.nextTimePhone : this.t.nextTime).replace('{action}', actionName(this.plugin.t, 'smart-summarize'));
-        this.say(inserted ? `${this.t.inserted.replace('{note}', note.basename)} ${next}` : next, inserted ? 'good' : '');
+        this.say(inserted ? `${this.t.inserted.replace('{note}', () => note.basename)} ${next}` : next, inserted ? 'good' : '');
     }
 }

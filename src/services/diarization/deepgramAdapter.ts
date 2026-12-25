@@ -23,6 +23,8 @@ import { abortableRequestUrl } from '../../utils/abortableRequestUrl';
 import { err, ok, type Result } from '../../core/result';
 import { getAudioMimeType } from '../audioTranscriptionService';
 import { getDeepgramApiKey } from '../apiKeyHelpers';
+import { aiFailureOf } from '../aiFailure';
+import { heard, type AiUse } from '../aiHeard';
 import type {
     LabelledTimedSegment,
     LabelledTimedTranscript,
@@ -36,6 +38,11 @@ import {
 
 const DEEPGRAM_URL = 'https://api.deepgram.com/v1/listen';
 const DEFAULT_TIMEOUT_MS = 120_000;
+
+/** Exactly what tells the speakers apart. */
+export function deepgramUse(key: string): AiUse {
+    return { job: 'speakers', company: 'deepgram', address: DEEPGRAM_URL, model: '', key };
+}
 const MAX_RETRIES_ON_429 = 2; // 3 total attempts = original + 2 retries
 const BASE_BACKOFFS_MS = [1000, 4000] as const;
 
@@ -219,6 +226,9 @@ export class DeepgramAdapter implements DiarizationProvider {
 
             // HTTP-status branch
             const status = response.status;
+            const failure = status === 200 ? null : aiFailureOf(status, response.text ?? '');
+            // A refusal of the sound itself says nothing about the service.
+            if (failure !== 'no-answer') heard(deepgramUse(apiKey), failure);
             if (status === 200) {
                 return ok(response);
             }
@@ -234,7 +244,7 @@ export class DeepgramAdapter implements DiarizationProvider {
         } catch (e) {
             // Distinguish abort/timeout vs transport
             const message = e instanceof Error ? e.message : String(e);
-            if (didTimeout) return err('timeout');
+            if (didTimeout) { heard(deepgramUse(apiKey), 'no-connection'); return err('timeout'); }
             if (
                 message.includes('cancelled')
                 || message.includes('aborted')
@@ -242,6 +252,7 @@ export class DeepgramAdapter implements DiarizationProvider {
             ) {
                 return err('aborted');
             }
+            heard(deepgramUse(apiKey), 'no-connection');
             return err(classifyTransportError(message));
         } finally {
             window.clearTimeout(timeoutHandle);

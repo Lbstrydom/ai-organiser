@@ -8,7 +8,8 @@ import { BaseSettingSection } from './BaseSettingSection';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { resolveAzureCapability } from '../../services/azure/resolveAzureCapability';
 import { ensurePrivacyConsent } from '../../services/privacyNotice';
-import { NARRATION_PROVIDERS, type NarrationProviderId } from '../../services/tts/ttsProviderRegistry';
+import { resolveNarrationVoice } from '../../services/tts/narrationVoice';
+import { NARRATION_PROVIDERS } from '../../services/tts/ttsProviderRegistry';
 import { LLM_ENHANCEMENT_PROVIDERS } from '../../services/audioNarration/llmEnhancerProvider';
 import { estimateLlmEnhancementCostUsd } from '../../services/audioNarration/narrationCostEstimator';
 import { PLAYBACK_SPEEDS } from '../components/audioPlayerEnhancer';
@@ -184,20 +185,12 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.settings.audioNarration;
         btn.setDisabled(true);
         try {
-            let providerId: NarrationProviderId =
-                this.plugin.settings.audioNarrationProvider in NARRATION_PROVIDERS
-                    ? (this.plugin.settings.audioNarrationProvider as NarrationProviderId)
-                    : 'gemini';
-            if (isAzureMode(this.plugin.settings)) {
-                const res = await resolveAzureCapability(this.plugin, 'tts');
-                if (res.kind === 'azure') {
-                    providerId = res.surface === 'azure-speech' ? 'azure-speech' : 'azure-openai';
-                } else if (res.kind === 'unavailable') {
-                    new Notice(t.testVoiceFailed.replace('{error}', res.reason));
-                    return;
-                }
+            const resolved = await resolveNarrationVoice(this.plugin);
+            if (!resolved.ok) {
+                new Notice(t.testVoiceFailed.replace('{error}', resolved.error));
+                return;
             }
-            const provider = NARRATION_PROVIDERS[providerId];
+            const { provider, voice } = resolved.value;
             const consented = await ensurePrivacyConsent(this.plugin, provider.privacyConsentKey);
             if (!consented) return;
             new Notice(t.testVoiceRunning);
@@ -206,9 +199,6 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
                 new Notice(t.testVoiceFailed.replace('{error}', `${provider.displayName} is not configured`));
                 return;
             }
-            const voice = providerId === 'azure-speech'
-                ? (this.plugin.settings.azureSpeechVoice || provider.defaultVoice)
-                : (this.plugin.settings.audioNarrationVoice || provider.defaultVoice);
             const pcm = await engine.synthesizeChunk(t.testVoiceSample, voice);
             const kb = Math.max(1, Math.round((pcm.length * 2) / 1024));
             new Notice(t.testVoiceOk

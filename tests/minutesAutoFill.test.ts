@@ -25,7 +25,8 @@ function createPlugin(overrides: Partial<any> = {}) {
             ...overrides.settings
         },
         secretStorageService: {
-            isAvailable: () => false
+            isAvailable: () => false,
+            getSecret: async () => null
         },
         t: {
             minutes: {

@@ -10,6 +10,8 @@
  */
 
 import { requestUrl } from 'obsidian';
+import { AiRequestError, aiFailureOf, failureIn } from '../../aiFailure';
+import { heard, type AiUse } from '../../aiHeard';
 import type { SearchProvider, SearchResult, SearchOptions, ClaudeWebSearchResponse, ParsedCitation, ClaudeWebSearchStreamCallbacks, SearchConstraintReport } from '../researchTypes';
 import { applyDateRange, mergeConstraintReports } from '../dateRangeFilter';
 import { classifyUrlSource, extractDomain } from '../../../utils/urlUtils';
@@ -193,6 +195,11 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         return { ...response, searchResults: results, constraintReports: [report] };
     }
 
+    /** Exactly what this search is made with. */
+    use(key: string): AiUse {
+        return { job: 'web-research', company: this.isAzure ? 'azure-claude' : 'claude', address: this.messagesUrl, model: this.options.model || 'latest-sonnet', key };
+    }
+
     async isConfigured(): Promise<boolean> {
         const key = await this.getApiKey();
         return !!key;
@@ -303,18 +310,27 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         send: (headers: Record<string, string>, body: Record<string, unknown>) => Promise<ClaudeWebSearchResponse>,
     ): Promise<ClaudeWebSearchResponse> {
         let sentDynamic = false;
+        let use: AiUse | undefined;
         const attempt = async (): Promise<ClaudeWebSearchResponse> => {
-            const { headers, body } = await this.buildRequestParts(options);
+            const { headers, body, apiKey } = await this.buildRequestParts(options);
+            use = this.use(apiKey);
             sentDynamic = !!headers['anthropic-beta'];
-            return this.constrain(await send(headers, { ...body, ...fields }), options);
+            const response = await send(headers, { ...body, ...fields });
+            heard(use, null);
+            return this.constrain(response, options);
+        };
+        const told = (error: unknown): unknown => {
+            const failure = failureIn(error);
+            if (use && failure) heard(use, failure);
+            return error;
         };
         try {
             return await attempt();
         } catch (error) {
-            if (!sentDynamic || !isDynamicToolRejection(error)) throw error;
+            if (!sentDynamic || !isDynamicToolRejection(error)) throw told(error);
             this.dynamicToolRejected = true;
             logger.warn('ClaudeWebSearch', 'Dynamic filtering is not supported by this deployment; using the basic web search tool');
-            return attempt();
+            return attempt().catch((second: unknown) => { throw told(second); });
         }
     }
 
@@ -553,9 +569,9 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         // Rate-limit (429) / overload (529) exhaustion → tag so the UI can say
         // "try again shortly" instead of "web search failed".
         if (lastStatus === 429 || lastStatus === 529) {
-            throw new Error(`${errorPrefix}: ${WS_RATE_LIMIT_MARKER}: ${lastErrMsg}`);
+            throw new AiRequestError(`${errorPrefix}: ${WS_RATE_LIMIT_MARKER}: ${lastErrMsg}`, 'busy');
         }
-        throw new Error(`${errorPrefix}: ${lastErrMsg}`);
+        throw new AiRequestError(`${errorPrefix}: ${lastErrMsg}`, aiFailureOf(lastStatus, lastErrMsg));
     }
 
     /** Backoff for a retriable response: honour an explicit `Retry-After` in
@@ -588,7 +604,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
     }
 
     /** Build shared request parts (headers, body without messages) for both streaming and non-streaming. */
-    private async buildRequestParts(options?: ClaudeWebSearchOptions): Promise<{ headers: Record<string, string>; body: Record<string, unknown> }> {
+    private async buildRequestParts(options?: ClaudeWebSearchOptions): Promise<{ headers: Record<string, string>; body: Record<string, unknown>; apiKey: string }> {
         const apiKey = await this.getApiKey();
         if (!apiKey) throw new Error('Claude API key not configured for web search');
 
@@ -634,7 +650,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
             tools: [tool],
         };
 
-        return { headers, body };
+        return { headers, body, apiKey };
     }
 
     /** Execute an SSE streaming request and parse events into a ClaudeWebSearchResponse. */
@@ -659,7 +675,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
 
         if (!response.ok) {
             const detail = await readErrorMessage(response);
-            throw new Error(`Claude Web Search streaming failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
+            throw new AiRequestError(`Claude Web Search streaming failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`, aiFailureOf(response.status, detail));
         }
 
         const state = this.createStreamState();

@@ -31,7 +31,6 @@ function mockEmbeddingService(): IEmbeddingService {
         getModelDimensions: vi.fn().mockReturnValue(384),
         getModelName: vi.fn().mockReturnValue('test-model'),
         getModelInfo: vi.fn().mockReturnValue({ name: 'test-model', dimensions: 384, maxTokens: 512 }),
-        testConnection: vi.fn().mockResolvedValue({ success: true }),
         dispose: vi.fn().mockResolvedValue(undefined),
     };
 }
