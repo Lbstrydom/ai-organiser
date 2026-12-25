@@ -12,7 +12,7 @@ import { logger } from '../utils/logger';
  * After a batch, tidy the note open in the editor only when it was one of the notes the
  * batch tagged: the user may have switched to an unrelated note while the batch ran.
  */
-function ensureStructureIfInBatch(plugin: AIOrganiserPlugin, batch: readonly TFile[]): void {
+export function ensureStructureIfInBatch(plugin: AIOrganiserPlugin, batch: readonly TFile[]): void {
     const activeView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
     const path = activeView?.file?.path;
     if (!activeView?.editor || !path || !batch.some((f) => f.path === path)) return;

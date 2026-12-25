@@ -51,6 +51,8 @@ const SELECTION_ANCHOR_CHARS = 80;
 export interface EditSnapshot {
     filePath: string;
     baseline: string;
+    /** Where the cursor stood in `baseline`. */
+    cursorOffset: number;
     /** ~120 chars of body immediately before the cursor at capture (content anchor). */
     cursorAnchor: string;
     /** The selection + its surrounding anchors, or null when there is no selection. */
@@ -131,7 +133,7 @@ function buildSnapshot(filePath: string, editor: Editor): EditSnapshot {
         };
     }
 
-    return { filePath, baseline, cursorAnchor, selection };
+    return { filePath, baseline, cursorOffset, cursorAnchor, selection };
 }
 
 /** Capture the edit context at command start. Returns null when there is no file. */
@@ -172,19 +174,27 @@ export interface NoteTarget {
     readonly snapshot: () => EditSnapshot;
     /** The note's text in its editor, with what is not saved yet; undefined when the editor shows another note. */
     readonly openText: () => string | undefined;
+    /** `text` was put at the place that was held: what comes next goes below it. */
+    readonly after: (text: string) => void;
 }
 
-export function holdNote(app: App, view: MarkdownView): NoteTarget | null {
-    const { file, editor } = view;
-    const start = captureSnapshot(view);
-    if (!file || !start) return null;
+export function holdNote(app: App, view: { file: TFile | null; editor?: Editor } | null | undefined): NoteTarget | null {
+    const { file, editor } = view ?? {};
+    if (!file || !editor) return null;
+    let start = buildSnapshot(file.path, editor);
     const here = (): boolean => viewOfEditor(app, editor)?.file === file;
     return {
         file,
         // A renamed note is found under its new name
         snapshot: () => (here() ? buildSnapshot(file.path, editor) : { ...start, filePath: file.path }),
         openText: () => (here() ? editor.getValue() : undefined),
+        after: (text) => { start = { ...start, baseline: '', cursorAnchor: text.trimEnd().slice(-CURSOR_ANCHOR_CHARS), selection: null }; },
     };
+}
+
+/** Hold the note this editor shows now. */
+export function holdEditorNote(app: App, editor: Editor): NoteTarget | null {
+    return holdNote(app, viewOfEditor(app, editor));
 }
 
 /** Map a target to its pure commit transform (run inside the atomic write). */

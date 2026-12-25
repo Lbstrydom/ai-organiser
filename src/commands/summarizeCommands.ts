@@ -4,7 +4,7 @@
  */
 
 import { actionName } from '../core/actionRegistry';
-import { Editor, MarkdownView, Notice, Platform, TFile, normalizePath } from 'obsidian';
+import { MarkdownView, Notice, Platform, TFile, normalizePath } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
@@ -57,54 +57,18 @@ import { summarizeText, pluginContext } from '../services/llmFacade';
 import { withBusyIndicator } from '../utils/busyIndicator';
 import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey, checkMainProviderConfigured } from '../services/apiKeyHelpers';
 import { getPdfProviderConfig, pdfUsesMainService } from '../services/pdfTranslationService';
-import { SummaryResultModal, type SummaryResultAction } from '../ui/modals/SummaryResultModal';
+import type { SummaryResultAction } from '../ui/modals/SummaryResultModal';
 import {
     applyNoteEdit,
     holdNote,
-    viewOfEditor,
     type NoteTarget,
 } from '../services/noteEdit/applyNoteEdit';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
+import { showResultOrInsert } from '../ui/resultWindow';
 import { deriveCleanupTargets, addSourceReferences } from '../services/multiSource/sourceMetadataWriter';
 import type { ResolvedSource } from '../services/multiSource/multiSourceTypes';
-
-/**
- * Show summary preview modal or insert directly.
- * Returns the user's action when previewing, undefined when inserting directly.
- * A summary that could be neither written nor copied stays in its window, so it is not lost; one that could not be written but was
- * copied counts as not inserted.
- */
-async function showSummaryPreviewOrInsert(
-    plugin: AIOrganiserPlugin,
-    output: string,
-    doInsert: () => Promise<boolean>,
-    showPreview: boolean,
-    noticeMessage?: string
-): Promise<SummaryResultAction | undefined> {
-    if (!showPreview) {
-        await doInsert();
-        return undefined;
-    }
-    for (;;) {
-        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve).open());
-        if (action === 'discard') return action;
-        // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
-        if (action === 'cursor' && await doInsert()) {
-            new Notice(noticeMessage || plugin.t.messages.summaryInserted);
-            return action;
-        }
-        try {
-            await navigator.clipboard.writeText(output);
-            new Notice(plugin.t.messages.copiedToClipboard);
-            return 'copy';
-        } catch (e) {
-            logger.warn('Summary', 'Could not copy the summary', e);
-            new Notice(plugin.t.digitisation.copyFailed);
-        }
-    }
-}
 
 /** Put a summary at its place in the held note, with its source under References. */
 function insertSummary(
@@ -115,7 +79,7 @@ function insertSummary(
     showPreview: boolean,
     noticeMessage?: string
 ): Promise<SummaryResultAction | undefined> {
-    return showSummaryPreviewOrInsert(plugin, output, async () => {
+    return showResultOrInsert(plugin, output, async () => {
         const snap = into.snapshot();
         const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
         if (source) mutation.addReference(source);
@@ -280,7 +244,7 @@ function executeSmartSummarize(
     const noteContent = view.editor.getValue();
 
     // Open multi-source modal with auto-detected sources
-    openMultiSourceModal(plugin, pdfService, view, noteContent);
+    openMultiSourceModal(plugin, pdfService, holdNote(plugin.app, view), noteContent);
 }
 
 /**
@@ -289,17 +253,11 @@ function executeSmartSummarize(
  */
 export function openQuickPeekFullSummary(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    /** The note that was peeked in, not whichever is in front by now. */
+    into: NoteTarget | null,
     sourceText: string
 ): void {
-    const pdfService = new PdfService(plugin.app);
-    // The note that was peeked in, not whichever is in front by now
-    const view = viewOfEditor(plugin.app, editor);
-    if (!view) {
-        new Notice(plugin.t.messages.pleaseOpenNote);
-        return;
-    }
-    openMultiSourceModal(plugin, pdfService, view, sourceText);
+    openMultiSourceModal(plugin, new PdfService(plugin.app), into, sourceText);
 }
 
 /**
@@ -308,11 +266,10 @@ export function openQuickPeekFullSummary(
 function openMultiSourceModal(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    view: MarkdownView,
+    /** The note this is about, from here to the last write, whatever is opened meanwhile. */
+    into: NoteTarget | null,
     noteContent: string
 ): void {
-    // The note this is about, from here to the last write, whatever is opened meanwhile
-    const into = holdNote(plugin.app, view);
     if (!into) {
         new Notice(plugin.t.messages.openNote);
         return;
@@ -531,7 +488,7 @@ async function handleMultiSourceResult(
             const failureOutput = buildFailureChecklist(outcomes);
             const { urlsToRemove, vaultFilePaths } = deriveCleanupTargets(outcomes, result.sources);
 
-            const failureAction = await showSummaryPreviewOrInsert(plugin, failureOutput, async () => {
+            const failureAction = await showResultOrInsert(plugin, failureOutput, async () => {
                 // Append the failure checklist to the existing body (never wipe it — H7),
                 // via the additive composite write seam (SummaryResultModal is the gate).
                 const target = {
@@ -572,7 +529,7 @@ async function handleMultiSourceResult(
     const { urlsToRemove, vaultFilePaths } = deriveCleanupTargets(outcomes, result.sources);
     const vaultFilePathsSet = new Set<string>(vaultFilePaths);
 
-    await showSummaryPreviewOrInsert(plugin, combinedOutput, async () => {
+    await showResultOrInsert(plugin, combinedOutput, async () => {
         // ADDITIVE (plan D2): strip processed source links, APPEND the summary section
         // (preserving the body), add references, ensure structure — one composite edit
         // with NO baseline gate (a benign concurrent keystroke never discards it — G2).

@@ -19,7 +19,8 @@ import { MAX_FILE_SIZE_BYTES, transcribeAudio, formatFileSize } from '../../serv
 import { getAudioTranscriptionApiKey } from '../../services/apiKeyHelpers';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { ensureFolderExists, sanitizeFileName, getAvailableFilePath } from '../../utils/minutesUtils';
-import { insertAtCursor } from '../../utils/editorUtils';
+import { holdNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
+import { writeResult } from '../resultWindow';
 import { DEFAULT_RECORDING_FOLDER } from '../../core/constants';
 import { getOutputSubfolderPath } from '../../core/settings';
 import { listen } from '../utils/domUtils';
@@ -60,6 +61,8 @@ export class AudioRecorderModal extends Modal {
     private embedCheckbox: HTMLInputElement | null = null;
     private outputRadios: HTMLInputElement[] = [];
     private filenameInput: HTMLInputElement | null = null;
+    /** The note the window was opened in: the transcript goes there, also when another note is open by then. */
+    private into: NoteTarget | null = null;
 
     constructor(app: App, plugin: AIOrganiserPlugin, options: RecorderOptions) {
         super(app);
@@ -70,6 +73,7 @@ export class AudioRecorderModal extends Modal {
 
     onOpen(): void {
         const { contentEl } = this;
+        this.into = holdNote(this.app, this.app.workspace.activeEditor);
         contentEl.empty();
         contentEl.addClass('ai-organiser-audio-recorder-modal');
 
@@ -216,7 +220,7 @@ export class AudioRecorderModal extends Modal {
         });
 
         // Radio: Insert at cursor
-        const hasEditor = !!this.app.workspace.activeEditor?.editor;
+        const hasEditor = this.into !== null;
         const cursorLabel = this.outputEl.createEl('label', { cls: 'ai-organiser-audio-recorder-radio' });
         const cursorRadio = cursorLabel.createEl('input', {
             type: 'radio',
@@ -476,11 +480,8 @@ export class AudioRecorderModal extends Modal {
         // Guard: don't create an empty note or insert nothing
         if (!content.trim()) return;
 
-        if (outputChoice === 'cursor') {
-            const editor = this.app.workspace.activeEditor?.editor;
-            if (editor) {
-                insertAtCursor(editor, content);
-            }
+        if (outputChoice === 'cursor' && this.into) {
+            await writeResult(this.plugin, this.into, content, (m, snap) => m.insertBlock(snap, content), null);
         } else {
             // Create new note (collision-safe)
             const baseName = file ? file.name.replace(/\.[^.]+$/, '') : 'recording';

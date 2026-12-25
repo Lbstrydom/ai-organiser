@@ -2,7 +2,7 @@
  * The sketch pad: a page to write on with a pen, a finger or a mouse. It saves as you go: after each stroke on this device, and into the
  * picture file on closing, on the next page and when the app goes to the background. There is no way out of it that loses what was written.
  */
-import { Modal, Notice, Platform, TFile, setIcon } from 'obsidian';
+import { MarkdownView, Modal, Notice, Platform, TFile, setIcon } from 'obsidian';
 import AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { withBusyIndicator } from '../../utils/busyIndicator';
@@ -13,6 +13,8 @@ import type { SketchPage } from '../../services/sketch/sketchDraft';
 import { drawPage, drawStroke, PAGE_HEIGHT, PAGE_WIDTH } from '../../services/sketch/sketchRender';
 import type { Result } from '../../core/result';
 import { VisionService } from '../../services/visionService';
+import { holdNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
+import { writtenIn } from '../resultWindow';
 
 type SketchTool = 'pen' | 'eraser';
 
@@ -61,6 +63,8 @@ export class SketchPadModal extends Modal {
     private penAt = 0;
     private pan: { id: number; x: number; y: number } | null = null;
     private digitise = false;
+    /** The note the pad was opened over: read words go there, whatever is in front by the time they are read. */
+    private into: NoteTarget | null = null;
     private readonly cleanups: Array<() => void> = [];
     private strokeManager = new StrokeManager();
     private pointerId: number | null = null;
@@ -85,6 +89,7 @@ export class SketchPadModal extends Modal {
     }
 
     onOpen(): void {
+        this.into = holdNote(this.app, this.app.workspace.getActiveViewOfType(MarkdownView));
         const t = this.plugin.t.sketch;
         this.contentEl.empty();
         this.contentEl.addClass('ai-organiser-sketch-modal');
@@ -461,15 +466,17 @@ export class SketchPadModal extends Modal {
     }
 
     private async digitiseFile(file: TFile): Promise<void> {
+        const { into } = this;
         try {
             await withBusyIndicator(this.plugin, async () => {
                 const visionService = new VisionService(this.plugin);
                 const digitiseResult = await visionService.digitise(file);
                 const imageDataUrl = await this.loadImageDataUrl(file);
                 const { VisionPreviewModal } = await import('./VisionPreviewModal');
-                new VisionPreviewModal(this.plugin, digitiseResult, imageDataUrl, (action) => {
+                new VisionPreviewModal(this.plugin, digitiseResult, imageDataUrl, into, (action) => {
                     if (action === 'insert') {
-                        new Notice(this.plugin.t.digitisation?.inserted || 'Digitised content inserted');
+                        const said = this.plugin.t.digitisation.inserted;
+                        new Notice(into ? writtenIn(this.plugin, into, said) : said);
                     } else if (action === 'copy') {
                         new Notice(this.plugin.t.digitisation?.copied || 'Copied to clipboard');
                     }

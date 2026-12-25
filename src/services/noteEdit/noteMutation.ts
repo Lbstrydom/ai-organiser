@@ -27,11 +27,17 @@ import {
     PENDING_INTEGRATION_HEADER,
     SECTION_DIVIDER,
     findSectionInText,
+    formatPendingContent,
     formatSourceReference,
+    stripTrailingSections,
+    trailingHeaderLine,
+    type PendingSource,
     type SourceReference,
 } from '../../utils/noteStructure';
+import { findAppendSectionOffset } from '../../utils/editorUtils';
 import { removeProcessedSources } from '../../utils/sourceDetection';
 import type { ApplyOutcome } from './noteWritePort';
+import type { EditSnapshot } from './applyNoteEdit';
 
 /** Character offset of the start of line `line` (0-based) in `content`. */
 function lineStartOffset(content: string, line: number): number {
@@ -106,32 +112,104 @@ export function ensureStructureText(content: string, enabled: boolean): string {
 export function addReferenceText(content: string, ref: SourceReference): string {
     const ensured = ensureReferencesText(content);
     const refs = findSectionInText(ensured, REFERENCES_HEADER);
-    const offset = lineStartOffset(ensured, refs.startLine);
-    const referenceText = formatSourceReference(ref) + '\n';
-    return ensured.slice(0, offset) + referenceText + ensured.slice(offset);
+    const lines = ensured.split('\n');
+    lines.splice(refs.startLine, 0, formatSourceReference(ref));
+    return lines.join('\n');
 }
 
-/**
- * Replace the main content while preserving trailing References / Pending sections.
- * Mirrors `replaceMainContent` (walks back only `---` dividers before the section).
- */
-export function replaceMainContentText(content: string, newMain: string): string {
-    const refs = findSectionInText(content, REFERENCES_HEADER);
-    const pending = findSectionInText(content, PENDING_INTEGRATION_HEADER);
-
-    let headerLine = -1;
-    if (refs.found) headerLine = refs.headerLine;
-    else if (pending.found) headerLine = pending.headerLine;
-
-    if (headerLine === -1) return newMain;
-
+/** The first line of the References and Pending sections, with the dividers above them; -1 when there is neither. */
+function trailingStartLine(content: string): number {
+    let start = trailingHeaderLine(content);
+    if (start === -1) return -1;
     const lines = content.split('\n');
-    let dividerStart = headerLine;
-    while (dividerStart > 0 && lines[dividerStart - 1].trim() === '---') {
-        dividerStart--;
+    // The last line of the properties looks like a divider too
+    const top = frontmatterText(content).split('\n').length - 1;
+    while (start > top && lines[start - 1].trim() === '---') start--;
+    return start;
+}
+
+/** Replace the main content while preserving the trailing References / Pending sections, in whichever order they stand. */
+export function replaceMainContentText(content: string, newMain: string): string {
+    const start = trailingStartLine(content);
+    if (start === -1) return newMain;
+    const kept = content.split('\n').slice(start);
+    // Text right above a divider is a heading in Markdown
+    return [newMain.trimEnd(), ...(kept[0].trim() === '---' ? [''] : []), ...kept].join('\n');
+}
+
+/** The note above its References / Pending sections, without the dividers. */
+export function mainContentText(content: string): string {
+    const start = trailingStartLine(content);
+    return (start === -1 ? content : content.split('\n').slice(0, start).join('\n')).trim();
+}
+
+/** The text of a section, without its header; '' when there is none. */
+function sectionText(content: string, header: string): string {
+    const at = findSectionInText(content, header);
+    return at.found ? content.split('\n').slice(at.startLine, at.endLine + 1).join('\n').trim() : '';
+}
+
+export const pendingText = (content: string): string => sectionText(content, PENDING_INTEGRATION_HEADER);
+
+/** The frontmatter block with its last line end, or ''. */
+export function frontmatterText(content: string): string {
+    return /^---\r?\n[\s\S]*?\n---(?:\r?\n|$)/.exec(content)?.[0] ?? '';
+}
+
+/** Whether a text names this source: the whole address, not one that only starts the same. */
+function namesLink(text: string, s: SourceReference): boolean {
+    if (s.isInternal) return text.includes(`[[${s.link}]]`);
+    return text.split(s.link).slice(1).some((after) => !/^[^\s)\]>"|]/.test(after));
+}
+
+/** Put `next` in the place of `asked`, a part of the Pending section. Null when that part is not there as it was. */
+function swapPendingText(content: string, asked: string, next: string): string | null {
+    const at = findSectionInText(content, PENDING_INTEGRATION_HEADER);
+    if (!at.found || asked === '') return null;
+    const lines = content.split('\n');
+    const count = at.endLine + 1 - at.startLine;
+    const part = lines.slice(at.startLine, at.endLine + 1).join('\n');
+    // Whole lines only: a newer source can start with the same words
+    let i = part.indexOf(asked);
+    while (i !== -1 && ((i > 0 && part[i - 1] !== '\n') || !['\n', '\r', undefined].includes(part[i + asked.length]))) i = part.indexOf(asked, i + 1);
+    if (i === -1) return null;
+    lines.splice(at.startLine, count, part.slice(0, i) + next + part.slice(i + asked.length));
+    return lines.join('\n');
+}
+
+/** The Pending section without the sources that were used, one by one: the part was changed meanwhile, and a source that was changed stays. */
+function withoutEntries(content: string, used: string): string {
+    for (const entry of used.split(/\n(?=### )/)) content = swapPendingText(content, entry.trim(), '') ?? content;
+    return content;
+}
+
+/** Add a source at the top of the Pending section, made when it is not there. Mirrors `addToPendingIntegration`. */
+export function addPendingText(content: string, source: PendingSource): string {
+    const ensured = ensurePendingText(content);
+    const lines = ensured.split('\n');
+    lines.splice(findSectionInText(ensured, PENDING_INTEGRATION_HEADER).startLine, 0, formatPendingContent(source));
+    return lines.join('\n');
+}
+
+/** See NoteMutation.insertBlock. */
+function insertBlockText(content: string, snap: EditSnapshot, text: string, overSelection: boolean): Result<ApplyOutcome> {
+    const sel = overSelection ? snap.selection : null;
+    if (sel) {
+        const needle = sel.before + sel.selected + sel.after;
+        const at = content.indexOf(needle);
+        const from = at + sel.before.length;
+        const fitted = at !== -1 && content.indexOf(needle, at + 1) === -1 ? standaloneBlock(content, from, from + sel.selected.length, text) : null;
+        if (fitted) return ok({ content: content.slice(0, fitted.from) + fitted.text + content.slice(fitted.to) });
     }
-    const preserved = '\n' + lines.slice(dividerStart).join('\n');
-    return newMain + preserved;
+    if (content === snap.baseline) return ok({ content: spliceText(content, snap.cursorOffset, text, true) });
+    return insertAtAnchorText(content, snap.cursorAnchor, text, { block: true });
+}
+
+/** Put the Quick Peek section in the place of the one that is there, else before the trailing sections. */
+export function quickPeekText(content: string, section: string): string {
+    const old = /(?:^|\n)## Quick Peek\n[\s\S]*?(?=\n##? |\n*$)/.exec(content);
+    if (!old) return insertBeforeTrailingSectionsText(content, `\n\n${section}\n`);
+    return content.slice(0, old.index) + (old[0].startsWith('\n') ? '\n' : '') + section + content.slice(old.index + old[0].length);
 }
 
 /**
@@ -145,12 +223,7 @@ export function insertBeforeTrailingSectionsText(content: string, addition: stri
 
 /** The offset `insertBeforeTrailingSectionsText` inserts at. */
 function trailingSectionsOffset(content: string): number {
-    const refIndex = content.indexOf('\n## References');
-    const pendingIndex = content.indexOf('\n## Pending Integration');
-
-    let insertIndex = content.length;
-    if (refIndex > -1 && refIndex < insertIndex) insertIndex = refIndex;
-    if (pendingIndex > -1 && pendingIndex < insertIndex) insertIndex = pendingIndex;
+    let insertIndex = findAppendSectionOffset(content);
 
     const hrBeforeRef = content.lastIndexOf('\n---\n', insertIndex);
     if (hrBeforeRef > -1 && insertIndex - hrBeforeRef < 10) {
@@ -260,6 +333,70 @@ export class NoteMutation {
     /** Insert a standalone block after a content anchor, degrading to append on anchor loss. */
     insertBlockAtAnchor(anchorSnippet: string, text: string): this {
         this.steps.push((c) => insertAtAnchorText(c, anchorSnippet, text, { block: true }));
+        return this;
+    }
+
+    /**
+     * Insert a standalone block at the cursor: exactly there while the note is as it was captured, else after the cursor's anchor.
+     * With `overSelection` it takes the place of what was selected, when that is still found.
+     */
+    insertBlock(snap: EditSnapshot, text: string, { overSelection = false }: { overSelection?: boolean } = {}): this {
+        this.steps.push((c) => insertBlockText(c, snap, text, overSelection));
+        return this;
+    }
+
+    /** Replace the lines that find() points at; when it finds none, insert the text at the cursor. */
+    replaceLines(find: (content: string) => { startLine: number; endLine: number } | null, snap: EditSnapshot, text: string): this {
+        this.steps.push((c) => {
+            const at = find(c);
+            if (!at) return insertBlockText(c, snap, text, false);
+            const lines = c.split('\n');
+            return ok({ content: [...lines.slice(0, at.startLine), text, ...lines.slice(at.endLine + 1)].join('\n') });
+        });
+        return this;
+    }
+
+    /** Replace the text of the note, keeping its properties and trailing sections. Aborts when that text is no longer the one asked about. */
+    replaceBody(askedBody: string, next: string): this {
+        this.steps.push((c) => {
+            const head = frontmatterText(c);
+            if (stripTrailingSections(c.slice(head.length)) !== askedBody) return err('baseline-changed');
+            return ok({ content: replaceMainContentText(c, (head && !head.endsWith('\n') ? head + '\n' : head) + next) });
+        });
+        return this;
+    }
+
+    /** Replace everything above the trailing sections. Aborts when that is no longer what was asked about. */
+    replaceMain(askedMain: string, next: string): this {
+        this.steps.push((c) => (mainContentText(c) === askedMain ? ok({ content: replaceMainContentText(c, next) }) : err('baseline-changed')));
+        return this;
+    }
+
+    /** Put back a whole note, only while it is exactly as it was left. */
+    swapWhole(left: string, back: string): this {
+        this.steps.push((c) => (c === left ? ok({ content: back }) : err('baseline-changed')));
+        return this;
+    }
+
+    /** Add a source to the Pending section. */
+    addPending(source: PendingSource): this {
+        this.steps.push((c) => ok({ content: addPendingText(c, source) }));
+        return this;
+    }
+
+    /** Change a part of the Pending section; aborts when it is no longer there as it was. */
+    swapPending(asked: string, next: string): this {
+        this.steps.push((c) => { const content = swapPendingText(c, asked, next); return content === null ? err('baseline-changed') : ok({ content }); });
+        return this;
+    }
+
+    /** Take what was used out of the Pending section and list its sources. What was added there meanwhile stays. */
+    settlePending(used: string, sources: SourceReference[]): this {
+        this.steps.push((c) => {
+            let content = swapPendingText(c, used, '') ?? withoutEntries(c, used);
+            for (const s of sources) if (!namesLink(sectionText(content, REFERENCES_HEADER), s)) content = addReferenceText(content, s);
+            return ok({ content });
+        });
         return this;
     }
 

@@ -6,7 +6,7 @@
  * state must be released in dispose().
  */
 
-import type { App, Editor, TFile } from 'obsidian';
+import type { App, TFile } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type { AIOrganiserSettings } from '../../core/settings';
 import type { IEmbeddingService } from '../../services/embeddings/types';
@@ -14,6 +14,7 @@ import type { IVectorStore } from '../../services/vector/types';
 import type { SummarizableLLMService } from '../../services/types';
 import type { VisualRetrievalService } from '../../services/visualEmbedding/visualRetrievalService';
 import type AIOrganiserPlugin from '../../main';
+import type { NoteTarget } from '../../services/noteEdit/applyNoteEdit';
 
 export type ChatMode = 'note' | 'vault' | 'highlight' | 'research' | 'free' | 'presentation';
 
@@ -163,7 +164,8 @@ export interface ActionCallbacks {
      *  deck from no-deck → built, so the create panel is replaced by the preview).
      *  Optional — handlers that don't restructure their context panel can ignore it. */
     rerenderContext?(): void;
-    getEditor(): Editor | null;
+    /** The note that was open when the window opened. */
+    getNote(): NoteTarget | null;
     notify(message: string): void;
     /** Close the chat window (its conversation is kept as usual). Optional. */
     closeModal?(): void;
