@@ -9,6 +9,9 @@ import { TFile } from 'obsidian';
 import { ResearchUsageService } from '../src/services/research/researchUsageService';
 import type { AIOrganiserSettings } from '../src/core/settings';
 
+/** Local, as the service counts. */
+const thisMonth = (): string => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; };
+
 // Minimal mock App with vault operations
 function createMockApp() {
     return {
@@ -402,7 +405,7 @@ describe('ResearchUsageService', () => {
     });
 
     it('counts two operations that start at the same time, and writes the newest count last', async () => {
-        const month = new Date().toISOString().slice(0, 7);
+        const month = thisMonth();
         mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
         const kept = JSON.stringify({ version: 1, month, totals: { estimatedUsd: 1, operations: 5 }, byProvider: {}, dailyCounts: {} });
         // A second reading would come back after the first operation was counted.
@@ -426,7 +429,7 @@ describe('ResearchUsageService', () => {
         ['with a company that is no record', { totals: { estimatedUsd: 1, operations: 5 }, byProvider: { 'brightdata-serp': 7 } }],
     ])('starts afresh from a file %s, and keeps the old one aside', async (_name, content) => {
         mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
-        mockApp.vault.read.mockResolvedValue(JSON.stringify({ version: 1, month: new Date().toISOString().slice(0, 7), ...content }));
+        mockApp.vault.read.mockResolvedValue(JSON.stringify({ version: 1, month: thisMonth(), ...content }));
         const service = new ResearchUsageService(mockApp, settings);
         await service.ensureLoaded();
         expect(service.getUsageSummary()).toMatchObject({ operations: 0, status: 'ok' });
@@ -434,7 +437,7 @@ describe('ResearchUsageService', () => {
     });
 
     it('writes nothing over a file that cannot be read now, reads it again the next time, and loses no count', async () => {
-        const month = new Date().toISOString().slice(0, 7);
+        const month = thisMonth();
         mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
         mockApp.vault.read.mockRejectedValueOnce(new Error('locked'))
             .mockResolvedValue(JSON.stringify({ version: 1, month, totals: { estimatedUsd: 1, operations: 5 }, byProvider: {}, dailyCounts: {} }));

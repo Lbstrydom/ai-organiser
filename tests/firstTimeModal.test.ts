@@ -34,7 +34,7 @@ const gone = { value: false };
 const flush = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 type Run = { signal: AbortSignal; onFailure: (t: string) => void; onInserted: () => void };
 
-async function open(o: { settings?: Partial<AIOrganiserSettings>; note?: string | null; heard?: AiFailure } = {}) {
+async function open(o: { settings?: Partial<AIOrganiserSettings>; note?: string | null; heard?: AiFailure | 'unreadable' } = {}) {
     document.body.replaceChildren();
     const settings = makeFullSettings({ cloudServiceType: 'openai', cloudApiKey: '', ...o.settings });
     const note = o.note === null ? null : createTFile('Trip.md');
@@ -43,7 +43,7 @@ async function open(o: { settings?: Partial<AIOrganiserSettings>; note?: string 
         workspace: { getActiveFile: () => note, getLeaf: () => ({ openFile }) },
         vault: { cachedRead: async () => o.note ?? 'Some words', getAbstractFileByPath: (path: string) => (gone.value ? null : path === note?.path ? note : null) },
     };
-    const plugin = asPlugin({ app, settings, t: en, aiRetest: { open: () => () => undefined }, aiHeard: { of: async () => (o.heard ? { at: 1, failure: o.heard } : null) }, secretStorageService: { isAvailable: () => true, getProviderKey: async () => null, getSecret: async () => null, resolveApiKey: async () => settings.azureApiKey || null } });
+    const plugin = asPlugin({ app, settings, t: en, aiRetest: { open: () => () => undefined }, aiHeard: { of: async () => { if (o.heard === 'unreadable') throw new Error('storage'); return o.heard ? { at: 1, failure: o.heard } : null; } }, secretStorageService: { isAvailable: () => true, getProviderKey: async () => null, getSecret: async () => null, resolveApiKey: async () => settings.azureApiKey || null } });
     const actions = { jobs: vi.fn(), browse: vi.fn(), seen: vi.fn() };
     const modal = new FirstTimeModal(app as never, plugin, actions);
     modal.open();
@@ -351,6 +351,11 @@ describe('with an AI, and the first summary', () => {
     it('another standing failure is said; one that passes by itself is not', async () => {
         expect((await open({ ...READY, heard: 'no-credit' })).status()).toContain(aiFailureText(en, 'no-credit'));
         expect((await open({ ...READY, heard: 'busy' })).status()).toBe(w.homeNow.replace('{company}', 'OpenAI'));
+    });
+    it('when the last answer cannot be looked up, the window opens as usual', async () => {
+        const ui = await open({ ...READY, heard: 'unreadable' });
+        expect(ui.status()).toBe(w.homeNow.replace('{company}', 'OpenAI'));
+        expect(ui.find(w.useOther)).toBeDefined();
     });
     it('no open note, or one without words: only choosing one', async () => {
         for (const note of [null, '---\ntags: []\n---\n']) {
