@@ -134,6 +134,17 @@ describe('the copy', () => {
         expect(disk.files[COPY]).toBe(before);
     });
 
+    it('a save of later values that stops halfway loses none of them', async () => {
+        const { disk, load } = device({ ...OWN, ...CHANGED });
+        const first = await load();
+        disk.data = { ...structuredClone(first), pdfModel: 'changed-there' };
+        await load();
+        disk.files[LATER] = disk.files[LATER].slice(0, 20);
+        disk.data = { ...structuredClone(first), captureMinWords: 99 };
+        await load();
+        expect(copyOf(disk.files, LATER).settings).toEqual({ pdfModel: 'changed-there', captureMinWords: 99 });
+    });
+
     it('a half written copy is replaced, not trusted', async () => {
         const files = { [COPY]: '{"savedAt": "x", "sett' };
         expect(leftover(await device({ ...OWN, ...CHANGED }, files).load())).toEqual([]);

@@ -1,7 +1,7 @@
 /**
  * The copy of the settings that is made before `removedSettings.ts` takes old names out: `settings-before-clean-up.json` in the plugin folder.
  * It is the whole file at the first clean-up and is never written again. When an older version on another device writes old names back, their newest
- * values go into a second file, so a save that stops halfway can never damage the first one. Nothing whose name looks like a key or a password is
+ * values go into a second file, and into its spare before it, so a save that stops halfway never damages the only place where a value is kept. Nothing whose name looks like a key or a password is
  * ever in them, except the removed names themselves, and none of those holds one.
  */
 import type { DataAdapter } from 'obsidian';
@@ -47,7 +47,7 @@ async function writeCopy(adapter: DataAdapter, path: string, copy: SettingsCopy)
 
 /** Keep what the file holds now. `first`: this device had no copy yet. An error means that nothing may be taken out. Never rejects. */
 export async function keepSettingsCopy(adapter: DataAdapter, dir: string, stored: Bag, now: string): Promise<Result<{ first: boolean }>> {
-    const firstPath = `${dir}/settings-before-clean-up.json`, laterPath = `${dir}/settings-before-clean-up-later.json`;
+    const firstPath = `${dir}/settings-before-clean-up.json`, laterPath = `${dir}/settings-before-clean-up-later.json`, sparePath = `${dir}/settings-before-clean-up-later-spare.json`;
     try {
         const values = removedValues(stored);
         const original = await readCopy(adapter, firstPath);
@@ -55,11 +55,13 @@ export async function keepSettingsCopy(adapter: DataAdapter, dir: string, stored
             const written = await writeCopy(adapter, firstPath, { savedAt: now, settings: { ...withoutSecrets(stripDataOnlyKeys(stored)) as Bag, ...values } });
             return written.ok ? ok({ first: true }) : written;
         }
-        const later = (await readCopy(adapter, laterPath))?.settings ?? {};
+        const later = (await readCopy(adapter, laterPath) ?? await readCopy(adapter, sparePath))?.settings ?? {};
         const known: Bag = { ...original.settings, ...later };
         const news = Object.fromEntries(Object.entries(values).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(known[name])));
         if (Object.keys(news).length === 0) return ok({ first: false });
-        const written = await writeCopy(adapter, laterPath, { savedAt: now, settings: { ...later, ...news } });
+        const next = { savedAt: now, settings: { ...later, ...news } };
+        const spare = await writeCopy(adapter, sparePath, next);
+        const written = spare.ok ? await writeCopy(adapter, laterPath, next) : spare;
         return written.ok ? ok({ first: false }) : written;
     } catch (e) {
         logger.warn('Settings', 'The old settings could not be copied', e);
