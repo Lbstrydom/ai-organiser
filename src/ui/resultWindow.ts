@@ -62,7 +62,8 @@ export function writtenIn(plugin: AIOrganiserPlugin, into: NoteTarget, said: str
 export async function textOf(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<string> {
     try {
         return into.openText() ?? findEditorForFile(plugin.app, into.file)?.getValue() ?? await plugin.app.vault.read(into.file);
-    } catch {
+    } catch (e) {
+        logger.warn('NoteEdit', 'Could not read the note, its text at the start is used', e);
         return into.snapshot().baseline;
     }
 }

@@ -85,7 +85,7 @@ describe('improve note', () => {
     it('replaces the text and keeps the properties, the references and what is pending', async () => {
         const d = desk();
         await improve(d, 'replace');
-        expect(askedNote(d)).toBe(`${HEAD}BETTER WORDS${'\n'}${TAIL.trimStart()}`);
+        expect(askedNote(d)).toBe(`${HEAD}BETTER WORDS\n${TAIL}`);
         expect(d.editor.getValue()).toBe(askedNote(d));
     });
     it.each(['while the AI works', 'while the first window is open', 'while the answer is shown', 'while the change is reviewed'])('replaces only the note it was asked in when another note is opened %s', async (when) => {
@@ -128,7 +128,7 @@ describe('improve note', () => {
         const tail = '\n---\n## Pending Integration\n\nA source.\n\n---\n## References\n\nA reference.\n';
         const d = desk(HEAD + BODY + tail);
         await improve(d, 'replace');
-        expect(askedNote(d)).toBe(`${HEAD}BETTER WORDS${tail}`);
+        expect(askedNote(d)).toBe(`${HEAD}BETTER WORDS\n${tail}`);
     });
     it('keeps the answer in a window when it can be neither written nor copied', async () => {
         const d = desk();
@@ -355,6 +355,15 @@ describe('a result that comes from a window', () => {
         untouched(d);
         expect(askedNote(d).split('```mermaid')).toHaveLength(2);
         expect(askedNote(d)).toContain('A-->C');
+    });
+    it('a diagram put in at once again after a visit to another note does not take lines that were counted before', async () => {
+        const d = desk();
+        d.plugin.settings.mermaidChatGenerateAltText = false;
+        const m = new MermaidChatModal(d.plugin, d.editor, null) as any;
+        Object.assign(m, { lastApplyMs: Date.now(), lastApplyFrom: { line: 0, ch: 0 }, lastApplyTo: { line: 9, ch: 0 }, currentDiagram: 'graph TD' });
+        d.turn();
+        await m.applyToNote();
+        expect(m.lastApplyMs).toBe(0);
     });
     it('quick peeks without a note are copied, and the window stays when that fails', async () => {
         const d = desk();

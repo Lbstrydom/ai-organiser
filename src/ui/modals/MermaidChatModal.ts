@@ -717,6 +717,8 @@ export class MermaidChatModal extends Modal {
         const code = this.currentDiagram.slice(0, 80);
         this.originalStartLine = findAllMermaidBlocks(await textOf(this.plugin, note)).find((b) => b.code.startsWith(code))?.startLine ?? originalStartLine;
         this.blockFingerprint = code;
+        // The lines of the last apply were counted in the text before this one
+        this.lastApplyMs = 0;
     }
 
     /** Attempt in-place replacement via fingerprint resolution. Returns true if block was found and replaced. */

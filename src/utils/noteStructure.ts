@@ -505,6 +505,12 @@ export function ensureReferencesExists(editor: Editor): boolean {
     return true; // Section was created
 }
 
+/** The line of the first References or Pending Integration header; -1 when there is neither. */
+export function trailingHeaderLine(content: string): number {
+    const lines = [REFERENCES_HEADER, PENDING_INTEGRATION_HEADER].map((h) => findSectionInText(content, h).headerLine).filter((n) => n !== -1);
+    return lines.length > 0 ? Math.min(...lines) : -1;
+}
+
 /**
  * Strip trailing References and Pending Integration sections from text content.
  * Used to prevent duplication when sending content to LLM (since replaceMainContent
@@ -514,22 +520,8 @@ export function ensureReferencesExists(editor: Editor): boolean {
  * and blank lines.
  */
 export function stripTrailingSections(content: string): string {
-    const refsLocation = findSectionInText(content, REFERENCES_HEADER);
-    const pendingLocation = findSectionInText(content, PENDING_INTEGRATION_HEADER);
-
-    if (!refsLocation.found && !pendingLocation.found) {
-        return content;
-    }
-
-    // Find the earliest section header line
-    let cutLine = -1;
-    if (refsLocation.found && pendingLocation.found) {
-        cutLine = Math.min(refsLocation.headerLine, pendingLocation.headerLine);
-    } else if (refsLocation.found) {
-        cutLine = refsLocation.headerLine;
-    } else {
-        cutLine = pendingLocation.headerLine;
-    }
+    let cutLine = trailingHeaderLine(content);
+    if (cutLine === -1) return content;
 
     const lines = content.split('\n');
 

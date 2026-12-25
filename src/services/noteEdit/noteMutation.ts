@@ -30,6 +30,7 @@ import {
     formatPendingContent,
     formatSourceReference,
     stripTrailingSections,
+    trailingHeaderLine,
     type PendingSource,
     type SourceReference,
 } from '../../utils/noteStructure';
@@ -118,12 +119,11 @@ export function addReferenceText(content: string, ref: SourceReference): string 
 
 /** The first line of the References and Pending sections, with the dividers above them; -1 when there is neither. */
 function trailingStartLine(content: string): number {
-    const headers = [REFERENCES_HEADER, PENDING_INTEGRATION_HEADER].map((h) => findSectionInText(content, h).headerLine).filter((n) => n !== -1);
-    if (headers.length === 0) return -1;
+    let start = trailingHeaderLine(content);
+    if (start === -1) return -1;
     const lines = content.split('\n');
     // The last line of the properties looks like a divider too
     const top = frontmatterText(content).split('\n').length - 1;
-    let start = Math.min(...headers);
     while (start > top && lines[start - 1].trim() === '---') start--;
     return start;
 }
@@ -131,7 +131,10 @@ function trailingStartLine(content: string): number {
 /** Replace the main content while preserving the trailing References / Pending sections, in whichever order they stand. */
 export function replaceMainContentText(content: string, newMain: string): string {
     const start = trailingStartLine(content);
-    return start === -1 ? newMain : newMain + '\n' + content.split('\n').slice(start).join('\n');
+    if (start === -1) return newMain;
+    const kept = content.split('\n').slice(start);
+    // Text right above a divider is a heading in Markdown
+    return [newMain.trimEnd(), ...(kept[0].trim() === '---' ? [''] : []), ...kept].join('\n');
 }
 
 /** The note above its References / Pending sections, without the dividers. */
