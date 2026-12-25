@@ -1,0 +1,185 @@
+/**
+ * The one list of what a person can do with the plugin: what each feature does and what it still needs.
+ * The guide note reads it, and so can any screen. Pure: what one person has comes in as arguments.
+ *
+ * Nothing here restates a rule: on or off is `isFeatureEnabled` and the two switches' gates, the AI is `answerJob`, a set-up step
+ * is `evaluateSetup` and the capture inbox's own blocker. What cannot be read (a sign-in) is not claimed.
+ */
+import { ACTIONS } from '../../core/actionRegistry';
+import { FEATURE_BY_ID, type FeatureId } from '../../core/features';
+import type { AIOrganiserSettings } from '../../core/settings';
+import { evaluateSetup, type SetupId } from '../../core/setupState';
+import type { Translations } from '../../i18n/types';
+import { answerJob, jobNeedText, type AiFacts, type AiJobId } from '../aiJobs';
+import { captureBlocker } from '../captureInbox/captureConfig';
+import { isFeatureEnabled } from '../featureService';
+import { noteFilingOn } from '../filing/filingGate';
+import { weeklyRhythmOn } from '../rhythm/rhythmGate';
+
+export const GUIDE_STEPS = ['capture', 'make', 'decide', 'file', 'find'] as const;
+export type GuideStep = (typeof GUIDE_STEPS)[number];
+
+/** Things that have no tick of their own in the feature list: two jobs of summaries, and two settings switches. */
+export type GuideExtraId = 'youtube' | 'pdf' | 'note-filing' | 'weekly-rhythm';
+export type GuideItemId = Exclude<FeatureId, 'provider'> | GuideExtraId;
+
+interface GuideItem {
+    step: GuideStep;
+    /** What it needs the AI for. The first that nobody can do is the one said. */
+    jobs?: readonly AiJobId[];
+    /** The set-up that `core/setupState.ts` describes. */
+    setupId?: SetupId;
+}
+
+/**
+ * Every feature but the AI itself (`provider`), in the order in which a step lists them. A feature without an entry is a type error.
+ */
+export const GUIDE_ITEMS = {
+    'capture-inbox': { step: 'decide', jobs: ['text'], setupId: 'capture-inbox' },
+    'web-reader': { step: 'capture', jobs: ['text'] },
+    research: { step: 'capture', jobs: ['text', 'web-research'] },
+    newsletter: { step: 'capture', jobs: ['text'] },
+    kindle: { step: 'capture' },
+    'plaud-import': { step: 'capture' },
+    'claude-import': { step: 'capture' },
+    'cloud-inventory': { step: 'capture', setupId: 'cloud-inventory' },
+    'onedrive-link': { step: 'capture' },
+    sketch: { step: 'capture' },
+    summarize: { step: 'make', jobs: ['text'] },
+    youtube: { step: 'make', jobs: ['text', 'youtube'] },
+    pdf: { step: 'make', jobs: ['pdf'] },
+    minutes: { step: 'make', jobs: ['text', 'recordings'] },
+    translate: { step: 'make', jobs: ['text'] },
+    'smart-note': { step: 'make', jobs: ['text'] },
+    digitisation: { step: 'make', jobs: ['text', 'pictures'] },
+    presentation: { step: 'make', jobs: ['text'] },
+    'mermaid-chat': { step: 'make', jobs: ['text'] },
+    canvas: { step: 'make', jobs: ['text'] },
+    flashcards: { step: 'make', jobs: ['text'] },
+    'audio-narration': { step: 'make', jobs: ['read-aloud'] },
+    export: { step: 'make' },
+    'ai-workspaces': { step: 'make' },
+    'inbox-sweep': { step: 'decide', jobs: ['text'], setupId: 'inbox-sweep' },
+    'google-tasks-export': { step: 'decide', setupId: 'google-tasks' },
+    'weekly-rhythm': { step: 'decide' },
+    tagging: { step: 'file', jobs: ['text'] },
+    'note-filing': { step: 'file' },
+    bases: { step: 'file' },
+    'cloud-offload': { step: 'file', setupId: 'cloud-offload' },
+    'embed-scan': { step: 'file' },
+    'vault-upkeep': { step: 'file', setupId: 'vault-upkeep' },
+    'folder-holds': { step: 'file' },
+    chat: { step: 'find', jobs: ['text'] },
+    'semantic-search': { step: 'find', jobs: ['search'] },
+    'visual-search': { step: 'find', jobs: ['page-pictures'] },
+    'quick-peek': { step: 'find', jobs: ['text'] },
+    'agent-index': { step: 'find', setupId: 'agent-index' },
+    'agent-connectors': { step: 'find' },
+    notebooklm: { step: 'find' },
+} satisfies Record<GuideItemId, GuideItem>;
+
+export type GuideNeed =
+    | { kind: 'switch-on' | 'first' | 'setup'; text: string }
+    | { kind: 'ai'; text: string; job: AiJobId };
+
+export interface GuideEntry {
+    id: GuideItemId;
+    /** What to switch on; null for the two switches that stand in the settings of the features that fill an inbox. */
+    featureId: FeatureId | null;
+    step: GuideStep;
+    name: string;
+    sentence: string;
+    on: boolean;
+    /** What it still needs, as things are set now. Empty: nothing more. */
+    needs: readonly GuideNeed[];
+    computerOnly: boolean;
+}
+
+export interface GuideInput {
+    settings: AIOrganiserSettings;
+    /** Null: the AI could not be looked up, so nothing is claimed about it. */
+    facts: AiFacts | null;
+    /** Normalised paths of the folders that exist (`toFolderSet`); without it a missing folder is not noticed. */
+    existingFolders?: ReadonlySet<string>;
+}
+
+/** These work only in the desktop app although some of their actions can be run anywhere. */
+const DESKTOP_FEATURES: readonly FeatureId[] = ['claude-import', 'plaud-import'];
+
+function desktopOnly(id: FeatureId): boolean {
+    if (DESKTOP_FEATURES.includes(id)) return true;
+    const actions = ACTIONS.filter((a) => a.feature === id);
+    return actions.length > 0 && actions.every((a) => a.platform === 'desktop');
+}
+
+const firstSentence = (text: string): string => /^.*?\.(?=\s|$)/.exec(text)?.[0] ?? text;
+
+interface Subject { featureId: FeatureId | null; name: string; sentence: string; on: boolean }
+
+function subject(t: Translations, settings: AIOrganiserSettings, id: GuideItemId): Subject {
+    switch (id) {
+        case 'youtube':
+        case 'pdf': {
+            const on = isFeatureEnabled(settings, 'summarize') || (id === 'pdf' && isFeatureEnabled(settings, 'translate'));
+            return { featureId: 'summarize', name: t.guide.extras[id].label, sentence: t.guide.extras[id].desc, on };
+        }
+        case 'note-filing':
+            return { featureId: null, name: t.filing.settingName, sentence: firstSentence(t.filing.settingDesc), on: noteFilingOn(settings) };
+        case 'weekly-rhythm':
+            return { featureId: null, name: t.rhythm.settingName, sentence: firstSentence(t.rhythm.settingDesc), on: weeklyRhythmOn(settings) };
+        default:
+            return { featureId: id, name: t.features[id].label, sentence: t.features[id].desc, on: isFeatureEnabled(settings, id) };
+    }
+}
+
+function setupLeft(id: GuideItemId, setupId: SetupId | undefined, input: GuideInput): boolean {
+    const { settings } = input;
+    if (id === 'newsletter') return !settings.newsletterScriptUrl.trim();
+    if (id === 'claude-import') return !settings.claudeImportSourceFolder.trim();
+    if (id === 'ai-workspaces') return settings.aiShareFolders.length === 0;
+    if (!setupId || setupId === 'cloud-offload') return false;
+    const { state, reason } = evaluateSetup(setupId, settings, { existingFolders: input.existingFolders });
+    // Whether a connection still answers is not looked at here, so nothing is said about it.
+    if (state === 'not-set-up' || reason === 'incomplete' || reason === 'missing-folder') return true;
+    // The set-up description cannot express the keep-out rule; the capture inbox says it itself. The AI is asked about separately.
+    return id === 'capture-inbox' && captureBlocker(settings, true) !== null;
+}
+
+function needsOf(t: Translations, input: GuideInput, id: GuideItemId, on: boolean): GuideNeed[] {
+    const item: GuideItem = GUIDE_ITEMS[id];
+    const needs: GuideNeed[] = [];
+    if (id === 'note-filing' || id === 'weekly-rhythm') {
+        const fed = (['capture-inbox', 'inbox-sweep', 'plaud-import'] as const).some((f) => isFeatureEnabled(input.settings, f));
+        if (!fed) needs.push({ kind: 'first', text: t.guide.need.inboxFirst });
+    }
+    if (!on) needs.push({ kind: 'switch-on', text: t.guide.need.switchOn });
+    const facts = input.facts;
+    if (facts) {
+        for (const job of item.jobs ?? []) {
+            const answer = answerJob(job, facts);
+            if (answer.now !== null) continue;
+            needs.push({ kind: 'ai', job, text: jobNeedText(t, answer) });
+            break;
+        }
+    }
+    if (setupLeft(id, item.setupId, input)) needs.push({ kind: 'setup', text: t.guide.need.setup });
+    return needs;
+}
+
+/** Everything the person can do, step by step, with what each still needs. */
+export function featureGuide(t: Translations, input: GuideInput): GuideEntry[] {
+    const entries = (Object.keys(GUIDE_ITEMS) as GuideItemId[]).map((id) => {
+        const { featureId, name, sentence, on } = subject(t, input.settings, id);
+        const computerOnly = featureId !== null && id !== 'youtube' && id !== 'pdf' && desktopOnly(FEATURE_BY_ID[featureId].id);
+        return { id, featureId, step: GUIDE_ITEMS[id].step, name, sentence, on, needs: needsOf(t, input, id, on), computerOnly };
+    });
+    return GUIDE_STEPS.flatMap((step) => entries.filter((e) => e.step === step));
+}
+
+/** The one line that says how a thing stands: on, or what it needs. */
+export function guideStatus(t: Translations, entry: GuideEntry): string {
+    const parts = entry.needs.map((n) => n.text);
+    if (entry.on) parts.unshift(t.guide.need.on);
+    if (entry.computerOnly) parts.push(t.guide.need.computerOnly);
+    return parts.map((p) => (p.endsWith('.') ? p : `${p}.`)).join(' ');
+}
