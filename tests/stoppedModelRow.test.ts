@@ -33,6 +33,7 @@ describe('the row for a stopped search model', () => {
     it('is there only for a stopped model', () => {
         for (const model of EMBEDDING_MODELS.gemini.filter((m) => m !== OLD)) expect(draw({ model }).row).toBeUndefined();
         expect(draw({ provider: 'openai', model: EMBEDDING_DEFAULT_MODEL.openai }).row).toBeUndefined();
+        expect(draw({ provider: 'ollama', model: OLD }).row).toBeUndefined(); // a model of that name on an own server
     });
 
     it('says what is sent and where before the click, and changes nothing by itself', () => {

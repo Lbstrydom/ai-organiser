@@ -61,7 +61,8 @@ function device(file: Bag, files: Record<string, string> = {}, broken = false) {
     return { disk, load };
 }
 const COPY = 'plugins/t/settings-before-clean-up.json';
-const copyOf = (files: Record<string, string>) => JSON.parse(files[COPY]) as { savedAt: string; settings: Bag; later?: Bag };
+const LATER = 'plugins/t/settings-before-clean-up-later.json';
+const copyOf = (files: Record<string, string>, path = COPY) => JSON.parse(files[path]) as { savedAt: string; settings: Bag };
 const leftover = (settings: Bag): string[] => REMOVED_SETTINGS.filter((name) => name in settings);
 
 beforeEach(() => { h.notices.length = 0; });
@@ -120,16 +121,17 @@ describe('the copy', () => {
         expect(copyOf(files).settings).toMatchObject({ pdfModel: 'p-own' });
     });
 
-    it('an older version on another device writes old names back: they go again, the first copy stays, the newest value is kept beside it', async () => {
+    it('an older version on another device writes old names back: they go again, the first copy is not touched, the newest value is kept in a second file', async () => {
         const { disk, load } = device({ ...OWN, ...CHANGED });
         const first = await load();
-        const before = copyOf(disk.files);
+        const before = disk.files[COPY];
         disk.data = { ...structuredClone(first), pdfModel: 'changed-there', captureMinWords: 12 };
         expect(await load()).toEqual(first);
-        expect(copyOf(disk.files)).toEqual({ ...before, later: { pdfModel: 'changed-there' } });
+        expect(copyOf(disk.files, LATER).settings).toEqual({ pdfModel: 'changed-there' });
         disk.data = { ...structuredClone(first), pdfModel: 'and-again' };
         await load();
-        expect(copyOf(disk.files).later).toEqual({ pdfModel: 'and-again' });
+        expect(copyOf(disk.files, LATER).settings).toEqual({ pdfModel: 'and-again' });
+        expect(disk.files[COPY]).toBe(before);
     });
 
     it('a half written copy is replaced, not trusted', async () => {

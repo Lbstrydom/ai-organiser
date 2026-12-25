@@ -10984,8 +10984,7 @@
     margin-top: 8px;
 }
 .ai-organiser-settings-hit {
-    padding-left: 8px;
-    border-left: 3px solid var(--interactive-accent);
+    box-shadow: inset 3px 0 0 var(--interactive-accent);
 }
 .ai-organiser-job-row-ready .setting-item-description {
     color: var(--text-success);

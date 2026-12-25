@@ -181,7 +181,7 @@ const ASK: Record<AiJobId, (plugin: AIOrganiserPlugin) => Promise<JobAsk | null>
         const key = await getYouTubeGeminiApiKey(plugin);
         return key ? {
             use: youtubeUse(key, FIXED.youtubeModel), kind: 'ping',
-            ask: (signal) => ping(new CloudLLMService({ type: 'gemini', endpoint: PROVIDER_ENDPOINT.gemini, apiKey: key, modelName: 'latest-flash' }, plugin.app), signal),
+            ask: (signal) => ping(new CloudLLMService({ type: 'gemini', endpoint: PROVIDER_ENDPOINT.gemini, apiKey: key, modelName: FIXED.youtubeModel }, plugin.app), signal),
         } : null;
     },
     search: async (plugin) => {

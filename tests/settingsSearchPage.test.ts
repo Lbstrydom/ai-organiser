@@ -44,6 +44,16 @@ describe('settings search on the page', () => {
         expect(marked()).toEqual([en.settings.llm.debugMode]);
     });
 
+    it('opens a closed fold around a row that is found, and closes it when the search ends', () => {
+        search('');
+        const fold = page.querySelector<HTMLDetailsElement>('details.ai-organiser-settings-advanced')!;
+        expect(fold.open).toBe(false);
+        search('debug mode');
+        expect(fold.open).toBe(true);
+        search('');
+        expect(fold.open).toBe(false);
+    });
+
     it('a setting of a feature that is off: says which section, and the button goes to the switch without turning it on', () => {
         search(en.settings.newsletter.homeRegion);
         expect(aside()).toEqual([t.inOff.replace('{section}', en.settings.newsletter.title)]);

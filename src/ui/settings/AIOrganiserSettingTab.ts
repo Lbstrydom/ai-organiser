@@ -83,6 +83,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     private searchTimer: number | null = null;
     private noMatchEl: HTMLElement | null = null;
     /** What the search found that is not on the page (features that are off, settings that are gone). */
+    /** Folds inside a section that the search opened; they close when it ends or moves on. */
+    private readonly openedFolds: HTMLDetailsElement[] = [];
     private asideEl: HTMLElement | null = null;
     /** Sections that were not drawn, because their feature is off. */
     private offSections: string[] = [];
@@ -716,16 +718,27 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     private markRows(): { hit: HTMLElement | null; named: boolean } {
         let first: HTMLElement | null = null;
         let named: HTMLElement | null = null;
+        for (const fold of this.openedFolds.splice(0)) fold.open = false;
         for (const row of Array.from(this.containerEl.querySelectorAll<HTMLElement>('details .setting-item'))) {
             const name = row.querySelector('.setting-item-name')?.textContent ?? '';
             const texts = [name, row.querySelector('.setting-item-description')?.textContent ?? ''];
             const isHit = this.searchQuery !== '' && matchesQuery(texts, this.searchQuery) && !row.closest('.ai-organiser-settings-hidden');
             row.toggleClass('ai-organiser-settings-hit', isHit);
             if (!isHit) continue;
+            this.openFoldsAround(row);
             first ??= row;
             if (matchesQuery([name], this.searchQuery)) named ??= row;
         }
         return { hit: named ?? first, named: named !== null };
+    }
+
+    /** A row can stand in a closed fold ("Advanced") inside its section: open it while the search is on. */
+    private openFoldsAround(row: HTMLElement): void {
+        for (let fold = row.closest('details'); fold && !fold.hasAttribute('data-section-id'); fold = fold.parentElement?.closest('details') ?? null) {
+            if (fold.open) continue;
+            fold.open = true;
+            this.openedFolds.push(fold);
+        }
     }
 
     /** Under the box: sections of features that are off, with the way to their switch, and settings that the app decides now. */
