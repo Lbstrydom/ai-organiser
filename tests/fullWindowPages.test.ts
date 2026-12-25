@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { en } from '../src/i18n/en';
 import type { FeatureId } from '../src/core/features';
 import { PLACES } from '../src/core/settingsPlaces';
-import { ENTRIES, allFormsOf } from '../src/core/actionEntries';
+import { ENTRIES, allFormsOf, WITHOUT_ENTRY } from '../src/core/actionEntries';
 import { ACTIONS } from '../src/core/actionRegistry';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { isFeatureEnabled } from '../src/services/featureService';
@@ -25,7 +25,7 @@ describe('the places', () => {
     it('lead to every action that is on, except what the window of another one holds', () => {
         const m = windowOf({ settings: ALL_OWN });
         const held = ENTRIES.flatMap((e) => e.within ?? []);
-        expect(ACTIONS.map((a) => a.id).filter((id) => !reached(m).has(id)).sort()).toEqual([...held, 'open-welcome', 'replace-model-name'].sort());
+        expect(ACTIONS.map((a) => a.id).filter((id) => !reached(m).has(id)).sort()).toEqual([...held, ...WITHOUT_ENTRY].sort());
     });
     it('and to what a window holds as soon as that window cannot be used', () => {
         expect(reached(windowOf({ settings: { ...ALL_OWN, meetingNoteChanges: false } }))).toContain('regenerate-meeting-summary');
@@ -126,11 +126,22 @@ describe('favourites', () => {
 describe('more you can do', () => {
     it('has what is off, by place, and nothing that is on', () => {
         const m = windowOf({ isEnabled: (f) => isFeatureEnabled(DEFAULT_SETTINGS, f) });
-        const parts = pageRows('off', m);
+        const [guide, ...parts] = pageRows('off', m);
+        expect(guide.rows.map((r) => r.command.id)).toEqual(['open-feature-guide']);
         const order = PLACES.map((p) => en.settingsPages.pages[p.id].name);
         expect(parts.map((p) => order.indexOf(p.title!))).toEqual(parts.map((p) => order.indexOf(p.title!)).sort((a, b) => a - b));
         for (const r of parts.flatMap((p) => p.rows)) expect(r.command.featureOff, r.command.id).toBe(true);
-        expect(pageRows('off', windowOf())).toEqual([{ title: null, rows: [], text: w.allOn }]);
+        expect(pageRows('off', windowOf()).slice(1)).toEqual([{ title: null, rows: [], text: w.allOn }]);
+    });
+    it('starts with the guide, which runs its own command, also when everything or nothing is on', () => {
+        for (const on of [true, false]) {
+            const execute = vi.fn();
+            const [first] = rowsOf('off', windowOf({ execute, isEnabled: (f) => on || f === 'provider' }));
+            expect(first.command.name).toBe(en.commands.openFeatureGuide);
+            expect(first.star).toBe('open-feature-guide');
+            void first.command.callback();
+            expect(execute).toHaveBeenCalledWith('ai-organiser:open-feature-guide');
+        }
     });
     it('every feature that has an action can be turned on from there', () => {
         const m = windowOf({ settings: ALL_OWN, isEnabled: () => false });

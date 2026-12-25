@@ -5,7 +5,7 @@
  * page to choose. `within` names forms that the window of the main one offers as well, so they get a row of their own only while the main one
  * cannot be used. That is a claim about a window: each one is held by a test on that window (tests/actionEntries.test.ts).
  *
- * Pure data. Every action stands in exactly one entry, except those of `WITHOUT_ENTRY`, which stand in the search and the settings.
+ * Pure data. Every action stands in exactly one entry, except those of `WITHOUT_ENTRY`.
  */
 import type { PlaceId } from './settingsPlaces';
 
@@ -89,8 +89,11 @@ export const ENTRIES: readonly ActionEntry[] = Object.freeze([
     ]),
 ]);
 
-/** "Your AI" is no place: these two are found by searching and in the settings. */
-export const WITHOUT_ENTRY: readonly string[] = Object.freeze(['open-welcome', 'replace-model-name']);
+/** The note about everything there is: it stands first under "More you can do", in none of the places. */
+export const GUIDE_ACTION = 'open-feature-guide';
+
+/** The guide, and two for "Your AI", which is no place: those are found by searching and in the settings. */
+export const WITHOUT_ENTRY: readonly string[] = Object.freeze([GUIDE_ACTION, 'open-welcome', 'replace-model-name']);
 
 export const allFormsOf = (entry: ActionEntry): readonly string[] => [...entry.forms, ...(entry.within ?? [])];
 

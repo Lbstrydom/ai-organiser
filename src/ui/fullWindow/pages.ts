@@ -3,7 +3,7 @@
  * favourites, the eight places of the settings, what can be turned on, the settings. Pure: `CommandPickerModal.ts` draws the rows and runs them.
  */
 import { PLACES, type PlaceId } from '../../core/settingsPlaces';
-import { allFormsOf, entriesOf, entryById, formsNow, type ActionEntry } from '../../core/actionEntries';
+import { GUIDE_ACTION, allFormsOf, entriesOf, entryById, formsNow, type ActionEntry } from '../../core/actionEntries';
 import { TO_START_ELSE, TO_START_WITH, favouriteIds } from '../../core/favourites';
 import { featureToActivate } from '../../services/featureActivation';
 import { sentences } from '../../utils/smallHelpers';
@@ -79,7 +79,7 @@ export function pageRows(page: PageId, m: WindowModel): WindowPart[] {
         case 'favourites': return favouriteRows(m);
         case 'off': {
             const parts = PLACES.flatMap((p) => some(placeName(m, p.id), offRows(m, p.id)));
-            return parts.length > 0 ? parts : [{ title: null, rows: [], text: m.t.pluginMenu.window.allOn }];
+            return [...some(null, [row(m.actions.get(GUIDE_ACTION)!)]), ...(parts.length > 0 ? parts : [{ title: null, rows: [], text: m.t.pluginMenu.window.allOn }])];
         }
         default: return some(null, m.jobs.map((command) => ({ command })));
     }

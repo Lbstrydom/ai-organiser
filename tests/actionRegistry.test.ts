@@ -93,8 +93,8 @@ describe('classification: every registered command is an action or declared hidd
     const registered = new Map<string, string>([...mobile, ...desktop].map((c) => [c.id, c.name]));
     for (const id of mainRegisteredIds()) registered.set(id, '(main.ts)');
 
-    it('main.ts registers exactly the picker, welcome and model name commands (observed from its source)', () => {
-        expect(mainRegisteredIds()).toEqual(['open-picker', 'open-welcome', 'replace-model-name']);
+    it('main.ts registers exactly the picker, welcome, guide and model name commands (observed from its source)', () => {
+        expect(mainRegisteredIds()).toEqual(['open-picker', 'open-welcome', 'open-feature-guide', 'replace-model-name']);
     });
 
     it('no command id is registered twice on one platform', () => {
@@ -219,7 +219,7 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
         'newsletter-regenerate-audio', 'refresh-task-status', 'copy-combined-google-script',
         'ensure-note-structure', 'quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending',
         'manage-index', 'notebooklm-toggle-selection', 'notebooklm-clear-selection', 'notebooklm-open-export-folder',
-        'open-ai-workspaces-settings', 'open-welcome', 'refresh-ai-live-pack', 'move-ai-status-marks',
+        'open-ai-workspaces-settings', 'open-welcome', 'open-feature-guide', 'refresh-ai-live-pack', 'move-ai-status-marks',
         'import-from-claude', 'new-meeting-note', 'note-for-meeting', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'open-plaud-import-settings', 'share-meeting', 'add-to-meeting', 'replace-model-name', 'file-note', 'bring-back-on', 'link-earlier-meetings', 'same-meeting-as', 'weekly-review', 'process-inbox', 'ask-all-notes',
     ];
     /** Owners and needs changed since. The names are held by tests/formerActionNames.test.ts. */
