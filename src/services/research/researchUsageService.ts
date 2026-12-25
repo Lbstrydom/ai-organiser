@@ -44,11 +44,13 @@ function getTodayKey(): string {
     return now.toISOString().slice(0, 10);
 }
 
+const isCount = (n: unknown): boolean => typeof n === 'number' && n >= 0 && Number.isFinite(n);
+
 function isLedger(value: unknown): value is UsageLedger {
-    const { version, totals, byProvider } = (value ?? {}) as { [K in keyof UsageLedger]?: unknown };
-    const { estimatedUsd, operations } = (totals ?? {}) as { [K in keyof UsageLedger['totals']]?: unknown };
-    return typeof version === 'number' && version > 0 && Number.isFinite(estimatedUsd) && Number.isFinite(operations)
-        && typeof byProvider === 'object' && byProvider !== null;
+    const { version, totals, byProvider } = (value ?? {}) as Partial<UsageLedger>;
+    return isCount(version) && version !== 0 && isCount(totals?.estimatedUsd) && isCount(totals?.operations)
+        && typeof byProvider === 'object' && byProvider !== null
+        && Object.values(byProvider).every((entry: UsageLedger['byProvider'][string] | null) => isCount(entry?.count) && isCount(entry?.estimatedUsd));
 }
 
 export class ResearchUsageService {

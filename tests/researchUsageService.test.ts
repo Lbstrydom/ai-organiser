@@ -419,9 +419,13 @@ describe('ResearchUsageService', () => {
         expect(written.at(-1)).toBe(7);
     });
 
-    it('starts afresh from a file without totals, and keeps the old one aside', async () => {
+    it.each([
+        ['without totals', {}],
+        ['with a negative total', { totals: { estimatedUsd: -100, operations: 5 }, byProvider: {} }],
+        ['with a company that is no record', { totals: { estimatedUsd: 1, operations: 5 }, byProvider: { 'brightdata-serp': 7 } }],
+    ])('starts afresh from a file %s, and keeps the old one aside', async (_name, content) => {
         mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
-        mockApp.vault.read.mockResolvedValue(JSON.stringify({ version: 1, month: new Date().toISOString().slice(0, 7) }));
+        mockApp.vault.read.mockResolvedValue(JSON.stringify({ version: 1, month: new Date().toISOString().slice(0, 7), ...content }));
         const service = new ResearchUsageService(mockApp, settings);
         await service.ensureLoaded();
         expect(service.getUsageSummary()).toMatchObject({ operations: 0, status: 'ok' });
