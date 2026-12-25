@@ -747,19 +747,10 @@ export interface AIOrganiserSettings {
     llmEnhancerAnthropicApiKey?: string;                                 // Transient — migrated to SecretStorage on save
 
     // === COMMAND PICKER ===
-    /** User-configurable Pinned list — up to 5 favourite command IDs promoted
-     *  to the top "Pinned" category in the picker. Empty array means use the
-     *  static default (chat / search / quick-peek). Renamed from the legacy
-     *  `pickerEssentialsCommandIds` (migrateOldSettings copies it forward). */
+    /** The person's favourites: action ids in their order (src/core/favourites.ts). The name is from when the window called them Pinned. */
     pickerPinnedCommandIds: string[];
     /** Actions whose "turn on" row the person does not want to see in the menu of a file. */
     menuHiddenOffers: string[];
-    /** Persisted set of category IDs the user has expanded in the picker.
-     *  Defaults to ['pinned'] only — other categories collapsed.
-     *  Updated on toggle so picker remembers preference across opens. */
-    pickerExpandedCategoryIds: string[];
-    /** The picker's "Available to turn on" group: open until the user closes it once. */
-    pickerAvailableExpanded?: boolean;
     /** An action chosen from the picker whose feature was just turned on; offered once after
      *  the reload (src/services/featureActivation.ts). */
     pendingResume?: ResumeIntent;
@@ -1392,12 +1383,9 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     llmEnhancerGeminiApiKey: '',
     llmEnhancerAnthropicApiKey: '',
 
-    // Command picker — Pinned defaults to empty array (picker falls
-    // back to static chat / search / quick-peek defaults).
+    // The full window: empty = a few actions to start with
     pickerPinnedCommandIds: [],
     menuHiddenOffers: [],
-    // Only Pinned expanded by default; other categories collapsed.
-    pickerExpandedCategoryIds: ['pinned'],
 
     // Secret Storage Defaults
     secretStorageMigrated: false,                       // Not migrated yet
@@ -2449,10 +2437,7 @@ function migrateFeatureFlags(s: Record<string, unknown>): void {
  *  1. Favourites setting renamed `pickerEssentialsCommandIds` → `pickerPinnedCommandIds`.
  *     Precedence: if the NEW key already holds an array it wins (idempotent re-run);
  *     else copy the old key's array forward. The old key is then removed.
- *  2. Persisted expanded category ids are remapped to the new stage taxonomy
- *     (`essentials`→`pinned`, `manage`→`maintain`; create/refine/find unchanged), then
- *     de-duplicated preserving first-seen order. Unrecognised ids are left untouched
- *     (they simply match no category and expand nothing — harmless).
+ *  2. Which sections of the former window were open is dropped: it has pages now.
  */
 function migratePickerTaxonomy(s: Record<string, unknown>): void {
     // (1) favourites key rename
@@ -2461,22 +2446,9 @@ function migratePickerTaxonomy(s: Record<string, unknown>): void {
     }
     if ('pickerEssentialsCommandIds' in s) delete s.pickerEssentialsCommandIds;
 
-    // (2) expanded-category id remap + dedup
-    if (Array.isArray(s.pickerExpandedCategoryIds)) {
-        // Stage categories became one All actions section (navigation plan, decision 4).
-        const remap: Record<string, string> = {
-            essentials: 'pinned', manage: 'all',
-            capture: 'all', create: 'all', refine: 'all', find: 'all', maintain: 'all',
-        };
-        const seen = new Set<string>();
-        const out: string[] = [];
-        for (const raw of s.pickerExpandedCategoryIds) {
-            if (typeof raw !== 'string') continue;
-            const id = Object.prototype.hasOwnProperty.call(remap, raw) ? remap[raw] : raw;
-            if (!seen.has(id)) { seen.add(id); out.push(id); }
-        }
-        s.pickerExpandedCategoryIds = out;
-    }
+    // (2) the sections of the former window
+    delete s.pickerExpandedCategoryIds;
+    delete s.pickerAvailableExpanded;
 
     if (!Array.isArray(s.menuHiddenOffers)) s.menuHiddenOffers = [];
 

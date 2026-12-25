@@ -124,10 +124,8 @@ describe('Google Tasks export settings section', () => {
 });
 
 describe('Where to send again', () => {
-    it('the hint names the picker route and the command name', () => {
+    it('the hint names the action', () => {
         const hint = t.inboxSweep.sendAgainHint;
-        expect(hint).toContain('command picker');
-        expect(hint).toContain('Refine');
         expect(hint).toContain(t.commands.sendTasksToGoogle);
     });
 

@@ -39,6 +39,8 @@ export interface UnifiedChatOptions {
     attachFile?: TFile;
     /** Opened to ask about one thing: earlier conversations are not offered first. */
     startNew?: boolean;
+    /** Opened for `initialMode` and nothing else: when that cannot work the window closes and says why, instead of opening in another mode. */
+    only?: boolean;
     /** B3: when set, open in presentation mode and rebuild a deck from this saved
      *  storyline note (`build-presentation-from-storyline` command). */
     buildStorylineNotePath?: string;

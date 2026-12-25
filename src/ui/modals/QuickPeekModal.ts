@@ -179,7 +179,7 @@ export class QuickPeekModal extends Modal {
         if (allDone) {
             const footer = this.contentEl.createDiv({ cls: 'ai-organiser-quick-peek-footer' });
             new ButtonComponent(footer)
-                .setButtonText(t.commands.quickPeek + ' — Insert All')
+                .setButtonText(t.commands.quickPeekInsertAll)
                 .setCta()
                 .onClick(() => {
                     void this.insertAllPeeks();

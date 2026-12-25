@@ -132,6 +132,6 @@ describe('registration', () => {
         registerNewsletterCommands(plugin);
         const cmd = p.addCommand.mock.calls.map((c) => c[0]).find((c: { id: string }) => c.id === 'newsletter-mark-brief-read');
         expect(cmd.icon).toBe('book-open-check');
-        expect(cmd.name).toBe('Mark newsletter brief as read');
+        expect(cmd.name).toBe('Mark this newsletter brief as read');
     });
 });

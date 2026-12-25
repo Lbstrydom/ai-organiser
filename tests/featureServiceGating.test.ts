@@ -9,22 +9,8 @@ import {
     SECTION_HOSTED_FEATURES,
     type FeatureId,
 } from '../src/core/features';
-import { buildCommandCategories, type CommandCategory } from '../src/ui/modals/CommandPickerModal';
+import { ACTIONS } from '../src/core/actionRegistry';
 import { REGISTER_BY_FEATURE } from '../src/commands/index';
-import { en } from '../src/i18n/en';
-import { noop } from './helpers/testUtils';
-
-/** Leaf feature ids (LEAF_FEATURE — the leaf field is the map). */
-function leafFeatures(categories: CommandCategory[]): FeatureId[] {
-    const out: FeatureId[] = [];
-    for (const cat of categories) {
-        for (const cmd of cat.commands) {
-            const list = cmd.subCommands && cmd.subCommands.length > 0 ? cmd.subCommands : [cmd];
-            for (const leaf of list) if (leaf.feature) out.push(leaf.feature);
-        }
-    }
-    return out;
-}
 
 describe('legacy-master orthogonality (FT-11 outer-gate short-circuit)', () => {
     it('a disabled feature flag suppresses the feature regardless of the legacy toggle value', () => {
@@ -53,7 +39,7 @@ describe('FT-4 completeness — every non-core feature is referenced by ≥1 own
             ...Object.values(SECTION_FEATURE),
             ...Object.values(SURFACE_FEATURE),
             ...Object.values(CHATMODE_FEATURE),
-            ...leafFeatures(buildCommandCategories(en, noop)),
+            ...ACTIONS.map((a) => a.feature),
             // Declared section-hosted features (C17): panel lives inside another
             // feature's section, so no own SECTION_FEATURE entry — see features.ts.
             ...SECTION_HOSTED_FEATURES,

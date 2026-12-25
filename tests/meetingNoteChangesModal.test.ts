@@ -24,7 +24,8 @@ import { registerPlaudImportCommands, remakeOfferFor } from '../src/commands/pla
 import { logger } from '../src/utils/logger';
 import { ACTION_BY_ID } from '../src/core/actionRegistry';
 import { menuProviders } from '../src/ui/pluginMenu';
-import { buildCommandCategories, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
+import { searchableRows } from '../src/ui/modals/commandPickerViewModel';
+import { windowOf } from './helpers/windowFixtures';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { STATUS_CHANGED, type LineStatus } from '../src/services/meetingPipeline/meetingActionsService';
 import { NoteChangesService, type NoteChangesPorts } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
@@ -512,7 +513,6 @@ describe('Update this meeting note: the remake in the same window', () => {
 });
 
 describe('the command and the menu item', () => {
-    const ids = (commands: readonly PickerCommand[]): string[] => commands.flatMap((c) => [c.id, ...ids(c.subCommands ?? [])]);
     const on = { ...DEFAULT_SETTINGS, meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };
     function plugin(settings: typeof DEFAULT_SETTINGS, meetingOf: () => string | null = () => MEETING) {
         const commands = new Map<string, { checkCallback?: (checking: boolean) => boolean }>();
@@ -539,7 +539,7 @@ describe('the command and the menu item', () => {
         expect(plugin({ ...on, meetingNoteChanges: false }).commands.get('regenerate-meeting-summary')?.checkCallback?.(true)).toBe(true);
     });
 
-    const picker = (s: Record<string, unknown>): string[] => buildCommandCategories(en, () => {}, [], { settings: s, isEnabled: () => true }).flatMap((c) => ids(c.commands));
+    const picker = (s: Record<string, unknown>): string[] => searchableRows(windowOf({ settings: s })).map((r) => r.command.id);
 
     it('with its setting off (the default) there is no Update command, no menu item and no picker entry; the remake is as it was', () => {
         expect(DEFAULT_SETTINGS.meetingNoteChanges).toBe(false);

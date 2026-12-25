@@ -348,11 +348,11 @@ native palette.
 **Every public command is one entry in the action registry** (`src/core/actionRegistry.ts`):
 its label (Ctrl+P names come from `actionName`), owning feature, stage, `kind` (daily /
 setup / tool), requirement and platform. A command that is neither an action nor in
-`HIDDEN_COMMANDS` fails `tests/actionRegistry.test.ts`. **The picker's top level is its
-sections** (For this context, Pinned, Jobs, All actions, Setup and tools); the five workflow
-stages (`src/core/workflowStages.ts`) are the shared classification and the All actions filter, and each row's stage chip shows its declared stage
-(`tests/crossSurfaceTaxonomy.test.ts`). Actions of an off feature are listed under
-"Available to turn on" and open activation, never run. **Right-click items are contributions**: a feature calls `addMenuProvider` (`src/ui/pluginMenu.ts`, the only menu-event handler), never `menu.addItem` on its own event. **The right-click menu is short** (five rows per kind of note from `src/core/noteKind.ts`, the rest behind its last row): every `daily` action declares `menu` in the
+`HIDDEN_COMMANDS` fails `tests/actionRegistry.test.ts`. **The full window shows eight places**, the same
+as the settings (`core/settingsPlaces.ts`), with one row for each job: `core/actionEntries.ts` says which actions stand
+together, and an action in no entry fails `tests/actionEntries.test.ts`. Its data and rules are in `src/ui/fullWindow/`;
+`CommandPickerModal` only draws. The workflow stages (`core/workflowStages.ts`) stay the class of features and actions
+(`tests/crossSurfaceTaxonomy.test.ts`). Actions of an off feature open activation, never run. **Right-click items are contributions**: a feature calls `addMenuProvider` (`src/ui/pluginMenu.ts`, the only menu-event handler), never `menu.addItem` on its own event. **The right-click menu is short** (five rows per kind of note from `src/core/noteKind.ts`, the rest behind its last row): every `daily` action declares `menu` in the
 registry (a group and a `scope`, or `'search-only'`). `scope` is a safety contract, an item runs on the
 clicked thing or is not shown, so never mark an action that reads the open note `global`. Adding an action:
 [platform](docs/features/platform.md#command-picker-architecture).
@@ -530,7 +530,7 @@ Repo-wide rules that bind *every* subsystem are in
 | Feature toggles | Per-feature on/off gating; `isFeatureEnabled` is the SSOT | Adding a feature or a gated surface |
 | Unified feature taxonomy | Workflow stages of features and actions, CI-enforced | Adding a feature or a picker leaf |
 | Settings UI map | The first page, the pages, the ticks of "What do you want to do?", "More options", the search | Adding a feature, a settings section, or a setting |
-| Command picker architecture | Cross-listing, requirement gating, the view-model | Adding or moving a picker leaf |
+| Command picker architecture | The full window: places, entries, favourites, search | Adding, moving or renaming an action |
 | Process view | Read-only projection of what waits for the person (captures, AI hand-backs, held tasks), one adapter per owner, rows open the owner's own window; exists only while a feeding feature is on | Adding a group, an adapter, or a row action |
 
 ## Important Implementation Patterns

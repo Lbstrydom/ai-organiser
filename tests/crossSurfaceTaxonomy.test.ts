@@ -1,22 +1,11 @@
 /**
  * Cross-surface taxonomy consistency — THE drift-killer (unified-feature-taxonomy plan §9).
  *
- * Asserts that the Command Picker is derivable from ONE declared dataset (the workflow-stage vocabulary + per-feature/per-action `stage`). Where a feature
- * stands in the settings is checked in `settingsPlaces.test.ts`.
- *
- * Contract revision (docs/plans/navigation-discoverability.md, decision 8): the picker's top
- * level is now its sections, not the stages. The old "leaf stage === top-level category id"
- * assertion is replaced by "every All actions row's stage chip shows its declared stage", and
- * "every top-level category is a section". The vocabulary, override and completeness checks
- * are unchanged. Every place the two surfaces differ must trace to a DECLARED field
- * (an enumerated `leaf.stage` override / the
- * `pinned` cross-cut) — never to an un-mirrored hand-edit. If this test fails, the two
- * menus have drifted.
+ * Every action declares its stage; where a feature stands in the settings is checked in `settingsPlaces.test.ts`, where an action stands in the
+ * full window in `actionEntries.test.ts`. A stage that differs from the one of its feature must be an enumerated override, never a hand-edit.
  */
 
 import { describe, it, expect } from 'vitest';
-import { buildCommandCategories, PICKER_SECTION_IDS, type PickerCommand, type CommandCategory } from '../src/ui/modals/CommandPickerModal';
-import { buildVisibleItems, stageChipFor } from '../src/ui/modals/commandPickerViewModel';
 import { ACTIONS } from '../src/core/actionRegistry';
 import { FEATURE_REGISTRY, FEATURE_BY_ID, SECTION_FEATURE, SECTION_HOSTED_FEATURES } from '../src/core/features';
 import { WORKFLOW_STAGES } from '../src/core/workflowStages';
@@ -24,22 +13,7 @@ import { en } from '../src/i18n/en';
 
 const STAGES = new Set<string>(WORKFLOW_STAGES);
 
-/** Every leaf in a category tree, paired with the TOP-LEVEL category id it sits under. */
-function leavesWithCategory(categories: CommandCategory[]): Array<{ leaf: PickerCommand; categoryId: string }> {
-    const out: Array<{ leaf: PickerCommand; categoryId: string }> = [];
-    const walk = (cmd: PickerCommand, categoryId: string) => {
-        if (cmd.subCommands && cmd.subCommands.length > 0) {
-            for (const sub of cmd.subCommands) walk(sub, categoryId);
-        } else {
-            out.push({ leaf: cmd, categoryId });
-        }
-    };
-    for (const cat of categories) for (const cmd of cat.commands) walk(cmd, cat.id);
-    return out;
-}
-
-const categories = buildCommandCategories(en, () => {});
-const leaves = leavesWithCategory(categories);
+const leaves = ACTIONS.map((leaf) => ({ leaf }));
 
 /**
  * The ONLY sanctioned cross-stage leaf placements: a leaf whose `stage` differs from its
@@ -62,46 +36,10 @@ describe('cross-surface taxonomy — shared vocabulary', () => {
         for (const f of FEATURE_REGISTRY) expect(STAGES.has(f.stage)).toBe(true);
     });
 
-    it('every executable picker leaf declares a stage in the shared vocabulary', () => {
+    it('every action declares a stage in the shared vocabulary', () => {
         for (const { leaf } of leaves) {
             expect(leaf.stage, `leaf ${leaf.id} missing stage`).toBeDefined();
             expect(STAGES.has(leaf.stage!), `leaf ${leaf.id} stage ${leaf.stage}`).toBe(true);
-        }
-    });
-});
-
-describe('cross-surface taxonomy — picker sections and stage chips', () => {
-    it('every top-level category is a picker section (stages are not top-level any more)', () => {
-        const sections = new Set<string>(PICKER_SECTION_IDS);
-        for (const cat of categories) expect(sections.has(cat.id), `category ${cat.id}`).toBe(true);
-        for (const cat of categories) expect(STAGES.has(cat.id), `${cat.id} must not be a stage`).toBe(false);
-    });
-
-    it('every All actions row shows a stage chip equal to its declared stage', () => {
-        const rows = buildVisibleItems(categories, new Set(), new Set(['all']));
-        const allRows = rows.filter((r) => r.categoryId === 'all' && r.kind === 'leaf');
-        expect(allRows.length).toBeGreaterThan(50);
-        for (const row of allRows) {
-            const declared = ACTIONS.find((a) => a.id === row.command.id)!.stage;
-            expect(stageChipFor(row), row.command.id).toBe(declared);
-        }
-    });
-
-    it('every action leaf\'s stage equals its registry stage', () => {
-        for (const { leaf } of leaves) {
-            const def = ACTIONS.find((a) => a.id === leaf.id);
-            expect(def, leaf.id).toBeDefined();
-            expect(leaf.stage, leaf.id).toBe(def!.stage);
-        }
-    });
-
-    it('pinned holds only genuine cross-listings (the same object also sits in its section)', () => {
-        const pinned = categories.find(c => c.id === 'pinned')!;
-        for (const leaf of pinned.commands) {
-            expect(STAGES.has(leaf.stage!), `pinned leaf ${leaf.id} stage ${leaf.stage}`).toBe(true);
-            const elsewhere = leaves.some(l => l.categoryId !== 'pinned' && l.leaf === leaf);
-            expect(elsewhere, `pinned leaf ${leaf.id} also lives in its section`).toBe(true);
-            expect(leaf.canonicalCategoryId, `pinned leaf ${leaf.id} chip`).toBe('pinned');
         }
     });
 });
@@ -129,7 +67,7 @@ describe('cross-surface taxonomy — declared divergences only (no un-mirrored h
 });
 
 describe('cross-surface taxonomy — shared labels', () => {
-    it('stage chips and filters are labelled from t.workflowStages.* (one source)', () => {
+    it('stages are labelled from t.workflowStages.* (one source)', () => {
         for (const stage of STAGES) expect(typeof en.workflowStages[stage as keyof typeof en.workflowStages]).toBe('string');
     });
 });

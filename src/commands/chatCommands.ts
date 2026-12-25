@@ -63,6 +63,12 @@ export function openAIChat(plugin: AIOrganiserPlugin, aboutNote = false): void {
 /** "Ask about this note" in the menu: a new talk about the open note. The command and the icon still offer the earlier ones. */
 export const askAboutOpenNote = (plugin: AIOrganiserPlugin): void => openAIChat(plugin, true);
 
+/** Ask over the whole vault. Never another kind of talk in its place: the window says what is missing. */
+export const askAllNotes = (plugin: AIOrganiserPlugin): void => {
+    if (!isFeatureEnabled(plugin.settings, 'chat')) { new Notice(plugin.t.pluginMenu.window.notNow, 6000); return; }
+    new UnifiedChatModal(plugin.app, plugin, { initialMode: 'vault', startNew: true, only: true }).open();
+};
+
 /** Ask about a file that is no note: a chat with that file attached. The open note is not taken along. */
 export function askAboutFile(plugin: AIOrganiserPlugin, file: TFile): void {
     new UnifiedChatModal(plugin.app, plugin, { initialMode: 'free', attachFile: file }).open();
@@ -180,6 +186,8 @@ async function handleBuildFromStoryline(plugin: AIOrganiserPlugin): Promise<void
  * semantic search is off (it requires the vector store regardless).
  */
 export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): void {
+    plugin.addCommand({ id: 'ask-all-notes', name: actionName(plugin.t, 'ask-all-notes'), icon: 'messages-square', callback: () => askAllNotes(plugin) });
+
     // Find and insert related notes
     plugin.addCommand({
         id: 'insert-related-notes',
@@ -210,12 +218,8 @@ export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): vo
                 );
 
                 const statusNotice = new Notice(plugin.t.messages.findingRelatedNotesDetailed, 0);
-                const related = await ragService.getRelatedNotes(
-                    file,
-                    content,
-                    plugin.settings.relatedNotesCount || 15
-                );
-                statusNotice.hide();
+                const related = await ragService.getRelatedNotes(file, content, plugin.settings.relatedNotesCount || 15)
+                    .finally(() => statusNotice.hide());
 
                 if (related.length === 0) {
                     new Notice(plugin.t.messages.noRelatedNotes);

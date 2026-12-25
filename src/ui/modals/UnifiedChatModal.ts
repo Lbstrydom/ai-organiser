@@ -38,6 +38,8 @@ import { replaceSelectionWithBlock } from '../../utils/editorUtils';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
 import { holdNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
 import { writeResult } from '../resultWindow';
+import { searchProblem } from '../../services/embeddings/embeddingUnavailable';
+import { noticeWithSettingsLink } from '../../utils/noticeUtils';
 interface ChatMessage {
     role: 'user' | 'assistant' | 'system';
     content: string;
@@ -281,6 +283,12 @@ export class UnifiedChatModal extends Modal {
         }
 
         const initialMode = resumedMode ?? selectInitialMode(this.ctx, this.handlers);
+        if (this.options.only && initialMode !== this.options.initialMode) {
+            this.close();
+            const t = this.plugin.t.modals.unifiedChat;
+            noticeWithSettingsLink(this.ctx.fullPlugin, searchProblem(this.ctx.fullPlugin, t.embeddingMissing) ?? t.vaultUnavailable);
+            return;
+        }
         if (!initialMode) {
             this.renderEmptyState();
             return;

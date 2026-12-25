@@ -25,10 +25,10 @@ vi.mock('../src/services/actionRunner', async (importOriginal) => {
 
 // The window itself is not drawn; what it is given for this context is kept
 const given = vi.hoisted(() => ({ context: undefined } as { aiNeed?: (id: string) => string | null; execute?: (id: string) => void; context?: { items: { id: string; title: string; run: () => void }[] } }));
-vi.mock('../src/ui/modals/CommandPickerModal', async (importOriginal) => ({
-    ...await importOriginal<typeof import('../src/ui/modals/CommandPickerModal')>(),
-    buildCommandCategories: (_t: unknown, run: (id: string) => void, _pins: unknown, options: { context?: typeof given.context; aiNeed?: typeof given.aiNeed }) => { given.context = options.context; given.aiNeed = options.aiNeed; given.execute = run; return []; },
-    CommandPickerModal: class { open(): void { /* not drawn */ } },
+vi.mock('../src/ui/modals/CommandPickerModal', () => ({ CommandPickerModal: class { open(): void { /* not drawn */ } } }));
+vi.mock('../src/ui/fullWindow/windowModel', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../src/ui/fullWindow/windowModel')>(),
+    buildWindow: (input: { execute: (id: string) => void; context?: typeof given.context; aiNeed?: typeof given.aiNeed }) => { given.context = input.context; given.aiNeed = input.aiNeed; given.execute = input.execute; return {}; },
 }));
 
 // The window that says what an action needs is not drawn; what it is given is kept
@@ -48,7 +48,7 @@ import { ACTION_BY_ID, ACTIONS, actionName } from '../src/core/actionRegistry';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
-import type { PickerContextItem } from '../src/ui/modals/CommandPickerModal';
+import type { PickerContextItem } from '../src/ui/fullWindow/windowModel';
 import { prepareActionSearch, searchActions } from '../src/ui/modals/commandPickerViewModel';
 import { rowNameKey } from '../src/core/menuNames';
 import type { MenuFact } from '../src/core/menuGroups';
@@ -307,6 +307,15 @@ describe('a note that is not open', () => {
         // This one is offered by its feature, bound to the clicked note
         expect(without.filter((id) => id !== 'regenerate-meeting-summary').sort()).toEqual(Object.keys(STAYS).sort());
     });
+    it('an action that does not fit the open note, or whose setting is off, says so and does not run', () => {
+        const w = world(NOTES, 'Note.md');
+        w.hotkey();
+        clearMockNotices();
+        given.execute!('ai-organiser:share-meeting');
+        given.execute!('ai-organiser:write-agent-instructions');
+        expect(mockNotices).toEqual([en.pluginMenu.window.notForThis, en.pluginMenu.window.notNow]);
+        expect(w.executed).toEqual([]);
+    });
     it('the full window for it: an action found by searching runs on it too, and one that cannot says so', async () => {
         const w = world(NOTES, 'Note.md');
         w.searchAll('Inbox/Idea.md');
@@ -330,8 +339,8 @@ describe('a note that is not open', () => {
         expect(ran.calls).toEqual([]);
         expect(later.executed).toEqual([]);
         expect(mockNotices).toEqual([en.pluginMenu.staleTarget, en.pluginMenu.staleTarget]);
-        run('ai-organiser:open-settings');
-        expect(w.executed).toEqual(['ai-organiser:open-settings']);
+        run('ai-organiser:newsletter-fetch');
+        expect(w.executed).toEqual(['ai-organiser:newsletter-fetch']);
     });
     it('the full window for a folder or several files: a search never ends on the open note', () => {
         const w = world(NOTES, 'Note.md');
@@ -463,10 +472,10 @@ describe('the approved menu', () => {
         expect(touch.slice(1)).toEqual([...rows, '—', last, "What's waiting, in all notes (5)"]);
     });
     it('the search of the full window finds a row by its old name too', async () => {
-        const { buildCommandCategories } = await vi.importActual<typeof import('../src/ui/modals/CommandPickerModal')>('../src/ui/modals/CommandPickerModal');
+        const { buildWindow } = await vi.importActual<typeof import('../src/ui/fullWindow/windowModel')>('../src/ui/fullWindow/windowModel');
         const w = world(ALL, 'Note.md');
         const items = w.searchAll('Note.md') as unknown as PickerContextItem[];
-        const search = prepareActionSearch(buildCommandCategories(en, vi.fn(), [], { context: { label: 'Note', items } }));
+        const search = prepareActionSearch(buildWindow({ t: en, execute: vi.fn(), settings: {}, context: { kind: 'note', label: 'Note', items } }));
         const { ready } = searchActions(search, actionName(en, 'chat-with-ai'), null, () => true).parts;
         expect(ready.map((r) => r.command.name)).toContain('Ask about this note');
     });

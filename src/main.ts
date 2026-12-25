@@ -48,7 +48,8 @@ import { answerJob, jobNeedText, type AiJobAnswer } from './services/aiJobs';
 import { openThenRun } from './ui/openThenRun';
 import { planMenu } from './ui/menuPlan';
 import { commandReady, menuPortsFor, needsEditing, type MenuHost } from './ui/menuPorts';
-import type { PickerContextItem } from './ui/modals/CommandPickerModal';
+import { buildWindow, type ContextKind, type PickerContextItem, type WindowContext } from './ui/fullWindow/windowModel';
+import type { PageId } from './ui/fullWindow/pages';
 import type { RequirementKind } from './core/actionRegistry';
 import { ACTION_BY_ID, readsOpenNote, actionName, type ActionDef } from './core/actionRegistry';
 import { buildContext, checkRequirement } from './ui/modals/pickerRequirements';
@@ -73,7 +74,7 @@ import { PdfService } from './services/pdfService';
 import { DocumentExtractionService } from './services/documentExtractionService';
 import { ConfirmationModal } from './ui/modals/ConfirmationModal';
 import { SuggestionModal, SuggestionResult } from './ui/modals/SuggestionModal';
-import { CommandPickerModal, buildCommandCategories } from './ui/modals/CommandPickerModal';
+import { CommandPickerModal } from './ui/modals/CommandPickerModal';
 import { TagUtils, TagOperationResult, setGlobalDebugMode } from './utils/tagUtils';
 import { logger } from './utils/logger';
 import { registerCommands } from './commands/index';
@@ -1662,7 +1663,7 @@ export default class AIOrganiserPlugin extends Plugin {
         // which is where all other graph/tag views live.
         this.addRibbonIcon(
             'message-circle',
-            this.t.commands.chatWithAI || 'Chat with AI',
+            this.t.commands.chatWithAI,
             () => { void import('./commands/chatCommands').then(m => m.openAIChat(this)); }
         );
 
@@ -2194,15 +2195,10 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     /**
-     * Opens the command picker modal with all AI Organiser commands
+     * Open the full window. With a scope (from a right-click) its first page is about what was clicked, without one about what is open.
      */
-    /**
-     * Open the picker. With a scope (from a right-click), "For this context" lists that target's
-     * items; without one it lists the same for what is open.
-     */
-    public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[]; file?: TFile | null }, openSections: readonly string[] = []): void {
+    public openCommandPicker(scope?: WindowContext & { file?: TFile | null }, page?: PageId): void {
         const context = scope ?? this.openContext();
-        const waiting = this.waitingRow();
         const execute = (commandId: string): void => {
             // Opened for a note, file, folder or several files: an action found by searching works on that too, or says why it does not
             if (scope) {
@@ -2216,11 +2212,22 @@ export default class AIOrganiserPlugin extends Plugin {
                     return;
                 }
             }
-            // Execute the command via Obsidian's command system
-            // @ts-ignore - commands API is internal but stable
-            (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(commandId);
+            const { commands } = this.app as App & { commands: { commands?: Record<string, { checkCallback?: (checking: boolean) => unknown } | undefined>; executeCommandById: (id: string) => void } };
+            const w = this.t.pluginMenu.window;
+            // A favourite of a setting that is off now, or a feature turned off behind this window
+            if (commands.commands && !(commandId in commands.commands)) { new Notice(w.notNow, 6000); return; }
+            // Registered, but not for what is open: Obsidian would do nothing and say nothing
+            if (commands.commands?.[commandId]?.checkCallback?.(true) === false) {
+                const def = ACTION_BY_ID.get(commandId.replace(/^ai-organiser:/, ''));
+                new Notice(def && readsOpenNote(def) ? w.notForThis : w.notNow, 8000);
+                return;
+            }
+            commands.executeCommandById(commandId);
         };
-        const categories = buildCommandCategories(this.t, execute, this.settings.pickerPinnedCommandIds ?? [], {
+        const model = buildWindow({
+            t: this.t,
+            execute,
+            isMobile: Platform.isMobile,
             isEnabled: (feature) => isFeatureEnabled(this.settings, feature),
             settings: this.settings,
             // An off feature's action opens activation; it never runs.
@@ -2234,13 +2241,11 @@ export default class AIOrganiserPlugin extends Plugin {
             },
             onAiNeed: (id) => this.openMenuOffer({ id, title: actionName(this.t, id) }, () => execute(`ai-organiser:${id}`)),
             ...(context ? { context } : {}),
-            ...(waiting ? { waiting } : {}),
             jobs: JOBS.map((j) => ({ id: j.id, title: this.t.jobs[j.id].title, desc: this.t.jobs[j.id].desc, icon: j.icon })),
             onJob: (jobId) => this.openJob(jobId),
         });
 
-        const modal = new CommandPickerModal(this.app, this, this.t, categories, openSections);
-        modal.open();
+        new CommandPickerModal(this.app, this, model, { waiting: this.waitingRow(), ...(page ? { page } : {}) }).open();
     }
 
     /**
@@ -2357,16 +2362,20 @@ export default class AIOrganiserPlugin extends Plugin {
         return target.kind === 'files' ? this.t.pluginMenu.name.files.replace('{count}', targetLabel(target)) : targetLabel(target);
     }
 
-    /** "For this context" of the plain picker: the menu of what is open, from the same plan. */
-    private openContext(): { label: string; items: PickerContextItem[] } | undefined {
+    /** What the full window is about: its rows come from the same plan as the menu. */
+    private windowContext(target: MenuTarget, items: readonly MenuRow[]): WindowContext {
+        const kind: ContextKind = target.kind === 'editor' ? (target.selection.trim() ? 'text' : 'note') : target.kind === 'file' ? (target.file.extension === 'md' ? 'note' : 'file') : target.kind;
+        return { kind, label: this.scopeLabel(target), items: this.contextItems(items) };
+    }
+
+    private openContext(): WindowContext | undefined {
         const target = this.openTarget();
-        const items = target ? rowsForWindow(this, target, this.menuDeps()) : [];
-        return target && items.length > 0 ? { label: this.scopeLabel(target), items: this.contextItems(items) } : undefined;
+        return target ? this.windowContext(target, rowsForWindow(this, target, this.menuDeps())) : undefined;
     }
 
     private contextItems(items: readonly MenuRow[]): PickerContextItem[] {
         return items.map((a) => {
-            return { id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); }, ...(a.kind === 'offer' || a.kind === 'computer' ? { missing: true as const } : {}), ...(a.opens ? { note: this.t.pluginMenu.opensFirst } : {}) };
+            return { id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); }, ...(a.kind === 'offer' || a.kind === 'computer' ? { missing: true as const } : {}), ...(a.rest ? { rest: true as const } : {}), ...(a.opens ? { note: this.t.pluginMenu.opensFirst } : {}) };
         });
     }
 
@@ -2406,8 +2415,8 @@ export default class AIOrganiserPlugin extends Plugin {
     public openWelcome(): void {
         (this.app as unknown as { setting?: { close?: () => void } }).setting?.close?.();
         new FirstTimeModal(this.app, this, {
-            jobs: () => this.openCommandPicker(undefined, ['jobs']),
-            browse: () => this.openCommandPicker(undefined, ['all']),
+            jobs: () => this.openCommandPicker(undefined, 'jobs'),
+            browse: () => this.openCommandPicker(),
             seen: (summarised, wanted) => {
                 // Also when somebody ticked something in "Help me choose" and left before a summary: what was ticked is not dropped without a word.
                 const list = (summarised || wanted.size > 0) && !this.settings.wantListSeen;
@@ -2442,7 +2451,7 @@ export default class AIOrganiserPlugin extends Plugin {
             shortInput: (openAll) => this.shortInput(openAll),
             openOffer: (offer, run) => this.openMenuOffer(offer, run),
             stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },
-            openScoped: (target, items) => this.openCommandPicker({ label: this.scopeLabel(target), items: this.contextItems(items), file: target.kind === 'file' || target.kind === 'editor' ? target.file : null }),
+            openScoped: (target, items) => this.openCommandPicker({ ...this.windowContext(target, items), file: target.kind === 'file' || target.kind === 'editor' ? target.file : null }),
             labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, opensNote: this.t.pluginMenu.opensNote, allActions: this.t.pluginMenu.allActions }),
             openTarget: () => this.openTarget(),
             planFor: (target, contributions) => planMenu(menuPortsFor(this.menuHost(), target, contributions)),

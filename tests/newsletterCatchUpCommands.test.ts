@@ -101,7 +101,7 @@ describe('Regenerate audio for today (the daily pipeline)', () => {
         await runRegenerateAudio(plugin({ newsletterAudioMode: mode }));
         expect(service.regenerateAudioForToday).not.toHaveBeenCalled();
         expect(notices.join(' ')).toContain('only applies to daily audio');
-        expect(notices.join(' ')).toContain('Open newsletter audio');
+        expect(notices.join(' ')).toContain('Open Listen to my newsletters');
         expect(notices.join(' ')).not.toContain('Switch audio delivery');
     });
 
@@ -272,7 +272,7 @@ describe('registration', () => {
             'newsletter-mark-caught-up',
             'newsletter-regenerate-audio',
         ]);
-        expect(byId['newsletter-audio'].name).toBe('Newsletter audio');
+        expect(byId['newsletter-audio'].name).toBe('Listen to my newsletters');
         expect(byId['newsletter-audio'].icon).toBe('headphones');
         expect(byId['newsletter-mark-catchup-listened'].icon).toBe('check-circle-2');
     });
@@ -281,9 +281,9 @@ describe('registration', () => {
         const p = plugin();
         registerNewsletterCommands(p);
         const byId = Object.fromEntries(p.commands.map((c) => [c.id, c]));
-        expect(byId['newsletter-mark-caught-up'].name).toBe('Mark all newsletter stories as already known');
-        expect(byId['newsletter-mark-catchup-listened'].name).toBe('Mark this catch-up episode as listened');
-        expect(byId['newsletter-mark-brief-read'].name).toBe('Mark newsletter brief as read');
+        expect(byId['newsletter-mark-caught-up'].name).toBe('Mark all earlier newsletters as read');
+        expect(byId['newsletter-mark-catchup-listened'].name).toBe('Mark this newsletter episode as listened');
+        expect(byId['newsletter-mark-brief-read'].name).toBe('Mark this newsletter brief as read');
     });
 
     it('the Newsletter audio command opens the window', async () => {

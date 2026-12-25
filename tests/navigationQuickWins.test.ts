@@ -1,93 +1,29 @@
 /**
- * Navigation quick wins (docs/plans/navigation-discoverability.md, Phase 1).
- *
- * 1. The Phase 1 migration oracle: today's picker tree equals the tree at 2b29b6b plus an
- *    explicit, enumerated delta. Anything else that moved, renamed or changed its owner fails.
- * 2. The new leaves follow their commands' registration gates.
- * 3. The five commands that had different names on different surfaces now share one.
- * 4. The right-click "Tag selected" item works on a real multi-selection.
+ * The actions follow the registration gates of their commands, take their names from one place, and "Tag selected" works on a real multi-selection.
  */
-import { ACTION_BY_ID } from '../src/core/actionRegistry';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { TFile, TFolder } from 'obsidian';
-import { buildCommandCategories, DESKTOP_ONLY_LEAVES } from '../src/ui/modals/CommandPickerModal';
-import { filterCategoriesByFeature } from '../src/ui/modals/commandPickerViewModel';
+import { listedActions, windowOf } from './helpers/windowFixtures';
 import { en } from '../src/i18n/en';
 import type { FeatureId } from '../src/core/features';
-import { snapshotPickerTree, type LeafRow } from './helpers/pickerTreeSnapshot';
 import { selectedMarkdownFiles, registerGenerateCommands } from '../src/commands/generateCommands';
 import { filesTarget, menuProviders, type MenuTarget } from '../src/ui/pluginMenu';
 
-const baseline: LeafRow[] = JSON.parse(readFileSync('tests/fixtures/navigation/picker-tree-2b29b6b.json', 'utf8'));
-const current = snapshotPickerTree(buildCommandCategories(en, () => {}));
-/** The tree as Phase 1 shipped it (captured on its branch); Phase 2's own oracle is in actionRegistry.test.ts. */
-const phase1: LeafRow[] = JSON.parse(readFileSync('tests/fixtures/navigation/picker-tree-phase1.json', 'utf8'));
-const key = (r: LeafRow): string => `${r.category}/${r.id}`;
+const current = listedActions(windowOf());
 
-/** Every change Phase 1 makes to the tree, and nothing else. */
-const ADDED: Record<string, Partial<LeafRow>> = {
-    'create/edit-ai-workspace': { feature: 'ai-workspaces', stage: 'create', requires: 'none' },
-    'create/copy-ai-instructions': { feature: 'ai-workspaces', stage: 'create', requires: 'none' },
-    'create/create-ai-context-pack': { feature: 'ai-workspaces', stage: 'create', requires: 'none' },
-    'create/review-ai-handback': { feature: 'ai-workspaces', stage: 'create', requires: 'active-note', alsoRequiresFeatures: ['capture-inbox'], anyOfFeatures: null },
-    'refine/open-process': { feature: 'capture-inbox', stage: 'refine', requires: 'none', anyOfFeatures: ['capture-inbox', 'inbox-sweep', 'ai-workspaces'], alsoRequiresFeatures: null },
-};
-const RENAMED: Record<string, string> = {
-    'smart-summarize': en.commands.summarize,
-    'smart-tag': en.commands.tag,
-    'find-related': en.commands.showRelatedNotes,
-    'quick-peek': en.commands.quickPeek,
-};
-const REQUIRES_CHANGED: Record<string, string> = { 'play-narration': 'mp3-file' };
-
-describe('Phase 1 oracle: the picker tree is the 2b29b6b tree plus the declared delta', () => {
-    it('adds exactly the declared leaves, with the declared owners', () => {
-        const before = new Set(baseline.map(key));
-        const added = phase1.filter((r) => !before.has(key(r)));
-        expect(added.map(key).sort()).toEqual(Object.keys(ADDED).sort());
-        for (const row of added) expect(row).toMatchObject(ADDED[key(row)]);
-    });
-
-    it('removes nothing', () => {
-        const after = new Set(phase1.map(key));
-        expect(baseline.filter((r) => !after.has(key(r))).map(key)).toEqual([]);
-    });
-
-    it('changes existing leaves only by the declared renames, requirement and platform flags', () => {
-        const now = new Map(phase1.map((r) => [key(r), r]));
-        for (const old of baseline) {
-            const expected: LeafRow = {
-                ...old,
-                name: RENAMED[old.id] ?? old.name,
-                requires: REQUIRES_CHANGED[old.id] ?? old.requires,
-                platform: DESKTOP_ONLY_LEAVES.has(old.id) ? 'desktop' : old.platform,
-            };
-            expect(now.get(key(old)), key(old)).toEqual(expected);
-        }
-    });
-
-    it('every declared rename really changed a name (no stale manifest entries)', () => {
-        for (const id of Object.keys(RENAMED)) {
-            const old = baseline.find((r) => r.id === id)!;
-            expect(old.name, id).not.toBe(RENAMED[id]);
-        }
-    });
-});
-
-describe('desktop-only leaves', () => {
-    it('are the canvas boards, the OneDrive commands, Resume offload, the live pack refresh and Import from Claude, Import Plaud meetings, Make a meeting note from a transcript and Name meeting speakers', () => {
-        const flagged = current.filter((r) => r.platform === 'desktop').map((r) => r.id).sort();
+describe('actions of the computer only', () => {
+    it('are the canvas boards, the OneDrive actions, Resume offload, the live pack, Import from Claude and what reads the Plaud program or a computer folder', () => {
         // An action behind its own setting is listed only as that setting starts out (all off).
-        expect(flagged).toEqual([...DESKTOP_ONLY_LEAVES].filter((id) => { const d = ACTION_BY_ID.get(id); return !d?.shownWhen || d.shownWhen({}); }).sort());
-        expect(flagged).toHaveLength(13);
+        expect(current.filter((c) => c.platform === 'desktop').map((c) => c.id).sort()).toEqual([
+            'build-cluster-canvas', 'build-context-canvas', 'build-investigation-canvas', 'check-plaud-recordings', 'import-from-claude', 'import-meeting-transcript', 'import-plaud-meetings',
+            'insert-onedrive-link', 'name-meeting-speakers', 'refresh-ai-live-pack', 'refresh-onedrive-embed', 'regenerate-meeting-summary', 'resume-offload',
+        ]);
     });
 });
 
-describe('new leaves follow their commands\' registration gates', () => {
-    const tree = buildCommandCategories(en, () => {});
-    const visibleIds = (on: FeatureId[]): string[] =>
-        snapshotPickerTree(filterCategoriesByFeature(tree, (f) => on.includes(f))).map((r) => r.id);
+describe('actions follow the registration gates of their commands', () => {
+    const visibleIds = (on: FeatureId[]): string[] => listedActions(windowOf({ isEnabled: (f) => on.includes(f) })).filter((c) => !c.featureOff).map((c) => c.id);
 
     it('Open Process shows when any feature that feeds the Process view is on', () => {
         for (const f of ['capture-inbox', 'inbox-sweep', 'ai-workspaces'] as FeatureId[]) {
@@ -109,7 +45,7 @@ describe('new leaves follow their commands\' registration gates', () => {
 
     it('Edit AI workspace is found by searching "workspace"', () => {
         const leaf = current.find((r) => r.id === 'edit-ai-workspace')!;
-        expect(leaf.name.toLowerCase()).toContain('workspace');
+        expect(leaf.words!.join(' ')).toContain('workspace');
     });
 });
 
@@ -132,7 +68,7 @@ describe('one label per action on Ctrl+P and the picker', () => {
         expect(nameLine.trim(), nameLine).toBe(`name: actionName(plugin.t, '${id}'),`);
     });
 
-    it('the picker shows the same strings', () => {
+    it('the window shows the same strings', () => {
         const name = (id: string): string => current.find((r) => r.id === id)!.name;
         expect(name('smart-summarize')).toBe(en.commands.summarize);
         expect(name('smart-tag')).toBe(en.commands.tag);
@@ -141,8 +77,7 @@ describe('one label per action on Ctrl+P and the picker', () => {
         expect(name('quick-peek')).toBe(en.commands.quickPeek);
     });
 
-    it('Quick peek has one name in the palette, picker and right-click menu', () => {
-        expect(en.commands.quickPeek).toBe('Quick peek');
+    it('the look at links has one name in the palette, the window and the right-click menu', () => {
         expect(en.contextMenu.quickPeek).toBe(en.commands.quickPeek);
     });
 });

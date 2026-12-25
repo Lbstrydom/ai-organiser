@@ -7,12 +7,12 @@ import { en } from '../src/i18n/en';
 
 const css = readFileSync(resolve(__dirname, '../styles.css'), 'utf8');
 const rule = (selector: string): string => {
-    const at = css.indexOf(`${selector} {`);
+    const at = [`${selector} {`, `${selector},`].map((s) => css.indexOf(s)).find((i) => i >= 0) ?? -1;
     return at < 0 ? '' : css.slice(at, css.indexOf('}', at));
 };
 
 describe('selected picker row keeps readable colours', () => {
-    it.each(['chevron', 'requires', 'icon', 'category', 'badge'])('%s is not drawn in the accent-on colour', (part) => {
+    it.each(['chevron', 'requires', 'icon'])('%s is not drawn in the accent-on colour', (part) => {
         const body = rule(`.suggestion-item.is-selected .ai-organiser-command-picker-${part}`);
         expect(body, part).not.toBe('');
         expect(body, part).not.toContain('text-on-accent');

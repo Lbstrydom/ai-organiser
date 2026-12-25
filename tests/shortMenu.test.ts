@@ -5,7 +5,7 @@ import type { MenuPlan } from '../src/ui/menuPlan';
 import { ACTIONS } from '../src/core/actionRegistry';
 import { NAMED_IDS, rowNameKey } from '../src/core/menuNames';
 import { MENU_FACTS } from '../src/core/menuGroups';
-import { buildCommandCategories, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
+import { listedActions, windowOf } from './helpers/windowFixtures';
 import { en } from '../src/i18n/en';
 
 const a = (id: string) => ({ id, title: id, icon: 'x', run: vi.fn() });
@@ -46,14 +46,14 @@ describe('shortMenu', () => {
         const rows = shortMenu(p, input()).rows;
         const all = windowRows(p, input({ stars: ['m1'] }));
         expect(titles(all)).toEqual([...titles(rows), 'm1', 'm2']);
+        expect(all.filter((r) => r.rest).map((r) => r.title)).toEqual(['m1', 'm2']);
     });
 });
 
 describe('nothing is removed', () => {
     it('every action is in the full window under its own name, whatever the menu calls it', () => {
         const settings = { meetingDocuments: true, meetingAddTranscript: true, meetingNoteChanges: true, meetingReadWhole: true } as never;
-        const flat = (cs: readonly PickerCommand[]): PickerCommand[] => cs.flatMap((c) => [c, ...flat(c.subCommands ?? [])]);
-        const listed = new Set(buildCommandCategories(en, vi.fn(), [], { settings }).flatMap((c) => flat(c.commands)).map((c) => c.id.replace(/^ai-organiser:/, '')));
+        const listed = new Set(listedActions(windowOf({ settings })).map((c) => c.id));
         const missing = ACTIONS.filter((d) => !d.shownWhen || d.shownWhen(settings)).map((d) => d.id).filter((id) => !listed.has(id));
         expect(missing).toEqual([]);
     });

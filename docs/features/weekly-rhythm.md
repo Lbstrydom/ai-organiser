@@ -17,7 +17,7 @@ Both off = store, page, menu, windows and settings exactly as before (`tests/wee
   count, not in the status item) and is never written. A future date there is ignored. People files are left out everywhere.
 - **Filing keeps a future date (D4).** `fileNote` passes `keepFuture = weeklyRhythmOn(...)` to `takeLater`; a date still ahead stays on the filed note (the receipt's
   `later` is `null`, so Undo has nothing to put back), a date that has come is taken off as before. The filing window says "Comes back on 1 March 2027." Rhythm off: taken off, as before.
-- **Bring back on…** (`bring-back-on`, icon `clock`, search words tickler / remind / snooze): `BringBackModal` knows a path and nothing else. Registered at load while the
+- **Bring back on a day** (`bring-back-on`, icon `clock`, search words tickler / remind / snooze): `BringBackModal` knows a path and nothing else. Registered at load while the
   gate is true and asks again when run. It is search-only in the registry: the menu place belongs to the menu cluster (the tasks group is at its limit of 9 and stays so).
 - **The shared choices.** `src/ui/components/LaterChoices.ts` (tomorrow, next week, pick a date) is used by the filing window and the Bring back on window.
 - **Switching off** with dates on notes that will no longer come back shows a notice with the count (`countDatedNotes`); the dates stay in the notes. A change shows the plugin's reload prompt in the row.
@@ -76,7 +76,7 @@ raise rows, Undo, Next meeting, the dated person row) are part 2.
   written (`MeetingNamesService.writeEnded`), (2) the names of a finished note are confirmed or corrected (`answer`; only the people who changed), (3) a person's note is made or an alias ticked
   from a meeting's window (that meeting only, then the question about earlier ones), (4) the person confirms Link earlier meetings. Never at start, after a sync, in the background or when the
   switch is turned on. A failed link says so in one line and never undoes the summary, the names or the topic. A remake keeps the property (`withMeetingFrontmatter` keeps what is there).
-- **Link earlier meetings** (`earlierMeetings.ts`, `LinkEarlierMeetingsModal`, command `link-earlier-meetings`, search-only; the tasks menu group is unchanged): the list is read from the metadata
+- **Link meetings to the people who were there** (`earlierMeetings.ts`, `LinkEarlierMeetingsModal`, command `link-earlier-meetings`, search-only; the tasks menu group is unchanged): the list is read from the metadata
   cache and the people files; a box starts ticked only when the name is two words or more and is the note's own file name. One edit per meeting; the summary says how many were linked and
   how many were refused ("in a protected folder").
 - **Last met** (`personMeetings.ts`, `ui/personMeetingsBlock.ts`): drawn, never written, in Reading view (post-processor) and Live Preview (block widget below the properties), and as a line in the
@@ -87,7 +87,7 @@ raise rows, Undo, Next meeting, the dated person row) are part 2.
 
 ## Weekly review (Cluster G)
 
-**Start weekly review** (`weekly-review`, Ctrl+P and the picker, search-only in the menu, icon `calendar-check`; gated by `weeklyRhythmOn`) opens the waiting page in review mode. The page head has **Start weekly review**,
+**Weekly review** (`weekly-review`, Ctrl+P and the picker, search-only in the menu, icon `calendar-check`; gated by `weeklyRhythmOn`) opens the waiting page in review mode. The page head has **Weekly review**,
 and **Close review** while reviewing; with the switch off the head is what it always was. The mode and the step live in the open `ProcessView` only (`startReview`, `reviewAt`).
 
 - **Model** (`src/services/rhythm/weeklyReviewModel.ts`, pure): `planSteps` (a step with no source is left out and the numbers count what is there), `oldWaitingLines` (unticked waiting lines, with or without a name, of report sections
@@ -109,7 +109,7 @@ What is still open from the last note of the same recurring meeting, on that mee
 - **Done** comes from the readers that exist: the tick, the sweep report, `remoteStatus`, and the actions record through `MeetingActionsService.standings` (saves nothing). The approvals are pruned, so `rememberDone` keeps `done` on the sent revision of the record (reviewing computer, switch on). A source that cannot be read leaves more on the list, never less.
 - **Taken off**: a key bound to the meeting id and the words (for an action also its id, owner and date) in `aio-taken-off` of the note the row stands in. A change of the line brings it back.
 - **Drawn** by `ui/components/OpenPointsList.ts` (`mountLastTime`) in both places; `ui/openPointsBlock.ts` puts it into a note. Every block reads again when meeting notes change and when the day turns, and releases its listeners with its element.
-- Command **Same meeting as…** (`same-meeting-as`, search-only) for a meeting the note did not ask about.
+- Command **Same meeting as an earlier one** (`same-meeting-as`, search-only) for a meeting the note did not ask about.
 - Not here: a list inside the weekly review or on a person's note. An action decided on another device shows as open until that device's decision file has arrived.
 
 ## Later folder and Feeds folder (`later-folder-and-feeds`)

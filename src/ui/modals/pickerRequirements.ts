@@ -14,7 +14,7 @@
  */
 
 import type { Translations } from '../../i18n/types';
-import type { RequirementKind } from './CommandPickerModal';
+import type { RequirementKind } from '../../core/actionRegistry';
 import { isStorylineNote } from '../../services/chat/storylineNote';
 
 /**
@@ -169,6 +169,7 @@ export function buildContext(args: {
     hasVectorStore: boolean;
     isMobile?: boolean;
 }): RequirementContext {
+    let storyline: boolean | undefined;
     return {
         hasActiveMdNote: !!args.activeFile && args.activeFile.extension === 'md',
         hasEditorSelection: !!args.editor && args.editor.somethingSelected(),
@@ -177,8 +178,8 @@ export function buildContext(args: {
         semanticSearchIndexed: args.hasVectorStore,
         activeFileExtension: args.activeFile ? args.activeFile.extension.toLowerCase() : null,
         isMobile: !!args.isMobile,
-        // Asked only when an action needs it: a menu checks other things here, and this reads the whole note
-        get activeIsStorylineNote() { return !!args.activeFile && args.activeFile.extension === 'md' && !!args.editor?.getValue && isStorylineNote(args.editor.getValue()); },
+        // Asked only when an action needs it, and once: a menu checks other things here, and this reads the whole note
+        get activeIsStorylineNote() { return storyline ??= !!args.activeFile && args.activeFile.extension === 'md' && !!args.editor?.getValue && isStorylineNote(args.editor.getValue()); },
     };
 }
 

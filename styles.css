@@ -1735,59 +1735,30 @@
     margin-left: auto;
 }
 
-/* Command Picker Modal Styles */
-/* ── Command Picker ── */
-/* Note: modal padding, title and content padding
-   are set via inline styles in CommandPickerModal.ts to beat Obsidian's
-   framework CSS. Only decorative/layout rules remain here. */
+/* ── The full window (CommandPickerModal) ──
+   The padding of the modal, its title and its content are set in the modal itself, to beat Obsidian's own rules. */
 .ai-organiser-command-picker-container {
-    --picker-top: 10vh;
-    --picker-below: 20vh;
+    --picker-top: 8vh;
+    --picker-below: 12vh;
     align-items: flex-start;
     padding-top: var(--picker-top);
 }
-.ai-organiser-command-picker-modal {
-    width: 700px;
-    max-width: 80vw;
-    max-height: none;
-}
-
-.ai-organiser-command-picker-modal .modal-close-button {
-    top: 8px;
-    right: 8px;
-    z-index: 1;
-}
-
-.ai-organiser-command-picker-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex: none;
-    margin-bottom: var(--size-4-2);
-}
-
+.ai-organiser-command-picker-modal { width: 860px; max-width: 92vw; max-height: none; }
+.ai-organiser-command-picker-header { flex: none; margin-bottom: var(--size-4-2); }
 /* The close button follows the input in the document (so Tab starts in the input); it is drawn in the header's corner. */
 .ai-organiser-command-picker-close { position: absolute; top: var(--size-4-2); inset-inline-end: var(--size-4-2); }
+.ai-organiser-command-picker-heading { font-weight: var(--font-semibold); color: var(--text-muted); font-size: var(--font-ui-small); }
+.ai-organiser-command-picker-search { display: flex; flex: none; align-items: center; gap: var(--size-4-2); margin-bottom: var(--size-4-2); }
+.ai-organiser-command-picker-search .prompt-input { flex: 1 1 auto; min-width: 0; }
+.ai-organiser-command-picker-waiting { flex: none; }
 
-.ai-organiser-command-picker-heading {
-    font-weight: var(--font-semibold);
-    color: var(--text-muted);
-    font-size: var(--font-ui-small);
-}
-
-.ai-organiser-command-picker-search {
-    display: flex;
-    flex: none;
-    margin-bottom: var(--size-4-2);
-}
-
-/* The box is the visual container (modal bg/shadow/border are stripped in JS). `clip`, not `hidden`: a hidden overflow can still be
-   scrolled by the browser when it brings the search box into view, and that pushed the whole menu out of the sheet on a phone. */
+/* The box is what the person sees. `clip`, not `hidden`: a hidden overflow can still be scrolled by the browser when it brings the
+   search box into view, and that pushed the whole menu out of the sheet on a phone. One height for all pages, so nothing jumps. */
 .ai-organiser-command-picker-box {
     position: relative;
     display: flex;
     flex-direction: column;
-    max-height: calc(100vh - var(--picker-top) - var(--picker-below));
+    height: min(680px, calc(100vh - var(--picker-top) - var(--picker-below)));
     overflow: clip;
     background: var(--background-primary);
     border: var(--border-width) solid var(--background-modifier-border-hover);
@@ -1795,366 +1766,98 @@
     box-shadow: var(--shadow-s);
     padding: var(--size-4-3);
 }
-/* Positioned, so that what is placed inside a row scrolls and ends with the list */
-.ai-organiser-command-picker-list {
-    position: relative;
-    flex: 1 1 auto;
-    min-height: 0;
+.ai-organiser-command-picker-body { display: flex; flex: 1 1 auto; min-height: 0; }
+.ai-organiser-command-picker-nav {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    gap: 2px;
+    width: 230px;
     overflow: hidden auto;
-    padding: var(--size-4-3);
+    padding: var(--size-4-1);
+    padding-inline-end: var(--size-4-2);
+    border-inline-end: 1px solid var(--background-modifier-border);
 }
+.ai-organiser-command-picker-nav button.ai-organiser-command-picker-place {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--size-4-2);
+    height: auto;
+    min-height: 32px;
+    padding: var(--size-4-1) var(--size-4-2);
+    background: none;
+    box-shadow: none;
+    color: var(--text-muted);
+    text-align: start;
+    white-space: normal;
+}
+.ai-organiser-command-picker-nav button.ai-organiser-command-picker-place:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.ai-organiser-command-picker-nav button.ai-organiser-command-picker-place.is-active { background: var(--background-modifier-active-hover); color: var(--text-normal); font-weight: var(--font-semibold); }
+/* Positioned, so that what is placed inside a row scrolls and ends with the list */
+.ai-organiser-command-picker-list { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden auto; padding: var(--size-4-1) var(--size-4-2); }
 .ai-organiser-command-picker-list:focus { outline: none; }
-/* The parts of what the search finds */
 .ai-organiser-picker-part { margin-top: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-2); }
 .ai-organiser-picker-part:first-child { margin-top: 0; border-top: none; padding-top: 0; }
-.ai-organiser-picker-part-title { padding: var(--size-4-1) var(--size-4-3); color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); }
+.ai-organiser-picker-part-title { padding: var(--size-4-1) var(--size-4-3); color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); overflow-wrap: anywhere; }
+.ai-organiser-picker-text,
 .ai-organiser-picker-gone { padding: var(--size-4-2) var(--size-4-3); color: var(--text-muted); }
-.ai-organiser-picker-gone .ai-organiser-command-picker-name { white-space: normal; }
-.ai-organiser-command-picker-box .ai-organiser-picker-stage-chips { flex: none; }
 
-/* ── Mobile / tablet ── */
-/* The heading and the search box stay at the top; the list ends above the keyboard, or above the edge of the screen. */
+/* A row: its name, and its star */
+.ai-organiser-command-picker-item { display: flex; align-items: stretch; padding: 0; }
+.ai-organiser-command-picker-cell { display: flex; flex: 1 1 auto; align-items: center; gap: var(--size-4-3); min-width: 0; padding: var(--size-4-2) var(--size-4-3); }
+.ai-organiser-command-picker-icon { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; color: var(--text-muted); }
+.ai-organiser-command-picker-text { display: flex; flex: 1; flex-wrap: wrap; align-items: center; column-gap: var(--size-4-3); min-width: 0; }
+.ai-organiser-command-picker-name { overflow-wrap: anywhere; }
+.ai-organiser-command-picker-description { width: 100%; margin-top: 2px; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.3; overflow-wrap: anywhere; }
+.ai-organiser-command-picker-from { flex: none; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.ai-organiser-command-picker-chevron { display: inline-flex; flex: none; color: var(--text-muted); }
+.ai-organiser-command-picker-chevron svg { width: 14px; height: 14px; }
+.ai-organiser-command-picker-star-cell { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; cursor: pointer; }
+.ai-organiser-command-picker-star { display: inline-flex; padding: var(--size-4-1); border-radius: var(--radius-s); color: var(--text-faint); }
+.ai-organiser-command-picker-star svg { width: 16px; height: 16px; }
+.ai-organiser-command-picker-star:hover { color: var(--text-normal); }
+.ai-organiser-command-picker-star[aria-pressed="true"] { color: var(--text-accent); }
+.ai-organiser-command-picker-star[aria-pressed="true"] svg { fill: currentcolor; }
+.ai-organiser-command-picker-star.is-active { outline: 2px solid var(--background-modifier-border-focus); color: var(--text-normal); }
+.suggestion-item.is-selected .ai-organiser-command-picker-icon,
+.suggestion-item.is-selected .ai-organiser-command-picker-chevron { color: var(--text-normal); }
+
+/* What stands in the way, beside the name */
+.ai-organiser-command-picker-requires { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-s); background-color: rgba(var(--color-orange-rgb), 0.15); color: var(--color-orange); font-size: var(--font-smallest); }
+.ai-organiser-command-picker-requires.ai-organiser-picker-chip-off { background-color: var(--background-modifier-hover); color: var(--text-muted); }
+.ai-organiser-command-picker-requires-icon { display: inline-flex; }
+.ai-organiser-command-picker-requires-icon svg { width: 10px; height: 10px; }
+.suggestion-item.is-selected .ai-organiser-command-picker-requires { background-color: var(--background-modifier-border); color: var(--text-normal); }
+.ai-organiser-command-picker-item.is-gated .ai-organiser-command-picker-name { color: var(--text-muted); }
+
+/* Narrow: the places are pages of the list */
+.ai-organiser-command-picker-box.is-narrow { height: auto; max-height: calc(100vh - var(--picker-top) - var(--picker-below)); }
+.ai-organiser-command-picker-box.is-narrow .ai-organiser-command-picker-cell { flex-wrap: wrap; }
+.ai-organiser-command-picker-box.is-narrow .ai-organiser-command-picker-from { width: 100%; padding-inline-start: calc(24px + var(--size-4-3)); }
+
+/* On a phone or tablet the heading and the search box stay at the top; the list ends above the keyboard, or above the edge of the screen. */
 .is-mobile .ai-organiser-command-picker-container {
     --picker-top: calc(var(--safe-area-inset-top, 0px) + var(--size-4-4));
     --picker-below: calc(max(var(--keyboard-height, 0px), var(--safe-area-inset-bottom, 0px)) + var(--size-4-2));
 }
-.is-mobile .ai-organiser-command-picker-close {
-    top: 0;
-    inset-inline-end: 0;
-    width: 44px;
-    height: 44px;
-}
-.is-phone .ai-organiser-command-picker-container {
-    padding-inline: var(--safe-area-inset-left, 0px) var(--safe-area-inset-right, 0px);
-}
-.is-phone .ai-organiser-command-picker-modal {
-    width: 100%;
-    max-width: 100%;
-}
-/* One line that scrolls sideways: above the keyboard every line belongs to the results */
-.is-phone .ai-organiser-command-picker-box .ai-organiser-picker-stage-chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-}
-.is-phone .ai-organiser-picker-stage-chip { flex: none; }
-/* A phone on its side: with the keyboard open there is room for the search box and a result, so the heading and the stages go
-   (the window keeps its name, which is read from the heading) and the close button stands next to the search box */
+.is-mobile .ai-organiser-command-picker-close { top: 0; inset-inline-end: 0; width: 44px; height: 44px; }
+.is-mobile .ai-organiser-command-picker-modal .prompt-instructions { display: none; }
+.is-mobile .ai-organiser-command-picker-item,
+.is-mobile .ai-organiser-command-picker-waiting,
+.is-mobile .ai-organiser-command-picker-nav button.ai-organiser-command-picker-place { min-height: 44px; }
+.is-mobile .ai-organiser-command-picker-star-cell { width: 44px; }
+.is-phone .ai-organiser-command-picker-container { padding-inline: var(--safe-area-inset-left, 0px) var(--safe-area-inset-right, 0px); }
+.is-phone .ai-organiser-command-picker-modal { width: 100%; max-width: 100%; }
+/* A phone on its side: with the keyboard open there is room for the search box and a result, so the heading goes (the window keeps its
+   name, which is read from it) and the close button stands next to the search box */
 @media (max-height: 500px) {
     .is-phone .ai-organiser-command-picker-container { --picker-top: calc(var(--safe-area-inset-top, 0px) + var(--size-4-1)); --picker-below: calc(max(var(--keyboard-height, 0px), var(--safe-area-inset-bottom, 0px)) + var(--size-4-1)); }
     .is-phone .ai-organiser-command-picker-box { padding: var(--size-4-1) var(--size-4-3); }
-    .is-phone .ai-organiser-command-picker-header,
-    .is-phone .ai-organiser-command-picker-box .ai-organiser-picker-stage-chips { display: none; }
+    .is-phone .ai-organiser-command-picker-header { display: none; }
     .is-phone .ai-organiser-command-picker-search { margin-bottom: 0; margin-inline-end: 44px; }
-    .is-phone .ai-organiser-command-picker-list { padding-block: var(--size-4-1); }
     .is-phone .ai-organiser-command-picker-close { top: var(--size-4-2); }
-}
-
-.is-mobile .ai-organiser-command-picker-modal .prompt-instructions {
-    display: none;
-}
-
-.is-mobile .ai-organiser-command-picker-item {
-    min-height: 44px;
-    padding: var(--size-4-3) var(--size-4-3);
-}
-
-.is-mobile .ai-organiser-command-picker-item.is-sub-command {
-    padding-left: calc(var(--size-4-3) + 16px);
-}
-
-.is-mobile .ai-organiser-command-picker-category {
-    display: none;
-}
-
-.is-mobile .ai-organiser-command-picker-description {
-    display: block;
-    white-space: normal;
-    line-height: 1.3;
-}
-
-.ai-organiser-command-picker-item {
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-3);
-    padding: var(--size-4-2) var(--size-4-3);
-}
-
-.ai-organiser-command-picker-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    flex-shrink: 0;
-    color: var(--text-muted);
-}
-
-.ai-organiser-command-picker-icon-svg {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.ai-organiser-command-picker-icon-svg svg {
-    width: 16px;
-    height: 16px;
-}
-
-.ai-organiser-command-picker-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-3);
-    flex-wrap: wrap;
-}
-
-.ai-organiser-command-picker-name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.ai-organiser-command-picker-category {
-    flex-shrink: 0;
-    padding: 2px 8px;
-    font-size: var(--font-smallest);
-    background-color: var(--background-modifier-border);
-    border-radius: var(--radius-s);
-    color: var(--text-muted);
-}
-
-/* Sub-command group chevron indicator */
-.ai-organiser-command-picker-chevron {
-    display: inline-flex;
-    align-items: center;
-    margin-left: 4px;
-    opacity: 0.5;
-    flex-shrink: 0;
-    transition: transform 150ms ease;
-}
-
-.ai-organiser-command-picker-chevron svg {
-    width: 14px;
-    height: 14px;
-}
-
-.suggestion-item.is-selected .ai-organiser-command-picker-chevron {
-    opacity: 0.8;
-    color: var(--text-normal);
-}
-
-/* Category-specific colors — output-anchored taxonomy (locked 2026-05-01) */
-.ai-organiser-command-picker-item[data-category="create"] .ai-organiser-command-picker-category {
-    background-color: rgba(var(--color-orange-rgb), 0.15);
-    color: var(--color-orange);
-}
-
-.ai-organiser-command-picker-item[data-category="refine"] .ai-organiser-command-picker-category {
-    background-color: rgba(var(--color-blue-rgb), 0.15);
-    color: var(--color-blue);
-}
-
-.ai-organiser-command-picker-item[data-category="find"] .ai-organiser-command-picker-category {
-    background-color: rgba(var(--color-green-rgb), 0.15);
-    color: var(--color-green);
-}
-
-.ai-organiser-command-picker-item[data-category="manage"] .ai-organiser-command-picker-category {
-    background-color: rgba(var(--background-modifier-hover-rgb), 0.35);
-    color: var(--text-muted);
-}
-/* Essentials uses default (no override). */
-
-/* Metadata sibling — stable right-side container for chips + chevron.
- * Sibling of .text (NOT inside) to prevent chip wrapping into description. */
-.ai-organiser-command-picker-meta {
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-2);
-    flex-shrink: 0;
-}
-
-/* Requirement chip — shown only when a precondition is unmet */
-.ai-organiser-command-picker-requires {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    font-size: var(--font-smallest);
-    background-color: rgba(var(--color-orange-rgb), 0.15);
-    color: var(--color-orange);
-    border-radius: var(--radius-s);
-}
-.ai-organiser-command-picker-requires-icon {
-    display: inline-flex;
-}
-.ai-organiser-command-picker-requires-icon svg {
-    width: 10px;
-    height: 10px;
-}
-/* Hidden screen-reader text inside the chip (carries full reason) */
-.ai-organiser-command-picker-requires .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-}
-/* Mobile: hide chip text, keep icon */
-.is-mobile .ai-organiser-command-picker-requires-text {
-    display: none;
-}
-
-/* Gated row — visually disable, intercept clicks via JS */
-.ai-organiser-command-picker-item.is-gated {
-    opacity: 0.6;
-    cursor: not-allowed;
-}
-.ai-organiser-command-picker-item.is-gated:hover {
-    background-color: transparent;
-}
-
-/* Selected + gated keeps chip readable on accent background */
-.suggestion-item.is-selected .ai-organiser-command-picker-requires {
-    background-color: var(--background-modifier-border);
-    color: var(--text-normal);
-}
-
-/* Hover and selected states */
-.suggestion-item.is-selected .ai-organiser-command-picker-icon {
-    color: var(--text-normal);
-}
-
-.suggestion-item.is-selected .ai-organiser-command-picker-category {
-    background-color: var(--background-modifier-border);
-    color: var(--text-normal);
-}
-
-/* Feature status badges */
-.ai-organiser-command-picker-badge {
-    flex-shrink: 0;
-    padding: 1px 6px;
-    font-size: var(--font-smallest);
-    border-radius: var(--radius-s);
-    opacity: 0.85;
-}
-
-.ai-organiser-command-picker-badge-coming-soon {
-    background-color: rgba(var(--color-blue-rgb), 0.12);
-    color: var(--color-blue);
-}
-
-.ai-organiser-command-picker-badge-developing {
-    background-color: rgba(var(--color-orange-rgb), 0.12);
-    color: var(--color-orange);
-}
-
-.suggestion-item.is-selected .ai-organiser-command-picker-badge {
-    background-color: var(--background-modifier-border);
-    color: var(--text-normal);
-}
-
-/* Sub-command indent */
-.ai-organiser-command-picker-item.is-sub-command {
-    padding-left: calc(var(--size-4-3) * 2 + var(--icon-s, 18px));
-}
-
-/* Sub-commands hide category tag */
-.ai-organiser-command-picker-item.is-sub-command .ai-organiser-command-picker-category {
-    display: none;
-}
-
-/* Group parent: medium weight text */
-.ai-organiser-command-picker-item.is-group .ai-organiser-command-picker-name {
-    font-weight: var(--font-weight-medium, 500);
-}
-
-/* Expanded group accent border */
-.ai-organiser-command-picker-item.is-group.is-expanded {
-    border-left: 2px solid var(--interactive-accent);
-}
-
-/* Chevron rotation */
-.ai-organiser-command-picker-item.is-expanded .ai-organiser-command-picker-chevron {
-    transform: rotate(90deg);
-}
-
-/* Category header — clickable section divider with chevron */
-.ai-organiser-command-picker-item.is-category-header {
-    background: var(--background-secondary);
-    border-left: 2px solid transparent;
-    font-weight: var(--font-weight-semibold, 600);
-    cursor: pointer;
-}
-.ai-organiser-command-picker-item.is-category-header.is-expanded {
-    border-left-color: var(--interactive-accent);
-}
-.ai-organiser-command-picker-item.is-category-header .ai-organiser-command-picker-name {
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-size: var(--font-smaller);
-    color: var(--text-muted);
-}
-.ai-organiser-command-picker-item.is-category-header.is-expanded .ai-organiser-command-picker-name {
-    color: var(--text-normal);
-}
-.ai-organiser-command-picker-item.is-category-header .ai-organiser-command-picker-category {
-    /* The category chip is redundant on the header itself. */
-    display: none;
-}
-.ai-organiser-command-picker-category-count {
-    color: var(--text-faint);
-    font-weight: normal;
-    margin-left: 4px;
-    font-size: var(--font-smallest);
-}
-
-/* Description secondary line — always visible on first paint so users don't
- * need to hover each row to see what a command does (persona round 4 P2 #3).
- * Dimmed via --text-faint; highlighted/hovered state bumps to --text-muted. */
-.ai-organiser-command-picker-description {
-    display: block;
-    width: 100%;
-    font-size: var(--font-smallest);
-    color: var(--text-faint);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.3;
-    margin-top: 2px;
-}
-.suggestion-item.is-selected .ai-organiser-command-picker-description,
-.ai-organiser-command-picker-item:hover .ai-organiser-command-picker-description {
-    color: var(--text-muted);
-}
-
-/* Breadcrumb for search results */
-.ai-organiser-command-picker-breadcrumb {
-    color: var(--text-muted);
-    font-size: var(--font-smallest);
-}
-
-/* Badged (unavailable) commands */
-.ai-organiser-command-picker-item.is-unavailable {
-    opacity: 0.5;
-    cursor: default;
-}
-
-/* Category icon in pill */
-.ai-organiser-command-picker-category-icon {
-    display: inline-flex;
-    margin-right: 3px;
-    vertical-align: middle;
-}
-.ai-organiser-command-picker-category-icon svg {
-    width: 10px;
-    height: 10px;
 }
 
 /* Highlight Color Modal Styles */
@@ -10909,33 +10612,7 @@
     flex-wrap: wrap;
 }
 
-/* === Navigation: picker sections, stage chips, off features, activation === */
-.ai-organiser-picker-stage-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 12px;
-    border-bottom: 1px solid var(--background-modifier-border);
-}
-.ai-organiser-picker-stage-chip {
-    font-size: var(--font-smallest);
-    padding: 2px 10px;
-    border-radius: var(--radius-l);
-    background-color: var(--background-secondary);
-    color: var(--text-muted);
-    box-shadow: none;
-}
-.ai-organiser-picker-stage-chip.is-active {
-    background-color: var(--interactive-accent);
-    color: var(--text-on-accent);
-}
-.ai-organiser-picker-feature-off .ai-organiser-command-picker-name {
-    color: var(--text-muted);
-}
-.ai-organiser-picker-chip-off {
-    background-color: var(--background-modifier-hover);
-    color: var(--text-muted);
-}
+/* === The window that turns a feature on === */
 .ai-organiser-activation-section h4 {
     margin: 12px 0 4px;
 }

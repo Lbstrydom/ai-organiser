@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ACTIONS, ACTION_BY_ID, actionName } from '../src/core/actionRegistry';
 import { MENU_GROUPS, MENU_GROUP_MAX, type MenuFact } from '../src/core/menuGroups';
 import { planMenu, type MenuPorts } from '../src/ui/menuPlan';
-import { buildCommandCategories } from '../src/ui/modals/CommandPickerModal';
+import { listedActions, windowOf } from './helpers/windowFixtures';
 import { inboxStrip } from '../src/services/process/inboxStrip';
 import { en } from '../src/i18n/en';
 
@@ -12,11 +12,11 @@ const menuOf = (id: string) => ACTION_BY_ID.get(id)!.menu;
 describe('the inbox in the menu', () => {
     it('the three inbox items leave the menu and stay in the picker and Ctrl+P by their own names', () => {
         for (const id of ['sweep-inbox', 'process-capture-inbox', 'review-captures']) expect(menuOf(id), id).toBe('search-only');
-        const all = buildCommandCategories(en, vi.fn()).find((c) => c.id === 'all')!.commands.map((c) => c.id);
+        const all = listedActions(windowOf()).map((c) => c.id);
         for (const id of ['sweep-inbox', 'process-capture-inbox', 'review-captures']) expect(all, id).toContain(id);
-        expect(actionName(en, 'sweep-inbox')).toBe('Find tasks in inbox');
-        expect(actionName(en, 'process-capture-inbox')).toBe('Read new captures');
-        expect(actionName(en, 'review-captures')).toBe('Review captures');
+        expect(actionName(en, 'sweep-inbox')).toBe('Find tasks in my inbox');
+        expect(actionName(en, 'process-capture-inbox')).toBe(en.commands.processCaptureInbox);
+        expect(actionName(en, 'review-captures')).toBe('Review what was read in my inbox');
     });
 
     it('Process my inbox is one daily action in the tasks group, and the old names are search words on it', () => {
@@ -80,17 +80,5 @@ describe('the inbox strip', () => {
     it('says one note in the singular and shows nothing for an empty inbox', () => {
         expect(inboxStrip({ meetings: 0, captures: 0, other: 1 }, { capture: true, sweep: true }, en.process)!.summary).toBe('1 note: 1 other note');
         expect(inboxStrip({ meetings: 0, captures: 0, other: 0 }, { capture: true, sweep: true }, en.process)).toBeNull();
-    });
-});
-
-describe('the picker\'s first row', () => {
-    it('while something waits, the first section is one row that opens the waiting page; with nothing waiting there is none', () => {
-        const open = vi.fn();
-        const cats = buildCommandCategories(en, vi.fn(), [], { waiting: { count: 27, open } });
-        expect(cats[0].id).toBe('waiting');
-        expect(cats[0].commands.map((c) => c.name)).toEqual(["What's waiting for me (27)"]);
-        cats[0].commands[0].callback();
-        expect(open).toHaveBeenCalledOnce();
-        expect(buildCommandCategories(en, vi.fn(), [], { waiting: { count: 0, open } }).map((c) => c.id)).not.toContain('waiting');
     });
 });

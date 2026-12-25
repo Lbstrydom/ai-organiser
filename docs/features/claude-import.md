@@ -21,7 +21,7 @@ section, no runtime, no data key, and the AI workspace instructions, packs and l
    - **Vault folder for imported notes**: `0 Inbox/From Claude` (the default). Inside an inbox folder (`sweepInboxFolders`)
      the capture inbox and the Process view pick the notes up; elsewhere the settings say they will not.
    - **What Claude is told** shows the Drive folder named in the instructions (`Apps/AI Organiser/From Claude`).
-3. Command **Import from Claude now** (or **Import now** in the settings). With the two sample files in the folder
+3. Command **Bring in files from Claude** (or **Import now** in the settings). With the two sample files in the folder
    (`From Claude test - 2026-11-09.md`, `From Claude phone test.md`) the result window lists both as imported under
    `0 Inbox/From Claude/`. The phone file carries a `## Handoff`: if its Project ID is an adopted project and AI workspaces
    plus the capture inbox are on, the row offers **Review hand-back**; otherwise it says why nothing was applied.

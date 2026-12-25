@@ -1026,7 +1026,7 @@ export class NewsletterService {
         // Today's daily recording is the daily pipeline; with audio delivered on demand it would
         // create a recording the catch-up never accounts for.
         if (!isDailyAudioEnabled(this.plugin.settings)) {
-            return err('Audio is not set to daily — use Newsletter audio to make a catch-up episode.');
+            return err('Audio is not set to daily — use Listen to my newsletters to make a catch-up episode.');
         }
         const vault = this.plugin.app.vault;
         const outputRoot = getNewsletterOutputFullPath(this.plugin.settings);

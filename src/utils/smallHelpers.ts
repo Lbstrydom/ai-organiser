@@ -27,6 +27,9 @@ export function shortenLine(text: string, max: number): string {
     return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
+/** Sentences behind each other, each with one full stop between them. */
+export const sentences = (parts: ReadonlyArray<string | null | undefined>): string => parts.filter(Boolean).join('. ').replace(/([.!?])\. /g, '$1 ');
+
 /** Every string inside a value, however deeply it is held in arrays and objects, in order. */
 export function stringLeaves(value: unknown, out: string[] = []): string[] {
     if (typeof value === 'string') out.push(value);

@@ -64,7 +64,7 @@ describe('cloud service streaming', () => {
         const result = await makeService(type, 'claude-x').summarizeTextStream('p', () => undefined);
         expect(result.success).toBe(false);
         expect(result.error).toContain('HTTP 404');
-        expect(result.error).toContain('Replace a model name');
+        expect(result.error).toContain('Use another model everywhere');
         expect(result.error).toContain('"claude-x"');
     });
 
