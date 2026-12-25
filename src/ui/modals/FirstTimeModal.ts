@@ -442,6 +442,7 @@ export class FirstTimeModal extends Modal {
     }
 
     private async summarise(note: TFile, home: boolean): Promise<void> {
+        if (!this.contentEl.isConnected) return;
         const run = this.begin();
         const again = (): void => { this.running = null; if (inserted) this.drawReady(null, home, note); else this.drawReady(note, home); };
         let inserted = false;
@@ -450,12 +451,17 @@ export class FirstTimeModal extends Modal {
         this.say(this.t.summarising);
         this.button(this.t.stop, () => { this.end(); this.say(this.t.stopped); again(); }).buttonEl.focus();
         let failed = '';
-        const text = await this.app.vault.cachedRead(note).catch(() => '');
+        // A note that cannot be read is no empty note: the summary itself then says that it failed.
+        const text = await this.app.vault.cachedRead(note).catch(() => null);
         if (run.signal.aborted) return;
-        if (!text.trim()) failed = this.t.emptyNote;
+        if (text?.trim() === '') failed = this.t.emptyNote;
         const action = failed ? undefined : await summarizeNote(this.plugin, note, {
             signal: run.signal, insertLabel: this.t.insert, onFailure: (reason) => { failed = reason; }, onInserted: () => { inserted = true; },
-        }).catch((error: unknown) => { failed = error instanceof Error ? error.message : String(error); return undefined; });
+        }).catch((error: unknown) => {
+            logger.error('FirstTime', 'The summary failed', error);
+            failed = formatGuidance(describeError(this.plugin.t, 'unknown'));
+            return undefined;
+        });
         if (run.signal.aborted) return;
         again();
         if (!action) {

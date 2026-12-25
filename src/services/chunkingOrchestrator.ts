@@ -137,19 +137,16 @@ export async function orchestrateChunked(
     }
 
     // Hierarchical reduce when many chunks — mirrors minutesService pattern.
-    let summary: string | undefined;
+    let summary: string | ChunkError;
     if (assessment.strategy === 'hierarchical' && mapResults.length > HIERARCHICAL_CHUNK_THRESHOLD) {
         summary = await hierarchicalReduce(mapResults, llmService, options);
     } else {
         summary = await singleReduce(mapResults, llmService, options);
     }
 
-    if (!summary) {
-        // Reduce phase silently returned undefined. Append a synthetic
-        // ChunkError so the reduce failure is surfaced in `errors` — map-
-        // phase errors alone would hide it (Gemini final-review fix). */
-        const reduceError: ChunkError = { chunkIndex: -1, error: 'Reduce phase returned empty', failure: 'no-answer' };
-        return { ok: false, errors: [...errors, reduceError] };
+    // The reduce failure is surfaced in `errors`: map-phase errors alone would hide it.
+    if (typeof summary !== 'string') {
+        return { ok: false, errors: [...errors, summary] };
     }
 
     return {
@@ -234,21 +231,24 @@ async function executeMapPhase(
     return { mapResults, errors };
 }
 
+const reduceFailed = (failure: AiFailure = 'no-answer', reason = ''): ChunkError =>
+    ({ chunkIndex: -1, error: `Reduce phase returned empty${reason && `: ${reason}`}`, failure });
+
 async function singleReduce(
     partialSummaries: string[],
     llmService: SummarizableLLMService,
     options: ChunkingOptions,
-): Promise<string | undefined> {
+): Promise<string | ChunkError> {
     const prompt = options.reducePromptBuilder(partialSummaries);
     try {
         const response = await llmService.summarizeText(prompt, options.reduceOptions);
-        if (!response.success || !response.content) return undefined;
-        return response.content.trim();
+        const text = response.success ? response.content?.trim() : '';
+        return text || reduceFailed(response.failure, response.error);
     } catch (e) {
         // Normalise thrown exceptions into a soft failure so the orchestrator
         // can surface a structured ChunkingResult (R2-M5 fix).
         logger.warn('ChunkingOrchestrator', 'singleReduce threw — treating as empty reduce result', e);
-        return undefined;
+        return reduceFailed(failureIn(e));
     }
 }
 
@@ -258,7 +258,7 @@ async function hierarchicalReduce(
     partialSummaries: string[],
     llmService: SummarizableLLMService,
     options: ChunkingOptions,
-): Promise<string | undefined> {
+): Promise<string | ChunkError> {
     // Recursively collapse partials into groups of HIERARCHICAL_CHUNK_THRESHOLD
     // until the count fits in a single final reduce. The previous version
     // did exactly ONE intermediate pass + one final, which meant prompt size
@@ -276,7 +276,7 @@ async function hierarchicalReduce(
     let depth = 0;
     while (current.length > HIERARCHICAL_CHUNK_THRESHOLD && depth < MAX_HIERARCHICAL_DEPTH) {
         current = await reduceOneLayer(current, llmService, options);
-        if (current.length === 0) return undefined;
+        if (current.length === 0) return reduceFailed();
         depth++;
     }
 

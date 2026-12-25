@@ -325,6 +325,13 @@ describe('with an AI, and the first summary', () => {
         expect(ui.status()).toBe('✗ Because.');
         expect(ui.find(w.summarise)).toBeDefined();
     });
+    it('an unexpected error is told without its own text', async () => {
+        const ui = await open(READY);
+        summarizeNote.mockRejectedValueOnce(new Error('EIO secret detail'));
+        await ui.press(w.summarise);
+        expect(ui.status()).toContain(en.guidance.unknown.message);
+        expect(ui.status()).not.toContain('secret');
+    });
     it('Stop ends it at once', async () => {
         let run!: Run;
         summarizeNote.mockImplementationOnce((_p, _f, r: Run) => { run = r; return new Promise(() => undefined); });

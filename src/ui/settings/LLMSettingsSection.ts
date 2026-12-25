@@ -1375,7 +1375,7 @@ export class LLMSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.settings.llm;
         new Setting(this.containerEl).setName(t.setUp).setDesc(t.setUpDesc).addButton((button) => {
             button.setButtonText(t.setUpButton).onClick(() => this.plugin.openWelcome());
-            void checkMainProviderConfigured(this.plugin).then((missing) => { if (missing) button.setCta(); });
+            void checkMainProviderConfigured(this.plugin).then((missing) => { if (missing) button.setCta(); }, () => { /* only the colour is lost */ });
         });
     }
 

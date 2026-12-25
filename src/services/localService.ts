@@ -11,7 +11,7 @@ import { SYSTEM_PROMPT } from '../utils/constants';
 import { isLikelyLocalEndpoint } from '../utils/smallHelpers';
 import { AiRequestError, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
 import { withModelGuidance } from './modelNames/modelNotFound';
-import { BaseLLMService } from './baseService';
+import { BaseLLMService, REQUEST_TIMEOUT_ERROR } from './baseService';
 import { TaggingMode } from './prompts/types';
 import { getProviderLimits } from './tokenLimits';
 import { App } from 'obsidian';
@@ -93,6 +93,8 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
             // A caller abort is not a timeout: let it through untouched.
             if (signal?.aborted) throw error;
             if (error instanceof Error) {
+                // It runs, but was too slow.
+                if (error.message === REQUEST_TIMEOUT_ERROR) throw new AiRequestError(error.message, 'no-answer');
                 if (error.name === 'AbortError') {
                     throw new Error('Request timed out. Please check if your local LLM service is running and responsive.');
                 }
@@ -130,7 +132,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
             } catch (error) {
                 // A caller abort ends the call: never retry it.
                 if (signal?.aborted) throw error;
-                lastError = new AiRequestError(error instanceof Error ? error.message : 'Unknown error', this.noReply());
+                lastError = new AiRequestError(error instanceof Error ? error.message : 'Unknown error', failureIn(error) ?? this.noReply());
             }
 
             await abortableSleep(this.RETRY_DELAY * (i + 1), signal);

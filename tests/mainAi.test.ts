@@ -115,6 +115,15 @@ describe('azureCandidates', () => {
         expect(after(s, first)).toMatchObject({ azureAIEndpoint: setup.azureAIEndpoint, azureOpenAIEndpoint: setup.azureOpenAIEndpoint, cloudModel: 'claude-ours', azureSpeechRequired: true });
         expect(s.azureSpeechRequired).toBeFalsy();
     });
+    it.each(['https://example.com', 'nonsense', 'https://other.openai.azure.com'])('an earlier address %s never stays beside the new key', (old) => {
+        const s = makeFullSettings({ azureOpenAIEndpoint: old, azureAIEndpoint: old });
+        for (const [address, own] of [['https://res.services.ai.azure.com', /^https:\/\/res\./], ['https://example-apim.azure-api.net/foundry', /^https:\/\/example-apim\./]] as const) {
+            for (const c of value(azureCandidates(s, true, { address, key: 'K' }))) {
+                const { azureAIEndpoint, azureOpenAIEndpoint } = after(s, c);
+                for (const left of [azureAIEndpoint, azureOpenAIEndpoint].filter(Boolean)) expect(left).toMatch(own);
+            }
+        }
+    });
     it('a set-up text with an address that is not Azure is refused', () => {
         const setup = { azureAIEndpoint: 'https://example-resource.services.ai.azure.com', azureOpenAIEndpoint: 'https://example.com' };
         expect(azureCandidates(makeFullSettings(), true, { address: setup.azureAIEndpoint, key: 'K', setup })).toEqual({ ok: false, error: 'azure-address-invalid' });

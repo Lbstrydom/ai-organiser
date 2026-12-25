@@ -1,8 +1,15 @@
 /** What the replies of the companies mean, from their documented forms. */
 import { describe, expect, it, vi } from 'vitest';
 import { en } from '../src/i18n/en';
-import { aiFailureOf, aiFailureText, connectionAnswer, isAiReply, type AiFailure } from '../src/services/aiFailure';
+import { AiRequestError, aiFailureOf, aiFailureText, connectionAnswer, isAiReply, type AiFailure } from '../src/services/aiFailure';
 import { ConnectionTestResult } from '../src/services/types';
+
+it('a request that already knows its kind keeps it; without a reply the caller says what that means', async () => {
+    const of = async (error: Error, noReply?: AiFailure): Promise<string | undefined> => (await connectionAnswer(undefined, async () => { throw error; }, noReply)).error?.failure;
+    expect(await of(new AiRequestError('x', 'busy'))).toBe('busy');
+    expect(await of(new Error('x'))).toBe('no-connection');
+    expect(await of(new Error('x'), 'not-running')).toBe('not-running');
+});
 
 it('stopped: no request before, no success after', async () => {
     const request = vi.fn(async () => ({ status: 200, text: '{"choices":[{}]}' }));
@@ -25,6 +32,7 @@ describe('aiFailureOf', () => {
         ['DeepSeek, no credit', 402, '{"error":{"message":"Insufficient Balance"}}', 'no-credit'],
         ['Azure, unknown deployment', 404, '{"error":{"code":"DeploymentNotFound","message":"The API deployment for this resource does not exist."}}', 'model-unknown'],
         ['OpenAI, unknown model', 404, '{"error":{"message":"The model `x` does not exist or you do not have access to it.","code":"model_not_found"}}', 'model-unknown'],
+        ['wrong address, other form', 405, 'Method Not Allowed', 'not-there'],
         ['wrong address', 404, '<html>Not found</html>', 'not-there'],
         ['no permission', 403, '{"error":{"message":"Public access is disabled."}}', 'no-access'],
         ['overloaded', 529, '{"error":{"type":"overloaded_error"}}', 'busy'],

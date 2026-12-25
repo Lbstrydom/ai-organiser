@@ -149,17 +149,18 @@ export function azureCandidates(
                 if (draft.azureRoutingMode === 'deployment-based') draft.azureDeployments = { ...draft.azureDeployments, chat: named };
             }
             if (pair.length === 2) return;
+            // One key for one resource: any other address would get a key that is not its own.
+            for (const field of ['azureAIEndpoint', 'azureOpenAIEndpoint'] as const) {
+                const kept = readAzureAddress(draft[field] ?? '');
+                if (!kept.ok || kept.value.claude !== address.claude) draft[field] = '';
+            }
             if (address.gateway) {
                 draft.azureOpenAIEndpoint = address.openai;
                 applyGatewayFixes(draft);
                 return;
             }
-            // One key for one resource: an address of another resource would get a key that is not its own.
-            const mine = company === 'azure-claude' ? 'azureAIEndpoint' : 'azureOpenAIEndpoint';
-            const other = company === 'azure-claude' ? 'azureOpenAIEndpoint' : 'azureAIEndpoint';
-            draft[mine] = company === 'azure-claude' ? address.claude : address.openai;
-            const kept = draft[other] ? readAzureAddress(draft[other]) : null;
-            if (kept?.ok && kept.value.claude !== address.claude) draft[other] = '';
+            if (company === 'azure-claude') draft.azureAIEndpoint = address.claude;
+            else draft.azureOpenAIEndpoint = address.openai;
             if (company === 'azure-claude') draft.azureClaudeViaOpenAIGateway = false;
         }),
     });

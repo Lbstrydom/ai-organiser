@@ -96,6 +96,12 @@ describe('summarizeNote', () => {
         expect(onFailure.mock.calls[0][0]).toContain(en.guidance['ai-key-refused'].message);
         expect(shown).toEqual([]);
     });
+    it('a long note whose last step fails: that reason', async () => {
+        const w = world(LONG, async (prompt) => (/Sentence number/.test(prompt) ? { success: true, content: 'part' } : { success: false, error: 'x', failure: 'no-credit' }));
+        const onFailure = vi.fn();
+        await summarizeNote(w.plugin, w.note, { onFailure });
+        expect(onFailure.mock.calls.map(([text]) => text)).toEqual([expect.stringContaining(en.guidance['ai-no-credit'].message)]);
+    });
     it('a long note, stopped halfway: every part knows, and nothing is shown', async () => {
         const stop = new AbortController();
         const w = world(LONG, async (_p, options) => {
