@@ -262,13 +262,13 @@ describe('search on the real pages', () => {
     });
 });
 
-it('what was still to be asked on one page is not asked on another, whatever way leads there', async () => {
+it('what was focused on one page is not focused on another, whatever way leads there', async () => {
     const { tab } = await open();
     const ways = [() => tab.goTo({ page: 'reading' }), () => tab.revealSection('sub-kindle'), () => tab.hide()];
     for (const go of ways) {
-        Object.assign(tab.yourAi, { ask: ['pdf'], focus: 'pdf' });
+        Object.assign(tab.yourAi, { focus: 'pdf' });
         go();
-        expect(tab.yourAi).toMatchObject({ ask: [], focus: null });
+        expect(tab.yourAi).toMatchObject({ focus: null });
     }
 });
 

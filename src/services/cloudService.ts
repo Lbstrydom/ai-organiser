@@ -3,7 +3,8 @@ import { LLMResponse, LLMServiceConfig, ConnectionTestResult, ConnectionTestErro
 import { isTruncatedResponse, TruncatedOutputError } from './adapters/truncation';
 import { getOptionCapabilities, type OptionName, type DropReason, type AdjustReason } from './llm/optionCapabilities';
 import { requestedModelName, withModelGuidance } from './modelNames/modelNotFound';
-import { AiRequestError, aiFailureOf, connectionAnswer, failureIn } from './aiFailure';
+import { AiRequestError, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
+import type { AiJobId } from './aiJobs';
 import { BaseLLMService } from './baseService';
 import { AdapterType, createAdapter, BaseAdapter } from './adapters';
 import { ContentPart } from './adapters/types';
@@ -989,6 +990,10 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         parts: ContentPart[],
         options?: MultimodalOptions
     ): Promise<MultimodalResult> {
+        // Read only for a test: why no answer came, as far as the request got.
+        let failure: AiFailure = 'no-answer';
+        const kind = (): Pick<MultimodalResult, 'failure'> => (options?.test ? { failure } : {});
+        const tell = (job: AiJobId, told: AiFailure | null): void => { if (!options?.test) this.tell(job, told); };
         try {
             const validationError = this.validateCloudConfig();
             if (validationError) {
@@ -1027,13 +1032,15 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
 
             // Non-Azure: the existing single call (byte-identical). Azure: paced +
             // retried + conservative >TPM fail-fast (PDF is the high-TPM workload).
+            failure = 'no-connection';
             const response = this.isAzureAdapter()
-                ? await this.sendMultimodalAzure(opts, timeoutMs, options?.maxTokens)
+                ? await this.sendMultimodalAzure(opts, timeoutMs, options?.maxTokens, options?.test ? 1 : this.MAX_RETRIES)
                 : await this.requestWithTimeout(requestUrl(opts), timeoutMs);
 
             if (response.status < 200 || response.status >= 300) {
                 const responseText = response.text;
-                this.tell(job, aiFailureOf(response.status, responseText));
+                failure = aiFailureOf(response.status, responseText);
+                tell(job, failure);
                 logger.error('LLM', `Multimodal API error ${response.status}:`, responseText?.substring(0, 500));
                 logger.error('LLM', 'Request URL:', this.adapter.getEndpoint());
                 const explain = (m: string): Error =>
@@ -1050,7 +1057,9 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 }
             }
 
+            failure = 'not-there';
             const data = JSON.parse(response.text);
+            failure = 'no-answer';
             this.logResponseUsage('multimodal', data);
             const content = this.adapter.parseResponseContent(data);
             const sent: unknown = requestBody.max_tokens ?? requestBody.max_completion_tokens;
@@ -1059,15 +1068,16 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 : {};
 
             if (!content) {
-                return { success: false, error: 'No content found in response', ...cutOff };
+                return { success: false, error: 'No content found in response', ...cutOff, ...kind() };
             }
 
-            this.tell(job, null);
+            tell(job, null);
             return { success: true, content, ...cutOff };
 
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            return { success: false, error: errorMessage };
+            if (error instanceof AzureRateLimitError) failure = 'busy';
+            return { success: false, error: errorMessage, ...kind() };
         }
     }
 
@@ -1089,9 +1099,10 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         opts: RequestUrlParam,
         timeoutMs: number,
         maxTokens?: number,
+        tries = this.MAX_RETRIES,
     ): Promise<import('obsidian').RequestUrlResponse> {
         let last!: import('obsidian').RequestUrlResponse;
-        for (let attempt = 0; attempt < this.MAX_RETRIES; attempt++) {
+        for (let attempt = 0; attempt < tries; attempt++) {
             last = await this.pacedRequestUrl(opts, timeoutMs);
             if (last.status >= 200 && last.status < 300) return last;
 
@@ -1100,14 +1111,14 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             if (last.status === 429) {
                 const est = estimateMultimodalMinTokens(maxTokens);
                 if (classifyTpm(errBody, info, est)) throw this.azureTpmError(info.limitTokens, est); // immediate >TPM
-                if (attempt < this.MAX_RETRIES - 1) {
+                if (attempt < tries - 1) {
                     await abortableSleep(computeAzureBackoffMs(info, attempt));
                     continue;
                 }
                 // Exhausted on a token-dimension 429 (the conservative est couldn't
                 // pre-empt) → still surface the actionable >TPM error (audit M4).
                 if (info.limitTokens != null && /token/i.test(errBody)) throw this.azureTpmError(info.limitTokens, est);
-            } else if (this.RETRIABLE_STATUSES.has(last.status) && attempt < this.MAX_RETRIES - 1) {
+            } else if (this.RETRIABLE_STATUSES.has(last.status) && attempt < tries - 1) {
                 await abortableSleep(computeAzureBackoffMs(info, attempt));
                 continue;
             }

@@ -9841,6 +9841,37 @@
     }
 }
 
+/* What was tested after a change, beside the row that was changed. */
+.ai-organiser-tested {
+    margin: 0 0 var(--size-4-3);
+    padding: var(--size-4-2) var(--size-4-3);
+    border-left: 2px solid var(--background-modifier-border);
+    font-size: var(--font-ui-smaller);
+    overflow-wrap: anywhere;
+}
+
+.ai-organiser-tested-title {
+    font-weight: var(--font-semibold);
+}
+
+.ai-organiser-tested-line {
+    display: flex;
+    padding-top: var(--size-2-2);
+}
+
+.ai-organiser-tested-line .ai-organiser-your-ai-sign {
+    flex: none;
+}
+
+.ai-organiser-tested .is-worked .ai-organiser-your-ai-sign {
+    color: var(--text-success);
+}
+
+.ai-organiser-tested .is-failed .ai-organiser-your-ai-sign,
+.ai-organiser-tested .is-missing .ai-organiser-your-ai-sign {
+    color: var(--text-error);
+}
+
 /* ── Attachment helper (Find embeds) ─────────────────────────────────────────── */
 
 .ai-organiser-embed-scan-banner {

@@ -9,6 +9,7 @@ import { err, ok, type Result } from '../core/result';
 import { logger } from '../utils/logger';
 import type { AdapterType } from './adapters';
 import { askNow, askOf, asIf, type AddressFound, type Told } from './aiCheck';
+import { isUnclear } from './aiFailure';
 import type { AiUse } from './aiHeard';
 import { azurePartOf, type AiJobId, type AiWay } from './aiJobs';
 import { secretsFor } from './apiKeyHelpers';
@@ -121,7 +122,7 @@ export async function applyWay(plugin: AIOrganiserPlugin, proposal: Proposal): P
         return ok({ set, secrets, was });
     });
     if (stored.ok && use && told !== undefined) {
-        await plugin.aiHeard.note(use, told).catch((error: unknown) => logger.warn('AI', 'What an AI answered could not be noted', error));
+        await (isUnclear(told) ? plugin.aiHeard.noteUnclear(use, told) : plugin.aiHeard.note(use, told, true)).catch((error: unknown) => logger.warn('AI', 'What an AI answered could not be noted', error));
     }
     return stored;
 }

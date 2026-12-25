@@ -9,7 +9,11 @@ import { logger } from '../utils/logger';
 import { isModelNotFound } from './modelNames/modelNotFound';
 import { ConnectionTestResult, type ConnectionTestError } from './types';
 
-export type AiFailure = 'key-refused' | 'no-access' | 'no-credit' | 'model-unknown' | 'not-there' | 'busy' | 'no-connection' | 'not-running' | 'no-answer';
+export type AiFailure = 'key-refused' | 'no-access' | 'no-credit' | 'model-unknown' | 'not-there' | 'busy' | 'no-connection' | 'not-running' | 'no-answer'
+    /** It answered, but the answer shows that it cannot do the job. */
+    | 'wrong-answer'
+    /** The AI works, but it may not search the web. */
+    | 'search-refused';
 
 const GUIDANCE: Record<AiFailure, GuidanceCode> = {
     'key-refused': 'ai-key-refused',
@@ -21,11 +25,35 @@ const GUIDANCE: Record<AiFailure, GuidanceCode> = {
     'no-connection': 'ai-no-connection',
     'not-running': 'local-ai-not-running',
     'no-answer': 'ai-no-answer',
+    'wrong-answer': 'ai-wrong-answer',
+    'search-refused': 'ai-search-refused',
 };
 
 /** What happened and what to do next. */
 export function aiFailureText(t: Translations, failure: AiFailure): string {
     return formatGuidance(describeError(t, GUIDANCE[failure]));
+}
+
+/** Why a test says nothing about the job: the reasons for a "?". */
+export const UNCLEAR = ['busy', 'no-connection', 'no-video', 'test-refused', 'loading', 'stopped'] as const;
+export type Unclear = (typeof UNCLEAR)[number];
+export const isUnclear = (told: AiFailure | Unclear | null | undefined): told is Unclear => (UNCLEAR as readonly unknown[]).includes(told);
+
+const UNCLEAR_GUIDANCE: Record<Unclear, GuidanceCode> = {
+    busy: GUIDANCE.busy,
+    'no-connection': GUIDANCE['no-connection'],
+    'no-video': 'ai-test-no-video',
+    'test-refused': 'ai-test-refused',
+    loading: 'ai-test-loading',
+    stopped: 'ai-test-stopped',
+};
+function unclearText(t: Translations, why: Unclear): string {
+    return formatGuidance(describeError(t, UNCLEAR_GUIDANCE[why]));
+}
+
+/** What a test showed, in words. */
+export function toldText(t: Translations, told: AiFailure | Unclear): string {
+    return isUnclear(told) ? unclearText(t, told) : aiFailureText(t, told);
 }
 
 /** Google and xAI answer a wrong key with 400, not 401; Google a blocked one with 403. */

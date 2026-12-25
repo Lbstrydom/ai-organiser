@@ -38,8 +38,8 @@ export const SPEECH: Settings = { azureSpeechRegion: 'swedencentral', azureSpeec
 /** Start the main AI service as the plugin does, and keep what is heard in a plain object. */
 export async function started(who: Person): Promise<AIOrganiserPlugin> {
     const plugin = person(who);
-    let kept: unknown = null;
-    Object.assign(plugin.app, { loadLocalStorage: () => kept, saveLocalStorage: (_key: string, value: unknown) => { kept = structuredClone(value); } });
+    const kept = new Map<string, unknown>();
+    Object.assign(plugin.app, { loadLocalStorage: (key: string) => kept.get(key) ?? null, saveLocalStorage: (key: string, value: unknown) => { kept.set(key, structuredClone(value)); } });
     plugin.saveSettings = async () => undefined;
     await (plugin as unknown as { initializeLLMService(): Promise<void> }).initializeLLMService();
     return plugin;

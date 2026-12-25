@@ -31,13 +31,13 @@ const shown = (job: AiJobId, facts: AiFacts, jobs?: readonly AiJobId[], failed?:
 describe('what a line says', () => {
     const ready = answerJob('youtube', withKeys('gemini', 'gemini'));
     it('worked, failed and filled in are three things', () => {
-        expect([stateOf(ready, { at: 1 }), stateOf(ready, { at: 1, failure: 'busy' }), stateOf(ready, null)]).toEqual(['worked', 'failed', 'untested']);
+        expect([stateOf(ready, { at: 1 }), stateOf(ready, { at: 1, failure: 'busy' }), stateOf(ready, null)]).toEqual(['worked', 'no-answer', 'no-answer']);
     });
     it('missing, impossible in Azure, and left out', () => {
         expect(stateOf(answerJob('recordings', azureText()), null)).toBe('missing');
         expect(stateOf(answerJob('youtube', azureText()), null)).toBe('impossible');
         expect(stateOf(answerJob('youtube', azureText()), null, true)).toBe('left-out');
-        expect(stateOf(ready, null, true)).toBe('untested'); // it works again, so it is not left out
+        expect(stateOf(ready, null, true)).toBe('no-answer'); // it works again, so it is not left out
     });
 });
 

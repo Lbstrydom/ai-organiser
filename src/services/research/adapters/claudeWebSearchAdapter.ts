@@ -10,7 +10,7 @@
  */
 
 import { requestUrl } from 'obsidian';
-import { AiRequestError, aiFailureOf, failureIn } from '../../aiFailure';
+import { AiRequestError, aiFailureOf, failureIn, type AiFailure } from '../../aiFailure';
 import { heard, type AiUse } from '../../aiHeard';
 import type { SearchProvider, SearchResult, SearchOptions, ClaudeWebSearchResponse, ParsedCitation, SearchConstraintReport } from '../researchTypes';
 import { applyDateRange, mergeConstraintReports } from '../dateRangeFilter';
@@ -35,6 +35,8 @@ export type ClaudeWebSearchOptions = SearchOptions & {
     perspectives?: string[];
     /** Abort signal — makes the rate-limit backoff between retries interruptible. */
     signal?: AbortSignal;
+    /** A test of the job: one search, one try, and whoever tests decides what the answer is worth. */
+    test?: boolean;
 };
 
 const CLAUDE_API_BASE = 'https://api.anthropic.com';
@@ -76,6 +78,23 @@ function resolveLatestSonnetSentinel(requested: string, azure: boolean, chosen?:
         : Object.keys(PROVIDER_MODELS.claude || {}).filter(id => !id.startsWith('latest-'));
     const availableIds = live && live.length > 0 ? live.map(m => m.id) : staticIds;
     return resolveLatestModel('claude', requested, availableIds) ?? requested;
+}
+
+/** The AI works, but the search tool is not for this key or this address. */
+const SEARCH_REFUSED = /web[ _]?search/i;
+const REFUSED = /not (?:enabled|supported|available|allowed|permitted)|unsupported|disabled|does not support|expected tags|unexpected value|must enable/i;
+
+function failureOfReply(status: number, message: string): AiFailure {
+    return [400, 403, 404].includes(status) && SEARCH_REFUSED.test(message) && REFUSED.test(message) ? 'search-refused' : aiFailureOf(status, message);
+}
+
+/** Whether the search itself ran: a list of results (also an empty one) in the reply. An error of the tool comes in a reply with status 200. */
+export function searchOutcome(content: readonly unknown[]): { ran: boolean; failure?: AiFailure } {
+    const results = content.filter((part): part is { type: string; content?: unknown } => (part as { type?: unknown } | null)?.type === 'web_search_tool_result');
+    if (results.some((part) => Array.isArray(part.content))) return { ran: true };
+    const code = (results[0]?.content as { error_code?: unknown } | undefined)?.error_code;
+    if (code === undefined) return { ran: false };
+    return { ran: false, failure: code === 'too_many_requests' || code === 'unavailable' ? 'busy' : 'no-answer' };
 }
 
 /** The server refused the dynamic-filtering tool itself, as opposed to any other failure. */
@@ -186,7 +205,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         options?: ClaudeWebSearchOptions,
     ): Promise<ClaudeWebSearchResponse> {
         return this.withToolFallback(options, { messages: [{ role: 'user', content: question }] },
-            (headers, body) => this.sendNonStreaming(headers, body, 'Claude Web Search failed', options?.signal));
+            (headers, body) => this.sendNonStreaming(headers, body, 'Claude Web Search failed', options?.signal, options?.test ? 1 : WS_MAX_RETRIES));
     }
 
     /**
@@ -239,12 +258,14 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
             use = this.use(apiKey);
             sentDynamic = !!headers['anthropic-beta'];
             const response = await send(headers, { ...body, ...fields });
-            heard(use, null);
+            // An answer without a search says nothing about the search.
+            const searched = response.searchCount > 0 || response.searchResults.length > 0 || searchOutcome(response.rawContent ?? []).ran;
+            if (!options?.test && (searched || response.searchFailure)) heard(use, response.searchFailure ?? null);
             return this.constrain(response, options);
         };
         const told = (error: unknown): unknown => {
             const failure = failureIn(error);
-            if (use && failure) heard(use, failure);
+            if (use && failure && !options?.test) heard(use, failure);
             return error;
         };
         try {
@@ -292,6 +313,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
 
         this.assignCitationScores(citations, searchResults);
 
+        const { failure: searchFailure } = searchOutcome(content);
         const usage = response.usage as Record<string, unknown> | undefined;
         const serverToolUse = usage?.server_tool_use as Record<string, unknown> | undefined;
 
@@ -306,6 +328,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
             },
             paused: response.stop_reason === 'pause_turn',
             rawContent: content,
+            ...(searchFailure ? { searchFailure } : {}),
         };
     }
 
@@ -374,7 +397,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         const tool: Record<string, unknown> = {
             type: toolType,
             name: 'web_search',
-            max_uses: this.options.maxSearches ?? 5,
+            max_uses: (options as ClaudeWebSearchOptions | undefined)?.test ? 1 : this.options.maxSearches ?? 5,
         };
 
         // Academic domains take priority — prevents preferred-site scope from bypassing academic filtering
@@ -446,11 +469,12 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         body: Record<string, unknown>,
         errorPrefix: string,
         signal?: AbortSignal,
+        tries = WS_MAX_RETRIES,
     ): Promise<ClaudeWebSearchResponse> {
         let lastStatus = 0;
         let lastErrMsg = '';
         const pacerKey = this.azureClaudeKey();
-        for (let attempt = 0; attempt < WS_MAX_RETRIES; attempt++) {
+        for (let attempt = 0; attempt < tries; attempt++) {
             if (signal?.aborted) throw new Error(`${errorPrefix}: aborted`);
             const doRequest = (): Promise<import('obsidian').RequestUrlResponse> => requestUrl({
                 url: this.messagesUrl,
@@ -477,7 +501,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
             lastStatus = response.status;
             lastErrMsg = response.json?.error?.message || `HTTP ${response.status}`;
 
-            if (WS_RETRIABLE_STATUSES.has(response.status) && attempt < WS_MAX_RETRIES - 1) {
+            if (WS_RETRIABLE_STATUSES.has(response.status) && attempt < tries - 1) {
                 const waitMs = this.computeBackoffMs(response, attempt);
                 logger.warn(
                     'ClaudeWebSearch',
@@ -494,7 +518,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         if (lastStatus === 429 || lastStatus === 529) {
             throw new AiRequestError(`${errorPrefix}: ${WS_RATE_LIMIT_MARKER}: ${lastErrMsg}`, 'busy');
         }
-        throw new AiRequestError(`${errorPrefix}: ${lastErrMsg}`, aiFailureOf(lastStatus, lastErrMsg));
+        throw new AiRequestError(`${errorPrefix}: ${lastErrMsg}`, failureOfReply(lastStatus, lastErrMsg));
     }
 
     /** Backoff for a retriable response: honour an explicit `Retry-After` in

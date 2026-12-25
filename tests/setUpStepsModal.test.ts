@@ -3,8 +3,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async (orig) => { const h = await import('./helpers/domObsidian'); return { ...h.domObsidian(await orig() as object), Setting: h.DomSetting }; });
-const h = vi.hoisted(() => ({ facts: null as unknown, opened: [] as string[], reloaded: 0, fail: false, file: null as unknown, onOpen: [] as ((x: unknown) => void)[], onCreate: [] as ((x: unknown) => void)[] }));
+const h = vi.hoisted(() => ({ facts: null as unknown, opened: [] as string[], reloaded: 0, fail: false, heard: {} as Record<string, string | null>, waiting: new Set<string>(), file: null as unknown, onOpen: [] as ((x: unknown) => void)[], onCreate: [] as ((x: unknown) => void)[] }));
 vi.mock('../src/services/aiJobFacts', async (orig) => ({ ...await orig<typeof import('../src/services/aiJobFacts')>(), readAiFacts: async () => (h.facts ? { ok: true, value: h.facts } : { ok: false, error: 'x' }) }));
+vi.mock('../src/services/aiLines', async (orig) => ({
+    ...await orig<typeof import('../src/services/aiLines')>(),
+    lineOf: async (_p: unknown, job: AiJobId, f: AiFacts) => {
+        const answer = answerJob(job, f);
+        const result = answer.now && job in h.heard ? { at: Date.now(), failure: h.heard[job], tested: true } : null;
+        return { job, answer, ask: null, result, state: stateOf(answer, result as never), toTest: false };
+    },
+}));
 vi.mock('../src/utils/noticeUtils', async (orig) => ({
     ...await orig<typeof import('../src/utils/noticeUtils')>(),
     openSettingsSection: (_p: unknown, id: string) => { if (h.fail) throw new Error('no settings'); h.opened.push(`section:${id}`); },
@@ -13,6 +21,8 @@ vi.mock('../src/utils/noticeUtils', async (orig) => ({
 vi.mock('../src/services/pluginLifecycle', () => ({ reloadSelf: () => { h.reloaded++; return { ok: true, value: 'started' }; } }));
 
 import { actionName } from '../src/core/actionRegistry';
+import { stateOf } from '../src/services/aiAdvice';
+import { answerJob, type AiFacts, type AiJobId } from '../src/services/aiJobs';
 import { en } from '../src/i18n/en';
 import type { FeatureId } from '../src/core/features';
 import { isResumeIntent } from '../src/core/resumeIntent';
@@ -31,7 +41,7 @@ async function openFor(id: GuideItemId, on: Partial<Record<FeatureId, boolean>> 
     const run = vi.fn();
     const children = new Set<{ unload(): void }>();
     const plugin = {
-        t: en, settings, manifest: { id: 'ai-organiser' }, featureReloadPending: false, saveSettings: vi.fn(save), openWelcome: () => { h.opened.push('welcome'); },
+        t: en, settings, manifest: { id: 'ai-organiser' }, featureReloadPending: false, aiRetest: { get now() { return h.waiting.size > 0 ? { waiting: h.waiting } : null; } }, openSetUp: (x: string) => { h.opened.push(`steps:${x}`); }, saveSettings: vi.fn(save), openWelcome: () => { h.opened.push('welcome'); },
         addChild: (c: { unload(): void }) => { children.add(c); }, removeChild: (c: { unload(): void }) => { if (children.delete(c)) c.unload(); },
         app: { vault: { getAllFolders: () => [], on: (_: string, f: (x: unknown) => void) => { h.onCreate.push(f); return f; }, offref: (f: unknown) => { h.onCreate = h.onCreate.filter((g) => g !== f); } }, workspace: { getActiveFile: () => h.file, on: (_: string, f: (x: unknown) => void) => { h.onOpen.push(f); return f; }, offref: (f: unknown) => { h.onOpen = h.onOpen.filter((g) => g !== f); } },
             ...(newNotes ? { commands: { commands: { 'file-explorer:new-file': {} }, executeCommandById: () => { h.opened.push('new-note'); return true; } } } : {}) },
@@ -45,7 +55,7 @@ async function openFor(id: GuideItemId, on: Partial<Record<FeatureId, boolean>> 
     return { modal, plugin, settings, run, children, main, press, text: () => modal.contentEl.textContent ?? '' };
 }
 
-beforeEach(() => { installObsidianDomShims(); clearMockNotices(); Object.assign(h, { facts: facts('claude'), opened: [], reloaded: 0, fail: false, file: {}, onOpen: [], onCreate: [] }); });
+beforeEach(() => { installObsidianDomShims(); clearMockNotices(); Object.assign(h, { facts: facts('claude'), opened: [], reloaded: 0, fail: false, heard: { text: null, youtube: null }, waiting: new Set(), file: {}, onOpen: [], onCreate: [] }); });
 afterEach(() => { document.body.replaceChildren(); });
 
 describe('the way to a thing', () => {
@@ -67,6 +77,52 @@ describe('the way to a thing', () => {
         expect(w.main()!.textContent).toBe(actionName(en, 'smart-summarize'));
         await w.press();
         expect(w.run).toHaveBeenCalledWith('smart-summarize');
+    });
+    it('is not ready while the test says that it does not work, and the button leads to that job', async () => {
+        h.facts = facts('gemini');
+        h.heard = { text: null, youtube: 'key-refused' };
+        const w = await openFor('youtube');
+        expect(w.text()).toContain(en.yourAi.failedToday);
+        expect(w.text()).not.toContain(s.ready.replace('{name}', en.guide.extras.youtube));
+        expect(w.main()!.textContent).toBe(s.setUp);
+        await w.press();
+        expect(h.opened).toEqual(['job:youtube']);
+        expect(w.run).not.toHaveBeenCalled();
+    });
+    it('waits for a test that runs, and shows its answer by itself', async () => {
+        h.facts = facts('gemini');
+        h.waiting = new Set(['youtube']);
+        const w = await openFor('youtube');
+        expect(w.text()).toContain(en.yourAi.checking);
+        expect(w.main()).toBeNull();
+        h.waiting = new Set();
+        await new Promise((r) => setTimeout(r, 1100));
+        await settle();
+        expect(w.text()).toContain(s.ready.replace('{name}', en.guide.extras.youtube));
+    });
+    it('says when nothing has been tested yet, and offers the test beside the first use', async () => {
+        h.facts = facts('gemini');
+        h.heard = { text: null };
+        const w = await openFor('youtube');
+        expect(w.text()).toContain(s.untested.replace('{name}', en.guide.extras.youtube));
+        const test = Array.from(w.modal.contentEl.querySelectorAll('button')).find((b) => b.textContent === en.yourAi.test)!;
+        test.click();
+        expect(h.opened).toEqual(['job:youtube']);
+        expect(w.main()).not.toBeNull();
+    });
+    it('a thing without an action of its own ends with where it is done', async () => {
+        const hold = await openFor('folder-holds', { 'folder-holds': true });
+        expect(hold.text()).toContain(s.endHolds);
+        await hold.press();
+        const on = { 'cloud-inventory': true, 'cloud-offload': true } as const;
+        await (await openFor('cloud-offload', on)).press();
+        expect(h.opened).toEqual(['section:sub-protected-folders', 'section:sub-cloud-inventory']);
+        const pairs = { cloudInventoryPairs: [{ id: 'a', driveFolderId: 'b', vaultFolder: 'C', label: '', localFolder: 'D:/x', localPath: 'D:/x' }] } as never;
+        await (await openFor('cloud-offload', { ...on, 'embed-scan': false }, pairs)).press();
+        expect(h.opened.at(-1)).toBe('steps:embed-scan');
+        const ready = await openFor('cloud-offload', { ...on, 'embed-scan': true }, pairs);
+        await ready.press();
+        expect(ready.run).toHaveBeenCalledWith('find-embeds');
     });
     it('a job that a new installation left out is wanted now', async () => {
         const w = await openFor('youtube', {}, { aiJobsLeftOut: ['youtube', 'pdf'] });

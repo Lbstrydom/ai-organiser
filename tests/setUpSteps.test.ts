@@ -5,7 +5,7 @@ import { ACTION_BY_ID } from '../src/core/actionRegistry';
 import type { FeatureId } from '../src/core/features';
 import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
 import { featureGuide, GUIDE_ITEMS, type GuideItemId } from '../src/services/guide/featureGuide';
-import { FIRST_ACTION, isGuideItem, setUpSteps, type SetUpList } from '../src/services/guide/setUpSteps';
+import { decides, FIRST_ACTION, isGuideItem, setUpSteps, type SetUpList } from '../src/services/guide/setUpSteps';
 import { hasSetUp } from '../src/ui/modals/SetUpStepsModal';
 import type { AiFacts } from '../src/services/aiJobs';
 
@@ -50,6 +50,13 @@ describe('the steps', () => {
         expect(open(list('note-filing', fed))).toEqual(['setup']);
         expect(list('note-filing', { ...fed, sweepInboxFolders: ['Inbox'] }).ready).toBe(true);
         expect(list('weekly-rhythm', { ...fed, weeklyRhythm: true }).ready).toBe(true);
+    });
+    it('a failure decides before all, and only what all did counts as worked', () => {
+        const t = (state: 'worked' | 'failed' | 'no-answer' | 'testing') => ({ job: 'text' as const, state, text: state });
+        expect(decides([t('worked'), t('failed')])?.state).toBe('failed');
+        expect(decides([t('worked'), t('no-answer')])?.state).toBe('no-answer');
+        expect(decides([t('worked'), t('worked')])?.state).toBe('worked');
+        expect(decides([])).toBeNull();
     });
     it('every step has a name and a text, and every set-up step has a window', () => {
         for (const id of ids) {

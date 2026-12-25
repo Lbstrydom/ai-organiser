@@ -14,12 +14,15 @@ import type AIOrganiserPlugin from '../../main';
 import { readAiFacts } from '../../services/aiJobFacts';
 import { isFeatureEnabled } from '../../services/featureService';
 import { applyNoteFilingSetting } from '../../services/filing/filingLive';
-import type { AiJobId } from '../../services/aiJobs';
+import type { AiFacts, AiJobId } from '../../services/aiJobs';
+import { lineOf } from '../../services/aiLines';
 import { GUIDE_ITEMS, type GuideItem, type GuideItemId } from '../../services/guide/featureGuide';
 import { foldersOf } from '../../services/guide/guideNote';
-import { FIRST_ACTION, OWN_WINDOW_GOES_ON, setUpSteps, type SetUpList, type SetUpStep } from '../../services/guide/setUpSteps';
+import { decides, FIRST_ACTION, OWN_WINDOW_GOES_ON, setUpSteps, type AiTested, type SetUpList, type SetUpStep } from '../../services/guide/setUpSteps';
+import { offloadablePairs } from '../../services/offload/offloadPlan';
 import { logger } from '../../utils/logger';
 import { openSettingsAiJob, openSettingsSection } from '../../utils/noticeUtils';
+import { lineText } from '../settings/aiResults';
 import { saveSetting, saveSettingsOf } from '../settings/saveSetting';
 import { openCaptureInboxSetup } from './CaptureInboxSetupModal';
 import { FeatureActivationModal, reloadWithFeature } from './FeatureActivationModal';
@@ -48,12 +51,16 @@ const NEW_NOTE = 'file-explorer:new-file';
 /** These bring their text from elsewhere, so an empty note is a good place for them. */
 const IN_A_NEW_NOTE: ReadonlySet<GuideItemId> = new Set<GuideItemId>(['youtube', 'pdf', 'summarize']);
 
+/** A test runs a few seconds, and its answer can come when this list is on top again. */
+const TEST_AGAIN_MS = 1000;
+
 export class SetUpStepsModal extends Modal {
     private readonly cleanups: (() => void)[] = [];
     /** The latest look at the settings; an older one that is still waiting for keys draws nothing. */
     private look: symbol | null = null;
     private shown = '';
     private busy = false;
+    private later: number | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly id: GuideItemId, private readonly run: (actionId: string) => void) {
         super(app);
@@ -82,6 +89,7 @@ export class SetUpStepsModal extends Modal {
 
     onClose(): void {
         this.look = null;
+        this.waitForTest(false);
         for (const cleanup of this.cleanups.splice(0)) cleanup();
         this.contentEl.empty();
     }
@@ -98,14 +106,34 @@ export class SetUpStepsModal extends Modal {
 
     private async lookAtSettings(): Promise<void> {
         const look = this.look = Symbol('look');
-        const facts = await readAiFacts(this.plugin).catch(() => null);
+        this.waitForTest(false);
+        const read = await readAiFacts(this.plugin).catch(() => null);
+        const facts = read?.ok ? read.value : null;
+        const tested = facts && await this.testedOf(facts);
         if (this.look !== look) return;
-        const list = setUpSteps(this.plugin.t, { settings: this.plugin.settings, facts: facts?.ok ? facts.value : null, existingFolders: foldersOf(this.app.vault) }, this.id);
+        const list = setUpSteps(this.plugin.t, { settings: this.plugin.settings, facts, existingFolders: foldersOf(this.app.vault) }, this.id, tested);
+        this.waitForTest(tested !== null && tested.state !== 'worked');
         // The same as before: the person keeps their place
         const now = JSON.stringify([list.steps, this.plugin.featureReloadPending, this.app.workspace.getActiveFile() !== null, this.canMakeNote()]);
         if (now === this.shown) return;
         this.shown = now;
         this.draw(list);
+    }
+
+    /** What "Your AI" knows of the jobs of this thing that somebody can do. */
+    private async testedOf(facts: AiFacts): Promise<AiTested | null> {
+        const { t, aiRetest } = this.plugin;
+        const lines = await Promise.all(((GUIDE_ITEMS[this.id] as GuideItem).jobs ?? []).map((job) => lineOf(this.plugin, job, facts)));
+        return decides(lines.flatMap((line): AiTested[] => {
+            if (aiRetest.now?.waiting.has(line.job) && line.answer.now) return [{ job: line.job, state: 'testing', text: t.yourAi.checking }];
+            const { state } = line;
+            return state === 'worked' || state === 'failed' || state === 'no-answer' ? [{ job: line.job, state, text: lineText(t, line, !!facts.azure) }] : [];
+        }));
+    }
+
+    private waitForTest(on: boolean): void {
+        if (this.later !== null) window.clearTimeout(this.later);
+        this.later = on ? window.setTimeout(() => { void this.lookAgain(); }, TEST_AGAIN_MS) : null;
     }
 
     private draw({ entry, steps, ready }: SetUpList): void {
@@ -120,6 +148,9 @@ export class SetUpStepsModal extends Modal {
             const row = new Setting(list).setName(step.name).setDesc(step.text);
             row.settingEl.setAttribute('role', 'listitem');
             row.settingEl.addClass(step.done ? 'ai-organiser-job-row-ready' : 'ai-organiser-job-row-missing');
+            // It answers by itself
+            if (step.tested === 'testing') continue;
+            if (step.tested === 'no-answer') row.addButton((b) => b.setButtonText(plugin.t.yourAi.test).onClick(() => openSettingsAiJob(plugin, step.job!)));
             if (step === next) row.addButton((b) => this.main(b, step.kind === 'look-up' ? s.lookAgain : step.kind === 'switch-on' || step.kind === 'first' ? s.turnOn : s.setUp, () => this.openStep(step)));
         }
         const waitsForReload = ready && plugin.featureReloadPending;
@@ -128,8 +159,10 @@ export class SetUpStepsModal extends Modal {
         const def = action ? ACTION_BY_ID.get(action) : undefined;
         const noNote = needsANote(def) && !this.app.workspace.getActiveFile();
         const opensNew = noNote && IN_A_NEW_NOTE.has(this.id) && this.canMakeNote();
+        const end = this.placeToGo();
         if (ready) {
-            const text = waitsForReload ? s.reloadFirst : (OWN_WINDOW_GOES_ON.has(this.id) ? s.goesOn : s.ready).replace('{name}', () => entry.name);
+            const untested = steps.some((x) => x.tested === 'no-answer');
+            const text = waitsForReload ? s.reloadFirst : end?.text ?? (OWN_WINDOW_GOES_ON.has(this.id) ? s.goesOn : untested ? s.untested : s.ready).replace('{name}', () => entry.name);
             status.setText(noNote && !opensNew && !waitsForReload ? `${text} ${s.openNote.replace('{action}', () => actionName(plugin.t, action!))}` : text);
         }
 
@@ -137,9 +170,26 @@ export class SetUpStepsModal extends Modal {
         new ButtonComponent(buttons).setButtonText(s.close).onClick(() => this.close());
         if (!ready) return;
         if (waitsForReload) { this.main(new ButtonComponent(buttons), s.reload, () => this.reload()); return; }
-        if (this.id === 'plaud-import') this.main(new ButtonComponent(buttons), plugin.t.meetingPipeline.setupTitle, () => { this.close(); new PlaudSetupModal(this.app, plugin).open(); });
+        if (end) this.main(new ButtonComponent(buttons), end.button, () => { this.close(); end.go(); });
+        else if (this.id === 'plaud-import') this.main(new ButtonComponent(buttons), plugin.t.meetingPipeline.setupTitle, () => { this.close(); new PlaudSetupModal(this.app, plugin).open(); });
         else if (action && opensNew) this.main(new ButtonComponent(buttons), s.inNewNote.replace('{action}', () => actionName(plugin.t, action)), () => { this.close(); this.runInNewNote(action); });
         else if (action && !noNote) this.main(new ButtonComponent(buttons), actionName(plugin.t, action), () => { this.close(); this.run(action); });
+    }
+
+    /** Two things have no action of their own: where they are done. */
+    private placeToGo(): { text: string; button: string; go: () => void } | null {
+        const { plugin } = this;
+        const { guide: { setUp: s }, offload } = plugin.t;
+        if (this.id === 'folder-holds') return { text: s.endHolds, button: s.openSettings, go: () => openSettingsSection(plugin, 'sub-protected-folders') };
+        if (this.id !== 'cloud-offload') return null;
+        if (offloadablePairs(plugin.settings.cloudInventoryPairs).length === 0) {
+            return { text: s.endOffloadFolder.replace('{field}', () => offload.localFolderName), button: s.openSettings, go: () => openSettingsSection(plugin, 'sub-cloud-inventory') };
+        }
+        const files = actionName(plugin.t, 'find-embeds');
+        return {
+            text: s.endOffload.replace('{list}', () => files).replace('{button}', () => offload.offloadAction), button: files,
+            go: () => (isFeatureEnabled(plugin.settings, 'embed-scan') ? this.run('find-embeds') : plugin.openSetUp('embed-scan')),
+        };
     }
 
     private get obsidianCommands(): { commands?: Record<string, unknown>; executeCommandById(id: string): boolean } | undefined {
@@ -171,7 +221,7 @@ export class SetUpStepsModal extends Modal {
         new Notice(formatGuidance(describeError(this.plugin.t, 'set-up-step-failed')), 8000);
     }
 
-    /** The one thing to do now, ready for Enter. */
+    /** The one thing to do now, ready for Enter; not while another window lies over this one and has the focus. */
     private main(button: ButtonComponent, text: string, click: () => void | Promise<void>): void {
         button.setButtonText(text).setCta().onClick(() => {
             if (this.busy) return;
@@ -181,7 +231,7 @@ export class SetUpStepsModal extends Modal {
                 this.sayFailed();
             }).finally(() => { this.busy = false; });
         });
-        window.setTimeout(() => { if (button.buttonEl.isConnected) button.buttonEl.focus(); }, 0);
+        window.setTimeout(() => { if (button.buttonEl.isConnected && !this.containerEl.nextElementSibling) button.buttonEl.focus(); }, 0);
     }
 
     private openStep(step: SetUpStep): void | Promise<void> {
@@ -190,7 +240,7 @@ export class SetUpStepsModal extends Modal {
             case 'look-up': this.shown = ''; return this.lookAgain();
             case 'first': this.turnOn('capture-inbox'); return;
             case 'switch-on': return this.switchOn();
-            case 'ai': return this.openAi(step.job);
+            case 'ai': return step.tested ? openSettingsAiJob(plugin, step.job!) : this.openAi(step.job);
             case 'setup': {
                 const open = SET_UP[id];
                 if (!open) throw new Error(`No set-up for ${id}`);

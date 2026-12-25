@@ -5,6 +5,8 @@
  * All types are JSON-serializable for session persistence (AD-6).
  */
 
+import type { AiFailure } from '../aiFailure';
+
 export type SearchProviderType = 'tavily' | 'brightdata-serp' | 'claude-web-search';
 
 export type SiteScope = 'all' | 'preferred' | 'academic' | 'custom';
@@ -177,6 +179,8 @@ export interface ClaudeWebSearchResponse {
     rawContent: unknown[];    // Full content array for pause_turn continuation
     /** What the adapter did with constraints the API cannot take (e.g. dateRange). */
     constraintReports?: SearchConstraintReport[];
+    /** The AI answered, but its search did not run. */
+    searchFailure?: AiFailure;
 }
 
 export interface ParsedCitation {

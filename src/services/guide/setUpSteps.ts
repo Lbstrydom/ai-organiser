@@ -14,6 +14,20 @@ export interface SetUpStep {
     readonly text: string;
     readonly done: boolean;
     readonly job?: AiJobId;
+    /** Of a step with an AI that is set up: what a test showed, as "Your AI" says it. */
+    readonly tested?: AiTested['state'];
+}
+
+/** What "Your AI" knows of an AI that is set up. `testing`: the answer is still to come. */
+export interface AiTested { readonly job: AiJobId; readonly state: 'worked' | 'failed' | 'no-answer' | 'testing'; readonly text: string }
+
+/** The one that decides when a thing needs several: a failure before all, and "worked" only when all did. */
+export function decides(tested: readonly AiTested[]): AiTested | null {
+    for (const state of ['failed', 'testing', 'no-answer', 'worked'] as const) {
+        const found = tested.find((x) => x.state === state);
+        if (found) return found;
+    }
+    return null;
 }
 
 /** The action that shows what the entry is for, offered when nothing is missing. Null: it has none that starts from here. */
@@ -42,7 +56,7 @@ export interface SetUpList { readonly entry: GuideEntry; readonly steps: readonl
 /** Nothing to choose is set, so every step that the settings know of is still open. */
 const NOTHING_SET = { featureFlags: ALL_ON, newsletterScriptUrl: '', sweepInboxFolders: [], tasksScriptUrl: '', cloudInventoryScriptUrl: '', aiShareFolders: [], claudeImportSourceFolder: '' };
 
-export function setUpSteps(t: Translations, input: GuideInput, id: GuideItemId): SetUpList {
+export function setUpSteps(t: Translations, input: GuideInput, id: GuideItemId, tested: AiTested | null = null): SetUpList {
     const entry = featureGuide(t, input).find((e) => e.id === id)!;
     const item: GuideItem = GUIDE_ITEMS[id];
     const s = t.guide.setUp;
@@ -56,7 +70,9 @@ export function setUpSteps(t: Translations, input: GuideInput, id: GuideItemId):
     if (entry.featureId === null) steps.push(step('first', s.stepFirst));
     steps.push(step('switch-on', s.stepOn.replace('{name}', () => entry.name), s.off));
     if (item.jobs) {
-        steps.push(input.facts ? step('ai', s.stepAi) : { kind: 'look-up', name: s.stepAi, text: t.pluginMenu.offer.unknown, done: false });
+        const ai = step('ai', s.stepAi);
+        const shown: SetUpStep = ai.done && tested ? { ...ai, text: tested.text, job: tested.job, tested: tested.state, done: tested.state === 'worked' || tested.state === 'no-answer' } : ai;
+        steps.push(input.facts ? shown : { kind: 'look-up', name: s.stepAi, text: t.pluginMenu.offer.unknown, done: false });
     }
     const named = entry.featureId === null ? 'inbox-folders' : setupNeeds(NOTHING_SET, false, [entry.featureId]).at(0)?.step;
     if (need('setup') || item.setupId || (named && entry.featureId !== null)) {
