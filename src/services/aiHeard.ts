@@ -65,6 +65,8 @@ const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() ==
 export class AiHeardStore {
     /** What could not be written: it counts until the plugin stops, and goes along with the next write. */
     private unsaved: Stored = {};
+    /** The last reading failed. Writing then would put the few results of now in the place of all the earlier ones. */
+    private unreadable = false;
 
     constructor(private readonly storage: HeardStorage, private readonly now: () => number = Date.now) {}
 
@@ -76,7 +78,9 @@ export class AiHeardStore {
         let value: unknown;
         try {
             value = this.storage.load();
+            this.unreadable = false;
         } catch (error) {
+            this.unreadable = true;
             logger.warn('AI', 'The results of the AI checks could not be read', error);
         }
         if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
@@ -100,6 +104,10 @@ export class AiHeardStore {
         if (before && (before.failure ?? null) === failure && sameDay(before.at, at)) return;
         all[mark] = failure ? { at, failure } : { at };
         const newest = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, KEPT));
+        if (this.unreadable) {
+            this.unsaved = newest;
+            return;
+        }
         try {
             this.storage.save(newest);
             this.unsaved = {};

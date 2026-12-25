@@ -36,6 +36,7 @@ const GPT_AUDIO_FALLBACK = 'gpt-audio-1.5';
 /** OpenAI chat-audio voices; unknown ids (e.g. Gemini 'Charon') map to the default. */
 const OPENAI_AUDIO_VOICES = new Set(['alloy', 'ash', 'ballad', 'cedar', 'coral', 'echo', 'fable', 'marin', 'onyx', 'nova', 'sage', 'shimmer', 'verse']);
 const DEFAULT_OPENAI_VOICE = 'alloy';
+const openAiVoice = (voice: string): string => (OPENAI_AUDIO_VOICES.has(voice) ? voice : DEFAULT_OPENAI_VOICE);
 
 /**
  * Resolve the newest gpt-audio model from the live OpenAI catalog
@@ -88,13 +89,13 @@ export class GptAudioTtsEngine implements CheckableTtsEngine {
     ) {}
 
     use(job: AiJobId, voice: string): AiUse {
-        return { job, company: 'openai', address: '', model: `${this.modelId} ${voice}`, key: this.apiKey };
+        return { job, company: 'openai', address: '', model: `${this.modelId} ${openAiVoice(voice)}`, key: this.apiKey };
     }
 
     async synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array> {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-        const effVoice = OPENAI_AUDIO_VOICES.has(voice) ? voice : DEFAULT_OPENAI_VOICE;
+        const effVoice = openAiVoice(voice);
         const body = {
             model: this.modelId,
             modalities: ['text', 'audio'],

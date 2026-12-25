@@ -28,10 +28,12 @@ export interface YourAiMemory {
     focus: AiJobId | null;
     /** To be asked after a redraw, because it was just given back to Azure. */
     ask: AiJobId[];
+    /** The latest look at the settings. An older one that is still waiting for keys draws nothing and takes no question. */
+    look: symbol | null;
     found: Map<AiJobId, Proposal>;
 }
 
-export const newYourAiMemory = (): YourAiMemory => ({ run: null, openJob: null, focus: null, ask: [], found: new Map() });
+export const newYourAiMemory = (): YourAiMemory => ({ run: null, openJob: null, focus: null, ask: [], look: null, found: new Map() });
 
 interface Line extends JobLine {
     ask: JobAsk | null;
@@ -46,6 +48,8 @@ export class YourAiSection extends BaseSettingSection {
     private lines: Line[] = [];
     private rows = new Map<AiJobId, HTMLElement>();
     private readonly asking = new Set<AiJobId>();
+    /** Gives back the fields of the way that is being asked. */
+    private release: (() => void) | null = null;
     private head!: HTMLElement;
     private status!: HTMLElement;
     private list!: HTMLElement;
@@ -67,7 +71,8 @@ export class YourAiSection extends BaseSettingSection {
         this.status = this.containerEl.createDiv({ cls: 'ai-organiser-first-time-status', attr: { role: 'status', 'aria-live': 'polite' } });
         this.list = this.containerEl.createDiv();
         this.list.createEl('p', { text: this.t.looking, cls: 'setting-item-description' });
-        void this.load().then(() => {
+        void this.load().then((shown) => {
+            if (!shown) return undefined;
             const { ask } = this.memory;
             this.memory.ask = [];
             if (this.facts && ask.length > 0) return this.check(ask);
@@ -78,10 +83,17 @@ export class YourAiSection extends BaseSettingSection {
     private stop(): void {
         this.memory.run?.abort();
         this.memory.run = null;
+        this.release?.();
+        this.release = null;
     }
 
     private begin(): AbortController {
         this.stop();
+        // A check that was running ends here: its lines are as before.
+        const waiting = this.lines.filter(({ job }) => this.asking.has(job));
+        this.asking.clear();
+        for (const line of waiting) this.drawLine(line);
+        if (waiting.length > 0) { this.say(this.t.checkStopped); this.drawHead(); }
         return (this.memory.run = new AbortController());
     }
 
@@ -93,25 +105,31 @@ export class YourAiSection extends BaseSettingSection {
 
     // ── Reading ──────────────────────────────────────────────────────────────
 
-    private async load(): Promise<void> {
-        this.facts = null;
+    /** False when a newer look took its place. */
+    private async load(): Promise<boolean> {
+        const look = this.memory.look = Symbol('look');
         const read = await readAiFacts(this.plugin);
+        let facts: AiFacts | null = null;
+        let lines: Line[] = [];
         if (read.ok) {
             const shown = AI_JOBS.filter((job) => JOB_FEATURES[job].length === 0 || JOB_FEATURES[job].some((id) => isFeatureEnabled(this.plugin.settings, id)));
             try {
-                this.lines = await Promise.all(shown.map((job) => this.lineOf(job, read.value)));
-                this.facts = read.value;
+                lines = await Promise.all(shown.map((job) => this.lineOf(job, read.value)));
+                facts = read.value;
             } catch {
                 logger.warn('Settings', 'What does the jobs could not be looked up'); // no error text: it could hold an address or a key
             }
         }
+        if (this.memory.look !== look) return false;
+        this.facts = facts;
+        this.lines = lines;
         this.head.empty();
         this.list.empty();
         this.rows.clear();
-        if (!this.facts) {
+        if (!facts) {
             // No line at all: calling a job missing because a key could not be read would be wrong.
             new Setting(this.head).setName(this.t.unreadable).addButton((b) => b.setButtonText(this.t.tryAgain).onClick(() => void this.load()));
-            return;
+            return true;
         }
         this.drawHead();
         for (const line of this.lines) this.drawLine(line);
@@ -119,6 +137,7 @@ export class YourAiSection extends BaseSettingSection {
         this.memory.focus = null;
         const row = focus && this.rows.get(focus);
         if (row) (row.querySelector<HTMLElement>('button') ?? row).focus();
+        return true;
     }
 
     private async lineOf(job: AiJobId, facts: AiFacts): Promise<Line> {
@@ -166,8 +185,8 @@ export class YourAiSection extends BaseSettingSection {
         if (!facts || !place) return;
         place.empty();
         const lines = partsForIt(this.lines, facts).map((part, i) => `${i + 1}. ${this.t.parts[part]}`).join('\n');
-        place.createEl('p', { text: this.t.requestDesc, cls: 'setting-item-description' });
-        const text = place.createEl('textarea', { attr: { 'aria-label': this.t.requestTitle, rows: '12' } });
+        place.createEl('p', { text: this.t.requestDesc, cls: 'setting-item-description', attr: { id: 'ai-organiser-your-ai-request' } });
+        const text = place.createEl('textarea', { attr: { 'aria-labelledby': 'ai-organiser-your-ai-request', rows: '12' } });
         text.value = this.t.request.replace('{lines}', () => lines);
         new ButtonComponent(place.createDiv({ cls: 'ai-organiser-setup-buttons' })).setButtonText(this.t.requestCopy).setCta().onClick(async () => {
             try {
@@ -252,7 +271,7 @@ export class YourAiSection extends BaseSettingSection {
         if (!facts) return;
         const { job, state } = line;
         const old = this.rows.get(job);
-        const row = this.list.createDiv({ cls: 'ai-organiser-your-ai-job' });
+        const row = this.list.createDiv({ cls: 'ai-organiser-your-ai-job', attr: { tabindex: '-1' } });
         const asking = this.asking.has(job);
         const setting = new Setting(row).setName(this.plugin.t.aiJobs.names[job]);
         setting.nameEl.id = `ai-organiser-your-ai-${job}`;
@@ -423,11 +442,13 @@ export class YourAiSection extends BaseSettingSection {
     private async tryWay(job: AiJobId, way: AiWay, key: string | null, row: Setting): Promise<void> {
         const run = this.begin();
         row.setDisabled(true);
+        this.release = () => { row.setDisabled(false); this.wayStatus(row, ''); };
         const done = (): void => { row.setDisabled(false); row.settingEl.querySelector<HTMLElement>('input, button')?.focus(); };
         this.wayStatus(row, this.t.checkingKey, [[this.t.stop, () => { this.stop(); this.wayStatus(row, this.t.checkStopped); done(); }]]);
         const prepared = await prepareWay(this.plugin, job, way, key, run.signal);
         if (run.signal.aborted) return;
         this.memory.run = null;
+        this.release = null;
         if (!prepared.ok) {
             this.wayStatus(row, `✗ ${formatGuidance(describeError(this.plugin.t, prepared.error))}`);
             done();

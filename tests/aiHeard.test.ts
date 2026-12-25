@@ -68,6 +68,17 @@ describe('the store', () => {
         await store.note({ ...USE, model: 'm2' }, null);
         expect(await w.open().of(USE)).not.toBeNull();
     });
+    it('a reading that fails once does not wipe the earlier results', async () => {
+        const w = world();
+        await w.open().note(USE, null);
+        const store = w.open();
+        const { load } = w.storage;
+        w.storage.load = () => { throw new Error('locked'); };
+        await store.note({ ...USE, model: 'm2' }, null);
+        w.storage.load = load;
+        await store.note({ ...USE, model: 'm3' }, null);
+        for (const model of ['m', 'm2', 'm3']) expect(await w.open().of({ ...USE, model })).not.toBeNull();
+    });
     it.each([['text'], [[1]], [{ a: null, b: 'x', c: { at: 'no' } }]])('unreadable storage counts as empty: %o', async (value) => {
         const w = world();
         w.put(value);

@@ -163,6 +163,26 @@ describe('a key that is missing', () => {
         await flush();
         expect(await ui.plugin.secretStorageService.getSecret(PROVIDER_TO_SECRET_ID.openai as string)).toBeNull();
     });
+    it('a key that is tried while a check runs ends the check: no line stays at "checking"', async () => {
+        const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
+        await ui.press(t.whatNow, ui.row('recordings'));
+        http.mockImplementation(() => new Promise(() => undefined));
+        await ui.press(t.check);
+        expect(ui.state('text')).toContain(t.checking);
+        await ui.typeKey(ui.row('recordings'), 'sk-new');
+        await ui.press(t.checkAndUse, ui.row('recordings'));
+        expect(ui.state('text')).toContain(t.untested);
+        expect(ui.find(t.check)).toBeDefined();
+    });
+    it('two redraws at once: one check for the key that was just chosen', async () => {
+        const ui = await open(GEMINI);
+        ui.tab.yourAi.ask = ['text'];
+        ui.tab.display();
+        ui.tab.display();
+        await flush();
+        await vi.waitFor(() => expect(ui.state('text')).toContain(t.workedToday));
+        expect(http).toHaveBeenCalledTimes(1);
+    });
     it('left out: quiet, turned back with one click, and nothing else changes', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
         const flags = structuredClone(ui.plugin.settings.featureFlags);

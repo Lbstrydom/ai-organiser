@@ -319,17 +319,18 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
             heard(use, null);
             return this.constrain(response, options);
         };
+        const told = (error: unknown): unknown => {
+            const failure = failureIn(error);
+            if (use && failure) heard(use, failure);
+            return error;
+        };
         try {
             return await attempt();
         } catch (error) {
-            if (!sentDynamic || !isDynamicToolRejection(error)) {
-                const failure = failureIn(error);
-                if (use && failure) heard(use, failure);
-                throw error;
-            }
+            if (!sentDynamic || !isDynamicToolRejection(error)) throw told(error);
             this.dynamicToolRejected = true;
             logger.warn('ClaudeWebSearch', 'Dynamic filtering is not supported by this deployment; using the basic web search tool');
-            return attempt();
+            return attempt().catch((second: unknown) => { throw told(second); });
         }
     }
 

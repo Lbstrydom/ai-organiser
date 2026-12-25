@@ -200,8 +200,8 @@ const ASK: Record<AiJobId, (plugin: AIOrganiserPlugin) => Promise<JobAsk | null>
             kind: 'search',
             ask: async () => {
                 try {
-                    const { success, status, error } = await service.generateEmbedding('ping');
-                    if (success) return null;
+                    const { success, status, error, embedding } = await service.generateEmbedding('ping');
+                    if (success) return embedding?.length ? null : 'no-answer';
                     if (status === undefined) return 'no-answer';
                     return own && status === 0 ? 'not-running' : aiFailureOf(status, error);
                 } finally {
@@ -256,7 +256,10 @@ export function askOf(plugin: AIOrganiserPlugin, job: AiJobId): Promise<JobAsk |
     return ASK[job](plugin);
 }
 
-/** The same plugin with other settings or keys, for a question before anything is stored. The plugin itself is not touched. */
+/**
+ * The same plugin with other settings or keys, for a question before anything is stored. The plugin itself is not touched.
+ * The running main AI stays the one it is, so this is not for the jobs the main AI does itself (`mainAi.ts` asks those).
+ */
 export function asIf(plugin: AIOrganiserPlugin, set: Partial<AIOrganiserSettings>, keys: Readonly<Record<string, string>> = {}): AIOrganiserPlugin {
     const view = Object.create(plugin) as AIOrganiserPlugin;
     view.settings = { ...plugin.settings, ...set };
@@ -349,7 +352,7 @@ export async function checkJobs(
             const answer = await askNow(group[0], signal);
             if (answer === undefined) return;
             for (const { use } of group) {
-                await plugin.aiHeard.note(use, answer);
+                await plugin.aiHeard.note(use, answer).catch((error: unknown) => logger.warn('AI', 'The result of an AI check could not be noted', error));
                 checked.told.set(use.job, answer);
                 onTold(use.job);
             }

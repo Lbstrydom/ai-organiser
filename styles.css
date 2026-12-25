@@ -10142,6 +10142,23 @@
     overflow-wrap: anywhere;
 }
 
+/* The field and its buttons under the text: beside it, the text has no room. */
+.ai-organiser-your-ai-key {
+    flex-wrap: wrap;
+}
+
+.ai-organiser-your-ai-key .setting-item-info {
+    flex-basis: 100%;
+}
+
+.ai-organiser-your-ai-key .setting-item-control {
+    justify-content: flex-start;
+}
+
+.ai-organiser-your-ai .ai-organiser-first-time-status:empty {
+    display: none;
+}
+
 .ai-organiser-your-ai-request textarea {
     width: 100%;
 }

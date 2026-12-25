@@ -10,8 +10,8 @@
  * into Mp3Writer. Engine never holds multiple chunks' PCM in memory.
  */
 
-import { requestUrl } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { abortableRequestUrl } from '../../utils/abortableRequestUrl';
 import { logger } from '../../utils/logger';
 import type { AiUse } from '../aiHeard';
 import type { AiJobId } from '../aiJobs';
@@ -88,13 +88,13 @@ export class GeminiTtsEngine implements CheckableTtsEngine {
             },
         };
 
-        const response = await requestUrl({
+        const response = await abortableRequestUrl({
             url,
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
             throw: false,
-        });
+        }, { signal });
 
         if (signal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');

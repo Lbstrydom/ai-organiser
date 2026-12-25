@@ -28,6 +28,7 @@ const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
  *  names, so map unknowns to a sensible default rather than send an invalid voice. */
 const AZURE_VOICES = new Set(['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer']);
 const DEFAULT_AZURE_VOICE = 'alloy';
+const azureVoiceOf = (voice: string): string => (AZURE_VOICES.has(voice) ? voice : DEFAULT_AZURE_VOICE);
 
 interface AzureSpeechHttpError extends Error {
     httpStatus: number;
@@ -52,13 +53,13 @@ export class AzureSpeechTtsEngine implements CheckableTtsEngine {
     ) {}
 
     use(job: AiJobId, voice: string): AiUse {
-        return { job, company: this.providerId, address: this.endpoint, model: `${this.model} ${voice}`, key: this.apiKey };
+        return { job, company: this.providerId, address: this.endpoint, model: `${this.model} ${azureVoiceOf(voice)}`, key: this.apiKey };
     }
 
     async synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array> {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-        const azureVoice = AZURE_VOICES.has(voice) ? voice : DEFAULT_AZURE_VOICE;
+        const azureVoice = azureVoiceOf(voice);
         const body = {
             model: this.model || 'tts-1',
             input: text,

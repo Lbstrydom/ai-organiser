@@ -1125,14 +1125,16 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         return this.adapter.getMultimodalCapability();
     }
 
-    /** `HTTP <status>`, plus the next step for a missing model. Always releases the body. */
-    private async streamHttpError(response: Response, body: Record<string, unknown>): Promise<string> {
+    /** `HTTP <status>`, plus the next step for a missing model. Tells what was heard, because a refused key can be a 400 that only its text explains. Always releases the body. */
+    private async streamHttpError(response: Response, body: Record<string, unknown>, tell: boolean): Promise<string> {
         const message = `HTTP ${response.status}`;
         if (response.status !== 400 && response.status !== 404) {
             void response.body?.cancel().catch(() => undefined);
+            if (tell) this.tell('text', aiFailureOf(response.status));
             return message;
         }
         const text = await response.text().catch(() => '');
+        if (tell) this.tell('text', aiFailureOf(response.status, text));
         return this.explainModelError(message, response.status, text, body);
     }
 
@@ -1205,8 +1207,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             }
 
             if (!response.ok) {
-                if (!options?.modelOverride) this.tell('text', aiFailureOf(response.status));
-                return { success: false, error: await this.streamHttpError(response, body), fidelity: fidelity() };
+                return { success: false, error: await this.streamHttpError(response, body, !options?.modelOverride), fidelity: fidelity() };
             }
 
             const streamed = await consumeSseResponse({
