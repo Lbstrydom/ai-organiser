@@ -338,16 +338,19 @@ describe('a file that is no note', () => {
         expect(titles(desk('Note.md').phone(path)).slice(0, rows.length)).toEqual(rows);
     });
     it.each(FILES)('%s: every action offered runs on that file, and the open note stays where it is', (path) => {
-        for (const place of ['top', 'groups'] as const) {
-            const offered = (w: ReturnType<typeof desk>) => { const p = w.planOf(path); return place === 'top' ? p.top : p.groups.flatMap((g) => g.onItem); };
+        let tried = 0;
+        for (const place of ['top', 'groups', 'more'] as const) {
+            const offered = (w: ReturnType<typeof desk>) => { const p = w.planOf(path); return place === 'top' ? p.top : place === 'more' ? p.more : p.groups.flatMap((g) => g.onItem); };
             for (const { id } of offered(desk('Note.md'))) {
                 const w = desk('Note.md');
                 if (w.boundIds(path).has(id)) continue; // the feature's own item, bound to the file it was asked for
+                tried++;
                 ran.calls.length = 0;
                 void offered(w).find((a) => a.id === id)!.run();
                 expect(ran.calls, id).toEqual([{ id, target: { kind: 'file', file: w.file(path) }, open: w.file('Note.md') }]);
             }
         }
+        expect(tried).toBeGreaterThan(0);
     });
     it('a canvas gets no action of a note', () => {
         const w = world([...NOTES, { path: 'Files/Board.canvas', text: '{}' }], 'Note.md');
