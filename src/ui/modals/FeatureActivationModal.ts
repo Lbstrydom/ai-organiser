@@ -13,7 +13,7 @@ import { actionName } from '../../core/actionRegistry';
 import { applyActivation, featureToActivate, planActivation, type ActivationPlan } from '../../services/featureActivation';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
-import { isGuideItem, setUpSteps } from '../../services/guide/setUpSteps';
+import { isGuideItem, OWN_WINDOW_GOES_ON, setUpSteps } from '../../services/guide/setUpSteps';
 import type { FeatureId } from '../../core/features';
 
 export type ResumeInstead = { readonly kind: 'job'; readonly jobId: string } | { readonly kind: 'guide'; readonly id: string };
@@ -69,13 +69,14 @@ export class FeatureActivationModal extends Modal {
         }
     }
 
-    /** What is still to do once it is on: the steps of the feature guide, and the set-up action of a feature that has no step there. */
+    /** What is still to do once it is on: the steps of the feature guide, and the set-up action where those steps cannot tell. */
     private stepsLeft(plan: ActivationPlan): string[] {
         const { t, settings, aiFacts } = this.plugin;
         const steps = isGuideItem(plan.feature)
             ? setUpSteps(t, { settings: { ...settings, featureFlags: plan.flags }, facts: aiFacts.current() }, plan.feature).steps.filter((s) => !s.done).map((s) => s.name)
             : [];
-        return steps.length > 0 ? steps : plan.setup.map((d) => t.activation.setupStep.replace('{action}', () => actionName(t, d.id)));
+        if (isGuideItem(plan.feature) && (steps.length > 0 || !OWN_WINDOW_GOES_ON.has(plan.feature))) return steps;
+        return plan.setup.map((d) => t.activation.setupStep.replace('{action}', () => actionName(t, d.id)));
     }
 
     private section(heading: string, items: readonly string[]): void {
