@@ -400,4 +400,22 @@ describe('ResearchUsageService', () => {
             expect(ledger.totals.estimatedUsd).toBe(0);
         });
     });
+
+    // Obsidian stayed open from one month into the next: the service is loaded, and nothing paid was asked in the new month yet.
+    it('does not count what was spent last month', async () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date(2026, 10, 30, 23, 50));
+            const service = new ResearchUsageService(mockApp, createMockSettings({ researchMonthlyBudgetUsd: 0.01 }));
+            await service.recordOperation('claude-web-search');
+            expect(service.checkBudget('claude-web-search').allowed).toBe(false);
+            vi.setSystemTime(new Date(2026, 11, 1, 0, 10));
+            expect(service.checkBudget('claude-web-search')).toEqual({ allowed: true });
+            expect(service.getUsageSummary()).toMatchObject({ operations: 0, status: 'ok' });
+            await service.recordFreeOperation('tavily');
+            expect(service.getLedger().month).toBe('2026-12');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

@@ -978,8 +978,9 @@ export class MinutesCreationModal extends Modal {
             // Multi-segment dispatch (D7) — prune empty topics + check effective
             // segmentation before deciding which path. When the user has actively
             // populated ≥1 topic, run the multi-segment orchestrator.
+            // A topic can hold only transcripts: those count as much as documents.
             this.sectionRegistry.pruneEmptyTopics((topicId) =>
-                this.docController.getDocuments().filter((d) => (d.sectionId || 'general') === topicId).length,
+                [...this.docController.getDocuments(), ...this.transcriptItems].filter((item) => (item.sectionId || 'general') === topicId).length,
             );
             const docs = this.docController.getDocuments();
             const effectiveSections = new Set<string>(docs.map((d) => d.sectionId || 'general'));

@@ -93,6 +93,7 @@ export class ResearchUsageService {
     /** Record a free-tier operation for informational tracking only. */
     async recordFreeOperation(provider: string): Promise<void> {
         await this.ensureLoaded();
+        this.checkMonthRollover();
         const today = getTodayKey();
         if (!this.ledger.dailyCounts) this.ledger.dailyCounts = {};
         if (!this.ledger.dailyCounts[today]) this.ledger.dailyCounts[today] = {};
@@ -102,6 +103,8 @@ export class ResearchUsageService {
 
     /** Get current budget status against configured thresholds. */
     getBudgetStatus(): ResearchBudgetStatus {
+        // Obsidian can stay open into a new month: what was spent last month must not block this one.
+        this.checkMonthRollover();
         if (!this.settings.enableResearchUsageGuardrails) {
             return { level: 'ok', estimatedSpendUsd: this.ledger.totals.estimatedUsd, budgetUsd: 0, percentUsed: 0 };
         }
