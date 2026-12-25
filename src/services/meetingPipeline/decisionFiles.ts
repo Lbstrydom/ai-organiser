@@ -118,12 +118,14 @@ export class DecisionFiles {
             const base = knowsBefore ? [...years.values()].flat().filter((r) => r.by === undefined).length : null;
             // A device that knows everything says so, also when nothing was decided yet.
             if (base !== null && years.size === 0 && !this.own().some((o) => (o.file?.base ?? null) !== null)) years.set(String(new Date().getFullYear()), []);
+            // One file that cannot be written (moved to a protected folder, for example) does not keep the others from being written
+            let failed: Result<void> = ok(undefined);
             for (const [year, records] of years) {
                 const done = await this.publishYear(year, records, base);
-                if (!done.ok) { this.unshared = done.error; return done; }
+                if (!done.ok && failed.ok) failed = done;
             }
-            this.unshared = null;
-            return ok(undefined);
+            this.unshared = failed.ok ? null : failed.error;
+            return failed;
         } catch (e) {
             logger.warn('MeetingPipeline', `The decisions could not be put with the notes (${e instanceof Error ? e.message : 'unknown'})`);
             this.unshared = 'meeting-actions-files-not-saved';
@@ -145,12 +147,13 @@ export class DecisionFiles {
         const readable = files.filter((o) => o.file !== null && o.text !== null);
         const inFile = new Map(readable.map((o) => [o.path, new Set(o.file!.records.map(markOf))]));
         const fresh = records.filter((r) => ![...inFile.values()].some((marks) => marks.has(markOf(r))));
+        let failed: Result<void> = ok(undefined);
         for (const o of readable) {
             // Every file that has a decision gets its newest outcome, or an older copy would tell the other devices another one
             const mine = records.filter((r) => inFile.get(o.path)!.has(markOf(r)));
             const added = fresh.length === 0 ? [] : take(fresh, FILE_RECORDS - o.file!.records.length, FILE_CHARS - canonical(o.file!.records).length, false);
             const done = await this.update(o.path, [...mine, ...added], base);
-            if (!done.ok) return done;
+            if (!done.ok) { fresh.unshift(...added); if (failed.ok) failed = done; }
         }
         let part = Math.max(0, ...files.map((o) => o.part));
         const needsFile = base !== null && readable.length === 0 && records.length === 0;
@@ -159,7 +162,7 @@ export class DecisionFiles {
             const done = await this.create(`${this.folder()}/aio-decisions-${this.me()}-${year}${part === 1 ? '' : `-${part}`}.md`, take(fresh, FILE_RECORDS, FILE_CHARS, true), base);
             if (!done.ok) return done;
         }
-        return ok(undefined);
+        return failed;
     }
 
     private async create(path: string, records: readonly DecisionRecord[], base: number | null): Promise<Result<void>> {

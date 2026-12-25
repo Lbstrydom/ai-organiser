@@ -180,12 +180,13 @@ export class MeetingActionsService {
 
     /** Put this device's decisions with the notes. A failure does not undo a decision: `files.unshared` says why the others do not see it. */
     private async share(): Promise<void> {
-        const state = this.shareState();
-        if (this.files.unshared === null && this.shared === state) return;
-        await this.files.publish(this.store.get(), this.knowsBefore());
-        this.shared = this.shareState();
+        const knows = this.knowsBefore();
+        const state = (): string => `${knows}\n${this.shareState()}`;
+        if (this.files.unshared === null && this.shared === state()) return;
+        await this.files.publish(this.store.get(), knows);
+        this.shared = state();
         // Its own writes are no news
-        this.taken = this.shared;
+        this.taken = this.shareState();
     }
 
     private async persist(ledger: MeetingActionsLedger, logs: readonly LogRecord[] | null): Promise<Result<void>> {

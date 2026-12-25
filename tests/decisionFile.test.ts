@@ -218,6 +218,19 @@ describe('the files', () => {
         expect(placeOf(replayLog(l, line).ledger.entries[K].revisions.at(-1)!)).toBe(21);
     });
 
+    it('a file of its own that cannot be written does not keep new decisions from being shared', async () => {
+        const disk = new Disk();
+        disk.text.set(`Archive/aio-decisions-${A}-2027.md`, { text: await encodeDecisionFile(file(A, [], 0), sha), mtime: 1 });
+        const replace = disk.ports.replace;
+        disk.ports.replace = async (p, was, text) => (p.startsWith('Archive') ? { ok: false, error: 'meeting-actions-files-protected' } : replace(p, was, text));
+        const mine = filesOf(disk, A); await mine.read();
+        const of = (year: string): MeetingActionsLedger['entries'] => ({ [`m#aio-${year}`]: { revisions: [{ rev: 1, ...rev({ by: A, at: `${year}-01-01T00:00:00.000Z` }) }] } });
+        expect(await mine.publish({ ...emptyLedger(), entries: { ...of('2027'), ...of('2028') } }, true)).toEqual({ ok: false, error: 'meeting-actions-files-protected' });
+        expect(mine.unshared).toBe('meeting-actions-files-protected');
+        const other = filesOf(disk, B); await other.read();
+        expect(Object.keys(other.combined(emptyLedger()).entries).sort()).toEqual(['m#aio-2027', 'm#aio-2028']);
+    });
+
     it('withRecords never takes a decision out', () => {
         expect(withRecords([rec({ by: A })], []).length).toBe(1);
         expect(withRecords([rec({ by: A, state: 'sent', decision: 'send' })], [rec({ by: A, state: 'queued', decision: 'send' })])[0].state).toBe('sent');

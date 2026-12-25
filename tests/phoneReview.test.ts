@@ -169,6 +169,17 @@ describe('one task for one action', () => {
         expect(await pc.service.send([{ ...at, kind: 'next_action' }])).toMatchObject({ ok: true, value: { sent: 0, refused: [{ code: 'tasks-conflict' }] } });
     });
 
+    it('a computer that is named later in the same session says then that it knows everything', async () => {
+        const pc = new Device(PC), ph = phone();
+        await pc.service.shareAtStart();
+
+        pc.settings.meetingActionsDeviceId = PC;
+        pc.settings.plaudImportDeviceId = PC;
+        await pc.service.shareAtStart();
+        sync(pc, ph);
+        await onPhone(async () => { await ph.service.open(); expect(ph.service.reviewer()).toBe('this'); });
+    });
+
     it('two times "Give it an id" at the same moment on the same words: two ids', async () => {
         const { pc } = await pair();
         pc.put(MEETING_PATH, `${meetingText()}\n### Louis\n- [ ] Call back\n- [ ] Call back\n`);

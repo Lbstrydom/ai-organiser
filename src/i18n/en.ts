@@ -6754,7 +6754,7 @@ export const en: Translations = {
         sendAsNew: "Send as new",
         sendAgain: "Send again",
         stateElsewhere: "On its way from another device",
-        reviewFilesUnreadable: "Some decisions of another device have not arrived yet, so an action decided there can still show here. Sending it again does not make a second task.",
+        reviewFilesUnreadable: "Some decisions of another device have not arrived yet, so an action decided there can still show here. Let this device sync first, then open this window again.",
         dismissChange: "Dismiss change",
         notSentButton: "It was not sent",
         sendNeedsTasks: "Google Tasks is not set up, so nothing can be sent. You can still use Not mine and Dismiss.",
