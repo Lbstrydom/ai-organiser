@@ -73,6 +73,8 @@ import type { ResolvedSource } from '../services/multiSource/multiSourceTypes';
 /**
  * Show summary preview modal or insert directly.
  * Returns the user's action when previewing, undefined when inserting directly.
+ * A summary that could be neither written nor copied stays in its window, so it is not lost; one that could not be written but was
+ * copied counts as not inserted.
  */
 async function showSummaryPreviewOrInsert(
     plugin: AIOrganiserPlugin,
@@ -81,36 +83,45 @@ async function showSummaryPreviewOrInsert(
     showPreview: boolean,
     noticeMessage?: string
 ): Promise<SummaryResultAction | undefined> {
-    if (showPreview) {
-        return await new Promise<SummaryResultAction>((resolve) => {
-            const modal = new SummaryResultModal(plugin.app, plugin, output, (action) => { void (async () => {
-                if (action === 'cursor') {
-                    // doInsert routes through the applyNoteEdit write seam; only fire the
-                    // success notice when the write actually committed (not on a safe abort).
-                    const wrote = await doInsert();
-                    if (!wrote) {
-                        // The summary is not lost, and what follows an insert (taking the link out of the note) does not happen
-                        try {
-                            await navigator.clipboard.writeText(output);
-                            new Notice(plugin.t.messages.copiedToClipboard);
-                        } catch (e) {
-                            logger.warn('Summary', 'Could not copy the summary', e);
-                        }
-                        resolve('discard');
-                        return;
-                    }
-                    new Notice(noticeMessage || plugin.t.messages.summaryInserted);
-                } else if (action === 'copy') {
-                    void navigator.clipboard.writeText(output);
-                    new Notice(plugin.t.messages.copiedToClipboard);
-                }
-                resolve(action);
-            })(); });
-            modal.open();
-        });
+    if (!showPreview) {
+        await doInsert();
+        return undefined;
     }
-    await doInsert();
-    return undefined;
+    for (;;) {
+        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve).open());
+        if (action === 'discard') return action;
+        // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
+        if (action === 'cursor' && await doInsert()) {
+            new Notice(noticeMessage || plugin.t.messages.summaryInserted);
+            return action;
+        }
+        try {
+            await navigator.clipboard.writeText(output);
+            new Notice(plugin.t.messages.copiedToClipboard);
+            return 'copy';
+        } catch (e) {
+            logger.warn('Summary', 'Could not copy the summary', e);
+            new Notice(plugin.t.digitisation.copyFailed);
+        }
+    }
+}
+
+/** Put a summary at its place in the held note, with its source under References. */
+function insertSummary(
+    plugin: AIOrganiserPlugin,
+    into: NoteTarget,
+    output: string,
+    source: SourceReference | null,
+    showPreview: boolean,
+    noticeMessage?: string
+): Promise<SummaryResultAction | undefined> {
+    return showSummaryPreviewOrInsert(plugin, output, async () => {
+        const snap = into.snapshot();
+        const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
+        if (source) mutation.addReference(source);
+        const recompute = mutation.ensureStructure(plugin.settings.autoEnsureNoteStructure).build();
+        return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: snap.baseline, recompute }, { review: false })).ok;
+    }, showPreview, noticeMessage);
 }
 
 /**
@@ -415,7 +426,7 @@ async function handleMultiSourceResult(
 
                 if (file instanceof TFile) {
                     try {
-                        await handlePdfSummarization(plugin, pdfService, into, file, personaPrompt, result.focusContext, personaId);
+                        await handlePdfSummarization(plugin, pdfService, into, { path: file.path, isVaultFile: true }, personaPrompt, result.focusContext, personaId);
                     } catch (e) {
                         logger.error('Summary', 'Error in handlePdfSummarization:', e);
                         new Notice(plugin.t.messages.errorProcessingPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -425,9 +436,9 @@ async function handleMultiSourceResult(
                 }
             } else {
                 try {
-                    await handleExternalPdfSummarization(plugin, pdfService, into, pdf.path, personaPrompt, result.focusContext, personaId);
+                    await handlePdfSummarization(plugin, pdfService, into, { path: pdf.path, isVaultFile: false }, personaPrompt, result.focusContext, personaId);
                 } catch (e) {
-                    logger.error('Summary', 'Error in handleExternalPdfSummarization:', e);
+                    logger.error('Summary', 'Error in handlePdfSummarization (outside the vault):', e);
                     new Notice(plugin.t.messages.errorProcessingExternalPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
                 }
             }
@@ -747,12 +758,12 @@ async function openPdfSummarizeModal(
         (result) => { void (async () => {
             if (result.file) {
                 const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(result.personaId);
-                await handlePdfSummarization(plugin, pdfService, into, result.file, personaPrompt, result.context, result.personaId);
+                await handlePdfSummarization(plugin, pdfService, into, { path: result.file.path, isVaultFile: true }, personaPrompt, result.context, result.personaId);
             }
         })(); },
         (result) => { void (async () => {
             const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(result.personaId);
-            await handleExternalPdfSummarization(plugin, pdfService, into, result.externalPath, personaPrompt, result.context, result.personaId);
+            await handlePdfSummarization(plugin, pdfService, into, { path: result.externalPath, isVaultFile: false }, personaPrompt, result.context, result.personaId);
         })(); }
     );
     modal.open();
@@ -980,7 +991,7 @@ async function handleUrlSummarization(
         const pdfFile = await pdfService.downloadPdfToVault(url, fileName);
 
         if (pdfFile && await canSummarizePdf(plugin)) {
-            return { success: await handlePdfSummarization(plugin, pdfService, into, pdfFile, personaPrompt) };
+            return { success: await handlePdfSummarization(plugin, pdfService, into, { path: pdfFile.path, isVaultFile: true }, personaPrompt) };
         } else if (!await canSummarizePdf(plugin)) {
             new Notice(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
             return { success: false };
@@ -1115,7 +1126,7 @@ async function handlePdfSummarization(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
     into: NoteTarget,
-    file: TFile,
+    pdf: { path: string; isVaultFile: boolean },
     personaPrompt: string,
     userContext?: string,
     personaId?: string
@@ -1136,8 +1147,8 @@ async function handlePdfSummarization(
     const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(
         plugin,
         pdfService,
-        file.path,
-        true, // isVaultFile
+        pdf.path,
+        pdf.isVaultFile,
         { personaPrompt, userContext }
     ));
 
@@ -1147,7 +1158,7 @@ async function handlePdfSummarization(
     }
 
     // Preview modal + metadata — outside busy indicator
-    const action = await insertPdfSummary(into, result.summary, result.pdfContent, plugin, true, true);
+    const action = await insertPdfSummary(into, result.summary, result.pdfContent, plugin, pdf.isVaultFile, true);
 
     // Only skip metadata if user actively chose NOT to insert (copy/discard)
     if (action && action !== 'cursor') return false;
@@ -1160,59 +1171,6 @@ async function handlePdfSummarization(
         }, { contentForWordCount: into.openText() });
     }
     return true;
-}
-
-/**
- * Handle external PDF summarization (outside vault)
- */
-async function handleExternalPdfSummarization(
-    plugin: AIOrganiserPlugin,
-    pdfService: PdfService,
-    into: NoteTarget,
-    filePath: string,
-    personaPrompt: string,
-    userContext?: string,
-    personaId?: string
-): Promise<void> {
-    const serviceType = plugin.settings.serviceType === 'cloud'
-        ? plugin.settings.cloudServiceType
-        : 'local';
-
-    // Privacy notice gating (centralized)
-    {
-        const proceed = await ensurePrivacyConsent(plugin, serviceType);
-        if (!proceed) return;
-    }
-
-    new Notice(plugin.t.messages.readingPdf);
-
-    // LLM work — wrapped with busy indicator
-    const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(
-        plugin,
-        pdfService,
-        filePath,
-        false, // isVaultFile (external)
-        { personaPrompt, userContext }
-    ));
-
-    if (!result.success || !result.summary || !result.pdfContent) {
-        new Notice(result.error || 'Failed to summarize PDF');
-        return;
-    }
-
-    // Preview modal + metadata — outside busy indicator
-    const action = await insertPdfSummary(into, result.summary, result.pdfContent, plugin, false, true);
-
-    // Only skip metadata if user actively chose NOT to insert (copy/discard)
-    if (action && action !== 'cursor') return;
-
-    // The words are counted in the editor: what was just inserted may not be saved yet
-    if (personaId) {
-        await markNoteProcessed(plugin, into.file, {
-            summary: createSummaryHook(result.summary),
-            source_url: result.pdfContent.filePath,
-        }, { contentForWordCount: into.openText() });
-    }
 }
 
 /**
@@ -1727,30 +1685,14 @@ async function insertAudioSummary(
         output += `\n\n> [!note] Full Transcript\n> [[${transcriptPath}|View full transcript]]\n`;
     }
 
-    const doInsert = async (): Promise<boolean> => {
-        const snap = into.snapshot();
-        const sourceRef: SourceReference = {
-            type: 'audio',
-            title: file.basename,
-            link: file.path,
-            date: getTodayDate(),
-            duration: duration ? formatDuration(duration) : undefined,
-            isInternal: true
-        };
-        const r = await applyNoteEdit(plugin, {
-            kind: 'composite',
-            filePath: snap.filePath,
-            baseline: snap.baseline,
-            recompute: new NoteMutation()
-                .insertBlockAtAnchor(snap.cursorAnchor, output)
-                .addReference(sourceRef)
-                .ensureStructure(plugin.settings.autoEnsureNoteStructure)
-                .build(),
-        }, { review: false });
-        return r.ok;
-    };
-
-    return showSummaryPreviewOrInsert(plugin, output, doInsert, showPreview);
+    return insertSummary(plugin, into, output, {
+        type: 'audio',
+        title: file.basename,
+        link: file.path,
+        date: getTodayDate(),
+        duration: duration ? formatDuration(duration) : undefined,
+        isInternal: true
+    }, showPreview);
 }
 
 /**
@@ -1914,31 +1856,14 @@ async function insertYouTubeSummary(
         output += `\n\n> [!note] Full Transcript\n> [[${transcriptPath}|View full transcript]]\n`;
     }
 
-    const doInsert = async (): Promise<boolean> => {
-        const snap = into.snapshot();
-        const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
-        if (videoInfo) {
-            const sourceRef: SourceReference = {
-                type: 'youtube',
-                title: videoInfo.title,
-                link: getYouTubeUrl(videoInfo.videoId),
-                author: videoInfo.channelName,
-                date: getTodayDate(),
-                isInternal: false
-            };
-            mutation.addReference(sourceRef);
-        }
-        mutation.ensureStructure(plugin.settings.autoEnsureNoteStructure);
-        const r = await applyNoteEdit(plugin, {
-            kind: 'composite',
-            filePath: snap.filePath,
-            baseline: snap.baseline,
-            recompute: mutation.build(),
-        }, { review: false });
-        return r.ok;
-    };
-
-    return showSummaryPreviewOrInsert(plugin, output, doInsert, showPreview);
+    return insertSummary(plugin, into, output, videoInfo ? {
+        type: 'youtube',
+        title: videoInfo.title,
+        link: getYouTubeUrl(videoInfo.videoId),
+        author: videoInfo.channelName,
+        date: getTodayDate(),
+        isInternal: false
+    } : null, showPreview);
 }
 
 // Privacy notice gating is centralized via ensurePrivacyConsent()
@@ -2584,38 +2509,21 @@ async function insertWebSummary(
         }
     }
 
-    const doInsert = async (): Promise<boolean> => {
-        const snap = into.snapshot();
+    let sourceName = webContent.siteName || 'Source';
+    try {
+        sourceName = webContent.siteName || new URL(webContent.url).hostname;
+    } catch {
+        // Keep default
+    }
 
-        let sourceName = webContent.siteName || 'Source';
-        try {
-            sourceName = webContent.siteName || new URL(webContent.url).hostname;
-        } catch {
-            // Keep default
-        }
-
-        const sourceRef: SourceReference = {
-            type: 'web',
-            title: webContent.title || sourceName,
-            link: webContent.url,
-            author: webContent.byline || undefined,
-            date: webContent.fetchedAt.toISOString().split('T')[0],
-            isInternal: false
-        };
-        const r = await applyNoteEdit(plugin, {
-            kind: 'composite',
-            filePath: snap.filePath,
-            baseline: snap.baseline,
-            recompute: new NoteMutation()
-                .insertBlockAtAnchor(snap.cursorAnchor, output)
-                .addReference(sourceRef)
-                .ensureStructure(plugin.settings.autoEnsureNoteStructure)
-                .build(),
-        }, { review: false });
-        return r.ok;
-    };
-
-    return showSummaryPreviewOrInsert(plugin, output, doInsert, showPreview);
+    return insertSummary(plugin, into, output, {
+        type: 'web',
+        title: webContent.title || sourceName,
+        link: webContent.url,
+        author: webContent.byline || undefined,
+        date: webContent.fetchedAt.toISOString().split('T')[0],
+        isInternal: false
+    }, showPreview);
 }
 
 /**
@@ -2637,21 +2545,7 @@ function insertTextSummary(
 
     output += summary;
 
-    const doInsert = async (): Promise<boolean> => {
-        const snap = into.snapshot();
-        const r = await applyNoteEdit(plugin, {
-            kind: 'composite',
-            filePath: snap.filePath,
-            baseline: snap.baseline,
-            recompute: new NoteMutation()
-                .insertBlockAtAnchor(snap.cursorAnchor, output)
-                .ensureStructure(plugin.settings.autoEnsureNoteStructure)
-                .build(),
-        }, { review: false });
-        return r.ok;
-    };
-
-    return showSummaryPreviewOrInsert(plugin, output, doInsert, showPreview, noticeMessage);
+    return insertSummary(plugin, into, output, null, showPreview, noticeMessage);
 }
 
 /**
@@ -2704,30 +2598,13 @@ function insertPdfSummary(
 
     output += summary;
 
-    const doInsert = async (): Promise<boolean> => {
-        const snap = into.snapshot();
-        // Add source to References section
-        const sourceRef: SourceReference = {
-            type: 'pdf',
-            title: pdfContent.fileName,
-            link: pdfContent.filePath,
-            date: getTodayDate(),
-            isInternal: isInternal
-        };
-        const r = await applyNoteEdit(plugin, {
-            kind: 'composite',
-            filePath: snap.filePath,
-            baseline: snap.baseline,
-            recompute: new NoteMutation()
-                .insertBlockAtAnchor(snap.cursorAnchor, output)
-                .addReference(sourceRef)
-                .ensureStructure(plugin.settings.autoEnsureNoteStructure)
-                .build(),
-        }, { review: false });
-        return r.ok;
-    };
-
-    return showSummaryPreviewOrInsert(plugin, output, doInsert, showPreview);
+    return insertSummary(plugin, into, output, {
+        type: 'pdf',
+        title: pdfContent.fileName,
+        link: pdfContent.filePath,
+        date: getTodayDate(),
+        isInternal: isInternal
+    }, showPreview);
 }
 
 // Old offerAudioCompression removed — replaced by shared audioCleanupService.ts

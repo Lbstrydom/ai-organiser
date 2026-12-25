@@ -73,8 +73,11 @@ export function registerHighlightCommands(plugin: AIOrganiserPlugin): void {
 export function holdSelection(plugin: AIOrganiserPlugin, editor: Editor): (color: HighlightColor) => void {
     const selection = editor.getSelection();
     const file = viewOfEditor(plugin.app, editor)?.file;
+    // The place too: the same words can stand in the note twice
+    const place = (): string => JSON.stringify([editor.getCursor('from'), editor.getCursor('to')]);
+    const held = place();
     return (color) => {
-        if (editor.getSelection() !== selection || viewOfEditor(plugin.app, editor)?.file !== file) {
+        if (editor.getSelection() !== selection || place() !== held || viewOfEditor(plugin.app, editor)?.file !== file) {
             new Notice(plugin.t.messages.highlightTextChanged);
             return;
         }

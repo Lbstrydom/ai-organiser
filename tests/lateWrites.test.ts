@@ -2,11 +2,11 @@
  * What is asked for in one note is written in that note. A tab keeps its editor when another note is opened in it, so while the AI works,
  * or while a window waits for a click, the same editor can come to show another note: that note must stay as it is.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][] }));
+const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0 }));
 vi.mock('../src/ui/modals/MultiSourceModal', () => ({ MultiSourceModal: class { constructor(_a: unknown, _p: unknown, _c: unknown, done: (r: unknown) => void) { at.choose = done; } open() { /* the test chooses */ } } }));
-vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void) {} open() { this.done(at.action); } } }));
+vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void) {} open() { at.shown++; this.done(at.action); } } }));
 vi.mock('../src/ui/modals/HighlightColorModal', async (real) => ({ ...(await real<object>()), HighlightColorModal: class { constructor(_a: unknown, _t: unknown, pick: (c: unknown) => void) { at.pick = pick; } open() { /* the test picks */ } } }));
 vi.mock('../src/services/llmFacade', () => ({ pluginContext: () => ({}), summarizeText: async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true, resetPrivacyNotice: () => undefined }));
@@ -62,7 +62,7 @@ function desk() {
     return {
         plugin, editor: editor as any, view, files, disk, commands, process,
         turn: () => { view.file = files.other; text = disk.get('other.md')!; sel = [2, 7]; },
-        select: (s: string) => { const i = text.indexOf(s); sel = [i, i + s.length]; },
+        select: (s: string, i = text.indexOf(s)) => { sel = [i, i + s.length]; },
         type: (s: string) => { text += s; disk.set(view.file.path, text); },
     };
 }
@@ -84,7 +84,7 @@ async function summarize(d: ReturnType<typeof desk>, what: object, before = () =
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [] }); vi.mocked(Notice as any).mockClear?.(); });
+beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0 }); vi.mocked(Notice as any).mockClear?.(); });
 
 describe('the summary of one source', () => {
     it.each(SOURCES)('of %s goes into the note it was asked in, also when that tab shows another note by then', async (_n, what) => {
@@ -131,6 +131,28 @@ describe('the summary of one source', () => {
     });
 });
 
+describe('a summary that could not be written', () => {
+    const write = vi.fn<(t: string) => Promise<void>>();
+    const gone = (d: ReturnType<typeof desk>) => { d.plugin.app.vault.getAbstractFileByPath = () => null; };
+    beforeEach(() => { write.mockReset().mockResolvedValue(undefined); vi.stubGlobal('navigator', { clipboard: { writeText: write } }); });
+    afterEach(() => vi.unstubAllGlobals());
+    it('is on the clipboard, and the link stays in the note', async () => {
+        const d = desk();
+        at.wait = () => gone(d);
+        await summarize(d, SOURCES[0][1]);
+        expect(write.mock.calls).toEqual([[expect.stringContaining('THE SUMMARY')]]);
+        expect(d.disk.get('asked.md')).toBe(ASKED);
+    });
+    it('stays in its window when it cannot be copied either', async () => {
+        const d = desk();
+        at.wait = () => gone(d);
+        write.mockRejectedValueOnce(new Error('denied'));
+        await summarize(d, SOURCES[0][1]);
+        expect(at.shown).toBe(2);
+        expect(write).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('the highlight colour window', () => {
     const open: [string, (d: ReturnType<typeof desk>) => void][] = [
         ['from Ctrl+P', (d) => { registerHighlightCommands(d.plugin); d.commands.get('highlight-selection').editorCallback(d.editor, d.view); }],
@@ -171,5 +193,15 @@ describe('the highlight colour window', () => {
         e.select('own');
         at.pick!(pink);
         expect(e.disk.get('other.md')).toBe('their own note');
+    });
+    it.each(open)('%s writes nothing when the same word at another place of the note is selected by then', (_n, start) => {
+        const d = desk();
+        d.type('And own once more.\n');
+        const before = d.editor.getValue();
+        d.select('own');
+        start(d);
+        d.select('own', before.lastIndexOf('own'));
+        at.pick!(pink);
+        expect(d.editor.getValue()).toBe(before);
     });
 });
