@@ -120,6 +120,16 @@ export const PROVIDER_ENDPOINT: Record<AdapterType, string> = {
   'azure-openai': '',
 };
 
+/**
+ * The address to use for a company: its own when none is stored or when the stored one is the usual address of ANOTHER company, left over from a
+ * change of company. Any other address is the person's own and stays.
+ */
+export function reconcileCloudEndpoint(type: AdapterType, endpoint: string): string {
+  const usual = PROVIDER_ENDPOINT[type];
+  if (!usual) return endpoint;
+  return !endpoint || Object.values(PROVIDER_ENDPOINT).includes(endpoint) ? usual : endpoint;
+}
+
 // Helper to build provider dropdown options using translations
 export function buildProviderOptions(t: AIOrganiserTranslations['dropdowns']): Record<string, string> {
   return {

@@ -978,5 +978,5 @@ export abstract class BaseLLMService {
      * Must be implemented by derived classes
      * @returns Promise resolving to connection test result
      */
-    abstract testConnection(): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }>;
+    abstract testConnection(signal?: AbortSignal): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }>;
 }

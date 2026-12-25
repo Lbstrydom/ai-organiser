@@ -76,7 +76,7 @@ describe('Azure-first layout', () => {
         const { all } = await outline('azure deployment-based (OpenAI main)');
         const caps = en.settings.azureCapabilities;
         expect(all.filter(Boolean)).toEqual([
-            az.firstMode,
+            en.settings.llm.setUp, az.firstMode,
             `# ${az.groupConnection}`, az.apiKey, az.aiEndpoint, az.openAIEndpoint, az.testConfig, az.configTransfer,
             `# ${az.groupChat}`, az.mainProviderChoice, az.defaultModel, az.gptModel, az.chatDeployment,
             `# ${az.groupSearch}`, az.source, az.embeddingModel, az.embeddingsDeployment, caps.visualEmbeddings, caps.deploymentLabel,
@@ -216,8 +216,8 @@ describe('other layouts', () => {
         const { all, advanced, details } = await outline('direct openai');
         const llm = en.settings.llm;
         expect(all.filter(Boolean)).toEqual([
-            llm.serviceType, llm.cloudProvider, llm.apiKey, llm.modelName, 'Refresh models from provider',
-            llm.connectionTest, en.commands.replaceModelName,
+            llm.setUp, llm.serviceType, llm.cloudProvider, llm.apiKey, llm.modelName, 'Refresh models from provider',
+            llm.connectionTest, llm.localWizard, en.commands.replaceModelName,
             `# ${az.advanced}`, llm.apiEndpoint, llm.debugMode,
             `# ${az.usingAzureHeading}`, az.firstMode,
         ]);

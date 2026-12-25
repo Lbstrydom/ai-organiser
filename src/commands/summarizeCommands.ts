@@ -64,10 +64,39 @@ import {
     captureSnapshotFromEditor,
 } from '../services/noteEdit/applyNoteEdit';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
+import { aiFailureText, type AiFailure } from '../services/aiFailure';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
 import { deriveCleanupTargets, addSourceReferences } from '../services/multiSource/sourceMetadataWriter';
 import type { ResolvedSource } from '../services/multiSource/multiSourceTypes';
+
+/** What a caller can add to the summary of a text. */
+export interface SummaryRun {
+    signal?: AbortSignal;
+    /** Shows a failure in the caller's window instead of a notice. */
+    onFailure?: (text: string) => void;
+    /** The label of the button that writes the summary. */
+    insertLabel?: string;
+    /** Put the summary at the end of this note, not at the cursor of an open one. */
+    into?: TFile;
+    /** The summary was written into that note. */
+    onInserted?: () => void;
+}
+
+/** The summary of a text failed: say why and what to do, unless the person stopped it. */
+function showSummaryFailure(plugin: AIOrganiserPlugin, run: SummaryRun, response: { error?: string; failure?: AiFailure }): void {
+    if (run.signal?.aborted) return;
+    const text = response.failure ? aiFailureText(plugin.t, response.failure) : `Summarization failed: ${response.error || 'Unknown error'}`;
+    if (run.onFailure) run.onFailure(text);
+    else new Notice(text, 12_000);
+}
+
+/** Summarise one note with the usual style, open or not. Undefined: there was no summary to show. */
+export async function summarizeNote(plugin: AIOrganiserPlugin, file: TFile, run: SummaryRun): Promise<SummaryResultAction | undefined> {
+    const content = await plugin.app.vault.read(file);
+    const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(plugin.settings.defaultSummaryPersona);
+    return handleTextSummarization(plugin, null, content, personaPrompt, undefined, { ...run, into: file });
+}
 
 /**
  * Show summary preview modal or insert directly.
@@ -78,7 +107,8 @@ async function showSummaryPreviewOrInsert(
     output: string,
     doInsert: () => Promise<boolean>,
     showPreview: boolean,
-    noticeMessage?: string
+    noticeMessage?: string,
+    insertLabel?: string
 ): Promise<SummaryResultAction | undefined> {
     if (showPreview) {
         return await new Promise<SummaryResultAction>((resolve) => {
@@ -95,7 +125,7 @@ async function showSummaryPreviewOrInsert(
                     new Notice(plugin.t.messages.copiedToClipboard);
                 }
                 resolve(action);
-            })(); });
+            })(); }, insertLabel);
             modal.open();
         });
     }
@@ -220,7 +250,7 @@ export function registerSummarizeCommands(plugin: AIOrganiserPlugin): void {
         name: actionName(plugin.t, 'smart-summarize'),
         icon: 'file-text',
         callback: () => {
-            executeSmartSummarize(plugin, pdfService);
+            void executeSmartSummarize(plugin, pdfService);
         }
     });
 
@@ -239,12 +269,17 @@ export function registerSummarizeCommands(plugin: AIOrganiserPlugin): void {
     });
 }
 
-function executeSmartSummarize(
+async function executeSmartSummarize(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService
-): void {
+): Promise<void> {
     if (!plugin.settings.enableWebSummarization) {
         new Notice(plugin.t.messages.webSummarizationDisabled);
+        return;
+    }
+    // Without an AI nothing here can work: set one up first, in the window that then offers the summary.
+    if (await checkMainProviderConfigured(plugin)) {
+        plugin.openWelcome();
         return;
     }
 
@@ -1066,11 +1101,12 @@ async function handleUrlSummarization(
  */
 async function handleTextSummarization(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    editor: Editor | null,
     text: string,
     personaPrompt: string,
-    userContext?: string
-): Promise<void> {
+    userContext?: string,
+    run: SummaryRun = {}
+): Promise<SummaryResultAction | undefined> {
     const serviceType = plugin.settings.serviceType === 'cloud'
         ? plugin.settings.cloudServiceType
         : 'local';
@@ -1078,7 +1114,7 @@ async function handleTextSummarization(
     // Privacy notice gating (centralized)
     {
         const proceed = await ensurePrivacyConsent(plugin, serviceType);
-        if (!proceed) return;
+        if (!proceed || run.signal?.aborted) return undefined;
     }
 
     const maxChars = getMaxContentChars(serviceType);
@@ -1086,27 +1122,27 @@ async function handleTextSummarization(
     if (isContentTooLarge(text, serviceType)) {
         const choice = await showContentSizeModal(plugin, text.length, maxChars);
 
-        if (choice === 'cancel') {
-            return;
+        if (choice === 'cancel' || run.signal?.aborted) {
+            return undefined;
         } else if (choice === 'truncate') {
             const truncatedContent = truncateContent(text, serviceType);
-            await summarizePlainTextAndInsert(plugin, editor, truncatedContent, personaPrompt, userContext);
-            new Notice(plugin.t.messages.contentTruncated);
+            const action = await summarizePlainTextAndInsert(plugin, editor, truncatedContent, personaPrompt, userContext, run);
+            if (!run.signal?.aborted) new Notice(plugin.t.messages.contentTruncated);
+            return action;
         } else if (choice === 'chunk') {
-            await summarizePlainTextInChunks(plugin, editor, text, serviceType, personaPrompt, userContext);
+            return summarizePlainTextInChunks(plugin, editor, text, serviceType, personaPrompt, userContext, run);
         }
-        return;
+        return undefined;
     }
 
     // Quality-threshold auto-chunking — selection or note body that fits
     // under the hard limit but exceeds the quality threshold (~40K chars).
     const qualityAssessment = assessContent(text, 'summarization', serviceType, plugin.settings);
     if (qualityAssessment.strategy !== 'direct') {
-        await summarizePlainTextInChunks(plugin, editor, text, serviceType, personaPrompt, userContext);
-        return;
+        return summarizePlainTextInChunks(plugin, editor, text, serviceType, personaPrompt, userContext, run);
     }
 
-    await summarizePlainTextAndInsert(plugin, editor, text, personaPrompt, userContext);
+    return summarizePlainTextAndInsert(plugin, editor, text, personaPrompt, userContext, run);
 }
 
 /**
@@ -1590,7 +1626,8 @@ async function summarizeContentInChunks(
     provider: string,
     personaPrompt: string,
     userContext?: string,
-    includeCompanion?: boolean
+    includeCompanion?: boolean,
+    run: SummaryRun = {}
 ): Promise<string> {
     // Delegate to the universal chunking orchestrator so this inherits:
     //   - hierarchical reduce for > 4 chunks
@@ -1653,7 +1690,8 @@ async function summarizeContentInChunks(
                 const tmpl = buildChunkCombinePrompt(combineOptions);
                 return insertSectionsIntoPrompt(tmpl, parts);
             },
-            mapOptions: assessment.mapModelOverride ? { modelOverride: assessment.mapModelOverride } : undefined,
+            mapOptions: assessment.mapModelOverride || run.signal ? { modelOverride: assessment.mapModelOverride, signal: run.signal } : undefined,
+            reduceOptions: run.signal ? { signal: run.signal } : undefined,
             onProgress: (done, total) => {
                 try {
                     _progressNotice.setMessage(
@@ -1667,13 +1705,14 @@ async function summarizeContentInChunks(
     ));
 
     hideProgress();
+    if (run.signal?.aborted) return '';
 
     if (!result.ok && result.errors && result.errors.length > 0) {
         logger.warn('Summarize', `Chunked summarization: ${result.errors.length} chunk(s) failed`, result.errors);
         if (!result.summary) {
             // All chunks failed — surface error and return empty so caller
             // can handle via its Notice path.
-            new Notice(`Summarization failed: all ${result.errors.length} section(s) failed`, 6000);
+            showSummaryFailure(plugin, run, result.errors[0]);
             return '';
         }
         // Partial success — show warning but return what we have.
@@ -2109,11 +2148,12 @@ async function summarizeInChunks(
  */
 async function summarizePlainTextAndInsert(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    editor: Editor | null,
     content: string,
     personaPrompt: string,
-    userContext?: string
-): Promise<void> {
+    userContext?: string,
+    run: SummaryRun = {}
+): Promise<SummaryResultAction | undefined> {
     const promptOptions: SummaryPromptOptions = {
         length: plugin.settings.summaryLength,
         language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
@@ -2126,17 +2166,17 @@ async function summarizePlainTextAndInsert(
     const title = plugin.t.commands.summarize || plugin.t.commands.summarizeSmart || 'Summary';
 
     try {
-        const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt));
+        const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt, false, run.signal));
+        if (run.signal?.aborted) return undefined;
 
         if (response.success && response.content) {
-            await insertTextSummary(editor, response.content, plugin, title, true);
-        } else {
-            new Notice(`Summarization failed: ${response.error || 'Unknown error'}`);
+            return await insertTextSummary(editor, response.content, plugin, title, true, undefined, run);
         }
+        showSummaryFailure(plugin, run, response);
     } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        new Notice(`Error summarizing content: ${errorMessage}`);
+        showSummaryFailure(plugin, run, { error: error instanceof Error ? error.message : undefined });
     }
+    return undefined;
 }
 
 /**
@@ -2144,21 +2184,24 @@ async function summarizePlainTextAndInsert(
  */
 async function summarizePlainTextInChunks(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    editor: Editor | null,
     content: string,
     provider: string,
     personaPrompt: string,
-    userContext?: string
-): Promise<void> {
+    userContext?: string,
+    run: SummaryRun = {}
+): Promise<SummaryResultAction | undefined> {
     const title = plugin.t.commands.summarize || plugin.t.commands.summarizeSmart || 'Summary';
     const combinedNotice = plugin.t.messages.summaryCombinedFromSections;
 
     const { finalContent } = await withBusyIndicator(plugin, async () => {
-        const result = await summarizeContentInChunks(plugin, content, provider, personaPrompt, userContext);
+        const result = await summarizeContentInChunks(plugin, content, provider, personaPrompt, userContext, undefined, run);
         return { finalContent: result };
     });
 
-    await insertTextSummary(editor, finalContent, plugin, title, true, combinedNotice);
+    // Stopped, or every part failed, which was said already: no empty window.
+    if (run.signal?.aborted || !finalContent.trim()) return undefined;
+    return insertTextSummary(editor, finalContent, plugin, title, true, combinedNotice, run);
 }
 
 /**
@@ -2234,8 +2277,9 @@ function extractBodyContentFromRawJson(text: string): string | null {
 async function summarizeTextWithLLM(
     plugin: AIOrganiserPlugin,
     prompt: string,
-    useRAG: boolean = false
-): Promise<{ success: boolean; content?: string; error?: string }> {
+    useRAG: boolean = false,
+    signal?: AbortSignal
+): Promise<{ success: boolean; content?: string; error?: string; failure?: AiFailure }> {
     try {
         // Add RAG context if enabled
         let finalPrompt = prompt;
@@ -2278,7 +2322,7 @@ async function summarizeTextWithLLM(
         }
 
         // D3: hold the foreground gate so background indexing yields.
-        const response = await plugin.withForeground(() => summarizeText(pluginContext(plugin), finalPrompt));
+        const response = await plugin.withForeground(() => summarizeText(pluginContext(plugin), finalPrompt, signal ? { signal } : undefined));
 
         // Append sources if RAG was used
         if (useRAG && ragSources.length > 0 && response.success && response.content) {
@@ -2639,12 +2683,13 @@ async function insertWebSummary(
  * Insert plain text summary into editor
  */
 function insertTextSummary(
-    editor: Editor,
+    editor: Editor | null,
     summary: string,
     plugin: AIOrganiserPlugin,
     title: string,
     showPreview: boolean = false,
-    noticeMessage?: string
+    noticeMessage?: string,
+    run: SummaryRun = {}
 ): Promise<SummaryResultAction | undefined> {
     let output = '';
 
@@ -2655,7 +2700,17 @@ function insertTextSummary(
     output += summary;
 
     const doInsert = async (): Promise<boolean> => {
-        const snap = captureSnapshotFromEditor(plugin.app, editor);
+        if (run.into) {
+            const r = await applyNoteEdit(plugin, {
+                kind: 'composite',
+                filePath: run.into.path,
+                baseline: '',
+                recompute: new NoteMutation().appendSection(output).ensureStructure(plugin.settings.autoEnsureNoteStructure).build(),
+            }, { review: false });
+            if (r.ok) run.onInserted?.();
+            return r.ok;
+        }
+        const snap = editor && captureSnapshotFromEditor(plugin.app, editor);
         if (!snap) { new Notice(plugin.t.messages.openNote); return false; }
         const r = await applyNoteEdit(plugin, {
             kind: 'composite',
@@ -2669,7 +2724,7 @@ function insertTextSummary(
         return r.ok;
     };
 
-    return showSummaryPreviewOrInsert(plugin, output, doInsert, showPreview, noticeMessage);
+    return showSummaryPreviewOrInsert(plugin, output, doInsert, showPreview, noticeMessage, run.insertLabel);
 }
 
 /**

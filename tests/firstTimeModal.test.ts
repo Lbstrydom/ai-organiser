@@ -1,0 +1,298 @@
+// @vitest-environment happy-dom
+/** The set-up window, used through its fields and buttons. */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TFile } from 'obsidian';
+import { actionName } from '../src/core/actionRegistry';
+import { en } from '../src/i18n/en';
+import type { AIOrganiserSettings } from '../src/core/settings';
+import type { MainAi } from '../src/services/mainAi';
+import { FirstTimeModal } from '../src/ui/modals/FirstTimeModal';
+import { makeFullSettings } from './helpers/fullSettingsFixtures';
+import { installObsidianDomShims } from './helpers/obsidianDom';
+import { asPlugin } from './helpers/pluginFixtures';
+import { Platform, createTFile } from './mocks/obsidian';
+
+vi.mock('obsidian', async (orig) => {
+    const { domObsidian, DomSetting } = await import('./helpers/domObsidian');
+    return { ...domObsidian(await orig() as object), Setting: DomSetting };
+});
+const checkMainAi = vi.hoisted(() => vi.fn());
+const useMainAi = vi.hoisted(() => vi.fn());
+const findLocal = vi.hoisted(() => vi.fn());
+vi.mock('../src/services/mainAi', async (orig) => ({ ...await orig() as object, checkMainAi, useMainAi, findLocal }));
+const summarizeNote = vi.hoisted(() => vi.fn());
+vi.mock('../src/commands/summarizeCommands', () => ({ summarizeNote }));
+
+const w = en.welcome;
+const flush = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+type Run = { signal: AbortSignal; onFailure: (t: string) => void; onInserted: () => void };
+
+async function open(o: { settings?: Partial<AIOrganiserSettings>; note?: string | null } = {}) {
+    document.body.replaceChildren();
+    const settings = makeFullSettings({ cloudServiceType: 'openai', cloudApiKey: '', ...o.settings });
+    const note = o.note === null ? null : createTFile('Trip.md');
+    const openFile = vi.fn(async () => undefined);
+    const app = {
+        workspace: { getActiveFile: () => note, getLeaf: () => ({ openFile }) },
+        vault: { cachedRead: async () => o.note ?? 'Some words' },
+    };
+    const plugin = asPlugin({ app, settings, t: en, secretStorageService: { isAvailable: () => true, getProviderKey: async () => null, getSecret: async () => null } });
+    const actions = { jobs: vi.fn(), browse: vi.fn(), seen: vi.fn() };
+    const modal = new FirstTimeModal(app as never, plugin, actions);
+    modal.open();
+    await flush();
+    const shown = (el: Element): boolean => !el.closest('.ai-organiser-hidden');
+    const ui = {
+        modal, plugin, actions, openFile, settings, note: note as unknown as TFile,
+        text: () => modal.contentEl.textContent ?? '',
+        status: () => modal.contentEl.querySelector('[role=status]')?.textContent ?? '',
+        buttons: () => Array.from(modal.contentEl.querySelectorAll('button')).map((b) => b.textContent ?? ''),
+        find: (label: string) => Array.from(modal.contentEl.querySelectorAll('button')).find((b) => b.textContent?.startsWith(label)),
+        press: async (label: string) => {
+            const button = ui.find(label);
+            if (!button || button.disabled) throw new Error(`no button "${label}" in ${ui.buttons().join(' | ')}`);
+            button.click();
+            await flush();
+        },
+        inputs: () => Array.from(modal.contentEl.querySelectorAll('input')).filter(shown),
+        lists: () => Array.from(modal.contentEl.querySelectorAll('select')).filter(shown),
+        type: async (at: number, value: string, paste = false) => {
+            const input = ui.inputs()[at];
+            if (paste) input.dispatchEvent(new Event('paste'));
+            input.value = value;
+            input.dispatchEvent(new Event('input'));
+            await flush();
+        },
+        choose: async (value: string) => {
+            const [list] = ui.lists();
+            list.value = value;
+            list.dispatchEvent(new Event('change'));
+            await flush();
+        },
+    };
+    return ui;
+}
+const candidatesOf = (call: number): MainAi[] => checkMainAi.mock.calls[call][2] as MainAi[];
+
+beforeEach(() => {
+    installObsidianDomShims();
+    vi.resetAllMocks();
+    Platform.isMobile = false;
+    checkMainAi.mockImplementation(async (_app, _settings, candidates: MainAi[]) => ({ ok: true, value: candidates[0] }));
+    useMainAi.mockImplementation(async (plugin: { settings: object }, candidate: MainAi) => { Object.assign(plugin.settings, candidate.set); return { ok: true, value: undefined }; });
+});
+
+describe('which AI', () => {
+    it('three ways on a computer; no program on a phone', async () => {
+        expect((await open()).buttons().map((b) => b.slice(0, 8))).toEqual([w.doorKey, w.doorAzure, w.doorLocal].map((d) => d.slice(0, 8)));
+        Platform.isMobile = true;
+        expect((await open()).find(w.doorLocal)).toBeUndefined();
+    });
+});
+
+describe('a key', () => {
+    it('a pasted key that names its company is checked at once, stored, and the note can be summarised', async () => {
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, ' sk-ant-abc ', true);
+        expect(candidatesOf(0)[0]).toMatchObject({ company: 'claude', key: 'sk-ant-abc' });
+        expect(useMainAi.mock.calls[0][1]).toBe(candidatesOf(0)[0]);
+        expect(ui.status()).toBe(`✓ ${w.answered.replace('{company}', 'Claude (Anthropic)')}`);
+        expect(ui.find(w.summarise)?.textContent).toContain('Trip');
+    });
+    it('typing never starts a check by itself', async () => {
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, 'sk-ant-abc');
+        expect(checkMainAi).not.toHaveBeenCalled();
+        await ui.press(w.check);
+        expect(checkMainAi).toHaveBeenCalledTimes(1);
+    });
+    it('a key that says nothing asks for the company first', async () => {
+        const ui = await open();
+        await ui.press(w.doorKey);
+        expect(ui.lists()).toHaveLength(0);
+        await ui.type(0, 'abcdef', true);
+        expect(checkMainAi).not.toHaveBeenCalled();
+        expect(ui.find(w.check)?.disabled).toBe(true);
+        await ui.choose('mistral');
+        await ui.press(w.check);
+        expect(candidatesOf(0)[0]).toMatchObject({ company: 'mistral', key: 'abcdef' });
+    });
+    it('a key of a company that only searches is named', async () => {
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, 'pa-abc', true);
+        expect(ui.status()).toContain('Voyage AI');
+        expect(ui.find(w.check)?.disabled).toBe(true);
+    });
+    it('a refused key is not kept; any other failure can be kept, and never looks tested', async () => {
+        checkMainAi.mockResolvedValueOnce({ ok: false, error: 'key-refused' }).mockResolvedValueOnce({ ok: false, error: 'busy' });
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, 'sk-ant-abc', true);
+        expect(ui.status()).toContain(en.guidance['ai-key-refused'].message);
+        expect(ui.find(w.keep)).toBeUndefined();
+        expect(document.activeElement).toBe(ui.find(w.check));
+        await ui.press(w.check);
+        expect(useMainAi).not.toHaveBeenCalled();
+        await ui.press(w.keep);
+        expect(useMainAi).toHaveBeenCalledTimes(1);
+        expect(ui.status()).toBe(w.untested);
+        expect(ui.text()).not.toContain('✓');
+    });
+    it('a changed field ends the check: its late answer stores nothing', async () => {
+        let answer: (v: unknown) => void = () => undefined;
+        checkMainAi.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, 'sk-ant-old', true);
+        const old = candidatesOf(0)[0];
+        const signal = checkMainAi.mock.calls[0][3] as AbortSignal;
+        await ui.type(0, 'sk-ant-new');
+        expect(signal.aborted).toBe(true);
+        answer({ ok: true, value: old });
+        await flush();
+        expect(useMainAi).not.toHaveBeenCalled();
+        expect(ui.status()).toBe('');
+        await ui.press(w.check);
+        expect(useMainAi.mock.calls.map((c) => (c[1] as MainAi).key)).toEqual(['sk-ant-new']);
+    });
+    it.each(['stop', 'back', 'close'] as const)('%s ends the check', async (how) => {
+        let answer: (v: unknown) => void = () => undefined;
+        checkMainAi.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, 'sk-ant-old', true);
+        if (how === 'close') ui.modal.close();
+        else await ui.press(w.stop);
+        if (how === 'back') await ui.press(w.back);
+        answer({ ok: true, value: candidatesOf(0)[0] });
+        await flush();
+        expect(useMainAi).not.toHaveBeenCalled();
+        if (how === 'close') expect(ui.actions.seen).toHaveBeenCalledTimes(1);
+    });
+    it('a save that fails says why and keeps the key in the field', async () => {
+        useMainAi.mockResolvedValueOnce({ ok: false, error: 'setting-not-saved' });
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, 'sk-ant-abc', true);
+        expect(ui.status()).toContain(en.guidance['setting-not-saved'].message);
+        expect(ui.inputs()[0].value).toBe('sk-ant-abc');
+    });
+});
+
+describe('Azure', () => {
+    it('address and key; the name only when none of the usual names is there', async () => {
+        checkMainAi.mockResolvedValueOnce({ ok: false, error: 'model-unknown' });
+        const ui = await open();
+        await ui.press(w.doorAzure);
+        expect(ui.inputs()).toHaveLength(2);
+        await ui.type(0, 'https://res.openai.azure.com');
+        await ui.type(1, 'K');
+        await ui.press(w.check);
+        expect(ui.inputs()).toHaveLength(3);
+        expect(ui.status()).toBe(`✗ ${w.modelUnknown}`);
+        expect(document.activeElement).toBe(ui.inputs()[2]);
+        await ui.type(2, 'our-gpt');
+        await ui.press(w.check);
+        expect(candidatesOf(1)[0]).toMatchObject({ company: 'azure-openai', key: 'K', set: { cloudModel: 'our-gpt' } });
+        expect(ui.status()).toContain('OpenAI in Azure');
+    });
+    it('another address is refused before anything is sent', async () => {
+        const ui = await open();
+        await ui.press(w.doorAzure);
+        await ui.type(0, 'https://example.com');
+        await ui.type(1, 'K');
+        await ui.press(w.check);
+        expect(checkMainAi).not.toHaveBeenCalled();
+        expect(ui.status()).toContain(en.guidance['azure-address-invalid'].message);
+    });
+});
+
+describe('on this computer', () => {
+    it('one model: no question', async () => {
+        findLocal.mockResolvedValue({ ok: true, value: { endpoint: 'http://localhost:11434/v1/chat/completions', models: ['m'] } });
+        const ui = await open();
+        await ui.press(w.doorLocal);
+        expect(candidatesOf(0)[0]).toMatchObject({ company: 'own-server', set: { localModel: 'm' } });
+        expect(ui.text()).toContain(w.staysHere);
+    });
+    it('several: the person chooses', async () => {
+        findLocal.mockResolvedValue({ ok: true, value: { endpoint: 'http://localhost:1/v1', models: ['a', 'b'] } });
+        const ui = await open();
+        await ui.press(w.doorLocal);
+        expect(checkMainAi).not.toHaveBeenCalled();
+        await ui.choose('b');
+        await ui.press(w.localUse);
+        expect(candidatesOf(0)[0].set.localModel).toBe('b');
+    });
+    it('not running, and running without a model, are different answers', async () => {
+        findLocal.mockResolvedValueOnce({ ok: false, error: 'local-ai-not-running' }).mockResolvedValueOnce({ ok: true, value: { endpoint: 'x', models: [] } });
+        const ui = await open();
+        await ui.press(w.doorLocal);
+        expect(ui.status()).toContain(en.guidance['local-ai-not-running'].message);
+        expect(ui.find(w.openOllama)).toBeDefined();
+        await ui.press(w.lookAgain);
+        expect(ui.status()).toBe(w.localNoModel);
+        expect(ui.find(w.openOllama)).toBeUndefined();
+    });
+});
+
+describe('with an AI, and the first summary', () => {
+    const READY = { settings: { cloudApiKey: 'k' } };
+
+    it('opens on what can be done now', async () => {
+        const ui = await open(READY);
+        expect(ui.status()).toBe(w.homeNow.replace('{company}', 'OpenAI'));
+        for (const label of [w.summarise, w.chooseNote, w.useOther, w.jobs, w.browse]) expect(ui.find(label), label).toBeDefined();
+        await ui.press(w.jobs);
+        expect(ui.actions.jobs).toHaveBeenCalled();
+    });
+    it('no open note, or one without words: only choosing one', async () => {
+        for (const note of [null, '---\ntags: []\n---\n']) {
+            const ui = await open({ ...READY, note });
+            expect(ui.find(w.summarise)).toBeUndefined();
+            expect(ui.find(w.chooseNote)).toBeDefined();
+        }
+    });
+    it('says that the summary is in the note only when it was written', async () => {
+        const ui = await open(READY);
+        summarizeNote.mockResolvedValueOnce('cursor');
+        await ui.press(w.summarise);
+        expect(ui.status()).toBe(w.nextTime.replace('{action}', actionName(en, 'smart-summarize')));
+        expect(ui.find(w.openIt)).toBeUndefined();
+        summarizeNote.mockImplementationOnce(async (_p, _f, run: Run) => { run.onInserted(); return 'cursor'; });
+        await ui.press(w.summarise);
+        expect(summarizeNote.mock.calls[0][1]).toBe(ui.note);
+        expect(ui.status()).toContain(w.inserted.replace('{note}', 'Trip'));
+        await ui.press(w.openIt);
+        expect(ui.openFile).toHaveBeenCalledWith(ui.note);
+        expect(ui.actions.seen).toHaveBeenCalledTimes(1);
+    });
+    it('on a phone the way back is the menu button', async () => {
+        Platform.isMobile = true;
+        const ui = await open(READY);
+        summarizeNote.mockResolvedValueOnce('cursor');
+        await ui.press(w.summarise);
+        expect(ui.status()).toBe(w.nextTimePhone.replace('{action}', actionName(en, 'smart-summarize')));
+    });
+    it('a failure stays in the window, with the way to try again', async () => {
+        const ui = await open(READY);
+        summarizeNote.mockImplementationOnce(async (_p, _f, run: Run) => { run.onFailure('Because.'); });
+        await ui.press(w.summarise);
+        expect(ui.status()).toBe('✗ Because.');
+        expect(ui.find(w.summarise)).toBeDefined();
+    });
+    it('Stop ends it at once', async () => {
+        let run!: Run;
+        summarizeNote.mockImplementationOnce((_p, _f, r: Run) => { run = r; return new Promise(() => undefined); });
+        const ui = await open(READY);
+        await ui.press(w.summarise);
+        expect(ui.status()).toBe(w.summarising);
+        await ui.press(w.stop);
+        expect(run.signal.aborted).toBe(true);
+        expect(ui.status()).toBe(w.stopped);
+        expect(ui.find(w.summarise)).toBeDefined();
+    });
+});

@@ -76,7 +76,7 @@ export class NullLLMService implements MultimodalLLMService {
     }
 
     testConnection(): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
-        return Promise.resolve({ result: ConnectionTestResult.Failed, error: { type: 'unknown', message: this.error } });
+        return Promise.resolve({ result: ConnectionTestResult.Failed, error: { message: this.error } });
     }
 
     formatRequest(_prompt: string, _language?: string): Record<string, unknown> {

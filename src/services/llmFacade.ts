@@ -1,8 +1,9 @@
 import { MultimodalLLMService, SummarizableLLMService, SummarizeOptions, Fidelity } from './types';
+import type { AiFailure } from './aiFailure';
 import { ContentPart } from './adapters/types';
 import { logger } from '../utils/logger';
 
-export type LLMCallResult = { success: boolean; content?: string; error?: string; fidelity?: Fidelity; partial?: boolean; truncated?: boolean };
+export type LLMCallResult = { success: boolean; content?: string; error?: string; failure?: AiFailure; fidelity?: Fidelity; partial?: boolean; truncated?: boolean };
 
 export type ServiceTypeInfo = {
     mode: 'cloud' | 'local';

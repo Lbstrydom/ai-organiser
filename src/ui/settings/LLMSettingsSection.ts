@@ -1,7 +1,10 @@
-import { Setting, ButtonComponent, Notice, requestUrl } from 'obsidian';
+import { Setting, ButtonComponent, Notice, Platform, requestUrl } from 'obsidian';
 import { ConnectionTestResult } from '../../services';
 import { BaseSettingSection } from './BaseSettingSection';
+import type { AdapterType } from '../../services/adapters';
 import { PROVIDER_ENDPOINT, PROVIDER_DEFAULT_MODEL, buildProviderOptions } from '../../services/adapters/providerRegistry';
+import { checkMainProviderConfigured } from '../../services/apiKeyHelpers';
+import { switchMainProvider } from '../../services/mainAi';
 import { getAzureClaudeModels } from '../../core/modelCatalog';
 import { addAzureModelPicker } from './azureModelPicker';
 import { adviseGatewaySettings, applyGatewayFixes, type GatewayFix } from '../../services/azure/gatewayAdvisor';
@@ -47,7 +50,7 @@ export class LLMSettingsSection extends BaseSettingSection {
      * Streamlined Azure UX is active when Azure-first mode is on, the main
      * provider is an Azure surface, and the user hasn't clicked the
      * "Use a different provider" escape hatch. In this state the generic full
-     * provider dropdown + getting-started box are suppressed (redundant with
+     * provider dropdown is suppressed (redundant with
      * the Azure section, which owns the azure-claude vs azure-openai choice).
      */
     private isStreamlinedAzure(): boolean {
@@ -77,6 +80,7 @@ export class LLMSettingsSection extends BaseSettingSection {
 
     /** Azure-first layout: connection, then one group per capability, then Advanced. */
     private renderAzureLayout(): void {
+        this.renderSetUp();
         this.renderAzureFirstToggle();
         this.renderAzureConnection();
         this.renderAzureChat();
@@ -92,6 +96,7 @@ export class LLMSettingsSection extends BaseSettingSection {
 
     /** Every other setup: provider, key and model first; the rest under Advanced. */
     private renderStandardLayout(): void {
+        this.renderSetUp();
         this.renderServiceType();
         if (this.plugin.settings.serviceType === 'local') {
             this.displayLocalSettings();
@@ -99,6 +104,7 @@ export class LLMSettingsSection extends BaseSettingSection {
             this.renderProviderDropdown();
             this.displayCloudSettings();
         }
+        if (!Platform.isMobile) this.renderLocalWizard();
         this.renderReplaceModelName();
         this.renderStandardAdvanced();
         this.containerEl.createEl('h4', { text: this.plugin.t.settings.llm.azure.usingAzureHeading });
@@ -1041,60 +1047,7 @@ export class LLMSettingsSection extends BaseSettingSection {
                         .addOptions(this.getProviderOptions())
                         .setValue(this.plugin.settings.cloudServiceType)
                         .onChange((value) => {
-                            const oldType = this.plugin.settings.cloudServiceType;
-                            const newType = value as typeof this.plugin.settings.cloudServiceType;
-
-                            // Initialize providerSettings if needed
-                            if (!this.plugin.settings.providerSettings) {
-                                this.plugin.settings.providerSettings = {};
-                            }
-
-                            // Save current API key and model to provider-specific storage before switching
-                            if (!this.plugin.settings.providerSettings[oldType]) {
-                                this.plugin.settings.providerSettings[oldType] = {};
-                            }
-                            const secretStorage = this.plugin.secretStorageService;
-                            const oldSecretId = PROVIDER_TO_SECRET_ID[oldType];
-                            const shouldPersistPlainKey = !secretStorage.isAvailable() || !oldSecretId;
-
-                            if (this.plugin.settings.cloudApiKey && shouldPersistPlainKey) {
-                                this.plugin.settings.providerSettings[oldType].apiKey = this.plugin.settings.cloudApiKey;
-                            }
-                            if (this.plugin.settings.cloudModel) {
-                                this.plugin.settings.providerSettings[oldType].model = this.plugin.settings.cloudModel;
-                            }
-
-                            this.plugin.settings.cloudServiceType = newType;
-
-                            // Restore API key and model for the new provider (if previously saved)
-                            const savedSettings = this.plugin.settings.providerSettings[newType];
-                            const newSecretId = PROVIDER_TO_SECRET_ID[newType];
-                            if (!secretStorage.isAvailable() || !newSecretId) {
-                                if (savedSettings?.apiKey) {
-                                    this.plugin.settings.cloudApiKey = savedSettings.apiKey;
-                                } else {
-                                    this.plugin.settings.cloudApiKey = '';
-                                }
-                            } else {
-                                this.plugin.settings.cloudApiKey = '';
-                            }
-
-                            this.plugin.settings.cloudEndpoint = PROVIDER_ENDPOINT[newType];
-
-                            // Restore saved model or use default
-                            if (savedSettings?.model) {
-                                this.plugin.settings.cloudModel = savedSettings.model;
-                            } else {
-                                this.plugin.settings.cloudModel = PROVIDER_DEFAULT_MODEL[newType] || PROVIDER_DEFAULT_MODEL.openai;
-                            }
-
-                            // Picking a NON-Azure provider exits Azure-first mode so the
-                            // two never diverge (else the load-time reconcile would flip
-                            // the provider back to Azure and fight the user's choice).
-                            if (this.plugin.settings.azureFirstMode && !newType.startsWith('azure')) {
-                                this.plugin.settings.azureFirstMode = false;
-                            }
-
+                            switchMainProvider(this.plugin.settings, this.plugin.secretStorageService.isAvailable(), value as AdapterType);
                             void this.plugin.saveSettings();
                             this.settingTab.display();
                         })
@@ -1231,12 +1184,6 @@ export class LLMSettingsSection extends BaseSettingSection {
             // code in Azure mode and the gaps were silent.
             this.renderProviderCapabilityBanner();
             return;
-        }
-
-        // Getting Started info box — suppressed in streamlined Azure mode
-        // (the Azure section already owns the provider guidance).
-        if (!this.isStreamlinedAzure()) {
-            this.renderGettingStartedBox(serviceType);
         }
 
         const apiKeyPlaceholder =
@@ -1423,54 +1370,22 @@ export class LLMSettingsSection extends BaseSettingSection {
             );
     }
 
-    private renderGettingStartedBox(serviceType: string): void {
-        const t = this.plugin.t.settings.llm.gettingStarted;
-        const boxEl = this.containerEl.createDiv({ cls: 'ai-organiser-settings-info' });
-
-        boxEl.createEl('strong', { text: t.title });
-
-        // Provider-specific API key guidance
-        if (serviceType === 'claude') {
-            const claudeP = boxEl.createEl('p', { cls: 'setting-item-description' });
-            claudeP.appendText(t.claudeDesc + ' ');
-            claudeP.createEl('a', {
-                text: t.apiKeyLink,
-                href: 'https://console.anthropic.com/',
-            });
-        }
-
-        // "Other providers work too" message
-        boxEl.createEl('p', {
-            text: t.otherProviders,
-            cls: 'setting-item-description'
+    /** The way to the set-up window. Coloured only while no AI can be used. */
+    private renderSetUp(): void {
+        const t = this.plugin.t.settings.llm;
+        new Setting(this.containerEl).setName(t.setUp).setDesc(t.setUpDesc).addButton((button) => {
+            button.setButtonText(t.setUpButton).onClick(() => this.plugin.openWelcome());
+            void checkMainProviderConfigured(this.plugin).then((missing) => { if (missing) button.setCta(); });
         });
-
-        // Local recommendation
-        this.renderLocalRecommendation(boxEl);
     }
 
-    private renderLocalRecommendation(parentEl: HTMLElement): void {
-        const t = this.plugin.t.settings.llm.localRecommendation;
-        const plugin = this.plugin;
-
-        const localDiv = parentEl.createDiv();
-        localDiv.addClass('ai-organiser-mt-8');
-        localDiv.addClass('ai-organiser-border-t');
-        localDiv.addClass('ai-organiser-pt-4');
-
-        localDiv.createEl('strong', { text: t.title });
-        localDiv.createEl('p', {
-            text: t.description,
-            cls: 'setting-item-description'
-        });
-
-        const wizardBtn = localDiv.createEl('button', { text: t.setupWizard });
-        wizardBtn.classList.add('mod-cta');
-        wizardBtn.addClass('ai-organiser-mt-4');
-        wizardBtn.addEventListener('click', () => { void (async () => {
-            const { LocalSetupWizardModal } = await import('../modals/LocalSetupWizardModal');
-            new LocalSetupWizardModal(plugin.app, plugin).open();
-        })(); });
+    private renderLocalWizard(): void {
+        const t = this.plugin.t.settings.llm;
+        new Setting(this.containerEl).setName(t.localWizard).setDesc(t.localWizardDesc).addButton((button) => button
+            .setButtonText(t.localWizardButton)
+            .onClick(() => {
+                void import('../modals/LocalSetupWizardModal').then((m) => new m.LocalSetupWizardModal(this.plugin.app, this.plugin).open());
+            }));
     }
 
     private renderProviderCapabilityBanner(): void {

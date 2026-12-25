@@ -3,6 +3,7 @@ import { LLMResponse, LLMServiceConfig, ConnectionTestResult, ConnectionTestErro
 import { isTruncatedResponse, TruncatedOutputError } from './adapters/truncation';
 import { getOptionCapabilities, type OptionName, type DropReason, type AdjustReason } from './llm/optionCapabilities';
 import { requestedModelName, withModelGuidance } from './modelNames/modelNotFound';
+import { AiRequestError, aiFailureOf, connectionAnswer, failureIn } from './aiFailure';
 import { BaseLLMService } from './baseService';
 import { AdapterType, createAdapter, BaseAdapter } from './adapters';
 import { ContentPart } from './adapters/types';
@@ -385,7 +386,9 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 if (signal?.aborted || (networkErr instanceof Error && networkErr.name === 'AbortError')) {
                     throw new Error('Aborted');
                 }
-                if (!await this.retryOnNetworkError(attempt, signal, onRetryStatus)) throw networkErr;
+                if (!await this.retryOnNetworkError(attempt, signal, onRetryStatus)) {
+                    throw new AiRequestError(networkErr instanceof Error ? networkErr.message : 'Unknown error', 'no-connection');
+                }
                 if (signal?.aborted) throw new Error('Aborted');
                 continue;
             }
@@ -511,74 +514,17 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         throw lastError ?? new Error('Max retries exceeded');
     }
 
-    /** Validate the parsed response body from a successful-status request —
-     *  any provider's OK response should be a non-null object. */
-    private validateConnectionTestResponse(response: import('obsidian').RequestUrlResponse): void {
-        if (response.status < 200 || response.status >= 300) {
-            this.throwConnectionTestStatusError(response);
-        }
-        const data = JSON.parse(response.text);
-        if (!data || typeof data !== 'object') {
-            throw new Error('Invalid API response format');
-        }
-    }
-
-    /** Convert a non-2xx status from the connection-test probe into a
-     *  user-facing error whose text the outer catch can classify. */
-    private throwConnectionTestStatusError(response: import('obsidian').RequestUrlResponse): never {
-        if (response.status === 401) {
-            throw new Error('Authentication failed: Invalid API key');
-        }
-        if (response.status === 404) {
-            throw new Error('API endpoint not found: Please verify the URL');
-        }
-        try {
-            const errorJson = JSON.parse(response.text);
-            throw new Error(errorJson.error?.message || errorJson.message || `HTTP error ${response.status}`);
-        } catch {
-            throw new Error(`HTTP error ${response.status}: ${response.text}`);
-        }
-    }
-
-    /** Classify a caught error into the user-facing ConnectionTestError shape. */
-    private classifyConnectionTestError(error: unknown): ConnectionTestError {
-        if (!(error instanceof Error)) {
-            return { type: "unknown", message: "Unknown error occurred during connection test" };
-        }
-        if (error.name === 'AbortError') {
-            return { type: "timeout", message: "Connection timeout: Please check your network status" };
-        }
-        if (error.message.includes('Failed to fetch')) {
-            return { type: "network", message: "Network error: Unable to reach the API endpoint" };
-        }
-        if (error.message.includes('Authentication failed')) {
-            return { type: "auth", message: "Authentication failed: Please verify your API key" };
-        }
-        if (error.message.includes('API endpoint not found') || /HTTP error 404\b/.test(error.message)) {
-            // Google + other providers return 404 when the model id in the
-            // body doesn't exist at the endpoint — single most common
-            // failure after a stale registry id.
-            const bodyDetail = error.message.replace(/^HTTP error 404:?\s*/, '');
-            const suffix = bodyDetail && bodyDetail !== error.message ? ` — ${bodyDetail}` : '';
-            return {
-                type: "network",
-                message: `API endpoint or model not found (404). Click "Refresh now" on the models card, then pick a concrete model from the dropdown.${suffix}`,
-            };
-        }
-        return { type: "unknown", message: `Error: ${error.message}` };
-    }
-
-    async testConnection(): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
-        try {
-            const response = await this.makeRequestWithRetry('Connection test', 10000);
-            this.validateConnectionTestResponse(response);
-            return { result: ConnectionTestResult.Success };
-        } catch (error) {
-            return {
-                result: ConnectionTestResult.Failed,
-                error: this.classifyConnectionTestError(error),
-            };
-        }
+    /** One small request with no text of the person, through the same adapter and Azure pacing as every other call. */
+    async testConnection(signal?: AbortSignal): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
+        const invalid = this.validateCloudConfig();
+        if (invalid) return { result: ConnectionTestResult.Failed, error: { message: invalid } };
+        return connectionAnswer(signal, () => this.pacedRequestUrl({
+            url: this.adapter.getEndpoint(),
+            method: 'POST',
+            headers: this.adapter.getHeaders(),
+            body: JSON.stringify(this.buildTagRequestBody('Connection test')),
+            throw: false,
+        }, this.getRequestTimeoutMs(), signal));
     }
 
     /**
@@ -653,7 +599,8 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             return { success: true, content, fidelity, ...(truncated ? { truncated } : {}) };
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            return { success: false, error: errorMessage, ...(error instanceof TruncatedOutputError ? { truncated: true } : {}) };
+            const failure = failureIn(error);
+            return { success: false, error: errorMessage, ...(failure ? { failure } : {}), ...(error instanceof TruncatedOutputError ? { truncated: true } : {}) };
         }
     }
 
@@ -766,7 +713,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             } catch {
                 errorMessage = `${errorMessage} - ${response.text.substring(0, 200)}`;
             }
-            throw new Error(this.explainModelError(errorMessage, response.status, response.text, requestBody));
+            throw new AiRequestError(this.explainModelError(errorMessage, response.status, response.text, requestBody), aiFailureOf(response.status, response.text));
         }
 
         const responseText = response.text;

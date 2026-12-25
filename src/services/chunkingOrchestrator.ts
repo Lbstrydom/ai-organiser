@@ -18,6 +18,7 @@
 
 import { chunkPlainTextAsync } from '../utils/textChunker';
 import { logger } from '../utils/logger';
+import type { AiFailure } from './aiFailure';
 import type { SummarizableLLMService, SummarizeOptions } from './types';
 import type { ContentAssessment, ContentType } from './contentSizePolicy';
 import { HIERARCHICAL_CHUNK_THRESHOLD } from './contentSizePolicy';
@@ -26,6 +27,7 @@ import { PromptParts, joinPromptParts } from './prompts/promptParts';
 export interface ChunkError {
     chunkIndex: number;
     error: string;
+    failure?: AiFailure;
 }
 
 export interface ChunkingResult {
@@ -182,7 +184,7 @@ async function runSingleChunk(
         if (!response.success || !response.content) {
             return {
                 ok: false,
-                errors: [{ chunkIndex: 0, error: response.error || 'Empty response' }],
+                errors: [{ chunkIndex: 0, error: response.error || 'Empty response', failure: response.failure }],
             };
         }
         const parsed = parseMapOutput(response.content);
@@ -215,7 +217,7 @@ async function executeMapPhase(
         try {
             const response = await llmService.summarizeText(prompt, callOptions);
             if (!response.success || !response.content) {
-                errors.push({ chunkIndex: i, error: response.error || 'Empty response' });
+                errors.push({ chunkIndex: i, error: response.error || 'Empty response', failure: response.failure });
                 continuationContext = undefined;
             } else {
                 const parsed = parseMapOutput(response.content);
