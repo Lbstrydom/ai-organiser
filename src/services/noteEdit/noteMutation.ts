@@ -318,9 +318,9 @@ export class NoteMutation {
         return this;
     }
 
-    /** Append a section before the trailing structural sections (or at end). */
+    /** Append a section before the trailing structural sections (or at end), standing alone: the note may end without a line break. */
     appendSection(section: string): this {
-        this.steps.push((c) => ok({ content: insertBeforeTrailingSectionsText(c, section) }));
+        this.steps.push((c) => ok({ content: spliceText(c, trailingSectionsOffset(c), section, true) }));
         return this;
     }
 
