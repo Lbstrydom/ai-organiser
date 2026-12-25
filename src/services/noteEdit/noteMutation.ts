@@ -111,42 +111,33 @@ export function ensureStructureText(content: string, enabled: boolean): string {
 export function addReferenceText(content: string, ref: SourceReference): string {
     const ensured = ensureReferencesText(content);
     const refs = findSectionInText(ensured, REFERENCES_HEADER);
-    const offset = lineStartOffset(ensured, refs.startLine);
-    const referenceText = formatSourceReference(ref) + '\n';
-    return ensured.slice(0, offset) + referenceText + ensured.slice(offset);
+    const lines = ensured.split('\n');
+    lines.splice(refs.startLine, 0, formatSourceReference(ref));
+    return lines.join('\n');
 }
 
-/**
- * Replace the main content while preserving trailing References / Pending sections.
- * Mirrors `replaceMainContent` (walks back only `---` dividers before the section).
- */
-export function replaceMainContentText(content: string, newMain: string): string {
-    const refs = findSectionInText(content, REFERENCES_HEADER);
-    const pending = findSectionInText(content, PENDING_INTEGRATION_HEADER);
-
-    let headerLine = -1;
-    if (refs.found) headerLine = refs.headerLine;
-    else if (pending.found) headerLine = pending.headerLine;
-
-    if (headerLine === -1) return newMain;
-
+/** The first line of the References and Pending sections, with the dividers above them; -1 when there is neither. */
+function trailingStartLine(content: string): number {
+    const headers = [REFERENCES_HEADER, PENDING_INTEGRATION_HEADER].map((h) => findSectionInText(content, h).headerLine).filter((n) => n !== -1);
+    if (headers.length === 0) return -1;
     const lines = content.split('\n');
-    let dividerStart = headerLine;
-    while (dividerStart > 0 && lines[dividerStart - 1].trim() === '---') {
-        dividerStart--;
-    }
-    const preserved = '\n' + lines.slice(dividerStart).join('\n');
-    return newMain + preserved;
+    // The last line of the properties looks like a divider too
+    const top = frontmatterText(content).split('\n').length - 1;
+    let start = Math.min(...headers);
+    while (start > top && lines[start - 1].trim() === '---') start--;
+    return start;
 }
 
-/** The note above its References / Pending sections, without the dividers. Mirrors `getMainContent`. */
+/** Replace the main content while preserving the trailing References / Pending sections, in whichever order they stand. */
+export function replaceMainContentText(content: string, newMain: string): string {
+    const start = trailingStartLine(content);
+    return start === -1 ? newMain : newMain + '\n' + content.split('\n').slice(start).join('\n');
+}
+
+/** The note above its References / Pending sections, without the dividers. */
 export function mainContentText(content: string): string {
-    const refs = findSectionInText(content, REFERENCES_HEADER);
-    const section = refs.found ? refs : findSectionInText(content, PENDING_INTEGRATION_HEADER);
-    if (!section.found) return content.trim();
-    const lines = content.split('\n').slice(0, section.headerLine);
-    while (lines.length > 1 && lines[lines.length - 1].trim() === '---') lines.pop();
-    return lines.join('\n').trim();
+    const start = trailingStartLine(content);
+    return (start === -1 ? content : content.split('\n').slice(0, start).join('\n')).trim();
 }
 
 /** The text of a section, without its header; '' when there is none. */
@@ -162,28 +153,37 @@ export function frontmatterText(content: string): string {
     return /^---\r?\n[\s\S]*?\n---(?:\r?\n|$)/.exec(content)?.[0] ?? '';
 }
 
-/** Put `next` in the place of `asked`, a part of the Pending section. Null when that part is not there as it was. */
 /** Whether a text names this source: the whole address, not one that only starts the same. */
 function namesLink(text: string, s: SourceReference): boolean {
     if (s.isInternal) return text.includes(`[[${s.link}]]`);
     return text.split(s.link).slice(1).some((after) => !/^[^\s)\]>"|]/.test(after));
 }
 
+/** Put `next` in the place of `asked`, a part of the Pending section. Null when that part is not there as it was. */
 function swapPendingText(content: string, asked: string, next: string): string | null {
     const at = findSectionInText(content, PENDING_INTEGRATION_HEADER);
     if (!at.found || asked === '') return null;
-    const from = lineStartOffset(content, at.startLine);
-    const to = lineStartOffset(content, at.endLine + 1) || content.length;
-    const end = to > from ? to : content.length;
-    const i = content.slice(from, end).indexOf(asked);
-    return i === -1 ? null : content.slice(0, from + i) + next + content.slice(from + i + asked.length);
+    const lines = content.split('\n');
+    const count = at.endLine + 1 - at.startLine;
+    const part = lines.slice(at.startLine, at.endLine + 1).join('\n');
+    const i = part.indexOf(asked);
+    if (i === -1) return null;
+    lines.splice(at.startLine, count, part.slice(0, i) + next + part.slice(i + asked.length));
+    return lines.join('\n');
+}
+
+/** The Pending section without the sources that were used, one by one: the part was changed meanwhile, and a source that was changed stays. */
+function withoutEntries(content: string, used: string): string {
+    for (const entry of used.split(/\n(?=### )/)) content = swapPendingText(content, entry.trim(), '') ?? content;
+    return content;
 }
 
 /** Add a source at the top of the Pending section, made when it is not there. Mirrors `addToPendingIntegration`. */
 export function addPendingText(content: string, source: PendingSource): string {
     const ensured = ensurePendingText(content);
-    const at = lineStartOffset(ensured, findSectionInText(ensured, PENDING_INTEGRATION_HEADER).startLine);
-    return ensured.slice(0, at) + formatPendingContent(source) + '\n' + ensured.slice(at);
+    const lines = ensured.split('\n');
+    lines.splice(findSectionInText(ensured, PENDING_INTEGRATION_HEADER).startLine, 0, formatPendingContent(source));
+    return lines.join('\n');
 }
 
 /** See NoteMutation.insertBlock. */
@@ -388,7 +388,7 @@ export class NoteMutation {
     /** Take what was used out of the Pending section and list its sources. What was added there meanwhile stays. */
     settlePending(used: string, sources: SourceReference[]): this {
         this.steps.push((c) => {
-            let content = swapPendingText(c, used, '') ?? c;
+            let content = swapPendingText(c, used, '') ?? withoutEntries(c, used);
             for (const s of sources) if (!namesLink(sectionText(content, REFERENCES_HEADER), s)) content = addReferenceText(content, s);
             return ok({ content });
         });

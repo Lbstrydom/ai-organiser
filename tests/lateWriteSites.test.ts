@@ -14,7 +14,6 @@ const SITES: Record<string, [count: number, why: string]> = {
     'src/commands/integrationCommands.ts': [3, 'the selection goes to Pending, and the structure is added, in the turn of the click'],
     'src/commands/highlightCommands.ts': [1, 'checks that the same words of the same note are still selected'],
     'src/commands/generateCommands.ts': [3, 'tags: only while the editor still shows the note that was tagged'],
-    'src/commands/clearCommands.ts': [1, 'after clearing the whole vault: the open note was cleared too, and is looked up in that turn'],
     'src/commands/smartNoteCommands.ts': [1, 'find resources: only while the tab still shows that note'],
     'src/services/sketch/sketchExport.ts': [1, 'the page goes into the open note only while it is that note (samePlace), else through applyNoteEdit'],
     'src/ui/modals/MermaidChatModal.ts': [3, 'only while the tab shows the window\'s own note, else writeResult'],

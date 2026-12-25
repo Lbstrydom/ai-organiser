@@ -174,18 +174,21 @@ export interface NoteTarget {
     readonly snapshot: () => EditSnapshot;
     /** The note's text in its editor, with what is not saved yet; undefined when the editor shows another note. */
     readonly openText: () => string | undefined;
+    /** `text` was put at the place that was held: what comes next goes below it. */
+    readonly after: (text: string) => void;
 }
 
 export function holdNote(app: App, view: { file: TFile | null; editor?: Editor } | null | undefined): NoteTarget | null {
     const { file, editor } = view ?? {};
     if (!file || !editor) return null;
-    const start = buildSnapshot(file.path, editor);
+    let start = buildSnapshot(file.path, editor);
     const here = (): boolean => viewOfEditor(app, editor)?.file === file;
     return {
         file,
         // A renamed note is found under its new name
         snapshot: () => (here() ? buildSnapshot(file.path, editor) : { ...start, filePath: file.path }),
         openText: () => (here() ? editor.getValue() : undefined),
+        after: (text) => { start = { ...start, baseline: '', cursorAnchor: text.trimEnd().slice(-CURSOR_ANCHOR_CHARS), selection: null }; },
     };
 }
 

@@ -38,7 +38,7 @@ import { getExtendDisplayMs } from '../../services/chat/presentationConstants';
 import { addUrlsToPendingSection } from '../../utils/pendingSection';
 import type { EditSnapshot } from '../../services/noteEdit/applyNoteEdit';
 import type { NoteMutation } from '../../services/noteEdit/noteMutation';
-import { writeResult } from '../resultWindow';
+import { textOf, writeResult } from '../resultWindow';
 const PHASE_ORDER: ResearchPhase[] = ['idle', 'searching', 'continuing', 'reviewing', 'extracting', 'synthesizing', 'done'];
 
 const HIGHLIGHT_EQUAL_RE = /==([^=][\s\S]*?)==/g;
@@ -920,7 +920,7 @@ export class ResearchModeHandler implements ChatModeHandler {
         const into = cb.getNote();
         if (!into) return;
         const urls = this.selectedUrls;
-        const doc = into.snapshot().baseline;
+        const doc = await textOf(ctx.fullPlugin, into);
         // Nothing to add: write nothing and do not report success.
         if (addUrlsToPendingSection(doc, urls) === doc) return;
         await writeResult(ctx.fullPlugin, into, urls.join('\n'), (m) => m.transform((c) => addUrlsToPendingSection(c, urls)), t.savedToPending || 'Source URLs saved to Pending section');

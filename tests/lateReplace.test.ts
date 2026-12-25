@@ -124,6 +124,12 @@ describe('improve note', () => {
         untouched(d);
         expect(askedNote(d)).toBe(`${HEAD}BETTER WORDS`);
     });
+    it('keeps Pending and References when Pending stands first', async () => {
+        const tail = '\n---\n## Pending Integration\n\nA source.\n\n---\n## References\n\nA reference.\n';
+        const d = desk(HEAD + BODY + tail);
+        await improve(d, 'replace');
+        expect(askedNote(d)).toBe(`${HEAD}BETTER WORDS${tail}`);
+    });
     it('keeps the answer in a window when it can be neither written nor copied', async () => {
         const d = desk();
         d.plugin.app.vault.getAbstractFileByPath = () => null;
@@ -207,6 +213,28 @@ describe('integrate pending content', () => {
         at.wait = () => d.type('\nA new source.\n');
         await integrate(d, 'append');
         expect(pendingOf(askedNote(d)).trim()).toBe('A new source.');
+    });
+    it.each(['merge', 'callout'])('%s: the note keeps its properties when the AI left them out, and takes the ones it gives', async (placement) => {
+        const d = desk();
+        await integrate(d, placement);
+        expect(askedNote(d).startsWith(`${HEAD}BETTER WORDS\n`)).toBe(true);
+        const e = desk();
+        at.answer = '---\ntags: [new]\n---\nBETTER WORDS';
+        await integrate(e, placement);
+        expect(askedNote(e).startsWith('---\ntags: [new]\n---\nBETTER WORDS\n')).toBe(true);
+        expect(askedNote(e)).not.toContain('garden');
+    });
+    it.each(['', '\n'])('what was used leaves Pending, also at the very end of the note (%j)', async (end) => {
+        const d = desk(ASKED.trimEnd() + end);
+        await integrate(d, 'append');
+        expect(pendingOf(askedNote(d)).trim()).toBe('');
+    });
+    it('a source that was put between two used ones stays, and the used ones leave', async () => {
+        const two = `${ASKED}\n### Source: Second (2026-01-16)\n> From: https://example.org/second\n\nMore.\n`;
+        const d = desk(two);
+        at.wait = () => { const i = d.editor.getValue().indexOf('### Source: Second'); d.editor.replaceRange('### Source: New\n\nJust added.\n\n', i, i); };
+        await integrate(d, 'append');
+        expect(pendingOf(askedNote(d)).trim()).toBe('### Source: New\n\nJust added.');
     });
     it('a source is not taken for one with a longer address', async () => {
         const d = desk(ASKED.replace('https://example.org/old', `${LINK}/two`));
@@ -309,6 +337,35 @@ describe('a result that comes from a window', () => {
         await m.handleInsert();
         expect(m.close).not.toHaveBeenCalled();
         expect(m.fireAction).not.toHaveBeenCalled();
+    });
+    it('two pictures read for a note that is no longer in front come in their own order', async () => {
+        const d = desk();
+        d.select('', ASKED.indexOf('My own'));
+        const into = holdNote(d.plugin.app, d.view);
+        d.turn();
+        for (const draftMarkdown of ['PAGE ONE', 'PAGE TWO']) await make(VisionPreviewModal, { app: d.plugin.app, plugin: d.plugin, into, draftMarkdown, fireAction: vi.fn(), close: vi.fn() }).handleInsert();
+        expect(askedNote(d)).toContain('# Asked\n\nPAGE ONE\n\nPAGE TWO\n\nMy own words.');
+    });
+    it('a diagram that is put in the same closed note again takes the place of the first', async () => {
+        const d = desk();
+        d.plugin.settings.mermaidChatGenerateAltText = false;
+        const m = new MermaidChatModal(d.plugin, d.editor, null) as any;
+        d.turn();
+        for (const code of ['graph TD\nA-->B', 'graph TD\nA-->C']) { m.currentDiagram = code; await m.applyToNote(); }
+        untouched(d);
+        expect(askedNote(d).split('```mermaid')).toHaveLength(2);
+        expect(askedNote(d)).toContain('A-->C');
+    });
+    it('quick peeks without a note are copied, and the window stays when that fails', async () => {
+        const d = desk();
+        for (const [denied, closes] of [[false, 1], [true, 0]] as const) {
+            const m = new QuickPeekModal(d.plugin, [], d.editor) as any;
+            Object.assign(m, { into: null, sources: [{ detected: { displayName: 'Page', url: LINK }, triageSummary: 'IN SHORT' }], close: vi.fn() });
+            if (denied) write.mockRejectedValueOnce(new Error('denied'));
+            await m.insertAllPeeks();
+            expect(m.close).toHaveBeenCalledTimes(closes);
+        }
+        expect(write.mock.calls[0][0]).toContain('IN SHORT');
     });
     it('a changed diagram takes the place of the old one in its own note', async () => {
         const asked = `${BODY}\n\`\`\`mermaid\ngraph TD\nA-->B\n\`\`\`\n\nAfter.\n`;

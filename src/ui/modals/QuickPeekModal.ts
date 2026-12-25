@@ -13,7 +13,7 @@ import { ensurePrivacyConsent } from '../../services/privacyNotice';
 import { openInBrowser } from '../../services/webContentService';
 import { holdEditorNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
 import { cleanupSourcesText, quickPeekText } from '../../services/noteEdit/noteMutation';
-import { writeInto, writeResult } from '../resultWindow';
+import { copyText, writeInto, writeResult } from '../resultWindow';
 import { openQuickPeekFullSummary } from '../../commands/summarizeCommands';
 
 type Phase = 'detecting' | 'extracting' | 'triaging' | 'done';
@@ -226,7 +226,7 @@ export class QuickPeekModal extends Modal {
         new ButtonComponent(actions)
             .setButtonText(t.modals.multiSource.summarizeButton)
             .onClick(() => {
-                openQuickPeekFullSummary(this.plugin, this.editor, source.detected.originalText);
+                openQuickPeekFullSummary(this.plugin, this.into, source.detected.originalText);
                 this.close();
             });
 
@@ -289,7 +289,10 @@ export class QuickPeekModal extends Modal {
 
     private async removeFromNote(source: QuickPeekSource, cardEl: HTMLElement): Promise<void> {
         const { into } = this;
-        if (!into) return;
+        if (!into) {
+            new Notice(this.plugin.t.messages.openNote);
+            return;
+        }
         // Split external URLs from vault file paths — removeProcessedSources handles each differently
         const urls = source.detected.isExternal ? [source.detected.url] : [];
         const vaultFiles = source.detected.isExternal ? [] : [source.detected.url];
@@ -329,7 +332,12 @@ export class QuickPeekModal extends Modal {
         }
 
         const text = lines.join('\n');
+        // Without a note to put it in the text is copied; the window stays when that fails too
+        if (!this.into) {
+            if (await copyText(this.plugin, text)) this.close();
+            return;
+        }
         this.close();
-        if (this.into) await writeResult(this.plugin, this.into, text, (m) => m.transform((c) => quickPeekText(c, text)), t.messages.quickPeekInserted);
+        await writeResult(this.plugin, this.into, text, (m) => m.transform((c) => quickPeekText(c, text)), t.messages.quickPeekInserted);
     }
 }

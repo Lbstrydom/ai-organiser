@@ -270,6 +270,8 @@ export class VisionPreviewModal extends Modal {
         const written = await writeInto(this.plugin, into, (m, snap) => m.insertBlock(snap, text));
         this.writing = false;
         if (!written) return;
+        // The next picture of the same note goes below this one
+        into.after(text);
         this.fireAction('insert');
         this.close();
     }

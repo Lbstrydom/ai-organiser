@@ -20,6 +20,7 @@ vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: async (...
 
 import { Notice } from 'obsidian';
 import { oneTab } from './helpers/oneTab';
+import { holdNote } from '../src/services/noteEdit/applyNoteEdit';
 import { openQuickPeekFullSummary } from '../src/commands/summarizeCommands';
 import { registerHighlightCommands } from '../src/commands/highlightCommands';
 import { editorContributions } from '../src/ui/contextMenu';
@@ -48,7 +49,7 @@ const SOURCES: [string, object, number][] = [
 ];
 
 async function summarize(d: ReturnType<typeof desk>, what: object, before = () => { /* chosen at once */ }) {
-    openQuickPeekFullSummary(d.plugin, d.editor, ASKED);
+    openQuickPeekFullSummary(d.plugin, holdNote(d.plugin.app, d.view), ASKED);
     before();
     at.choose!({ summarizeNote: false, personaId: 'p', ...what });
     // Every step here is a resolved promise; a few turns of the event loop finish them all

@@ -4,7 +4,7 @@
  */
 
 import { actionName } from '../core/actionRegistry';
-import { Editor, MarkdownView, Notice, Platform, TFile, normalizePath } from 'obsidian';
+import { MarkdownView, Notice, Platform, TFile, normalizePath } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
@@ -61,7 +61,6 @@ import type { SummaryResultAction } from '../ui/modals/SummaryResultModal';
 import {
     applyNoteEdit,
     holdNote,
-    viewOfEditor,
     type NoteTarget,
 } from '../services/noteEdit/applyNoteEdit';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
@@ -245,7 +244,7 @@ function executeSmartSummarize(
     const noteContent = view.editor.getValue();
 
     // Open multi-source modal with auto-detected sources
-    openMultiSourceModal(plugin, pdfService, view, noteContent);
+    openMultiSourceModal(plugin, pdfService, holdNote(plugin.app, view), noteContent);
 }
 
 /**
@@ -254,17 +253,11 @@ function executeSmartSummarize(
  */
 export function openQuickPeekFullSummary(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    /** The note that was peeked in, not whichever is in front by now. */
+    into: NoteTarget | null,
     sourceText: string
 ): void {
-    const pdfService = new PdfService(plugin.app);
-    // The note that was peeked in, not whichever is in front by now
-    const view = viewOfEditor(plugin.app, editor);
-    if (!view) {
-        new Notice(plugin.t.messages.pleaseOpenNote);
-        return;
-    }
-    openMultiSourceModal(plugin, pdfService, view, sourceText);
+    openMultiSourceModal(plugin, new PdfService(plugin.app), into, sourceText);
 }
 
 /**
@@ -273,11 +266,10 @@ export function openQuickPeekFullSummary(
 function openMultiSourceModal(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    view: MarkdownView,
+    /** The note this is about, from here to the last write, whatever is opened meanwhile. */
+    into: NoteTarget | null,
     noteContent: string
 ): void {
-    // The note this is about, from here to the last write, whatever is opened meanwhile
-    const into = holdNote(plugin.app, view);
     if (!into) {
         new Notice(plugin.t.messages.openNote);
         return;

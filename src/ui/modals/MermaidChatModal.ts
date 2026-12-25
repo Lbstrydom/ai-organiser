@@ -20,6 +20,7 @@ import { MermaidChangeDetector } from '../../services/mermaidChangeDetector';
 import { MermaidTemplatePickerModal } from './MermaidTemplatePickerModal';
 import {
     MermaidBlock,
+    findAllMermaidBlocks,
     resolveBlockByFingerprint,
     buildBlockFingerprint,
 } from '../../utils/mermaidUtils';
@@ -39,7 +40,7 @@ import { getServiceType, summarizeText, summarizeTextStream, pluginContext } fro
 
 import { guardActiveNote } from '../../utils/protectedGuard';
 import { holdEditorNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
-import { writeResult } from '../resultWindow';
+import { textOf, writeResult } from '../resultWindow';
 import { insertAtCursor } from '../../utils/editorUtils';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
 interface ConversationTurn {
@@ -710,7 +711,12 @@ export class MermaidChatModal extends Modal {
 
     private async applyToClosedNote(note: NoteTarget, fence: string, said: string): Promise<void> {
         const { blockFingerprint, originalStartLine } = this;
-        await writeResult(this.plugin, note, fence, (m, snap) => m.replaceLines((c) => (blockFingerprint ? resolveBlockByFingerprint(c, blockFingerprint, originalStartLine) : null), snap, fence), said);
+        const written = await writeResult(this.plugin, note, fence, (m, snap) => m.replaceLines((c) => (blockFingerprint ? resolveBlockByFingerprint(c, blockFingerprint, originalStartLine) : null), snap, fence), said);
+        if (!written) return;
+        // The next one takes the place of this one
+        const code = this.currentDiagram.slice(0, 80);
+        this.originalStartLine = findAllMermaidBlocks(await textOf(this.plugin, note)).find((b) => b.code.startsWith(code))?.startLine ?? originalStartLine;
+        this.blockFingerprint = code;
     }
 
     /** Attempt in-place replacement via fingerprint resolution. Returns true if block was found and replaced. */

@@ -21,7 +21,7 @@ import {
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, PlacementStrategy, FormatStrategy, DetailStrategy, DEFAULT_PLACEMENT_STRATEGY, DEFAULT_FORMAT_STRATEGY, DEFAULT_DETAIL_STRATEGY } from '../core/constants';
 import { getPlacementInstructions, getFormatInstructions, getDetailInstructions } from '../services/prompts/integrationPrompts';
 import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
-import { mainContentText, pendingText } from '../services/noteEdit/noteMutation';
+import { frontmatterText, mainContentText, pendingText } from '../services/noteEdit/noteMutation';
 import { textOf, writeResult } from '../ui/resultWindow';
 import { showReviewOrApply } from '../utils/reviewEditsHelper';
 import { markNoteProcessed } from '../services/metadataPostOp';
@@ -275,9 +275,11 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
                                 } else if (placement === 'append') {
                                     written = await writeResult(plugin, into, contentToInsert, (m) => m.appendSection(`\n\n${contentToInsert}\n`).settlePending(pendingContent, sources), said);
                                 } else {
-                                    // callout or merge — rewrite main content, with diff review
-                                    await showReviewOrApply(plugin, mainContent, contentToInsert, async () => {
-                                        written = await writeResult(plugin, into, contentToInsert, (m) => m.replaceMain(mainContent, contentToInsert).settlePending(pendingContent, sources), said);
+                                    // callout or merge — rewrite main content, with diff review. The note keeps its properties when the AI left them out
+                                    const properties = frontmatterText(contentToInsert) ? '' : frontmatterText(mainContent);
+                                    const rewritten = properties ? `${properties.trimEnd()}\n${contentToInsert}` : contentToInsert;
+                                    await showReviewOrApply(plugin, mainContent, rewritten, async () => {
+                                        written = await writeResult(plugin, into, contentToInsert, (m) => m.replaceMain(mainContent, rewritten).settlePending(pendingContent, sources), said);
                                     });
                                 }
 

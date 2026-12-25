@@ -34,7 +34,7 @@ export async function showResultOrInsert(
     output: string,
     doInsert: () => Promise<boolean>,
     showPreview: boolean,
-    noticeMessage?: string,
+    noticeMessage?: string | (() => string),
     title?: string
 ): Promise<SummaryResultAction | undefined> {
     if (!showPreview) {
@@ -46,7 +46,7 @@ export async function showResultOrInsert(
         if (action === 'discard') return action;
         // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
         if (action === 'cursor' && await doInsert()) {
-            new Notice(noticeMessage || plugin.t.messages.summaryInserted);
+            new Notice((typeof noticeMessage === 'function' ? noticeMessage() : noticeMessage) || plugin.t.messages.summaryInserted);
             return action;
         }
         if (await copyText(plugin, output)) return 'copy';
@@ -82,11 +82,11 @@ export async function writeResult(plugin: AIOrganiserPlugin, into: NoteTarget, t
         if (message) new Notice(message, 3000);
         return true;
     }
-    return keepText(plugin, text, () => writeInto(plugin, into, steps), said ?? plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename));
+    return keepText(plugin, text, () => writeInto(plugin, into, steps), () => writtenIn(plugin, into, said ?? plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename)));
 }
 
 /** Copy a text that could not be written; a window with another try when the clipboard refuses it. True when it was written after all. */
-export async function keepText(plugin: AIOrganiserPlugin, text: string, again: () => Promise<boolean>, said: string): Promise<boolean> {
+export async function keepText(plugin: AIOrganiserPlugin, text: string, again: () => Promise<boolean>, said: string | (() => string)): Promise<boolean> {
     if (await copyText(plugin, text)) return false;
     return await showResultOrInsert(plugin, text, again, true, said, plugin.t.modals.summaryResult.unwritten) === 'cursor';
 }

@@ -2,7 +2,6 @@ import { actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice } from 'obsidian';
 import AIOrganiserPlugin from '../main';
 import { ensureStructureIfInBatch } from './generateCommands';
-import { ensureNoteStructureIfEnabled } from '../utils/noteStructure';
 import { ClearTagsScopeModal, ClearTagsScope } from '../ui/modals/ClearTagsScopeModal';
 import { isProtectedPath, splitByProtection } from '../core/protectedPaths';
 import { plural } from '../utils/plural';
@@ -97,8 +96,5 @@ async function clearTagsForCurrentFolder(plugin: AIOrganiserPlugin): Promise<voi
 
 async function clearTagsForVault(plugin: AIOrganiserPlugin): Promise<void> {
     if (!(await plugin.clearAllNotesTags())) return; // declined, nothing allowed or failed: leave the open note alone
-    const activeView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    if (activeView?.editor) {
-        ensureNoteStructureIfEnabled(activeView.editor, plugin.settings);
-    }
+    ensureStructureIfInBatch(plugin, plugin.getNonExcludedMarkdownFiles());
 }
