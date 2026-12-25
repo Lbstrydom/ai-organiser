@@ -60,6 +60,7 @@ export class SetUpStepsModal extends Modal {
     private look: symbol | null = null;
     private shown = '';
     private busy = false;
+    private isOpen = false;
     private later: number | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly id: GuideItemId, private readonly run: (actionId: string) => void) {
@@ -67,6 +68,7 @@ export class SetUpStepsModal extends Modal {
     }
 
     onOpen(): void {
+        this.isOpen = true;
         this.contentEl.addClass('ai-organiser-set-up-steps');
         // A reload ends the plugin this list belongs to; it opens again by itself afterwards
         const life = new Component();
@@ -88,6 +90,7 @@ export class SetUpStepsModal extends Modal {
     }
 
     onClose(): void {
+        this.isOpen = false;
         this.look = null;
         this.waitForTest(false);
         for (const cleanup of this.cleanups.splice(0)) cleanup();
@@ -95,6 +98,8 @@ export class SetUpStepsModal extends Modal {
     }
 
     private async lookAgain(): Promise<void> {
+        // A step can still be saving when the list is closed
+        if (!this.isOpen) return;
         try { await this.lookAtSettings(); } catch (e) {
             logger.error('Guide', `The steps of ${this.id} could not be shown`, e);
             this.shown = '';
@@ -114,7 +119,7 @@ export class SetUpStepsModal extends Modal {
         const list = setUpSteps(this.plugin.t, { settings: this.plugin.settings, facts, existingFolders: foldersOf(this.app.vault) }, this.id, tested);
         this.waitForTest(tested !== null && tested.state !== 'worked');
         // The same as before: the person keeps their place
-        const now = JSON.stringify([list.steps, this.plugin.featureReloadPending, this.app.workspace.getActiveFile() !== null, this.canMakeNote()]);
+        const now = JSON.stringify([list.steps, this.plugin.featureReloadPending, this.app.workspace.getActiveFile() !== null, this.canMakeNote(), this.placeToGo()]);
         if (now === this.shown) return;
         this.shown = now;
         this.draw(list);

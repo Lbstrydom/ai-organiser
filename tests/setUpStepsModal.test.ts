@@ -126,6 +126,23 @@ describe('the way to a thing', () => {
         await ready.press();
         expect(ready.run).toHaveBeenCalledWith('find-embeds');
     });
+    it('sees a Drive folder that is connected while the list is open', async () => {
+        const w = await openFor('cloud-offload', { 'cloud-inventory': true, 'cloud-offload': true });
+        w.settings.cloudInventoryPairs = [{ id: 'a', driveFolderId: 'b', vaultFolder: 'C', label: '' }] as never;
+        window.dispatchEvent(new Event('focus'));
+        await settle();
+        expect(w.main()!.textContent).toBe(s.openSettings);
+    });
+    it('closed while a step is being saved, it draws nothing and waits for nothing', async () => {
+        let saved = (): void => undefined;
+        const w = await openFor('note-filing', { 'inbox-sweep': true }, {}, () => new Promise((r) => { saved = r; }));
+        await w.press();
+        w.modal.close();
+        saved();
+        await settle();
+        expect(w.settings.noteFiling).toBe(true);
+        expect(w.text()).toBe('');
+    });
     it('a job that a new installation left out is wanted now', async () => {
         const w = await openFor('youtube', {}, { aiJobsLeftOut: ['youtube', 'pdf'] });
         await w.press();

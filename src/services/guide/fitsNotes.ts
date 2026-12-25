@@ -9,7 +9,7 @@ import type { GuideItemId } from './featureGuide';
 export const LOOK_AT = 20_000;
 /** Of a long list in one property, so many. */
 const IN_A_LIST = 50;
-/** Only for a computer that stands still: then there is no order of its own. */
+/** Only for a computer that stands still: then there is no order of its own. 20,000 files on a computer slowed six times took about 45 ms. */
 const TOO_LONG_MS = 100;
 /** From here on, finding a note by its words alone gets hard. */
 const MANY_NOTES = 500;
