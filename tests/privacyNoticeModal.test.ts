@@ -12,12 +12,15 @@ vi.mock('obsidian', async (orig) => (await import('./helpers/domObsidian')).domO
 
 beforeEach(() => { installObsidianDomShims(); resetPrivacyNotice(); });
 
-function ask(provider: string): { answer: Promise<boolean>; shown: HTMLElement } {
+function ask(provider: string): { answer: Promise<boolean>; shown: HTMLElement; modal?: Modal } {
+    let modal: Modal | undefined;
     let shown: HTMLElement = document.createElement('div');
-    const open = vi.spyOn(Modal.prototype, 'open').mockImplementation(function (this: Modal) { shown = this.contentEl as unknown as HTMLElement; (this as unknown as { onOpen(): void }).onOpen(); });
+    const open = vi.spyOn(Modal.prototype, 'open').mockImplementation(function (this: Modal) { modal = this; shown = this.contentEl as unknown as HTMLElement; (this as unknown as { onOpen(): void }).onOpen(); });
+    // As Obsidian does: closing runs onClose at once.
+    vi.spyOn(Modal.prototype, 'close').mockImplementation(function (this: Modal) { (this as unknown as { onClose(): void }).onClose(); });
     const answer = ensurePrivacyConsent({ app: {} as never, t: en }, provider);
     open.mockRestore();
-    return { answer, shown };
+    return { answer, shown, modal };
 }
 
 it('names the company as the settings do, never a code', () => {
@@ -25,6 +28,12 @@ it('names the company as the settings do, never a code', () => {
         const { shown } = ask(id);
         expect(shown.textContent, id).toContain(en.modals.privacy.description.replace('{provider}', companyName(id, true)));
     }
+});
+
+it('closing it in another way is a no, so nobody waits for ever', async () => {
+    const asked = ask('gemini');
+    asked.modal?.close();
+    expect(await asked.answer).toBe(false);
 });
 
 it('is asked once: after a yes the next text goes, after a no it is asked again', async () => {

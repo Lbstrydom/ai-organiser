@@ -81,7 +81,7 @@ export async function resolveProviderProfile(plugin: AIOrganiserPlugin): Promise
             endpointHost: extractHost(endpoint),
             model: settings.localModel || '',
             keySource: 'none',
-            error: endpoint.trim() ? undefined : 'No local LLM endpoint configured. Open Settings → Your AI to add one.',
+            error: endpoint.trim() ? undefined : 'Your AI on this computer has no address yet. Open Settings → Your AI to add one.',
         };
     }
 

@@ -44,10 +44,19 @@ function getTodayKey(): string {
     return now.toISOString().slice(0, 10);
 }
 
+function isLedger(value: unknown): value is UsageLedger {
+    const { version, totals, byProvider } = (value ?? {}) as { [K in keyof UsageLedger]?: unknown };
+    const { estimatedUsd, operations } = (totals ?? {}) as { [K in keyof UsageLedger['totals']]?: unknown };
+    return typeof version === 'number' && version > 0 && Number.isFinite(estimatedUsd) && Number.isFinite(operations)
+        && typeof byProvider === 'object' && byProvider !== null;
+}
+
 export class ResearchUsageService {
     private ledger: UsageLedger;
     private readonly filePath: string;
-    private loaded = false;
+    private loading: Promise<void> | null = null;
+    /** One write after the other, so an older count never lands last. */
+    private writing: Promise<void> = Promise.resolve();
 
     constructor(
         private app: App,
@@ -58,12 +67,12 @@ export class ResearchUsageService {
         this.filePath = `${folder}/research-usage.json`;
     }
 
-    /** Ensure ledger is loaded from disk. Idempotent. */
-    async ensureLoaded(): Promise<void> {
-        if (this.loaded) return;
-        this.ledger = await this.loadLedger();
-        this.checkMonthRollover();
-        this.loaded = true;
+    /** Ensure ledger is loaded from disk, once: two operations at the same time wait for the same reading. */
+    ensureLoaded(): Promise<void> {
+        return this.loading ??= this.loadLedger().then((ledger) => {
+            this.ledger = ledger;
+            this.checkMonthRollover();
+        });
     }
 
     /** Record a single paid operation. Persists to disk after recording. */
@@ -191,15 +200,14 @@ export class ResearchUsageService {
                 return createEmptyLedger();
             }
 
-            const parsedRec = parsed as { version?: unknown } | null;
-            if (!parsedRec?.version || typeof parsedRec.version !== 'number') {
+            if (!isLedger(parsed)) {
                 // Parsed but malformed — rename to backup, start fresh
                 logger.warn('Research', 'Research usage ledger malformed, creating backup and starting fresh');
                 await this.app.vault.rename(file, this.filePath + '.bak');
                 return createEmptyLedger();
             }
 
-            return parsed as UsageLedger;
+            return parsed;
         } catch {
             // File access failure
             return createEmptyLedger();
@@ -215,7 +223,11 @@ export class ResearchUsageService {
     }
 
     /** Persist ledger to disk. */
-    private async persistLedger(): Promise<void> {
+    private persistLedger(): Promise<void> {
+        return (this.writing = this.writing.then(() => this.writeLedger()));
+    }
+
+    private async writeLedger(): Promise<void> {
         try {
             const folder = resolvePluginPath(this.settings, 'Config', 'Config');
             await ensureFolderExists(this.app.vault, folder);

@@ -460,9 +460,9 @@ export const en: Translations = {
         visualSearch: {
             description: "Find figures and charts inside linked PDFs by meaning. Pages with pictures or diagrams are read once, so that a search in words finds them.",
             consentHeading: "To search inside pictures, data goes to these services",
-            consentIndexing: "PDF page images are sent to the visual embedding service ({backend}) to build the index.",
-            consentPageText: "Matching page text snippets are sent to your active AI provider during chat and search (on by default, toggle below).",
-            consentSynthesisImages: "Rendered page images are sent to your active AI provider only if you turn on the image option below (off by default).",
+            consentIndexing: "Pictures of the PDF pages go to {backend} to make the search index.",
+            consentPageText: "The text of the pages that were found goes to your main AI in chat and search. You can turn this off below.",
+            consentSynthesisImages: "Pictures of these pages go to your main AI only when you turn that on below.",
             enableButton: "Turn on searching inside pictures",
             disableButton: "Turn off searching inside pictures",
             autoEnabled: "Searching inside pictures is on: it has what it needs.",
@@ -470,7 +470,7 @@ export const en: Translations = {
             statusEnabledNative: "Active — Cohere API (your key).",
             statusDisabled: "Searching inside pictures is off. It switches on automatically when you add a Cohere key below or verify an Azure deployment.",
             statusMissingKey: "No Cohere key set. Add a key below, or configure the Azure deployment under AI provider → Azure capabilities.",
-            statusNoDeployment: "Enter the Cohere embed v4 deployment name under AI provider → Azure capabilities.",
+            statusNoDeployment: "Fill in the name IT gave the picture search (Cohere embed v4), under Your AI, AI provider.",
             statusNoEndpoint: "The Azure AI endpoint is missing or invalid.",
             statusOff: "The visual embeddings capability is set to off under Azure capabilities.",
             statusAzureUnsupportedNoByo: "The Azure deployment rejected image input. Add a Cohere key below to use the Cohere API instead.",
@@ -482,11 +482,11 @@ export const en: Translations = {
             probeUnsupported: "Azure deployment rejected image input ({reason}).",
             probeRetry: "Could not verify image support ({reason}). Check the connection and try again.",
             byoKeyName: "Cohere API key, for searching inside pictures",
-            byoKeyDesc: "Dedicated key for page-image embeddings via the Cohere API. Never shared with text embeddings or other features.",
+            byoKeyDesc: "Used only for searching inside pictures.",
             pageTextToggle: "Send matching page text to the AI provider",
-            pageTextToggleDesc: "When a search matches a PDF page, include that page's text in the AI context. Turn off to keep visual results out of AI answers.",
+            pageTextToggleDesc: "The AI then answers with the text of the PDF pages that were found.",
             synthesisImagesToggle: "Send page images to the AI provider",
-            synthesisImagesToggleDesc: "Attach the rendered page image when your model supports vision. Off sends page text only.",
+            synthesisImagesToggleDesc: "The AI then also sees the picture of the page, when it can read pictures.",
             maxPagesLabel: "Max pages per PDF",
             maxPagesDesc: "Hard cap on figure pages embedded per attachment.",
             pptGuidance: "PowerPoint decks cannot be rendered in Obsidian — export them to PDF to make their slides searchable.",
@@ -673,6 +673,7 @@ export const en: Translations = {
             },
         },
         semanticSearch: {
+            usesKey: "Uses your key of {company}",
             description: "Find related notes by meaning, not just keywords.",
             enableSemanticSearch: {
                 name: "Search by meaning",
@@ -684,7 +685,7 @@ export const en: Translations = {
             },
             embeddingModel: {
                 name: "Model",
-                description: "Leave empty for provider default"
+                description: "Empty: the standard model of the company"
             },
             embeddingApiKey: {
                 name: "API key",
@@ -4293,7 +4294,7 @@ export const en: Translations = {
         "features-reload-failed": { message: "AI Organiser did not start again after reloading.", nextStep: "Turn AI Organiser back on under Community plugins in Obsidian settings. Your feature changes are saved." },
         "activation-reload-unsupported": { message: "The feature is on, but AI Organiser could not reload itself.", nextStep: "Reload Obsidian to finish. Your choice is saved, and the action you picked is offered when it opens." },
         "activation-reenable-failed": { message: "The feature is on, but AI Organiser did not start again after reloading.", nextStep: "Turn AI Organiser back on under Community plugins in Obsidian settings. Your choice is saved, and the action you picked is offered when it starts." },
-        "model-not-found": { message: "The provider could not find the model or deployment this request named.", nextStep: "Check the name in AI Organiser settings, or run the command Use another model everywhere to change it in every setting at once." },
+        "model-not-found": { message: "Your AI has no model with the name in your settings.", nextStep: "Check the name in the settings, under Your AI, or run Use another model everywhere. In your company's Azure it is the name that IT gave it." },
         "model-replace-unsaved": { message: "The new name could not be saved, so the settings were put back.", nextStep: "Choose Replace to try again, or close the window and run Use another model everywhere later." },
         "note-open-failed": { message: "That note could not be opened.", nextStep: "Check that it still exists, then refresh the list and try again." },
         "attachment-read-failed": { message: "This attached file could not be read, so its text is not in the chat.", nextStep: "Check that it still exists and opens, then remove it from the chat and attach it again." },

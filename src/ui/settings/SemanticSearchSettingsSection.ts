@@ -240,11 +240,10 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
 
             if (hasInheritedKey) {
                 // Key available via inheritance chain — show green status like Audio does
-                const providerName = plugin.settings.embeddingProvider.charAt(0).toUpperCase()
-                    + plugin.settings.embeddingProvider.slice(1);
+                const providerName = companyName(plugin.settings.embeddingProvider, true);
                 const statusEl = sectionEl.createDiv({ cls: 'ai-organiser-settings-status' });
                 statusEl.createEl('span', {
-                    text: `Using your ${providerName} API key`,
+                    text: t.settings.semanticSearch.usesKey.replace('{company}', () => providerName),
                     cls: 'ai-organiser-status-success'
                 });
             } else {

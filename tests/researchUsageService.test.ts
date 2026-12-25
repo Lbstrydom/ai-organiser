@@ -401,6 +401,33 @@ describe('ResearchUsageService', () => {
         });
     });
 
+    it('counts two operations that start at the same time, and writes the newest count last', async () => {
+        const month = new Date().toISOString().slice(0, 7);
+        mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
+        const kept = JSON.stringify({ version: 1, month, totals: { estimatedUsd: 1, operations: 5 }, byProvider: {}, dailyCounts: {} });
+        // A second reading would come back after the first operation was counted.
+        mockApp.vault.read.mockResolvedValueOnce(kept).mockImplementation(() => new Promise((r) => { setTimeout(() => r(kept), 10); }));
+        const slow = [20, 0];
+        const written: number[] = [];
+        mockApp.vault.modify.mockImplementation(async (_file: unknown, json: string) => {
+            await new Promise((r) => setTimeout(r, slow.shift() ?? 0));
+            written.push(JSON.parse(json).totals.operations);
+        });
+        const service = new ResearchUsageService(mockApp, settings);
+        await Promise.all([service.recordOperation('brightdata-serp'), service.recordOperation('web-unlocker')]);
+        expect(service.getLedger().totals.operations).toBe(7);
+        expect(written.at(-1)).toBe(7);
+    });
+
+    it('starts afresh from a file without totals, and keeps the old one aside', async () => {
+        mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
+        mockApp.vault.read.mockResolvedValue(JSON.stringify({ version: 1, month: new Date().toISOString().slice(0, 7) }));
+        const service = new ResearchUsageService(mockApp, settings);
+        await service.ensureLoaded();
+        expect(service.getUsageSummary()).toMatchObject({ operations: 0, status: 'ok' });
+        expect(mockApp.vault.rename).toHaveBeenCalled();
+    });
+
     // Obsidian stayed open from one month into the next: the service is loaded, and nothing paid was asked in the new month yet.
     it('does not count what was spent last month', async () => {
         vi.useFakeTimers();

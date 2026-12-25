@@ -106,8 +106,8 @@ export async function applyActivation(host: ActivationHost, plan: ActivationPlan
             host.settings.featureFlags = prevFlags;
             if (prevIntent) host.settings.pendingResume = prevIntent;
             else delete host.settings.pendingResume;
+            if (leftOut && host.settings.aiJobsLeftOut === leftOut) host.settings.aiJobsLeftOut = prevLeftOut;
         }
-        if (host.settings.aiJobsLeftOut === leftOut) host.settings.aiJobsLeftOut = prevLeftOut;
         return err('save-failed');
     } finally {
         activating.delete(host);

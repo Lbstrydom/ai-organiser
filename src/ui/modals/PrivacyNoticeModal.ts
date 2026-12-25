@@ -11,6 +11,7 @@ export class PrivacyNoticeModal extends Modal {
     private provider: string;
     private onChoice: (proceed: boolean) => void;
     private t: Translations;
+    private answer = false;
 
     constructor(
         app: App,
@@ -41,22 +42,21 @@ export class PrivacyNoticeModal extends Modal {
         const cancelBtn = buttonContainer.createEl('button', {
             text: this.t.modals.privacy.cancelButton
         });
-        cancelBtn.onclick = () => {
-            this.close();
-            this.onChoice(false);
-        };
+        cancelBtn.onclick = () => this.close();
 
         const proceedBtn = buttonContainer.createEl('button', {
             text: this.t.modals.privacy.proceedButton,
             cls: 'mod-cta'
         });
         proceedBtn.onclick = () => {
+            this.answer = true;
             this.close();
-            this.onChoice(true);
         };
     }
 
     onClose(): void {
         this.contentEl.empty();
+        // However it closes: who asked waits for an answer.
+        this.onChoice(this.answer);
     }
 }

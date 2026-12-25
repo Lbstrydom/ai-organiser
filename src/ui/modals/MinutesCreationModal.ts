@@ -1158,12 +1158,13 @@ export class MinutesCreationModal extends Modal {
 
             const btnRow = modal.contentEl.createDiv({ cls: 'modal-button-container' });
             btnRow.createEl('button', { text: t?.['cancelLabel'] || 'Cancel' })
-                .addEventListener('click', () => { modal.close(); resolve(false); });
+                .addEventListener('click', () => modal.close());
             const proceedBtn = btnRow.createEl('button', {
                 text: t?.['proceedAnyway'] || 'Proceed anyway',
                 cls: 'mod-warning'
             });
-            proceedBtn.addEventListener('click', () => { modal.close(); resolve(true); });
+            // The answer first: closing answers no.
+            proceedBtn.addEventListener('click', () => { resolve(true); modal.close(); });
 
             modal.onClose = () => resolve(false);
             modal.open();

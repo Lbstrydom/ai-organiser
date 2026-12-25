@@ -673,7 +673,7 @@ export async function checkMainProviderConfigured(
 
     if (settings.serviceType === 'local') {
         if (!settings.localEndpoint?.trim()) {
-            return 'No local LLM endpoint configured. Open Settings → Your AI to add one.';
+            return 'Your AI on this computer has no address yet. Open Settings → Your AI to add one.';
         }
         return null;
     }

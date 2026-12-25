@@ -603,6 +603,7 @@ export interface Translations {
             };
         };
         semanticSearch: {
+            usesKey: string;
             description: string;
             enableSemanticSearch: {
                 name: string;

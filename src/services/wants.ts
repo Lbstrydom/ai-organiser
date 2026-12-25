@@ -113,9 +113,14 @@ export interface WantHost {
 }
 
 /** Store the changed ticks in one write, worked out from the settings of this moment. A failed write leaves them as they were. */
+const saving = new WeakSet<object>();
+
 export async function saveWants(host: WantHost, before: ReadonlySet<WantId>, after: ReadonlySet<WantId>): Promise<Result<'same' | 'saved' | 'reload'>> {
     const { settings } = host;
     if (WANT_IDS.every((id) => before.has(id) === after.has(id))) return ok('same');
+    // One at a time: the plan of a second one would hold what the first can still take back.
+    if (saving.has(settings)) return err('setting-not-saved');
+    saving.add(settings);
     const was = settings.aiJobsLeftOut;
     const { flags, leftOut, switches } = planWants(settings, before, after);
     settings.aiJobsLeftOut = leftOut;
@@ -124,7 +129,7 @@ export async function saveWants(host: WantHost, before: ReadonlySet<WantId>, aft
         else await host.saveSettings();
         // It puts the old flags back by itself when they could not be stored.
         if (!switches || settings.featureFlags === flags) return ok(switches ? 'reload' : 'saved');
-    } catch { /* told below */ }
+    } catch { /* told below */ } finally { saving.delete(settings); }
     // Only what is still ours: something else can have been set meanwhile.
     if (settings.aiJobsLeftOut === leftOut) settings.aiJobsLeftOut = was;
     return err('setting-not-saved');

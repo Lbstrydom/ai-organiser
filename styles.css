@@ -9575,6 +9575,15 @@
     overflow-wrap: anywhere;
 }
 
+/* The buttons go under the text when both do not fit, as on a tablet held upright. */
+.ai-organiser-your-ai .setting-item {
+    flex-wrap: wrap;
+}
+
+.ai-organiser-your-ai .setting-item-info {
+    flex: 1 1 20em;
+}
+
 /* The field and its buttons under the text: beside it, the text has no room. */
 .ai-organiser-your-ai-key {
     flex-wrap: wrap;
@@ -9603,10 +9612,6 @@
 }
 
 @media (max-width: 600px) {
-    .ai-organiser-your-ai .setting-item {
-        flex-wrap: wrap;
-    }
-
     .ai-organiser-your-ai .setting-item-control {
         flex-wrap: wrap;
         justify-content: flex-start;
