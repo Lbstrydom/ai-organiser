@@ -31,14 +31,15 @@ export async function drawPage(plugin: AIOrganiserPlugin, tab: AIOrganiserSettin
     drawNeeds(plugin, tab, el, page, look, first);
     for (const id of page.sections) await drawSection(plugin, tab, el, id, page.id === 'privacy');
     for (const id of page.folds) await drawFold(plugin, tab, el, id);
-    if (page.id === 'tasks' || page.id === 'files') renderIntegrationStatusRow(el, plugin, () => tab.display());
 
     const isOn = (id: FeatureId): boolean => isFeatureEnabled(settings, id);
     for (const { feature, sections } of page.cards.filter((card) => isOn(card.feature))) {
         const card = el.createDiv({ cls: 'ai-organiser-settings-card', attr: { 'data-feature-id': feature } });
         drawSwitch(plugin, card, feature, true, look);
-        for (const id of sections) await drawSection(plugin, tab, card, id, sections.length > 1);
+        // A section with the name of its own switch needs no second heading.
+        for (const id of sections) await drawSection(plugin, tab, card, id, sections.length > 1 && SETTINGS_SECTIONS[id].title(t) !== t.features[feature].label);
     }
+    if (page.id === 'tasks' || page.id === 'files') renderIntegrationStatusRow(el, plugin, () => tab.display());
     const off = page.cards.filter((card) => !isOn(card.feature));
     if (off.length === 0) return;
     el.createEl('h3', { text: p.also });

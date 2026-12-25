@@ -21,6 +21,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     /** The redraw now running, and whether another was asked for while it ran. */
     private rendering: Promise<void> | null = null;
     private redrawWanted = false;
+    /** The person left while the page was being drawn: that drawing stops. */
+    private left = false;
     /** What the next drawing brings into view. */
     private target: Place | null = null;
     /** The page that was drawn last, so that a new one starts at its top. */
@@ -33,6 +35,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
 
     /** Leaving the settings ends a search; the next visit starts on the first page. */
     hide(): void {
+        this.left = true;
+        this.redrawWanted = false;
         this.finder.end();
         // A key that is still being asked is not stored after the person left.
         this.yourAi.run?.abort();
@@ -80,6 +84,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
 
     /** The same, to be waited for: a change of the features is done when the page shows it. */
     render(): Promise<void> {
+        this.left = false;
         // The page is drawn across awaits, so two at once would draw every section twice.
         if (this.rendering) {
             this.redrawWanted = true;
@@ -100,6 +105,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         const { containerEl, plugin } = this;
         // Read before anything is taken away, so that the page does not blink.
         const look = await lookAtAi(plugin);
+        if (this.left) return;
         const { page: id } = this;
         const page = SETTINGS_PAGES.find((p) => p.id === id);
         const same = this.drawn === id;
@@ -117,6 +123,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
             drawHome(plugin, this, body, look, Platform.isMobile);
             this.finder.draw(search, body);
         }
+        if (this.left) return;
         this.drawn = id;
 
         // Without a focus inside, the arrow keys do not scroll the page. A section that put the focus where the person was working keeps it.

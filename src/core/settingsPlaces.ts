@@ -25,7 +25,7 @@ export const PLACES: readonly (SettingsPage & { readonly id: PlaceId })[] = [
     place('notes', 'file-text',
         card('summarize', 'summarization'), card('tagging', 'tagging'), card('translate'), card('smart-note'), card('digitisation', 'sub-digitisation'),
         card('sketch', 'sub-sketch'), card('quick-peek'), card('flashcards'), card('bases', 'sub-bases')),
-    place('meetings', 'mic', card('minutes', 'sub-audio', 'meeting-minutes'), card('plaud-import', 'sub-plaud-import')),
+    place('meetings', 'mic', card('minutes', 'meeting-minutes', 'sub-audio'), card('plaud-import', 'sub-plaud-import')),
     place('tasks', 'inbox',
         card('inbox-sweep', 'sub-inbox-sweep'), card('capture-inbox', 'sub-capture-inbox'), card('google-tasks-export', 'sub-google-tasks', 'sub-projects')),
     place('files', 'folder',

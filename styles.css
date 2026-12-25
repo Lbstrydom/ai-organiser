@@ -4301,6 +4301,16 @@
 }
 .ai-organiser-settings-needs { background: var(--background-secondary); }
 .ai-organiser-settings-doors:empty { display: none; }
+/* One look for headings, texts and rows: all start at the same edge, and rows in a card are lines and no boxes in a box. */
+.ai-organiser-settings :is(h1, h2, h3, h4) { padding-inline: 0; }
+.ai-organiser-settings .setting-item-control select { max-width: 20rem; }
+:is(.ai-organiser-settings-card, .ai-organiser-settings-also, .ai-organiser-settings-needs) .setting-item {
+    margin: 0;
+    padding-inline: 0;
+    border-radius: 0;
+    background: none;
+}
+:is(.ai-organiser-settings-card, .ai-organiser-settings-also, .ai-organiser-settings-needs) .setting-item + .setting-item { border-top: 1px solid var(--background-modifier-border); }
 .ai-organiser-settings button.ai-organiser-settings-door {
     display: flex;
     align-items: center;

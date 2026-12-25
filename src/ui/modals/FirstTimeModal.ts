@@ -21,7 +21,7 @@ import {
 import { WANT_GROUPS, WANTS, type WantGroup, type WantId } from '../../services/wants';
 import { logger } from '../../utils/logger';
 import { extractHost, isLikelyLocalEndpoint } from '../../utils/smallHelpers';
-import { listen, nameContainer } from '../utils/domUtils';
+import { listen, nameByHeading } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
 import { AzureConfigImportModal } from './AzureConfigImportModal';
 
@@ -216,8 +216,7 @@ export class FirstTimeModal extends Modal {
             this.body.createEl('p', { text: help.ticks });
             for (const group of Object.keys(WANT_GROUPS) as WantGroup[]) {
                 const list = this.body.createDiv({ attr: { role: 'group' } });
-                nameContainer(list, groups[group]);
-                list.createEl('h3', { text: groups[group] });
+                nameByHeading(list, list.createEl('h3', { text: groups[group] }));
                 for (const id of WANT_GROUPS[group]) {
                     const label = list.createEl('label', { cls: 'ai-organiser-first-time-tick' });
                     const box = label.createEl('input', { type: 'checkbox' });

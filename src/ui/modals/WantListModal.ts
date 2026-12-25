@@ -12,8 +12,8 @@ import { resolveEnable } from '../../services/featureService';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { setupNeeds } from '../../services/setupNeeds';
 import { planWants, saveWants, wantAlso, WANT_GROUPS, WANTS, wantsOn, type WantGroup, type WantId } from '../../services/wants';
-import { openSettingsPage } from '../../utils/noticeUtils';
-import { nameContainer } from '../utils/domUtils';
+import { openSettingsPage, settingsPageReopener } from '../../utils/noticeUtils';
+import { nameByHeading } from '../utils/domUtils';
 
 export class WantListModal extends Modal {
     private readonly before: ReadonlySet<WantId>;
@@ -54,8 +54,7 @@ export class WantListModal extends Modal {
     private draw(list: HTMLElement, facts: AiFacts | null): void {
         for (const group of Object.keys(WANT_GROUPS) as WantGroup[]) {
             const box = list.createDiv({ attr: { role: 'group' } });
-            nameContainer(box, this.t.groups[group]);
-            box.createEl('h3', { text: this.t.groups[group] });
+            nameByHeading(box, box.createEl('h3', { text: this.t.groups[group] }));
             for (const id of WANT_GROUPS[group]) this.drawTick(box, id, this.needText(id, facts));
         }
         list.querySelector<HTMLElement>('input')?.focus();
@@ -85,7 +84,7 @@ export class WantListModal extends Modal {
         const { features, job } = WANTS[id];
         const answer = job && facts ? answerJob(job, facts) : null;
         const flags = features.reduce((now, feature) => resolveEnable(now, feature).flags, settings.featureFlags);
-        const steps = setupNeeds({ ...settings, featureFlags: flags }, Platform.isMobile).filter((need) => features.includes(need.feature));
+        const steps = setupNeeds({ ...settings, featureFlags: flags }, Platform.isMobile, features);
         const also = wantAlso(settings, id);
         return [
             answer && !answer.now ? jobNeedText(t, answer) : '',
@@ -128,8 +127,8 @@ export class WantListModal extends Modal {
         if (saved.value === 'saved') { new Notice(t.yourAi.saved); return; }
         const failed = formatGuidance(describeError(t, 'features-reload-failed'));
         const { plugin } = this;
-        // After the reload the person sees what the new ticks still need.
-        const reload = reloadSelf(this.app, plugin.manifest.id, failed, undefined, () => openSettingsPage(plugin, null));
+        // After the reload the person sees what the new ticks still need; not when they closed the settings meanwhile.
+        const reload = reloadSelf(this.app, plugin.manifest.id, failed, undefined, settingsPageReopener(plugin) ?? (() => openSettingsPage(plugin, null)));
         if (!reload.ok) new Notice(formatGuidance(describeError(t, 'features-reload-unsupported')), 8000);
     }
 }

@@ -110,6 +110,11 @@ describe('steps that only the person can do', () => {
     it('what only a computer can do is not asked for on a phone', () => {
         expect(steps(settings({ featureFlags: all(true) as never }), true)).not.toContain('claude-folder');
     });
+    it('a step that two features share is also said when only the second is asked about', () => {
+        const s = settings({ featureFlags: all(true) as never, sweepInboxFolders: [] });
+        expect(setupNeeds(s, false, ['capture-inbox'])).toEqual([{ step: 'inbox-folders', feature: 'capture-inbox' }]);
+        expect(setupNeeds(s, false, ['translate'])).toEqual([]);
+    });
     it('names the feature that is on: the capture inbox alone also needs its folders', () => {
         const flags = { ...all(false), 'capture-inbox': true };
         const s = settings({ featureFlags: flags as never, sweepInboxFolders: [] });

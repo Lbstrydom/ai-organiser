@@ -542,11 +542,8 @@ export interface Translations {
             globalMemoryCountEmpty: string;
             presentationOutputFolderTitle: string;
             presentationOutputFolderDesc: string;
-            presentationBrandGuidelinesTitle: string;
-            presentationBrandGuidelinesDesc: string;
             groundWebSearchTitle: string;
             groundWebSearchDesc: string;
-            brandConfigMoved: string;
         };
         brand: {
             title: string;

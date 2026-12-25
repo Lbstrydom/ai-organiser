@@ -8,6 +8,7 @@ import { SETTINGS_PAGES, sectionsOf, type SettingsPageId } from '../../core/sett
 import type AIOrganiserPlugin from '../../main';
 import { isFeatureEnabled } from '../../services/featureService';
 import { WANT_IDS, WANTS } from '../../services/wants';
+import { logger } from '../../utils/logger';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { sectionTexts } from './sectionTexts';
 import { drawDoor, drawSection } from './settingsParts';
@@ -99,7 +100,13 @@ export class SettingsFinder {
             return;
         }
         this.index ??= settingsIndex(this.plugin, this.tab, el.ownerDocument);
-        const index = await this.index;
+        const reading = this.index;
+        const index = await reading.catch((error: unknown) => {
+            logger.error('Settings', 'The settings could not be read for the search', error);
+            // The next letter tries again.
+            if (this.index === reading) this.index = null;
+            return [];
+        });
         // Newer letters, or another page: that search draws itself.
         if (query !== this.query.trim() || !el.isConnected) return;
         const t = this.plugin.t.settingsSearch;

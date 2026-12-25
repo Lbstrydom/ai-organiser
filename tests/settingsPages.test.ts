@@ -42,6 +42,22 @@ beforeAll(() => {
 });
 beforeEach(() => { document.body.replaceChildren(); recordedSettings.length = 0; });
 
+describe('leaving the settings', () => {
+    it('while a page is still being drawn: it stops, takes no focus, and the next visit draws the first page', async () => {
+        const { tab, el, show } = await open();
+        await show('notes');
+        const elsewhere = document.body.appendChild(document.createElement('input'));
+        tab.go('making');
+        tab.hide();
+        elsewhere.focus();
+        await flushRender();
+        expect(document.activeElement).toBe(elsewhere);
+        await tab.render();
+        await flushRender();
+        expect(el.querySelector('h2')!.textContent).toBe(p.home.uses);
+    });
+});
+
 describe('nothing is lost', () => {
     it('every setting of the old page is on one of the pages, in its section', async () => {
         const before = JSON.parse(fs.readFileSync('tests/fixtures/settings-rows-before.json', 'utf8')) as Record<string, string[]>;
@@ -56,7 +72,8 @@ describe('nothing is lost', () => {
         // Moved on purpose: what asks before it changes a note stands with the privacy settings.
         now['sub-interface'].push(...now['sub-privacy']);
         const lost = Object.entries(before).flatMap(([id, rows]) => rows.filter((row) => !now[id]?.includes(row)).map((row) => `${id}: ${row}`));
-        expect(lost).toEqual([]);
+        // A line without a control: it only said that the brand has a section of its own. The search still answers to its name.
+        expect(lost).toEqual(['sub-pres-models: Brand guidelines path']);
     }, 60000);
 
     it('every row that is put behind "More options" is drawn under that name', async () => {

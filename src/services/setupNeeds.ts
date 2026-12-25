@@ -20,10 +20,10 @@ const STEPS: ReadonlyArray<readonly [step: SetupStep, features: readonly Feature
     ['share-folders', ['ai-workspaces'], (s) => none(s.aiShareFolders)],
 ];
 
-/** Each step once, at the first feature that needs it. A step that only a computer can do is not asked for on a phone. */
-export function setupNeeds(settings: Read, isMobile: boolean): SetupNeed[] {
+/** Each step once, at the first feature that needs it (of `among`, when only those are asked about). A step that only a computer can do is not asked for on a phone. */
+export function setupNeeds(settings: Read, isMobile: boolean, among?: readonly FeatureId[]): SetupNeed[] {
     return STEPS.flatMap(([step, features, open, desktop]) => {
-        const feature = features.find((id) => isFeatureEnabled(settings, id));
+        const feature = features.find((id) => (!among || among.includes(id)) && isFeatureEnabled(settings, id));
         return feature && !(desktop && isMobile) && open(settings) ? [{ step, feature }] : [];
     });
 }

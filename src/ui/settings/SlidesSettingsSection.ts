@@ -117,11 +117,6 @@ export class SlidesSettingsSection extends BaseSettingSection {
             'Presentations',
         );
 
-        // Brand path moved to the dedicated Brand section (Plan B). Leave a pointer.
-        new Setting(containerEl)
-            .setName(chat.presentationBrandGuidelinesTitle)
-            .setDesc(chat.brandConfigMoved);
-
         // Export-engine toggle retired (2026-06): the structured-IR engine is
         // now the only path (legacy HTML generation is being removed). Any
         // stored 'html-legacy' value is coerced to 'structured-ir' on load by
