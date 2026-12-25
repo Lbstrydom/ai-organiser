@@ -92,10 +92,7 @@ export class ResearchSettingsSection extends BaseSettingSection {
 
         // Whether it works, and what is missing, is said in one place.
         const works = new Setting(this.containerEl).setName(this.plugin.t.aiJobs.names['web-research'])
-            .addButton((b) => b.setButtonText(this.plugin.t.yourAi.title).onClick(() => {
-                this.settingTab.revealSubSection('your-ai', 'your-ai');
-                this.settingTab.display();
-            }));
+            .addButton((b) => b.setButtonText(this.plugin.t.yourAi.title).onClick(() => this.settingTab.go('your-ai')));
         void readAiFacts(this.plugin).then((facts) => {
             works.setDesc(facts.ok ? jobNeedText(this.plugin.t, answerJob('web-research', facts.value)) : formatGuidance(describeError(this.plugin.t, facts.error)));
         });

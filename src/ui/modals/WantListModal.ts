@@ -1,0 +1,135 @@
+/**
+ * "What do you want to do?": one list of ticks. Shown once to a new user after the first summary, and at any time from "More you can do" in the settings.
+ * Beside each tick stands what it still needs. Nothing is written before the button, and only what was changed is.
+ */
+import { App, ButtonComponent, Modal, Notice, Platform } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { readAiFacts } from '../../services/aiJobFacts';
+import { answerJob, jobNeedText, type AiFacts } from '../../services/aiJobs';
+import { desktopOnlyFeature } from '../../services/featureActivation';
+import { resolveEnable } from '../../services/featureService';
+import { reloadSelf } from '../../services/pluginLifecycle';
+import { setupNeeds } from '../../services/setupNeeds';
+import { planWants, saveWants, wantAlso, WANT_GROUPS, WANTS, wantsOn, type WantGroup, type WantId } from '../../services/wants';
+import { openSettingsPage } from '../../utils/noticeUtils';
+import { nameContainer } from '../utils/domUtils';
+
+export class WantListModal extends Modal {
+    private readonly before: ReadonlySet<WantId>;
+    private readonly ticked: Set<WantId>;
+    private readonly t: AIOrganiserPlugin['t']['settingsPages']['wants'];
+    private confirm!: HTMLElement;
+    private button!: ButtonComponent;
+    private busy = false;
+    /** The person read what else goes off, for exactly these ticks. */
+    private readFor = '';
+
+    /** `also`: ticks from "Help me choose", set for the person but not yet done. */
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, also: ReadonlySet<WantId> = new Set()) {
+        super(app);
+        this.t = plugin.t.settingsPages.wants;
+        this.before = wantsOn(plugin.settings);
+        this.ticked = new Set([...this.before, ...also]);
+    }
+
+    onOpen(): void {
+        this.titleEl.setText(this.t.title);
+        this.contentEl.addClass('ai-organiser-wants');
+        this.contentEl.createEl('p', { text: this.t.intro });
+        const list = this.contentEl.createDiv();
+        this.confirm = this.contentEl.createDiv({ attr: { role: 'status' } });
+        const buttons = this.contentEl.createDiv({ cls: 'ai-organiser-setup-buttons' });
+        new ButtonComponent(buttons).setButtonText(this.t.close).onClick(() => this.close());
+        this.button = new ButtonComponent(buttons).setCta().onClick(() => void this.save());
+        this.changed();
+        // The list stands without the keys as well: then it does not say what the AI needs.
+        void readAiFacts(this.plugin).then((facts) => this.draw(list, facts.ok ? facts.value : null), () => this.draw(list, null));
+    }
+
+    onClose(): void {
+        this.contentEl.empty();
+    }
+
+    private draw(list: HTMLElement, facts: AiFacts | null): void {
+        for (const group of Object.keys(WANT_GROUPS) as WantGroup[]) {
+            const box = list.createDiv({ attr: { role: 'group' } });
+            nameContainer(box, this.t.groups[group]);
+            box.createEl('h3', { text: this.t.groups[group] });
+            for (const id of WANT_GROUPS[group]) this.drawTick(box, id, this.needText(id, facts));
+        }
+        list.querySelector<HTMLElement>('input')?.focus();
+    }
+
+    private drawTick(box: HTMLElement, id: WantId, need: string): void {
+        const label = box.createEl('label', { cls: 'ai-organiser-first-time-tick' });
+        const tick = label.createEl('input', { type: 'checkbox' });
+        tick.checked = this.ticked.has(id);
+        const texts = label.createSpan();
+        texts.createSpan({ text: this.t.names[id] });
+        if (need) texts.createDiv({ text: need, cls: 'ai-organiser-settings-door-open' });
+        // On a phone, what only a computer can do is no choice; one that is on stays as it is.
+        tick.disabled = this.computerOnly(id);
+        tick.addEventListener('change', () => { if (tick.checked) this.ticked.add(id); else this.ticked.delete(id); this.changed(); });
+    }
+
+    private computerOnly(id: WantId): boolean {
+        const { features } = WANTS[id];
+        return Platform.isMobile && features.length > 0 && features.every(desktopOnlyFeature);
+    }
+
+    /** What stands between a tick and the result, as it is now. */
+    private needText(id: WantId, facts: AiFacts | null): string {
+        const { t, settings } = this.plugin;
+        if (this.computerOnly(id)) return t.settingsPages.computerOnly;
+        const { features, job } = WANTS[id];
+        const answer = job && facts ? answerJob(job, facts) : null;
+        const flags = features.reduce((now, feature) => resolveEnable(now, feature).flags, settings.featureFlags);
+        const steps = setupNeeds({ ...settings, featureFlags: flags }, Platform.isMobile).filter((need) => features.includes(need.feature));
+        const also = wantAlso(settings, id);
+        return [
+            answer && !answer.now ? jobNeedText(t, answer) : '',
+            ...steps.map((need) => t.settingsPages.needs[need.step].short),
+            id === 'kindle' && !this.before.has(id) ? this.t.kindle : '',
+            also.length > 0 ? this.t.also.replace('{features}', also.map((other) => t.features[other].label).join(', ')) : '',
+        ].filter(Boolean).join(' · ');
+    }
+
+    private changed(): void {
+        this.confirm.empty();
+        const { switches } = planWants(this.plugin.settings, this.before, this.ticked);
+        this.button.setButtonText(switches ? this.t.reload : this.t.done);
+    }
+
+    private async save(): Promise<void> {
+        if (this.busy) return;
+        const { t, settings } = this.plugin;
+        const plan = planWants(settings, this.before, this.ticked);
+        const key = [...this.ticked].sort().join();
+        if (plan.alsoOff.length > 0 && this.readFor !== key) {
+            this.readFor = key;
+            this.confirm.empty();
+            this.confirm.createEl('p', { text: this.t.alsoOff.replace('{features}', plan.alsoOff.map((id) => t.features[id].label).join(', ')), cls: 'mod-warning' });
+            this.button.setButtonText(this.t.reload);
+            return;
+        }
+        this.busy = true;
+        this.button.setDisabled(true);
+        const saved = await saveWants(this.plugin, this.before, this.ticked);
+        this.busy = false;
+        if (!saved.ok) {
+            this.button.setDisabled(false);
+            this.confirm.empty();
+            this.confirm.createEl('p', { text: formatGuidance(describeError(t, saved.error)), cls: 'mod-warning' });
+            return;
+        }
+        this.close();
+        if (saved.value === 'same') return;
+        if (saved.value === 'saved') { new Notice(t.yourAi.saved); return; }
+        const failed = formatGuidance(describeError(t, 'features-reload-failed'));
+        const { plugin } = this;
+        // After the reload the person sees what the new ticks still need.
+        const reload = reloadSelf(this.app, plugin.manifest.id, failed, undefined, () => openSettingsPage(plugin, null));
+        if (!reload.ok) new Notice(formatGuidance(describeError(t, 'features-reload-unsupported')), 8000);
+    }
+}

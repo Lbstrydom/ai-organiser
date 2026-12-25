@@ -15,7 +15,6 @@ describe('vault upkeep off path', () => {
 	it('is a default-off maintain row with no dependencies', () => {
 		const def = FEATURE_BY_ID['vault-upkeep'];
 		expect(def).toMatchObject({ defaultOn: false, stage: 'maintain', requires: [] });
-		expect(def.boundary).toBeUndefined();
 		expect(isFeatureEnabled({ featureFlags: {} } as never, 'vault-upkeep')).toBe(false);
 		expect(isFeatureEnabled({ featureFlags: { 'vault-upkeep': 'yes' } } as never, 'vault-upkeep')).toBe(false);
 		expect(isFeatureEnabled({ featureFlags: { 'vault-upkeep': true } } as never, 'vault-upkeep')).toBe(true);

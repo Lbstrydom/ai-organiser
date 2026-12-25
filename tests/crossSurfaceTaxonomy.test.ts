@@ -1,16 +1,15 @@
 /**
  * Cross-surface taxonomy consistency — THE drift-killer (unified-feature-taxonomy plan §9).
  *
- * Asserts the Features settings projection and the Command Picker are both derivable from
- * ONE declared dataset (the workflow-stage vocabulary + per-feature/per-action `stage` +
- * `boundary`).
+ * Asserts that the Command Picker is derivable from ONE declared dataset (the workflow-stage vocabulary + per-feature/per-action `stage`). Where a feature
+ * stands in the settings is checked in `settingsPlaces.test.ts`.
  *
  * Contract revision (docs/plans/navigation-discoverability.md, decision 8): the picker's top
  * level is now its sections, not the stages. The old "leaf stage === top-level category id"
  * assertion is replaced by "every All actions row's stage chip shows its declared stage", and
  * "every top-level category is a section". The vocabulary, override and completeness checks
  * are unchanged. Every place the two surfaces differ must trace to a DECLARED field
- * (`core` / `boundary∋'external-account'` / an enumerated `leaf.stage` override / the
+ * (an enumerated `leaf.stage` override / the
  * `pinned` cross-cut) — never to an un-mirrored hand-edit. If this test fails, the two
  * menus have drifted.
  */
@@ -19,7 +18,6 @@ import { describe, it, expect } from 'vitest';
 import { buildCommandCategories, PICKER_SECTION_IDS, type PickerCommand, type CommandCategory } from '../src/ui/modals/CommandPickerModal';
 import { buildVisibleItems, stageChipFor } from '../src/ui/modals/commandPickerViewModel';
 import { ACTIONS } from '../src/core/actionRegistry';
-import { projectSettingsGroups } from '../src/services/featureProjection';
 import { FEATURE_REGISTRY, FEATURE_BY_ID, SECTION_FEATURE, SECTION_HOSTED_FEATURES } from '../src/core/features';
 import { WORKFLOW_STAGES } from '../src/core/workflowStages';
 import { en } from '../src/i18n/en';
@@ -127,20 +125,10 @@ describe('cross-surface taxonomy — declared divergences only (no un-mirrored h
         expect(new Set(Object.keys(DECLARED_OVERRIDES))).toEqual(actual);
     });
 
-    it('the settings Integrations float is driven ONLY by external-account boundary', () => {
-        const groups = projectSettingsGroups(FEATURE_REGISTRY);
-        const integ = groups.find(g => g.groupKind === 'integrations');
-        const integIds = (integ?.features ?? []).map(f => f.id).sort();
-        expect(integIds).toEqual(['cloud-inventory', 'google-tasks-export', 'kindle', 'newsletter']);
-        // The local tools must NOT float, even though they relate to external products.
-        for (const id of ['bases', 'notebooklm'] as const) {
-            expect((FEATURE_BY_ID[id].boundary ?? []).includes('external-account')).toBe(false);
-        }
-    });
 });
 
 describe('cross-surface taxonomy — shared labels', () => {
-    it('stage chips and filters are labelled from t.workflowStages.* (same SSOT as settings)', () => {
+    it('stage chips and filters are labelled from t.workflowStages.* (one source)', () => {
         for (const stage of STAGES) expect(typeof en.workflowStages[stage as keyof typeof en.workflowStages]).toBe('string');
     });
 });

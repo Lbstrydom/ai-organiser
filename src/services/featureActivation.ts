@@ -34,7 +34,7 @@ export interface ActivationPlan {
 }
 
 /** Every action of `feature` is desktop-only: on a phone there is nothing to turn on. */
-function desktopOnlyFeature(feature: FeatureId): boolean {
+export function desktopOnlyFeature(feature: FeatureId): boolean {
     const own = ACTIONS.filter((a) => a.feature === feature);
     return own.length > 0 && own.every((a) => a.platform === 'desktop');
 }

@@ -11,16 +11,17 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { DEFAULT_SETTINGS } from '../../core/settings';
 import type { AdapterType } from '../../services/adapters';
 import { aiFailureText } from '../../services/aiFailure';
-import { adviseStart, doneHere, START_JOBS } from '../../services/aiAdvice';
+import { adviseStart, doneHere } from '../../services/aiAdvice';
 import { companyName, mainAiName, type AiJobId } from '../../services/aiJobs';
 import { checkMainProviderConfigured } from '../../services/apiKeyHelpers';
 import { companyByShape, KEY_PAGES } from '../../services/keyCompany';
 import {
     azureCandidates, checkMainAi, findLocal, keyCandidate, keyCompanies, ownServerCandidate, useMainAi, type CheckFailure, type MainAi,
 } from '../../services/mainAi';
+import { WANT_GROUPS, WANTS, type WantGroup, type WantId } from '../../services/wants';
 import { logger } from '../../utils/logger';
 import { extractHost, isLikelyLocalEndpoint } from '../../utils/smallHelpers';
-import { listen } from '../utils/domUtils';
+import { listen, nameContainer } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
 import { AzureConfigImportModal } from './AzureConfigImportModal';
 
@@ -29,8 +30,8 @@ const OLLAMA_PAGE = 'https://ollama.com/download';
 export interface FirstTimeActions {
     jobs: () => void;
     browse: () => void;
-    /** Called once when the window closes, however it closes. */
-    seen: () => void;
+    /** Called once when the window closes, however it closes; `wanted` are the ticks of "Help me choose". */
+    seen: (summarised: boolean, wanted: ReadonlySet<WantId>) => void;
 }
 
 export class FirstTimeModal extends Modal {
@@ -43,6 +44,9 @@ export class FirstTimeModal extends Modal {
     private buttons!: HTMLElement;
     /** Drawn again when what the person typed changed, and after a check. */
     private idleButtons: () => void = () => undefined;
+    private summarised = false;
+    /** What was ticked in "Help me choose". Only for the advice: nothing is stored or turned on. */
+    private readonly wanted = new Set<WantId>();
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly actions: FirstTimeActions) {
         super(app);
@@ -70,7 +74,7 @@ export class FirstTimeModal extends Modal {
         for (const cleanup of this.cleanups) cleanup();
         this.cleanups = [];
         this.contentEl.empty();
-        this.actions.seen();
+        this.actions.seen(this.summarised, this.wanted);
     }
 
     // ── Shared parts ─────────────────────────────────────────────────────────
@@ -200,54 +204,60 @@ export class FirstTimeModal extends Modal {
             // The program runs on the computer itself, so a phone cannot use it.
             if (!Platform.isMobile) this.door(this.t.doorLocal, this.t.doorLocalDesc, () => this.showLocal());
             const { door, doorDesc } = this.plugin.t.yourAi.help;
-            this.door(door, doorDesc, () => this.showHelp(new Set()));
+            this.door(door, doorDesc, () => this.showHelp());
         });
     }
 
-    /** What somebody wants to do, before an AI is chosen. Only for the advice: nothing is stored or turned on. */
-    private showHelp(ticked: Set<AiJobId>): void {
+    /** What somebody wants to do, before an AI is chosen. */
+    private showHelp(): void {
         const { help } = this.plugin.t.yourAi;
-        const { names } = this.plugin.t.aiJobs;
+        const { names, groups } = this.plugin.t.settingsPages.wants;
         this.view(help.door, () => {
             this.body.createEl('p', { text: help.ticks });
-            for (const job of START_JOBS) {
-                const label = this.body.createEl('label', { cls: 'ai-organiser-first-time-tick' });
-                const box = label.createEl('input', { type: 'checkbox' });
-                box.checked = ticked.has(job);
-                label.createSpan({ text: names[job] });
-                this.cleanups.push(listen(box, 'change', () => { if (box.checked) ticked.add(job); else ticked.delete(job); }));
+            for (const group of Object.keys(WANT_GROUPS) as WantGroup[]) {
+                const list = this.body.createDiv({ attr: { role: 'group' } });
+                nameContainer(list, groups[group]);
+                list.createEl('h3', { text: groups[group] });
+                for (const id of WANT_GROUPS[group]) {
+                    const label = list.createEl('label', { cls: 'ai-organiser-first-time-tick' });
+                    const box = label.createEl('input', { type: 'checkbox' });
+                    box.checked = this.wanted.has(id);
+                    label.createSpan({ text: names[id] });
+                    this.cleanups.push(listen(box, 'change', () => { if (box.checked) this.wanted.add(id); else this.wanted.delete(id); }));
+                }
             }
             this.button(this.t.back, () => this.showDoors());
-            this.button(help.next, () => this.showFits(ticked), true);
+            this.button(help.next, () => this.showFits(), true);
         });
     }
 
-    private showFits(ticked: Set<AiJobId>): void {
+    private showFits(): void {
+        const ticked = [...this.wanted].flatMap((id) => WANTS[id].job ?? []);
         const { help } = this.plugin.t.yourAi;
         const { names } = this.plugin.t.aiJobs;
         const list = (jobs: readonly AiJobId[]): string => jobs.map((job) => names[job]).join(', ');
-        const start = adviseStart([...ticked]);
+        const start = adviseStart(ticked);
         this.view(help.title, () => {
             const company = companyName(start.company, true);
             this.door((start.later.length > 0 ? help.firstKey : help.oneKey).replace('{company}', company), [
                 help.does.replace('{jobs}', list(start.does)),
                 ...start.later.map((later) => help.later.replace('{jobs}', list(later.jobs)).replace('{company}', companyName(later.company, true))),
                 help.goes.replace('{company}', company),
-            ].join(' '), () => this.showKey(start.company, ticked), true);
+            ].join(' '), () => this.showKey(start.company), true);
             if (!Platform.isMobile) {
-                const here = doneHere([...ticked]);
-                const rest = [...ticked].filter((job) => !here.includes(job));
+                const here = doneHere(ticked);
+                const rest = ticked.filter((job) => !here.includes(job));
                 this.door(help.here, [
                     help.does.replace('{jobs}', list(here)), ...(rest.length > 0 ? [help.waits.replace('{jobs}', list(rest))] : []), help.stays,
                 ].join(' '), () => this.showLocal());
             }
-            this.button(this.t.back, () => this.showHelp(ticked));
+            this.button(this.t.back, () => this.showHelp());
             this.button(this.t.doorKey, () => this.showKey());
         });
     }
 
     /** `first` is the company that was advised: its page is shown at once. Any other key is as good. */
-    private showKey(first?: AdapterType, ticked?: Set<AiJobId>): void {
+    private showKey(first?: AdapterType): void {
         this.view(this.t.doorKey, () => {
             const companies = keyCompanies();
             let key = '';
@@ -289,7 +299,7 @@ export class FirstTimeModal extends Modal {
             }
 
             this.idleButtons = () => {
-                this.button(this.t.back, () => (ticked ? this.showFits(ticked) : this.showDoors()));
+                this.button(this.t.back, () => (first ? this.showFits() : this.showDoors()));
                 this.button(this.t.check, start, true).setDisabled(!key || !company);
             };
             this.idleButtons();
@@ -515,6 +525,7 @@ export class FirstTimeModal extends Modal {
             this.say(failed, failed ? 'bad' : '');
             return;
         }
+        this.summarised = true;
         const next = (Platform.isMobile ? this.t.nextTimePhone : this.t.nextTime).replace('{action}', actionName(this.plugin.t, 'smart-summarize'));
         this.say(inserted ? `${this.t.inserted.replace('{note}', () => note.basename)} ${next}` : next, inserted ? 'good' : '');
     }

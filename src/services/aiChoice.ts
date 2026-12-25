@@ -41,7 +41,10 @@ function snapshot(settings: AIOrganiserSettings, set: Partial<AIOrganiserSetting
 function choose(draft: AIOrganiserSettings, job: AiJobId, route: string, mode: 'byo' | 'azure' | 'off'): void {
     const part = isAzureMode(draft) ? azurePartOf(job) : null;
     if (part) draft.azureCapabilities = { ...draft.azureCapabilities, [part]: { ...draft.azureCapabilities?.[part], mode } };
-    if (job === 'pdf') draft.pdfProvider = route as typeof draft.pdfProvider;
+    if (job === 'pdf') {
+        draft.pdfProvider = route as typeof draft.pdfProvider;
+        draft.pdfCompanyChosen = true;
+    }
     if (job === 'recordings') draft.audioTranscriptionProvider = route as typeof draft.audioTranscriptionProvider;
     if (job === 'speakers') draft.audioDiarisationProvider = route as typeof draft.audioDiarisationProvider;
     if (job === 'web-research') draft.researchProvider = route as typeof draft.researchProvider;

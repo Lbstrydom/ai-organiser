@@ -33,6 +33,7 @@ const PARTS: Readonly<Record<string, (t: Translations) => readonly [title: strin
     'sub-find-embeds': (t) => [t.embedScan.settingsTitle, t.embedScan],
     'sub-agent-connectors': (t) => [t.agentConnectors.sectionTitle, t.agentConnectors],
     'sub-claude-import': (t) => [t.claudeImport.sectionTitle, t.claudeImport],
+    'sub-pres-models': (t) => [t.presentationModels.settingsTitle, t.presentationModels, t.settings.aichat],
     'sub-plaud-import': (t) => [t.plaudImport.sectionTitle, t.plaudImport, t.meetingPipeline],
 };
 

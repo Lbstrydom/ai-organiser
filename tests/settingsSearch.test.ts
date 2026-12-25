@@ -1,82 +1,54 @@
 import { describe, it, expect } from 'vitest';
-import { matchesQuery, planAside, planSearch, type SearchableSection } from '../src/ui/settings/settingsSearch';
+import { findLines, goneLines, matchesQuery, type SearchEntry } from '../src/ui/settings/settingsSearch';
 import { sectionTexts } from '../src/ui/settings/sectionTexts';
 import { FEATURE_BY_ID, SECTION_FEATURE } from '../src/core/features';
 import { en } from '../src/i18n/en';
 
-const sections: SearchableSection[] = [
-    { id: 'ai-provider', texts: ['AI provider', 'API key'], children: [] },
-    { id: 'integrations', texts: ['Integrations'], children: [
-        { id: 'sub-ai-workspaces', texts: ['AI workspaces', 'Folders AI apps may see'] },
-        { id: 'sub-google-tasks', texts: ['Google Tasks export', 'Your lists'] },
-    ] },
-];
+const { gone, synonyms } = en.settingsSearch;
+const entry = (name: string, texts: string[] = [], loose?: string[]): SearchEntry => ({ name, where: 'Somewhere', texts, loose });
+const names = (entries: SearchEntry[], query: string) => findLines(entries, query, synonyms).lines.map((e) => e.name);
 
 describe('settings search', () => {
     it('matches every word, case-insensitively', () => {
         expect(matchesQuery(['AI workspaces'], 'workspaces ai')).toBe(true);
         expect(matchesQuery(['AI workspaces'], 'workspace kindle')).toBe(false);
-        expect(matchesQuery(['x'], '   ')).toBe(true);
+        expect(matchesQuery(['x'], 'constructor')).toBe(false);
     });
-    it('finds AI workspaces settings inside Integrations, opening only that sub-section', () => {
-        const plan = planSearch(sections, 'workspaces');
-        expect([...plan.visible]).toEqual(['integrations']);
-        expect(plan.open.has('sub-ai-workspaces')).toBe(true);
-        expect(plan.open.has('sub-google-tasks')).toBe(false);
-    });
-    it('no match: nothing visible (the tab then says so)', () => {
-        expect(planSearch(sections, 'zzz').visible.size).toBe(0);
-    });
-});
 
-describe('settings search: where it goes', () => {
-    const many: SearchableSection[] = [
-        { id: 'capture', texts: ['Capture inbox', 'Folders'], children: [
-            { id: 'sub-web', texts: ['Web reader', 'Import a list of links'] },
-            { id: 'sub-voice', texts: ['Voice notes', 'Recordings from Plaud are transcribed'] },
-        ] },
-        { id: 'integrations', texts: ['Integrations'], children: [
-            { id: 'sub-kindle', texts: ['Kindle', 'Import highlights'] },
-            { id: 'sub-plaud', texts: ['Import Plaud meetings', 'Command line tool'] },
-        ] },
-    ];
-    it('leaves out sections where the words are only scattered, and picks the sub-section named by them', () => {
-        const plan = planSearch(many, 'import plaud');
-        expect([...plan.visible]).toEqual(['integrations']);
-        expect(plan.best).toBe('sub-plaud');
-        expect([...plan.hidden]).toEqual(['sub-kindle']);
+    it('a name comes before what only describes it', () => {
+        const entries = [entry('Folder', ['Where the voice files go']), entry('Voice')];
+        expect(names(entries, 'voice')).toEqual(['Voice', 'Folder']);
+        expect(findLines(entries, 'voice')).toMatchObject({ named: true });
+        expect(findLines(entries, 'files')).toMatchObject({ named: false });
+        expect(names(entries, 'zzz')).toEqual([]);
     });
-    it('keeps scattered matches when nothing holds the words in one place', () => {
-        const plan = planSearch(many, 'highlights command');
-        expect([...plan.visible]).toEqual(['integrations']);
-        expect(plan.hidden.size).toBe(0);
-        expect(plan.best).toBeNull();
+
+    it('finds a line by another word for it', () => {
+        for (const [word, others] of Object.entries(synonyms)) {
+            expect(word).toBe(word.toLowerCase());
+            for (const other of others) expect(names([entry(other)], word), word).toEqual([other]);
+        }
     });
-    it('opens the sub-sections that hold the scattered words', () => {
-        expect([...planSearch(many, 'highlights command').open]).toEqual(['integrations', 'sub-kindle', 'sub-plaud']);
-    });
-    it('hides nothing when the section title matches, and prefers a sub-section as best', () => {
-        const nested: SearchableSection[] = [
-            { id: 'tasks', texts: ['Tasks'], children: [] },
-            { id: 'more', texts: ['Tasks and more'], children: [{ id: 'sub-tasks', texts: ['Google Tasks'] }, { id: 'sub-other', texts: ['Other'] }] },
-        ];
-        const plan = planSearch(nested, 'tasks');
-        expect(plan.best).toBe('sub-tasks');
-        expect(plan.hidden.size).toBe(0);
+
+    it('words scattered over the settings of a feature that is off are no match; one or two letters neither', () => {
+        const off = entry('Newsletters', [], ['Script address', 'Home region']);
+        expect(names([off], 'home region')).toEqual(['Newsletters']);
+        expect(names([off], 'home address')).toEqual([]);
+        expect(names([off], 'ho')).toEqual([]);
     });
 });
 
 describe('settings search: what is not on the page', () => {
-    const { gone } = en.settingsSearch;
     const off = Object.entries(SECTION_FEATURE).filter(([, feature]) => !FEATURE_BY_ID[feature!].core)
         .map(([id]) => ({ id, ...sectionTexts(en, id) as { title: string; texts: string[] } }));
 
     it('every section of a feature that can be off is found by its title and by each of its settings', () => {
         expect(off.length).toBeGreaterThan(20);
+        const entries = off.map(({ id, title, texts }) => entry(id, [], [title, ...texts]));
         for (const { id, title, texts } of off) {
             expect(title, id).toBeTruthy();
             expect(texts.length, id).toBeGreaterThan(0);
-            for (const words of [title, ...texts]) expect(planAside(off, gone, words, false).off.map((o) => o.id), words).toContain(id);
+            for (const words of [title, ...texts].filter((w) => w.trim().length > 2)) expect(names(entries, words), words).toContain(id);
         }
     });
 
@@ -89,18 +61,13 @@ describe('settings search: what is not on the page', () => {
         'Largest file (KB)', 'Settle time (seconds)', 'Longest a run may take (seconds)', 'Maximum document size', 'Maximum document size (multi-source)', 'Default pen colour',
         'Default pen width', 'Interface',
     ])('"%s", a setting that is gone, says what the app does now', (name) => {
-        const found = planAside([], gone, name, false).gone;
+        const found = goneLines(gone, name, false);
         expect(found.length).toBeGreaterThan(0);
         for (const { now } of found) expect(now.length).toBeGreaterThan(10);
     });
 
-    it('a setting on the page with these words in its name comes first: then only a section named by them is offered beside it', () => {
-        const sections = [{ title: 'Newsletter', texts: ['Folder Where they go'] }, { title: 'Folder boards', texts: [] }];
-        expect(planAside(sections, [{ was: 'Folder of old' }], 'folder', true)).toEqual({ off: [sections[1]], gone: [] });
-        expect(planAside(sections, [{ was: 'Folder of old' }], 'folder', false)).toEqual({ off: sections, gone: [{ was: 'Folder of old' }] });
-    });
-
-    it('one or two letters are not a search yet', () => {
-        expect(planAside(off, gone, 'ai', false)).toEqual({ off: [], gone: [] });
+    it('not beside a setting that has the name today, and not for one or two letters', () => {
+        expect(goneLines(gone, 'chunk size', true)).toEqual([]);
+        expect(goneLines(gone, 'ch', false)).toEqual([]);
     });
 });

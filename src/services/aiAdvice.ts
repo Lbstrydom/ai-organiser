@@ -43,7 +43,8 @@ export interface JobLine {
     found?: boolean;
 }
 
-const isOpen = (line: JobLine): boolean => line.state === 'missing' || line.state === 'impossible' || line.state === 'failed';
+/** The person wants it and it cannot be done, or was asked and did not do it. */
+export const isOpen = (line: JobLine): boolean => line.state === 'missing' || line.state === 'impossible' || line.state === 'failed';
 
 /** What this person can do for one job. `lines` are all jobs that are shown: a company that does more of the open ones comes first. */
 export function waysOn(line: JobLine, facts: AiFacts, lines: readonly JobLine[]): WayOn[] {
@@ -69,10 +70,7 @@ export function waysOn(line: JobLine, facts: AiFacts, lines: readonly JobLine[])
     if (job === 'page-pictures') return isOpen(line) ? [...ways, { kind: 'page-pictures' }, { kind: 'leave' }] : ways;
 
     const takesKey = (way: AiWay): boolean => way !== now && (way.takes === 'key' || way.takes === 'main-key' || way.takes === 'own-key');
-    // The main AI reads PDFs before any other company does, so there is nothing to choose.
-    if (!(job === 'pdf' && now && now !== 'azure' && now.company === facts.cloud)) {
-        for (const way of answer.ready.filter(takesKey)) if (now !== 'azure' || state === 'failed') ways.push({ kind: 'use', way });
-    }
+    for (const way of answer.ready.filter(takesKey)) if (now !== 'azure' || state === 'failed') ways.push({ kind: 'use', way });
     if (!isOpen(line)) return ways;
     const others = lines.filter((other) => other.job !== job && isOpen(other));
     const helps = (way: AiWay): number => others.filter((other) => other.answer.add.some((w) => w.company === way.company && takesKey(w))).length;
@@ -94,8 +92,6 @@ export function partsForIt(lines: readonly JobLine[], facts: AiFacts): ItPart[] 
     return [...new Set(parts.filter((part): part is ItPart => part !== undefined))];
 }
 
-/** The jobs that somebody who has no AI yet can tick. */
-export const START_JOBS = ['text', 'pictures', 'pdf', 'recordings', 'youtube', 'search', 'read-aloud', 'web-research'] as const satisfies readonly AiJobId[];
 /** Companies whose key a new person can get in a few minutes. */
 export const START_COMPANIES = ['gemini', 'openai', 'claude'] as const;
 export type StartCompany = (typeof START_COMPANIES)[number];

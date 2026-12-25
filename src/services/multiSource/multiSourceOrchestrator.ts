@@ -229,7 +229,7 @@ export class MultiSourceOrchestrator {
             return {
                 processed: {
                     type: 'youtube', url, title: url, date: opts.today, success: false,
-                    error: 'Configure Gemini API key in Settings > YouTube to enable video processing',
+                    error: 'Configure Gemini API key in Settings > Your AI to enable video processing',
                 },
             };
         } catch (e) {
@@ -289,7 +289,7 @@ export class MultiSourceOrchestrator {
         const fail = (error: string): SourceOutcome => ({ processed: { type: 'audio', url: path, title: audioTitle, date: opts.today, success: false, error } });
 
         if (!audioConfig) {
-            return fail('Audio transcription requires OpenAI or Groq API key. Configure in Settings > Audio Transcription.');
+            return fail('Audio transcription requires OpenAI or Groq API key. Configure in Settings > Your AI.');
         }
         try {
             if (!isVaultFile) {

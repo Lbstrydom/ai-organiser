@@ -19,7 +19,7 @@
 
 import type { ChatMode } from '../ui/chat/ChatModeHandler';
 import type { AIOrganiserSettings } from './settings';
-import type { WorkflowStage, FeatureBoundary } from './workflowStages';
+import type { WorkflowStage } from './workflowStages';
 
 /** The exhaustive set of gateable features. Fail-closed: an id absent here is disabled. */
 export type FeatureId =
@@ -69,19 +69,10 @@ export interface FeatureDef {
     /** i18n path into `t.features.*` — the one-line "what it does" description. */
     descKey: string;
     /**
-     * Primary workflow stage (shared taxonomy SSOT — `workflowStages.ts`). Drives the
-     * feature's home for the settings projection (unless `core` wins, or `boundary`
-     * floats it to Integrations). For `core` features the stage only ever feeds the
-     * picker leaves they own (settings groups them under Core via the flag).
+     * Primary workflow stage (`workflowStages.ts`): what the commands of the feature are listed under, unless an action declares its own. Where the feature
+     * stands in the settings is in `settingsPlaces.ts`.
      */
     stage: WorkflowStage;
-    /**
-     * Declared trust/setup attributes (v1: `'external-account'` only). The presence of
-     * `'external-account'` is the SOLE trigger for the settings "Integrations" float —
-     * never an ad-hoc list. A local tool carries no boundary even if it relates to an
-     * external product (Bases, NotebookLM). `readonly` — the registry is frozen (M6).
-     */
-    boundary?: readonly FeatureBoundary[];
     /** Features that must also be enabled (transitive). Acyclic — enforced by test. */
     requires: FeatureId[];
     /** Core features can't be disabled (toggle locked + "always on"). */
@@ -96,12 +87,11 @@ export interface FeatureDef {
     absorbsLegacyFlag?: keyof AIOrganiserSettings;
 }
 
-/** Deep-freeze a feature definition (+ its `requires`/`boundary` arrays) so the SSOT can't be mutated. */
+/** Deep-freeze a feature definition (+ its `requires` array) so the SSOT can't be mutated. */
 function freezeDef(f: FeatureDef): Readonly<FeatureDef> {
     return Object.freeze({
         ...f,
         requires: Object.freeze([...f.requires]) as FeatureId[],
-        boundary: f.boundary ? Object.freeze([...f.boundary]) : undefined,
     });
 }
 
@@ -149,21 +139,21 @@ export const FEATURE_REGISTRY: readonly Readonly<FeatureDef>[] = Object.freeze((
     { id: 'agent-index', labelKey: 'features.agent-index.label', descKey: 'features.agent-index.desc', stage: 'find', requires: [], defaultOn: false },
     // ── Integrations float (external-account boundary → settings "Integrations"; stage
     //    'capture' keeps them under Capture in the picker — the declared divergence) ─────
-    { id: 'kindle', labelKey: 'features.kindle.label', descKey: 'features.kindle.desc', stage: 'capture', boundary: ['external-account'], requires: [], defaultOn: false },
-    { id: 'newsletter', labelKey: 'features.newsletter.label', descKey: 'features.newsletter.desc', stage: 'capture', boundary: ['external-account'], requires: ['provider'], defaultOn: false, absorbsLegacyFlag: 'newsletterEnabled' },
+    { id: 'kindle', labelKey: 'features.kindle.label', descKey: 'features.kindle.desc', stage: 'capture', requires: [], defaultOn: false },
+    { id: 'newsletter', labelKey: 'features.newsletter.label', descKey: 'features.newsletter.desc', stage: 'capture', requires: ['provider'], defaultOn: false, absorbsLegacyFlag: 'newsletterEnabled' },
     // OneDrive link is a LOCAL tool (reads the local OneDrive-synced folder, optionally
     // accepts a manually-pasted share URL) — never authenticates to a remote Microsoft
     // account, so it carries no `boundary` despite the name (mirrors bases/notebooklm).
     { id: 'onedrive-link', labelKey: 'features.onedrive-link.label', descKey: 'features.onedrive-link.desc', stage: 'capture', requires: [], defaultOn: false },
     // Drive folder inventory talks to the user's own Apps Script (external account) and only reads file names.
-    { id: 'cloud-inventory', labelKey: 'features.cloud-inventory.label', descKey: 'features.cloud-inventory.desc', stage: 'capture', boundary: ['external-account'], requires: [], defaultOn: false },
+    { id: 'cloud-inventory', labelKey: 'features.cloud-inventory.label', descKey: 'features.cloud-inventory.desc', stage: 'capture', requires: [], defaultOn: false },
     // Drive offload moves a large vault file into the user's Drive for desktop folder and rewrites its references; it needs the inventory's pairs and script.
     // Inbox sweep sends note text to the user's AI provider after an exclusion guard; every item is reviewed before anything is written.
     { id: 'inbox-sweep', labelKey: 'features.inbox-sweep.label', descKey: 'features.inbox-sweep.desc', stage: 'refine', requires: ['provider'], defaultOn: false },
     // Capture inbox: the clarify step before the sweep. Makes raw captures readable (text first), proposes a title, tags and folder; the original is touched only after you accept.
     { id: 'capture-inbox', labelKey: 'features.capture-inbox.label', descKey: 'features.capture-inbox.desc', stage: 'refine', requires: ['provider'], defaultOn: false },
     // One-way export of approved sweep tasks to the user's own Google Tasks list through their own Apps Script.
-    { id: 'google-tasks-export', labelKey: 'features.google-tasks-export.label', descKey: 'features.google-tasks-export.desc', stage: 'refine', boundary: ['external-account'], requires: ['inbox-sweep'], defaultOn: false },
+    { id: 'google-tasks-export', labelKey: 'features.google-tasks-export.label', descKey: 'features.google-tasks-export.desc', stage: 'refine', requires: ['inbox-sweep'], defaultOn: false },
     // Vault upkeep: an optional scheduler that PROPOSES (index, Drive inventories, attachments) and never changes your notes.
     // Connect an AI app: guided help for Claude Desktop, Codex and command-line agents, plus a vault map for chat projects.
     { id: 'agent-connectors', labelKey: 'features.agent-connectors.label', descKey: 'features.agent-connectors.desc', stage: 'find', requires: ['agent-index'], defaultOn: false },
@@ -185,11 +175,8 @@ export const FEATURE_BY_ID: Readonly<Record<FeatureId, FeatureDef>> = Object.fre
 );
 
 /**
- * Settings-tab section id → owning FeatureId (FT-4, 1:1 sections only). Keys are the
- * `createCollapsibleSection`/`createSubCollapsibleSection` ids in `AIOrganiserSettingTab`.
- * Shared-host sections (translate→Interface, smart-note/presentation→AI Chat,
- * flashcards→Export) are intentionally ABSENT — those features gate via leaves/commands,
- * not section ownership (FT-9). A feature may own >1 section (provider, minutes, export).
+ * Settings section id → owning FeatureId (FT-4). Keys are ids of `SETTINGS_SECTIONS`; on which page a section stands is in `settingsPlaces.ts`.
+ * A feature without settings of its own has no entry. A feature may own >1 section (provider, minutes, export).
  */
 export const SECTION_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = Object.freeze({
     'your-ai': 'provider',
@@ -225,6 +212,7 @@ export const SECTION_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = Obj
     'sub-agent-connectors': 'agent-connectors',
     'sub-claude-import': 'claude-import',
     'sub-plaud-import': 'plaud-import',
+    'sub-pres-models': 'presentation',
 });
 
 /**
@@ -244,6 +232,7 @@ export const INFRA_SECTIONS: readonly string[] = Object.freeze([
     'sub-interface',      // Language & Interface
     'sub-mobile',         // Mobile
     'sub-protected-folders', // Protected folders (F1; a safety setting, not a feature toggle)
+    'sub-privacy',        // What asks first, and where each job sends its text
 ]);
 
 /**

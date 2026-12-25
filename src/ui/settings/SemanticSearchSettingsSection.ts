@@ -20,29 +20,16 @@ import { putBack } from '../../core/settingsRollback';
 const OLLAMA_ADDRESS = 'http://localhost:11434';
 
 export class SemanticSearchSettingsSection extends BaseSettingSection {
-    private sectionEl: HTMLElement | null = null;
 
     async display(): Promise<void> {
         const { containerEl, plugin } = this;
         const t = plugin.t;
-        if (!this.sectionEl) {
-            this.sectionEl = containerEl.createDiv({ cls: 'ai-organiser-semantic-search-settings-section' });
-        }
-
-        const sectionEl = this.sectionEl;
-        sectionEl.empty();
+        const sectionEl = containerEl;
 
         // Section header (main h1 section)
         this.createSectionHeader(t.settings.semanticSearch.title, 'brain', 1, sectionEl);
         sectionEl.createEl('p', {
             text: t.settings.semanticSearch.description,
-            cls: 'setting-item-description'
-        });
-        // The feature flag (Settings → Features) is the master switch (FT-11). This section
-        // only renders when semantic-search is enabled, so it shows configuration only —
-        // the redundant inner enable toggle was removed.
-        sectionEl.createEl('p', {
-            text: t.features.managedInFeatures,
             cls: 'setting-item-description'
         });
 
@@ -65,7 +52,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     // truthy persisted value must not be read as consent
                     // here either, or the modal would be silently skipped.
                     if (value === 'local-onnx' && plugin.settings.enableLocalOnnxEmbeddings !== true) {
-                        void this.display(); // revert the dropdown's visible value first
+                        this.settingTab.display(); // revert the dropdown's visible value first
                         this.openLocalOnnxConsentModal(plugin, (accepted) => {
                             if (!accepted) return;
                             void this.applyLocalOnnxConsentChange(plugin, () => {
@@ -117,7 +104,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     plugin.settings.embeddingProvider = value as typeof plugin.settings.embeddingProvider;
 
                     void plugin.saveSettings();
-                    void this.display(); // Refresh to show provider-specific settings
+                    this.settingTab.display(); // Refresh to show provider-specific settings
                 }));
 
         // npm-audit-remediation Cluster 4: an independent, symmetric on/off
@@ -136,7 +123,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                 .setValue(plugin.settings.enableLocalOnnxEmbeddings === true)
                 .onChange((value) => {
                     if (value) {
-                        void this.display(); // revert the toggle's visible value first
+                        this.settingTab.display(); // revert the toggle's visible value first
                         this.openLocalOnnxConsentModal(plugin, (accepted) => {
                             if (!accepted) return;
                             void this.applyLocalOnnxConsentChange(plugin, () => {
@@ -354,7 +341,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                 .onChange((value) => {
                     plugin.settings.useSharedExcludedFolders = value;
                     void plugin.saveSettings();
-                    void this.display(); // Refresh to show/hide custom folders
+                    this.settingTab.display(); // Refresh to show/hide custom folders
                 }));
 
         // Show either shared folders info or custom folders textarea
@@ -510,6 +497,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
             logger.error('Search', `Failed to save local-ONNX consent change: ${err instanceof Error ? err.message : String(err)}`);
             new Notice(plugin.t.settings.semanticSearch.localOnnxConsentSaveFailed);
         }
-        void this.display();
+        this.settingTab.display();
     }
 }

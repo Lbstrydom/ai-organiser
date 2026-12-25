@@ -315,6 +315,8 @@ export interface AIOrganiserSettings {
     // === PDF SETTINGS ===
     // PDF processing requires multimodal models (Claude or Gemini only)
     pdfProvider: 'claude' | 'gemini' | 'auto';  // Which provider to use for PDFs
+    /** The person chose `pdfProvider` where it also goes before a main AI that reads PDFs. Without it that main AI goes first, as it always did. */
+    pdfCompanyChosen?: boolean;
     pdfApiKey: string;                   // Dedicated API key for PDF provider (empty = use main key if compatible)
 
     // === AUDIO TRANSCRIPTION SETTINGS ===
@@ -409,7 +411,6 @@ export interface AIOrganiserSettings {
     /** Per-feature on/off. Absent/undefined entries resolve to the registry's defaultOn (FT-3 coalesce). */
     featureFlags: Partial<Record<FeatureId, boolean>>;
     /** Once-only marker for the first-run "new Features section" Notice (L2). */
-    featuresIntroShown: boolean;
 
     // === PROTECTED FOLDERS (F1) ===
     /** Folders the plugin never modifies, renames, trashes or creates inside. Empty = no protection
@@ -765,6 +766,8 @@ export interface AIOrganiserSettings {
     pendingResume?: ResumeIntent;
     /** The first-run welcome was shown (or this install predates it). */
     welcomeSeen?: boolean;
+    /** The list "What do you want to do?" was shown once (or this install predates it). */
+    wantListSeen?: boolean;
     /** Jobs of the AI that the person leaves out for now (names of `aiJobs.ts`). It only quiets their line on the page Your AI. */
     aiJobsLeftOut?: string[];
 
@@ -1204,7 +1207,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // Feature toggles — empty map; isFeatureEnabled coalesces unset → registry.defaultOn
     // (fresh installs get the Lean set via the coalesce; migration seeds explicit flags).
     featureFlags: {},
-    featuresIntroShown: false,
 
     // Protected folders — empty list = feature unused, behaviour byte-identical
     protectedFolders: [],
@@ -2441,7 +2443,6 @@ function migrateFeatureFlags(s: Record<string, unknown>): void {
     }
 
     s.featureFlags = flags;
-    if (typeof s.featuresIntroShown !== 'boolean') s.featuresIntroShown = false;
 }
 
 /**

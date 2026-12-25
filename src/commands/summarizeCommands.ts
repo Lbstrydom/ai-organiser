@@ -796,7 +796,7 @@ async function openAudioSummarizeModal(
         new Notice(await transcriptionUnavailableMessage(
             plugin,
             plugin.t.settings.audioTranscription?.noKeyWarning ||
-            'Audio transcription requires OpenAI or Groq API key. Configure in Settings > Audio Transcription.'
+            'Audio transcription requires OpenAI or Groq API key. Configure in Settings > Your AI.'
         ));
         return;
     }
@@ -1726,7 +1726,7 @@ async function handleYouTubeSummarization(
     // Check for Gemini API key
     const geminiKey = await getYouTubeGeminiApiKey(plugin);
     if (!geminiKey) {
-        new Notice(plugin.t.settings.youtube?.noKeyWarning || 'Configure Gemini API key in Settings > YouTube to enable video processing');
+        new Notice(plugin.t.settings.youtube?.noKeyWarning || 'Configure Gemini API key in Settings > Your AI to enable video processing');
         return false;
     }
 

@@ -46,20 +46,6 @@ export class InterfaceSettingsSection extends BaseSettingSection {
                 });
             });
 
-        // === Review Edits ===
-        const re = this.plugin.t.modals.reviewEdits;
-        new Setting(this.containerEl)
-            .setName(re.settingName)
-            .setDesc(re.settingDesc)
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.enableReviewedEdits)
-                .onChange(value => {
-                    this.plugin.settings.enableReviewedEdits = value;
-                    void this.plugin.saveSettings();
-                }));
-
-        // Quick commands (configurable Pinned) moved to its own collapsible
-        // sub-section under Preferences — see QuickCommandsSettingsSection.
     }
 
 }

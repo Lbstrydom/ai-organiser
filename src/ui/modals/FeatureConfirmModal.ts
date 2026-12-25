@@ -1,10 +1,12 @@
 import { App, Modal, Setting } from 'obsidian';
 
-export interface FeatureDisableConfirmOptions {
+export interface FeatureConfirmOptions {
     title: string;
     body: string;
     confirmText: string;
     cancelText: string;
+    /** The answer stops something, so its button is a warning. */
+    warning: boolean;
     onConfirm: () => void;
     onCancel: () => void;
     /** The window that holds the switch. Settings can sit in its own window; the question must open there, not behind it. */
@@ -12,15 +14,13 @@ export interface FeatureDisableConfirmOptions {
 }
 
 /**
- * Cascade-disable confirm for the Features settings section (FT-8): when disabling a
- * feature with enabled dependents, confirm before turning them off too. Default close
- * (Esc / X / cancel button) is treated as cancel — the caller reverts the toggle.
+ * Asked before a switch also changes other features. Closing it in any way is "no": the caller puts the switch back.
  */
-export class FeatureDisableConfirmModal extends Modal {
-    private readonly opts: FeatureDisableConfirmOptions;
+export class FeatureConfirmModal extends Modal {
+    private readonly opts: FeatureConfirmOptions;
     private decided = false;
 
-    constructor(app: App, opts: FeatureDisableConfirmOptions) {
+    constructor(app: App, opts: FeatureConfirmOptions) {
         super(app);
         this.opts = opts;
     }
@@ -36,10 +36,11 @@ export class FeatureDisableConfirmModal extends Modal {
             .addButton((b) => b
                 .setButtonText(this.opts.cancelText)
                 .onClick(() => this.close()))
-            .addButton((b) => b
-                .setButtonText(this.opts.confirmText)
-                .setWarning()
-                .onClick(() => { this.decided = true; this.opts.onConfirm(); this.close(); }));
+            .addButton((b) => {
+                b.setButtonText(this.opts.confirmText).onClick(() => { this.decided = true; this.opts.onConfirm(); this.close(); });
+                if (this.opts.warning) b.setWarning();
+                else b.setCta();
+            });
     }
 
     onClose(): void {

@@ -13,7 +13,7 @@ example below and fill in your own values.
 Make a folder anywhere in your vault, e.g. `999_Brand`. Put your brand pack
 inside it. Then point the **Brand folder** setting at it:
 
-> Settings → AI Organiser → Brand → **Brand folder path**
+> Settings → AI Organiser → Slides, documents and diagrams → Brand → **Brand folder path**
 
 The folder path field is a browse-style picker — start typing and pick the
 folder from the list.
@@ -50,7 +50,7 @@ sensible defaults.
 - Min table pt: 11
 
 The `Min * pt` values override the **universal minimum font sizes** you set in
-Settings → Brand. (The footer / slide-number strip is auto-placed and is the one
+Settings → Slides, documents and diagrams → Brand. (The footer / slide-number strip is auto-placed and is the one
 exception — it is not user-editable.)
 
 ### `## Layout`
@@ -165,7 +165,7 @@ scripts remain blocked.
 
 ## 5. Turn it on
 
-1. Settings → AI Organiser → Brand → set **Brand folder path** to your folder.
+1. Settings → AI Organiser → Slides, documents and diagrams → Brand → set **Brand folder path** to your folder.
 2. The **Detected** block confirms what was found (guidelines / logo / icons / fonts).
 3. Toggle **On-brand by default** to apply it to new decks automatically, or
    tick **On-brand** per deck when generating.
@@ -176,7 +176,7 @@ If your organisation has a PowerPoint template (`.potx` or `.pptx`), decks can b
 straight into it: its own masters, layouts, footers, logo and end slide, fully editable.
 
 1. Put the template file anywhere in your vault.
-2. Settings → AI Organiser → Brand → **Use your own PowerPoint template** → turn it on.
+2. Settings → AI Organiser → Slides, documents and diagrams → Brand → **Use your own PowerPoint template** → turn it on.
 3. **Choose file** and pick the template. The plugin reads it on your device (desktop and
    mobile); nothing is uploaded.
 4. **Review layouts** shows which of the template's layouts it will use for each kind of slide
