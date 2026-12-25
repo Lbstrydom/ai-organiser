@@ -159,10 +159,16 @@ export const pendingText = (content: string): string => sectionText(content, PEN
 
 /** The frontmatter block with its last line end, or ''. */
 export function frontmatterText(content: string): string {
-    return /^---\n[\s\S]*?\n---\n?/.exec(content)?.[0] ?? '';
+    return /^---\r?\n[\s\S]*?\n---(?:\r?\n|$)/.exec(content)?.[0] ?? '';
 }
 
 /** Put `next` in the place of `asked`, a part of the Pending section. Null when that part is not there as it was. */
+/** Whether a text names this source: the whole address, not one that only starts the same. */
+function namesLink(text: string, s: SourceReference): boolean {
+    if (s.isInternal) return text.includes(`[[${s.link}]]`);
+    return text.split(s.link).slice(1).some((after) => !/^[^\s)\]>"|]/.test(after));
+}
+
 function swapPendingText(content: string, asked: string, next: string): string | null {
     const at = findSectionInText(content, PENDING_INTEGRATION_HEADER);
     if (!at.found || asked === '') return null;
@@ -383,7 +389,7 @@ export class NoteMutation {
     settlePending(used: string, sources: SourceReference[]): this {
         this.steps.push((c) => {
             let content = swapPendingText(c, used, '') ?? c;
-            for (const s of sources) if (!sectionText(content, REFERENCES_HEADER).includes(s.isInternal ? `[[${s.link}]]` : s.link)) content = addReferenceText(content, s);
+            for (const s of sources) if (!namesLink(sectionText(content, REFERENCES_HEADER), s)) content = addReferenceText(content, s);
             return ok({ content });
         });
         return this;

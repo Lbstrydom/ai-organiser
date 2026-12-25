@@ -379,7 +379,8 @@ async function createImprovedNote(plugin: AIOrganiserPlugin, into: NoteTarget, c
             return false;
         }
         const made = await plugin.app.vault.create(safePath, content);
-        await plugin.app.workspace.getLeaf(true).openFile(made);
+        // It is written by now: a tab that does not open is no reason to make it again
+        await plugin.app.workspace.getLeaf(true).openFile(made).catch((e: unknown) => logger.warn('SmartNote', 'Could not open the improved note', e));
         return true;
     } catch (e) {
         logger.error('SmartNote', 'Could not create the improved note', e);

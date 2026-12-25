@@ -26,6 +26,8 @@ import { registerSmartNoteCommands, registerMermaidChatCommand } from '../src/co
 import { EnhanceNoteModal } from '../src/ui/modals/EnhanceNoteModal';
 import { registerIntegrationCommands } from '../src/commands/integrationCommands';
 import { holdNote } from '../src/services/noteEdit/applyNoteEdit';
+import { showResultOrInsert } from '../src/ui/resultWindow';
+import { frontmatterText } from '../src/services/noteEdit/noteMutation';
 import { ResearchModeHandler } from '../src/ui/chat/ResearchModeHandler';
 import { HighlightModeHandler } from '../src/ui/chat/HighlightModeHandler';
 import { UnifiedChatModal } from '../src/ui/modals/UnifiedChatModal';
@@ -141,6 +143,13 @@ describe('improve note', () => {
         expect(at.shown).toEqual([kind, kind]);
         expect(askedNote(d)).toBe(ASKED);
     });
+    it('makes the new note once, also when it cannot be shown', async () => {
+        const d = desk();
+        d.plugin.app.workspace.getLeaf = () => ({ openFile: async () => { throw new Error('no tab'); } });
+        await improve(d, 'new-note');
+        expect(d.plugin.app.vault.create).toHaveBeenCalledTimes(1);
+        expect(write).not.toHaveBeenCalled();
+    });
     it('keeps the answer when the new note cannot be made', async () => {
         const d = desk();
         d.plugin.app.vault.create.mockRejectedValue(new Error('disk full'));
@@ -199,6 +208,11 @@ describe('integrate pending content', () => {
         await integrate(d, 'append');
         expect(pendingOf(askedNote(d)).trim()).toBe('A new source.');
     });
+    it('a source is not taken for one with a longer address', async () => {
+        const d = desk(ASKED.replace('https://example.org/old', `${LINK}/two`));
+        await integrate(d, 'append');
+        expect(askedNote(d).split('## References')[1].split('## Pending')[0]).toContain(`${LINK})`);
+    });
     it('a rejected review changes nothing', async () => {
         const d = desk();
         d.plugin.settings.enableReviewedEdits = true;
@@ -244,10 +258,11 @@ const WAYS: [name: string, text: string, run: (d: Desk, turn: () => void) => unk
     ['research, at the cursor', 'THE SYNTHESIS', (d, turn) => { const cb = { getNote: ((n) => () => n)(holdNote(d.plugin.app, d.view)) }; turn(); return make(ResearchModeHandler, { lastSynthesis: 'THE SYNTHESIS', orchestrator: { clearSession: async () => undefined } }).actionInsertAtCursor({ plugin: d.plugin, fullPlugin: d.plugin }, cb); }],
     ['research, as a section', 'THE SYNTHESIS', (d, turn) => { const cb = { getNote: ((n) => () => n)(holdNote(d.plugin.app, d.view)) }; turn(); return make(ResearchModeHandler, { lastSynthesis: 'THE SYNTHESIS', orchestrator: { clearSession: async () => undefined } }).actionAddAsSection({ plugin: d.plugin, fullPlugin: d.plugin }, cb); }],
     ['the summary of highlights', 'BETTER WORDS', (d, turn) => {
-        at.wait = turn;
+        const heldNote = holdNote(d.plugin.app, d.view);
+        turn();
         const handler = make(HighlightModeHandler, { getSelectedPassageTexts: () => ['a passage'] });
         const nothing = () => undefined;
-        return make(UnifiedChatModal, { app: d.plugin.app, plugin: d.plugin, options: {}, handlers: new Map([['highlight', handler]]), requestGeneration: 0, notify: nothing, updateInputState: nothing, showThinkingIndicator: nothing, hideThinkingIndicator: nothing, renderActionsBar: nothing, getActiveHistory: () => [] }).handleInsertSummary();
+        return make(UnifiedChatModal, { app: d.plugin.app, plugin: d.plugin, heldNote, options: {}, handlers: new Map([['highlight', handler]]), requestGeneration: 0, notify: nothing, updateInputState: nothing, showThinkingIndicator: nothing, hideThinkingIndicator: nothing, renderActionsBar: nothing, getActiveHistory: () => [] }).handleInsertSummary();
     }],
     ['a recorded transcript', 'THE TRANSCRIPT', (d, turn) => { const m = make(AudioRecorderModal, { app: d.plugin.app, plugin: d.plugin, options: { mode: 'standalone' }, into: holdNote(d.plugin.app, d.view), getSelectedOutput: () => 'cursor' }); turn(); return m.handleOutput(null, 'THE TRANSCRIPT', 1); }],
     ['the text of a picture', 'THE PICTURE', (d, turn) => { const m = make(VisionPreviewModal, { app: d.plugin.app, plugin: d.plugin, into: holdNote(d.plugin.app, d.view), draftMarkdown: 'THE PICTURE', fireAction: vi.fn(), close: vi.fn() }); turn(); return m.handleInsert(); }],
@@ -257,6 +272,15 @@ const WAYS: [name: string, text: string, run: (d: Desk, turn: () => void) => unk
 ];
 
 describe('a result that comes from a window', () => {
+    it('is kept in a window when it goes in without a preview and can be neither written nor copied', async () => {
+        const d = desk();
+        write.mockRejectedValueOnce(new Error('denied'));
+        at.said = 'copy';
+        await showResultOrInsert(d.plugin, 'THE TEXT', async () => false, false);
+        expect(at.shown).toEqual(['kept']);
+        expect(at.given.kept).toBe('THE TEXT');
+        expect(write).toHaveBeenCalledTimes(2);
+    });
     it.each(WAYS)('%s goes into its own note, also when another note is open by then', async (_n, text, run) => {
         for (const turned of [false, true]) {
             const d = desk();
@@ -324,4 +348,10 @@ describe('a result that comes from a window', () => {
             expect(askedNote(e).includes(LINK)).toBe(typed === '');
         }
     });
+});
+
+it('finds the properties of a note with Windows line ends too', () => {
+    expect(frontmatterText('---\r\na: 1\r\n---\r\nText')).toBe('---\r\na: 1\r\n---\r\n');
+    expect(frontmatterText('---\na: 1\n---')).toBe('---\na: 1\n---');
+    expect(frontmatterText('---\na: 1\n---- not the end')).toBe('');
 });

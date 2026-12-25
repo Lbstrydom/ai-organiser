@@ -38,8 +38,8 @@ export async function showResultOrInsert(
     title?: string
 ): Promise<SummaryResultAction | undefined> {
     if (!showPreview) {
-        await doInsert();
-        return undefined;
+        if (await doInsert() || await copyText(plugin, output)) return undefined;
+        title = plugin.t.modals.summaryResult.unwritten;
     }
     for (;;) {
         const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve, title).open());

@@ -1355,7 +1355,7 @@ export class UnifiedChatModal extends Modal {
     }
 
     private async handleInsertSummary(): Promise<void> {
-        const into = holdNote(this.app, this.app.workspace.activeEditor);
+        const into = this.heldNote;
         if (!into) {
             this.notify(this.plugin.t.modals.unifiedChat.noEditor);
             return;
