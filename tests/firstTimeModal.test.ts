@@ -172,6 +172,17 @@ describe('a key', () => {
         expect(useMainAi).not.toHaveBeenCalled();
         if (how === 'close') expect(ui.actions.seen).toHaveBeenCalledTimes(1);
     });
+    it('while it is stored, nothing can be changed', async () => {
+        let done: (v: unknown) => void = () => undefined;
+        useMainAi.mockImplementationOnce(() => new Promise((r) => { done = r; }));
+        const ui = await open();
+        await ui.press(w.doorKey);
+        await ui.type(0, 'sk-ant-abc', true);
+        expect(ui.inputs()[0].closest('[inert]')).not.toBeNull();
+        done({ ok: false, error: 'setting-not-saved' });
+        await flush();
+        expect(ui.inputs()[0].closest('[inert]')).toBeNull();
+    });
     it('a save that fails says why and keeps the key in the field', async () => {
         useMainAi.mockResolvedValueOnce({ ok: false, error: 'setting-not-saved' });
         const ui = await open();
@@ -226,6 +237,13 @@ describe('on this computer', () => {
         await ui.choose('b');
         await ui.press(w.localUse);
         expect(candidatesOf(0)[0].set.localModel).toBe('b');
+    });
+    it('Look again offers nothing from the earlier look', async () => {
+        findLocal.mockResolvedValueOnce({ ok: true, value: { endpoint: 'http://localhost:1/v1', models: ['a', 'b'] } }).mockResolvedValueOnce({ ok: false, error: 'local-ai-not-running' });
+        const ui = await open();
+        await ui.press(w.doorLocal);
+        await ui.press(w.lookAgain);
+        expect(ui.find(w.localUse)).toBeUndefined();
     });
     it('not running, and running without a model, are different answers', async () => {
         findLocal.mockResolvedValueOnce({ ok: false, error: 'local-ai-not-running' }).mockResolvedValueOnce({ ok: true, value: { endpoint: 'x', models: [] } });

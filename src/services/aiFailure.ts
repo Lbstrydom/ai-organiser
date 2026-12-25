@@ -66,6 +66,7 @@ export function isAiReply(text: string): boolean {
     }
     if (typeof data !== 'object' || data === null) return false;
     const reply = data as Record<string, unknown>;
+    if (reply.error) return false;
     return [reply.choices, reply.content, reply.predictions].some((part) => Array.isArray(part)) || (typeof reply.message === 'object' && reply.message !== null);
 }
 
@@ -76,11 +77,14 @@ export async function connectionAnswer(
 ): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
     const failed = (failure: AiFailure): { result: ConnectionTestResult; error: ConnectionTestError } =>
         ({ result: ConnectionTestResult.Failed, error: { failure, message: aiFailureText(getTranslations(), failure) } });
+    const stopped = { result: ConnectionTestResult.Failed, error: { message: 'stopped' } };
+    if (signal?.aborted) return stopped;
     try {
         const { status, text } = await request();
+        if (signal?.aborted) return stopped;
         if (status < 200 || status >= 300) return failed(aiFailureOf(status, text));
         return isAiReply(text) ? { result: ConnectionTestResult.Success } : failed('not-there');
     } catch {
-        return signal?.aborted ? { result: ConnectionTestResult.Failed, error: { message: 'stopped' } } : failed('no-connection');
+        return signal?.aborted ? stopped : failed('no-connection');
     }
 }

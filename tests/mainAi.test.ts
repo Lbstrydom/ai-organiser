@@ -73,13 +73,13 @@ describe('addresses of Azure', () => {
         expect(value(readAzureAddress(typed))).toEqual({ claude, openai: 'https://res.openai.azure.com', gateway: false, openaiFirst });
     });
     it('a gateway keeps its own path and loses the path of a call', () => {
-        expect(value(readAzureAddress('https://gw.azure-api.net/foundry/openai/deployments/x/chat/completions?api-version=1'))).toMatchObject({
-            claude: 'https://gw.azure-api.net/foundry', gateway: true,
+        expect(value(readAzureAddress('https://example-apim.azure-api.net/foundry/openai/deployments/x/chat/completions?api-version=1'))).toMatchObject({
+            claude: 'https://example-apim.azure-api.net/foundry', gateway: true,
         });
     });
     it.each([
         'http://res.openai.azure.com', 'https://example.com', 'https://res.openai.azure.com.evil.example', 'https://evil.example/.openai.azure.com',
-        'https://a@res.openai.azure.com', 'https://x.notazure-api.net', '', 'not an address',
+        'https://a@example-resource.openai.azure.com', 'https://example.notazure-api.net', '', 'not an address',
     ])('refuses %s', (typed) => { expect(readAzureAddress(typed).ok).toBe(false); });
 });
 
@@ -103,23 +103,23 @@ describe('azureCandidates', () => {
         expect(after(s, all[1]).cloudModel).toBe('our-gpt');
     });
     it('clears the address of another resource, and keeps one of the same', () => {
-        const other = makeFullSettings({ azureOpenAIEndpoint: 'https://second.openai.azure.com' });
+        const other = makeFullSettings({ azureOpenAIEndpoint: 'https://example-resource.openai.azure.com' });
         expect(after(other, value(azureCandidates(other, true, typed))[0]).azureOpenAIEndpoint).toBe('');
         const same = makeFullSettings({ azureOpenAIEndpoint: 'https://res.openai.azure.com' });
         expect(after(same, value(azureCandidates(same, true, typed))[0]).azureOpenAIEndpoint).toBe('https://res.openai.azure.com');
     });
     it('a set-up text keeps its two addresses and its names', () => {
         const s = makeFullSettings();
-        const setup = { azureAIEndpoint: 'https://a.services.ai.azure.com', azureOpenAIEndpoint: 'https://b.openai.azure.com', azureClaudeDeployment: 'claude-ours', azureSpeechRequired: true };
+        const setup = { azureAIEndpoint: 'https://example-resource.services.ai.azure.com', azureOpenAIEndpoint: 'https://example.openai.azure.com', azureClaudeDeployment: 'claude-ours', azureSpeechRequired: true };
         const [first] = value(azureCandidates(s, true, { address: setup.azureAIEndpoint, key: 'K', setup }));
         expect(after(s, first)).toMatchObject({ azureAIEndpoint: setup.azureAIEndpoint, azureOpenAIEndpoint: setup.azureOpenAIEndpoint, cloudModel: 'claude-ours', azureSpeechRequired: true });
         expect(s.azureSpeechRequired).toBeFalsy();
     });
     it('a gateway gets the settings a gateway needs', () => {
         const s = makeFullSettings();
-        const [openai, claude] = value(azureCandidates(s, true, { address: 'https://gw.azure-api.net/foundry', key: 'K' }));
+        const [openai, claude] = value(azureCandidates(s, true, { address: 'https://example-apim.azure-api.net/foundry', key: 'K' }));
         expect(openai.company).toBe('azure-openai');
-        expect(after(s, openai)).toMatchObject({ azureRoutingMode: 'deployment-based', azureOpenAIEndpoint: 'https://gw.azure-api.net/foundry' });
+        expect(after(s, openai)).toMatchObject({ azureRoutingMode: 'deployment-based', azureOpenAIEndpoint: 'https://example-apim.azure-api.net/foundry' });
         expect(after(s, claude).azureClaudeViaOpenAIGateway).toBe(true);
     });
 });
@@ -250,6 +250,24 @@ describe('useMainAi', () => {
         expect(JSON.stringify(w.settings)).toBe(before);
         expect(w.plugin.saveSettings).not.toHaveBeenCalled();
     });
+    it('the store cannot be read: a failure with a code, and nothing changes', async () => {
+        const w = world();
+        w.secretStorageService.getSecret.mockRejectedValue(new Error('locked'));
+        expect(await useMainAi(w.plugin, keyCandidate(w.settings, true, 'gemini', 'G'))).toEqual({ ok: false, error: 'key-not-saved' });
+        expect(w.plugin.saveSettings).not.toHaveBeenCalled();
+    });
+    it('two at once: the first one that fails does not undo the second', async () => {
+        const w = world({}, { [ID]: 'before' });
+        let fail: (error: Error) => void = () => undefined;
+        vi.mocked(w.plugin.saveSettings).mockImplementationOnce(() => new Promise((_r, reject) => { fail = reject; }));
+        const first = useMainAi(w.plugin, keyCandidate(w.settings, true, 'gemini', 'A'));
+        const second = useMainAi(w.plugin, keyCandidate(w.settings, true, 'gemini', 'B'));
+        await new Promise((r) => setTimeout(r, 0));
+        fail(new Error('disk full'));
+        expect([(await first).ok, (await second).ok]).toEqual([false, true]);
+        expect(w.store.get(ID)).toBe('B');
+        expect(w.settings.cloudServiceType).toBe('gemini');
+    });
     it('the own server: address and model, no key', async () => {
         const w = world();
         await useMainAi(w.plugin, ownServerCandidate(w.settings, 'http://localhost:1/v1/chat/completions', 'm'));
@@ -264,6 +282,10 @@ describe('findLocal', () => {
         http.mockRejectedValueOnce(new Error('refused')).mockResolvedValueOnce({ status: 200, text: JSON.stringify({ data: [{ id: 'nomic-embed-text' }, { id: 'writer' }, {}] }) });
         expect(await findLocal(URLS, never)).toEqual({ ok: true, value: { endpoint: URLS[1], models: ['writer'] } });
         expect(sent(1).url).toBe('http://localhost:2/v1/models');
+    });
+    it('stopped before it began: nothing is asked', async () => {
+        expect(await findLocal(URLS, AbortSignal.abort())).toEqual({ ok: false, error: 'stopped' });
+        expect(http).not.toHaveBeenCalled();
     });
     it('running without a model is not the same as not running', async () => {
         http.mockResolvedValueOnce({ status: 200, text: '{"object":"list","data":null}' });

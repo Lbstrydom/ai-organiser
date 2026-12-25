@@ -191,6 +191,7 @@ async function withCurrentModel(settings: AIOrganiserSettings, candidate: MainAi
     const { company } = candidate;
     const alias = candidate.set.cloudModel ?? settings.cloudModel;
     if (company === 'own-server' || !alias.startsWith('latest-') || !providerSupportsLiveFetch(company)) return null;
+    if (signal.aborted) return null;
     const tried = resolveLatestModel(company, alias, computeAvailableModelIds(company));
     const stopped = new Promise<never>((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(new DOMException('cancelled', 'AbortError')), { once: true });
@@ -242,15 +243,26 @@ async function secretIdFor(plugin: AIOrganiserPlugin, candidate: MainAi): Promis
     return separate ? PLUGIN_SECRET_IDS.AZURE_OPENAI : PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY;
 }
 
-/** Make this the main AI. When the settings cannot be written, everything is as it was, the earlier key included. */
-export async function useMainAi(plugin: AIOrganiserPlugin, candidate: MainAi): Promise<Result<void>> {
+/** One at a time: putting back an earlier key must never undo a later one. */
+let storing: Promise<unknown> = Promise.resolve();
+
+/** Make this the main AI. When the settings cannot be written, everything is as it was, the earlier key included. Never rejects. */
+export function useMainAi(plugin: AIOrganiserPlugin, candidate: MainAi): Promise<Result<void>> {
+    const run = storing.then(() => storeMainAi(plugin, candidate));
+    storing = run;
+    return run;
+}
+
+async function storeMainAi(plugin: AIOrganiserPlugin, candidate: MainAi): Promise<Result<void>> {
     const settings = plugin.settings as unknown as Record<string, unknown>;
     const entries = Object.entries(structuredClone(candidate.set));
     const before = entries.map(([field]) => [field, settings[field]] as const);
     const store = plugin.secretStorageService;
-    const secretId = await secretIdFor(plugin, candidate);
-    const keyBefore = secretId ? await store.getSecret(secretId) : null;
+    let secretId: string | null;
+    let keyBefore: string | null;
     try {
+        secretId = await secretIdFor(plugin, candidate);
+        keyBefore = secretId ? await store.getSecret(secretId) : null;
         if (secretId) await store.setSecret(secretId, candidate.key);
     } catch {
         return err('key-not-saved');
@@ -273,6 +285,7 @@ const NOT_FOR_TEXT = /embed|rerank|whisper|(^|[/:-])(bge|gte|e5|nomic)-/i;
 /** The first program on this computer that answers, with its text models. An empty list: it runs, but has no model yet. */
 export async function findLocal(endpoints: readonly string[], signal: AbortSignal): Promise<Result<{ endpoint: string; models: string[] }>> {
     for (const endpoint of new Set(endpoints.map((e) => e.trim()).filter(Boolean))) {
+        if (signal.aborted) break;
         const limit = new AbortController();
         const stop = (): void => limit.abort();
         signal.addEventListener('abort', stop, { once: true });
@@ -292,7 +305,6 @@ export async function findLocal(endpoints: readonly string[], signal: AbortSigna
             window.clearTimeout(timer);
             signal.removeEventListener('abort', stop);
         }
-        if (signal.aborted) return err('stopped');
     }
-    return err('local-ai-not-running');
+    return err(signal.aborted ? 'stopped' : 'local-ai-not-running');
 }

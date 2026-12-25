@@ -2169,7 +2169,7 @@ async function summarizePlainTextAndInsert(
         const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt, false, run.signal));
         if (run.signal?.aborted) return undefined;
 
-        if (response.success && response.content) {
+        if (response.success && response.content?.trim()) {
             return await insertTextSummary(editor, response.content, plugin, title, true, undefined, run);
         }
         showSummaryFailure(plugin, run, response);
@@ -2700,6 +2700,7 @@ function insertTextSummary(
     output += summary;
 
     const doInsert = async (): Promise<boolean> => {
+        if (run.signal?.aborted) return false;
         if (run.into) {
             const r = await applyNoteEdit(plugin, {
                 kind: 'composite',

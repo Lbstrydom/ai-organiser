@@ -63,6 +63,12 @@ describe('summarizeNote', () => {
         expect(onFailure.mock.calls).toEqual([[`${en.guidance['ai-no-credit'].message} ${en.guidance['ai-no-credit'].nextStep}`]]);
         expect([shown, mockNotices, w.content()]).toEqual([[], [], 'Words.']);
     });
+    it('an answer of only blanks is a failure, not an empty summary', async () => {
+        const w = world('Words.', async () => ({ success: true, content: ' \n ' }));
+        const onFailure = vi.fn();
+        await summarizeNote(w.plugin, w.note, { onFailure });
+        expect([shown.length, onFailure.mock.calls.length]).toEqual([0, 1]);
+    });
     it('without a window of its own the same text is a notice', async () => {
         const w = world('Words.', async () => ({ success: false, error: 'x', failure: 'busy' }));
         await summarizeNote(w.plugin, w.note, {});

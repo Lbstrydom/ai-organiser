@@ -177,7 +177,10 @@ export class FirstTimeModal extends Modal {
 
     private async keep(candidate: MainAi, answered: boolean): Promise<void> {
         this.buttons.empty();
+        // Storing cannot be stopped halfway, so nothing can be changed until it is done.
+        this.body.toggleAttribute('inert', true);
         const saved = await useMainAi(this.plugin, candidate);
+        this.body.toggleAttribute('inert', false);
         if (!this.contentEl.isConnected) {
             if (!saved.ok) new Notice(formatGuidance(describeError(this.plugin.t, saved.error)), 12_000);
             return;
@@ -331,6 +334,8 @@ export class FirstTimeModal extends Modal {
             const look = async (): Promise<void> => {
                 const run = this.begin();
                 this.body.empty();
+                // Only the way back: what an earlier look found may be gone.
+                this.idleButtons = () => { this.button(this.t.back, () => this.showDoors()); };
                 this.buttons.empty();
                 this.idleButtons();
                 this.say(this.t.localLooking);
@@ -368,7 +373,6 @@ export class FirstTimeModal extends Modal {
                     this.body.querySelector('select')?.focus();
                 }
             };
-            this.idleButtons = () => { this.button(this.t.back, () => this.showDoors()); };
             void look();
         });
     }

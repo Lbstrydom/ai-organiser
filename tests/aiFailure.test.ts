@@ -4,6 +4,15 @@ import { en } from '../src/i18n/en';
 import { aiFailureOf, aiFailureText, connectionAnswer, isAiReply, type AiFailure } from '../src/services/aiFailure';
 import { ConnectionTestResult } from '../src/services/types';
 
+it('stopped: no request before, no success after', async () => {
+    const request = vi.fn(async () => ({ status: 200, text: '{"choices":[{}]}' }));
+    expect((await connectionAnswer(AbortSignal.abort(), request)).error).toEqual({ message: 'stopped' });
+    expect(request).not.toHaveBeenCalled();
+    const stop = new AbortController();
+    request.mockImplementationOnce(async () => { stop.abort(); return { status: 200, text: '{"choices":[{}]}' }; });
+    expect((await connectionAnswer(stop.signal, request)).error).toEqual({ message: 'stopped' });
+});
+
 describe('aiFailureOf', () => {
     const replies: Array<[string, number, string, AiFailure]> = [
         ['OpenAI, wrong key', 401, '{"error":{"message":"Incorrect API key provided: sk-x.","code":"invalid_api_key"}}', 'key-refused'],
