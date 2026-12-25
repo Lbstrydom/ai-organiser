@@ -791,6 +791,8 @@ export interface AIOrganiserSettings {
      *  static default (chat / search / quick-peek). Renamed from the legacy
      *  `pickerEssentialsCommandIds` (migrateOldSettings copies it forward). */
     pickerPinnedCommandIds: string[];
+    /** Actions whose "turn on" row the person does not want to see in the menu of a file. */
+    menuHiddenOffers: string[];
     /** Persisted set of category IDs the user has expanded in the picker.
      *  Defaults to ['pinned'] only — other categories collapsed.
      *  Updated on toggle so picker remembers preference across opens. */
@@ -1476,6 +1478,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // Command picker — Pinned defaults to empty array (picker falls
     // back to static chat / search / quick-peek defaults).
     pickerPinnedCommandIds: [],
+    menuHiddenOffers: [],
     // Only Pinned expanded by default; other categories collapsed.
     pickerExpandedCategoryIds: ['pinned'],
 
@@ -2571,6 +2574,8 @@ function migratePickerTaxonomy(s: Record<string, unknown>): void {
         }
         s.pickerExpandedCategoryIds = out;
     }
+
+    if (!Array.isArray(s.menuHiddenOffers)) s.menuHiddenOffers = [];
 
     // (3) a stored resume intent this version cannot read is dropped, never guessed at
     if ('pendingResume' in s && !isResumeIntent(s.pendingResume)) delete s.pendingResume;

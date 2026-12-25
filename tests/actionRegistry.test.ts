@@ -12,7 +12,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Platform } from 'obsidian';
 import { inert } from './helpers/inert';
-import { ACTIONS, ACTION_BY_ID, HIDDEN_COMMANDS, actionName } from '../src/core/actionRegistry';
+import { ACTIONS, ACTION_BY_ID, HIDDEN_COMMANDS, actionName, readsOpenNote } from '../src/core/actionRegistry';
 import { REGISTER_BY_FEATURE } from '../src/commands/index';
 import { registerProcessCommands } from '../src/commands/processCommands';
 import { registerFilingCommands } from '../src/commands/filingCommands';
@@ -76,6 +76,16 @@ function mainRegisteredIds(): string[] {
 function unclassified(ids: Iterable<string>): string[] {
     return [...ids].filter((id) => !ACTION_BY_ID.has(id) && !(id in HIDDEN_COMMANDS)).sort();
 }
+
+describe('an action that takes the open note says so', () => {
+    it('every command that picks a project from the open note', () => {
+        const source = readFileSync('src/commands/aiWorkspaceCommands.ts', 'utf8');
+        const ids = [...source.matchAll(/id: '([\w-]+)',(?:(?!id: ')[\s\S])*?callback: \(\) => chooseProject/g)].map((m) => m[1]);
+        expect(ids).toHaveLength(4);
+        for (const id of ids) expect(readsOpenNote(ACTION_BY_ID.get(id)!), id).toBe(true);
+        expect(readsOpenNote(ACTION_BY_ID.get('open-welcome')!)).toBe(false);
+    });
+});
 
 describe('classification: every registered command is an action or declared hidden', () => {
     const desktop = registeredOn(false);

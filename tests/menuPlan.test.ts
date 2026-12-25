@@ -3,6 +3,7 @@
  * clicked, or it is not there. Also the order, the limits, and that what is off leaves no trace.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { QUIET_PORTS } from './helpers/quietPorts';
 import { planMenu, type MenuContribution, type MenuPlan, type MenuPorts, type PlanTargetKind } from '../src/ui/menuPlan';
 import { ACTIONS } from '../src/core/actionRegistry';
 import { MENU_FACTS, MENU_GROUPS, MENU_GROUP_MAX, MENU_TOP_MAX, type ActionMenu, type MenuFact } from '../src/core/menuGroups';
@@ -13,7 +14,7 @@ const withScope = (scope: string) => [...menus].filter(([, m]) => m.scope === sc
 function ports(over: Partial<Omit<MenuPorts, 'facts'>> & { facts?: MenuFact[] } = {}) {
     const runs = { file: vi.fn(), open: vi.fn(), opening: vi.fn(), command: vi.fn() };
     const p: MenuPorts = {
-        kind: 'file', isOpenFile: false, contributions: [], offered: () => true, commandReady: () => true, acceptsFile: () => false,
+        ...QUIET_PORTS, kind: 'file', isOpenFile: false, contributions: [], offered: () => true, commandReady: () => true, acceptsFile: () => false,
         label: (d) => d.id, marked: false, touch: false, canOpenFor: () => false, runOpening: runs.opening, runOnFile: runs.file, runOnOpen: runs.open, runCommand: runs.command, ...over, facts: new Set(over.facts ?? []),
     };
     return { p, runs };
@@ -103,7 +104,7 @@ describe('what cannot run is not there', () => {
         expect(ids(all(plan)).filter((id) => off.has(id))).toEqual([]);
     });
     it('everything off: no groups and no items', () => {
-        expect(planMenu(ports({ offered: () => false, facts: ['note'], isOpenFile: true }).p)).toEqual({ top: [], more: [], groups: [] });
+        expect(planMenu(ports({ offered: () => false, facts: ['note'], isOpenFile: true }).p)).toEqual({ kind: 'note', next: [], elsewhere: [], offer: null, top: [], more: [], groups: [] });
     });
     it('a command that is not ready is left out', () => {
         const { p } = ports({ facts: ['note'], isOpenFile: true, commandReady: (id) => id !== 'record-audio' && id !== 'enhance-note' });

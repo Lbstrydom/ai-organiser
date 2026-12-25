@@ -33,14 +33,21 @@ import { actionAvailability, type Availability } from './core/actionAvailability
 import { resolveRoles } from './core/contextResolver';
 import { acceptsTarget, runAction, type RunContext } from './services/actionRunner';
 import { TextMarks } from './services/textMarks';
-import { planForTarget, planRows, showRibbonMenu, targetLabel, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
-import type { PlannedAction } from './ui/menuPlan';
+import { rowsForWindow, targetLabel, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
+import type { MenuOfferRow, MenuRow, ShortMenuInput } from './ui/shortMenu';
+import { MenuOfferModal } from './ui/modals/MenuOfferModal';
+import { rowNameKey } from './core/menuNames';
+import { aiJobFor, aiJobOfMain } from './core/actionAi';
+import type { MenuFact } from './core/menuGroups';
+import { AiFactsSnapshot } from './services/aiFactsSnapshot';
+import { readAiFacts } from './services/aiJobFacts';
+import { answerJob, jobNeedText, type AiJobAnswer } from './services/aiJobs';
 import { openThenRun } from './ui/openThenRun';
 import { planMenu } from './ui/menuPlan';
 import { commandReady, menuPortsFor, needsEditing, type MenuHost } from './ui/menuPorts';
 import type { PickerContextItem } from './ui/modals/CommandPickerModal';
 import type { RequirementKind } from './core/actionRegistry';
-import { ACTION_BY_ID, readsOpenNote, actionName, menuName, type ActionDef } from './core/actionRegistry';
+import { ACTION_BY_ID, readsOpenNote, actionName, type ActionDef } from './core/actionRegistry';
 import { buildContext, checkRequirement } from './ui/modals/pickerRequirements';
 import { noticeWithAction, openSettingsSection } from './utils/noticeUtils';
 import { GuidedJobModal } from './ui/modals/GuidedJobModal';
@@ -265,6 +272,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public waitingStore: WaitingStore | null = null;
     /** What the text of the notes seen this session says, for the menus. */
     private readonly textMarks = new TextMarks();
+    private readonly aiFacts = new AiFactsSnapshot(() => readAiFacts(this));
     private lastUpkeepKey = '';
     /** Keeps the read-only connector's scope file true to the settings (created on first use) */
     private connectorScope: ScopePublisher | null = null;
@@ -475,6 +483,8 @@ export default class AIOrganiserPlugin extends Plugin {
         await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave(), runner);
         await this.applyPart('Plaud import', () => this.plaudImport?.afterSave(), runner);
         await this.applyPart('AI provider', () => this.initializeLLMService(), runner);
+        // Not waited for: a menu that opens meanwhile knows nothing and claims nothing
+        void this.aiFacts.changed();
         await this.applyPart('meeting consent', () => this.consentWatch?.(), runner);
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         await this.applyPart('newsletter playback', () => this.catchUpPlayback?.onSettingsChanged(), runner);
@@ -1408,6 +1418,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
         this.eventHandlers.registerEventHandlers();
         this.textMarks.watch(this);
+        this.app.workspace.onLayoutReady(() => { void this.aiFacts.refresh(); });
         // The live pack (desktop only), before the commands and settings that use it: pending stubs are finished even with AI
         // workspaces off; refreshes run only while it is on.
         this.livePacks = createLivePackRuntime(this);
@@ -1596,7 +1607,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.addRibbonIcon(
             'ai-organiser',
             this.t.commands.ribbonTooltip || 'AI Organiser',
-            (evt) => showRibbonMenu(this, this.menuDeps(), evt)
+            () => this.openCommandPicker()
         );
 
         // Dedicated Chat ribbon icon (R5 menu audit 2026-04-21). Replaces the
@@ -2156,6 +2167,7 @@ export default class AIOrganiserPlugin extends Plugin {
      */
     public openCommandPicker(scope?: { label: string; items: readonly PickerContextItem[]; file?: TFile | null }, openSections: readonly string[] = []): void {
         const context = scope ?? this.openContext();
+        const waiting = this.waitingRow();
         const categories = buildCommandCategories(this.t, (commandId: string) => {
             // Opened for a note, file, folder or several files: an action found by searching works on that too, or says why it does not
             if (scope) {
@@ -2178,7 +2190,7 @@ export default class AIOrganiserPlugin extends Plugin {
             // An off feature's action opens activation; it never runs.
             onActivate: (actionId) => new FeatureActivationModal(this.app, this, actionId).open(),
             ...(context ? { context } : {}),
-            ...((this.waitingStore?.snapshot()?.count ?? 0) > 0 ? { waiting: { count: this.waitingStore?.snapshot()?.count ?? 0, open: () => { void import('./commands/processCommands').then((m) => m.openWaitingPage(this)); } } } : {}),
+            ...(waiting ? { waiting } : {}),
             jobs: JOBS.map((j) => ({ id: j.id, title: this.t.jobs[j.id].title, desc: this.t.jobs[j.id].desc, icon: j.icon })),
             onJob: (jobId) => this.openJob(jobId),
         });
@@ -2299,12 +2311,17 @@ export default class AIOrganiserPlugin extends Plugin {
     /** "For this context" of the plain picker: the menu of what is open, from the same plan. */
     private openContext(): { label: string; items: PickerContextItem[] } | undefined {
         const target = this.openTarget();
-        const items = target ? planRows(planForTarget(this, target, this.menuDeps())) : [];
+        const items = target ? rowsForWindow(this, target, this.menuDeps()) : [];
         return target && items.length > 0 ? { label: targetLabel(target), items: this.contextItems(items) } : undefined;
     }
 
-    private contextItems(items: readonly PlannedAction[]): PickerContextItem[] {
-        return items.map((a) => ({ id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); }, ...(a.opens ? { note: this.t.pluginMenu.opensFirst } : {}) }));
+    private contextItems(items: readonly MenuRow[]): PickerContextItem[] {
+        return items.map((a) => {
+            // The menu may call it something else than Ctrl+P does; both names find it
+            const def = ACTION_BY_ID.get(a.id);
+            const aliases = def ? [actionName(this.t, a.id), ...(def.synonyms ?? [])] : [];
+            return { id: a.id, title: a.title, icon: a.icon, run: () => { void a.run(); }, aliases, ...(a.opens ? { note: this.t.pluginMenu.opensFirst } : {}) };
+        });
     }
 
     /** Open a guided job. Its rows are evaluated against the live settings every time it renders. */
@@ -2360,19 +2377,77 @@ export default class AIOrganiserPlugin extends Plugin {
             new Notice(this.t.pluginMenu.staleTarget, 6000);
             return;
         }
-        runAction(this, actionId, { kind: 'active' }, this.runContext());
+        runAction(this, actionId, { kind: 'active' }, { ...this.runContext(), clicked: true });
     }
 
     /** What the one right-click section needs from the plugin. */
     public menuDeps(): MenuDeps {
         return {
+            nameOf: (target) => this.t.pluginMenu.name[target.kind === 'files' ? 'files' : 'file'].replace('{count}', targetLabel(target)).replace('{name}', () => targetLabel(target).replace(/\.md$/i, '')),
+            shortInput: (openAll) => this.shortInput(openAll),
+            openOffer: (offer, run) => this.openMenuOffer(offer, run),
+            stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },
             openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: this.contextItems(items), file: target.kind === 'file' || target.kind === 'editor' ? target.file : null }),
-            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, searchAll: this.t.pluginMenu.searchAll, opensNote: this.t.pluginMenu.opensNote, groups: this.t.pluginMenu.groups }),
-            openPicker: () => this.openCommandPicker(),
+            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, opensNote: this.t.pluginMenu.opensNote, allActions: this.t.pluginMenu.allActions }),
             openTarget: () => this.openTarget(),
             planFor: (target, contributions) => planMenu(menuPortsFor(this.menuHost(), target, contributions)),
             onError: (e) => { logger.error('Menu', 'A menu item failed', e); new Notice(this.t.messages.failedToGenerate, 6000); },
         };
+    }
+
+    /** Whether an AI can do what this action needs on a thing with these facts; undefined when it needs none of its own, or that is not known. */
+    private aiAnswer(id: string, facts: ReadonlySet<MenuFact>): AiJobAnswer | undefined {
+        const job = aiJobFor(id, facts);
+        const known = job ? this.aiFacts.current() : null;
+        return job && known ? answerJob(job, known) : undefined;
+    }
+
+    private shortInput(openAll: () => void): Omit<ShortMenuInput, 'openOffer'> {
+        const m = this.t.pluginMenu;
+        return {
+            touch: Platform.isMobile,
+            text: { onComputer: m.onComputer, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting },
+            stars: this.settings.pickerPinnedCommandIds ?? [],
+            waiting: this.waitingRow(),
+            openAll,
+            tellComputer: (title) => { new Notice(m.computerStep.replace('{action}', () => title), 10000); },
+        };
+    }
+
+    private waitingRow(): { count: number; open: () => void } | null {
+        const count = this.waitingStore?.snapshot()?.count ?? 0;
+        return count > 0 ? { count, open: () => openWaitingPage(this) } : null;
+    }
+
+    private openMenuOffer({ id, title }: MenuOfferRow, run: () => void): void {
+        const def = ACTION_BY_ID.get(id);
+        const job = aiJobOfMain(id);
+        if (!def || !job) return;
+        new MenuOfferModal(this.app, this.t, {
+            title,
+            description: this.t.features[def.feature].desc,
+            state: async () => {
+                await this.aiFacts.refresh();
+                const facts = this.aiFacts.current();
+                const answer = facts ? answerJob(job, facts) : null;
+                return {
+                    off: isFeatureEnabled(this.settings, def.feature) ? null : this.t.features[def.feature].label,
+                    ai: answer === null ? this.t.pluginMenu.offer.unknown : answer.now === null ? jobNeedText(this.t, answer) : null,
+                };
+            },
+            turnOn: () => new FeatureActivationModal(this.app, this, id).open(),
+            openSettings: () => openSettingsSection(this, 'ai-provider', 'ai-provider'),
+            run,
+            hide: async () => {
+                const before = this.settings.menuHiddenOffers;
+                this.settings.menuHiddenOffers = [...new Set([...before, id])];
+                try { await saveSettingsData(this, this.settings); return true; } catch (e) {
+                    logger.warn('Menu', 'Could not keep the choice', e);
+                    this.settings.menuHiddenOffers = before;
+                    return false;
+                }
+            },
+        }).open();
     }
 
     private menuHost(): MenuHost {
@@ -2384,8 +2459,24 @@ export default class AIOrganiserPlugin extends Plugin {
         return {
             app: this.app,
             settings: this.settings,
-            offered: (def) => ready(def).state === 'ready',
-            label: (id, facts) => menuName(this.t, id, facts),
+            offered: (def, facts) => ready(def).state === 'ready' && this.aiAnswer(def.id, facts)?.now !== null,
+            missing: (id, facts) => {
+                const def = ACTION_BY_ID.get(id);
+                if (!def || this.settings.menuHiddenOffers.includes(id)) return null;
+                const { state } = ready(def);
+                if (state === 'feature-off') return 'off';
+                return state === 'ready' && this.aiAnswer(id, facts)?.now === null ? 'setup' : null;
+            },
+            // What the meeting pipeline knows is on the computer that runs it
+            onComputer: (id) => {
+                const def = ACTION_BY_ID.get(id);
+                return Platform.isMobile && def !== undefined && isFeatureEnabled(this.settings, def.feature) && (def.platform === 'desktop' || (def.feature === 'plaud-import' && !this.plaudImport));
+            },
+            rowName: (id, facts, target) => {
+                const key = rowNameKey(id, facts, { marked: target?.kind === 'editor' && target.selection.trim() !== '', several: target?.kind === 'files' });
+                return key ? this.t.pluginMenu.rows[key] : null;
+            },
+            label: (id) => actionName(this.t, id),
             touch: Platform.isMobile,
             rolesOf: (file) => resolveRoles({ kind: 'file', path: file.path, extension: file.extension, frontmatter: this.app.metadataCache.getFileCache(file)?.frontmatter ?? null }, this.settings),
             knowledgeOf: (file) => ({ marks: this.textMarks.of(file), namesWaiting: this.plaudImport?.names.namesWaitFor(file.path) ?? false }),

@@ -16,6 +16,7 @@ import { doneSays } from '../ui/components/joinWords';
 import { isoDay, pad2 } from '../utils/smallHelpers';
 import { canBePlaceholder, filesOf, forgetHeld, recentMeetings, readPlaceholders } from '../services/meetingPipeline/join/meetingHold';
 import { meetingDocumentsOn, meetingJoinOn } from '../services/plaudImport/plaudGate';
+import { uncoverWorkspace } from '../ui/utils/uncoverWorkspace';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
 import { PickActionModal, type PickOption } from '../ui/modals/PickActionModal';
 import { addHeaderAction } from '../ui/headerAction';
@@ -77,6 +78,7 @@ async function startMeetingNote(plugin: AIOrganiserPlugin): Promise<void> {
         if (!file) return;
         const leaf = plugin.app.workspace.getLeaf(Platform.isMobile ? false : 'tab');
         await leaf.openFile(file, { active: true, state: { mode: 'source' } });
+        uncoverWorkspace(plugin.app);
         if (leaf.view instanceof MarkdownView) { leaf.view.editor.setCursor(leaf.view.editor.lastLine(), 0); leaf.view.editor.focus(); }
         return;
     }

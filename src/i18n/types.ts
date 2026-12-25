@@ -1,7 +1,7 @@
 import type { RefineErrorCode } from '../services/chat/refineDeckIrSelectiveTypes';
 import type { GuidanceCode, GuidanceEntry } from '../core/friendlyErrors';
 import type { SetupReason } from '../core/setupState';
-import type { MenuGroupId } from '../core/menuGroups';
+import type { MoreKey } from '../ui/shortMenu';
 
 export interface Translations {
     // Features settings section (feature-toggle UI). Per-feature label/desc keyed by
@@ -6712,15 +6712,23 @@ export interface Translations {
     pluginMenu: {
         title: string;
         mobileTitle: string;
-        searchAll: string;
-        groups: Record<MenuGroupId, string>;
+        name: { file: string; files: string };
+        more: Record<MoreKey, string>;
+        allActions: string;
+        onComputer: string;
+        turnOnRow: string;
+        setUpRow: string;
+        waiting: string;
+        computerStep: string;
+        rows: Record<'improve' | 'askNote' | 'askMeeting' | 'askPdf' | 'askText' | 'related' | 'task' | 'taskOfText' | 'bringBack' | 'file' | 'nameSpeakers' | 'reviewActions'
+            | 'reviewHandback' | 'addToMeeting' | 'shareMeeting' | 'newMeeting' | 'notesToMeeting' | 'writeByHand' | 'record' | 'peek' | 'peekOne' | 'pack' | 'readPicture' | 'summarizePdf' | 'summarizeVideo'
+            | 'meetingFromSound' | 'textFromSound' | 'play' | 'tagFiles' | 'processInbox' | 'translateText' | 'keepText', string>;
+        offer: { title: string; off: string; ready: string; turnOn: string; settings: string; hide: string; hiddenOff: string; hiddenSetup: string; cancel: string; unknown: string };
         staleTarget: string;
         opensNote: string;
         opensFirst: string;
         needsOpen: string;
         needsNote: string;
-        summarizePdf: string;
-        askAboutPdf: string;
     };
     activation: {
         title: string;

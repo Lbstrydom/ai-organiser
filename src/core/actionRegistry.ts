@@ -14,7 +14,7 @@ import type { Translations } from '../i18n/types';
 import type { FeatureId } from './features';
 import type { WorkflowStage } from './workflowStages';
 import type { ActionTargetKind } from './actionTarget';
-import type { MenuChoice, MenuFact } from './menuGroups';
+import type { MenuChoice } from './menuGroups';
 
 /** Render-time precondition for an action — drives the picker's requirement chip. */
 export type RequirementKind =
@@ -69,6 +69,8 @@ interface ActionBase {
     readonly canonicalCategoryId?: 'pinned';
     /** For an action behind its own setting: while this is false it is listed nowhere. Absent = always listed. */
     readonly shownWhen?: (settings: OwnSettings) => boolean;
+    /** It takes something from the open note, though neither `menu` nor `requires` says so. */
+    readonly readsOpen?: true;
 }
 
 /**
@@ -113,13 +115,13 @@ export const ACTIONS: readonly ActionDef[] = Object.freeze([
     { id: 'build-investigation-canvas', feature: 'canvas', stage: 'create', kind: 'daily', menu: { group: 'slides', scope: 'item', on: ['note'], opens: true }, labelKey: 'buildInvestigationCanvas', descKey: 'buildInvestigationCanvas', descFallback: 'Build an investigation canvas from related notes', icon: 'compass', requires: 'active-note', synonyms: ['canvas', 'investigate', 'board'], legacyHomes: ['active-note-maps'], platform: 'desktop' },
     { id: 'build-context-canvas', feature: 'canvas', stage: 'create', kind: 'daily', menu: { group: 'slides', scope: 'item', on: ['note'], opens: true }, labelKey: 'buildContextCanvas', descKey: 'buildContextCanvas', descFallback: 'Build a context canvas from embedded sources', icon: 'layout-grid', requires: 'active-note', synonyms: ['canvas', 'context', 'board'], legacyHomes: ['active-note-maps'], platform: 'desktop' },
     { id: 'build-cluster-canvas', feature: 'canvas', stage: 'create', kind: 'daily', menu: { group: 'slides', scope: 'global' }, labelKey: 'buildClusterCanvas', descKey: 'buildClusterCanvas', descFallback: 'Build a cluster canvas grouping vault notes by tag', icon: 'network', requires: 'vault', synonyms: ['canvas', 'cluster', 'board'], legacyHomes: ['vault-visualize'], platform: 'desktop' },
-    { id: 'edit-ai-workspace', feature: 'ai-workspaces', stage: 'create', kind: 'daily', menu: 'search-only', labelKey: 'editAiWorkspace', descKey: 'editAiWorkspace', descFallback: 'Choose what a project shares with an AI app', icon: 'messages-square', requires: 'none', synonyms: ['ai', 'workspace', 'share', 'project', 'claude', 'chatgpt'] },
+    { id: 'edit-ai-workspace', feature: 'ai-workspaces', stage: 'create', kind: 'daily', menu: 'search-only', readsOpen: true, labelKey: 'editAiWorkspace', descKey: 'editAiWorkspace', descFallback: 'Choose what a project shares with an AI app', icon: 'messages-square', requires: 'none', synonyms: ['ai', 'workspace', 'share', 'project', 'claude', 'chatgpt'] },
     { id: 'open-ai-workspaces-settings', feature: 'ai-workspaces', stage: 'create', kind: 'setup', labelKey: 'openAiWorkspacesSettings', descKey: 'openAiWorkspacesSettings', descFallback: 'Choose which folders AI apps may see, and set up workspaces', icon: 'settings', requires: 'none', synonyms: ['ai', 'workspace', 'settings', 'share', 'folders'] },
     { id: 'replace-model-name', feature: 'provider', stage: 'maintain', kind: 'tool', labelKey: 'replaceModelName', descKey: 'replaceModelName', descFallback: 'Change a model or deployment name in every setting that uses it', icon: 'replace', requires: 'none', synonyms: ['model', 'deployment', 'rename', 'replace', 'retired', 'azure'] },
     { id: 'open-welcome', feature: 'provider', stage: 'find', kind: 'tool', labelKey: 'openWelcome', descKey: 'openWelcome', descFallback: 'Choose your AI and try it on a note', icon: 'door-open', requires: 'none', synonyms: ['welcome', 'welcome window', 'setup', 'key', 'provider', 'start', 'help', 'getting started', 'jobs'] },
     { id: 'copy-ai-instructions', feature: 'ai-workspaces', stage: 'create', kind: 'daily', menu: { group: 'export', scope: 'aware', opens: true }, labelKey: 'copyAiInstructions', descKey: 'copyAiInstructions', descFallback: 'Copy the instructions for a project to paste into an AI app', icon: 'clipboard-copy', requires: 'none', synonyms: ['ai', 'workspace', 'instructions', 'project', 'copy'] },
     { id: 'create-ai-context-pack', feature: 'ai-workspaces', stage: 'create', kind: 'daily', menu: { group: 'export', scope: 'aware', opens: true }, labelKey: 'createContextPack', descKey: 'createContextPack', descFallback: 'Write a dated context pack for a project', icon: 'package', requires: 'none', synonyms: ['ai', 'workspace', 'context', 'pack', 'project'] },
-    { id: 'refresh-ai-live-pack', feature: 'ai-workspaces', stage: 'create', kind: 'daily', menu: 'search-only', labelKey: 'refreshLivePack', descKey: 'refreshLivePack', descFallback: "Rewrite a project's live pack in Google Drive now", icon: 'refresh-cw', requires: 'none', synonyms: ['ai', 'workspace', 'live', 'pack', 'drive', 'refresh'], platform: 'desktop' },
+    { id: 'refresh-ai-live-pack', feature: 'ai-workspaces', stage: 'create', kind: 'daily', menu: 'search-only', readsOpen: true, labelKey: 'refreshLivePack', descKey: 'refreshLivePack', descFallback: "Rewrite a project's live pack in Google Drive now", icon: 'refresh-cw', requires: 'none', synonyms: ['ai', 'workspace', 'live', 'pack', 'drive', 'refresh'], platform: 'desktop' },
     { id: 'open-process', feature: 'capture-inbox', stage: 'refine', kind: 'daily', menu: { group: 'tasks', scope: 'global' }, labelKey: 'openProcess', descKey: 'openProcess', descFallback: 'See what waits for you: new recordings, meetings, captures, AI hand-backs and held tasks', icon: 'list-todo', requires: 'none', synonyms: ['open process', 'process', 'queue', 'waiting', 'review', 'handback', 'captures', 'what now', 'start', 'today'], anyOfFeatures: ['plaud-import', 'capture-inbox', 'inbox-sweep', 'ai-workspaces'] },
     { id: 'process-inbox', feature: 'capture-inbox', stage: 'refine', kind: 'daily', menu: { group: 'tasks', scope: 'global' }, labelKey: 'processInbox', descKey: 'processInbox', descFallback: 'Open your inbox on the waiting page: meeting notes, captures and other notes, with the two ways to work through them', icon: 'inbox', requires: 'none', synonyms: ['process my inbox', 'inbox', 'find tasks in inbox', 'read new captures', 'review captures', 'sweep inbox', 'process capture inbox', 'capture', 'gtd'], anyOfFeatures: ['capture-inbox', 'inbox-sweep'] },
     { id: 'import-from-claude', feature: 'claude-import', stage: 'capture', kind: 'daily', menu: { group: 'tasks', scope: 'global' }, labelKey: 'importFromClaude', descKey: 'importFromClaude', descFallback: 'Copy new notes from your Claude folder in Google Drive into the vault', icon: 'download', requires: 'none', synonyms: ['claude', 'import', 'drive', 'handback', 'hand-back', 'from claude', 'inbox'], platform: 'desktop' },
@@ -239,14 +241,6 @@ export function actionName(t: Translations, id: string): string {
     return t.commands[def.labelKey];
 }
 
-const ON_PDF: Readonly<Record<string, 'summarizePdf' | 'askAboutPdf'>> = { 'smart-summarize': 'summarizePdf', 'chat-with-ai': 'askAboutPdf' };
-
-/** Its name in the menu of one thing: on a PDF two actions do something else than their name says elsewhere. */
-export function menuName(t: Translations, id: string, facts: ReadonlySet<MenuFact>): string {
-    const onPdf = facts.has('pdf') ? ON_PDF[id] : undefined;
-    return onPdf ? t.pluginMenu[onPdf] : actionName(t, id);
-}
-
 /** Run by itself, the action works on, or takes something from, the note that is open. */
 export const readsOpenNote = (def: ActionDef): boolean =>
-    (def.menu !== undefined && def.menu !== 'search-only' && def.menu.scope !== 'global') || !['none', 'vault', 'semantic-search'].includes(def.requires);
+    def.readsOpen === true || (def.menu !== undefined && def.menu !== 'search-only' && def.menu.scope !== 'global') || !['none', 'vault', 'semantic-search'].includes(def.requires);

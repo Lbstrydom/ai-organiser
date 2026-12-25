@@ -60,6 +60,15 @@ const OWN_FIRST: readonly (readonly [MenuFact, string])[] = [
 
 export const FILE_NOTE = 'file-note';
 
+/** The one thing a file of this kind is for: while it cannot run, its row says how to get it. */
+export const MAIN_ACTION: Partial<Record<NoteKind, string>> = Object.freeze({ picture: 'digitise-image', pdf: 'smart-summarize' });
+
+/** What waits on a note, in the order it is done. */
+const STEPS: readonly (readonly [NoteKind, MenuFact, string])[] = [
+    ['meeting', 'names-waiting', 'name-meeting-speakers'], ['meeting', 'actions-pending', 'review-meeting-actions'], ['handback', 'handback', 'review-ai-handback'],
+];
+export const stepsOf = (kind: NoteKind, facts: ReadonlySet<MenuFact>): string[] => STEPS.filter(([k, fact]) => k === kind && facts.has(fact)).map(([, , id]) => id);
+
 const LISTS: Readonly<Record<NoteKind, readonly RowSlot[]>> = Object.freeze({
     marked: ['ask-ai-selection', 'translate-selection', 'make-google-task', 'highlight-selection', 'remove-highlight', 'drop-selection-pending'],
     files: ['smart-tag'],
@@ -84,14 +93,13 @@ const LISTS: Readonly<Record<NoteKind, readonly RowSlot[]>> = Object.freeze({
 
 /** The kinds whose rows may be an action that needs no note: they are about starting something, or about a folder. */
 export const takesGlobal = (kind: NoteKind): boolean => kind === 'empty' || kind === 'folder';
-/** The kinds that also show whatever else a feature bound to them, after their list. A note has the groups and the full window for that. */
+/** The kinds that also show whatever else a feature bound to them, after their list. A note has the full window for that. */
 export const takesRest = (kind: NoteKind): boolean => kind === 'folder' || kind === 'canvas' || kind === 'other' || kind === 'picture' || kind === 'sound';
 
 function meetingRows({ facts, touch }: KindInput): RowSlot[] {
     const waits = facts.has('names-waiting') || facts.has('actions-pending');
     return [
-        ...(facts.has('names-waiting') ? ['name-meeting-speakers'] : []),
-        ...(facts.has('actions-pending') ? ['review-meeting-actions'] : []),
+        ...stepsOf('meeting', facts),
         ...LISTS.meeting,
         ...(touch ? [...(waits ? ['make-google-task'] : []), 'chat-with-ai'] : []),
     ];
