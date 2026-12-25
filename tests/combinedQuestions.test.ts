@@ -138,19 +138,22 @@ describe('the question on the page', () => {
         const touched = new Set<string>();
         for (const name of names) {
             const c = page.control(name)!;
-            const other = c.kind === 'toggle' ? !c.value : c.options!.map(([value]) => value).find((value) => value !== c.value)!;
             const was = structuredClone(page.plugin.settings);
-            await page.change(name, other);
-            const changed = (Object.keys(was) as Key[]).filter((key) => JSON.stringify(was[key]) !== JSON.stringify(page.plugin.settings[key]));
+            // Every value of the row once: the layout is one row for two settings
+            const seen = new Set<Key>();
+            for (const value of c.kind === 'toggle' ? [!c.value] : c.options!.map(([one]) => one).reverse()) {
+                await page.change(name, value);
+                for (const key of Object.keys(was) as Key[]) if (JSON.stringify(was[key]) !== JSON.stringify(page.plugin.settings[key])) seen.add(key);
+            }
+            const changed = [...seen];
             expect(changed.length, name).toBeGreaterThan(0);
             changed.forEach((key) => touched.add(key));
             expect(page.list(), name).toBe(OWN);
             expect(page.rows().hasChildNodes()).toBe(true);
         }
-        // The two layout switches are one row, which writes them both; reading the whole meeting has a row of its own below
+        // Reading the whole meeting has a row of its own below
         const keys = new Set(QUESTIONS[id](page.plugin.settings).flatMap((answer) => Object.keys(answer.sets)));
         keys.delete('meetingReadWhole');
-        if (id === 'look') touched.add('meetingLevelsLayout').add('meetingExecLayout');
         expect([...touched].sort()).toEqual([...keys].sort());
         // Opened again, the page shows the answer that fits
         await page.show(null);
@@ -205,12 +208,14 @@ describe('the question on the page', () => {
         vi.mocked(page.plugin.saveSettings).mockImplementationOnce(() => new Promise((_, no) => { fail = () => no(new Error('full')); }));
         const first = list.change!('authors');
         await flushRender();
+        expect(page.rows().inert).toBe(true);
         const second = list.change!('none');
         fail();
         await Promise.all([first, second]);
         await flushRender();
         expect(page.list()).toBe('none');
         expect(answerOf('sources', page.plugin.settings)).toBe('none');
+        expect(page.rows().inert).toBe(false);
         expect(notices).toHaveLength(1);
     });
 

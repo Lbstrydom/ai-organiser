@@ -4355,7 +4355,10 @@
 .ai-organiser-settings-fold > summary .ai-organiser-settings-door-name { display: inline; }
 .ai-organiser-more-options { border-top: 1px solid var(--background-modifier-border); }
 /* The settings that one question stands for: they belong to the row above. */
-.ai-organiser-question-rows { padding-inline-start: var(--size-4-4); border-inline-start: 2px solid var(--background-modifier-border); }
+/* What the chosen answer does stands close under its question, and a line parts it from the next row. */
+.ai-organiser-question-says { margin-block: 0 var(--size-4-3); }
+.ai-organiser-question-rows { margin-block-end: var(--size-4-3); padding-inline-start: var(--size-4-4); border-inline-start: 2px solid var(--background-modifier-border); }
+.ai-organiser-settings .ai-organiser-question-rows + .setting-item { border-top: 1px solid var(--background-modifier-border); }
 .ai-organiser-question-rows:empty,
 .ai-organiser-settings p:empty { display: none; }
 .ai-organiser-settings-part-title { margin-block: var(--size-4-4) 0; }
