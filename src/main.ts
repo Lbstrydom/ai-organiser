@@ -2137,7 +2137,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     public onunload(): void {
-        void this.aiRetest.stop();
+        this.aiRetest.end();
         this.livePacks?.stop();
         this.claudeImport?.stop();
         this.laterReturn?.stop();

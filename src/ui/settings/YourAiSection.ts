@@ -85,6 +85,12 @@ export class YourAiSection extends BaseSettingSection {
     /** A change is being tested: at the start and the end the lines are read again, in between only the one that answered. */
     private async onRetest(run: Retest): Promise<void> {
         if (!this.containerEl.isConnected) return;
+        // A way that is being checked, or that did not work, keeps its place with what it says and its buttons.
+        if (this.list.querySelector('.ai-organiser-your-ai-way-status')) {
+            for (const job of run.jobs) if (job !== this.memory.openJob) await this.refresh(job);
+            this.drawHead();
+            return;
+        }
         if (this.seen !== run || run.waiting.size === 0) {
             this.seen = run;
             const at = this.typed ? null : [...this.rows].find(([, row]) => row.contains(row.ownerDocument.activeElement))?.[0];

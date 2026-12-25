@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** What was just set up is tested straight away, and nothing else ever is. */
+/** What was just set up is tested straight away. Opening the settings by itself sends nothing; the page "Your AI" does (`yourAi.test.ts`). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => vi.fn());
 vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), requestUrl: http }));
@@ -54,6 +54,22 @@ describe('after a change', () => {
         expect(last()).toEqual({ jobs: ['recordings', 'search'], waiting: [] });
         expect(http.mock.calls.map(([req]) => host(req as Sent))).toEqual(['api.openai.com', 'api.openai.com']);
         expect(JSON.stringify(await noted(plugin))).toContain('"at"');
+    });
+    it('after the plugin stopped nothing starts, also not what was already waiting', async () => {
+        const { plugin, close } = await open(CLAUDE);
+        await plugin.secretStorageService.setSecret(OPENAI, 'sk-new');
+        plugin.aiRetest.end();
+        close();
+        await later(60_000);
+        expect(http).not.toHaveBeenCalled();
+    });
+    it('a page that cannot be drawn does not leave a test that never ends', async () => {
+        const { plugin } = await open(CLAUDE);
+        plugin.aiRetest.open(() => { throw new Error('gone'); }, document);
+        await plugin.secretStorageService.setSecret(OPENAI, 'sk-new');
+        await later();
+        expect(http).toHaveBeenCalledTimes(2);
+        expect(plugin.aiRetest.now).toBeNull();
     });
     it('the same key again is asked again; saving something else asks nothing', async () => {
         const { plugin, save, last } = await open(CLAUDE);

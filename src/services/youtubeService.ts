@@ -96,6 +96,7 @@ export function youtubeUse(key: string, model?: string): AiUse {
 
 const DEFAULT_TIMEOUT_MS = 180000;  // 3 minutes
 const TRANSCRIBE_MAX_TOKENS = 16384;  // High for full transcripts
+const TEST_MAX_TOKENS = 4096;
 const SUMMARIZE_MAX_TOKENS = 8192;    // Moderate for summaries
 
 const TRANSCRIPTION_PROMPT = `You are a professional transcription assistant. Watch this YouTube video carefully and generate a complete, accurate transcript.
@@ -401,10 +402,11 @@ async function callGeminiWithVideo(
     if (!content) {
         throw new Error('No content in Gemini response');
     }
-    tell(null);
     // Google lists what it read by kind. An answer without the video in that list was made up.
     const read: unknown = data.usageMetadata?.promptTokensDetails;
     const unseen = Array.isArray(read) && !read.some((part: { modality?: string }) => part?.modality === 'VIDEO' || part?.modality === 'AUDIO');
+    // What was made up says nothing about the job.
+    if (!unseen) tell(null);
 
     return { success: true, content, unseen };
 }
@@ -477,7 +479,7 @@ export async function processYouTubeWithGemini(
 
         // Determine prompt and token limit based on mode
         const effectivePrompt = mode === 'transcribe' ? TRANSCRIPTION_PROMPT : prompt!;
-        const maxTokens = mode === 'transcribe' ? TRANSCRIBE_MAX_TOKENS : SUMMARIZE_MAX_TOKENS;
+        const maxTokens = options.test ? TEST_MAX_TOKENS : mode === 'transcribe' ? TRANSCRIBE_MAX_TOKENS : SUMMARIZE_MAX_TOKENS;
 
         // Call Gemini API — pass the resolved (sentinel-free) model id.
         const geminiResult = await callGeminiWithVideo(

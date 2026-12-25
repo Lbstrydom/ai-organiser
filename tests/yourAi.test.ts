@@ -230,6 +230,24 @@ describe('opening the page', () => {
         await flush();
         expect(http).not.toHaveBeenCalled();
     });
+    it('a key that did not work keeps its reason and "Save it anyway" when the other tests end', async () => {
+        let go = (): void => undefined;
+        const gate = new Promise<void>((resolve) => { go = resolve; });
+        const answer = http.getMockImplementation() as (r: unknown) => Promise<unknown>;
+        http.mockImplementation(async (r: Sent) => { if (r.url.includes('anthropic')) { await gate; return answer(r); } return { status: 503, text: '{}', json: {}, headers: {}, arrayBuffer: new ArrayBuffer(0) }; });
+        const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') }, { auto: true });
+        await vi.waitFor(() => expect(ui.state('text')).toBe(t.checking));
+        await ui.press(t.whatNow, ui.row('recordings'));
+        await ui.typeKey(ui.row('recordings'), 'sk-new');
+        await ui.press(t.checkAndUse, ui.row('recordings'));
+        await vi.waitFor(() => expect(ui.find(t.keepAnyway)).toBeDefined());
+        go();
+        await vi.waitFor(() => expect(ui.state('text')).toContain(t.workedToday));
+        await flush();
+        expect(ui.row('recordings').textContent).toContain(en.guidance['ai-busy'].message);
+        expect(ui.find(t.keepAnyway)).toBeDefined();
+        expect(ui.find(t.check)).toBeDefined();
+    });
     it('leaving at once does not lose the tests; the page of a place sends nothing', async () => {
         const ui = await open(GEMINI, { auto: true });
         ui.close();

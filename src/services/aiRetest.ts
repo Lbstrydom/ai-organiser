@@ -42,6 +42,7 @@ export class AiRetest {
     private wanted = false;
     /** The first tests wait for the same reason. */
     private firstWanted = false;
+    private over = false;
     private doc: Document | null = null;
     private run: { abort: AbortController; news: Retest } | null = null;
     /** The latest tests, down to the note of the last answer. */
@@ -96,6 +97,17 @@ export class AiRetest {
     /** What is being tested now, for a page that is drawn meanwhile. */
     get now(): Retest | null {
         return this.run?.news ?? null;
+    }
+
+    /** The plugin goes: nothing starts any more. */
+    end(): void {
+        this.over = true;
+        if (this.timer !== null) window.clearTimeout(this.timer);
+        this.timer = null;
+        this.doc?.removeEventListener('input', this.onInput, true);
+        this.doc?.removeEventListener('focusout', this.onLeave, true);
+        this.listeners.clear();
+        void this.stop();
     }
 
     /** Resolves when nothing of it is still being noted. */
@@ -185,18 +197,26 @@ export class AiRetest {
     }
 
     private start(jobs: readonly AiJobId[], changed: readonly AiJobId[], waiting: Set<AiJobId>): void {
+        if (this.over) return;
         void this.stop();
         const run = { abort: new AbortController(), news: { jobs, changed, waiting } };
         this.run = run;
-        const tell = (): void => { if (this.run === run) for (const listener of this.listeners) listener(run.news); };
+        const show = (): void => {
+            for (const listener of this.listeners) {
+                // A page that cannot be drawn must not end a test, nor leave one that never ends.
+                try { listener(run.news); } catch (error) { logger.error('AI', 'What is being tested could not be shown', error); }
+            }
+        };
+        const tell = (): void => { if (this.run === run) show(); };
         tell();
         // Not waited for: the next change must be able to end it.
-        this.ended = checkJobs(this.plugin, [...waiting], run.abort.signal, (job) => { waiting.delete(job); tell(); }).then(() => {
+        this.ended = checkJobs(this.plugin, [...waiting], run.abort.signal, (job) => { waiting.delete(job); tell(); })
+            .then(() => undefined, (error: unknown) => logger.error('AI', 'What changed could not be tested', error)).then(() => {
             if (this.run !== run) return;
             this.run = null;
             waiting.clear();
-            for (const listener of this.listeners) listener(run.news);
-        }).catch((error: unknown) => logger.error('AI', 'What changed could not be tested', error));
+            show();
+        });
     }
 
     private async look(): Promise<Uses | null> {

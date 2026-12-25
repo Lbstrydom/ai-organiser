@@ -3,7 +3,8 @@
  * the job's own route; that is also how a screen looks up what was heard before (`aiHeard.ts`).
  *
  * A check sends the job's own request with fixed content (`aiTestContent.ts`), a word or a second of silence, never anything of the person, and
- * the answer must show that the job was done. It runs on a click, and for what was just entered (`aiRetest.ts`). It changes no setting,
+ * the answer must show that the job was done. It runs on a click, for what was just entered, and once for what has no result when "Your AI" is opened
+ * (`aiRetest.ts`). It changes no setting,
  * except that the picture test of the company's Azure is kept where the search inside pictures reads it.
  */
 import type AIOrganiserPlugin from '../main';
