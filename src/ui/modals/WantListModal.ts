@@ -6,7 +6,7 @@ import { App, ButtonComponent, Modal, Notice, Platform } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { readAiFacts } from '../../services/aiJobFacts';
-import { jobNeedText, type AiJobId } from '../../services/aiJobs';
+import { answerJob, jobNeedText, type AiJobId } from '../../services/aiJobs';
 import { lineOf, type AiLine } from '../../services/aiLines';
 import { lineText } from '../settings/aiResults';
 import { desktopOnlyFeature } from '../../services/featureActivation';
@@ -59,7 +59,9 @@ export class WantListModal extends Modal {
         const facts = read.value;
         this.inAzure = !!facts.azure;
         const jobs = [...new Set(Object.values(WANTS).flatMap(({ job }) => job ?? []))];
-        return new Map(await Promise.all(jobs.map(async (job) => [job, await lineOf(this.plugin, job, facts)] as const)));
+        return new Map(await Promise.all(jobs.map(async (job) => [job, await lineOf(this.plugin, job, facts)
+            // What it needs is known without the last result.
+            .catch((): AiLine => ({ job, answer: answerJob(job, facts), ask: null, result: null, state: 'no-answer', toTest: false }))] as const)));
     }
 
     onClose(): void {

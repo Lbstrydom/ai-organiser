@@ -7,7 +7,8 @@ import { defaultFeatureFlags } from '../src/services/featureService';
 import { startOfNewInstall, type WantId } from '../src/services/wants';
 import { WantListModal } from '../src/ui/modals/WantListModal';
 import { makeFullSettings } from './helpers/fullSettingsFixtures';
-import { person } from './helpers/aiPerson';
+import { askOf } from '../src/services/aiCheck';
+import { keyOf, person, started } from './helpers/aiPerson';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { asPlugin } from './helpers/pluginFixtures';
 import { Platform } from './mocks/obsidian';
@@ -19,7 +20,6 @@ vi.mock('../src/services/pluginLifecycle', () => ({ reloadSelf }));
 const w = en.settingsPages.wants;
 const flush = async (): Promise<void> => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-let heard: { at: number; failure?: string } | null = null;
 async function open(over: Partial<AIOrganiserSettings> = {}, also?: ReadonlySet<WantId>) {
     document.body.replaceChildren();
     const settings = makeFullSettings({ cloudServiceType: 'claude', cloudApiKey: 'k' });
@@ -28,7 +28,6 @@ async function open(over: Partial<AIOrganiserSettings> = {}, also?: ReadonlySet<
     const app = { vault: {}, workspace: {} };
     const plugin = asPlugin({
         app, settings, t: en, manifest: { id: 'ai-organiser' }, secretStorageService: person({ settings }).secretStorageService,
-        aiHeard: { of: async () => heard, unclearOf: async () => null },
         saveSettings: vi.fn(async () => {}), applyFeatureFlags: vi.fn(async (flags: AIOrganiserSettings['featureFlags']) => { settings.featureFlags = flags; }),
     });
     const modal = new WantListModal(app as never, plugin, also);
@@ -41,15 +40,19 @@ async function open(over: Partial<AIOrganiserSettings> = {}, also?: ReadonlySet<
     return { modal, plugin, settings, label, tick, main, press };
 }
 
-beforeEach(() => { heard = null; installObsidianDomShims(); Platform.isMobile = false; vi.clearAllMocks(); });
+beforeEach(() => { installObsidianDomShims(); Platform.isMobile = false; vi.clearAllMocks(); });
 
 describe('the ticks', () => {
     it('something that is set up and did not work says so, with what to do', async () => {
-        heard = { at: Date.now(), failure: 'no-credit' };
-        const ui = await open();
-        const text = ui.label('pdf').textContent;
-        expect(text).toContain(en.yourAi.failedToday);
-        expect(text).toContain(en.guidance['ai-no-credit'].nextStep);
+        const plugin = await started({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
+        const ask = await askOf(plugin, 'pdf');
+        if (!ask) throw new Error('nobody reads PDFs');
+        await plugin.aiHeard.note(ask.use, 'no-credit', true);
+        const modal = new WantListModal(plugin.app, plugin);
+        modal.open();
+        await vi.waitFor(() => expect(modal.contentEl.textContent).toContain(en.yourAi.failedToday));
+        expect(modal.contentEl.textContent).toContain(en.guidance['ai-no-credit'].nextStep);
+        modal.close();
     });
     it('a new user sees none set, and beside each what it needs with the key that is there', async () => {
         const ui = await open();
