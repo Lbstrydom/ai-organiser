@@ -61,6 +61,11 @@ describe('what a typed text finds', () => {
         expect(ids('key').slice(0, 2)).toEqual(['your-ai', 'ai-provider']);
     });
 
+    it('a part inside a word is no reason', () => {
+        expect(ids('oogle')).not.toContain('sub-google-tasks');
+        expect(ids('task')).toContain('sub-google-tasks');
+    });
+
     it('a setting inside a section says which one it is', () => {
         const text = en.settings.newsletter.homeRegion;
         expect(findSettings(en, text, () => true, false, none).rows.find((r) => r.id === 'sub-newsletter')?.text).toContain(text);

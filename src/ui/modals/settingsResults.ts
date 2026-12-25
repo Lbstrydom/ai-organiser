@@ -4,6 +4,7 @@
  */
 import type { Translations } from '../../i18n/types';
 import { SECTION_FEATURE, type FeatureId } from '../../core/features';
+import { foldWords, queryWords } from '../../core/actionSearch';
 import { matchesQuery, planAside } from '../settings/settingsSearch';
 import { sectionTexts } from '../settings/sectionTexts';
 
@@ -75,9 +76,12 @@ export function findSettings(t: Translations, query: string, isEnabled: (feature
         return [{ id: p.id, parent: p.parent, title, own: known?.texts ?? [], texts: [...(known?.texts ?? []), ...(p.words ? [p.words] : [])], off }];
     });
     const plan = planAside(sections, t.settingsSearch.gone, query, named);
-    const titled = (title: string): boolean => matchesQuery([title], query);
-    const rows = plan.off.map(({ id, parent, title, own, off }) => ({
-        id, parent, title, off, text: titled(title) ? null : own.find((x) => matchesQuery([title, x], query)) ?? null,
+    // The page marks letters in a section the person sees; a row here needs a word that begins so ("ask" is not in "Tasks")
+    const typed = queryWords(query);
+    const begins = (texts: readonly string[]): boolean => { const words = foldWords(texts.join(' ')); return typed.every((w) => words.some((x) => x.startsWith(w))); };
+    const titled = (title: string): boolean => begins([title]);
+    const rows = plan.off.filter((s) => begins([s.title, ...s.texts])).map(({ id, parent, title, own, off }) => ({
+        id, parent, title, off, text: titled(title) ? null : own.find((x) => begins([title, x])) ?? own.find((x) => matchesQuery([title, x], query)) ?? null,
     }));
     return { rows: [...rows.filter((r) => titled(r.title)), ...rows.filter((r) => !titled(r.title))], gone: plan.gone };
 }

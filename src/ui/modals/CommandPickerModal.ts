@@ -92,7 +92,7 @@ export interface PickerCommand {
 	featureOff?: true;
 	/** A "For this context" row: the caller already checked it is ready for its target. */
 	contextItem?: true;
-	/** The action whose row this one replaces in the search: it does the same job on the thing the window was opened for. */
+	/** The action whose row this one replaces in the search: while the window is about a note or file, that action works on it too. */
 	sameAs?: string;
 	/** Not in the search: it offers what its action still needs, and the row of that action says so there. */
 	unsearched?: true;
@@ -471,9 +471,9 @@ export class CommandPickerModal extends Modal {
 
 	/** A part of the results, named by its heading. The heading is no row: the arrow keys pass it. */
 	private renderPart(title: string): HTMLElement {
-		const part = this.listEl.createDiv({ cls: 'ai-organiser-picker-part', attr: { role: 'group' } });
-		nameContainer(part, title);
-		part.createDiv({ cls: 'ai-organiser-picker-part-title', text: title, attr: { 'aria-hidden': 'true' } });
+		const id = `picker-part-${this.listEl.childElementCount}`;
+		const part = this.listEl.createDiv({ cls: 'ai-organiser-picker-part', attr: { role: 'group', 'aria-labelledby': id } });
+		part.createDiv({ cls: 'ai-organiser-picker-part-title', text: title, attr: { id, role: 'presentation' } });
 		return part;
 	}
 
@@ -1073,8 +1073,7 @@ export function buildCommandCategories(
 					...(def ? { feature: def.feature, stage: def.stage } : {}),
 					...(description ? { description } : {}),
 					// Its name everywhere else finds it too
-					...(leaf ? { words: [leaf.name, ...(leaf.words ?? [])] } : {}),
-					...(def && def.menu !== undefined && def.menu !== 'search-only' && def.menu.scope === 'item' ? { sameAs: def.id } : {}),
+					...(leaf ? { words: [leaf.name, ...(leaf.words ?? [])], sameAs: leaf.id } : {}),
 					...(item.missing && leaf ? { unsearched: true as const } : {}),
 				};
 			}),

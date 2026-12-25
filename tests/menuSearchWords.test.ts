@@ -14,7 +14,7 @@ import { noop } from './helpers/testUtils';
 /** The rows of the short menu for each kind of note, by the names they have there */
 const ROWS: Record<string, readonly string[]> = {
     note: ['enhance-note', 'smart-summarize', 'chat-with-ai', 'find-related', 'make-google-task', 'smart-translate'],
-    meeting: ['name-meeting-speakers', 'review-meeting-actions', 'update-meeting-note', 'share-meeting', 'add-to-meeting', 'make-google-task', 'chat-with-ai'],
+    meeting: ['name-meeting-speakers', 'review-meeting-actions', 'update-meeting-note', 'add-to-meeting', 'share-meeting', 'make-google-task', 'chat-with-ai'],
 };
 const everything = Object.fromEntries(['meetingDocuments', 'meetingAddTranscript', 'meetingNoteChanges', 'meetingReadWhole'].map((k) => [k, true]));
 const row = (id: string): PickerContextItem => ({ id, title: menuNamesOf(en, id)[0] ?? en.commands[ACTIONS.find((a) => a.id === id)!.labelKey], icon: 'x', run: noop });
@@ -32,10 +32,10 @@ const fresh = { note: finder('note', (f) => isFeatureEnabled(DEFAULT_SETTINGS, f
 const asked = words.filter((w): w is { typed: string; action: string; open: 'note' | 'meeting' } => w.action !== null);
 
 describe('everyday words', () => {
-    it('with everything on: the right action first, at least 40 times, and always in the first three', () => {
+    it('with everything on: the right action first, at least 42 times, and always in the first three', () => {
         const misses = asked.map((w) => ({ ...w, place: all[w.open](w.typed).ready.indexOf(w.action) + 1, top: all[w.open](w.typed).ready.slice(0, 4) })).filter((w) => w.place !== 1);
         expect(misses.filter((m) => m.place === 0 || m.place > 3)).toEqual([]);
-        expect(misses.length, JSON.stringify(misses)).toBeLessThanOrEqual(asked.length - 40);
+        expect(misses.length, JSON.stringify(misses)).toBeLessThanOrEqual(asked.length - 42);
     });
 
     it('for a newcomer: first of what works, or first of what can be turned on, at least 38 times', () => {

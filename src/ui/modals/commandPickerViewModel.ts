@@ -79,6 +79,7 @@ export function flattenSingleChildGroups(categories: CommandCategory[]): Command
 				const child = cmd.subCommands[0];
 				return [{
 					...child,
+					...(child.words ? { words: [...child.words, cmd.name] } : {}),
 					aliases: [
 						...(child.aliases ?? []),
 						cmd.name,
@@ -208,7 +209,7 @@ export interface ActionResults {
 
 /**
  * What can be found, each action once. An action stands in Pinned, in All actions and perhaps under "For this note": the row for that thing stays
- * when it does the same job (`sameAs`), else both do. The chip names the action's own home.
+ * (`sameAs`). The chip names the action's own home.
  */
 function searchableItems(categories: readonly CommandCategory[]): VisibleItem[] {
 	const byId = new Map(categories.map((c) => [c.id, c]));
