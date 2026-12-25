@@ -62,7 +62,7 @@ const READERS: Record<string, Reader> = {
     'src/services/meetingPipeline/meetingActionsService.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts.ts': { count: 2, why: 'takes only notes with a transcript marker, and documents by their extension; a people file is neither' },
     'src/services/meetingPipeline/people/meetingNamesService.ts': { count: 1, why: 'it takes only transcript files and notes with a meeting id; a people file has neither marker' },
-    'src/services/meetingPipeline/people/meetingPeopleStore.ts': { count: 1, guarded: true },
+    'src/services/meetingPipeline/people/meetingPeopleStore.ts': { count: 1, why: 'reads the people files or the decision files themselves, by their exact kind' },
     'src/services/meetingPipeline/processingRuntime.ts': { count: 4, why: 'picks notes by a property (the added transcript and the notes the person kept about a meeting, each by its own; one of the places only looks whether the note of a meeting exists), and the meeting inbox takes recordings and transcript files; a people file is neither (it has no transcript marker and no timed lines)' },
     'src/services/migrationService.ts': { count: 2, guarded: true },
     'src/services/notebooklm/selectionService.ts': { count: 3, guarded: true },
@@ -133,7 +133,7 @@ const sources = (): Map<string, string> => {
     walk(path.join(ROOT_DIR, 'src'));
     return out;
 };
-const GUARD = /notPeopleFile|isPeopleFile|peopleFileId|isInIndexScope/;
+const GUARD = /notPeopleFile|isPeopleFile|isInIndexScope/;
 
 describe('every reader of vault files is known', () => {
     const all = sources();

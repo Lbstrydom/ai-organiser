@@ -135,6 +135,12 @@ export function isFinal(rev: Revision | undefined, fingerprint: string): boolean
 
 export type RowStatus = 'open' | 'queued' | 'failed' | 'final' | 'changed' | 'quarantined';
 
+/** The last send found its id taken in Google Tasks, with other words or in another list; a dismissal or an Undo since does not change that. */
+export const takenInGoogle = (revisions: readonly Revision[]): boolean => {
+    const last = revisions.filter((r) => r.exportId).at(-1);
+    return last?.state === 'failed' && last.code === 'tasks-conflict';
+};
+
 export function rowStatus(l: MeetingActionsLedger, key: string, fingerprint: string): RowStatus {
     if (l.quarantine.includes(key)) return 'quarantined';
     const rev = currentRevision(l, key);
@@ -144,6 +150,7 @@ export function rowStatus(l: MeetingActionsLedger, key: string, fingerprint: str
         // A task was made for it on another device while this one decided something else: never simply open again.
         const sent = l.entries[key].revisions.filter((r) => r.state === 'sent');
         if (sent.some((r) => r.fingerprint === fingerprint)) return 'final';
+        if (takenInGoogle(l.entries[key].revisions)) return 'failed';
         if (rev.fingerprint === fingerprint) return 'failed';
         return sent.length > 0 ? 'changed' : 'open';
     }
@@ -189,8 +196,10 @@ export function capRevisions(from: readonly Revision[]): Revision[] {
     while (revisions.length > MAX_REVISIONS) {
         const last = revisions.length - 1;
         const oldest = (is: (r: Revision) => boolean): number => revisions.findIndex((r, i) => i < last && is(r));
-        let drop = oldest((r) => r.state === 'dismissed' || r.state === 'not-mine');
-        if (drop < 0) drop = oldest((r) => r.state === 'sent');
+        // An Undo waits for no outcome, so it goes like a dismissal. The newest task made for the action stays: without it the action would be open again.
+        const made = revisions.map((r) => r.state).lastIndexOf('sent');
+        let drop = oldest((r) => r.state === 'dismissed' || r.state === 'not-mine' || (r.state === 'failed' && r.code === 'undone'));
+        if (drop < 0) drop = revisions.findIndex((r, i) => i < made && r.state === 'sent');
         if (drop < 0) drop = oldest((r) => r.state === 'failed');
         // Past the stored ceiling even an unresolved revision goes (the oldest), so what is written can always be read back.
         if (drop < 0 && revisions.length > MAX_STORED_REVISIONS) drop = 0;
@@ -306,7 +315,8 @@ export function replayLog(base: MeetingActionsLedger, text: string): { ledger: M
         if (rec.seq <= ledger.lastSeq) return;
         const check = decodeRevision({ ...rec.revision, rev: (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1 }, (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1);
         if (!check) { if (!ledger.quarantine.includes(rec.key)) { ledger.quarantine.push(rec.key); quarantined.push(rec.key); } return; }
-        appendRevisionInPlace(ledger, rec.key, check, rec.seq);
+        // The place it was logged with, also when that is the number the decoder would leave out
+        appendRevisionInPlace(ledger, rec.key, isPlace(rec.revision.n) ? { ...check, n: rec.revision.n } : check, rec.seq);
         replayed++;
     });
     return { ledger, quarantined, replayed };

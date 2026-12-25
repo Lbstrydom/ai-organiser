@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { sha256Hex } from '../src/services/attachmentDuplicateService';
 import { combine, decodeDecisionFile, deviceTag, encodeDecisionFile, toRecord, withRecords, type DecisionFile, type DecisionRecord } from '../src/services/meetingPipeline/decisionFile';
 import { DecisionFiles, FILE_RECORDS } from '../src/services/meetingPipeline/decisionFiles';
-import { appendRevision, emptyLedger, rowStatus, type MeetingActionsLedger, type Revision } from '../src/services/meetingPipeline/meetingActionsLedger';
+import { appendRevision, emptyLedger, placeOf, replayLog, rowStatus, type MeetingActionsLedger, type Revision } from '../src/services/meetingPipeline/meetingActionsLedger';
 import { exportIdFor, nextSend } from '../src/services/meetingPipeline/sendIdentity';
 import type { DataNotePorts } from '../src/services/meetingPipeline/people/meetingPeopleStore';
 import { ok } from '../src/core/result';
 
 const A = 'aaaaaaaaaaaa', B = 'bbbbbbbbbbbb';
-const sha = (t: string): Promise<string> => sha256Hex(new TextEncoder().encode(t).buffer as ArrayBuffer);
+let hashes = 0;
+const sha = (t: string): Promise<string> => { hashes++; return sha256Hex(new TextEncoder().encode(t).buffer as ArrayBuffer); };
 const K = 'm#aio-aaaaaa';
 const rev = (over: Partial<Revision> = {}): Omit<Revision, 'rev'> => ({ fingerprint: 'f', text: 'Call', decision: 'dismiss', state: 'dismissed', kind: 'next_action', at: '2027-01-01T10:00:00.000Z', ...over });
 const file = (device: string, records: DecisionRecord[], base: number | null = null): DecisionFile => ({ v: 1, device, base, records });
@@ -27,7 +28,7 @@ describe('combining', () => {
             const records = Array.from({ length: 3 + Math.floor(r() * 45) }, (_, i): DecisionRecord => {
                 const state = states[Math.floor(r() * 5)];
                 const send = state === 'queued' || state === 'sent' || state === 'failed';
-                return { key: r() < 0.7 ? K : 'm#aio-bbbbbb', n: 1 + Math.floor(r() * 20), ...rev({ state, decision: send ? 'send' : state === 'not-mine' ? 'not-mine' : 'dismiss', at: `2027-01-0${1 + Math.floor(r() * 3)}T10:00:00.000Z`, fingerprint: `f${Math.floor(r() * 3)}`, ...(send ? { exportId: `aio-00000000-0000-4000-8000-0000000000${10 + (i % 80)}` } : {}), ...(r() < 0.3 ? {} : { by: r() < 0.5 ? A : B }), ...(state === 'sent' && r() < 0.3 ? { done: true as const } : {}) }) };
+                return { key: r() < 0.7 ? K : 'm#aio-bbbbbb', n: 1 + Math.floor(r() * 20), ...rev({ state, decision: send ? 'send' : state === 'not-mine' ? 'not-mine' : 'dismiss', at: `2027-01-0${1 + Math.floor(r() * 3)}T10:00:00.000Z`, fingerprint: `f${Math.floor(r() * 3)}`, ...(send ? { exportId: `aio-00000000-0000-4000-8000-0000000000${10 + (i % 80)}` } : {}), ...(r() < 0.3 ? {} : { by: r() < 0.5 ? A : B }), ...(state === 'sent' && r() < 0.3 ? { done: true as const } : {}), ...(state === 'failed' && r() < 0.5 ? { code: 'undone' } : {}) }) };
             });
             const once = combine(emptyLedger(), [file(A, records)], 'cccccccccccc');
             const mixed = shuffled(records, r);
@@ -128,6 +129,9 @@ describe('the files', () => {
         await mine.read();
         expect(mine.combined(ledger)).toBe(ledger);
         const quiet = performance.now() - start;
+        const hashed = hashes;
+        await mine.read(); mine.combined(ledger);
+        expect(hashes).toBe(hashed);
         expect([disk.reads, disk.writes]).toEqual([0, 0]);
         const next = appendRevision(ledger, 'new#aio-1', { ...rev({ by: A }), n: 1 }, 1);
         const write = performance.now();
@@ -186,6 +190,32 @@ describe('the files', () => {
         expect(Math.max(...[...disk.text.values()].map((f) => f.text.length))).toBeLessThan(5_000_000);
         const other = filesOf(disk, B); await other.read();
         expect([other.unreadable, Object.keys(other.combined(emptyLedger()).entries).length]).toEqual([0, 40]);
+    });
+
+    it('a sync service\'s copy of a file does not say that a task opened again is still done', async () => {
+        const disk = new Disk();
+        const sent = rec({ decision: 'send', state: 'sent', exportId: 'aio-00000000-0000-4000-8000-000000000001', by: A });
+        disk.text.set(`AI/Decisions/aio-decisions-${A}-2027.md`, { text: await encodeDecisionFile(file(A, [sent], 0), sha), mtime: 2 });
+        disk.text.set(`AI/Decisions/aio-decisions-${A}-2027 (Conflicted copy).md`, { text: await encodeDecisionFile(file(A, [{ ...sent, done: true }], 0), sha), mtime: 1 });
+        const f = filesOf(disk, B); await f.read();
+        expect(f.combined(emptyLedger()).entries[K].revisions).toMatchObject([{ state: 'sent' }]);
+        expect(f.combined(emptyLedger()).entries[K].revisions[0].done).toBeUndefined();
+    });
+
+    it('sent once, then dismissed and undone thirty times with other words: never open again', () => {
+        let l = appendRevision(emptyLedger(), K, { ...rev({ decision: 'send', state: 'sent', exportId: 'x' }), n: 1 }, 1);
+        for (let i = 0; i < 30; i++) {
+            l = appendRevision(l, K, rev({ fingerprint: 'other' }), 2 * i + 2);
+            l = appendRevision(l, K, rev({ fingerprint: 'undone:other', state: 'failed', code: 'undone' }), 2 * i + 3);
+        }
+        expect([rowStatus(l, K, 'other'), rowStatus(l, K, 'f')]).toEqual(['changed', 'final']);
+    });
+
+    it('a logged decision keeps its place in a history that was cut', () => {
+        let l = emptyLedger();
+        for (let i = 1; i <= 21; i++) l = appendRevision(l, K, rev({ fingerprint: `${i}` }), i);
+        const line = `${JSON.stringify({ seq: 22, key: K, revision: { ...rev({ fingerprint: 'new' }), n: 21 } })}\n`;
+        expect(placeOf(replayLog(l, line).ledger.entries[K].revisions.at(-1)!)).toBe(21);
     });
 
     it('withRecords never takes a decision out', () => {

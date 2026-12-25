@@ -30,6 +30,9 @@ export const decisionPorts = (app: App, settings: ProtectedSource): DataNotePort
 
 interface Loaded { key: string; text: string | null; file: DecisionFile | null }
 
+/** The name a device gives its file; a sync service's copy has more in it */
+const EXACT = /^aio-decisions-[0-9a-f]{12}-\d{4}(-\d+)?\.md$/i;
+
 const markOf = (r: DecisionRecord): string => `${r.key}\n${revisionMark(r)}`;
 /** Take the first of these that still fit. An empty file takes one in any case. */
 function take(fresh: DecisionRecord[], count: number, chars: number, empty: boolean): DecisionRecord[] {
@@ -97,7 +100,12 @@ export class DecisionFiles {
 
     /** The ledger with what the files hold (as they were read last). The same ledger when they add nothing. */
     combined(ledger: MeetingActionsLedger): MeetingActionsLedger {
-        return combine(ledger, [...this.loaded.values()].flatMap((l) => (l.file ? [l.file] : [])), this.me());
+        // A sync service's second copy of a file is never written again, so it cannot say whether a task is still done.
+        const files = [...this.loaded].flatMap(([path, { file }]) => {
+            if (!file || EXACT.test(nameOf(path))) return file ? [file] : [];
+            return [{ ...file, records: file.records.map((r) => { const one = { ...r }; delete one.done; return one; }) }];
+        });
+        return combine(ledger, files, this.me());
     }
 
     /**

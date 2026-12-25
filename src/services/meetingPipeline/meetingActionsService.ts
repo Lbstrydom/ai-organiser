@@ -35,7 +35,7 @@ import { ownerHeading } from './meetingNoteFormat';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { dropMeetingIndex } from '../rhythm/personMeetings';
-import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decidedSince, placeOf, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, rememberRemote, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decidedSince, placeOf, decodeLedger, rekeyedRevision, rowStatus, takenInGoogle, isFinal, reconcileQueued, rememberRemote, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, waitsForDecision, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -124,7 +124,8 @@ export class MeetingActionsService {
             if (!this.store.isLoaded() || this.taken === this.shareState()) return;
             const ledger = this.store.get();
             const next = this.files.combined(ledger);
-            if (next !== ledger) this.store.adopt(next);
+            // Kept here too: the other device's file may be gone the next time
+            if (next !== ledger && !(await this.store.save(next, null)).ok) this.store.adopt(next);
             this.taken = this.shareState();
         } catch (e) {
             // What this device knows stays and can be looked at. Nothing is decided on it: another device may have sent an action under an old, random id.
@@ -808,9 +809,8 @@ export class MeetingActionsService {
             const someday = choice?.kind === 'someday' ? somedayDestination(s) : null;
             if (choice?.kind === 'someday' && !someday) { refused.push({ key: row.key, code: 'someday-list-missing' }); continue; }
             const before = ledger.entries[row.key]?.revisions ?? [];
-            const last = before.at(-1);
             // Google Tasks has this action with other words or in another list: a second task only when the person asks for one
-            if (last?.state === 'failed' && last.code === 'tasks-conflict' && !sel.asNew) { refused.push({ key: row.key, code: 'tasks-conflict' }); continue; }
+            if (takenInGoogle(before) && !sel.asNew) { refused.push({ key: row.key, code: 'tasks-conflict' }); continue; }
             const next = nextSend(before);
             const exportId = next.exportId ?? await exportIdFor(meeting.meetingId, row.line.blockId, next.send);
             const entry = await this.record({ ...sel, kind }, 'send', 'queued', { exportId, send: next.send, ...(choice?.kind === 'project' ? { project: true as const } : {}) });

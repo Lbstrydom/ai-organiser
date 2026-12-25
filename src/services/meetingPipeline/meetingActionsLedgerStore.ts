@@ -43,7 +43,7 @@ export class MeetingActionsLedgerStore {
     isLoaded(): boolean { return this.loaded; }
     corruption(): string | null { return this.corrupt; }
     get(): MeetingActionsLedger { return cloneLedger(this.ledger); }
-    /** Take in what other devices decided. It is in their files, so it is stored here only with the next decision. */
+    /** Take in what other devices decided without storing it: for when that failed. It is in their files, and stored with the next decision. */
     adopt(next: MeetingActionsLedger): void { this.ledger = cloneLedger(next); this.stamp++; }
     private logPath(): string { return `${this.folder()}/log-${this.deviceId().replace(/[^a-z0-9-]/gi, '')}.jsonl`; }
 

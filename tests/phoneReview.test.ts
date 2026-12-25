@@ -149,6 +149,26 @@ describe('one task for one action', () => {
         expect(googleTasks()).toHaveLength(0);
     });
 
+    it('what was learned from another device stays when its file is gone after a restart', async () => {
+        const { pc, ph } = await pair();
+        await pc.service.settle([(await pc.row(RUN))!], 'dismiss');
+        sync(pc, ph);
+        await onPhone(async () => { expect(await ph.row(RUN)).toBeNull(); });
+        expect(JSON.stringify(ph.data['meeting-actions'])).toContain('dismissed');
+    });
+
+    it('Google has it with other words, then dismissed and undone: still only by "Send as new"', async () => {
+        const pc = computer();
+        const base = { text: 'x', kind: 'next_action' as const };
+        pc.data['meeting-actions'] = { v: 1, lastSeq: 2, quarantine: [], entries: { [KEY]: { revisions: [
+            { ...base, rev: 1, fingerprint: 'x', decision: 'send', state: 'failed', code: 'tasks-conflict', exportId: 'aio-00000000-0000-4000-8000-000000000001', at: '2027-01-01T00:00:00.000Z' },
+            { ...base, rev: 2, fingerprint: 'undone:x', decision: 'dismiss', state: 'failed', code: 'undone', at: '2027-01-02T00:00:00.000Z' },
+        ] } } };
+        const at = (await pc.row(RUN))!;
+        expect([at.row.state, at.row.code, at.row.selectable]).toEqual(['failed', 'tasks-conflict', false]);
+        expect(await pc.service.send([{ ...at, kind: 'next_action' }])).toMatchObject({ ok: true, value: { sent: 0, refused: [{ code: 'tasks-conflict' }] } });
+    });
+
     it('two times "Give it an id" at the same moment on the same words: two ids', async () => {
         const { pc } = await pair();
         pc.put(MEETING_PATH, `${meetingText()}\n### Louis\n- [ ] Call back\n- [ ] Call back\n`);

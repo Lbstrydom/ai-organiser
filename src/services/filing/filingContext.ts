@@ -58,7 +58,7 @@ export interface Standing {
 
 const NONE: Standing = { undecided: 0, sentTasks: false };
 
-/** Read the note and the actions record. Any trouble reads as nothing to say: the lines are help, never a gate (the core decides). */
+/** Read the note and the actions record. What could not be read (the note, its actions or the decisions) is `unknown` and said; the lines are help, never a gate (the core decides). */
 export async function standingFor(plugin: AIOrganiserPlugin, file: TFile): Promise<Standing> {
     const service = plugin.meetingActions;
     if (!service) return NONE;
