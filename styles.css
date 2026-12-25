@@ -4299,11 +4299,17 @@
 .ai-organiser-settings-needs {
     padding-inline: var(--size-4-4);
 }
-.ai-organiser-settings-needs { background: var(--background-secondary); }
+.ai-organiser-settings-needs { padding-top: var(--size-4-3); background: var(--background-secondary); }
+/* Obsidian measures a list of choices with a hidden copy at full width; that copy must not make the page scroll sideways. */
+.ai-organiser-settings { overflow-x: hidden; }
+/* On a phone the page is grey, and so are buttons and fields: they need a card behind them to be seen. */
+.is-mobile :is(.ai-organiser-settings-doors, .ai-organiser-settings-card, .ai-organiser-settings-also, .ai-organiser-settings-needs, .ai-organiser-settings .ai-organiser-settings-search-input) { background: var(--background-primary); }
+.is-mobile .ai-organiser-settings summary { min-height: 44px; padding-block: var(--size-4-3); }
 .ai-organiser-settings-doors:empty { display: none; }
 /* One look for headings, texts and rows: all start at the same edge, and rows in a card are lines and no boxes in a box. */
 .ai-organiser-settings :is(h1, h2, h3, h4) { padding-inline: 0; }
 .ai-organiser-settings .setting-item-control select { max-width: 20rem; }
+.is-tablet .ai-organiser-settings .setting-item-control select { max-width: 14rem; }
 :is(.ai-organiser-settings-card, .ai-organiser-settings-also, .ai-organiser-settings-needs) .setting-item {
     margin: 0;
     padding-inline: 0;
@@ -4345,7 +4351,10 @@
 .ai-organiser-settings-part-title { margin-block: var(--size-4-4) 0; }
 .ai-organiser-settings-gone { padding: var(--size-4-2) var(--size-4-4); }
 .ai-organiser-settings-search-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }
-.ai-organiser-wants .ai-organiser-setup-buttons { position: sticky; bottom: 0; background: var(--modal-background); }
+/* The shadow hides what would show below the buttons while the list is scrolled. */
+.ai-organiser-wants .ai-organiser-setup-buttons { position: sticky; bottom: 0; background: var(--modal-background); box-shadow: 0 var(--size-4-8) 0 var(--modal-background); }
+.ai-organiser-wants .ai-organiser-first-time-tick { padding-block: var(--size-4-1); }
+.ai-organiser-wants .ai-organiser-settings-door-open { font-size: var(--font-ui-smaller); }
 
 /* Settings Tab - H1 Major Section Headers (with line separator) */
 .ai-organiser-settings h1 {
@@ -10090,6 +10099,7 @@
 }
 
 .ai-organiser-your-ai-key .setting-item-control {
+    flex-wrap: wrap;
     justify-content: flex-start;
 }
 

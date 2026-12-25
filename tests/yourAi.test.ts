@@ -37,7 +37,7 @@ beforeEach(() => {
 async function open(who: Person) {
     const plugin = await started({ ...who, settings: { featureFlags: FLAGS as never, ...who.settings } });
     const page = document.body.appendChild(document.createElement('div'));
-    const tab = { yourAi: newYourAiMemory(), revealSubSection: vi.fn(), display: vi.fn() };
+    const tab = { yourAi: newYourAiMemory(), reveal: vi.fn(), display: vi.fn() };
     const draw = (): void => { page.replaceChildren(); new YourAiSection(plugin, page, tab as unknown as AIOrganiserSettingTab).display(); };
     tab.display.mockImplementation(draw);
     draw();
@@ -280,5 +280,14 @@ describe('company Azure', () => {
         await ui.press(t.change, ui.row('youtube'));
         await ui.press(t.stop, ui.row('youtube'));
         expect(ui.state('youtube')).toContain(t.impossible);
+    });
+    it.each([
+        ['a key of another company', { embeddingProvider: 'gemini' }, true],
+        ['an AI on an own server, which has no key', { embeddingProvider: 'ollama' }, false],
+    ] as const)('back to Azure from %s: "stays stored" only when there is a key', async (_who, over, said) => {
+        const ui = await open({ settings: { ...azure.settings, embeddingModel: 'x', azureCapabilities: { embeddings: { mode: 'byo' } }, ...over }, secrets: { ...AZURE_KEYS, ...keyOf('gemini') } });
+        await ui.press(t.change, ui.row('search'));
+        expect(ui.row('search').textContent).toContain(t.wayAzureDesc);
+        expect(ui.row('search').textContent!.includes(t.wayAzureKept)).toBe(said);
     });
 });

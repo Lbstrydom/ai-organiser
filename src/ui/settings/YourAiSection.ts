@@ -355,7 +355,9 @@ export class YourAiSection extends BaseSettingSection {
             case 'azure': {
                 const now = answer.now;
                 const none = answer.azure?.support === 'none' && now && now !== 'azure';
-                this.wayRow(place, none ? t.wayStop.replace('{company}', companyName(now.company, true)) : t.wayAzure, none ? t.wayStopDesc : now ? `${t.wayAzureDesc} ${t.wayAzureKept}` : t.wayAzureDesc, none ? t.stop : t.useIt, (row) => {
+                // Only when a key does the job now: the person's own server and the model on this computer have none.
+                const kept = now && now !== 'azure' && now.takes !== 'server' && now.takes !== 'consent';
+                this.wayRow(place, none ? t.wayStop.replace('{company}', companyName(now.company, true)) : t.wayAzure, none ? t.wayStopDesc : kept ? `${t.wayAzureDesc} ${t.wayAzureKept}` : t.wayAzureDesc, none ? t.stop : t.useIt, (row) => {
                     void this.store(proposeAzure(this.plugin, job), row, !none);
                 });
                 return;
