@@ -2,8 +2,8 @@
 /** The result of a test stands beside the row that was changed, on the real settings page. */
 import { beforeEach, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => vi.fn());
-vi.mock('obsidian', async () => ({
 vi.mock('../src/services/vector/hashUtils', async (orig) => (await import('./helpers/plainHash')).plainHash(await orig<object>()));
+vi.mock('obsidian', async () => ({
     ...await import('./mocks/obsidian'),
     ...(await import('./helpers/settingsHarness')).settingsObsidianOverrides(),
     requestUrl: http,
