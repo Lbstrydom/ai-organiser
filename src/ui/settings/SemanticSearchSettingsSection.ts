@@ -335,7 +335,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
         // Use shared excluded folders toggle
         new Setting(sectionEl)
             .setName(t.settings.semanticSearch.useSharedExcludedFolders.name)
-            .setDesc(t.settings.semanticSearch.useSharedExcludedFolders.description)
+            .setDesc(`${t.settings.semanticSearch.useSharedExcludedFolders.description}${plugin.settings.useSharedExcludedFolders && plugin.settings.excludedFolders.length > 0 ? `: ${plugin.settings.excludedFolders.join(', ')}` : ''}`)
             .addToggle(toggle => toggle
                 .setValue(plugin.settings.useSharedExcludedFolders)
                 .onChange((value) => {
@@ -344,30 +344,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     this.settingTab.display(); // Refresh to show/hide custom folders
                 }));
 
-        // Show either shared folders info or custom folders textarea
-        if (plugin.settings.useSharedExcludedFolders) {
-            // Show read-only info about which folders are being used from tagging
-            const sharedFolders = plugin.settings.excludedFolders;
-            const infoEl = sectionEl.createDiv({ cls: 'setting-item' });
-            const infoContent = infoEl.createDiv({ cls: 'setting-item-info' });
-            infoContent.createDiv({
-                cls: 'setting-item-name',
-                text: t.settings.semanticSearch.usingTaggingExclusions
-            });
-
-            if (sharedFolders.length > 0) {
-                const folderList = infoContent.createDiv({ cls: 'setting-item-description' });
-                folderList.addClass('ai-organiser-font-mono');
-                folderList.addClass('ai-organiser-text-ui-smaller');
-                folderList.addClass('ai-organiser-opacity-85');
-                folderList.setText(sharedFolders.join(', ') || 'None');
-            } else {
-                infoContent.createDiv({
-                    cls: 'setting-item-description',
-                    text: 'No folders excluded'
-                });
-            }
-        } else {
+        if (!plugin.settings.useSharedExcludedFolders) {
             // Show custom excluded folders textarea
             new Setting(sectionEl)
                 .setName(t.settings.semanticSearch.indexExcludedFolders.name)

@@ -2,6 +2,7 @@ import { Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
+import { drawQuestion, switchRow } from './combinedQuestion';
 
 export class MermaidChatSettingsSection extends BaseSettingSection {
     constructor(
@@ -21,63 +22,20 @@ export class MermaidChatSettingsSection extends BaseSettingSection {
             cls: 'setting-item-description',
         });
 
-        // ── Context Sources ───────────────────────────────────────────────
-
-        this.containerEl.createEl('h4', { text: t.settingsContextTitle });
-
-        new Setting(this.containerEl)
-            .setName(t.includeNoteContext)
-            .setDesc(t.includeNoteContextDesc)
-            .addToggle(toggle =>
-                toggle
-                    .setValue(this.plugin.settings.mermaidChatIncludeNoteContext)
-                    .onChange(value => {
-                        this.plugin.settings.mermaidChatIncludeNoteContext = value;
-                        void this.plugin.saveSettings();
-                    }),
-            );
-
-        new Setting(this.containerEl)
-            .setName(t.includeBacklinks)
-            .setDesc(t.includeBacklinksDesc)
-            .addToggle(toggle =>
-                toggle
-                    .setValue(this.plugin.settings.mermaidChatIncludeBacklinks)
-                    .onChange(value => {
-                        this.plugin.settings.mermaidChatIncludeBacklinks = value;
-                        void this.plugin.saveSettings();
-                    }),
-            );
-
-        new Setting(this.containerEl)
-            .setName(t.includeRAG)
-            .setDesc(t.includeRAGDesc)
-            .addToggle(toggle =>
-                toggle
-                    .setValue(this.plugin.settings.mermaidChatIncludeRAG)
-                    .onChange(value => {
-                        this.plugin.settings.mermaidChatIncludeRAG = value;
-                        void this.plugin.saveSettings();
-                    }),
-            );
-
-        new Setting(this.containerEl)
-            .setName(t.ragChunks)
-            .setDesc(t.ragChunksDesc)
-            .addSlider(slider =>
-                slider
-                    .setLimits(1, 10, 1)
-                    .setValue(this.plugin.settings.mermaidChatRAGChunks)
-                    .setDynamicTooltip()
-                    .onChange(value => {
-                        this.plugin.settings.mermaidChatRAGChunks = value;
-                        void this.plugin.saveSettings();
-                    }),
-            );
-
-        // ── Export ────────────────────────────────────────────────────────
-
-        this.containerEl.createEl('h4', { text: t.settingsExportTitle });
+        const { plugin, settingTab: tab } = this;
+        drawQuestion(this.containerEl, plugin, tab, 'diagram', (box) => {
+            switchRow(box, plugin, tab, 'mermaidChatIncludeNoteContext', t.includeNoteContext, t.includeNoteContextDesc);
+            switchRow(box, plugin, tab, 'mermaidChatIncludeBacklinks', t.includeBacklinks, t.includeBacklinksDesc);
+            switchRow(box, plugin, tab, 'mermaidChatIncludeRAG', t.includeRAG, t.includeRAGDesc);
+        });
+        // The number of pieces counts only while the search is used
+        const pieces = this.containerEl.createDiv();
+        const showPieces = (): void => {
+            if (!this.plugin.settings.mermaidChatIncludeRAG) pieces.empty();
+            else if (!pieces.hasChildNodes()) this.drawPieces(pieces);
+        };
+        this.settingTab.watch(pieces, showPieces);
+        showPieces();
 
         new Setting(this.containerEl)
             .setName(t.exportTheme)
@@ -95,42 +53,25 @@ export class MermaidChatSettingsSection extends BaseSettingSection {
                     }),
             );
 
-        // ── Experimental ──────────────────────────────────────────────────
+        drawQuestion(this.containerEl, plugin, tab, 'outdated', (box) => {
+            switchRow(box, plugin, tab, 'mermaidChatStalenessNotice', t.stalenessNoticeSetting, t.stalenessNoticeDesc);
+            switchRow(box, plugin, tab, 'mermaidChatStalenessGutter', t.stalenessGutter, t.stalenessGutterDesc);
+        });
+        switchRow(this.containerEl, plugin, tab, 'mermaidChatGenerateAltText', t.generateAltText, t.generateAltTextDesc);
+    }
 
-        this.containerEl.createEl('h4', { text: t.settingsExperimentalTitle });
-
-        new Setting(this.containerEl)
-            .setName(t.stalenessNoticeSetting)
-            .setDesc(t.stalenessNoticeDesc)
-            .addToggle(toggle =>
-                toggle
-                    .setValue(this.plugin.settings.mermaidChatStalenessNotice)
+    private drawPieces(el: HTMLElement): void {
+        const t = this.plugin.t.modals.mermaidChat;
+        new Setting(el)
+            .setName(t.ragChunks)
+            .setDesc(t.ragChunksDesc)
+            .addSlider(slider =>
+                slider
+                    .setLimits(1, 10, 1)
+                    .setValue(this.plugin.settings.mermaidChatRAGChunks)
+                    .setDynamicTooltip()
                     .onChange(value => {
-                        this.plugin.settings.mermaidChatStalenessNotice = value;
-                        void this.plugin.saveSettings();
-                    }),
-            );
-
-        new Setting(this.containerEl)
-            .setName(t.stalenessGutter)
-            .setDesc(t.stalenessGutterDesc)
-            .addToggle(toggle =>
-                toggle
-                    .setValue(this.plugin.settings.mermaidChatStalenessGutter)
-                    .onChange(value => {
-                        this.plugin.settings.mermaidChatStalenessGutter = value;
-                        void this.plugin.saveSettings();
-                    }),
-            );
-
-        new Setting(this.containerEl)
-            .setName(t.generateAltText)
-            .setDesc(t.generateAltTextDesc)
-            .addToggle(toggle =>
-                toggle
-                    .setValue(this.plugin.settings.mermaidChatGenerateAltText)
-                    .onChange(value => {
-                        this.plugin.settings.mermaidChatGenerateAltText = value;
+                        this.plugin.settings.mermaidChatRAGChunks = value;
                         void this.plugin.saveSettings();
                     }),
             );

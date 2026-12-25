@@ -5,6 +5,7 @@
 
 import { Setting, Notice, type ButtonComponent } from 'obsidian';
 import { BaseSettingSection } from './BaseSettingSection';
+import { drawQuestion } from './combinedQuestion';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { resolveAzureCapability } from '../../services/azure/resolveAzureCapability';
 import { ensurePrivacyConsent } from '../../services/privacyNotice';
@@ -114,43 +115,48 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
 
         // Spoken-content modes — how non-vocal constructs are rendered into prose.
         const m = t.modes;
-        new Setting(this.containerEl)
-            .setName(m.codeBlockLabel)
-            .setDesc(m.codeBlockDesc)
-            .addDropdown(dropdown => dropdown
-                .addOption('placeholder', m.codeBlockPlaceholder)
-                .addOption('omit', m.codeBlockOmit)
-                .addOption('read-inline', m.codeBlockReadInline)
-                .setValue(this.plugin.settings.audioNarrationCodeBlockMode)
-                .onChange(value => {
-                    this.plugin.settings.audioNarrationCodeBlockMode = value as 'placeholder' | 'omit' | 'read-inline';
-                    void this.plugin.saveSettings();
-                }));
+        drawQuestion(this.containerEl, this.plugin, this.settingTab, 'aloud', (box) => {
+            new Setting(box)
+                .setName(m.codeBlockLabel)
+                .setDesc(m.codeBlockDesc)
+                .addDropdown(dropdown => dropdown
+                    .addOption('placeholder', m.codeBlockPlaceholder)
+                    .addOption('omit', m.codeBlockOmit)
+                    .addOption('read-inline', m.codeBlockReadInline)
+                    .setValue(this.plugin.settings.audioNarrationCodeBlockMode)
+                    .onChange(value => {
+                        this.plugin.settings.audioNarrationCodeBlockMode = value as 'placeholder' | 'omit' | 'read-inline';
+                        void this.plugin.saveSettings();
+                        this.settingTab.changed();
+                    }));
 
-        new Setting(this.containerEl)
-            .setName(m.tableLabel)
-            .setDesc(m.tableDesc)
-            .addDropdown(dropdown => dropdown
-                .addOption('row-prose', m.tableRowProse)
-                .addOption('header-summary', m.tableHeaderSummary)
-                .addOption('omit', m.tableOmit)
-                .setValue(this.plugin.settings.audioNarrationTableMode)
-                .onChange(value => {
-                    this.plugin.settings.audioNarrationTableMode = value as 'row-prose' | 'header-summary' | 'omit';
-                    void this.plugin.saveSettings();
-                }));
+            new Setting(box)
+                .setName(m.tableLabel)
+                .setDesc(m.tableDesc)
+                .addDropdown(dropdown => dropdown
+                    .addOption('row-prose', m.tableRowProse)
+                    .addOption('header-summary', m.tableHeaderSummary)
+                    .addOption('omit', m.tableOmit)
+                    .setValue(this.plugin.settings.audioNarrationTableMode)
+                    .onChange(value => {
+                        this.plugin.settings.audioNarrationTableMode = value as 'row-prose' | 'header-summary' | 'omit';
+                        void this.plugin.saveSettings();
+                        this.settingTab.changed();
+                    }));
 
-        new Setting(this.containerEl)
-            .setName(m.imageLabel)
-            .setDesc(m.imageDesc)
-            .addDropdown(dropdown => dropdown
-                .addOption('alt-text', m.imageAltText)
-                .addOption('omit', m.imageOmit)
-                .setValue(this.plugin.settings.audioNarrationImageMode)
-                .onChange(value => {
-                    this.plugin.settings.audioNarrationImageMode = value as 'alt-text' | 'omit';
-                    void this.plugin.saveSettings();
-                }));
+            new Setting(box)
+                .setName(m.imageLabel)
+                .setDesc(m.imageDesc)
+                .addDropdown(dropdown => dropdown
+                    .addOption('alt-text', m.imageAltText)
+                    .addOption('omit', m.imageOmit)
+                    .setValue(this.plugin.settings.audioNarrationImageMode)
+                    .onChange(value => {
+                        this.plugin.settings.audioNarrationImageMode = value as 'alt-text' | 'omit';
+                        void this.plugin.saveSettings();
+                        this.settingTab.changed();
+                    }));
+        });
 
         // Default playback speed — applies to every enhanced <audio> embed
         // (narration, newsletter audio, meeting recordings), not just narration

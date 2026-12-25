@@ -6,7 +6,9 @@ import { isAzureMode } from '../../services/azure/endpointResolver';
 import { addFolderPicker } from './components/FolderSuggest';
 import type { MinutesStyle } from '../../core/constants';
 import { isFeatureEnabled } from '../../services/featureService';
+import { drawQuestion, switchRow, type SwitchKey } from './combinedQuestion';
 import { renderMeetingNoteLayout } from './meetingNoteLayoutSetting';
+import { meetingPeopleRows } from './meetingRows';
 
 export class MinutesSettingsSection extends BaseSettingSection {
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
@@ -23,6 +25,41 @@ export class MinutesSettingsSection extends BaseSettingSection {
                 cls: 'setting-item-description'
             });
         }
+
+        const el = this.containerEl;
+        const mp = t.meetingPipeline;
+        // Notes made from imported recordings: only where that is on
+        const recordings = isFeatureEnabled(this.plugin.settings, 'plaud-import');
+        const row = (box: HTMLElement, key: SwitchKey, name: string, desc: string): void => switchRow(box, this.plugin, this.settingTab, key, name, desc);
+        drawQuestion(el, this.plugin, this.settingTab, 'speaking', (box) => {
+            if (recordings) {
+                row(box, 'meetingNameSpeakers', mp.nameSpeakersName, mp.nameSpeakersDesc);
+                row(box, 'meetingNamesFirst', t.meetingNames.settingName, t.meetingNames.settingDesc);
+            }
+            row(box, 'enableSpeakerLabelling', t.settings.minutes.speakerLabelling, t.settings.minutes.speakerLabellingDesc);
+            row(box, 'suggestSpeakerNamesFromConversation', t.settings.audioTranscription.suggestNames, t.settings.audioTranscription.suggestNamesDesc);
+        });
+        if (recordings) meetingPeopleRows(el, this.plugin);
+        // Diarisation — provider dropdown + (conditional) key input.
+        // 'assemblyai' stays in the settings type for stored values but is not offered.
+        const diarisationContainer = this.containerEl.createDiv();
+        this.renderDiarisationSection(diarisationContainer);
+
+        drawQuestion(el, this.plugin, this.settingTab, 'look', (box) => {
+            new Setting(box).setName(t.settings.minutes.style).setDesc(t.settings.minutes.styleDesc).addDropdown((dropdown) => dropdown
+                .addOption('smart-brevity', t.settings.minutes.styleSmartBrevity)
+                .addOption('standard', t.settings.minutes.styleStandard)
+                .addOption('detailed', t.settings.minutes.styleDetailed)
+                .setValue(this.plugin.settings.minutesStyle)
+                .onChange((value) => {
+                    this.plugin.settings.minutesStyle = value as MinutesStyle;
+                    void this.plugin.saveSettings();
+                    this.settingTab.changed();
+                }));
+            if (!recordings) return;
+            row(box, 'meetingNoteFunctions', mp.functionsName, mp.functionsDesc);
+            renderMeetingNoteLayout(box, this.plugin, this.settingTab);
+        });
 
         addFolderPicker(
             new Setting(this.containerEl)
@@ -50,24 +87,6 @@ export class MinutesSettingsSection extends BaseSettingSection {
                         void this.plugin.saveSettings();
                     });
             });
-
-        let layoutNeeds: (() => void) | null = null;
-        new Setting(this.containerEl)
-            .setName(t.settings.minutes?.style || 'Minutes style')
-            .setDesc(t.settings.minutes?.styleDesc || 'Default output format for meeting minutes')
-            .addDropdown(dropdown => dropdown
-                .addOption('smart-brevity', t.settings.minutes?.styleSmartBrevity || 'Smart brevity \u2014 fast executive scan')
-                .addOption('standard', t.settings.minutes?.styleStandard || 'Standard \u2014 key points, decisions, actions')
-                .addOption('detailed', t.settings.minutes?.styleDetailed || 'Detailed \u2014 formal governance minutes')
-                .setValue(this.plugin.settings.minutesStyle)
-                .onChange((value) => {
-                    this.plugin.settings.minutesStyle = value as MinutesStyle;
-                    layoutNeeds?.();
-                    void this.plugin.saveSettings();
-                }));
-
-        // Notes made from imported recordings: only where that is on
-        if (isFeatureEnabled(this.plugin.settings, 'plaud-import')) layoutNeeds = renderMeetingNoteLayout(this.containerEl, this.plugin);
 
         new Setting(this.containerEl)
             .setName(t.settings.minutes?.obsidianTasks || 'Obsidian tasks format')
@@ -101,22 +120,6 @@ export class MinutesSettingsSection extends BaseSettingSection {
                     this.plugin.settings.oversizedDocumentBehavior = value as 'truncate' | 'full' | 'ask';
                     void this.plugin.saveSettings();
                 }));
-
-        // Phase 4 TRA: Speaker labelling
-        new Setting(this.containerEl)
-            .setName(t.settings.minutes?.speakerLabelling || 'Speaker labelling')
-            .setDesc(t.settings.minutes?.speakerLabellingDesc || 'Use an LLM pre-pass to label unlabelled transcripts with speaker names')
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.enableSpeakerLabelling)
-                .onChange(async (value) => {
-                    this.plugin.settings.enableSpeakerLabelling = value;
-                    await this.plugin.saveSettings();
-                }));
-
-        // Diarisation — provider dropdown + (conditional) key input.
-        // 'assemblyai' stays in the settings type for stored values but is not offered.
-        const diarisationContainer = this.containerEl.createDiv();
-        this.renderDiarisationSection(diarisationContainer);
     }
 
     private renderDiarisationSection(container: HTMLElement): void {

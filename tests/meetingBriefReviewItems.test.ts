@@ -175,11 +175,12 @@ describe('a brief on file with more than five lines of Worth knowing (252 C4)', 
 describe('the layout setting says when it has no effect (251 C9)', () => {
     afterEach(() => { document.body.replaceChildren(); drawn.toggles.clear(); });
     const mp = en.meetingPipeline;
+    let again = (): void => {};
     const settingsOf = (over: Partial<AIOrganiserSettings>): AIOrganiserSettings => ({ ...DEFAULT_SETTINGS, ...over });
     const draw = (settings: AIOrganiserSettings): HTMLElement => {
         installObsidianDomShims();
         const el = document.createElement('div');
-        renderMeetingNoteLayout(el, { settings, t: en, saveSettings: async () => undefined } as never);
+        renderMeetingNoteLayout(el, { settings, t: en, saveSettings: async () => undefined } as never, { watch: (_: unknown, draw: () => void) => { again = draw; }, changed: () => again() } as never);
         return el;
     };
     const says = (el: HTMLElement): string | undefined => Array.from(el.querySelectorAll('p')).map((p) => p.textContent ?? '').find((x) => x.startsWith('This has no effect yet'));
@@ -187,10 +188,10 @@ describe('the layout setting says when it has no effect (251 C9)', () => {
         installObsidianDomShims();
         const el = document.createElement('div');
         const settings = settingsOf({ meetingExecLayout: true, meetingReadWhole: true, meetingNoteFunctions: true });
-        const refresh = renderMeetingNoteLayout(el, { settings, t: en, saveSettings: async () => undefined } as never);
+        renderMeetingNoteLayout(el, { settings, t: en, saveSettings: async () => undefined } as never, { watch: (_: unknown, draw: () => void) => { again = draw; } } as never);
         expect(says(el)).toBeUndefined();
         settings.minutesStyle = 'detailed';
-        refresh();
+        again();
         expect(says(el)).toBe(`This has no effect yet. It needs: ${mp.execLayoutNeedsStyle}.`);
     });
     it('one choice writes the two switches, and names the settings a layout still needs', async () => {

@@ -4354,6 +4354,10 @@
 .ai-organiser-more-options > summary { min-height: 44px; padding-block: var(--size-4-3); cursor: pointer; }
 .ai-organiser-settings-fold > summary .ai-organiser-settings-door-name { display: inline; }
 .ai-organiser-more-options { border-top: 1px solid var(--background-modifier-border); }
+/* The settings that one question stands for: they belong to the row above. */
+.ai-organiser-question-rows { padding-inline-start: var(--size-4-4); border-inline-start: 2px solid var(--background-modifier-border); }
+.ai-organiser-question-rows:empty,
+.ai-organiser-settings p:empty { display: none; }
 .ai-organiser-settings-part-title { margin-block: var(--size-4-4) 0; }
 .ai-organiser-settings-gone { padding: var(--size-4-2) var(--size-4-4); }
 .ai-organiser-settings-search-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }

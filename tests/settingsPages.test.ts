@@ -82,6 +82,8 @@ describe('nothing is lost', () => {
         }
         // Moved on purpose: what asks before it changes a note stands with the privacy settings.
         now['sub-interface'].push(...now['sub-privacy']);
+        // Which names are heard is one question now, and it stands with the meeting notes.
+        now['sub-audio'].push(...now['meeting-minutes']);
         const names = new Map([...en.settingsSearch.renamed.flatMap(({ now: name, was }) => was.split(', ').map((x) => [x, name] as const)).concat([['Weekly review, return dates and agendas', 'Weekly review']]),
             ['Agent index', en.features['agent-index'].label], ['Drive folder inventory', en.features['cloud-inventory'].label]]);
         const lost = Object.entries(before).flatMap(([id, rows]) => rows.filter((row) => !now[id]?.includes(row) && !now[id]?.includes(names.get(row)!)).map((row) => `${id}: ${row}`));

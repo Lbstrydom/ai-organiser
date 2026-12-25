@@ -9,6 +9,7 @@ import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
+import { drawQuestion, switchRow } from './combinedQuestion';
 import { readAiFacts } from '../../services/aiJobFacts';
 import { answerJob, companyName, jobNeedText, waysFor } from '../../services/aiJobs';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
@@ -150,15 +151,22 @@ export class ResearchSettingsSection extends BaseSettingSection {
                     });
             });
 
-        new Setting(this.containerEl)
-            .setName(rt.includeCitations || 'Include citations')
-            .setDesc(rt.includeCitationsDesc || 'Add numbered source references to the synthesis')
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.researchIncludeCitations)
-                .onChange(async v => {
-                    this.plugin.settings.researchIncludeCitations = v;
-                    await this.plugin.saveSettings();
-                }));
+        drawQuestion(this.containerEl, this.plugin, this.settingTab, 'sources', (box) => {
+            switchRow(box, this.plugin, this.settingTab, 'researchIncludeCitations', rt.includeCitations, rt.includeCitationsDesc);
+            new Setting(box)
+                .setName(rt.citationStyle || 'Citation style')
+                .setDesc(rt.citationStyleDesc || 'How to format citations in the synthesis')
+                .addDropdown(dd => {
+                    dd.addOption('numeric', rt.citationNumeric || 'Numeric [1], [2]');
+                    dd.addOption('author-year', rt.citationAuthorYear || 'Author-year (Smith, 2024)');
+                    dd.setValue(this.plugin.settings.researchCitationStyle)
+                        .onChange(async v => {
+                            this.plugin.settings.researchCitationStyle = v as 'numeric' | 'author-year';
+                            await this.plugin.saveSettings();
+                            this.settingTab.changed();
+                        });
+                });
+        });
 
         // Deep Extraction (Bright Data)
         this.containerEl.createEl('h4', { text: rt.brightDataSection || 'Deep extraction (Bright data)' });
@@ -228,22 +236,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
                         this.settingTab.display();
                     }
                 })(); }));
-
-        // Quality & Academic
-        this.containerEl.createEl('h4', { text: rt.qualitySection || 'Quality & academic' });
-
-        new Setting(this.containerEl)
-            .setName(rt.citationStyle || 'Citation style')
-            .setDesc(rt.citationStyleDesc || 'How to format citations in the synthesis')
-            .addDropdown(dd => {
-                dd.addOption('numeric', rt.citationNumeric || 'Numeric [1], [2]');
-                dd.addOption('author-year', rt.citationAuthorYear || 'Author-year (Smith, 2024)');
-                dd.setValue(this.plugin.settings.researchCitationStyle)
-                    .onChange(async v => {
-                        this.plugin.settings.researchCitationStyle = v as 'numeric' | 'author-year';
-                        await this.plugin.saveSettings();
-                    });
-            });
 
         // Smart Research
         this.containerEl.createEl('h4', { text: rt.smartSection || 'Smart research' });

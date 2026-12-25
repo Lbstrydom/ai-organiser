@@ -4,6 +4,9 @@ import { renderWeeklyRhythmSetting } from './weeklyRhythmSetting';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
+import { switchRow, type SwitchKey } from './combinedQuestion';
+import { meetingPeopleRows } from './meetingRows';
+import { isFeatureEnabled } from '../../services/featureService';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
 import { checkImportFolder } from '../../services/plaudImport/plaudGate';
@@ -116,15 +119,10 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 });
             });
 
-        new Setting(el)
-            .setName(mp.myNamesName)
-            .setDesc(mp.myNamesDesc)
-            .addText((text) => text
-                .setValue(s.meetingMyNames.join(', '))
-                .onChange(async (value) => {
-                    s.meetingMyNames = value.split(',').map((n) => n.trim()).filter((n) => n !== '');
-                    await this.plugin.saveSettings();
-                }));
+        // These stand with the meeting notes; without those, here
+        const alone = !isFeatureEnabled(s, 'minutes');
+        const row = (key: SwitchKey, name: string, desc: string): void => switchRow(el, this.plugin, this.settingTab, key, name, desc);
+        if (alone) meetingPeopleRows(el, this.plugin);
 
         new Setting(el)
             .setName(mp.plaudTranscriptName)
@@ -136,17 +134,8 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(el)
-            .setName(mp.nameSpeakersName)
-            .setDesc(mp.nameSpeakersDesc)
-            .addToggle((toggle) => toggle
-                .setValue(s.meetingNameSpeakers)
-                .onChange(async (value) => {
-                    s.meetingNameSpeakers = value;
-                    await this.plugin.saveSettings();
-                }));
-
-        this.renderNames(el);
+        if (alone) row('meetingNameSpeakers', mp.nameSpeakersName, mp.nameSpeakersDesc);
+        this.renderNames(el, alone);
 
         if (!Platform.isMobile) {
             new Setting(el)
@@ -179,40 +168,18 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                         s.meetingAddTranscript = value;
                         await this.plugin.saveSettings();
                     }));
-            new Setting(el)
-                .setName(this.plugin.t.noteChanges.settingName)
-                .setDesc(this.plugin.t.noteChanges.settingDesc)
-                .addToggle((toggle) => toggle
-                    .setValue(s.meetingNoteChanges)
-                    .onChange(async (value) => {
-                        s.meetingNoteChanges = value;
-                        await this.plugin.saveSettings();
-                    }));
             const nc = this.plugin.t.noteChanges;
-            new Setting(el)
-                .setName(nc.partsSettingName)
-                .setDesc(nc.partsSettingDesc)
-                .addToggle((toggle) => toggle
-                    .setValue(s.meetingPartCoverage)
-                    .onChange(async (value) => {
-                        s.meetingPartCoverage = value;
-                        await this.plugin.saveSettings();
-                    }));
+            row('meetingNoteChanges', nc.settingName, nc.settingDesc);
+            row('meetingPartCoverage', nc.partsSettingName, nc.partsSettingDesc);
             // Turned on without what it needs, it does nothing: say so where it is switched on
-            if (s.meetingPartCoverage && (!s.meetingNoteChanges || !s.meetingReadWhole || !(s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided'))) {
-                el.createEl('p', { cls: 'setting-item-description', text: nc.partsSettingNeeds });
-            }
+            const needs = el.createEl('p', { cls: 'setting-item-description' });
+            const showNeeds = (): void => {
+                const works = s.meetingNoteChanges && s.meetingReadWhole && (s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided');
+                needs.setText(s.meetingPartCoverage && !works ? nc.partsSettingNeeds : '');
+            };
+            this.settingTab.watch(needs, showNeeds);
+            showNeeds();
         }
-
-        new Setting(el)
-            .setName(mp.knownPeopleName)
-            .setDesc(mp.knownPeopleDesc)
-            .addTextArea((text) => text
-                .setValue(s.meetingKnownPeople.join(', '))
-                .onChange(async (value) => {
-                    s.meetingKnownPeople = value.split(',').map((n) => n.trim()).filter((n) => n !== '');
-                    await this.plugin.saveSettings();
-                }));
 
         new Setting(el)
             .setName(mp.correctionsName)
@@ -249,25 +216,8 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(el)
-            .setName(mp.readWholeName)
-            .setDesc(mp.readWholeDesc)
-            .addToggle((toggle) => toggle
-                .setValue(s.meetingReadWhole)
-                .onChange(async (value) => {
-                    s.meetingReadWhole = value;
-                    await this.plugin.saveSettings();
-                }));
-
-        new Setting(el)
-            .setName(mp.functionsName)
-            .setDesc(mp.functionsDesc)
-            .addToggle((toggle) => toggle
-                .setValue(s.meetingNoteFunctions)
-                .onChange(async (value) => {
-                    s.meetingNoteFunctions = value;
-                    await this.plugin.saveSettings();
-                }));
+        row('meetingReadWhole', mp.readWholeName, mp.readWholeDesc);
+        if (alone) row('meetingNoteFunctions', mp.functionsName, mp.functionsDesc);
 
         new Setting(el)
             .setName(mp.actionChoicesName)
@@ -279,8 +229,8 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
-        // The layout itself is chosen where meeting notes are set up (Meeting minutes)
-        el.createEl('p', { text: mp.layoutChosenElsewhere, cls: 'setting-item-description' });
+        // Where meeting notes are set up
+        if (!alone) el.createEl('p', { text: mp.layoutChosenElsewhere, cls: 'setting-item-description' });
 
         const listOptions = (dd: { addOption(value: string, label: string): unknown }): void => {
             dd.addOption('', mp.listAutomatic);
@@ -359,21 +309,11 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
         this.renderOwnership(el);
     }
 
-    /** "Ask who was there": the switch, what still waits, and the people that were named. */
-    private renderNames(el: HTMLElement): void {
-        const s = this.plugin.settings;
+    /** "Ask who was there": the switch (where the question is not on the page), what still waits, and the people that were named. */
+    private renderNames(el: HTMLElement, alone: boolean): void {
         const t = this.plugin.t.meetingNames;
         const runtime = this.plugin.plaudImport;
-        new Setting(el)
-            .setName(t.settingName)
-            .setDesc(t.settingDesc)
-            .addToggle((toggle) => toggle
-                .setValue(s.meetingNamesFirst)
-                .onChange(async (value) => {
-                    s.meetingNamesFirst = value;
-                    await this.plugin.saveSettings();
-                    draw();
-                }));
+        if (alone) switchRow(el, this.plugin, this.settingTab, 'meetingNamesFirst', t.settingName, t.settingDesc);
         const box = el.createDiv();
         let people: MeetingPeopleList | null = null;
         const draw = (): void => {
@@ -384,6 +324,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
         };
         this.unsubscribeNames?.();
         this.unsubscribeNames = runtime?.subscribe(() => { if (box.isConnected) draw(); else { this.unsubscribeNames?.(); this.unsubscribeNames = null; } }) ?? null;
+        this.settingTab.watch(box, draw);
         draw();
     }
 

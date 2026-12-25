@@ -169,7 +169,7 @@ switch and its own sections, and `settingsPlaces.test.ts` fails when a feature o
 |---|---|
 | First page (`settingsHome.ts`) | The search, Your AI, a line for each place in which something is on (with what it still needs), "More you can do", Privacy, Advanced |
 | Your AI | What works and what is missing; folds: AI provider, Specialist providers |
-| The places (Notes and summaries, Meetings and recordings, Inbox and tasks, Files and cloud storage, Search and chat, Research, reading and listening, Slides, documents and diagrams, Other AI apps) | `PLACES`: the cards that are on, then "Also possible here" with the switches of the rest |
+| The places (Notes and summaries, Meetings and recordings, Inbox and tasks, Files and cloud storage, Search and chat, Research, reading and listening, Slides, documents and diagrams, Claude, ChatGPT and other AI apps) | `PLACES`: the cards that are on, then "Also possible here" with the switches of the rest |
 | Privacy | Protected folders, review before a change, where each job sends its text, folder holds |
 | Advanced | Folds: pinned commands, language and interface, mobile, configuration files |
 
@@ -179,6 +179,12 @@ switch and its own sections, and `settingsPlaces.test.ts` fails when a feature o
   never hidden by accident.
 - **"What do you want to do?"** (`services/wants.ts`, `WantListModal`): fourteen ticks, each one thing. Beside each stands what it needs with the keys that are there.
   Shown once after the first summary of a new install and at any time from "More you can do". One write for all changes; it is worked out from the settings of that moment.
+- **One question instead of several rows** (`services/combinedQuestions.ts`, drawn by `combinedQuestion.ts`): the answer is read from the stored settings each time and nothing new is
+  stored. An answer fits only when every setting it stands for has exactly its value; choosing it writes exactly those. When none fits, "As I set it below" shows the rows themselves, so every
+  combination can still be made. A consent, a folder, a key or an amount of money is never part of an answer: `combinedQuestions.test.ts` holds the list of settings a question may write.
+  A row that another row can change is redrawn through `tab.watch` / `tab.changed`.
+- **One name for each feature**: `t.features.<id>.label` is its home, and section titles read it. The names it had before are search words (`settingsSearch.oldNames` for features, `renamed` for rows);
+  `featureNames.test.ts` fails when an old name stands in a text again. Action names are a list of their own (`t.commands`).
 - **Search** (`settingsFinder.ts`, `settingsSearch.ts`): the rows of features that are on are read from the sections themselves; those of a feature that is off from the
   language file (`sectionTexts.ts`), and lead to its switch; a setting that is gone says what the app does now (`settingsSearch.gone`).
 - **Ways in from elsewhere**: `openSettingsPage(plugin, page)` and `openSettingsSection(plugin, sectionId)` (`utils/noticeUtils.ts`), never a look at the page's elements.

@@ -6,6 +6,7 @@ import { drawPage } from './placePage';
 import { drawReloadBanner } from './reloadBanner';
 import { SettingsFinder, type Place } from './settingsFinder';
 import { drawHome } from './settingsHome';
+import type { QuestionId } from '../../services/combinedQuestions';
 import { newYourAiMemory } from './YourAiSection';
 
 /** The settings: a first page with what is in use, and one page for each place (`core/settingsPlaces.ts`). */
@@ -16,6 +17,10 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     readonly yourAi = newYourAiMemory();
     /** Folds that the person opened; a redraw keeps them open. */
     readonly openFolds = new Set<string>();
+    /** Questions whose settings the person sets one by one, until the page is left. */
+    readonly openQuestions = new Set<QuestionId>();
+    /** Parts of the page that show what other rows decide. */
+    private readonly watchers = new Map<HTMLElement, () => void>();
     private readonly finder: SettingsFinder;
 
     /** The redraw now running, and whether another was asked for while it ran. */
@@ -31,6 +36,16 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     constructor(app: App, private readonly plugin: AIOrganiserPlugin) {
         super(app, plugin);
         this.finder = new SettingsFinder(plugin, this);
+    }
+
+    /** Draw `el` again when another row changes what it shows. */
+    watch(el: HTMLElement, draw: () => void): void {
+        this.watchers.set(el, draw);
+    }
+
+    /** A row changed something that others may show. */
+    changed(): void {
+        for (const [el, draw] of Array.from(this.watchers)) if (el.isConnected) draw(); else this.watchers.delete(el);
     }
 
     /** Leaving the settings ends a search; the next visit starts on the first page. */
@@ -51,6 +66,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     showPage(page: SettingsPageId | null): void {
         this.page = page;
         this.target = null;
+        this.openQuestions.clear();
         // What was to be asked or focused on the other page is over.
         this.yourAi.ask = [];
         this.yourAi.focus = null;
@@ -115,6 +131,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         // A change inside the page (adding a folder, flipping a switch) draws it again; stay where the person was.
         const scrollTop = same ? containerEl.scrollTop : 0;
         containerEl.empty();
+        this.watchers.clear();
         containerEl.addClass('ai-organiser-settings');
         drawReloadBanner(containerEl, plugin);
         if (page) await drawPage(plugin, this, containerEl, page, look, !same);

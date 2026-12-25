@@ -2,6 +2,7 @@ import type { RefineErrorCode } from '../services/chat/refineDeckIrSelectiveType
 import type { GuidanceCode, GuidanceEntry } from '../core/friendlyErrors';
 import type { SetupReason } from '../core/setupState';
 import type { MoreKey } from '../ui/shortMenu';
+import type { QuestionId } from '../services/combinedQuestions';
 import type { FeatureId } from '../core/features';
 import type { SettingsPageId } from '../core/settingsPlaces';
 import type { SetupStep } from '../services/setupNeeds';
@@ -223,7 +224,6 @@ export interface Translations {
             manage: string;
             noExclusions: string;
             patternsConfigured: string;
-            taxonomyEnforcement: string;
             enableGuardrail: string;
             enableGuardrailDesc: string;
             autoAddNovel: string;
@@ -468,7 +468,6 @@ export interface Translations {
             scrapingBrowserUrl: string;
             scrapingBrowserDesc: string;
             budgetSection: string;
-            qualitySection: string;
             smartSection: string;
             integrationsSection: string;
             monthlyBudget: string;
@@ -651,7 +650,6 @@ export interface Translations {
                 name: string;
                 description: string;
             };
-            usingTaggingExclusions: string;
             manageIndexAction: string;
             manageIndexActionDesc: string;
             manageIndexButton: string;
@@ -826,10 +824,8 @@ export interface Translations {
             podcastVoiceKore: string;
             podcastMaxMins: string;
             podcastMaxMinsDesc: string;
-            briefCutoffHour: string;
-            briefCutoffHourDesc: string;
-            briefCutoffMinute: string;
-            briefCutoffMinuteDesc: string;
+            dayStart: string;
+            dayStartDesc: string;
             homeRegion: string;
             homeRegionDesc: string;
             storyMemory: string;
@@ -3407,7 +3403,6 @@ export interface Translations {
             stalenessUpdate: string;
             // Phase 4: settings
             settingsDescription: string;
-            settingsContextTitle: string;
             includeNoteContext: string;
             includeNoteContextDesc: string;
             includeBacklinks: string;
@@ -3416,14 +3411,12 @@ export interface Translations {
             includeRAGDesc: string;
             ragChunks: string;
             ragChunksDesc: string;
-            settingsExportTitle: string;
             exportTheme: string;
             exportThemeDesc: string;
             exportThemeDefault: string;
             exportThemeDark: string;
             exportThemeForest: string;
             exportThemeNeutral: string;
-            settingsExperimentalTitle: string;
             stalenessNoticeSetting: string;
             stalenessNoticeDesc: string;
             stalenessGutter: string;
@@ -6389,6 +6382,7 @@ export interface Translations {
             close: string;
         };
     };
+    questions: { own: { name: string; does: string } } & Record<QuestionId, { name: string; description: string; answers: Record<string, { name: string; does: string }> }>;
     settingsSearch: {
         inOff: string;               // {section} = the settings section, {feature} = the feature that is off
         offDesc: string;
