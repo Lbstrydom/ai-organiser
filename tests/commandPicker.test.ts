@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 113 (110 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 114 (111 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(113);
+            expect(leafCount).toBe(114);
         });
-        it('unique command IDs = 110', () => {
+        it('unique command IDs = 111', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(110);
+            expect(uniqueIds.size).toBe(111);
         });
-        it('alphabetised ai-organiser:* callbacks (110 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (111 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -328,6 +328,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:open-agent-connectors',
                 'ai-organiser:open-ai-workspaces-settings',
                 'ai-organiser:open-claude-import-settings',
+                'ai-organiser:open-feature-guide',
                 'ai-organiser:open-plaud-import-settings',
                 'ai-organiser:open-process',
                 'ai-organiser:open-project',
@@ -376,7 +377,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:weekly-review',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(110);
+            expect(unique.size).toBe(111);
         });
     });
 });

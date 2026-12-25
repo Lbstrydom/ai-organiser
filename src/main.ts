@@ -1,3 +1,4 @@
+import { openFeatureGuide } from './commands/guideCommands';
 import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createConsentStaleWatch } from './services/meetingPipeline/meetingConsentNotice';
 import { showGuidance } from './ui/utils/guidanceNotice';
@@ -1615,6 +1616,12 @@ export default class AIOrganiserPlugin extends Plugin {
             name: actionName(this.t, 'open-welcome'),
             icon: 'door-open',
             callback: () => this.openWelcome(),
+        });
+        this.addCommand({
+            id: 'open-feature-guide',
+            name: actionName(this.t, 'open-feature-guide'),
+            icon: 'map',
+            callback: () => void openFeatureGuide(this),
         });
 
         this.addCommand({

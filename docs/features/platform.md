@@ -366,6 +366,10 @@ Manage       ← Recurring + admin: Kindle, Newsletter, recording, dashboards,
 - **Limits.** The tasks group has at most 9 declared actions (`MENU_GROUP_MAX.tasks`, lowered from 10); no other limit changed.
 - **Icons: one meaning each.** No two daily actions of one menu group share an icon (`tests/ingestionMenusD.test.ts`). Page `list-todo`, Review meeting actions `list-checks`, Process my inbox and the tasks group `inbox`, File `folder-input`, Find tasks `search-check`, Read captures `scan-text`, Review captures `clipboard-check`, AI hand-back `package-check`.
 
+## Feature guide (What AI Organiser can do)
+
+`src/services/guide/featureGuide.ts` (pure) is the one list of what a person can do: name, one sentence, on or off, and what it still needs. It asks the owners (`isFeatureEnabled`, the filing and rhythm gates, `answerJob`, `evaluateSetup`, `captureBlocker`) and claims nothing it cannot read (a sign-in, an AI look-up that failed). Any screen that explains features draws from it; a new feature needs an entry in `GUIDE_ITEMS` (a type error otherwise). A sentence is the feature's description (`t.features[id].desc`) unless `t.guide.sentences[id]` overrides it, which is only for what has none or whose description does not serve a newcomer. Names come from each thing's label key, so never type a feature name into a sentence or message. The last group, `apps`, is listed but not in the diagram (`GUIDE_FLOW`). Set-up steps come from `services/setupNeeds.ts`. `guideNote.ts` writes the note into the output folder only when the action `open-feature-guide` is run: one owned block `aio:guide`, text outside it untouched, no AI call, no setting value.
+
 ## Process view (What's waiting for me)
 
 `src/ui/views/ProcessView.ts` (a workspace view, command **What's waiting for me**, id `open-process`) is the one page for everything that waits for the
