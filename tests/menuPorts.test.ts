@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { TFile, type App } from 'obsidian';
+import { QUIET_PORTS } from './helpers/quietPorts';
 import { commandReady, focusOpenNote, isEmptyNote, menuFactsOf, menuPortsFor, type MenuHost } from '../src/ui/menuPorts';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { readTextMarks } from '../src/services/textMarks';
@@ -102,7 +103,7 @@ describe('menuFactsOf', () => {
 
 describe('menuPortsFor', () => {
     const host = (a: App): MenuHost => ({
-        app: a, settings: DEFAULT_SETTINGS, offered: () => true, label: (id) => id, rolesOf: () => [], knowledgeOf: () => ({ marks: null, namesWaiting: false }), touch: false,
+        ...QUIET_PORTS, app: a, settings: DEFAULT_SETTINGS, offered: () => true, label: (id) => id, rolesOf: () => [], knowledgeOf: () => ({ marks: null, namesWaiting: false }), touch: false,
         acceptsFile: () => false, runOnFile: vi.fn(), runOpening: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(), stale: vi.fn(),
     });
     it('hands the clicked file and its selection on', () => {

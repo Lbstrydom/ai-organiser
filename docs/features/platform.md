@@ -297,7 +297,7 @@ Setup and tools    ← every ready setup / tool action (Set up …, Manage index
   reload goes through `src/services/pluginLifecycle.ts` (Obsidian's internal plugin manager,
   checked first); without it, or if the re-enable fails, a guidance code tells the user what to
   do. After the reload the chosen action is offered once ("Continue: …"), never run.
-- **Context and menus** (`src/core/contextResolver.ts`, `src/ui/pluginMenu.ts`): roles come only from path, extension, plugin-written frontmatter and settings. `src/ui/pluginMenu.ts` is the ONLY handler of `file-menu` / `files-menu` / `editor-menu`; a feature contributes with `addMenuProvider` from its registrar (so an off feature contributes nothing). Desktop renders the cascading menu below; mobile one item that opens the scoped picker, as a group of its own directly under the menu's label and quick buttons (`mobileSection`), because a section Obsidian does not know comes last, below the edge of the screen. Scoped targets run through `runAction` (`src/services/actionRunner.ts`) and only actions with a binding accept a file.
+- **Context and menus** (`src/core/contextResolver.ts`, `src/ui/pluginMenu.ts`): roles come only from path, extension, plugin-written frontmatter and settings. `src/ui/pluginMenu.ts` is the ONLY handler of `file-menu` / `files-menu` / `editor-menu`; a feature contributes with `addMenuProvider` from its registrar (so an off feature contributes nothing). Both open the short menu below: a computer beside the item, a phone or tablet on its own. The item stands on touch as a group of its own directly under the menu's label and quick buttons (`mobileSection`), because a section Obsidian does not know comes last, below the edge of the screen. Scoped targets run through `runAction` (`src/services/actionRunner.ts`) and only actions with a binding accept a file.
 - **Settings search and welcome**: the tab searches the live DOM on each query and restores the user's open/closed state on clear. `planSearch` (`settingsSearch.ts`) picks the part of a section where all words are found, hides the parts without them and scrolls to the best one; `FirstTimeModal` shows once on a new install (`welcomeSeen`, decided from the raw saved data).
 - **The first time** (`src/ui/modals/FirstTimeModal.ts`): which AI, its key (or the address from IT, or the program on this computer, not on a phone), one check, one summary at the end of a note. Also opened by the action `open-welcome`, the row "Set up your AI" in the settings, and Summarize without a usable AI. One thing runs at a time: editing a field, Back, Stop and closing end it, and a late answer changes nothing. "It answered", "saved, not tested" and a failure are three different answers. How it checks and stores: [azure-and-llm](azure-and-llm.md#the-main-ai-check-and-store).
 - **Adding an action**: one registry entry + its i18n label and description. Every surface
@@ -305,20 +305,29 @@ Setup and tools    ← every ready setup / tool action (Set up …, Manage index
   action must also say where it sits in the right-click menu (`menu`: a group, or
   `'search-only'`); the type and `tests/actionRegistry.test.ts` refuse one that does not.
 
-### The cascading right-click menu
+### The short menu
 
 ```
-AI Organiser ▸  up to 5 rows for what was clicked
-                ─────
-                Meetings and audio ▸ · Inbox, tasks and projects ▸ · Edit and improve ▸ · Slides and diagrams ▸
-                Find and chat ▸ · Web, Kindle and newsletters ▸ · Export and share ▸      ← an empty group is left out
-                ─────
-                Search all actions…      ← the picker, scoped to what was clicked
+Computer: right-click > AI organiser ▸      Phone and tablet: AI organiser… opens it on its own (a sheet on a phone)
+  ● the next step, when one waits             the name of the note
+  up to 5 rows in all                         ● On your computer: review the actions     ← only told
+  ─────                                       rows · ─────
+  ★ up to 2 own stars that fit                ★ stars · More for this note…
+  More for this note… / All actions…          What's waiting, in all notes (5)
 ```
+
+`planMenu` says what can run, `shortMenu` (`src/ui/shortMenu.ts`, pure) makes the rows of it, `pluginMenu.ts` only draws them. The last row
+opens the full window for the same thing, which starts with the same rows (`windowRows`) and then lists everything else. The star icon on the
+left and the hotkey open that window. The approved rows are a fixture, `tests/fixtures/shortMenuRows.ts`: change it only with the design.
+
+- **Names.** `src/core/menuNames.ts` gives an action its name for the clicked thing ("Ask about this PDF"). Ctrl+P and All actions keep the registry name, which stays an alias of the row, so the search finds both. A feature's own title is used only where the table has none, such as protect or unprotect.
+- **A step that only the computer can do** is shown on a phone or tablet while it waits, and a tap says where to do it. Who still has to be named is known only on the computer that runs the meeting pipeline, so on a phone that row is about the actions.
+- **The main action of a PDF or picture that cannot run** (`MAIN_ACTION`) has a row "…: turn on…" (feature off) or "…: set up…" (no AI can do it). It opens `MenuOfferModal` and never runs the action itself. "Don't show this row again" is kept in `menuHiddenOffers`.
+- **What the AI can do** is `answerJob` on the last look-up (`src/services/aiFactsSnapshot.ts`): made after the start and after each save, and again when a menu finds it older than 10 seconds. A menu never waits for it. Not known means that nothing is said to be missing. The job per action is in `src/core/actionAi.ts`.
 
 **One set of rules for every way in** (`src/core/noteKind.ts`, pure). `menuFactsOf` says what is true of the clicked thing; `noteKind` picks one
 kind (meeting, coming meeting, hand-back, empty, link, person, project, inbox note, note, or a file type); `rowsOf` gives the rows of that kind in
-one fixed order. `planMenu` keeps the first five that can run on the clicked thing. Right-click, three dots, long-press, "Search all actions", the
+one fixed order. `planMenu` keeps the first five that can run on the clicked thing. Right-click, three dots, long-press, the full window, the
 star icon and the hotkey all get their list from `planForTarget`, so the same note gives the same rows everywhere (`tests/menuWaysIn.test.ts`).
 To change a row, change the table; do not rank or filter at one way in.
 
@@ -329,16 +338,13 @@ To change a row, change the table; do not rank or filter at one way in.
 - **A row that cannot run is left out**, never replaced. A note that is not open has the rows of the same note when it is open; only Record is missing, because its window offers to put the recording in the open note.
 - **Building a menu reads no file.** What only the text can tell is remembered (`src/services/textMarks.ts`): when a note is opened, when Obsidian reports a change, and for the small notes by one reader that starts after the layout is ready (`TextMarks.fill`, one note at a time, newest first, 2,000 at most per session). A large note that was not opened yet is an ordinary note; only whether it holds web addresses or is an outline is then unknown.
 
-In a group: the actions that run on the clicked thing, a separator, the ones that need no target.
-The ribbon icon opens the same menu on desktop, search first, with the marked text or else the open file as the target.
-Without Obsidian's submenu API only the top items and the search are shown. The **Open command
-picker** command and its hotkey, and everything on mobile, open the picker.
+Without Obsidian's submenu API the same rows stand flat in the first menu.
 
 - **The contract: an item runs on the thing that was clicked, or it is not there.** Each placed
   action declares its relation to the open note (`scope`, `src/core/menuGroups.ts`):
   `item` works only on the clicked thing; `global` never reads the open note, so it may be offered
   anywhere; `aware` uses the open note when there is one, so it is offered only when the open note
-  was clicked, or in the ribbon with nothing open (and then refuses if a file was opened since).
+  was clicked, or with nothing open (and then refuses if a file was opened since).
   A wrong `scope` breaks the contract silently, so `tests/menuScope.test.ts` runs every `global`
   command and fails if it asks for the open note. The two exceptions are named there.
 - **How a clicked file reaches an action** (`src/ui/menuPlan.ts`, pure): the provider's own
@@ -353,15 +359,15 @@ picker** command and its hotkey, and everything on mobile, open the picker.
   searching follows the same rule: it runs on that, or says what to open first.
   A handler with `only` (`src/services/actionRunner.ts`) is for one kind of file: a PDF, a recording or a picture that was clicked.
   On a note the same action runs as its command does. Nothing of the open note is taken along, and a result goes to a note of its
-  own at a click (`src/services/resultNote.ts`). Where the name would not say what happens, `menuName` gives the row its own.
+  own at a click (`src/services/resultNote.ts`). Where the name would not say what happens, `menuNames.ts` gives the row its own.
   `boundOnly` keeps an action to the first of these, for a command that by itself may open something
   else (**Name meeting speakers** opens the waiting meetings first).
 - **Which files an action fits** is `on`, a list of facts (`meeting`, `audio`, `handback`, …)
   computed in `menuFactsOf` (`src/ui/menuPorts.ts`) with the same tests the commands use.
 - **An action that cannot run now is hidden**, not greyed out: feature off, wrong platform,
   missing index, or the command's own check says no (`commandReady`, which fails closed).
-- **One home per action**, in the group of its subject: everything about a meeting is under Meetings and audio, whatever it does.
-- **Limits** are data: 10 per group, 11 for Meetings (counted with every feature on), 5 rows at the top (`MENU_TOP_MAX`).
+- **One home per action** (`menu.group`), the subject it belongs to; it orders what the full window lists for a thing: everything about a meeting is under Meetings and audio, whatever it does.
+- **Limits** are data: at most `MENU_GROUP_MAX` per group (counted with every feature on), 5 rows at the top (`MENU_TOP_MAX`).
   Nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
   index and vault upkeep, offload, Bases, embed scans and the smaller NotebookLM commands.
 - **Labels name the outcome and where it goes** ("Review meeting actions for Google Tasks"), and

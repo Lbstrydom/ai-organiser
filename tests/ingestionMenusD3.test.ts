@@ -16,6 +16,7 @@ vi.mock('obsidian', async () => {
     return { ...m, ItemView: DomItemView };
 });
 
+import { QUIET_PORTS } from './helpers/quietPorts';
 import { registerFilingCommands } from '../src/commands/filingCommands';
 import { registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
 import { menuProviders } from '../src/ui/pluginMenu';
@@ -44,7 +45,7 @@ describe('File this note takes its place among the rows, with what the providers
         registerPlaudImportCommands(plugin as never);
         registerFilingCommands(plugin as never);
         const contributions = menuProviders(plugin).flatMap((p) => p({ kind: 'file', file, editor: {}, selection: '' } as never));
-        const ports: MenuPorts = { kind: 'file', facts: new Set(facts), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => false, offered: () => true, label: (d) => d.id, marked: false, touch: false, canOpenFor: () => false, runOpening: vi.fn(), runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn() };
+        const ports: MenuPorts = { ...QUIET_PORTS, kind: 'file', facts: new Set(facts), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => false, offered: () => true, label: (d) => d.id, marked: false, touch: false, canOpenFor: () => false, runOpening: vi.fn(), runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn() };
         return planMenu(ports).top.map((a) => a.id);
     };
     const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting' };

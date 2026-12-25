@@ -17,7 +17,7 @@ import { handleNarrateActiveNote, openAudioPlayer } from '../commands/audioNarra
 import { openHandbackReview } from '../commands/aiWorkspaceCommands';
 import { openExport } from '../commands/exportCommands';
 import { exportMinutesToDocx, openMinutesFor } from '../commands/minutesCommands';
-import { askAboutFile } from '../commands/chatCommands';
+import { askAboutFile, askAboutOpenNote } from '../commands/chatCommands';
 import { digitisePicture } from '../commands/digitisationCommands';
 import { summarizePdfFile } from '../commands/summarizeCommands';
 import { runMarkBriefRead, runMarkCatchUpListened } from '../commands/newsletterCommands';
@@ -34,6 +34,8 @@ interface TargetBinding {
     /** The only files this handler is for. On a note such an action runs as its command does. */
     only?: ContextRole;
     files?: FilesHandler;
+    /** For the open note when its own menu was used: the row promises more than the command does. */
+    clicked?: (plugin: AIOrganiserPlugin) => void | Promise<void>;
 }
 
 /** Scoped-target handlers, keyed by action id. Each points at an existing exported handler. */
@@ -43,7 +45,7 @@ export const ACTION_TARGET_HANDLERS: Readonly<Record<string, TargetBinding>> = O
     'transcribe-audio': { file: (p, f) => new TranscribeOnlyModal(p.app, p, f).open() },
     'create-meeting-minutes': { file: (p, f) => openMinutesFor(p, f), only: 'audio' },
     'smart-summarize': { file: (p, f) => summarizePdfFile(p, f), only: 'pdf' },
-    'chat-with-ai': { file: (p, f) => askAboutFile(p, f), only: 'pdf' },
+    'chat-with-ai': { file: (p, f) => askAboutFile(p, f), only: 'pdf', clicked: askAboutOpenNote },
     'digitise-image': { file: (p, f) => digitisePicture(p, f), only: 'image' },
     'make-google-task': { file: (p, f) => runQuickTask(p, f) },
     'export-note': { file: (p, f) => openExport(p, f) },
@@ -74,6 +76,8 @@ export interface RunContext {
     availabilityOf: (actionId: string) => Availability | null;
     reasonText: (state: Exclude<Availability['state'], 'ready'>) => string;
     staleTarget: string;
+    /** Chosen in the menu of the open note, and not as a command. */
+    clicked?: boolean;
     /** Shown when the handler itself fails; the error is logged with the action id. */
     failed?: string;
 }
@@ -100,6 +104,20 @@ export function targetStillValid(plugin: AIOrganiserPlugin, target: ActionTarget
     return true;
 }
 
+/** A handler that fails is logged with its action, and the person is told. */
+function guarded(actionId: string, ctx: RunContext, handler: () => void | Promise<void>): void {
+    const fail = (e: unknown): void => {
+        logger.error('Actions', `Action ${actionId} failed`, e);
+        if (ctx.failed) new Notice(ctx.failed, 6000);
+    };
+    try {
+        const result = handler();
+        if (result instanceof Promise) result.catch(fail);
+    } catch (e) {
+        fail(e);
+    }
+}
+
 export function runAction(plugin: AIOrganiserPlugin, actionId: string, target: ActionTarget, ctx: RunContext): void {
     const availability = ctx.availabilityOf(actionId);
     if (!availability || availability.state !== 'ready') {
@@ -107,6 +125,8 @@ export function runAction(plugin: AIOrganiserPlugin, actionId: string, target: A
         return;
     }
     if (target.kind === 'active') {
+        const own = ctx.clicked ? ACTION_TARGET_HANDLERS[actionId]?.clicked : undefined;
+        if (own) { guarded(actionId, ctx, () => own(plugin)); return; }
         (plugin.app as unknown as { commands: { executeCommandById: (id: string) => void } })
             .commands.executeCommandById(`ai-organiser:${actionId}`);
         return;
@@ -116,16 +136,7 @@ export function runAction(plugin: AIOrganiserPlugin, actionId: string, target: A
         return;
     }
     const binding = ACTION_TARGET_HANDLERS[actionId];
-    const fail = (e: unknown): void => {
-        logger.error('Actions', `Action ${actionId} failed`, e);
-        if (ctx.failed) new Notice(ctx.failed, 6000);
-    };
-    try {
-        const result = target.kind === 'file' ? binding.file!(plugin, target.file)
-            : target.kind === 'files' ? binding.files!(plugin, target.files)
-                : undefined;
-        if (result instanceof Promise) result.catch(fail);
-    } catch (e) {
-        fail(e);
-    }
+    guarded(actionId, ctx, () => (target.kind === 'file' ? binding.file!(plugin, target.file)
+        : target.kind === 'files' ? binding.files!(plugin, target.files)
+            : undefined));
 }

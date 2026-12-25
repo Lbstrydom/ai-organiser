@@ -8,6 +8,7 @@
 import { MarkdownView, type App, type TFile, type WorkspaceLeaf } from 'obsidian';
 import { err, ok, type Result } from '../core/result';
 import { logger } from '../utils/logger';
+import { uncoverWorkspace } from './utils/uncoverWorkspace';
 
 export interface OpenNeeds {
     /** The command only works while the note is being edited, not in reading view. */
@@ -64,6 +65,7 @@ export async function openThenRun(app: App, file: TFile, needs: OpenNeeds, run: 
         if (!same() || !viewOf(leaf, file) || workspace.getActiveFile() !== file || !needs.ready()) return err('changed');
         const view = viewOf(leaf, file);
         if (fresh && view) cursorToEnd(view);
+        uncoverWorkspace(app);
     } catch (e) {
         logger.error('Menu', 'A note could not be opened for its action', e);
         return err('open-failed');

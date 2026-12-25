@@ -1,12 +1,13 @@
 /**
- * The subject groups of the cascading "AI Organiser" menu, the facts about a clicked item that
- * decide which actions fit it. The rows above the groups are in `noteKind.ts`.
+ * The subject groups of the actions, and the facts about a clicked item that
+ * decide which actions fit it. The rows of the menu are in `noteKind.ts`; the groups are not drawn there, they
+ * order what the full window lists for a thing.
  *
  * Pure data, no imports. Which group an action belongs to is declared per action in
  * `actionRegistry.ts` (`menu`), never here.
  */
 
-/** Always shown in this order; an empty group is left out. */
+/** The order of the subjects. */
 export const MENU_GROUPS = [
     { id: 'meetings', icon: 'mic' },
     { id: 'tasks', icon: 'inbox' },
@@ -20,7 +21,7 @@ export type MenuGroupId = typeof MENU_GROUPS[number]['id'];
 
 /** The most actions each group may declare. An action has one home: the group of its subject. Raising a limit is the owner's decision. */
 export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 11, tasks: 9, write: 10, slides: 10, find: 10, web: 10, export: 10 };
-/** The most rows above the groups. */
+/** The most rows of a menu. */
 export const MENU_TOP_MAX = 5;
 
 /**
@@ -32,7 +33,7 @@ export const MENU_FACTS = [
     'meeting', 'minutes', 'storyline', 'brief', 'episode', 'handback', 'project',
     'mp3', 'audio', 'picture', 'pdf', 'canvas', 'web-links', 'adoptable', 'note',
     // Marks: what waits on a meeting note, what the note is for, where it stands, what is in it
-    'names-waiting', 'actions-pending', 'coming-meeting', 'person', 'inbox', 'empty', 'mostly-link',
+    'names-waiting', 'actions-pending', 'coming-meeting', 'person', 'inbox', 'empty', 'mostly-link', 'video',
 ] as const;
 export type MenuFact = typeof MENU_FACTS[number];
 

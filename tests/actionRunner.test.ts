@@ -6,6 +6,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TFile } from 'obsidian';
 import { clearMockNotices, mockNotices } from './mocks/obsidian';
+
+const chats = vi.hoisted(() => [] as Record<string, unknown>[]);
+vi.mock('../src/ui/modals/UnifiedChatModal', () => ({ UnifiedChatModal: class { constructor(_app: unknown, _plugin: unknown, options: Record<string, unknown>) { chats.push(options); } open(): void { /* what it was opened with is what counts */ } } }));
+
 import { runAction, targetStillValid, type RunContext } from '../src/services/actionRunner';
 
 const ready = { state: 'ready' as const, reasons: [] };
@@ -38,6 +42,39 @@ describe('runAction', () => {
         const { p, exec } = plugin([]);
         runAction(p as never, 'sweep-inbox', { kind: 'active' }, ctx());
         expect(exec).toHaveBeenCalledWith('ai-organiser:sweep-inbox');
+    });
+
+    it('"Ask about this note" starts a new talk about that note; the command, and an empty note, leave the choice to the window', () => {
+        const { p, exec } = plugin([]);
+        let text = 'The hedge is due.';
+        Object.assign(p.app.workspace, { activeEditor: { editor: { getValue: () => text, getSelection: () => '' } }, getActiveFile: () => file('Garden.md') });
+        let sections = [{ type: 'yaml' }, { type: 'heading' }, { type: 'paragraph' }];
+        Object.assign(p.app, { metadataCache: { getFileCache: () => ({ sections }) } });
+        chats.length = 0;
+        runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true }));
+        expect(chats[0]).toMatchObject({ noteContent: text, initialMode: 'note', startNew: true });
+        expect(exec).not.toHaveBeenCalled();
+        text = '  ';
+        runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true }));
+        expect(chats[1]).not.toHaveProperty('initialMode');
+        // Only properties and a title: the menu calls it empty too
+        text = '---\ntags: [a]\n---\n# Garden';
+        sections = sections.slice(0, 2);
+        runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true }));
+        expect(chats[2]).not.toHaveProperty('initialMode');
+        runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx());
+        runAction(p as never, 'enhance-note', { kind: 'active' }, ctx({ clicked: true }));
+        expect(exec.mock.calls).toEqual([['ai-organiser:chat-with-ai'], ['ai-organiser:enhance-note']]);
+    });
+
+    it('a row that fails is logged and told, as every handler', () => {
+        const { p } = plugin([]);
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        Object.defineProperty(p.app.workspace, 'activeEditor', { get: () => { throw new Error('gone'); } });
+        runAction(p as never, 'chat-with-ai', { kind: 'active' }, ctx({ clicked: true, failed: 'It failed' }));
+        expect(mockNotices).toEqual(['It failed']);
+        expect(logged).toHaveBeenCalled();
+        logged.mockRestore();
     });
 
     it('a file target runs its binding on THAT file', async () => {

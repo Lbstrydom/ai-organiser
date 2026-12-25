@@ -868,6 +868,8 @@ export interface PickerContextItem {
 	readonly run: () => void;
 	/** Said after the action's own description, such as that the note is opened first. */
 	readonly note?: string;
+	/** Its other names, for the search. */
+	readonly aliases?: readonly string[];
 }
 
 /**
@@ -948,6 +950,7 @@ export function buildCommandCategories(
 					contextItem: true as const,
 					...(def ? { feature: def.feature, stage: def.stage } : {}),
 					...(description ? { description } : {}),
+					...(item.aliases ? { aliases: [...item.aliases] } : {}),
 				};
 			}),
 		});
