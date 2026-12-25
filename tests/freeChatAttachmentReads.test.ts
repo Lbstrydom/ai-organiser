@@ -141,7 +141,18 @@ describe('a chat opened to ask about a file', () => {
         await handler.attachVaultFile(pdf(), ctx, { notify });
         expect(handler.getAttachments()).toHaveLength(0);
         expect(notify).toHaveBeenCalledWith(expect.stringContaining(readFailed('a.pdf')));
-        await expect(handler.buildPrompt('q', '', ctx)).resolves.toBeDefined();
+        // The AI knows that it does not have the file, and no longer once it was read after all
+        expect((await handler.buildPrompt('q', '', ctx)).prompt).toMatch(/could not be read: a\.pdf/);
+        extractText.mockResolvedValue({ success: true, text: 'WORDS' });
+        await handler.attachVaultFile(pdf(), ctx, { notify });
+        expect((await handler.buildPrompt('q', '', ctx)).prompt).not.toContain('could not be read');
+    });
+    it('the same file asked for twice at once is attached once', async () => {
+        const { handler, ctx } = setup();
+        extractText.mockResolvedValue({ success: true, text: 'WORDS' });
+        handler.rerenderContext = vi.fn();
+        await Promise.all([1, 2].map(() => handler.attachVaultFile(pdf(), ctx, { notify: vi.fn() })));
+        expect(handler.getAttachments()).toHaveLength(1);
     });
     it('closed while the file is read: nothing opens or shows afterwards', async () => {
         const { handler, ctx } = setup();

@@ -4,7 +4,7 @@
  */
 
 import { actionName } from '../core/actionRegistry';
-import { Editor, MarkdownView, Notice } from 'obsidian';
+import { MarkdownView, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { getLanguageNameForPrompt } from '../services/languages';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
@@ -14,10 +14,10 @@ import { ImprovePreviewModal, ImprovePreviewAction } from '../ui/modals/ImproveP
 import { showReviewOrApply } from '../utils/reviewEditsHelper';
 import { FindResourcesModal } from '../ui/modals/FindResourcesModal';
 import { searchResources } from '../services/resourceSearchService';
-import { replaceMainContent, ensureNoteStructureIfEnabled, stripTrailingSections } from '../utils/noteStructure';
-import { insertAtCursor } from '../utils/editorUtils';
-import { applyNoteEdit, captureSnapshotFromEditor } from '../services/noteEdit/applyNoteEdit';
-import { NoteMutation } from '../services/noteEdit/noteMutation';
+import { ensureNoteStructureIfEnabled, stripTrailingSections } from '../utils/noteStructure';
+import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
+import { frontmatterText } from '../services/noteEdit/noteMutation';
+import { copyText, keepText, textOf, writeResult } from '../ui/resultWindow';
 import { getAvailableFilePath } from '../utils/minutesUtils';
 import { MermaidDiagramModal, MermaidDiagramResult } from '../ui/modals/MermaidDiagramModal';
 import { MermaidChatModal } from '../ui/modals/MermaidChatModal';
@@ -31,6 +31,7 @@ import { SEARCH_TERM_SNIPPET_CHARS } from '../core/constants';
 import { getServiceType, summarizeText, pluginContext } from '../services/llmFacade';
 import { withBusyIndicator } from '../utils/busyIndicator';
 import { withProgress } from '../services/progress';
+import { logger } from '../utils/logger';
 
 
 
@@ -114,9 +115,9 @@ async function executeImproveNote(plugin: AIOrganiserPlugin): Promise<void> {
         return;
     }
 
-    // Check content exists (read from editor buffer, not disk)
-    const currentContent = view.editor.getValue();
-    if (!currentContent.trim()) {
+    // Held before the first wait: the answer belongs to this note
+    const into = holdNote(plugin.app, view);
+    if (!into?.snapshot().baseline.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
     }
@@ -131,14 +132,14 @@ async function executeImproveNote(plugin: AIOrganiserPlugin): Promise<void> {
         personas,
         defaultPersona,
         async (result) => {
-            // Read from editor buffer inside callback to capture latest edits
-            const content = view.editor.getValue();
+            // The note as it is now, with the latest edits
+            const content = await textOf(plugin, into);
 
             const personaPrompt = result.personaId
                 ? await configService.getPersonaPrompt(result.personaId)
                 : await configService.getPersonaPrompt();
 
-            await improveNoteWithQuery(plugin, view, content, result.query, personaPrompt, result.placement);
+            await improveNoteWithQuery(plugin, into, content, result.query, personaPrompt, result.placement);
         }
     );
     modal.open();
@@ -151,13 +152,13 @@ async function executeFindResources(plugin: AIOrganiserPlugin): Promise<void> {
         return;
     }
 
-    const content = await plugin.app.vault.read(view.file);
+    const { file } = view;
+    const content = await plugin.app.vault.read(file);
     if (!content.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
     }
 
-    const notePath = view.file.path;
     const modal = new FindResourcesModal(
         plugin.app,
         plugin.t,
@@ -166,11 +167,12 @@ async function executeFindResources(plugin: AIOrganiserPlugin): Promise<void> {
                 return;
             }
 
-            await findAndShowResources(plugin, content, query, notePath);
+            await findAndShowResources(plugin, content, query, file.path);
         }
     );
     modal.open();
-    ensureNoteStructureIfEnabled(view.editor, plugin.settings);
+    // The tab can have been given another note while this one was read
+    if (view.file === file) ensureNoteStructureIfEnabled(view.editor, plugin.settings);
 }
 
 async function executeGenerateMermaidDiagram(plugin: AIOrganiserPlugin): Promise<void> {
@@ -180,8 +182,10 @@ async function executeGenerateMermaidDiagram(plugin: AIOrganiserPlugin): Promise
         return;
     }
 
+    // Held before any wait: the diagram lands where the command was run
+    const into = holdNote(plugin.app, view);
     const content = await plugin.app.vault.read(view.file);
-    if (!content.trim()) {
+    if (!into || !content.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
     }
@@ -190,7 +194,7 @@ async function executeGenerateMermaidDiagram(plugin: AIOrganiserPlugin): Promise
         plugin.app,
         plugin.t,
         async (result: MermaidDiagramResult) => {
-            await generateMermaidDiagram(plugin, view.editor, content, result);
+            await generateMermaidDiagram(plugin, into, content, result);
         }
     );
     modal.open();
@@ -239,18 +243,11 @@ function executeEditMermaidDiagram(plugin: AIOrganiserPlugin): void {
  */
 async function generateMermaidDiagram(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     noteContent: string,
     options: MermaidDiagramResult
 ): Promise<void> {
     const { provider: serviceType } = getServiceType(pluginContext(plugin));
-
-    // Captured before any wait: the diagram lands where the command was run.
-    const snap = captureSnapshotFromEditor(plugin.app, editor);
-    if (!snap) {
-        new Notice(plugin.t.messages.openNote);
-        return;
-    }
 
     // Privacy notice gating (centralized)
     {
@@ -286,16 +283,7 @@ async function generateMermaidDiagram(
 
     const cleanedDiagram = cleanMermaidOutput(r.value!);
     const wrappedDiagram = wrapInCodeFence(cleanedDiagram);
-    const written = await applyNoteEdit(plugin, {
-        kind: 'composite',
-        filePath: snap.filePath,
-        baseline: snap.baseline,
-        recompute: new NoteMutation()
-            .insertBlockAtAnchor(snap.cursorAnchor, wrappedDiagram)
-            .ensureStructure(plugin.settings.autoEnsureNoteStructure)
-            .build(),
-    }, { review: false });
-    if (written.ok) new Notice(t.messages.diagramGenerated, 3000);
+    await writeResult(plugin, into, wrappedDiagram, (m, snap) => m.insertBlock(snap, wrappedDiagram).ensureStructure(plugin.settings.autoEnsureNoteStructure), t.messages.diagramGenerated);
 }
 
 /**
@@ -303,13 +291,12 @@ async function generateMermaidDiagram(
  */
 async function improveNoteWithQuery(
     plugin: AIOrganiserPlugin,
-    view: MarkdownView,
+    into: NoteTarget,
     noteContent: string,
     query: string,
     personaPrompt?: string,
     placement: ImproveNotePlacement = 'replace'
 ): Promise<void> {
-    const editor = view.editor;
     const { provider: serviceType } = getServiceType(pluginContext(plugin));
 
     // Privacy notice gating (centralized)
@@ -319,9 +306,8 @@ async function improveNoteWithQuery(
     }
 
     // Extract frontmatter if present
-    const frontmatterMatch = noteContent.match(/^(---\n[\s\S]*?\n---\n?)/);
-    const frontmatter = frontmatterMatch ? frontmatterMatch[1] : '';
-    const bodyContent = frontmatter ? noteContent.slice(frontmatter.length) : noteContent;
+    const frontmatter = frontmatterText(noteContent);
+    const bodyContent = noteContent.slice(frontmatter.length);
 
     // Strip References/Pending sections before sending to LLM to prevent duplication
     const strippedBody = stripTrailingSections(bodyContent);
@@ -349,76 +335,57 @@ async function improveNoteWithQuery(
 
     const content = r.value;
 
+    const apply = () => applyImprovement(plugin, into, content, frontmatter, strippedBody, placement);
+
     if (plugin.settings.enableReviewedEdits && placement === 'replace') {
-        await showReviewOrApply(
-            plugin,
-            strippedBody,
-            content,
-            () => applyImprovement(plugin, view, editor, content, frontmatter, placement),
-        );
-    } else {
-        await new Promise<void>((resolve) => {
-            const previewModal = new ImprovePreviewModal(
-                plugin.app,
-                plugin,
-                content,
-                placement,
-                (action: ImprovePreviewAction) => { void (async () => {
-                    if (action === 'confirm') {
-                        await applyImprovement(plugin, view, editor, content, frontmatter, placement);
-                    } else if (action === 'copy') {
-                        await navigator.clipboard.writeText(content);
-                        new Notice(plugin.t.messages.copiedToClipboard || 'Copied to clipboard', 3000);
-                    }
-                    resolve();
-                })(); },
-            );
-            previewModal.open();
-        });
+        await showReviewOrApply(plugin, strippedBody, content, apply);
+        return;
+    }
+    for (;;) {
+        const action = await new Promise<ImprovePreviewAction>((resolve) => new ImprovePreviewModal(plugin.app, plugin, content, placement, resolve).open());
+        if (action === 'confirm') await apply();
+        // A text the clipboard refuses stays in its window
+        if (action !== 'copy' || await copyText(plugin, content)) return;
     }
 }
 
-/**
- * Apply the improved content based on the chosen placement strategy
- */
+/** Put the improved text where it was asked for, in the note it was asked in. */
 async function applyImprovement(
     plugin: AIOrganiserPlugin,
-    view: MarkdownView,
-    editor: Editor,
+    into: NoteTarget,
     content: string,
     frontmatter: string,
+    askedBody: string,
     placement: ImproveNotePlacement
 ): Promise<void> {
-    switch (placement) {
-        case 'replace': {
-            const improvedContent = frontmatter + content;
-            replaceMainContent(editor, improvedContent);
-            ensureNoteStructureIfEnabled(editor, plugin.settings);
-            new Notice(plugin.t.messages.noteImproved, 3000);
-            break;
+    const structure = plugin.settings.autoEnsureNoteStructure;
+    const said = plugin.t.messages.noteImproved;
+    if (placement === 'replace') {
+        await writeResult(plugin, into, content, (m) => m.replaceBody(askedBody, content).ensureStructure(structure), said);
+    } else if (placement === 'cursor') {
+        await writeResult(plugin, into, content, (m, snap) => m.insertBlock(snap, content).ensureStructure(structure), said);
+    } else {
+        const create = () => createImprovedNote(plugin, into, frontmatter + content);
+        if (await create()) new Notice(said, 3000);
+        else await keepText(plugin, frontmatter + content, create, said);
+    }
+}
+
+async function createImprovedNote(plugin: AIOrganiserPlugin, into: NoteTarget, content: string): Promise<boolean> {
+    try {
+        const safePath = await getAvailableFilePath(plugin.app.vault, into.file.parent?.path || '', `${into.file.basename} (improved).md`);
+        if (!assertWritableActive('create', safePath).ok) {
+            new Notice(plugin.t.messages.protectedNoteNotModified, 6000);
+            return false;
         }
-        case 'cursor': {
-            insertAtCursor(editor, content);
-            ensureNoteStructureIfEnabled(editor, plugin.settings);
-            new Notice(plugin.t.messages.noteImproved, 3000);
-            break;
-        }
-        case 'new-note': {
-            const file = view.file;
-            const folder = file?.parent?.path || '';
-            const baseName = file?.basename || 'Note';
-            const fileName = `${baseName} (improved).md`;
-            const safePath = await getAvailableFilePath(plugin.app.vault, folder, fileName);
-            if (!assertWritableActive('create', safePath).ok) {
-                new Notice(plugin.t.messages.protectedNoteNotModified, 6000);
-                break;
-            }
-            const newContent = frontmatter + content;
-            const newFile = await plugin.app.vault.create(safePath, newContent);
-            await plugin.app.workspace.getLeaf(true).openFile(newFile);
-            new Notice(plugin.t.messages.noteImproved, 3000);
-            break;
-        }
+        const made = await plugin.app.vault.create(safePath, content);
+        // It is written by now: a tab that does not open is no reason to make it again
+        await plugin.app.workspace.getLeaf(true).openFile(made).catch((e: unknown) => logger.warn('SmartNote', 'Could not open the improved note', e));
+        return true;
+    } catch (e) {
+        logger.error('SmartNote', 'Could not create the improved note', e);
+        new Notice(plugin.t.messages.couldNotWriteNote, 6000);
+        return false;
     }
 }
 

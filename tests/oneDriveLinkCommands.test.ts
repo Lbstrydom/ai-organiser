@@ -106,7 +106,7 @@ function makeSnapshot(): EditSnapshot {
     return {
         filePath: 'notes/original.md',
         baseline: 'hello world',
-        cursorAnchor: 'hello ',
+        cursorOffset: 0, cursorAnchor: 'hello ',
         selection: null,
     };
 }
@@ -453,7 +453,7 @@ describe('runOneDriveRefreshFlow (brainstormed 2026-07-15)', () => {
     });
 
     function makeRefreshSnapshot(baseline: string): EditSnapshot {
-        return { filePath: 'notes/original.md', baseline, cursorAnchor: '', selection: null };
+        return { filePath: 'notes/original.md', baseline, cursorOffset: 0, cursorAnchor: '', selection: null };
     }
 
     it('no markers in the note fires refreshNoEmbedsNotice and never calls findStaleOneDriveEmbeds', () => {

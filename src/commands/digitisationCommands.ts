@@ -13,6 +13,8 @@ import { ImageProcessorService, type ProcessedImage } from '../services/imagePro
 import { withProgress } from '../services/progress';
 import { detectEmbeddedContent } from '../utils/embeddedContentDetector';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
+import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
+import { writtenIn } from '../ui/resultWindow';
 
 export function registerDigitisationCommands(plugin: AIOrganiserPlugin) {
     const visionService = new VisionService(plugin);
@@ -54,7 +56,7 @@ export async function digitiseClickedImage(plugin: AIOrganiserPlugin, view: Mark
 
 /** Digitise a picture that was clicked in the list of files: no note is part of this, so the text goes to a note of its own. */
 export function digitisePicture(plugin: AIOrganiserPlugin, image: TFile): Promise<void> {
-    return digitiseImages(plugin, new VisionService(plugin), () => Promise.resolve([image]), true);
+    return digitiseImages(plugin, new VisionService(plugin), () => Promise.resolve([image]), 'new');
 }
 
 /**
@@ -67,10 +69,12 @@ async function digitiseImageCommand(
     view: MarkdownView,
     clicked?: TFile
 ) {
-    await digitiseImages(plugin, visionService, () => (clicked ? Promise.resolve([clicked]) : findTargetImages(plugin, visionService, editor, view)), false);
+    // Held before the first wait: the text goes into the note the picture was read in
+    await digitiseImages(plugin, visionService, () => (clicked ? Promise.resolve([clicked]) : findTargetImages(plugin, visionService, editor, view)), holdNote(plugin.app, view));
 }
 
-async function digitiseImages(plugin: AIOrganiserPlugin, visionService: VisionService, targets: () => Promise<TFile[]>, newNote: boolean): Promise<void> {
+/** `into`: the note the text goes to; 'new' makes a note of its own for each picture. */
+async function digitiseImages(plugin: AIOrganiserPlugin, visionService: VisionService, targets: () => Promise<TFile[]>, into: NoteTarget | null | 'new'): Promise<void> {
     // Check if provider supports vision
     const canDigitise = visionService.canDigitise();
     if (!canDigitise.supported) {
@@ -101,7 +105,7 @@ async function digitiseImages(plugin: AIOrganiserPlugin, visionService: VisionSe
         const progressMsg = imageFiles.length > 1
             ? `Digitising ${i + 1}/${imageFiles.length}: ${imageFiles[i].basename}...`
             : (plugin.t.digitisation?.digitising || 'Digitising image...');
-        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, newNote);
+        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, into);
     }
 }
 
@@ -113,7 +117,7 @@ async function digitiseSingleImage(
     visionService: VisionService,
     imageFile: TFile,
     progressMsg: string,
-    newNote: boolean
+    into: NoteTarget | null | 'new'
 ): Promise<void> {
     type Phase = 'processing' | 'extracting' | 'raw';
     const tp = plugin.t.progress;
@@ -148,10 +152,13 @@ async function digitiseSingleImage(
 
     const { result, processedImage } = r.value;
     const imageDataUrl = await loadImageDataUrl(plugin.app, imageFile);
-    const action = await showVisionPreview(plugin, result, imageDataUrl, newNote ? (text) => saveResultNote(plugin, imageFile, plugin.t.messages.pictureNoteName.replace('{name}', () => imageFile.basename), text) : undefined);
+    const saveAsNote = into === 'new' ? (text: string) => saveResultNote(plugin, imageFile, plugin.t.messages.pictureNoteName.replace('{name}', () => imageFile.basename), text) : undefined;
+    const target = into === 'new' ? null : into;
+    const action = await showVisionPreview(plugin, result, imageDataUrl, target, saveAsNote);
 
-    if (action === 'insert' && !newNote) {
-        new Notice(plugin.t.digitisation?.inserted || 'Digitised content inserted');
+    if (action === 'insert' && !saveAsNote) {
+        const said = plugin.t.digitisation.inserted;
+        new Notice(target ? writtenIn(plugin, target, said) : said);
     } else if (action === 'copy') {
         new Notice(plugin.t.digitisation?.copied || 'Copied to clipboard');
     }
@@ -168,10 +175,11 @@ function showVisionPreview(
     plugin: AIOrganiserPlugin,
     result: DigitiseResult,
     imageDataUrl: string,
+    into: NoteTarget | null,
     saveAsNote?: (text: string) => Promise<boolean>
 ): Promise<'insert' | 'copy' | 'discard'> {
     return new Promise(resolve => {
-        new VisionPreviewModal(plugin, result, imageDataUrl, resolve, saveAsNote).open();
+        new VisionPreviewModal(plugin, result, imageDataUrl, into, resolve, saveAsNote).open();
     });
 }
 

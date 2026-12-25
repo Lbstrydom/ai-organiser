@@ -1,8 +1,8 @@
 /**
- * Tests for noteStructure utilities: extractSourcesFromPending, getReferencesContent, stripTrailingSections
+ * Tests for noteStructure utilities: extractSourcesFromPending, stripTrailingSections
  */
 
-import { extractSourcesFromPending, getReferencesContent, stripTrailingSections } from '../src/utils/noteStructure';
+import { extractSourcesFromPending, stripTrailingSections } from '../src/utils/noteStructure';
 
 describe('extractSourcesFromPending', () => {
     it('should extract a web source with title, date, and URL', () => {
@@ -254,46 +254,6 @@ The Decanter World Wine Awards is the world's largest wine competition.`;
         expect(types).toContain('web');
         expect(types).toContain('youtube');
         expect(types).toContain('pdf');
-    });
-});
-
-describe('getReferencesContent', () => {
-    function createMockEditor(lines: string[]) {
-        return {
-            lineCount: vi.fn().mockReturnValue(lines.length),
-            getLine: vi.fn((i: number) => lines[i] || '')
-        } as any;
-    }
-
-    it('should return references section content when present', () => {
-        const lines = [
-            '# My Note',
-            '',
-            'Some content.',
-            '',
-            '## References',
-            '- [Link](https://example.com)',
-            '- [[Internal Note]]',
-            '',
-            '## Pending Integration'
-        ];
-
-        const editor = createMockEditor(lines);
-        const content = getReferencesContent(editor);
-        expect(content).toContain('https://example.com');
-        expect(content).toContain('[[Internal Note]]');
-    });
-
-    it('should return empty string when no references section exists', () => {
-        const lines = [
-            '# My Note',
-            '',
-            'Some content.',
-        ];
-
-        const editor = createMockEditor(lines);
-        const content = getReferencesContent(editor);
-        expect(content).toBe('');
     });
 });
 

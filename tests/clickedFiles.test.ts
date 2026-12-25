@@ -8,13 +8,13 @@ const at = vi.hoisted(() => ({
     action: ['cursor'] as string[], label: undefined as string | undefined, shown: 0, provider: true, consent: true, answer: 'THE SUMMARY', chat: null as unknown,
     save: null as null | ((text: string) => Promise<boolean>), end: null as null | ((a: string) => void), looked: [] as unknown[],
 }));
-vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void, label?: string) { at.label = label; } open() { at.shown++; this.done(at.action.shift() ?? 'discard'); } } }));
+vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void, _title?: string, label?: string) { at.label = label; } open() { at.shown++; this.done(at.action.shift() ?? 'discard'); } } }));
 vi.mock('../src/ui/modals/UnifiedChatModal', () => ({ UnifiedChatModal: class { constructor(_a: unknown, _p: unknown, options: unknown) { at.chat = options; } open() { /* not drawn */ } } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => at.consent, resetPrivacyNotice: () => undefined }));
 vi.mock('../src/services/pdfTranslationService', () => ({ getPdfProviderConfig: async () => (at.provider ? { provider: 'claude' } : null), pdfUsesMainService: () => true }));
 vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { readPdfAsBase64 = async (f: { path: string }) => { at.looked.push(f); return { success: true, content: { fileName: 'Report.pdf', filePath: f.path, base64Data: '' } }; }; } }));
 vi.mock('../src/services/visionService', () => ({ VisionService: class { canDigitise = () => ({ supported: at.provider, reason: 'none' }); digitiseWithImage = async (f: unknown) => { at.looked.push(f); return { result: { extractedText: 'WORDS', rawResponse: '' }, processedImage: {} }; }; } }));
-vi.mock('../src/ui/modals/VisionPreviewModal', async (real) => ({ ...(await real<object>()), VisionPreviewModal: class { constructor(_p: unknown, _r: unknown, _d: unknown, done: (a: string) => void, save: (text: string) => Promise<boolean>) { at.end = done; at.save = save; } open() { /* the test answers */ } } }));
+vi.mock('../src/ui/modals/VisionPreviewModal', async (real) => ({ ...(await real<object>()), VisionPreviewModal: class { constructor(_p: unknown, _r: unknown, _d: unknown, _into: unknown, done: (a: string) => void, save: (text: string) => Promise<boolean>) { at.end = done; at.save = save; } open() { /* the test answers */ } } }));
 
 vi.mock('../src/services/progress', async (real) => ({ ...(await real<object>()), withProgress: async (_o: unknown, work: (r: object) => Promise<unknown>) => ({ ok: true, value: await work({ setPhase: () => undefined }) }) }));
 
@@ -121,7 +121,7 @@ describe('the other files', () => {
         const ended = vi.fn();
         const saves: ((ok: boolean) => void)[] = [];
         // Only the answer to the button: the window itself is not drawn here
-        const w = Object.assign(Object.create(Real.prototype), { saving: false, actionFired: false, onActionCallback: ended, saveAsNote: () => new Promise((r) => saves.push(r)), close: vi.fn(), draftMarkdown: 'WORDS' });
+        const w = Object.assign(Object.create(Real.prototype), { plugin: { t: en }, writing: false, actionFired: false, onActionCallback: ended, saveAsNote: () => new Promise((r) => saves.push(r)), close: vi.fn(), draftMarkdown: 'WORDS' });
         const first = w.handleSave(w.saveAsNote);
         void w.handleSave(w.saveAsNote);
         expect(saves).toHaveLength(1);

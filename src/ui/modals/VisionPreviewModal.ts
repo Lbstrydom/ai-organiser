@@ -7,7 +7,8 @@ import { Modal, Notice, MarkdownRenderer, Platform, Component, MarkdownView } fr
 import { logger } from '../../utils/logger';
 import AIOrganiserPlugin from '../../main';
 import type { DigitiseResult } from '../../services/visionService';
-import { insertAtCursor } from '../../utils/editorUtils';
+import { holdNote, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
+import { writeInto } from '../resultWindow';
 import { buildDigitiseMarkdown } from '../../utils/digitiseUtils';
 import { ConfirmationModal } from './ConfirmationModal';
 
@@ -20,7 +21,6 @@ type DigitiseAction = 'insert' | 'copy' | 'discard';
 export class VisionPreviewModal extends Modal {
     private readonly component: Component;
     private actionFired = false;
-    private saving = false;
     private readonly onActionCallback?: (action: DigitiseAction) => void;
 
     /** Single source of truth for edits — Insert/Copy consume this. */
@@ -28,6 +28,7 @@ export class VisionPreviewModal extends Modal {
     /** Pristine result string — used to compute the dirty flag. */
     private originalMarkdown = '';
     private mode: EditMode = 'edit';
+    private writing = false;
 
     private editTab: HTMLButtonElement | null = null;
     private previewTab: HTMLButtonElement | null = null;
@@ -47,6 +48,8 @@ export class VisionPreviewModal extends Modal {
         private plugin: AIOrganiserPlugin,
         private result: DigitiseResult,
         private imageDataUrl: string,
+        /** The note the picture was read in; null when there was none. */
+        private readonly into: NoteTarget | null,
         onAction?: (action: DigitiseAction) => void,
         /** The text goes to a new note in place of the open one; false keeps the window, so nothing is lost. */
         private readonly saveAsNote?: (text: string) => Promise<boolean>
@@ -120,7 +123,7 @@ export class VisionPreviewModal extends Modal {
             cls: 'mod-cta',
             text: this.saveAsNote ? this.plugin.t.modals.summaryResult.saveAsNote : t.insertBelow || 'Insert Below'
         });
-        this.insertButtonEl.onclick = () => { if (this.saveAsNote) void this.handleSave(this.saveAsNote); else this.handleInsert(); };
+        this.insertButtonEl.onclick = () => void (this.saveAsNote ? this.handleSave(this.saveAsNote) : this.handleInsert());
         this.refreshInsertButtonState();
     }
 
@@ -252,28 +255,45 @@ export class VisionPreviewModal extends Modal {
         }
     }
 
-    private async handleSave(save: (text: string) => Promise<boolean>): Promise<void> {
-        if (this.saving || this.draftMarkdown.trim().length === 0) return;
-        this.saving = true;
-        const saved = await save(this.draftMarkdown);
-        this.saving = false;
-        if (!saved) return;
+    /** One click writes once. Not written: the text stays in this window. */
+    private async write(run: () => Promise<boolean>): Promise<void> {
+        if (this.writing) return;
+        this.writing = true;
+        try {
+            if (!(await run())) return;
+        } catch (e) {
+            logger.error('Digitise', 'Could not write the text', e);
+            new Notice(this.plugin.t.messages.couldNotWriteNote, 6000);
+            return;
+        } finally {
+            this.writing = false;
+        }
         this.fireAction('insert');
         this.close();
     }
 
-    private handleInsert(): void {
+    private async handleSave(save: (text: string) => Promise<boolean>): Promise<void> {
+        const text = this.draftMarkdown;
+        if (text.trim().length > 0) await this.write(() => save(text));
+    }
+
+    private async handleInsert(): Promise<void> {
         if (this.draftMarkdown.trim().length === 0) return;
         // Only finalize on confirmed insertion — if no active markdown view
         // we leave the modal open with a toast so the user can correct state
         // (e.g. focus a note) and retry rather than silently dropping the work.
-        const ok = this.insertIntoNote(this.draftMarkdown);
-        if (!ok) {
+        const into = this.into ?? holdNote(this.app, this.app.workspace.getActiveViewOfType(MarkdownView));
+        if (!into) {
             new Notice(this.plugin.t.digitisation.noActiveView || 'Open a note first, then click insert.');
             return;
         }
-        this.fireAction('insert');
-        this.close();
+        const text = this.draftMarkdown;
+        await this.write(async () => {
+            if (!(await writeInto(this.plugin, into, (m, snap) => m.insertBlock(snap, text)))) return false;
+            // The next picture of the same note goes below this one
+            into.after(text);
+            return true;
+        });
     }
 
     private async handleCopy(): Promise<void> {
@@ -305,16 +325,6 @@ export class VisionPreviewModal extends Modal {
             },
             this.plugin,
         ).open();
-    }
-
-    private insertIntoNote(markdown: string): boolean {
-        const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
-        if (!activeView) {
-            logger.warn('Digitise', 'No active markdown view for insertion');
-            return false;
-        }
-        insertAtCursor(activeView.editor, markdown);
-        return true;
     }
 
     private fireAction(action: DigitiseAction) {

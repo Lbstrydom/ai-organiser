@@ -1746,6 +1746,7 @@ export interface Translations {
         savedAsNewNote: string;
         summaryNoteName: string;
         pictureNoteName: string;
+        writtenInNote: string;
         companionCreated: string;
         companionCreateFailed: string;
         copiedToClipboard: string;
@@ -2722,6 +2723,7 @@ export interface Translations {
         summaryResult: {
             saveAsNote: string;
             title: string;
+            unwritten: string;
             insertAtCursor: string;
             copyToClipboard: string;
             discard: string;

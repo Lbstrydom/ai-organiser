@@ -1794,6 +1794,7 @@ export const en: Translations = {
         savedAsNewNote: "Saved as a new note: {note}",
         summaryNoteName: "{name} (summary)",
         pictureNoteName: "{name} (text)",
+        writtenInNote: "Written in {note}",
         companionCreated: "Study companion note created",
         companionCreateFailed: "Could not create companion note",
         copiedToClipboard: "Copied to clipboard",
@@ -2756,6 +2757,7 @@ export const en: Translations = {
         },
         summaryResult: {
             title: "Summary result",
+            unwritten: "This text is not in your note yet",
             insertAtCursor: "Insert at cursor",
             saveAsNote: "Save as a new note",
             copyToClipboard: "Copy to clipboard",
