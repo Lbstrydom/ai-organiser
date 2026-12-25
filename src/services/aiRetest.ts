@@ -34,7 +34,7 @@ export class AiRetest {
     private readonly listeners = new Set<Listener>();
     /** What did the jobs when a window opened, or after the last change. */
     private known: Promise<Uses | null> | null = null;
-    /** The key that was stored last: entering the same one again asks again. */
+    /** Keys that were stored: entering the same one again asks again, unless it was asked a moment ago (JUST_NOW_MS). */
     private entered = new Set<string>();
     private timer: number | null = null;
     private typing: HTMLElement | null = null;
@@ -152,7 +152,6 @@ export class AiRetest {
         const from = last ?? this.known;
         const uses = await this.look();
         const before = await from;
-        if (this.typingAgain(() => { for (const key of keys) this.entered.add(key); this.wanted = true; })) return;
         // Unknown before or now: nothing is asked on a guess.
         if (!uses) return;
         if (!last && this.known) this.known = Promise.resolve(uses);
@@ -174,6 +173,13 @@ export class AiRetest {
             if (!heard || Date.now() - heard.at > JUST_NOW_MS) waiting.add(job);
         }
         if (waiting.size === 0) return;
+        const again = (): void => {
+            for (const key of keys) this.entered.add(key);
+            this.wanted = true;
+            // Compared with the same as now, or the change would be lost.
+            if (!last && this.known) this.known = Promise.resolve(before);
+        };
+        if (this.typingAgain(again)) return;
         const earlier = this.run?.news.changed ?? [];
         this.start(all, all.filter((job) => jobs.includes(job) || earlier.includes(job)), waiting);
     }

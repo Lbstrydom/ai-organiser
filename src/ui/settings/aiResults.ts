@@ -56,11 +56,13 @@ export async function drawResults(plugin: AIOrganiserPlugin, place: HTMLElement,
     let lines: AiLine[];
     try {
         const read = await readAiFacts(plugin);
-        if (!read.ok) return;
+        if (!read.ok) throw new Error(read.error);
         facts = read.value;
         lines = await Promise.all(run.changed.map((job) => lineOf(plugin, job, facts)));
     } catch {
         logger.warn('Settings', 'What was tested could not be shown'); // no error text: it could hold an address or a key
+        // "Testing" or an older result must not stay as if it were true.
+        if (latest.get(place) === mine) place.empty();
         return;
     }
     if (latest.get(place) !== mine) return;

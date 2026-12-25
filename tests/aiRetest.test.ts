@@ -129,6 +129,20 @@ describe('while somebody is typing', () => {
         await later();
         expect(http).toHaveBeenCalled();
     });
+    it('typing again at the last moment, while it looks up the earlier results', async () => {
+        const { plugin, save } = await open({ settings: { ...AZURE, azureOpenAIEndpoint: '', embeddingProvider: 'openai' }, secrets: AZURE_KEYS });
+        const address = field();
+        plugin.settings.azureOpenAIEndpoint = 'https://example-resource.openai.azure.com';
+        const slow = vi.spyOn(plugin.aiHeard, 'of').mockImplementation(async () => { write(address, 'https://ex'); return null; });
+        await save();
+        await later(3000);
+        expect(slow).toHaveBeenCalled();
+        expect(http).not.toHaveBeenCalled();
+        slow.mockRestore();
+        leave(address);
+        await later();
+        expect(http).toHaveBeenCalled();
+    });
     it('a key that was stored with Enter is tested although its field still has the focus', async () => {
         const { plugin, last } = await open(CLAUDE);
         const key = field('password');
