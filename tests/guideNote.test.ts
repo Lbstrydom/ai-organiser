@@ -94,6 +94,23 @@ describe('the guide note', () => {
         expect(vault.size).toBe(0);
     });
 
+    it('keeps an edit made between the reading and the writing', async () => {
+        const { plugin, vault } = makePlugin({ [PATH]: 'Mine\n' });
+        const p = plugin as unknown as { app: { vault: { read: (f: { path: string }) => Promise<string> } } };
+        const read = p.app.vault.read;
+        p.app.vault.read = async (f) => { const before = await read(f); vault.set(PATH, `${before}typed meanwhile\n`); return before; };
+        expect(await write(plugin)).toMatchObject({ ok: true, value: { write: 'updated' } });
+        expect(vault.get(PATH)!.startsWith('Mine\ntyped meanwhile\n')).toBe(true);
+    });
+
+    it('goes on with a note that appeared while it was being made', async () => {
+        const { plugin, vault } = makePlugin();
+        const p = plugin as unknown as { app: { vault: { create: () => Promise<void> } } };
+        p.app.vault.create = async () => { vault.set(PATH, 'Theirs\n'); throw new Error('File already exists.'); };
+        expect(await write(plugin)).toMatchObject({ ok: true, value: { write: 'updated' } });
+        expect(vault.get(PATH)!.startsWith('Theirs\n')).toBe(true);
+    });
+
     it('holds no key, address or folder setting', async () => {
         const secret = 'zz-secret-value-zz';
         const { plugin, vault } = makePlugin({}, { newsletterScriptUrl: `https://${secret}`, cloudApiKey: secret, sweepInboxFolders: [secret], claudeImportSourceFolder: secret });

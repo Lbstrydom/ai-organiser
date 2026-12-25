@@ -247,7 +247,7 @@ describe('Command Picker — five-section layout', () => {
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
             expect(leafCount).toBe(114);
         });
-        it('unique command IDs = 110', () => {
+        it('unique command IDs = 111', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
