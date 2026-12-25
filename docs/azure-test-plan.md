@@ -15,8 +15,8 @@
 |---|---|
 | Vault | `C:\obsidian\Second Brain` (last-opened) |
 | Obsidian | `C:\Program Files\Obsidian\Obsidian.exe` — **must be closed** before a run (single-instance + CDP port) |
-| Provider | `cloudServiceType: azure-claude`, `azureFirstMode: true`, endpoint set, `researchProvider: claude-web-search` |
-| Pacing | `azureMaxRpm: 10`, `azureMaxConcurrentRequests: 2` (defaults) |
+| Provider | `cloudServiceType: azure-claude`, endpoint set, `researchProvider: claude-web-search` |
+| Pacing | `azureMaxRpm: 10` (default); 4 requests at a time per deployment, built in |
 | Test materials | `AI-Organiser/Z test/` (notes, minutes, multi-source) + `99 File Storage/*.pdf,*.png` + `AI-Organiser/Recordings/*.m4a,*.mp3` |
 | Harness | `scripts/persona-harness/driver.mjs` (launch/attach), `scripts/persona-harness/azure-feature-sweep.mjs` (service-layer sweep) — full tree in §3 |
 

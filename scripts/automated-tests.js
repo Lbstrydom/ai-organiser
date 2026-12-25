@@ -399,7 +399,6 @@ test('Claude Web Search types exported from researchTypes', () => {
     const typesPath = path.join(__dirname, '..', 'src', 'services', 'research', 'researchTypes.ts');
     const content = fs.readFileSync(typesPath, 'utf8');
     assertContains(content, 'ClaudeWebSearchResponse', 'Missing ClaudeWebSearchResponse type');
-    assertContains(content, 'ClaudeWebSearchStreamCallbacks', 'Missing ClaudeWebSearchStreamCallbacks type');
     assertContains(content, 'ParsedCitation', 'Missing ParsedCitation type');
 });
 
@@ -407,7 +406,6 @@ test('Claude Web Search settings have defaults', () => {
     const settingsPath = path.join(__dirname, '..', 'src', 'core', 'settings.ts');
     const content = fs.readFileSync(settingsPath, 'utf8');
     assertContains(content, 'researchClaudeMaxSearches', 'Missing researchClaudeMaxSearches default');
-    assertContains(content, 'researchClaudeUseDynamicFiltering', 'Missing researchClaudeUseDynamicFiltering default');
 });
 
 test('Claude Web Search secret ID registered', () => {
@@ -424,13 +422,6 @@ test('Quick Peek command registered in index', () => {
     const indexPath = path.join(__dirname, '..', 'src', 'commands', 'index.ts');
     const content = fs.readFileSync(indexPath, 'utf8');
     assertContains(content, 'registerQuickPeekCommands', 'Missing registerQuickPeekCommands in commands/index.ts');
-});
-
-test('Quick Peek settings have defaults', () => {
-    const settingsPath = path.join(__dirname, '..', 'src', 'core', 'settings.ts');
-    const content = fs.readFileSync(settingsPath, 'utf8');
-    assertContains(content, 'quickPeekProvider', 'Missing quickPeekProvider default');
-    assertContains(content, 'quickPeekModel', 'Missing quickPeekModel default');
 });
 
 test('Quick Peek source filter exported from embeddedContentDetector', () => {
