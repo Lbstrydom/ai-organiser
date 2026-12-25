@@ -62,15 +62,16 @@ const NONE: Standing = { undecided: 0, sentTasks: false };
 export async function standingFor(plugin: AIOrganiserPlugin, file: TFile): Promise<Standing> {
     const service = plugin.meetingActions;
     if (!service) return NONE;
-    const text = await plugin.app.vault.cachedRead(file);
+    let text: string;
+    try { text = await plugin.app.vault.cachedRead(file); } catch { return { ...NONE, unknown: true }; }
     const identity = isMeetingNote(text);
     if (!identity) return NONE;
     const parsed = actionsForWrite(text, plugin.settings.meetingMyNames ?? [], identity.kind === 'voice');
-    if (!parsed.ok) return NONE;
+    if (!parsed.ok) return { ...NONE, unknown: true };
     const lines = parsed.value.lines.filter((l) => l.blockId);
     if (lines.length === 0) return NONE;
     const status = await service.lineStatuses(identity.meetingId, lines);
-    if (!status.ok) return NONE;
+    if (!status.ok) return { ...NONE, unknown: true };
     let undecided = 0;
     let sent = false;
     for (const l of lines) {

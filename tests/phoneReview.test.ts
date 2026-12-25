@@ -131,6 +131,32 @@ describe('one task for one action', () => {
         await onPhone(async () => { expect(await ph.row(RUN)).toBeNull(); });
     });
 
+    it('an old window cannot dismiss over a newer decision, also when the words changed in between', async () => {
+        const { pc } = await pair();
+        const old = (await pc.row(RUN))!;
+        pc.put(MEETING_PATH, meetingText().replace('the three pilots', 'all pilots'));
+        expect((await pc.service.settle([(await pc.row('Run an analysis'))!], 'not-mine')).ok).toBe(true);
+        pc.put(MEETING_PATH, meetingText());
+        expect((await pc.service.dismissAll([old])).ok).toBe(false);
+    });
+
+    it('the decision files cannot be looked at: nothing is decided or sent', async () => {
+        const { pc } = await pair();
+        const row = (await pc.row(RUN))!;
+        const vault = (pc.plugin2 as { app: { vault: Record<string, unknown> } }).app.vault;
+        vault.getMarkdownFiles = vault.getFiles = () => { throw new Error('disk'); };
+        expect(await pc.service.settle([row], 'dismiss')).toEqual({ ok: false, error: 'meeting-actions-files-not-read' });
+        expect(googleTasks()).toHaveLength(0);
+    });
+
+    it('two times "Give it an id" at the same moment on the same words: two ids', async () => {
+        const { pc } = await pair();
+        pc.put(MEETING_PATH, `${meetingText()}\n### Louis\n- [ ] Call back\n- [ ] Call back\n`);
+        await Promise.all([pc.service.giveId(MEETING_PATH, 'Call back'), pc.service.giveId(MEETING_PATH, 'Call back')]);
+        const ids = [...pc.disk.get(MEETING_PATH)!.matchAll(/Call back \^(\S+)/g)].map((m) => m[1]);
+        expect(new Set(ids).size).toBe(2);
+    });
+
     it.each([['first', () => freshGoogle(buildTasksScript({ secret: 'S', approvedListId: 'LA' }))], ['third', () => freshGoogle(buildCombinedScript({ secret: 'S', tasks: { automatic: true } }), { 'cfg:lists': JSON.stringify({ main: 'LA', ids: ['LA', 'LB'], revision: 1 }) })]])('the %s version of the script does the same', async (_n, script) => {
         script();
         const { pc, ph } = await pair();

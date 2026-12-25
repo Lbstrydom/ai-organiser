@@ -22,7 +22,9 @@ export class TranslateModal extends Modal {
     constructor(
         app: App,
         translations: Translations,
-        onSubmit: (result: TranslateResult) => void
+        onSubmit: (result: TranslateResult) => void,
+        /** Only the marked text is translated, in its place */
+        private readonly marked = false
     ) {
         super(app);
         this.t = translations;
@@ -33,17 +35,17 @@ export class TranslateModal extends Modal {
         const { contentEl } = this;
         contentEl.addClass('ai-organiser-modal-content');
 
-        contentEl.createEl('h2', { text: this.t.modals.translate?.title || 'Translate note' });
+        contentEl.createEl('h2', { text: this.marked ? this.t.modals.translate.markedTitle : this.t.modals.translate.title });
 
         contentEl.createEl('p', {
-            text: this.t.modals.translate?.description || 'Select the target language for translation. The entire note content will be translated.',
+            text: this.marked ? this.t.modals.translate.markedDescription : this.t.modals.translate.description,
             cls: 'setting-item-description'
         });
 
         // Language selection dropdown (exclude 'auto' option)
         new Setting(contentEl)
             .setName(this.t.modals.translate?.languageLabel || 'Target language')
-            .setDesc(this.t.modals.translate?.languageDesc || 'The language to translate the note into')
+            .setDesc(this.marked ? '' : this.t.modals.translate.languageDesc)
             .addDropdown(dropdown => {
                 for (const lang of COMMON_LANGUAGES) {
                     if (lang.code !== 'auto') {
@@ -55,7 +57,7 @@ export class TranslateModal extends Modal {
             });
 
         // Insert at cursor toggle
-        new Setting(contentEl)
+        if (!this.marked) new Setting(contentEl)
             .setName(this.t.modals.translate?.insertAtCursor || 'Insert at cursor')
             .setDesc(this.t.modals.translate?.insertAtCursorDesc || 'Add translation at cursor instead of replacing note')
             .addToggle(toggle => toggle

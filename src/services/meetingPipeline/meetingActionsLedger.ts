@@ -306,7 +306,7 @@ export function replayLog(base: MeetingActionsLedger, text: string): { ledger: M
         if (rec.seq <= ledger.lastSeq) return;
         const check = decodeRevision({ ...rec.revision, rev: (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1 }, (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1);
         if (!check) { if (!ledger.quarantine.includes(rec.key)) { ledger.quarantine.push(rec.key); quarantined.push(rec.key); } return; }
-        appendRevisionInPlace(ledger, rec.key, rec.revision, rec.seq);
+        appendRevisionInPlace(ledger, rec.key, check, rec.seq);
         replayed++;
     });
     return { ledger, quarantined, replayed };

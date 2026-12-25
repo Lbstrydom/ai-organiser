@@ -2175,6 +2175,8 @@ export interface Translations {
         translate: {
             title: string;
             description: string;
+            markedTitle: string;
+            markedDescription: string;
             languageLabel: string;
             languageDesc: string;
             translateButton: string;

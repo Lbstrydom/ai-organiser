@@ -112,7 +112,8 @@ export function ownRecords(ledger: MeetingActionsLedger, me: string): Map<string
         for (const r of entry.revisions) {
             if (r.by !== undefined && r.by !== me) continue;
             const year = /^\d{4}(?=-)/.exec(r.at)?.[0] ?? '0000';
-            out.set(year, [...(out.get(year) ?? []), toRecord(key, r)]);
+            const there = out.get(year);
+            if (there) there.push(toRecord(key, r)); else out.set(year, [toRecord(key, r)]);
         }
     }
     return out;

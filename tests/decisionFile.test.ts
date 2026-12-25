@@ -165,6 +165,29 @@ describe('the files', () => {
         expect([f.knowsBase(), f.unreadable]).toEqual([false, 1]);
     });
 
+    it('a decision that is in two of its files gets a newer outcome in both, so a task opened again is open everywhere', async () => {
+        const disk = new Disk();
+        const sent = { decision: 'send' as const, state: 'sent' as const, exportId: 'aio-00000000-0000-4000-8000-000000000001', by: A };
+        const both = await encodeDecisionFile(file(A, [rec({ ...sent, done: true })], 0), sha);
+        for (const n of ['', '-2']) disk.text.set(`AI/Decisions/aio-decisions-${A}-2027${n}.md`, { text: both, mtime: 1 });
+        const mine = filesOf(disk, A); await mine.read();
+        const { key: _key, ...one } = rec(sent);
+        expect((await mine.publish({ ...emptyLedger(), entries: { [K]: { revisions: [{ rev: 1, ...one }] } } }, true)).ok).toBe(true);
+        const other = filesOf(disk, B); await other.read();
+        expect(other.combined(emptyLedger()).entries[K].revisions[0].done).toBeUndefined();
+    });
+
+    it('very long actions: more files, each of which can be read', async () => {
+        const disk = new Disk();
+        const entries: MeetingActionsLedger['entries'] = {};
+        for (let i = 0; i < 40; i++) entries[`m#aio-${i}`] = { revisions: [{ rev: 1, ...rev({ by: A, fingerprint: `${i}`, text: '字'.repeat(100_000) }) }] };
+        const mine = filesOf(disk, A); await mine.read();
+        expect((await mine.publish({ ...emptyLedger(), entries }, true)).ok).toBe(true);
+        expect(Math.max(...[...disk.text.values()].map((f) => f.text.length))).toBeLessThan(5_000_000);
+        const other = filesOf(disk, B); await other.read();
+        expect([other.unreadable, Object.keys(other.combined(emptyLedger()).entries).length]).toEqual([0, 40]);
+    });
+
     it('withRecords never takes a decision out', () => {
         expect(withRecords([rec({ by: A })], []).length).toBe(1);
         expect(withRecords([rec({ by: A, state: 'sent', decision: 'send' })], [rec({ by: A, state: 'queued', decision: 'send' })])[0].state).toBe('sent');

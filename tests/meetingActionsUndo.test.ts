@@ -25,7 +25,7 @@ function world(reviewer: 'this' | 'other' = 'this') {
         manifest: { dir: 'plugin' },
         app: {
             loadLocalStorage: () => 'aaaa0000-0000', saveLocalStorage: () => undefined,
-            vault: { adapter: { exists: async (p: string) => files.has(p), read: async (p: string) => files.get(p) ?? '', append: async (p: string, t: string) => { files.set(p, (files.get(p) ?? '') + t); }, write: async (p: string, t: string) => { files.set(p, t); }, mkdir: async () => undefined } },
+            vault: { getMarkdownFiles: () => [], adapter: { exists: async (p: string) => files.has(p), read: async (p: string) => files.get(p) ?? '', append: async (p: string, t: string) => { files.set(p, (files.get(p) ?? '') + t); }, write: async (p: string, t: string) => { files.set(p, t); }, mkdir: async () => undefined } },
         },
     };
     const s = new MeetingActionsService(plugin as never);

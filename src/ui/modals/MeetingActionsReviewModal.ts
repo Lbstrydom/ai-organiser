@@ -28,7 +28,7 @@ import { laterChoices, dayString } from '../../services/filing/laterDate';
 import { tickReportItem } from '../../services/rhythm/reportItems';
 import { renderPersonAgendaRow } from '../components/PersonAgendaRow';
 import { normaliseName, type PersonEntry } from '../../services/rhythm/personNotes';
-import { linkAttendees } from '../../services/rhythm/attendeeLinks';
+import { attendeeNames, linkAttendees } from '../../services/rhythm/attendeeLinks';
 import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
 import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
 import { ConfirmationModal } from './ConfirmationModal';
@@ -68,6 +68,7 @@ export class MeetingActionsReviewModal extends Modal {
     private closed = false;
     /** This device is not connected to the person's Google script: nothing can be sent from it */
     private noSecret = false;
+    private refreshRun = 0;
     private agendaRun = 0;
 
     /** "Someday" and "Project…": the marks on rows, held until Send. */
@@ -111,16 +112,22 @@ export class MeetingActionsReviewModal extends Modal {
     }
 
     private async refresh(): Promise<void> {
+        // The newest read is drawn; an older one that finishes later, or one after the window closed, is dropped.
+        const run = ++this.refreshRun;
+        const old = (): boolean => run !== this.refreshRun || this.closed;
         try {
             let res = await this.service.open();
             // Nobody has claimed review yet, so no other device can conflict: the first window to open on this one claims it, with no extra step.
             if (res.ok && this.service.reviewer() === 'none') { await this.service.claimReviewer(); res = await this.service.open(); }
-            this.noSecret = this.service.canSend() && !(await this.service.hasSecret());
+            const noSecret = this.service.canSend() && !(await this.service.hasSecret());
+            if (old()) return;
+            this.noSecret = noSecret;
             if (res.ok) {
                 this.model = res.value; this.error = null;
                 if (this.choices.reconcile(new Map(res.value.meetings.flatMap((x) => x.rows.map((r) => [r.key, r] as const))), true)) this.dropped = true;
             } else this.error = res.error;
         } catch (e) {
+            if (old()) return;
             // refresh() runs voided from onOpen: a throw must still end in a rendered, explained window.
             logger.warn('MeetingPipeline', 'Could not open the review', e);
             this.error = 'unknown';
@@ -134,6 +141,12 @@ export class MeetingActionsReviewModal extends Modal {
      * the first meetings at once, the rest in later batches. Each batch is put into the meetings already on screen; the window is never drawn
      * again for it, so an open picker, an unfolded meeting and the focus stay as they are.
      */
+    private present(m: ReviewMeeting): string[] {
+        if (!m.meetingId) return [];
+        // On a phone, where nothing is imported, the note itself says who was there
+        return this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? attendeeNames(this.plugin, m.notePath);
+    }
+
     private async readAgendas(): Promise<void> {
         if (!this.raise.available() || !this.model) return;
         // The newest read wins: an older one that finishes later is dropped.
@@ -141,13 +154,12 @@ export class MeetingActionsReviewModal extends Modal {
         try {
             const index = personIndex(this.plugin);
             if (!index.ok) return;
-            const names = this.plugin.plaudImport?.names;
             const all = this.model.meetings;
             for (let from = 0; from < all.length; from += AGENDA_BATCH) {
                 const slice = all.slice(from, from + AGENDA_BATCH);
                 const found = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
                 for (const m of slice) {
-                    const there = m.meetingId && names ? names.presentNames(m.meetingId) : [];
+                    const there = this.present(m);
                     const owners = m.rows.filter((r) => r.ownerKind === 'other').map((r) => plainLine(r.line.heading).trim());
                     const people = peopleForNames(index.value, presentOthers([...there, ...owners], this.plugin.settings.meetingMyNames));
                     if (people.length === 0) continue;
@@ -483,7 +495,7 @@ export class MeetingActionsReviewModal extends Modal {
         if (!this.waiting.has(row.key) && (marked || this.choices.offered(row, this.maySend()))) this.choices.draw(body, actions, m, row);
         if (this.raise.picking.has(row.key)) {
             const sel: Selection = { meeting: m, row };
-            const there = m.meetingId ? this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? [] : [];
+            const there = this.present(m);
             this.raise.drawPicker(body, row.key, there, async (target) => {
                 // The mark `reviewed` waits for this window to close, from the first raise on.
                 if (!this.heldPaths.has(m.notePath)) { this.heldPaths.add(m.notePath); this.service.holdReviewed(m.notePath); }

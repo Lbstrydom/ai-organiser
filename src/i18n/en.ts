@@ -2210,6 +2210,8 @@ export const en: Translations = {
         translate: {
             title: "Translate note",
             description: "Select the target language for translation. The entire note content will be translated.",
+            markedTitle: "Translate the marked text",
+            markedDescription: "Only the text you marked is translated. The translation takes its place.",
             languageLabel: "Target language",
             languageDesc: "The language to translate the note into",
             translateButton: "Translate",
@@ -4969,6 +4971,7 @@ export const en: Translations = {
         "meeting-actions-ledger-corrupt": { message: "The meeting actions record cannot be read.", nextStep: "Nothing is sent or dismissed until it is repaired. Restore the plugin data file from a backup, or contact the maintainer." },
         "meeting-actions-sending-elsewhere": { message: "Another device started to send this.", nextStep: "Wait until it has synced, or choose Send again here. It stays one task." },
         "meeting-actions-files-protected": { message: "Your other devices cannot see what you decide here.", nextStep: "The AI Organiser folder is protected. Take it off the list of protected folders in the settings." },
+        "meeting-actions-files-not-read": { message: "The decisions of your other devices could not be read, so nothing was changed or sent.", nextStep: "Open this window again. If it goes on, restart Obsidian." },
         "meeting-actions-files-not-saved": { message: "Your other devices cannot see what you decided here yet.", nextStep: "Nothing is lost on this device. Open this window again and it is tried once more." },
         "tasks-conflict": { message: "Google Tasks already has this action, with other words or in another list.", nextStep: "Change it there and choose Dismiss here. Send as new makes a second task." },
         "meeting-actions-not-committed": { message: "This send never reached the queue.", nextStep: "Nothing was sent. Choose Send again." },

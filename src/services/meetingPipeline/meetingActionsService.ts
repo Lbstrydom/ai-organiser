@@ -85,6 +85,8 @@ export class MeetingActionsService {
     readonly files: DecisionFiles;
     /** The ledger and the files as they were when they were last brought together, and last put into the files */
     private taken = '';
+    /** The decision files could not be looked at the last time */
+    private unread = false;
     private shared = '';
     /** While no device is named for the review: a note says that its actions were decided, and nothing here knows of it */
     private decidedUnseen = false;
@@ -118,15 +120,22 @@ export class MeetingActionsService {
     private async takeShared(): Promise<void> {
         try {
             await this.files.read();
+            this.unread = false;
             if (!this.store.isLoaded() || this.taken === this.shareState()) return;
             const ledger = this.store.get();
             const next = this.files.combined(ledger);
             if (next !== ledger) this.store.adopt(next);
             this.taken = this.shareState();
         } catch (e) {
-            // What this device knows stays; the ids of what is sent keep a second task from being made.
+            // What this device knows stays and can be looked at. Nothing is decided on it: another device may have sent an action under an old, random id.
+            this.unread = true;
             logger.warn('MeetingPipeline', `The decisions of other devices could not be read (${e instanceof Error ? e.message : 'unknown'})`);
         }
+    }
+    /** Why nothing may be decided or sent here now (a guidance code), or null */
+    private mayNot(): string | null {
+        if (this.reviewer() !== 'this') return 'meeting-actions-other-device';
+        return this.unread ? 'meeting-actions-files-not-read' : null;
     }
     private shareState(): string { return `${this.store.stamp}\n${this.files.signature()}`; }
 
@@ -664,7 +673,8 @@ export class MeetingActionsService {
     }
 
     private async settleNow(selected: readonly Selection[], decision: 'dismiss' | 'not-mine'): Promise<Result<void>> {
-        if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+        const no = this.mayNot();
+        if (no !== null) return err(no);
         if (this.outdated(selected)) return err(ACTIONS_CHANGED);
         let ledger = this.store.get();
         // Decided in another window since this one read: nothing of this press is written
@@ -701,14 +711,15 @@ export class MeetingActionsService {
     /** Dismiss these actions in one write, with the receipt of each, so {@link undoDismissed} can reopen them together. */
     dismissAll(selected: readonly Selection[]): Promise<Result<Dismissed[]>> {
         return this.serial(async () => {
-            if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+            const no = this.mayNot();
+        if (no !== null) return err(no);
             if (this.outdated(selected)) return err(ACTIONS_CHANGED);
             let ledger = this.store.get();
             const logs: LogRecord[] = [];
             const done: Dismissed[] = [];
             for (const sel of selected) {
                 // Only an action that is still open: one sent or decided on since the window read it keeps that decision, and nothing is written.
-                if (rowStatus(ledger, sel.row.key, sel.row.fingerprint) !== 'open') return err(STATUS_CHANGED);
+                if (decidedSince(ledger, sel.row.key, sel.row.seen) || rowStatus(ledger, sel.row.key, sel.row.fingerprint) !== 'open') return err(STATUS_CHANGED);
                 const made = await this.record(sel, 'dismiss', 'dismissed');
                 if (!made || !sel.row.line.blockId) return err(STATUS_CHANGED);
                 ledger = this.append(ledger, logs, made.key, made.revision);
@@ -728,7 +739,8 @@ export class MeetingActionsService {
      */
     undoDismissed(dismissed: readonly Dismissed[]): Promise<Result<void>> {
         return this.serial(async () => {
-            if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+            const no = this.mayNot();
+        if (no !== null) return err(no);
             if (this.outdated(dismissed.map((d) => d.sel))) return err(ACTIONS_CHANGED);
             let ledger = this.store.get();
             this.seq = Math.max(this.seq, ledger.lastSeq);
@@ -766,7 +778,8 @@ export class MeetingActionsService {
     }
 
     private async sendNow(selected: readonly Selection[], today: string): Promise<Result<SendOutcome>> {
-        if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+        const no = this.mayNot();
+        if (no !== null) return err(no);
         if (!this.canSend()) return err('meeting-actions-needs-tasks');
         if (!(await this.hasSecret())) return err('tasks-no-secret');
         if (this.outdated(selected)) return err(ACTIONS_CHANGED);
@@ -844,8 +857,18 @@ export class MeetingActionsService {
     }
 
     /** Stamp a fresh `^aio-` id on a line that has none (insertion only, through the reviewed write seam). */
-    async giveId(notePath: string, lineText: string): Promise<Result<void>> {
-        if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+    giveId(notePath: string, lineText: string): Promise<Result<void>> {
+        return this.serial(async () => {
+            const no = this.mayNot();
+            if (no !== null) return err(no);
+            try { return await this.giveIdNow(notePath, lineText); } catch (e) {
+                logger.warn('MeetingPipeline', `An action could not be given an id (${e instanceof Error ? e.message : 'unknown'})`);
+                return err('plaud-process-note-changed');
+            }
+        });
+    }
+
+    private async giveIdNow(notePath: string, lineText: string): Promise<Result<void>> {
         const file = this.plugin.app.vault.getAbstractFileByPath(notePath);
         if (!(file instanceof TFile)) return err('plaud-process-note-changed');
         const text = await this.plugin.app.vault.read(file);
@@ -859,7 +882,8 @@ export class MeetingActionsService {
                 const parsed = actionsForWrite(current, this.myNames(), false);
                 if (!parsed.ok) return err(parsed.error);
                 const hit = parsed.value.lines.find((l) => l.text === lineText && !l.blockId);
-                if (!hit) return err('plaud-process-note-changed');
+                // The note may have got this very id since it was read, for example by a sync
+                if (!hit || current.includes(`^${id}`)) return err('plaud-process-note-changed');
                 const lines = current.split('\n');
                 const at = hit.line - 1;
                 lines[at] = `${lines[at].replace(/\s+$/, '')} ^${id}`;

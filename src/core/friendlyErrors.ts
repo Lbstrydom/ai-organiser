@@ -450,6 +450,7 @@ export const GUIDANCE_CODES = [
     'meeting-actions-sending-elsewhere',
     'meeting-actions-files-protected',
     'meeting-actions-files-not-saved',
+    'meeting-actions-files-not-read',
     'tasks-conflict',
     'meeting-actions-not-committed',
     'meeting-actions-needs-tasks',

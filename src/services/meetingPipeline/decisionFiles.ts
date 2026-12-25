@@ -20,6 +20,8 @@ export const DECISIONS_SUBFOLDER = 'Decisions';
 /** Decisions in one file; the next ones go to the next file, so a write stays small however long the plugin is used */
 export const FILE_RECORDS = 500;
 const MAX_READ_BYTES = 5_000_000;
+/** The text of one file's decisions, so that what is written can also be read: also in a script of three bytes per letter it stays under that size */
+const FILE_CHARS = 1_000_000;
 const TRIES = 3;
 
 export const decisionPorts = (app: App, settings: ProtectedSource): DataNotePorts => peopleVaultPorts(app, settings, {
@@ -29,6 +31,16 @@ export const decisionPorts = (app: App, settings: ProtectedSource): DataNotePort
 interface Loaded { key: string; text: string | null; file: DecisionFile | null }
 
 const markOf = (r: DecisionRecord): string => `${r.key}\n${revisionMark(r)}`;
+/** Take the first of these that still fit. An empty file takes one in any case. */
+function take(fresh: DecisionRecord[], count: number, chars: number, empty: boolean): DecisionRecord[] {
+    let n = 0;
+    for (let used = 0; n < fresh.length && n < count; n++) {
+        used += canonical(fresh[n]).length;
+        if (used > chars && !(empty && n === 0)) break;
+    }
+    return fresh.splice(0, n);
+}
+
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 export class DecisionFiles {
@@ -123,20 +135,20 @@ export class DecisionFiles {
     private async publishYear(year: string, records: readonly DecisionRecord[], base: number | null): Promise<Result<void>> {
         const files = this.own().filter((o) => o.year === year);
         const readable = files.filter((o) => o.file !== null && o.text !== null);
-        const home = new Map<string, string>();
-        for (const o of readable) for (const r of o.file!.records) if (!home.has(markOf(r))) home.set(markOf(r), o.path);
-        const fresh = records.filter((r) => !home.has(markOf(r)));
+        const inFile = new Map(readable.map((o) => [o.path, new Set(o.file!.records.map(markOf))]));
+        const fresh = records.filter((r) => ![...inFile.values()].some((marks) => marks.has(markOf(r))));
         for (const o of readable) {
-            const mine = records.filter((r) => home.get(markOf(r)) === o.path);
-            const room = Math.max(0, FILE_RECORDS - o.file!.records.length);
-            const done = await this.update(o.path, [...mine, ...fresh.splice(0, room)], base);
+            // Every file that has a decision gets its newest outcome, or an older copy would tell the other devices another one
+            const mine = records.filter((r) => inFile.get(o.path)!.has(markOf(r)));
+            const added = fresh.length === 0 ? [] : take(fresh, FILE_RECORDS - o.file!.records.length, FILE_CHARS - canonical(o.file!.records).length, false);
+            const done = await this.update(o.path, [...mine, ...added], base);
             if (!done.ok) return done;
         }
         let part = Math.max(0, ...files.map((o) => o.part));
         const needsFile = base !== null && readable.length === 0 && records.length === 0;
         while (fresh.length > 0 || (needsFile && part === (files.at(-1)?.part ?? 0))) {
             part++;
-            const done = await this.create(`${this.folder()}/aio-decisions-${this.me()}-${year}${part === 1 ? '' : `-${part}`}.md`, fresh.splice(0, FILE_RECORDS), base);
+            const done = await this.create(`${this.folder()}/aio-decisions-${this.me()}-${year}${part === 1 ? '' : `-${part}`}.md`, take(fresh, FILE_RECORDS, FILE_CHARS, true), base);
             if (!done.ok) return done;
         }
         return ok(undefined);

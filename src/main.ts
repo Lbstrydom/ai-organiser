@@ -2305,11 +2305,16 @@ export default class AIOrganiserPlugin extends Plugin {
         return editor && selection.trim() !== '' ? { kind: 'editor', file, editor, selection } : { kind: 'file', file };
     }
 
+    /** The name the full window shows for what was clicked; for several files, how many */
+    private scopeLabel(target: MenuTarget): string {
+        return target.kind === 'files' ? this.t.pluginMenu.name.files.replace('{count}', targetLabel(target)) : targetLabel(target);
+    }
+
     /** "For this context" of the plain picker: the menu of what is open, from the same plan. */
     private openContext(): { label: string; items: PickerContextItem[] } | undefined {
         const target = this.openTarget();
         const items = target ? rowsForWindow(this, target, this.menuDeps()) : [];
-        return target && items.length > 0 ? { label: targetLabel(target), items: this.contextItems(items) } : undefined;
+        return target && items.length > 0 ? { label: this.scopeLabel(target), items: this.contextItems(items) } : undefined;
     }
 
     private contextItems(items: readonly MenuRow[]): PickerContextItem[] {
@@ -2384,7 +2389,7 @@ export default class AIOrganiserPlugin extends Plugin {
             shortInput: (openAll) => this.shortInput(openAll),
             openOffer: (offer, run) => this.openMenuOffer(offer, run),
             stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },
-            openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: this.contextItems(items), file: target.kind === 'file' || target.kind === 'editor' ? target.file : null }),
+            openScoped: (target, items) => this.openCommandPicker({ label: this.scopeLabel(target), items: this.contextItems(items), file: target.kind === 'file' || target.kind === 'editor' ? target.file : null }),
             labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, opensNote: this.t.pluginMenu.opensNote, allActions: this.t.pluginMenu.allActions }),
             openTarget: () => this.openTarget(),
             planFor: (target, contributions) => planMenu(menuPortsFor(this.menuHost(), target, contributions)),
