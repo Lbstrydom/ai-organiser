@@ -5984,6 +5984,9 @@ export interface Translations {
         stateOther: string;
         forOwner: string;
         sendAsNew: string;
+        sendAgain: string;
+        stateElsewhere: string;
+        reviewFilesUnreadable: string;
         dismissChange: string;
         notSentButton: string;
         sendNeedsTasks: string;

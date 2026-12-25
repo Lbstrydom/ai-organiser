@@ -16,6 +16,8 @@ exports[`the unused path > send, waiting and dismiss 1`] = `
             "kind": "next_action",
             "at": "<2>",
             "exportId": "<3>",
+            "send": 1,
+            "by": "aaaa00000000",
             "rev": 1
           }
         ]
@@ -30,6 +32,8 @@ exports[`the unused path > send, waiting and dismiss 1`] = `
             "kind": "waiting_for",
             "at": "<2>",
             "exportId": "<5>",
+            "send": 1,
+            "by": "aaaa00000000",
             "rev": 1
           }
         ]
@@ -43,6 +47,7 @@ exports[`the unused path > send, waiting and dismiss 1`] = `
             "state": "dismissed",
             "kind": "next_action",
             "at": "<2>",
+            "by": "aaaa00000000",
             "rev": 1
           }
         ]
@@ -59,7 +64,7 @@ exports[`the unused path > send, waiting and dismiss 1`] = `
         "sourcePath": "0 Inbox/Pilot review.md",
         "sourceHash": "<7>",
         "keys": [
-          "meeting-action:<3>"
+          "meeting-action:<3>:aaaa00000000:0"
         ],
         "routingMode": "routed",
         "kind": "next_action",
@@ -87,7 +92,7 @@ exports[`the unused path > send, waiting and dismiss 1`] = `
         "sourcePath": "0 Inbox/Pilot review.md",
         "sourceHash": "<8>",
         "keys": [
-          "meeting-action:<5>"
+          "meeting-action:<5>:aaaa00000000:0"
         ],
         "routingMode": "routed",
         "kind": "waiting_for",

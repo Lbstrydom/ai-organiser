@@ -7,8 +7,10 @@
  */
 import { Result, err, ok } from '../../../core/result';
 import { isRecord } from '../../../utils/typeGuards';
+import { decodeDataNote, encodeDataNote, type Sha256 } from '../dataNote';
 
 export { isPeopleFile, peopleFileId } from '../../../core/peopleFiles';
+export { canonical, type Sha256 } from '../dataNote';
 
 export type PersonId = string;
 export type MeetingId = string;
@@ -77,55 +79,20 @@ export const MAX_READ_BYTES = 5_000_000;
 
 export const emptyPeopleFile = (file: string): PeopleFile => ({ v: 1, file, people: {}, removed: {}, merged: {}, answers: {}, waiting: {}, written: {} });
 
-/** JSON with sorted keys: equal content is equal text, whatever the order it was built in. */
-export function canonical(value: unknown): string {
-    return JSON.stringify(value, (_k, v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v)
-        ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-        : v));
-}
-
 // ---- text form -----------------------------------------------------------------------------------------------------------------
 
 const INTRO = 'AI Organiser keeps the people you named here. Each computer has its own file. Please don\'t edit it.';
-const LINE = 120;
+const MARK = 'aio-people';
 
-function toBase64(text: string): string {
-    const bytes = new TextEncoder().encode(text);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return btoa(binary);
-}
-
-function fromBase64(b64: string): string | null {
-    try {
-        const binary = atob(b64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    } catch {
-        return null;
-    }
-}
-
-export type Sha256 = (text: string) => Promise<string>;
-
-export async function encodePeopleFile(file: PeopleFile, sha256: Sha256): Promise<string> {
-    const json = canonical(file);
-    const b64 = toBase64(json);
-    const lines: string[] = [];
-    for (let i = 0; i < b64.length; i += LINE) lines.push(b64.slice(i, i + LINE));
-    return `${INTRO}\n\n%%\naio-people 1 ${await sha256(json)}\n${lines.join('\n')}\n%%\n`;
-}
+export const encodePeopleFile = (file: PeopleFile, sha256: Sha256): Promise<string> => encodeDataNote(MARK, INTRO, file, sha256);
 
 /** Strict. Anything else (empty, cut off, merged into garble, a wrong checksum) is `meeting-people-unreadable`, never "no people". */
 export async function decodePeopleFile(text: string, sha256: Sha256): Promise<Result<PeopleFile>> {
     if (text.length > MAX_READ_BYTES) return err('meeting-people-unreadable');
-    // Line endings may have been changed on the way (git): the checksum is over the data, not over the lines.
-    const m = /^[^%]*%%\r?\naio-people 1 ([0-9a-f]{64})\r?\n([A-Za-z0-9+/=\r\n]+)%%\s*$/.exec(text);
-    const json = m ? fromBase64(m[2].replace(/[\r\n]/g, '')) : null;
-    if (!m || json === null || (await sha256(json)) !== m[1]) return err('meeting-people-unreadable');
+    const data = await decodeDataNote(MARK, text, sha256);
+    if (!data.ok) return err('meeting-people-unreadable');
     try {
-        const file = decodeShape(JSON.parse(json));
+        const file = decodeShape(data.value);
         return file ? ok(file) : err('meeting-people-unreadable');
     } catch {
         return err('meeting-people-unreadable');

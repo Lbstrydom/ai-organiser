@@ -90,7 +90,7 @@ export class PlaudRuntime {
             cliEntry: () => plugin.settings.plaudCliEntry,
         });
         this.setup = createPlaudSetup(() => nodeCliDeps(), this.supervisor, { nodePath: () => plugin.settings.plaudNodePath, cliEntry: () => plugin.settings.plaudCliEntry }, this.cli);
-        this.actions = new MeetingActionsService(plugin);
+        this.actions = plugin.meetingActions ??= new MeetingActionsService(plugin);
         this.names = new MeetingNamesService(plugin, {
             journalReady: () => this.processing.isStarted(),
             entries: () => this.processing.entries(),

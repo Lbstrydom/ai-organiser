@@ -6,9 +6,9 @@ export interface ApprovedRows { readonly path: string; readonly computer: readon
 
 export const APPROVED: readonly ApprovedRows[] = [
     { path: 'Meetings/Team.md', computer: ['Review the actions', 'Update this meeting note', 'Add to this meeting', 'Share this meeting'],
-        touch: ['On your computer: review the actions', 'Share this meeting', 'Make a task', 'Ask about this meeting'], last: 'More for this meeting…' },
+        touch: ['Review the actions', 'Share this meeting', 'Make a task', 'Ask about this meeting'], last: 'More for this meeting…' },
     { path: 'Inbox/Team.md', computer: ['Review the actions', 'Update this meeting note', 'Add to this meeting', 'Share this meeting', 'File this note'],
-        touch: ['On your computer: review the actions', 'Share this meeting', 'File this note', 'Make a task', 'Ask about this meeting'], last: 'More for this meeting…' },
+        touch: ['Review the actions', 'Share this meeting', 'File this note', 'Make a task', 'Ask about this meeting'], last: 'More for this meeting…' },
     { path: 'Meetings/Done.md', computer: ['Update this meeting note', 'Add to this meeting', 'Share this meeting'], touch: ['Share this meeting', 'Ask about this meeting'], last: 'More for this meeting…' },
     { path: 'Inbox/Call.md', computer: ['Write by hand', 'Add these notes to the meeting'], last: 'More for this note…' },
     { path: 'Inbox/Idea.md', computer: ['Make a task', 'Bring back on a day', 'File this note', 'Summarize'], last: 'More for this note…' },

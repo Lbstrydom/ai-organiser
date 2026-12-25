@@ -106,7 +106,7 @@ describe('shared task lists: off', () => {
         const note = `${noteText}\n${TASK_BLOCK}\n\n${ACTIONS}`;
         const scanned = { notePath: NOTE, title: 'Plan', recorded: '2027-01-12', meetingId: ID, voice: false, parsed: parseMeetingActions(note, ['Louis'], false) };
         const model = await buildReviewModel([scanned], emptyLedger(), []);
-        const service = { open: async () => ({ ok: true, value: model }), reviewer: () => 'this', canSend: () => true };
+        const service = { open: async () => ({ ok: true, value: model }), reviewer: () => 'this', canSend: () => true, hasSecret: async () => true, files: { unreadable: 0, unshared: null } };
         new MeetingActionsReviewModal({} as never, { t: en, settings: DEFAULT_SETTINGS } as never, service as never, NOTE).open();
         await flush(40);
         const opened = html();

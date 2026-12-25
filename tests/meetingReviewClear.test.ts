@@ -42,7 +42,7 @@ function world(fail = false) {
         open: async () => ok(await buildReviewModel([0, 1].map((i) => ({
             notePath: `m${i}.md`, title: `Meeting ${i}`, recorded: '2027-01-12', meetingId: `11111111-2222-4333-8444-00000000000${i}`, voice: false, parsed: parseMeetingActions(NOTE, ['Louis'], false), actionsStatus: 'pending',
         })), ledger, [])),
-        reviewer: () => 'this', canSend: () => true, afterSend: async () => undefined,
+        reviewer: () => 'this', canSend: () => true, hasSecret: async () => true, files: { unreadable: 0, unshared: null }, afterSend: async () => undefined,
         send: async (sel: Selection[]) => { calls.send.push(sel); return ok({ sent: sel.length }); },
         holdReviewed: (p: string) => { calls.held.push(p); },
         releaseReviewed: async (p: string[]) => { calls.released.push(p); return ok(undefined); },

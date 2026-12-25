@@ -57,7 +57,7 @@ const readNotes = (plugin: AIOrganiserPlugin, notes: readonly SeriesNote[]): Pro
 
 /** Which actions are done elsewhere or dismissed. A source that cannot be read leaves its actions on the list. */
 async function standingOf(plugin: AIOrganiserPlugin, notes: readonly ReadNote[]): Promise<{ of: (n: ReadNote, l: ActionLine) => Standing | null; unknown: boolean }> {
-    const service = plugin.plaudImport?.actions;
+    const service = plugin.meetingActions;
     let lines = new Map<string, LineStanding>();
     let unknown = false;
     if (service) {

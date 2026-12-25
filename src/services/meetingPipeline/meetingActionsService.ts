@@ -1,6 +1,6 @@
 /**
  * Review meeting actions, orchestration: scan the notes, bring the ledger up to date with the outbox, record decisions (only on the
- * reviewing device), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
+ * device it is on; every device puts its own with the notes, see `decisionFiles.ts`), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
  * Nothing reaches Google Tasks unless the person ticks it and chooses Send.
  */
 import { meetingTaskListOn } from '../plaudImport/plaudGate';
@@ -8,7 +8,7 @@ import { inListActions } from './meetingDocs/taskBlock';
 import { meetingActionsDestination, meetingWaitingDestination, somedayDestination } from './meetingDestination';
 import { somedayTask, stepTask } from './meetingChoiceTask';
 import { checkStep, fileResult, type FiledProject, type ProjectPick } from './meetingProjectFiling';
-import { TFile } from 'obsidian';
+import { Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -20,7 +20,14 @@ import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from './meetingPolicy';
 import { noteFilingOn } from '../filing/filingGate';
 import { taskNoteLink } from '../filing/noteLink';
-import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
+import { commitReview } from '../inboxSweep/sweepCommit';
+import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { getConfigFolderFullPath } from '../../core/settings';
+import { normalisePath } from '../../core/protectedPaths';
+import { deviceTag } from './decisionFile';
+import { DECISIONS_SUBFOLDER, DecisionFiles, decisionPorts } from './decisionFiles';
+import { blockIdFor, exportIdFor, nextSend } from './sendIdentity';
+import { readReportItems, type ReportItem } from '../inboxSweep/sweepReport';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
 import { namedLabels, relabelText, type Renamed } from './keptActionNames';
@@ -28,13 +35,13 @@ import { ownerHeading } from './meetingNoteFormat';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { dropMeetingIndex } from '../rhythm/personMeetings';
-import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decidedSince, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, rememberRemote, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { MEETING_ACTIONS_KEY, appendRevision, applyResultByExportId, currentRevision, decidedSince, placeOf, decodeLedger, rekeyedRevision, rowStatus, isFinal, reconcileQueued, rememberRemote, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
-import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
+import { buildReviewModel, meetingTaskWire, waitsForDecision, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
 /** What the person chose instead of sending the action as it stands. */
 export type ActionChoice = { kind: 'someday' } | { kind: 'project'; project: ProjectPick; step: string };
-export interface Selection { meeting: ReviewMeeting; row: ReviewRow; kind?: ActionKind; claimed?: boolean; as?: ActionChoice }
+export interface Selection { meeting: ReviewMeeting; row: ReviewRow; kind?: ActionKind; claimed?: boolean; as?: ActionChoice; /** "Send as new": the person wants a second task beside the one that exists */ asNew?: true }
 /** `refused`: rows with a choice that could not be carried out, each with why; `made`: the projects this send created. */
 export interface SendOutcome { sent: number; refused?: Array<{ key: string; code: string }>; made?: Array<{ name: string; aioId: string }> }
 export type Reviewer = 'this' | 'other' | 'none';
@@ -65,12 +72,22 @@ export interface Dismissed { sel: Selection; receipt: DecisionReceipt }
  */
 export interface LineCheck { blockId: string; expect: { rev: number; state: Revision['state'] | null; sent: boolean }; written?: { rev: number; fingerprint: string } }
 
+/** Local storage: this device took the review over without knowing what was decided before */
+const TOOK_OVER = 'ai-organiser-actions-taken-over';
+
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
 const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}`).join('\n');
 
 export class MeetingActionsService {
     readonly store: MeetingActionsLedgerStore;
+    /** What every device decided, in files beside the notes */
+    readonly files: DecisionFiles;
+    /** The ledger and the files as they were when they were last brought together, and last put into the files */
+    private taken = '';
+    private shared = '';
+    /** While no device is named for the review: a note says that its actions were decided, and nothing here knows of it */
+    private decidedUnseen = false;
     private seq = 0;
     /** Decisions are made one at a time: two overlapping sends or settles must see each other's result */
     private lock: Promise<unknown> = Promise.resolve();
@@ -79,7 +96,7 @@ export class MeetingActionsService {
     /** Per meeting: how often its actions were moved to other people. A window that was open before holds the old headings. */
     private readonly relabels = new Map<string, number>();
     private serial<T>(run: () => Promise<T>): Promise<T> {
-        const next = this.lock.then(run, run);
+        const next = this.lock.then(() => this.takeShared()).then(run);
         this.lock = next.catch(() => undefined);
         return next;
     }
@@ -88,16 +105,118 @@ export class MeetingActionsService {
         const adapter = plugin.app.vault.adapter;
         this.store = new MeetingActionsLedgerStore(plugin, {
             exists: (p) => adapter.exists(p), read: (p) => adapter.read(p), append: (p, t) => adapter.append(p, t), write: (p, t) => adapter.write(p, t), mkdir: (p) => adapter.mkdir(p),
-        }, () => `${plugin.manifest.dir ?? ''}/meeting-actions`, () => deviceId(plugin), () => dropMeetingIndex(plugin));
+        }, () => `${plugin.manifest.dir ?? ''}/meeting-actions`, () => deviceId(plugin), () => dropMeetingIndex(plugin), () => this.me());
+        this.files = new DecisionFiles(decisionPorts(plugin.app, plugin.settings), () => normalisePath(`${getConfigFolderFullPath(plugin.settings)}/${DECISIONS_SUBFOLDER}`), () => this.me(),
+            (text) => sha256Hex(new TextEncoder().encode(text).buffer));
     }
 
+    private me(): string { return deviceTag(deviceId(this.plugin)); }
+
+    // ---- what every device decided ----------------------------------------------------------------------------------------------------
+
+    /** Take in the other devices' decisions. Runs before everything that reads or decides; costs one look at the list of files when nothing changed. */
+    private async takeShared(): Promise<void> {
+        try {
+            await this.files.read();
+            if (!this.store.isLoaded() || this.taken === this.shareState()) return;
+            const ledger = this.store.get();
+            const next = this.files.combined(ledger);
+            if (next !== ledger) this.store.adopt(next);
+            this.taken = this.shareState();
+        } catch (e) {
+            // What this device knows stays; the ids of what is sent keep a second task from being made.
+            logger.warn('MeetingPipeline', `The decisions of other devices could not be read (${e instanceof Error ? e.message : 'unknown'})`);
+        }
+    }
+    private shareState(): string { return `${this.store.stamp}\n${this.files.signature()}`; }
+
+    private async loadStore(): Promise<Result<void>> {
+        if (this.store.isLoaded()) return ok(undefined);
+        const loaded = await this.store.load();
+        if (!loaded.ok) return err(loaded.error);
+        await this.takeShared();
+        return ok(undefined);
+    }
+
+    /** Everything decided before there were decision files is known here, so this device's files may say so. */
+    private knowsBefore(): boolean {
+        if (this.files.knowsBase()) return true;
+        if (this.plugin.app.loadLocalStorage(TOOK_OVER) === true) return false;
+        const s = this.plugin.settings;
+        return s.meetingActionsDeviceId === deviceId(this.plugin) || (s.meetingActionsDeviceId === '' && s.plaudImportDeviceId === deviceId(this.plugin) && !this.decidedUnseen);
+    }
+
+    /**
+     * Nobody is named for the review, as far as this device's settings go. Settings need not sync, so the notes are asked too: one that says its
+     * actions are reviewed, with an open action nothing here knows a decision of, was reviewed elsewhere; so was a task in the sweep's report that
+     * came from a meeting and that nothing here knows.
+     */
+    private async lookForUnseen(scanned: readonly ScannedMeeting[]): Promise<void> {
+        if (this.plugin.settings.meetingActionsDeviceId !== '') return;
+        const { entries } = this.store.get();
+        this.decidedUnseen = await this.reportedUnseen(scanned) || scanned.some((m) => m.actionsStatus === 'reviewed' && m.meetingId !== null && m.parsed.lines.some((l) => l.blockId && waitsForDecision(l) && !entries[lineKey(m.meetingId!, l.blockId)]));
+    }
+
+    private async reportedUnseen(scanned: readonly ScannedMeeting[]): Promise<boolean> {
+        const report = this.plugin.app.vault.getAbstractFileByPath(normalisePath(this.plugin.settings.sweepReportPath));
+        if (!(report instanceof TFile) || scanned.length === 0) return false;
+        let items: Result<ReportItem[]>;
+        try { items = readReportItems(await this.plugin.app.vault.cachedRead(report)); } catch { return true; }
+        if (!items.ok) return true;
+        const known = new Set(Object.values(this.store.get().entries).flatMap((e) => e.revisions.map((r) => r.exportId)));
+        const notes = new Set(scanned.flatMap((m) => { const path = m.notePath.replace(/\.md$/i, ''); return [path, path.slice(path.lastIndexOf('/') + 1)]; }));
+        return items.value.some((i) => i.source !== null && !known.has(i.id) && notes.has(i.source.replace(/\.md$/i, '')));
+    }
+
+    /** Put this device's decisions with the notes. A failure does not undo a decision: `files.unshared` says why the others do not see it. */
+    private async share(): Promise<void> {
+        const state = this.shareState();
+        if (this.files.unshared === null && this.shared === state) return;
+        await this.files.publish(this.store.get(), this.knowsBefore());
+        this.shared = this.shareState();
+        // Its own writes are no news
+        this.taken = this.shared;
+    }
+
+    private async persist(ledger: MeetingActionsLedger, logs: readonly LogRecord[] | null): Promise<Result<void>> {
+        const saved = await this.store.save(ledger, logs);
+        if (saved.ok) await this.share();
+        return saved;
+    }
+
+    /** At the start of a computer: what it knows is put with the notes, so a phone need not wait for its first review. */
+    shareAtStart(): Promise<Result<void>> {
+        return this.serial(async () => {
+            if (this.reviewer() === 'other') return ok(undefined);
+            const loaded = await this.loadStore();
+            if (!loaded.ok) return loaded;
+            if (this.plugin.settings.meetingActionsDeviceId === '' && !this.files.knowsBase()) await this.lookForUnseen(await this.scan());
+            await this.share();
+            return ok(undefined);
+        });
+    }
+
+    /** One more revision of an action, marked with this device and its place in the action's history */
+    private append(ledger: MeetingActionsLedger, logs: LogRecord[], key: string, revision: Omit<Revision, 'rev' | 'n' | 'by'>): MeetingActionsLedger {
+        this.seq = Math.max(this.seq, ledger.lastSeq) + 1;
+        const n = (ledger.entries[key]?.revisions ?? []).reduce((max, r) => Math.max(max, placeOf(r)), 0) + 1;
+        const log: LogRecord = { seq: this.seq, key, revision: { ...revision, n, by: this.me() } };
+        logs.push(log);
+        return appendRevision(ledger, key, log.revision, log.seq);
+    }
+
+    /** `this`: every earlier decision is known here (or this device is the one that made them). `other`: they are elsewhere, nothing may be decided. */
     reviewer(): Reviewer {
         const id = this.plugin.settings.meetingActionsDeviceId;
-        if (id === '') return 'none';
-        return id === deviceId(this.plugin) ? 'this' : 'other';
+        if (id === deviceId(this.plugin) || this.files.knowsBase()) return 'this';
+        // A phone cannot know whether a computer already decided: the computer's file says so.
+        return id === '' && !Platform.isMobile ? 'none' : 'other';
     }
 
     async claimReviewer(): Promise<void> {
+        // Taken over without the other device's decisions: no third device may rely on this one for them.
+        if (this.reviewer() === 'none') await this.lookForUnseen(await this.scan());
+        if (this.reviewer() === 'other' || (this.reviewer() === 'none' && this.decidedUnseen)) this.plugin.app.saveLocalStorage(TOOK_OVER, true);
         this.plugin.settings.meetingActionsDeviceId = deviceId(this.plugin);
         await this.plugin.saveSettings();
     }
@@ -106,6 +225,11 @@ export class MeetingActionsService {
     canSend(): boolean {
         const s = this.plugin.settings;
         return isFeatureEnabled(s, 'google-tasks-export') && meetingActionsDestination(s).id !== '';
+    }
+
+    /** The script's secret is kept per device: without it nothing can be sent from this one. */
+    async hasSecret(): Promise<boolean> {
+        try { return Boolean(await this.plugin.secretStorageService.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS)); } catch { return false; }
     }
 
     private myNames(): string[] {
@@ -168,19 +292,27 @@ export class MeetingActionsService {
             else if (t?.state === 'failed') ledger = applyResultByExportId(ledger, rev.exportId, { state: 'failed', code: t.error === 'conflict' ? 'tasks-conflict' : 'export-failed' });
           }
         }
-        ledger = reconcileQueued(ledger, new Set(tasks.map((t) => t.id))).ledger;
+        // What another device was sending is not judged here: its approval may not have come along.
+        ledger = reconcileQueued(ledger, new Set(tasks.map((t) => t.id)), (r) => !this.elsewhere(r)).ledger;
         if (weeklyRhythmOn(this.plugin.settings)) ledger = rememberRemote(ledger, new Map(tasks.map((t) => [t.id, t.remoteStatus])));
-        if (JSON.stringify(ledger) !== before && this.reviewer() === 'this') return this.store.save(ledger, null);
+        if (JSON.stringify(ledger) !== before && this.reviewer() === 'this') return this.persist(ledger, null);
         return ok(undefined);
     }
+
+    /** Another device decided this */
+    private readonly elsewhere = (r: Revision): boolean => {
+        if (r.by !== undefined) return r.by !== this.me();
+        const id = this.plugin.settings.meetingActionsDeviceId;
+        return id !== '' && id !== deviceId(this.plugin);
+    };
 
     /**
      * Google Tasks was just asked what is done: keep it in the record, before the approvals it is known from are dropped. Only on the
      * reviewing computer and only while something reads it ("Open from last time"). Never called while the approvals are locked.
      */
     rememberDone(): Promise<Result<void>> {
-        if (!weeklyRhythmOn(this.plugin.settings) || this.reviewer() !== 'this') return Promise.resolve(ok(undefined));
-        return this.serial(async () => { const no = await this.cannotTell(); return no === null ? this.syncWithOutbox() : err(no); });
+        if (!weeklyRhythmOn(this.plugin.settings)) return Promise.resolve(ok(undefined));
+        return this.serial(async () => { if (this.reviewer() !== 'this') return ok(undefined); const no = await this.cannotTell(); return no === null ? this.syncWithOutbox() : err(no); });
     }
 
     open(): Promise<Result<ReviewModel>> {
@@ -188,17 +320,17 @@ export class MeetingActionsService {
     }
 
     private async openNow(): Promise<Result<ReviewModel>> {
-        if (!this.store.isLoaded()) {
-            const loaded = await this.store.load();
-            if (!loaded.ok) return err(loaded.error);
-        }
+        const loaded = await this.loadStore();
+        if (!loaded.ok) return err(loaded.error);
         const synced = await this.syncWithOutbox();
         if (!synced.ok) return err(synced.error);
         this.seq = Math.max(this.seq, this.store.get().lastSeq);
         const scanned = await this.scan();
+        await this.lookForUnseen(scanned);
         let ledger = this.store.get();
         for (const m of scanned) if (m.meetingId !== null && m.blocked === undefined) ledger = await this.healRelabels(m.meetingId, m.parsed.lines, ledger);
-        const model = await buildReviewModel(scanned, ledger, this.meetingTasks());
+        const model = await buildReviewModel(scanned, ledger, this.meetingTasks(), this.elsewhere);
+        if (this.reviewer() === 'this') await this.share();
         await this.markReviewed(scanned, model);
         return ok(model);
     }
@@ -254,8 +386,7 @@ export class MeetingActionsService {
     /** Why the decisions cannot be relied on here, or null: the record is unreadable, or the review runs on another computer. */
     private async cannotTell(): Promise<string | null> {
         if (this.reviewer() === 'other') return 'meeting-actions-other-device';
-        if (this.store.isLoaded()) return null;
-        const loaded = await this.store.load();
+        const loaded = await this.loadStore();
         return loaded.ok ? null : loaded.error;
     }
 
@@ -323,14 +454,12 @@ export class MeetingActionsService {
             if (!same) continue;
             const revision = rekeyedRevision(ledger, key, rev.fingerprint, now, line.text, new Date().toISOString());
             if (!revision) continue;
-            const log: LogRecord = { seq: ++this.seq, key, revision };
-            ledger = appendRevision(ledger, key, revision, log.seq);
-            logs.push(log);
+            ledger = this.append(ledger, logs, key, revision);
         }
         if (readOnly) { this.seq = seqBefore; return ledger; }
         // The healed record is what this read goes by, saved or not; saving it is only so the next read has nothing to do.
         if (logs.length > 0 && this.reviewer() === 'this') {
-            const saved = await this.store.save(ledger, logs).catch((e: unknown) => err<MeetingActionsLedger>(e instanceof Error ? e.message : 'save-failed'));
+            const saved = await this.persist(ledger, logs).catch((e: unknown) => err<void>(e instanceof Error ? e.message : 'save-failed'));
             if (!saved.ok) logger.warn('MeetingActions', `A relabelled action could not be re-keyed now (${saved.error}); it is read as unchanged and tried again later`);
         }
         return ledger;
@@ -373,11 +502,9 @@ export class MeetingActionsService {
             const [oldPrint, newPrint] = [await actionFingerprint(from, rev.kind, rev.claimed === true), await actionFingerprint(to, rev.kind, rev.claimed === true)];
             const revision = rekeyedRevision(ledger, key, oldPrint, newPrint, to.text, new Date().toISOString());
             if (!revision) return err(STATUS_CHANGED);
-            const log: LogRecord = { seq: ++this.seq, key, revision };
-            ledger = appendRevision(ledger, key, revision, log.seq);
-            logs.push(log);
+            ledger = this.append(ledger, logs, key, revision);
         }
-        const saved = await this.store.save(ledger, logs);
+        const saved = await this.persist(ledger, logs);
         return saved.ok ? ok(undefined) : err(saved.error);
     }
 
@@ -408,7 +535,7 @@ export class MeetingActionsService {
                     const data = (await this.plugin.loadData()) as Record<string, unknown> | null;
                     const read = decodeLedger(data?.[MEETING_ACTIONS_KEY]);
                     if (read.status !== 'ok') return err('meeting-actions-ledger-corrupt');
-                    ledger = read.ledger;
+                    ledger = this.files.combined(read.ledger);
                 } catch { return err('meeting-actions-ledger-corrupt'); }
             }
             const out = new Map<string, LineStanding>();
@@ -510,12 +637,10 @@ export class MeetingActionsService {
         this.seq = Math.max(this.seq, ledger.lastSeq);
         const receipts: DecisionReceipt[] = [];
         for (const t of todo) {
-            const log: LogRecord = { seq: ++this.seq, key: t.key, revision: t.revision };
-            ledger = appendRevision(ledger, t.key, t.revision, log.seq);
-            logs.push(log);
+            ledger = this.append(ledger, logs, t.key, t.revision);
             receipts.push({ blockId: t.blockId, rev: currentRevision(ledger, t.key)!.rev, fingerprint: t.revision.fingerprint });
         }
-        const saved = await this.store.save(ledger, logs);
+        const saved = await this.persist(ledger, logs);
         return saved.ok ? ok(receipts) : err(saved.error);
     }
 
@@ -523,14 +648,14 @@ export class MeetingActionsService {
         return selected.some(({ meeting }) => meeting.meetingId !== null && (meeting.relabels ?? 0) !== (this.relabels.get(meeting.meetingId) ?? 0));
     }
 
-    private async record(sel: Selection, decision: Decision, state: Revision['state'], patch: Partial<Revision> = {}): Promise<{ ledger: MeetingActionsLedger; log: LogRecord } | null> {
+    private async record(sel: Selection, decision: Decision, state: Revision['state'], patch: Partial<Revision> = {}): Promise<{ key: string; revision: Omit<Revision, 'rev' | 'n' | 'by'> } | null> {
         const { row, meeting } = sel;
         if (!meeting.meetingId || row.key === '') return null;
         const kind: ActionKind = sel.kind ?? currentRevision(this.store.get(), row.key)?.kind ?? 'next_action';
         const claimed = sel.claimed === true || currentRevision(this.store.get(), row.key)?.claimed === true;
         const fingerprint = await actionFingerprint(row.line, kind, claimed);
-        const revision: Omit<Revision, 'rev'> = { fingerprint, text: row.line.text, decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}), ...patch };
-        return { ledger: this.store.get(), log: { seq: ++this.seq, key: row.key, revision } };
+        const revision = { fingerprint, text: row.line.text, decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}), ...patch };
+        return { key: row.key, revision };
     }
 
     /** Dismiss, or mark as not mine: a final decision for the line as it is now. */
@@ -548,10 +673,9 @@ export class MeetingActionsService {
         for (const sel of selected) {
             const made = await this.record(sel, decision, decision === 'dismiss' ? 'dismissed' : 'not-mine');
             if (!made) continue;
-            ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
-            logs.push(made.log);
+            ledger = this.append(ledger, logs, made.key, made.revision);
         }
-        return logs.length === 0 ? ok(undefined) : this.store.save(ledger, logs);
+        return logs.length === 0 ? ok(undefined) : this.persist(ledger, logs);
     }
 
 
@@ -587,12 +711,11 @@ export class MeetingActionsService {
                 if (rowStatus(ledger, sel.row.key, sel.row.fingerprint) !== 'open') return err(STATUS_CHANGED);
                 const made = await this.record(sel, 'dismiss', 'dismissed');
                 if (!made || !sel.row.line.blockId) return err(STATUS_CHANGED);
-                ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
-                logs.push(made.log);
-                done.push({ sel, receipt: { blockId: sel.row.line.blockId, rev: currentRevision(ledger, made.log.key)!.rev, fingerprint: made.log.revision.fingerprint } });
+                ledger = this.append(ledger, logs, made.key, made.revision);
+                done.push({ sel, receipt: { blockId: sel.row.line.blockId, rev: currentRevision(ledger, made.key)!.rev, fingerprint: made.revision.fingerprint } });
             }
             if (done.length === 0) return err(STATUS_CHANGED);
-            const saved = await this.store.save(ledger, logs);
+            const saved = await this.persist(ledger, logs);
             return saved.ok ? ok(done) : err(saved.error);
         });
     }
@@ -614,14 +737,10 @@ export class MeetingActionsService {
                 const key = sel.row.key;
                 const rev = currentRevision(ledger, key);
                 if (key === '' || !rev || ledger.quarantine.includes(key) || rev.rev !== receipt.rev || rev.fingerprint !== receipt.fingerprint || rev.state !== 'dismissed') return err(STATUS_CHANGED);
-                const log: LogRecord = {
-                    seq: ++this.seq, key,
-                    revision: { fingerprint: `undone:${rev.fingerprint}`, text: rev.text, decision: 'dismiss', state: 'failed', kind: rev.kind, code: 'undone', at: new Date().toISOString(), ...(rev.claimed ? { claimed: true as const } : {}) },
-                };
-                ledger = appendRevision(ledger, key, log.revision, log.seq);
-                logs.push(log);
+                ledger = this.append(ledger, logs, key,
+                    { fingerprint: `undone:${rev.fingerprint}`, text: rev.text, decision: 'dismiss', state: 'failed', kind: rev.kind, code: 'undone', at: new Date().toISOString(), ...(rev.claimed ? { claimed: true as const } : {}) });
             }
-            return this.store.save(ledger, logs);
+            return this.persist(ledger, logs);
         });
     }
 
@@ -633,8 +752,12 @@ export class MeetingActionsService {
     private async alreadySent(ledger: MeetingActionsLedger, sel: Selection): Promise<boolean> {
         const latest = currentRevision(ledger, sel.row.key);
         if (!latest) return false;
-        if (latest.state === 'queued') return true;
-        return latest.state === 'sent' && latest.fingerprint === await actionFingerprint(sel.row.line, sel.kind ?? 'next_action', sel.claimed === true || latest.claimed === true);
+        // On its way from another device whose approval is not here: it may be sent from this one too, under the same id
+        if (latest.state === 'queued') return !this.elsewhere(latest) || this.meetingTasks().some((t) => t.id === latest.exportId);
+        const settled = latest.state === 'failed' ? ledger.entries[sel.row.key].revisions.filter((r) => r.state === 'sent') : latest.state === 'sent' ? [latest] : [];
+        if (settled.length === 0) return false;
+        const now = await actionFingerprint(sel.row.line, sel.kind ?? 'next_action', sel.claimed === true || latest.claimed === true);
+        return settled.some((r) => r.fingerprint === now);
     }
 
     /** Send the selected actions: ledger first (queued, with export ids), then the outbox commit, then the send. */
@@ -645,6 +768,7 @@ export class MeetingActionsService {
     private async sendNow(selected: readonly Selection[], today: string): Promise<Result<SendOutcome>> {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
         if (!this.canSend()) return err('meeting-actions-needs-tasks');
+        if (!(await this.hasSecret())) return err('tasks-no-secret');
         if (this.outdated(selected)) return err(ACTIONS_CHANGED);
         const s = this.plugin.settings;
         const mainList = meetingActionsDestination(s).id;
@@ -670,8 +794,13 @@ export class MeetingActionsService {
             if (choice && (!s.meetingActionChoices || kind !== 'next_action' || row.ownerKind === 'other')) { refused.push({ key: row.key, code: 'meeting-choices-off' }); continue; }
             const someday = choice?.kind === 'someday' ? somedayDestination(s) : null;
             if (choice?.kind === 'someday' && !someday) { refused.push({ key: row.key, code: 'someday-list-missing' }); continue; }
-            const exportId = newTaskId();
-            const entry = await this.record({ ...sel, kind }, 'send', 'queued', { exportId, ...(choice?.kind === 'project' ? { project: true as const } : {}) });
+            const before = ledger.entries[row.key]?.revisions ?? [];
+            const last = before.at(-1);
+            // Google Tasks has this action with other words or in another list: a second task only when the person asks for one
+            if (last?.state === 'failed' && last.code === 'tasks-conflict' && !sel.asNew) { refused.push({ key: row.key, code: 'tasks-conflict' }); continue; }
+            const next = nextSend(before);
+            const exportId = next.exportId ?? await exportIdFor(meeting.meetingId, row.line.blockId, next.send);
+            const entry = await this.record({ ...sel, kind }, 'send', 'queued', { exportId, send: next.send, ...(choice?.kind === 'project' ? { project: true as const } : {}) });
             if (!entry) continue;
             // The result is written first: a stop after it leaves the action open with its result in the project, never in neither place.
             let step = '';
@@ -683,8 +812,7 @@ export class MeetingActionsService {
                 step = checked.value;
                 project = filed.value;
             }
-            ledger = appendRevision(ledger, entry.log.key, entry.log.revision, entry.log.seq);
-            logs.push(entry.log);
+            ledger = this.append(ledger, logs, entry.key, entry.revision);
             const linked = { linkOn: s.meetingActionsNoteLink, filingOn: noteFilingOn(s), vaultName: this.plugin.app.vault.getName() };
             const link = taskNoteLink(project ? { ...linked, meetingId: project.aioId, path: project.path } : { ...linked, meetingId: meeting.meetingId, path: meeting.notePath });
             const wire = meetingTaskWire({ text: project ? step : row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: project || someday ? undefined : row.line.due, noteLink: link, today, why: row.line.why });
@@ -693,7 +821,8 @@ export class MeetingActionsService {
             tasks.push({
                 // Key order is kept as it always was for an ordinary send
                 id: exportId, text: chosen.text, context: '', sourcePath: chosen.sourcePath, sourceHash: await sha256Hex(new TextEncoder().encode(`${chosen.sourcePath}\n${row.line.text}`).buffer),
-                keys: [`meeting-action:${exportId}`], routingMode: 'routed', kind: chosen.kind, destination: { type: 'list', listId }, target: { listId }, wire: chosen.wire,
+                // One key per attempt: a send made again is not "already reported"
+                keys: [`meeting-action:${exportId}:${this.me()}:${before.filter((r) => r.exportId === exportId).length}`], routingMode: 'routed', kind: chosen.kind, destination: { type: 'list', listId }, target: { listId }, wire: chosen.wire,
                 ...(chosen.projectId ? { projectId: chosen.projectId } : {}),
                 ...(wire.due ? { due: wire.due } : {}), needsDateAtApproval: false, source: 'meeting-action', meetingId: meeting.meetingId, blockId: row.line.blockId,
             });
@@ -702,7 +831,7 @@ export class MeetingActionsService {
         const extra = { ...(refused.length > 0 ? { refused } : {}), ...(news.length > 0 ? { made: news } : {}) };
         if (tasks.length === 0) return ok({ sent: 0, ...extra });
         // The queued revisions are durable BEFORE the commit: a crash between the two is repaired on the next open, never re-sent.
-        const saved = await this.store.save(ledger, logs);
+        const saved = await this.persist(ledger, logs);
         if (!saved.ok) return err(saved.error);
         const notes = [...new Set(tasks.map((t) => t.sourcePath))];
         const dispositions = await Promise.all(notes.map(async (path) => ({ sourcePath: path, sourceHash: await sha256Hex(new TextEncoder().encode(path).buffer), markSwept: false })));
@@ -720,7 +849,10 @@ export class MeetingActionsService {
         const file = this.plugin.app.vault.getAbstractFileByPath(notePath);
         if (!(file instanceof TFile)) return err('plaud-process-note-changed');
         const text = await this.plugin.app.vault.read(file);
-        const id = Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+        // The same id on every device; the next one when it is taken in this note
+        const meetingId = isMeetingNote(text)?.meetingId ?? notePath;
+        let id = await blockIdFor(meetingId, lineText, 0);
+        for (let copy = 1; text.includes(`^${id}`); copy++) id = await blockIdFor(meetingId, lineText, copy);
         const edited = await applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline: text,
             recompute: (current) => {
@@ -730,7 +862,7 @@ export class MeetingActionsService {
                 if (!hit) return err('plaud-process-note-changed');
                 const lines = current.split('\n');
                 const at = hit.line - 1;
-                lines[at] = `${lines[at].replace(/\s+$/, '')} ^aio-${id}`;
+                lines[at] = `${lines[at].replace(/\s+$/, '')} ^${id}`;
                 return ok({ content: lines.join('\n') });
             },
             // The person just pressed "Give it an id" on this very line, and what is added is an invisible id at its end: a wall of diff

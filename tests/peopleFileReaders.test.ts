@@ -1,5 +1,5 @@
 /**
- * The people files (who was in which meeting) must reach no model, index, export or list of notes to choose from. This file holds the
+ * The people files (who was in which meeting) and the decision files (what was decided about its actions) must reach no model, index, export or list of notes to choose from. This file holds the
  * complete list of code that lists vault files: each either leaves people files out (`guarded`) or says why it never meets one. A new reader
  * that is not on the list fails here. Then the ways out are tried, also with indexes an older version filled.
  */
@@ -133,7 +133,7 @@ const sources = (): Map<string, string> => {
     walk(path.join(ROOT_DIR, 'src'));
     return out;
 };
-const GUARD = /notPeopleFile|isPeopleFile|isInIndexScope/;
+const GUARD = /notPeopleFile|isPeopleFile|peopleFileId|isInIndexScope/;
 
 describe('every reader of vault files is known', () => {
     const all = sources();
@@ -164,8 +164,11 @@ describe('every reader of vault files is known', () => {
     });
 });
 
-const NAMES = ['aio-people-0123456789ab.md', 'aio-people-0123456789ab 2.md', 'AIO-People-0123456789AB (Conflicted copy x 202612151200).md', 'aio-people-0123456789ab.sync-conflict-20261215-120000-ABCDEFG.md'];
-const NOT = ['aio-people-0123456789abc.md', 'People.md', 'aio-people-0123456789ab.txt', 'my aio-people-0123456789ab.md'];
+const NAMES = ['aio-people-0123456789ab.md', 'aio-people-0123456789ab 2.md', 'AIO-People-0123456789AB (Conflicted copy x 202612151200).md', 'aio-people-0123456789ab.sync-conflict-20261215-120000-ABCDEFG.md',
+    'aio-decisions-0123456789ab-2026.md', 'aio-decisions-0123456789ab-2026-2.md', 'aio-decisions-0123456789ab-2026 (Conflicted copy x 202612151200).md'];
+/** One of each kind: the people, and the decisions about their actions */
+const KINDS = [NAMES[0], NAMES[4]];
+const NOT = ['aio-people-0123456789abc.md', 'aio-decisions-0123456789abc.md', 'aio-decisions.md', 'People.md', 'aio-people-0123456789ab.txt', 'my aio-people-0123456789ab.md'];
 const OPEN = { includeFolders: [], excludeFolders: [], protectedFolders: [], includeAliases: false, includeHeadings: false, frontmatterKeys: [], exportUnresolvedLinks: false };
 
 describe('the index scope and the connector', () => {
@@ -187,9 +190,9 @@ describe('the index scope and the connector', () => {
     });
 });
 
-describe('semantic search', () => {
+describe.each(KINDS)('semantic search: %s', (KIND) => {
     const doc = (filePath: string, i = 0): never => ({ id: `${filePath}-${i}`, filePath, chunkIndex: i, content: 'text', embedding: [1, 0], metadata: { title: 'x', createdTime: 0, modifiedTime: 0, contentHash: 'h', wordCount: 1, tokens: 1 } }) as never;
-    const OLD = `Moved/${NAMES[0]}`;
+    const OLD = `Moved/${KIND}`;
 
     it('never returns one that an older version indexed', async () => {
         const store = new SimpleVectorStore();
@@ -235,8 +238,8 @@ describe('semantic search', () => {
     });
 });
 
-describe('picked or linked by hand', () => {
-    const PEOPLE = createTFile(`Moved/${NAMES[0]}`);
+describe.each(KINDS)('picked or linked by hand: %s', (KIND) => {
+    const PEOPLE = createTFile(`Moved/${KIND}`);
     const NOTE = createTFile('Note.md');
     const read = vi.fn(async () => 'text');
     const byPath = (p: string): unknown => [PEOPLE, NOTE].find((f) => f.path === p) ?? null;

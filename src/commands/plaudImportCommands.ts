@@ -287,9 +287,8 @@ export function remakeOfferFor(plugin: AIOrganiserPlugin, notePath: string, serv
 
 /** Open the window that reviews the actions of every meeting and voice note; with `notePath`, at that note's meeting. */
 export function reviewMeetingActions(plugin: AIOrganiserPlugin, notePath?: string): void {
-    const runtime = plugin.plaudImport;
-    if (!runtime) return;
-    new MeetingActionsReviewModal(plugin.app, plugin, runtime.actions, notePath).open();
+    if (!plugin.meetingActions) return;
+    new MeetingActionsReviewModal(plugin.app, plugin, plugin.meetingActions, notePath).open();
 }
 
 export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
@@ -322,7 +321,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         // The same identity test as the note's own button and the review window.
         if (!fm || meetingIdentityOf(fm) === null) return [];
         return [
-            ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', run: () => reviewMeetingActions(plugin, file.path) }] : []),
+            ...(plugin.meetingActions ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', run: () => reviewMeetingActions(plugin, file.path) }] : []),
             { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: 'share-2', run: () => { void openShareMeeting(plugin, 'copy', file); } },
             // Where "Update this meeting note" is offered for this file, the remake is in it; elsewhere it stays as it was.
             ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', run: () => regenerateMeetingSummary(plugin, file) }] : []),

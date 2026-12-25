@@ -66,9 +66,9 @@ describe('when it is kept', () => {
         const { service, stored, put } = world();
         await service.rememberDone();
         put(record());
-        // The next change sees the other version's record and takes it; the one after that keeps the mark again
+        // The next change sees the other version's record and keeps both
         const l = service.store.get(); l.lastSeq++;
-        expect((await service.store.save(l, null)).ok).toBe(false);
+        expect((await service.store.save(l, null)).ok).toBe(true);
         expect((await service.rememberDone()).ok).toBe(true);
         expect(doneOf(stored())).toBe(true);
     });

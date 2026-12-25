@@ -32,7 +32,7 @@ const model = (n: number): Promise<ReviewModel> => buildReviewModel(Array.from({
     notePath: `m${i}.md`, title: `Meeting ${i}`, recorded: '2027-01-12', meetingId: `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`, voice: false, parsed: parseMeetingActions(NOTE, ['Louis'], false),
 })), emptyLedger(), []);
 async function open(n: number, focusPath?: string): Promise<void> {
-    const service = { open: async () => ({ ok: true, value: await model(n) }), reviewer: () => 'this', canSend: () => true, send: async () => ({ ok: true, value: { sent: 0 } }), afterSend: async () => undefined };
+    const service = { open: async () => ({ ok: true, value: await model(n) }), reviewer: () => 'this', canSend: () => true, hasSecret: async () => true, files: { unreadable: 0, unshared: null }, send: async () => ({ ok: true, value: { sent: 0 } }), afterSend: async () => undefined };
     new MeetingActionsReviewModal({} as never, { t: en, settings: DEFAULT_SETTINGS } as never, service as never, focusPath).open();
     // The window is drawn after many hashes, one after the other: a busy computer needs more than a fixed number of turns.
     await vi.waitFor(() => expect(groups()).toHaveLength(n), { timeout: 4000 });

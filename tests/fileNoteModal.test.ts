@@ -60,7 +60,7 @@ function open(over = {}, actions?: unknown) {
     const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
     file.stat = { ctime: 0, mtime: 0, size: 1 };
     planInput.mockReturnValue({ ...INPUT, ...over });
-    const plugin = { t: getTranslations('en'), settings: {}, ...(actions ? { plaudImport: { actions } } : {}), app: { vault: { getAbstractFileByPath: () => file, read: async () => noteText } } };
+    const plugin = { t: getTranslations('en'), settings: {}, ...(actions ? { meetingActions: actions } : {}), app: { vault: { getAbstractFileByPath: () => file, read: async () => noteText } } };
     const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
     modal.open();
     return { modal, el: (modal as unknown as { contentEl: HTMLElement }).contentEl };

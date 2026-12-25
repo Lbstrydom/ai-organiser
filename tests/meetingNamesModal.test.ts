@@ -921,7 +921,7 @@ describe('a finished note', () => {
         c.settings.meetingActionsDeviceId = 'elsewhere';
         c.settings.meetingNamesFirst = true;
         const w = await show(c, r, idOf(1));
-        expect(text(w)).toContain('Actions stay under their old headings. Actions are reviewed on another computer.');
+        expect(text(w)).toContain('Actions stay under their old headings. This device does not know yet what was decided on your other device.');
     });
 });
 

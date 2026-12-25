@@ -24,6 +24,7 @@ import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
 import { inInboxFolder, openFileNote } from './commands/filingCommands';
 import { registerRenameLog, registerFollowRenames, registerNoteLinkHandler, registerNamesLinkHandler } from './services/filing/noteLinkHandler';
+import { MeetingActionsService } from './services/meetingPipeline/meetingActionsService';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
@@ -260,6 +261,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** Import from Claude (desktop, while the feature is on); null otherwise. */
     public claudeImport: ClaudeImportRuntime | null = null;
     public plaudImport: PlaudRuntime | null = null;
+    /** The review of meeting actions: on every device, also where nothing can be imported */
+    public meetingActions: MeetingActionsService | null = null;
     /** Brings due notes back from the Later folder (does nothing unless the folder is set, valid, and this computer owns the return) */
     public laterReturn: LaterReturnJob | null = null;
     private readonly syncedLater = new SyncedLaterReader(() => this.settings, () => this.laterReturn);
@@ -623,6 +626,7 @@ export default class AIOrganiserPlugin extends Plugin {
             // A running operation is aborted and the CLI child is told to stop; nothing more is written.
             this.plaudImport?.teardown();
             this.plaudImport = null;
+            this.meetingActions = null;
         }
         // Other features own no active background work → reload-deferred (FT-5).
     }
@@ -1417,6 +1421,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.livePacks?.start());
         this.claudeImport = createClaudeImportRuntime(this);
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
+        if (plaudImportActive(this.settings)) this.meetingActions = new MeetingActionsService(this);
         this.plaudImport = createPlaudRuntime(this);
         this.laterReturn = new LaterReturnJob(this);
         this.laterReturn.setResync(() => this.syncedLater.apply(async () => migrateOldSettings(await this.loadData())));
@@ -1429,7 +1434,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.setUpWaitingStatus();
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
         const actionsButton: ActionsButtonDeps = {
-            active: () => plaudImportActive(this.settings) && this.plaudImport !== null,
+            active: () => plaudImportActive(this.settings) && this.meetingActions !== null,
             label: () => this.t.meetingPipeline.reviewButton,
             open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)).catch((e: unknown) => this.menuDeps().onError(e)); },
             // Filing off: no second button, nothing else changes.
@@ -1466,7 +1471,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.registerEditorExtension([openPointsExtension(openPoints)]);
         this.registerMarkdownPostProcessor(personMeetingsPostProcessor(meetingsBlock));
         this.registerEditorExtension([personMeetingsExtension(meetingsBlock)]);
-        this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
+        this.app.workspace.onLayoutReady(() => { this.plaudImport?.start(); void this.meetingActions?.shareAtStart(); });
         // People files that an older version put in the agent index leave it, whatever is switched on now.
         // Once the note index of Obsidian is complete, because the index is made from it.
         let peopleChecked = false;
@@ -2462,7 +2467,7 @@ export default class AIOrganiserPlugin extends Plugin {
             // What the meeting pipeline knows is on the computer that runs it
             onComputer: (id) => {
                 const def = ACTION_BY_ID.get(id);
-                return Platform.isMobile && def !== undefined && isFeatureEnabled(this.settings, def.feature) && (def.platform === 'desktop' || (def.feature === 'plaud-import' && !this.plaudImport));
+                return Platform.isMobile && def !== undefined && isFeatureEnabled(this.settings, def.feature) && (def.platform === 'desktop' || (def.feature === 'plaud-import' && !(id === 'review-meeting-actions' ? this.meetingActions : this.plaudImport)));
             },
             rowName: (id, facts, target) => {
                 const key = rowNameKey(id, facts, { marked: target?.kind === 'editor' && target.selection.trim() !== '', several: target?.kind === 'files' });

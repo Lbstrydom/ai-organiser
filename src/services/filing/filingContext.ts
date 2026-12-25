@@ -60,7 +60,7 @@ const NONE: Standing = { undecided: 0, sentTasks: false };
 
 /** Read the note and the actions record. Any trouble reads as nothing to say: the lines are help, never a gate (the core decides). */
 export async function standingFor(plugin: AIOrganiserPlugin, file: TFile): Promise<Standing> {
-    const service = plugin.plaudImport?.actions;
+    const service = plugin.meetingActions;
     if (!service) return NONE;
     const text = await plugin.app.vault.cachedRead(file);
     const identity = isMeetingNote(text);

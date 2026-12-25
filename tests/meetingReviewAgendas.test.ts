@@ -34,7 +34,7 @@ let w: World;
 function setup(count: number) {
     const meetings: ReviewMeeting[] = Array.from({ length: count }, (_, n) => ({ notePath: `0 Inbox/Meeting ${n}.md`, title: `Plan ${n}`, recorded: '2026-12-18', meetingId: MEETING(n), rows: [row(`k${n}`, `Agree the budget ${n}`, 'open', 'mine')], pending: 1, needsId: false }));
     const model: ReviewModel = { meetings, pending: count };
-    const service = { open: async () => ok(structuredClone(model)), reviewer: () => 'this', claimReviewer: async () => undefined, canSend: () => false, holdReviewed: () => undefined, releaseReviewed: async () => ok(model) };
+    const service = { open: async () => ok(structuredClone(model)), reviewer: () => 'this', claimReviewer: async () => undefined, canSend: () => false, hasSecret: async () => true, files: { unreadable: 0, unshared: null }, holdReviewed: () => undefined, releaseReviewed: async () => ok(model) };
     const base = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Louis'] }) as Record<string, unknown>;
     const plugin = { ...base, plaudImport: { names: { presentNames: () => ['Anna Berg'] } } };
     const modal = new MeetingActionsReviewModal({} as never, plugin as never, service as never);

@@ -54,7 +54,7 @@ const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x: unkno
 
 async function review(model: ReviewModel) {
     const sent: Selection[][] = [];
-    const service = { open: async () => ({ ok: true, value: model }), reviewer: () => 'this', canSend: () => true, send: async (s: Selection[]) => { sent.push(s); return { ok: true, value: { sent: s.length } }; }, afterSend: async () => undefined };
+    const service = { open: async () => ({ ok: true, value: model }), reviewer: () => 'this', canSend: () => true, hasSecret: async () => true, files: { unreadable: 0, unshared: null }, send: async (s: Selection[]) => { sent.push(s); return { ok: true, value: { sent: s.length } }; }, afterSend: async () => undefined };
     new MeetingActionsReviewModal({} as never, { t: en, settings: DEFAULT_SETTINGS } as never, service as never, 'n.md').open();
     await flush(20);
     const boxes = (): boolean[] => Array.from(document.querySelectorAll<HTMLInputElement>('li input[type=checkbox]')).map((b) => b.checked);
