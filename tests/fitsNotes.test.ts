@@ -17,6 +17,6 @@ describe('what fits the notes', () => {
     it('looks at so many files and no more, and has no order when it takes too long', () => {
         expect(look([...Array.from({ length: LOOK_AT }, (_, i) => file(`${i}.zip`)), file('a.pdf')])).toEqual([]);
         let t = 0;
-        expect([...fitsNotes([file('a.pdf'), ...Array.from({ length: 300 }, (_, i) => file(`${i}.zip`))], () => undefined, () => (t += 60))]).toEqual([]);
+        expect([...fitsNotes([file('a.pdf'), ...Array.from({ length: 300 }, (_, i) => file(`${i}.zip`))], () => undefined, () => (t += 120))]).toEqual([]);
     });
 });

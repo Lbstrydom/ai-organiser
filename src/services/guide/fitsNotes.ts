@@ -10,7 +10,7 @@ export const LOOK_AT = 20_000;
 /** Of a long list in one property, so many. */
 const IN_A_LIST = 50;
 /** Only for a computer that stands still: then there is no order of its own. */
-const TOO_LONG_MS = 50;
+const TOO_LONG_MS = 100;
 /** From here on, finding a note by its words alone gets hard. */
 const MANY_NOTES = 500;
 
