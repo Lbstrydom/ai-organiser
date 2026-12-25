@@ -1741,6 +1741,7 @@ export interface Translations {
         noPdfsFound: string;
         readingPdf: string;
         summaryInserted: string;
+        summaryInsertedIn: string;
         companionCreated: string;
         companionCreateFailed: string;
         copiedToClipboard: string;

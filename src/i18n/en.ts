@@ -1789,6 +1789,7 @@ export const en: Translations = {
         noPdfsFound: "No PDFs found",
         readingPdf: "Reading PDF...",
         summaryInserted: "Summary added",
+        summaryInsertedIn: "Summary added to {note}",
         companionCreated: "Study companion note created",
         companionCreateFailed: "Could not create companion note",
         copiedToClipboard: "Copied to clipboard",

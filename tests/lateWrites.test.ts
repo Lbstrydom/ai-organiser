@@ -48,7 +48,7 @@ function desk() {
     const process = vi.fn(async (f: { path: string }, fn: (s: string) => string) => { disk.set(f.path, fn(disk.get(f.path)!)); });
     const all = Object.values(files);
     const app = {
-        workspace: { getLeavesOfType: () => [{ view }], getActiveViewOfType: () => view },
+        workspace: { getLeavesOfType: () => [{ view }], getActiveViewOfType: () => view, getActiveFile: () => view.file },
         vault: { process, read: async (f: { path: string }) => disk.get(f.path), getAbstractFileByPath: (p: string) => all.find((f) => f.path === p) ?? null },
         metadataCache: { getFirstLinkpathDest: (p: string) => all.find((f) => f.path === p) ?? null, getFileCache: () => null },
     };
@@ -68,12 +68,13 @@ function desk() {
 }
 
 const nothing = { urls: [] as string[], youtube: [] as string[], pdfs: [] as unknown[], documents: [] as unknown[], audio: [], images: [] };
-const SOURCES: [string, object][] = [
-    ['a web page', { sources: { ...nothing, urls: [LINK] } }],
-    ['a video', { sources: { ...nothing, youtube: [VIDEO] } }],
-    ['a PDF', { sources: { ...nothing, pdfs: [{ path: 'a.pdf', isVaultFile: true }] } }],
-    ['a document', { sources: { ...nothing, documents: [{ path: 'a.docx', isVaultFile: true }] } }],
-    ['the note itself', { summarizeNote: true, sources: nothing }],
+/** How often the note is marked as summarised is in the last place. */
+const SOURCES: [string, object, number][] = [
+    ['a web page', { sources: { ...nothing, urls: [LINK] } }, 0],
+    ['a video', { sources: { ...nothing, youtube: [VIDEO] } }, 1],
+    ['a PDF', { sources: { ...nothing, pdfs: [{ path: 'a.pdf', isVaultFile: true }] } }, 1],
+    ['a document', { sources: { ...nothing, documents: [{ path: 'a.docx', isVaultFile: true }] } }, 0],
+    ['the note itself', { summarizeNote: true, sources: nothing }, 0],
 ];
 
 async function summarize(d: ReturnType<typeof desk>, what: object, before = () => { /* chosen at once */ }) {
@@ -87,7 +88,7 @@ async function summarize(d: ReturnType<typeof desk>, what: object, before = () =
 beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0 }); vi.mocked(Notice as any).mockClear?.(); });
 
 describe('the summary of one source', () => {
-    it.each(SOURCES)('of %s goes into the note it was asked in, also when that tab shows another note by then', async (_n, what) => {
+    it.each(SOURCES)('of %s goes into the note it was asked in, also when that tab shows another note by then', async (_n, what, marks) => {
         const d = desk();
         at.wait = d.turn;
         await summarize(d, what);
@@ -95,11 +96,28 @@ describe('the summary of one source', () => {
         expect(d.editor.getValue()).toBe(OTHER);
         expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
         expect(d.disk.get('asked.md')).toContain('My own words.');
+        expect(at.marked).toHaveLength(marks);
         // The note that is marked as summarised is that note too, and is not counted by the text of the other one
         for (const [, file, , options] of at.marked) {
             expect(file).toBe(d.files.asked);
             expect((options as { contentForWordCount?: string }).contentForWordCount).toBeUndefined();
         }
+    });
+    it('of a web page marks the note it was asked in, with the summary in its properties', async () => {
+        const d = desk();
+        d.plugin.settings.enableStructuredMetadata = true;
+        at.answer = JSON.stringify({ summary_hook: 'In one line.', body_content: 'THE SUMMARY', suggested_tags: [], content_type: 'research' });
+        at.wait = d.turn;
+        await summarize(d, SOURCES[0][1]);
+        expect(at.marked).toEqual([[d.plugin, d.files.asked, { summary: 'In one line.', source_url: LINK }, { contentForWordCount: undefined }]]);
+        expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
+        expect(d.disk.get('other.md')).toBe(OTHER);
+    });
+    it('of the note itself reads what is in the editor and not saved yet', async () => {
+        const d = desk();
+        d.disk.set('asked.md', '');
+        await summarize(d, SOURCES[4][1]);
+        expect(d.editor.getValue()).toContain('THE SUMMARY');
     });
     it('goes into the note it was asked in when another note is opened while the window is still open', async () => {
         const d = desk();

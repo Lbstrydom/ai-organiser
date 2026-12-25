@@ -121,7 +121,8 @@ function insertSummary(
         if (source) mutation.addReference(source);
         const recompute = mutation.ensureStructure(plugin.settings.autoEnsureNoteStructure).build();
         return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: snap.baseline, recompute }, { review: false })).ok;
-    }, showPreview, noticeMessage);
+        // Another note is in front by now: say where the summary went
+    }, showPreview, plugin.app.workspace.getActiveFile() !== into.file ? plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename) : noticeMessage);
 }
 
 /**
@@ -672,7 +673,8 @@ async function summarizeCurrentNote(
     into: NoteTarget,
     personaPrompt: string
 ): Promise<void> {
-    const content = await plugin.app.vault.read(into.file);
+    // As it stands in its editor, with what is not saved yet
+    const content = into.openText() ?? await plugin.app.vault.read(into.file);
     if (!content.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
