@@ -153,8 +153,8 @@ describe('the sweep setup preview and the sweep count the same way', () => {
     expect(real.value).toMatchObject({ notes: 2, later: 0, held: 1, keptOut: 2, leftOut: 1 });
     const text = await preview(() => openInboxSweepSetup(plugin as never), 'preview');
     expect(text).toContain('2 notes would be read, and 2 would be kept out.');
-    expect(text).toContain('1 more is held in the capture inbox');
-    expect(text).toContain('1 more is not read: already swept');
+    expect(text).toContain('1 more is held in the inbox reader');
+    expect(text).toContain('1 more is not read: searched already');
   });
 
   it('counts a note that cannot be read as not sent, so every note is counted once', async () => {

@@ -23,7 +23,7 @@ export class NotebookLMSettingsSection extends BaseSettingSection {
         const { containerEl, plugin } = this;
         const t = plugin.t.settings.notebookLM;
 
-        this.createSectionHeader(t?.title || 'NotebookLM export', 'book-open', 2);
+        this.createSectionHeader(this.plugin.t.features.notebooklm.label, 'book-open', 2);
 
         // Selection tag
         new Setting(containerEl)

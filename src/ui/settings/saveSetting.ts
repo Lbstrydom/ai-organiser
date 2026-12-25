@@ -30,20 +30,26 @@ export function inTurn<T>(plugin: AIOrganiserPlugin, key: string, change: () => 
 }
 
 export function saveSetting<K extends keyof AIOrganiserSettings>(plugin: AIOrganiserPlugin, key: K, value: AIOrganiserSettings[K]): Promise<SettingSaved> {
-    const line = lineOf(plugin, key);
+    return saveSettingsOf(plugin, key, { [key]: value } as Partial<AIOrganiserSettings>);
+}
+
+/** The same for several settings that one control changes together; `name` is the control. */
+export function saveSettingsOf(plugin: AIOrganiserPlugin, name: string, values: Partial<AIOrganiserSettings>): Promise<SettingSaved> {
+    const line = lineOf(plugin, name);
     const mine = ++line.latest;
     // Changes of different settings are kept apart where everything is written, in `pluginDataStore`.
-    return inTurn(plugin, key, async (): Promise<SettingSaved> => {
+    return inTurn(plugin, name, async (): Promise<SettingSaved> => {
         if (mine !== line.latest) return 'overtaken';
-        const before = plugin.settings[key];
-        plugin.settings[key] = value;
+        const keys = Object.keys(values) as (keyof AIOrganiserSettings)[];
+        const before = Object.fromEntries(keys.map((key) => [key, plugin.settings[key]]));
+        Object.assign(plugin.settings, values);
         try {
             await plugin.saveSettings();
             return 'saved';
         } catch (e) {
-            logger.warn('Settings', `${key} could not be saved`, e);
-            // Something else, a rename for example, may have changed it meanwhile: that stays.
-            if (plugin.settings[key] === value) plugin.settings[key] = before;
+            logger.warn('Settings', `${name} could not be saved`, e);
+            // Something else, a rename for example, may have changed one meanwhile: that stays.
+            Object.assign(plugin.settings, Object.fromEntries(keys.filter((key) => plugin.settings[key] === values[key]).map((key) => [key, before[key]])));
             return mine === line.latest ? 'failed' : 'overtaken';
         }
     });

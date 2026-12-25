@@ -13,7 +13,7 @@ export class ExportSettingsSection extends BaseSettingSection {
 
     display(): void {
         const t = this.plugin.t;
-        this.createSectionHeader(t.settings.export?.title || 'Document export', 'file-output', 2);
+        this.createSectionHeader(this.plugin.t.features.export.label, 'file-output', 2);
 
         if (t.settings.export?.description) {
             this.containerEl.createEl('p', {

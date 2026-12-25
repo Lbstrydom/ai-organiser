@@ -20,7 +20,7 @@ export class FindEmbedsSettingsSection extends BaseSettingSection {
 
     display(): void {
         const es = this.plugin.t.embedScan;
-        this.createSectionHeader(es.settingsTitle, 'hard-drive', 2);
+        this.createSectionHeader(this.plugin.t.features['embed-scan'].label, 'hard-drive', 2);
         new Setting(this.containerEl)
             .setName(es.allowLinkRemovalName)
             .setDesc(es.allowLinkRemovalDesc)

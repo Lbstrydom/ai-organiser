@@ -2,6 +2,8 @@ import type { RefineErrorCode } from '../services/chat/refineDeckIrSelectiveType
 import type { GuidanceCode, GuidanceEntry } from '../core/friendlyErrors';
 import type { SetupReason } from '../core/setupState';
 import type { MoreKey } from '../ui/shortMenu';
+import type { QuestionId } from '../services/combinedQuestions';
+import type { FeatureId } from '../core/features';
 import type { SettingsPageId } from '../core/settingsPlaces';
 import type { SetupStep } from '../services/setupNeeds';
 import type { WantGroup, WantId } from '../services/wants';
@@ -208,7 +210,6 @@ export interface Translations {
             };
         };
         tagging: {
-            title: string;
             maxTags: string;
             maxTagsDesc: string;
             outputLanguage: string;
@@ -223,7 +224,6 @@ export interface Translations {
             manage: string;
             noExclusions: string;
             patternsConfigured: string;
-            taxonomyEnforcement: string;
             enableGuardrail: string;
             enableGuardrailDesc: string;
             autoAddNovel: string;
@@ -251,7 +251,6 @@ export interface Translations {
             pinnedEmpty: string;
         };
         summarization: {
-            title: string;
             enableFeature: string;
             enableFeatureDesc: string;
             outputOptions: string;
@@ -296,7 +295,6 @@ export interface Translations {
             azureFastModelClaudePlaceholder: string;
         };
         minutes: {
-            title: string;
             description: string;
             outputFolder: string;
             outputFolderDesc: string;
@@ -328,7 +326,6 @@ export interface Translations {
             diarisationDeepgram: string;
         };
         kindle: {
-            title: string;
             description: string;
             region: string;
             regionDesc: string;
@@ -410,7 +407,6 @@ export interface Translations {
             chunkedSpeakersDisclosure: string;
         };
         visualSearch: {
-            title: string;
             description: string;
             consentHeading: string;
             consentIndexing: string;
@@ -446,7 +442,6 @@ export interface Translations {
             pptGuidance: string;
         };
         research: {
-            title: string;
             provider: string;
             providerDesc: string;
             apiKey: string;
@@ -473,7 +468,6 @@ export interface Translations {
             scrapingBrowserUrl: string;
             scrapingBrowserDesc: string;
             budgetSection: string;
-            qualitySection: string;
             smartSection: string;
             integrationsSection: string;
             monthlyBudget: string;
@@ -611,7 +605,6 @@ export interface Translations {
             };
         };
         semanticSearch: {
-            title: string;
             description: string;
             enableSemanticSearch: {
                 name: string;
@@ -657,7 +650,6 @@ export interface Translations {
                 name: string;
                 description: string;
             };
-            usingTaggingExclusions: string;
             manageIndexAction: string;
             manageIndexActionDesc: string;
             manageIndexButton: string;
@@ -717,7 +709,6 @@ export interface Translations {
             azureAutomatic: string;
         };
         bases: {
-            title: string;
             description: string;
             enableStructuredMetadata: string;
             enableStructuredMetadataDesc: string;
@@ -747,7 +738,6 @@ export interface Translations {
             editTemplatesButton: string;
         };
         export: {
-            title: string;
             description: string;
             outputFolder: string;
             outputFolderDesc: string;
@@ -765,7 +755,6 @@ export interface Translations {
             fontSizeDesc: string;
         };
         newsletter: {
-            title: string;
             description: string;
             enabled: string;
             enabledDesc: string;
@@ -835,10 +824,8 @@ export interface Translations {
             podcastVoiceKore: string;
             podcastMaxMins: string;
             podcastMaxMinsDesc: string;
-            briefCutoffHour: string;
-            briefCutoffHourDesc: string;
-            briefCutoffMinute: string;
-            briefCutoffMinuteDesc: string;
+            dayStart: string;
+            dayStartDesc: string;
             homeRegion: string;
             homeRegionDesc: string;
             storyMemory: string;
@@ -904,7 +891,6 @@ export interface Translations {
             };
         };
         audioNarration: {
-            title: string;
             description: string;
             azureNote: string;
             voice: string;
@@ -996,7 +982,6 @@ export interface Translations {
             };
         };
         notebookLM: {
-            title: string;
             description: string;
             selectionTitle: string;
             selectionTag: string;
@@ -1122,7 +1107,6 @@ export interface Translations {
             getApiKey: string;
         };
         digitisation: {
-            title: string;
             description: string;
             defaultMode: string;
             defaultModeDesc: string;
@@ -1143,7 +1127,6 @@ export interface Translations {
             };
         };
         sketch: {
-            title: string;
             outputFolder: string;
             outputFolderDesc: string;
             autoDigitise: string;
@@ -1352,7 +1335,6 @@ export interface Translations {
 
     // Canvas
     presentationModels: {
-        settingsTitle: string;
         settingsDescription: string;
         modelsHeading: string;
         mainOption: string;
@@ -1379,7 +1361,6 @@ export interface Translations {
         slideChecksDesc: string;
     };
     canvas: {
-        settingsTitle: string;
         settingsDescription: string;
         outputFolder: string;
         outputFolderDesc: string;
@@ -3421,9 +3402,7 @@ export interface Translations {
             stalenessSnooze: string;
             stalenessUpdate: string;
             // Phase 4: settings
-            settingsTitle: string;
             settingsDescription: string;
-            settingsContextTitle: string;
             includeNoteContext: string;
             includeNoteContextDesc: string;
             includeBacklinks: string;
@@ -3432,14 +3411,12 @@ export interface Translations {
             includeRAGDesc: string;
             ragChunks: string;
             ragChunksDesc: string;
-            settingsExportTitle: string;
             exportTheme: string;
             exportThemeDesc: string;
             exportThemeDefault: string;
             exportThemeDark: string;
             exportThemeForest: string;
             exportThemeNeutral: string;
-            settingsExperimentalTitle: string;
             stalenessNoticeSetting: string;
             stalenessNoticeDesc: string;
             stalenessGutter: string;
@@ -4056,7 +4033,6 @@ export interface Translations {
         inUseSummary: string;
         missingTargetsSummary: string;
         duplicatesChip: string;
-        settingsTitle: string;
         allowLinkRemovalName: string;
         allowLinkRemovalDesc: string;
         revalidating: string;
@@ -4205,7 +4181,6 @@ export interface Translations {
         showBadgeDesc: string;
     };
     agentIndex: {
-        sectionTitle: string;
         statusName: string;
         description: string;
         includeHeading: string;
@@ -4270,7 +4245,6 @@ export interface Translations {
         buildAfter: string;
     };
     cloudInventory: {
-        sectionTitle: string;
         statusName: string;
         description: string;
         pairsHeading: string;
@@ -4333,7 +4307,6 @@ export interface Translations {
         columnModified: string;
     };
     agentConnectors: {
-        sectionTitle: string;
         description: string;
         openButton: string;
         exportButton: string;
@@ -4454,7 +4427,6 @@ export interface Translations {
         docScheduledTasks: string;
     };
     vaultUpkeep: {
-        sectionTitle: string;
         statusName: string;
         description: string;
         setupButton: string;
@@ -4563,7 +4535,6 @@ export interface Translations {
         rootProblems: Record<'root-missing' | 'root-protected' | 'root-output-folder' | 'inbox-mismatch' | 'root-overlap', string>;
     };
     aiWorkspaces: {
-        sectionTitle: string;
         description: string;
         shareFoldersName: string;
         shareFoldersDesc: string;
@@ -4710,7 +4681,6 @@ export interface Translations {
         actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done' | 'join' | 'notMeeting' | 'late', string>;
     };
     claudeImport: {
-        sectionTitle: string;
         settingsIntro: string;
         trustWarning: string;
         mobileOnly: string;
@@ -5014,7 +4984,6 @@ export interface Translations {
         notInInbox: string;
     };
     plaudImport: {
-        sectionTitle: string;
         settingsIntro: string;
         folderName: string;
         folderDesc: string;
@@ -6057,7 +6026,6 @@ export interface Translations {
         accessInventory: string;
     };
     inboxSweep: {
-        sectionTitle: string;
         statusName: string;
         description: string;
         setupButton: string;
@@ -6162,7 +6130,6 @@ export interface Translations {
         kindLabels: Record<'next_action' | 'waiting_for' | 'project' | 'someday_maybe', string>;
     };
     captureInbox: {
-        sectionTitle: string;
         statusName: string;
         description: string;
         setupButton: string;
@@ -6415,9 +6382,12 @@ export interface Translations {
             close: string;
         };
     };
+    questions: { own: { name: string; does: string } } & Record<QuestionId, { name: string; description: string; answers: Record<string, { name: string; does: string }> }>;
     settingsSearch: {
         inOff: string;               // {section} = the settings section, {feature} = the feature that is off
         offDesc: string;
+        oldNames: Partial<Record<FeatureId, string>>;
+        renamed: { now: string; was: string }[];
         gone: ReadonlyArray<{ was: string; now: string }>; // settings that are decided by the app now, by their old names
         label: string;
         placeholder: string;
@@ -6696,7 +6666,6 @@ export interface Translations {
         readBackDesc: string;
         noteLinkName: string;
         noteLinkDesc: string;
-        sectionTitle: string;
         statusName: string;
         description: string;
         setupButton: string;

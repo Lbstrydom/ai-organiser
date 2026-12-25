@@ -1,11 +1,12 @@
 import { Setting } from 'obsidian';
 import { BaseSettingSection } from './BaseSettingSection';
+import { drawQuestion, switchRow } from './combinedQuestion';
 import { ExcludedFilesModal } from '../modals/ExcludedFilesModal';
 
 export class TaggingSettingsSection extends BaseSettingSection {
 
     display(): void {
-        this.createSectionHeader(this.plugin.t.settings.tagging.title, 'tag');
+        this.createSectionHeader(this.plugin.t.features.tagging.label, 'tag');
 
         // Max Tags Setting
         new Setting(this.containerEl)
@@ -41,31 +42,11 @@ export class TaggingSettingsSection extends BaseSettingSection {
                     void this.plugin.saveSettings();
                 }));
 
-        // Taxonomy Enforcement
-        this.containerEl.createEl('h4', { text: this.plugin.t.settings.tagging.taxonomyEnforcement });
-
-        new Setting(this.containerEl)
-            .setName(this.plugin.t.settings.tagging.enableGuardrail)
-            .setDesc(this.plugin.t.settings.tagging.enableGuardrailDesc)
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.enableTaxonomyGuardrail)
-                .onChange((value) => {
-                    this.plugin.settings.enableTaxonomyGuardrail = value;
-                    void this.plugin.saveSettings();
-                    autoAddSetting.settingEl.toggle(value);
-                }));
-
-        const autoAddSetting = new Setting(this.containerEl)
-            .setName(this.plugin.t.settings.tagging.autoAddNovel)
-            .setDesc(this.plugin.t.settings.tagging.autoAddNovelDesc)
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.autoAddNovelDisciplines)
-                .onChange((value) => {
-                    this.plugin.settings.autoAddNovelDisciplines = value;
-                    void this.plugin.saveSettings();
-                }));
-
-        autoAddSetting.settingEl.toggle(this.plugin.settings.enableTaxonomyGuardrail);
+        const words = this.plugin.t.settings.tagging;
+        drawQuestion(this.containerEl, this.plugin, this.settingTab, 'themes', (box) => {
+            switchRow(box, this.plugin, this.settingTab, 'enableTaxonomyGuardrail', words.enableGuardrail, words.enableGuardrailDesc);
+            switchRow(box, this.plugin, this.settingTab, 'autoAddNovelDisciplines', words.autoAddNovel, words.autoAddNovelDesc);
+        });
 
         // File exclusion Setting
         this.containerEl.createEl('h3', { text: this.plugin.t.settings.tagging.fileExclusion });
