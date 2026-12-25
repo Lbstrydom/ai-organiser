@@ -21,7 +21,7 @@ import { getStoredCookies, clearCookies, validateCookies } from '../../services/
 import { consumePreScrapedBooks } from '../../services/kindle/kindleScraperService';
 import { ensurePrivacyConsent } from '../../services/privacyNotice';
 import { KindleLoginModal } from './KindleLoginModal';
-import { summarizeText, pluginContext } from '../../services/llmFacade';
+import { getServiceType, summarizeText, pluginContext } from '../../services/llmFacade';
 import { buildBookSummaryPrompt } from '../../services/prompts/kindlePrompts';
 import { updateAIOMetadata, createSummaryHook } from '../../utils/frontmatterUtils';
 import { getLanguageNameForPrompt } from '../../services/languages';
@@ -434,7 +434,7 @@ export class KindleSyncModal extends Modal {
         if (!doTag && !doSummary) return;
 
         // Privacy consent for ALL LLM calls (both tagging and summary use the LLM).
-        const consent = await ensurePrivacyConsent(this.plugin, this.plugin.settings.serviceType);
+        const consent = await ensurePrivacyConsent(this.plugin, getServiceType(pluginContext(this.plugin)).provider);
         if (!consent) return;
 
         const total = this.createdFiles.length;
@@ -597,10 +597,7 @@ export class KindleSyncModal extends Modal {
     private async startAmazonSync(): Promise<void> {
         // Debug mode is handled by global logger singleton (no-op retained here)
 
-        // Privacy gate
-        const proceed = await ensurePrivacyConsent(this.plugin, 'cloud');
-        if (!proceed) return;
-
+        // No notice here: this only reads from Amazon. What goes to the AI is asked about in `runAIEnhancement`, by the name of that AI.
         const cookiePayload = await this.acquireValidCookies();
         if (!cookiePayload) return;
 

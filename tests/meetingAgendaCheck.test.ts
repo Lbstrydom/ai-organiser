@@ -462,6 +462,17 @@ describe('the checksum of a document file', () => {
 });
 
 describe('the remake command', () => {
+    it('on a phone it says that this is done on the computer', { timeout: 30_000 }, async () => {
+        const { Platform, mockNotices } = await import('./mocks/obsidian');
+        const { regenerateMeetingSummary } = await import('../src/commands/plaudImportCommands');
+        Platform.isMobile = true;
+        const regenerate = vi.fn();
+        await regenerateMeetingSummary({ t: en, app: { workspace: { getActiveFile: () => ({ path: 'M/a.md' }) } }, plaudImport: { processing: { regenerate } } } as never);
+        Platform.isMobile = false;
+        expect(regenerate).not.toHaveBeenCalled();
+        expect(mockNotices.at(-1)).toBe(en.meetingPipeline.regenerateOnComputer);
+    });
+
     it('makes the note today\'s before the summary, and stops without a remake when that fails', async () => {
         const { DEFAULT_SETTINGS } = await import('../src/core/settings');
         const order: string[] = [];

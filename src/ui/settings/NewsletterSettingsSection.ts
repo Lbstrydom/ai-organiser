@@ -107,17 +107,8 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                     void this.plugin.saveSettings();
                 }));
 
-        // Re-deploy notice for existing users
-        const upgradeBox = this.containerEl.createDiv({ cls: 'setting-item-description' });
-        upgradeBox.setCssProps({ '--border-left': '3px solid var(--text-warning)' }); upgradeBox.addClass('ai-organiser-border-left-custom');
-        upgradeBox.setCssProps({ '--pl': '8px' }); upgradeBox.addClass('ai-organiser-pl-custom');
-        upgradeBox.addClass('ai-organiser-mb-12');
-        upgradeBox.createEl('strong', { text: 'Existing users: ' });
-        upgradeBox.createSpan({
-            text: 'The script template was updated to support two-phase confirmation. '
-                + 'Re-copy the template below and re-deploy your Apps Script to ensure '
-                + 'newsletters are only marked as read after notes are safely saved.',
-        });
+        // Only somebody who has a script can have an old one.
+        if (this.plugin.settings.newsletterScriptUrl) this.containerEl.createEl('p', { cls: 'setting-item-description', text: this.plugin.t.settings.newsletter.oldScript });
 
         // Setup instructions
         this.containerEl.createEl('h4', { text: nl?.setupTitle || 'Setup instructions' });

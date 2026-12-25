@@ -39,7 +39,8 @@ export async function settingsIndex(plugin: AIOrganiserPlugin, tab: AIOrganiserS
             };
             // Not drawn a second time: it looks up every key and draws nothing before that.
             if (id === 'your-ai') { for (const job of Object.values(t.aiJobs.names)) add(job, []); continue; }
-            if (!feature || page.cards.some((card) => card.sections.length > 1 && card.sections.includes(id))) entries.push({ name: title, where: name, texts: [namesBefore(t.settingsSearch.renamed, title)], page: page.id, section: id, feature });
+            // A section with the name of its feature is found once, as the feature.
+            if (!feature || title !== t.features[feature].label && page.cards.some((card) => card.sections.length > 1 && card.sections.includes(id))) entries.push({ name: title, where: name, texts: [namesBefore(t.settingsSearch.renamed, title)], page: page.id, section: id, feature });
             const el = await drawSection(plugin, tab, doc.createElement('div'), id, false);
             for (const row of Array.from(el.querySelectorAll('.setting-item'))) {
                 add(row.querySelector('.setting-item-name')?.textContent?.trim() ?? '', [row.querySelector('.setting-item-description')?.textContent ?? '']);

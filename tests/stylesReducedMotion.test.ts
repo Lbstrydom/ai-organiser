@@ -51,7 +51,7 @@ describe('reduced motion coverage', () => {
     const covered = new Set(reduced.split(/[,{}]/).map((s) => norm(s)));
 
     it('finds the animated selectors (vacuous-pass guard)', () => {
-        expect(selectors.length).toBeGreaterThan(8);
+        expect(selectors.length).toBeGreaterThan(6);
         expect(selectors).toContain('.ai-organiser-busy-indicator::before');
     });
 

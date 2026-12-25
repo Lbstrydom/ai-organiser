@@ -150,14 +150,14 @@ describe('SemanticSearchSettingsSection — is there a key for search?', () => {
 
     it('a main key of another company does not count: the page says what to do and asks for a key', async () => {
         const { text, askedForKey } = await render({ cloudServiceType: 'claude', cloudApiKey: 'FAKE-MAIN' });
-        expect(text).not.toContain('Using your');
+        expect(text).not.toContain('Uses your key of');
         expect(text).toContain(en.guidance['search-key-missing'].message);
         expect(askedForKey).toBe(true);
     });
 
     it('the main key of the same company counts', async () => {
         const { text, askedForKey } = await render({ cloudServiceType: 'openai', cloudApiKey: 'FAKE-MAIN' });
-        expect(text).toContain('Using your');
+        expect(text).toContain('Uses your key of');
         expect(askedForKey).toBe(false);
     });
 });

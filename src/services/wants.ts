@@ -70,7 +70,8 @@ export function planWants(settings: WantSettings, before: ReadonlySet<WantId>, a
     for (const feature of on.flatMap((id) => WANTS[id].features)) flags = resolveEnable(flags, feature).flags;
     const jobs = (ids: readonly WantId[]): string[] => ids.filter((id) => WANTS[id].features.length === 0).map((id) => WANTS[id].job ?? '');
     const back = jobs(on);
-    const leftOut = [...new Set([...(settings.aiJobsLeftOut ?? []).filter((job) => !back.includes(job)), ...jobs(off)])];
+    const ticked = [...new Set([...(settings.aiJobsLeftOut ?? []).filter((job) => !back.includes(job)), ...jobs(off)])];
+    const leftOut = leftOutWith({ ...settings, aiJobsLeftOut: ticked }, flags) ?? [];
     const ids = Object.keys(FEATURE_BY_ID) as FeatureId[];
     return {
         flags, leftOut,
@@ -79,12 +80,29 @@ export function planWants(settings: WantSettings, before: ReadonlySet<WantId>, a
     };
 }
 
+/**
+ * The jobs left out once these flags are the settings. A feature that a tick turns on or off takes its job along, whichever way it was switched:
+ * turned on, the job is wanted again; turned off, nothing is said to be missing for it. The same list comes back when nothing changes.
+ */
+export function leftOutWith(settings: WantSettings, flags: Flags): string[] | undefined {
+    const left = settings.aiJobsLeftOut;
+    const next = new Set(left);
+    for (const { features, job } of Object.values(WANTS)) {
+        if (!job || features.length === 0) continue;
+        const on = (from: FeatureFlagsHost): boolean => features.every((id) => isFeatureEnabled(from, id));
+        const [was, is] = [on(settings), on({ featureFlags: flags })];
+        if (is && !was) next.delete(job);
+        if (was && !is) next.add(job);
+    }
+    return next.size === (left?.length ?? 0) && (left ?? []).every((job) => next.has(job)) ? left : [...next];
+}
+
 /** What a new install does not have on until somebody ticks it. Existing installs are never touched by this. */
 const NOT_AT_START: readonly FeatureId[] = ['research', 'presentation', 'minutes', 'export', 'semantic-search'];
 
 export function startOfNewInstall(settings: WantSettings, defaults: Flags): void {
     settings.featureFlags = { ...defaults, ...Object.fromEntries(NOT_AT_START.map((id) => [id, false])) };
-    settings.aiJobsLeftOut = ['youtube', 'pdf'];
+    settings.aiJobsLeftOut = ['youtube', 'pdf', 'recordings'];
 }
 
 export interface WantHost {
@@ -94,10 +112,16 @@ export interface WantHost {
     applyFeatureFlags(flags: Flags): Promise<void>;
 }
 
+/** Settings with a change of features being stored: the ticks and the activation window wait for each other. */
+export const saving = new WeakSet<object>();
+
 /** Store the changed ticks in one write, worked out from the settings of this moment. A failed write leaves them as they were. */
 export async function saveWants(host: WantHost, before: ReadonlySet<WantId>, after: ReadonlySet<WantId>): Promise<Result<'same' | 'saved' | 'reload'>> {
     const { settings } = host;
     if (WANT_IDS.every((id) => before.has(id) === after.has(id))) return ok('same');
+    // One at a time: the plan of a second one would hold what the first can still take back.
+    if (saving.has(settings)) return err('setting-not-saved');
+    saving.add(settings);
     const was = settings.aiJobsLeftOut;
     const { flags, leftOut, switches } = planWants(settings, before, after);
     settings.aiJobsLeftOut = leftOut;
@@ -106,7 +130,7 @@ export async function saveWants(host: WantHost, before: ReadonlySet<WantId>, aft
         else await host.saveSettings();
         // It puts the old flags back by itself when they could not be stored.
         if (!switches || settings.featureFlags === flags) return ok(switches ? 'reload' : 'saved');
-    } catch { /* told below */ }
+    } catch { /* told below */ } finally { saving.delete(settings); }
     // Only what is still ours: something else can have been set meanwhile.
     if (settings.aiJobsLeftOut === leftOut) settings.aiJobsLeftOut = was;
     return err('setting-not-saved');

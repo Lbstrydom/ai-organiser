@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { FEATURE_REGISTRY, type FeatureId } from '../src/core/features';
 import { defaultFeatureFlags, isFeatureEnabled } from '../src/services/featureService';
+import { applyActivation, planActivation } from '../src/services/featureActivation';
 import { setupNeeds } from '../src/services/setupNeeds';
-import { planWants, saveWants, startOfNewInstall, wantAlso, WANT_GROUPS, WANT_IDS, WANTS, wantsOn, type WantHost, type WantId } from '../src/services/wants';
+import { leftOutWith, planWants, saveWants, startOfNewInstall, wantAlso, WANT_GROUPS, WANT_IDS, WANTS, wantsOn, type WantHost, type WantId } from '../src/services/wants';
 import { en } from '../src/i18n/en';
 
 type Settings = WantHost['settings'];
@@ -86,6 +87,25 @@ describe('the ticks', () => {
         startOfNewInstall(settings, defaultFeatureFlags());
         expect([...wantsOn(settings)]).toEqual([]);
         expect(isFeatureEnabled(settings, 'summarize')).toBe(true);
+        expect(settings.aiJobsLeftOut).toEqual(['youtube', 'pdf', 'recordings']);
+    });
+
+    it('a feature takes the job of its tick along, whichever way it is switched', async () => {
+        const settings = make({ minutes: false }, ['youtube', 'recordings']);
+        const on = { ...settings.featureFlags, minutes: true };
+        expect(leftOutWith(settings, on)).toEqual(['youtube']);
+        expect(planWants(settings, wantsOn(settings), new Set([...wantsOn(settings), 'record'])).leftOut).toEqual(['youtube']);
+        expect(leftOutWith({ featureFlags: on, aiJobsLeftOut: ['youtube'] }, settings.featureFlags)).toEqual(['youtube', 'recordings']);
+        // Nothing of it changes: the very same list, also when there is none
+        expect(leftOutWith(settings, settings.featureFlags)).toBe(settings.aiJobsLeftOut);
+        expect(leftOutWith(make({ kindle: false }), { ...make().featureFlags, kindle: true })).toBeUndefined();
+        // From the menu, with a write that fails and one that does not
+        const host = { settings, saveSettings: vi.fn().mockRejectedValueOnce(new Error('disk')).mockResolvedValue(undefined) };
+        const plan = planActivation(settings.featureFlags, 'minutes', false);
+        expect((await applyActivation(host, plan)).ok).toBe(false);
+        expect(settings.aiJobsLeftOut).toEqual(['youtube', 'recordings']);
+        expect((await applyActivation(host, plan)).ok).toBe(true);
+        expect(settings.aiJobsLeftOut).toEqual(['youtube']);
     });
 });
 

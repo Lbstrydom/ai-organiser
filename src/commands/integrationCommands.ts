@@ -35,6 +35,7 @@ import { withProgress } from '../services/progress';
 import { showErrorNotice } from '../utils/executeWithNotice';
 import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey, getAuditProviderConfig } from '../services/apiKeyHelpers';
 import { getPdfProviderConfig } from '../services/pdfTranslationService';
+import { plural } from '../utils/plural';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
 import { getMaxContentChars, truncateAtBoundary } from '../services/tokenLimits';
 import { validateIntegrationOutput } from '../services/validators/integrationValidator';
@@ -257,7 +258,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
                                             { app: plugin.app }
                                         );
                                         if (!audit.approved) {
-                                            new Notice(plugin.t.messages.auditFlaggedIntegration.replace('{count}', String(audit.issues.length)), 6000);
+                                            new Notice(plural(plugin.t.messages.auditFlaggedIntegration, audit.issues.length), 6000);
                                         }
                                         if (audit.issues.length > 0) {
                                             logger.debug('Integration', 'Integration audit:', audit.issues);

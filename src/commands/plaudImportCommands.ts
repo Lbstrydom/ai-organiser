@@ -88,6 +88,7 @@ export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): vo
 export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile, how: { reuse?: true; fresh?: true; kind?: 'levels' | 'info' } = {}): Promise<void> {
     const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
+    if (Platform.isMobile) { new Notice(plugin.t.meetingPipeline.regenerateOnComputer, 6000); return; }
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
     // With documents on, an earlier note's "documents" part is made the "Agenda check" first: each document goes into its own file, then the note
     // changes. When that fails the person is told and nothing else is changed, the summary included.

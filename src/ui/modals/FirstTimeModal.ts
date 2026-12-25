@@ -10,10 +10,12 @@ import { actionName } from '../../core/actionRegistry';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { DEFAULT_SETTINGS } from '../../core/settings';
 import type { AdapterType } from '../../services/adapters';
-import { aiFailureText } from '../../services/aiFailure';
-import { adviseStart, doneHere } from '../../services/aiAdvice';
+import { aiFailureText, type AiFailure } from '../../services/aiFailure';
+import { adviseStart, doneHere, momentary } from '../../services/aiAdvice';
+import { askOf } from '../../services/aiCheck';
 import { companyName, mainAiName, type AiJobId } from '../../services/aiJobs';
 import { checkMainProviderConfigured } from '../../services/apiKeyHelpers';
+import { isAzureMode } from '../../services/azure/endpointResolver';
 import { companyByShape, KEY_PAGES } from '../../services/keyCompany';
 import {
     azureCandidates, checkMainAi, findLocal, keyCandidate, keyCompanies, ownServerCandidate, useMainAi, type CheckFailure, type MainAi,
@@ -23,6 +25,7 @@ import { logger } from '../../utils/logger';
 import { extractHost, isLikelyLocalEndpoint } from '../../utils/smallHelpers';
 import { listen, nameByHeading } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
+import { isInsideOrEqual } from '../../core/protectedPaths';
 import { drawResults } from '../settings/aiResults';
 import { AzureConfigImportModal } from './AzureConfigImportModal';
 
@@ -68,11 +71,35 @@ export class FirstTimeModal extends Modal {
         this.titleEl.setText(this.t.title);
         const run = this.begin();
         // When it cannot be read, the doors are still the right start.
-        void checkMainProviderConfigured(this.plugin).catch(() => true).then((missing) => {
+        void Promise.all([checkMainProviderConfigured(this.plugin).catch(() => true), this.lastFailure()]).then(([missing, failure]) => {
             if (run.signal.aborted) return;
             if (missing) this.showDoors();
+            else if (failure === 'key-refused') this.askAgain();
+            else if (failure) this.showReady(this.failureText(failure), true, 'bad');
             else this.showReady(this.t.homeNow.replace('{company}', this.nameOf(this.currentCompany())), true);
         });
+    }
+
+    /** Why the AI of now does not work, when that was heard and waiting does not help. */
+    private async lastFailure(): Promise<AiFailure | null> {
+        try {
+            const ask = await askOf(this.plugin, 'text');
+            const failure = ask && (await this.plugin.aiHeard.of(ask.use))?.failure;
+            return failure && !momentary(failure) ? failure : null;
+        } catch {
+            logger.warn('AI', 'What the main AI answered last could not be looked up'); // no error text: it could hold an address or a key
+            return null;
+        }
+    }
+
+    /** The key was refused: straight to where a key is entered, with the reason. */
+    private askAgain(): void {
+        const { cloudServiceType, azureAIEndpoint, azureOpenAIEndpoint } = this.plugin.settings;
+        const company = this.currentCompany();
+        if (company === 'own-server') this.showDoors();
+        else if (isAzureMode(this.plugin.settings)) this.showAzure((cloudServiceType === 'azure-claude' ? azureAIEndpoint : azureOpenAIEndpoint) ?? '');
+        else this.showKey();
+        this.say(`${this.nameOf(company)}: ${this.failureText('key-refused')}`, 'bad');
     }
 
     onClose(): void {
@@ -327,9 +354,10 @@ export class FirstTimeModal extends Modal {
         return setting.settingEl;
     }
 
-    private showAzure(): void {
+    /** `was` is the address of now, when only its key is wrong. */
+    private showAzure(was = ''): void {
         this.view(this.t.doorAzure, () => {
-            const typed: { address: string; key: string; name: string; setup?: Record<string, unknown> } = { address: '', key: '', name: '' };
+            const typed: { address: string; key: string; name: string; setup?: Record<string, unknown> } = { address: was, key: '', name: '' };
             const start = (): void => {
                 const candidates = azureCandidates(this.plugin.settings, this.hasKeyStore(), typed);
                 if (!candidates.ok) this.say(formatGuidance(describeError(this.plugin.t, candidates.error)), 'bad');
@@ -355,6 +383,7 @@ export class FirstTimeModal extends Modal {
                 typed.setup = { ...typed.setup, azureAIEndpoint: '', azureOpenAIEndpoint: '' };
                 address.setting.setDesc(this.t.addressDesc);
             });
+            address.text.setValue(was);
             this.keyField(this.t.azureKeyName, this.hasKeyStore() ? '' : this.t.keyDescPlain, this.t.azureKeyPlaceholder, (value) => {
                 typed.key = value.trim();
                 this.edited();
@@ -464,7 +493,8 @@ export class FirstTimeModal extends Modal {
         this.body.empty();
         this.buttons.empty();
         const choose = (): void => openVaultFilePicker(this.app, {
-            predicate: (file) => file.extension === 'md', placeholder: this.t.chooseNote, onChoose: (file) => { void this.summarise(file, home); },
+            // What AI Organiser wrote for itself is not a note to try it on
+            predicate: (file) => file.extension === 'md' && !isInsideOrEqual(file.path, this.plugin.settings.pluginFolder), placeholder: this.t.chooseNote, onChoose: (file) => { void this.summarise(file, home); },
         });
         if (note) this.door(this.t.summarise, `${this.t.summariseNote.replace('{note}', () => note.basename)} ${this.whereTo()}`, () => { void this.summarise(note, home); }, true);
         this.door(this.t.chooseNote, note ? this.t.chooseNoteDesc : `${this.t.chooseNoteDesc} ${this.whereTo()}`, choose, !note && !written);

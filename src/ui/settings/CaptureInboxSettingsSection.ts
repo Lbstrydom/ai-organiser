@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { evaluateSetup, toFolderSet } from '../../core/setupState';
+import { isFeatureEnabled } from '../../services/featureService';
 import { renderNoteFilingSetting } from './noteFilingSetting';
 import { renderWeeklyRhythmSetting } from './weeklyRhythmSetting';
 import { renderSetupStatusRow } from '../setup/SetupStatusRow';
@@ -49,8 +50,11 @@ export class CaptureInboxSettingsSection extends BaseSettingSection {
             onOpen: () => openCaptureInboxSetup(this.plugin, () => this.settingTab.display()),
         });
         this.containerEl.createEl('p', { text: c.description, cls: 'setting-item-description' });
-        renderNoteFilingSetting(this.containerEl, this.plugin);
-        renderWeeklyRhythmSetting(this.containerEl, this.plugin);
+        // Both cards stand on one page: the first of them that is on draws what they share.
+        if (!isFeatureEnabled(s, 'inbox-sweep')) {
+            renderNoteFilingSetting(this.containerEl, this.plugin);
+            renderWeeklyRhythmSetting(this.containerEl, this.plugin);
+        }
         const blocker = captureBlocker(s, !!this.plugin.llmService);
         if (blocker) this.containerEl.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, blocker)) });
 

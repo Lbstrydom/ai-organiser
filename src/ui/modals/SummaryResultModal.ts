@@ -52,7 +52,7 @@ export class SummaryResultModal extends Modal {
         ).then(() => this.wireInternalLinks(previewEl));
 
         // Action buttons
-        new Setting(contentEl)
+        new Setting(contentEl).setClass('ai-organiser-button-row')
             .addButton(btn => btn
                 .setButtonText(sr.discard)
                 .setWarning()

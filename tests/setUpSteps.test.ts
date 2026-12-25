@@ -37,6 +37,11 @@ describe('the steps', () => {
             }
         }
     });
+    it('a chosen folder that is gone is not told as "choose your folders"', () => {
+        const settings = flags({ 'capture-inbox': true }, { sweepInboxFolders: ['Inbox'], sweepExcludedFolders: ['Gone'], featureSetupCompletedAt: { 'capture-inbox': '2026-01-01' } });
+        const step = setUpSteps(en, { settings, facts: gemini, existingFolders: new Set(['inbox']) }, 'capture-inbox').steps.find((s) => s.kind === 'setup')!;
+        expect(step).toMatchObject({ done: false, name: en.guide.setUp.stepSetUp, text: en.setup.reasons['missing-folder'] });
+    });
     it('says when nobody knows what the AI can do, and is not ready then', () => {
         const l = list('summarize', flags({}), null);
         expect(l.ready).toBe(false);

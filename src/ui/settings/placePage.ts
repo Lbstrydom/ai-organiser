@@ -84,10 +84,11 @@ function drawSwitch(plugin: AIOrganiserPlugin, el: HTMLElement, id: FeatureId, o
 function drawNeeds(plugin: AIOrganiserPlugin, tab: AIOrganiserSettingTab, el: HTMLElement, page: SettingsPage, look: AiLook | null, first: boolean): void {
     if (page.id === 'your-ai') return;
     const p = plugin.t.settingsPages;
-    const { steps, jobs } = placeNeeds(plugin, page, look, Platform.isMobile);
-    if (steps.length + jobs.length === 0) return;
+    const { steps, jobs, connect } = placeNeeds(plugin, page, look, Platform.isMobile);
+    if (steps.length + jobs.length === 0 && !connect) return;
     const box = el.createDiv({ cls: 'ai-organiser-settings-needs' });
     box.createEl('h3', { text: p.stillNeed });
+    if (connect) new Setting(box).setName(p.connectAi.name).setDesc(p.connectAi.desc).addButton((b) => b.setButtonText(p.setUp).setCta().onClick(() => plugin.openWelcome()));
     for (const need of steps) {
         new Setting(box).setName(p.needs[need.step].name).setDesc(p.needs[need.step].desc)
             .addButton((b) => b.setButtonText(p.setUp).setCta().onClick(() => openStep(plugin, tab, need)));

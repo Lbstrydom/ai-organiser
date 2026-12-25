@@ -1,4 +1,3 @@
-import * as obsidianModule from 'obsidian';
 import { Notice, setIcon, Setting } from 'obsidian';
 import { labelTypedKey } from '../../services/apiKeyHelpers';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -34,39 +33,7 @@ export abstract class BaseSettingSection {
     }
 
     /**
-     * Checks if native SettingGroup API is available (Obsidian 1.11+)
-     */
-    private isSettingGroupAvailable(): boolean {
-        try {
-            return typeof (obsidianModule as Record<string, unknown>).SettingGroup !== 'undefined';
-        } catch {
-            return false;
-        }
-    }
-
-    /**
-     * Creates a native SettingGroup for level 1 headers when available
-     */
-    private createNativeSettingGroup(container: HTMLElement, title: string, icon: string): HTMLElement {
-        try {
-            const SettingGroup = (obsidianModule as Record<string, unknown>).SettingGroup as (new (container: HTMLElement) => { setHeading: (t: string) => void; setIcon: (i: string) => void; settingEl?: HTMLElement }) | undefined;
-            if (SettingGroup) {
-                const group = new SettingGroup(container);
-                group.setHeading(title);
-                if (icon) {
-                    group.setIcon(icon);
-                }
-                // Return the group container for further settings
-                return (group).settingEl || container;
-            }
-        } catch {
-            // Fall through to custom header
-        }
-        return this.createCustomHeader(container, title, icon, 1);
-    }
-
-    /**
-     * Creates a custom header element (fallback)
+     * Creates the header element
      */
     private createCustomHeader(container: HTMLElement, title: string, icon: string, level: 1 | 2): HTMLElement {
         const headerEl = container.createEl(level === 1 ? 'h1' : 'h2', { cls: 'ai-organiser-settings-header' });

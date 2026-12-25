@@ -84,7 +84,7 @@ describe('what each still needs', () => {
         for (const id of Object.keys(on) as (keyof typeof on)[]) {
             expect(guide(flags(on)).get(id)!.needs.some((n) => n.kind === 'setup'), id).toBe(true);
         }
-        expect(guide(flags(on)).get('newsletter')!.needs).toContainEqual({ kind: 'setup', text: en.guide.need.setup });
+        expect(guide(flags(on)).get('newsletter')!.needs).toContainEqual({ kind: 'setup', step: 'newsletter', text: en.settingsPages.needs.newsletter.short });
         const done = settingsWith({ featureFlags: on, newsletterScriptUrl: 'https://example.com/s', claudeImportSourceFolder: 'G:/x' });
         expect(status(guide(done).get('newsletter'))).toBe('On.');
         expect(status(guide(done).get('claude-import'))).toBe('On. Computer only.');
@@ -96,8 +96,18 @@ describe('what each still needs', () => {
         expect(status(guide(settingsWith({ ...base, sweepNothingToExclude: true })).get('capture-inbox'))).toBe('On.');
     });
 
+    it('says which step is left, by its own name: a folder that is gone, a keep-out list, a set-up that was not finished', () => {
+        const done = { featureFlags: { 'capture-inbox': true, 'agent-index': true }, sweepInboxFolders: ['Inbox'], featureSetupCompletedAt: { 'capture-inbox': '2026-01-01' } };
+        const said = (over: Partial<AIOrganiserSettings>, folders: string[], id: GuideItemId): string | undefined =>
+            featureGuide(en, { settings: settingsWith({ ...done, ...over }), facts: null, existingFolders: new Set(folders) }).find((e) => e.id === id)!.needs[0]?.text;
+        expect(said({ sweepExcludedFolders: ['Gone'] }, ['inbox'], 'capture-inbox')).toBe(en.setup.reasons['missing-folder']);
+        expect(said({}, ['inbox'], 'capture-inbox')).toBe(en.guidance['capture-keepout-required'].message);
+        expect(said({}, ['inbox'], 'agent-index')).toBe(en.setup.reasons.incomplete);
+        expect(said({ sweepNothingToExclude: true }, ['inbox'], 'capture-inbox')).toBeUndefined();
+    });
+
     it('the two inbox switches need an inbox first', () => {
-        expect(status(guide().get('note-filing'))).toBe(`Off. First turn on ${en.features['capture-inbox'].label}, ${en.features['inbox-sweep'].label} or ${en.features['plaud-import'].label}. ${en.guide.need.setup}.`);
+        expect(status(guide().get('note-filing'))).toBe(`Off. First turn on ${en.features['capture-inbox'].label}, ${en.features['inbox-sweep'].label} or ${en.features['plaud-import'].label}. ${en.settingsPages.needs['inbox-folders'].short}.`);
         const fed = settingsWith({ featureFlags: { 'plaud-import': true }, noteFiling: true, weeklyRhythm: true, sweepInboxFolders: ['Inbox'] });
         expect(status(guide(fed).get('note-filing'))).toBe('On.');
         expect(status(guide(fed).get('weekly-rhythm'))).toBe('On.');

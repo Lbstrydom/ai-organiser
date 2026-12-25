@@ -32,42 +32,6 @@
     50% { opacity: 0.5; }
 }
 
-/* Documentation links bar — top of settings */
-.ai-organiser-docs-bar {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 16px;
-}
-
-.ai-organiser-docs-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 14px;
-    font-size: var(--font-ui-small);
-    border-radius: var(--radius-m);
-    cursor: pointer;
-    background: var(--interactive-normal);
-    border: 1px solid var(--background-modifier-border);
-    color: var(--text-normal);
-    transition: background 0.15s ease;
-}
-
-.ai-organiser-docs-btn:hover {
-    background: var(--interactive-hover);
-}
-
-.ai-organiser-docs-btn-icon {
-    display: flex;
-    align-items: center;
-    color: var(--text-muted);
-}
-
-.ai-organiser-docs-btn-icon svg {
-    width: 16px;
-    height: 16px;
-}
-
 /* Settings Header with Icon */
 .ai-organiser-settings-header {
     display: flex;
@@ -159,13 +123,6 @@
     margin-top: var(--size-4-4);
 }
 
-/* Connection Test Styles */
-.ai-organiser-connection-test-container {
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-2);
-}
-
 /* Value display for sliders */
 .ai-organiser-value-display {
     font-size: var(--font-ui-small);
@@ -202,57 +159,6 @@
     display: flex;
     justify-content: center;
     gap: var(--size-4-2);
-}
-
-.ai-organiser-connection-test-status {
-    margin-left: var(--size-4-2);
-    display: inline-flex;
-    align-items: center;
-    padding: var(--size-2-1) var(--size-4-2);
-    border-radius: var(--radius-s);
-    font-size: var(--font-smaller);
-}
-
-.ai-organiser-connection-test-status.success {
-    color: var(--color-green);
-    display: flex;
-    align-items: center;
-    gap: var(--size-2-1);
-}
-
-.ai-organiser-connection-test-status.error {
-    color: var(--color-red);
-    display: flex;
-    align-items: center;
-    gap: var(--size-2-1);
-}
-
-.ai-organiser-connection-test-status.testing {
-    color: var(--text-muted);
-    display: flex;
-    align-items: center;
-    gap: var(--size-2-1);
-}
-
-.ai-organiser-connection-test-status.success::before {
-    content: "✓";
-    font-weight: var(--font-bold);
-}
-
-.ai-organiser-connection-test-status.error::before {
-    content: "✗";
-    font-weight: var(--font-bold);
-}
-
-.ai-organiser-connection-test-status.testing::after {
-    content: "";
-    display: inline-block;
-    width: var(--size-4-2);
-    height: var(--size-4-2);
-    border: 2px solid var(--text-muted);
-    border-top-color: transparent;
-    border-radius: 50%;
-    animation: ai-organiser-spin 1s linear infinite;
 }
 
 /* Manage Index Modal Status */
@@ -675,117 +581,6 @@
     margin-bottom: 16px;
 }
 
-.ai-organiser-excluded-path-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 4px 8px;
-    margin-bottom: 4px;
-    background-color: var(--background-secondary);
-    border-radius: var(--radius-s);
-}
-
-.ai-organiser-excluded-path-text {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-
-/* Model selection styles */
-.ai-organiser-model-selection-container {
-    display: flex;
-    width: 100%;
-}
-
-.ai-organiser-model-select {
-    width: 100%;
-    background-color: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-s);
-    color: var(--text-normal);
-    cursor: pointer;
-    font-size: var(--font-ui-small);
-    padding: var(--size-4-1);
-    appearance: none;
-    -webkit-appearance: none;
-    background-image: var(--dropdown-arrow);
-    background-repeat: no-repeat;
-    background-position: right var(--size-4-1) center;
-    background-size: 16px;
-}
-
-.theme-light .ai-organiser-model-select {
-    background-image: url("data:image/svg+xml;charset=utf-8,<svg viewBox='0 0 100 100' width='8' height='8' xmlns='http://www.w3.org/2000/svg'><path fill='black' d='M 50,75 95,30 85,20 50,55 15,20 5,30 z'/></svg>");
-}
-
-.theme-dark .ai-organiser-model-select {
-    background-image: url("data:image/svg+xml;charset=utf-8,<svg viewBox='0 0 100 100' width='8' height='8' xmlns='http://www.w3.org/2000/svg'><path fill='white' d='M 50,75 95,30 85,20 50,55 15,20 5,30 z'/></svg>");
-}
-
-.ai-organiser-model-select:focus {
-    box-shadow: 0 0 0 1px var(--interactive-accent);
-    border-color: var(--interactive-accent);
-    outline: none;
-}
-
-.ai-organiser-model-select:hover {
-    border-color: var(--interactive-hover);
-}
-
-.ai-organiser-model-select option {
-    background-color: var(--background-primary);
-    color: var(--text-normal);
-    padding: var(--size-4-1);
-}
-
-/* Loading and error states */
-.ai-organiser-model-select[disabled] {
-    opacity: 0.7;
-    cursor: not-allowed;
-}
-
-/* Model dropdown styles */
-.ai-organiser-model-dropdown-container {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    width: 100%;
-    max-height: 200px;
-    overflow-y: auto;
-    background-color: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-s);
-    box-shadow: var(--shadow-s);
-    z-index: 100;
-    margin-top: 4px;
-}
-
-.ai-organiser-model-dropdown-item {
-    padding: var(--size-4-1) var(--size-4-2);
-    cursor: pointer;
-    transition: background-color 0.2s ease;
-    text-align: left;
-    display: block;
-    width: 100%;
-}
-
-.ai-organiser-model-dropdown-item:hover {
-    background-color: var(--background-secondary);
-}
-
-.ai-organiser-model-dropdown-loading,
-.ai-organiser-model-dropdown-empty,
-.ai-organiser-model-dropdown-error {
-    padding: var(--size-4-2);
-    text-align: center;
-    color: var(--text-muted);
-}
-
-.ai-organiser-model-dropdown-error {
-    color: var(--text-error);
-}
 
 
 
@@ -3995,12 +3790,6 @@
     line-height: 1.5;
 }
 
-.ai-organiser-bases-actions {
-    margin-top: var(--size-4-4);
-    padding-top: var(--size-4-4);
-    border-top: 1px solid var(--background-modifier-border);
-}
-
 /* ═══ The pages of the settings ═══ */
 .ai-organiser-settings-doors,
 .ai-organiser-settings-card,
@@ -4751,18 +4540,6 @@
 
 .ai-organiser-settings-link a:hover {
     text-decoration: underline;
-}
-
-/* Warning state for missing configuration */
-.ai-organiser-settings-warning {
-    background: var(--background-modifier-error);
-    border-radius: 6px;
-    padding: 10px 14px;
-    margin-bottom: 16px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    border-left: 3px solid var(--text-error);
 }
 
 .ai-organiser-status-warning {
@@ -8750,7 +8527,6 @@
     .ai-organiser-pres-build-status-text,
     .ai-organiser-busy-indicator::before,
     .ai-organiser-spinner::after,
-    .ai-organiser-connection-test-status.testing::after,
     .ai-organiser-minutes-generating-spinner::before,
     .ai-organiser-spinner,
     .ai-organiser-testing-spinner,
@@ -9799,6 +9575,15 @@
     overflow-wrap: anywhere;
 }
 
+/* The buttons go under the text when both do not fit, as on a tablet held upright. */
+.ai-organiser-your-ai .setting-item {
+    flex-wrap: wrap;
+}
+
+.ai-organiser-your-ai .setting-item-info {
+    flex: 1 1 20em;
+}
+
 /* The field and its buttons under the text: beside it, the text has no room. */
 .ai-organiser-your-ai-key {
     flex-wrap: wrap;
@@ -9827,10 +9612,6 @@
 }
 
 @media (max-width: 600px) {
-    .ai-organiser-your-ai .setting-item {
-        flex-wrap: wrap;
-    }
-
     .ai-organiser-your-ai .setting-item-control {
         flex-wrap: wrap;
         justify-content: flex-start;

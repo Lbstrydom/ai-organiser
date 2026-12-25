@@ -5,17 +5,18 @@
  * Nothing here restates a rule: on or off is `isFeatureEnabled` and the two switches' gates, the AI is `answerJob`, a set-up step
  * is `setupNeeds`, `evaluateSetup` and the capture inbox's own blocker. What cannot be read (a sign-in) is not claimed.
  */
-import { ACTIONS } from '../../core/actionRegistry';
-import { FEATURE_BY_ID, FEATURE_REGISTRY, type FeatureId } from '../../core/features';
+import { FEATURE_REGISTRY, type FeatureId } from '../../core/features';
 import type { AIOrganiserSettings } from '../../core/settings';
+import { describeError } from '../../core/friendlyErrors';
 import { evaluateSetup, type SetupId } from '../../core/setupState';
 import type { Translations } from '../../i18n/types';
 import { answerJob, jobNeedText, type AiFacts, type AiJobId } from '../aiJobs';
 import { captureBlocker } from '../captureInbox/captureConfig';
+import { desktopOnlyFeature } from '../featureActivation';
 import { isFeatureEnabled } from '../featureService';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
-import { setupNeeds } from '../setupNeeds';
+import { setupNeeds, type SetupStep } from '../setupNeeds';
 
 /** The flow a note goes through: the diagram's boxes. */
 export const GUIDE_FLOW = ['capture', 'make', 'decide', 'file', 'find'] as const;
@@ -83,7 +84,9 @@ export const GUIDE_ITEMS = {
 } satisfies Record<GuideItemId, GuideItem>;
 
 export type GuideNeed =
-    | { kind: 'switch-on' | 'first' | 'setup'; text: string }
+    | { kind: 'switch-on' | 'first'; text: string }
+    /** `step`: the one that only the person can do; without it the text says what is wrong. */
+    | { kind: 'setup'; text: string; step?: SetupStep }
     | { kind: 'ai'; text: string; job: AiJobId };
 
 export interface GuideEntry {
@@ -105,15 +108,6 @@ export interface GuideInput {
     facts: AiFacts | null;
     /** Normalised paths of the folders that exist (`toFolderSet`); without it a missing folder is not noticed. */
     existingFolders?: Pick<ReadonlySet<string>, 'has'>;
-}
-
-/** These work only in the desktop app although some of their actions can be run anywhere. */
-const DESKTOP_FEATURES: readonly FeatureId[] = ['claude-import', 'plaud-import'];
-
-function desktopOnly(id: FeatureId): boolean {
-    if (DESKTOP_FEATURES.includes(id)) return true;
-    const actions = ACTIONS.filter((a) => a.feature === id);
-    return actions.length > 0 && actions.every((a) => a.platform === 'desktop');
 }
 
 interface Subject { featureId: FeatureId | null; name: string; on: boolean }
@@ -151,16 +145,22 @@ function sentenceOf(t: Translations, id: GuideItemId): string {
 /** Every feature switched on, so the steps of a feature that is off are still known. */
 export const ALL_ON = Object.fromEntries(FEATURE_REGISTRY.map((f) => [f.id, true]));
 
-function setupLeft(featureId: FeatureId | null, setupId: SetupId | undefined, input: GuideInput): boolean {
+type SetupLeft = Extract<GuideNeed, { kind: 'setup' }>;
+const stepLeft = (t: Translations, step: SetupStep): SetupLeft => ({ kind: 'setup', step, text: t.settingsPages.needs[step].short });
+
+/** What is left of the set-up, by its name. */
+function setupLeft(t: Translations, featureId: FeatureId | null, setupId: SetupId | undefined, input: GuideInput): SetupLeft | null {
     const { settings } = input;
     // The steps only the person can do are listed in one place. A step that needs a computer is still said: the line says "Computer only".
-    if (featureId && setupNeeds({ ...settings, featureFlags: ALL_ON }, false, [featureId]).length > 0) return true;
-    if (!setupId) return false;
+    const step = featureId && setupNeeds({ ...settings, featureFlags: ALL_ON }, false, [featureId]).at(0)?.step;
+    if (step) return stepLeft(t, step);
+    if (!setupId) return null;
     const { state, reason } = evaluateSetup(setupId, settings, { existingFolders: input.existingFolders });
     // Whether a connection still answers is not looked at here, so nothing is said about it.
-    if (state === 'not-set-up' || reason === 'incomplete' || reason === 'missing-folder') return true;
+    if (reason && (state === 'not-set-up' || reason === 'incomplete' || reason === 'missing-folder')) return { kind: 'setup', text: t.setup.reasons[reason] };
     // The set-up description cannot express the keep-out rule; the capture inbox says it itself. The AI is asked about separately.
-    return setupId === 'capture-inbox' && captureBlocker(settings, true) !== null;
+    const blocker = setupId === 'capture-inbox' ? captureBlocker(settings, true) : null;
+    return blocker ? { kind: 'setup', text: describeError(t, blocker).message } : null;
 }
 
 function needsOf(t: Translations, input: GuideInput, id: GuideItemId, { featureId, on }: Subject): GuideNeed[] {
@@ -187,7 +187,8 @@ function needsOf(t: Translations, input: GuideInput, id: GuideItemId, { featureI
     }
     // A note is filed out of an inbox folder; an import can fill an inbox without one having been chosen.
     const noInbox = id === 'note-filing' && !input.settings.sweepInboxFolders.some((f) => f.trim() !== '');
-    if (noInbox || setupLeft(featureId, item.setupId, input)) needs.push({ kind: 'setup', text: t.guide.need.setup });
+    const left = noInbox ? stepLeft(t, 'inbox-folders') : setupLeft(t, featureId, item.setupId, input);
+    if (left) needs.push(left);
     return needs;
 }
 
@@ -197,7 +198,7 @@ export function featureGuide(t: Translations, input: GuideInput): GuideEntry[] {
         const thing = subject(t, input.settings, id);
         const { featureId, name, on } = thing;
         const sentence = sentenceOf(t, id);
-        const computerOnly = featureId !== null && id !== 'youtube' && id !== 'pdf' && desktopOnly(FEATURE_BY_ID[featureId].id);
+        const computerOnly = featureId !== null && id !== 'youtube' && id !== 'pdf' && desktopOnlyFeature(featureId);
         return { id, featureId, step: GUIDE_ITEMS[id].step, name, sentence, on, needs: needsOf(t, input, id, thing), computerOnly };
     });
     return GUIDE_STEPS.flatMap((step) => entries.filter((e) => e.step === step));

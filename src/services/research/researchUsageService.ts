@@ -44,10 +44,39 @@ function getTodayKey(): string {
     return now.toISOString().slice(0, 10);
 }
 
+const isCount = (n: unknown): boolean => typeof n === 'number' && n >= 0 && Number.isFinite(n);
+
+function isLedger(value: unknown): value is UsageLedger {
+    const { version, month, totals, byProvider, dailyCounts } = (value ?? {}) as Partial<UsageLedger>;
+    return isCount(version) && version !== 0 && typeof month === 'string' && /^\d{4}-\d{2}$/.test(month) && isCount(totals?.estimatedUsd) && isCount(totals?.operations)
+        && typeof byProvider === 'object' && byProvider !== null
+        && Object.values(byProvider).every((entry: UsageLedger['byProvider'][string] | null) => isCount(entry?.count) && isCount(entry?.estimatedUsd))
+        && Object.values(dailyCounts ?? {}).every((day: unknown) => typeof day === 'object' && day !== null && !Array.isArray(day) && Object.values(day).every(isCount));
+}
+
+/** What the file holds and what was counted while it could not be read. */
+function added(kept: UsageLedger, more: UsageLedger): UsageLedger {
+    const sum = { ...kept, totals: { ...kept.totals }, byProvider: { ...kept.byProvider }, dailyCounts: { ...kept.dailyCounts } };
+    sum.totals.estimatedUsd += more.totals.estimatedUsd;
+    sum.totals.operations += more.totals.operations;
+    for (const [name, { count, estimatedUsd }] of Object.entries(more.byProvider)) {
+        const was = sum.byProvider[name] ?? { count: 0, estimatedUsd: 0 };
+        sum.byProvider[name] = { count: was.count + count, estimatedUsd: was.estimatedUsd + estimatedUsd };
+    }
+    for (const [day, counts] of Object.entries(more.dailyCounts ?? {})) {
+        sum.dailyCounts[day] = { ...sum.dailyCounts[day] };
+        for (const [name, count] of Object.entries(counts)) sum.dailyCounts[day][name] = (sum.dailyCounts[day][name] ?? 0) + count;
+    }
+    return sum;
+}
+
 export class ResearchUsageService {
     private ledger: UsageLedger;
     private readonly filePath: string;
-    private loaded = false;
+    private loading: Promise<void> | null = null;
+    private unreadable = false;
+    /** One write after the other, so an older count never lands last. */
+    private writing: Promise<void> = Promise.resolve();
 
     constructor(
         private app: App,
@@ -58,12 +87,15 @@ export class ResearchUsageService {
         this.filePath = `${folder}/research-usage.json`;
     }
 
-    /** Ensure ledger is loaded from disk. Idempotent. */
-    async ensureLoaded(): Promise<void> {
-        if (this.loaded) return;
-        this.ledger = await this.loadLedger();
-        this.checkMonthRollover();
-        this.loaded = true;
+    /** Ensure ledger is loaded from disk, once: two operations at the same time wait for the same reading. */
+    ensureLoaded(): Promise<void> {
+        return this.loading ??= this.loadLedger().then((ledger) => {
+            // Not read now: count on in memory, write nothing over the file, and read it again the next time.
+            this.unreadable = ledger === null;
+            this.checkMonthRollover();
+            if (ledger === null) this.loading = null;
+            else if (ledger.month === this.ledger.month) this.ledger = added(ledger, this.ledger);
+        });
     }
 
     /** Record a single paid operation. Persists to disk after recording. */
@@ -93,6 +125,7 @@ export class ResearchUsageService {
     /** Record a free-tier operation for informational tracking only. */
     async recordFreeOperation(provider: string): Promise<void> {
         await this.ensureLoaded();
+        this.checkMonthRollover();
         const today = getTodayKey();
         if (!this.ledger.dailyCounts) this.ledger.dailyCounts = {};
         if (!this.ledger.dailyCounts[today]) this.ledger.dailyCounts[today] = {};
@@ -102,6 +135,8 @@ export class ResearchUsageService {
 
     /** Get current budget status against configured thresholds. */
     getBudgetStatus(): ResearchBudgetStatus {
+        // Obsidian can stay open into a new month: what was spent last month must not block this one.
+        this.checkMonthRollover();
         if (!this.settings.enableResearchUsageGuardrails) {
             return { level: 'ok', estimatedSpendUsd: this.ledger.totals.estimatedUsd, budgetUsd: 0, percentUsed: 0 };
         }
@@ -160,6 +195,7 @@ export class ResearchUsageService {
 
     /** Reset ledger to empty state. Used from settings UI. */
     async resetUsage(): Promise<void> {
+        await this.ensureLoaded();
         this.ledger = createEmptyLedger();
         await this.persistLedger();
     }
@@ -171,8 +207,21 @@ export class ResearchUsageService {
 
     // ═══ PRIVATE ═══
 
-    /** Load ledger from disk. Handles malformed files gracefully (AD-11). */
-    private async loadLedger(): Promise<UsageLedger> {
+    /** Keeps the broken file aside, beside an older one; null when that cannot be done, so that nothing is written over it. */
+    private async setAside(file: TFile): Promise<UsageLedger | null> {
+        logger.warn('Research', 'Research usage ledger malformed, creating backup and starting fresh');
+        const aside = this.filePath + '.bak';
+        try {
+            await this.app.vault.rename(file, this.app.vault.getAbstractFileByPath(aside) ? `${aside}-${Date.now()}` : aside);
+            return createEmptyLedger();
+        } catch {
+            logger.warn('Research', 'The malformed ledger could not be kept aside');
+            return null;
+        }
+    }
+
+    /** Load ledger from disk; null when the file is there and cannot be read now. Handles malformed files gracefully (AD-11). */
+    private async loadLedger(): Promise<UsageLedger | null> {
         try {
             const file = this.app.vault.getAbstractFileByPath(this.filePath);
             if (!file || !(file instanceof TFile)) return createEmptyLedger();
@@ -182,24 +231,13 @@ export class ResearchUsageService {
             try {
                 parsed = JSON.parse(content);
             } catch {
-                // JSON parse failure — backup corrupt file, start fresh
-                logger.warn('Research', 'Research usage ledger corrupt (invalid JSON), creating backup and starting fresh');
-                await this.app.vault.rename(file, this.filePath + '.bak');
-                return createEmptyLedger();
+                return await this.setAside(file);
             }
 
-            const parsedRec = parsed as { version?: unknown } | null;
-            if (!parsedRec?.version || typeof parsedRec.version !== 'number') {
-                // Parsed but malformed — rename to backup, start fresh
-                logger.warn('Research', 'Research usage ledger malformed, creating backup and starting fresh');
-                await this.app.vault.rename(file, this.filePath + '.bak');
-                return createEmptyLedger();
-            }
-
-            return parsed as UsageLedger;
+            return isLedger(parsed) ? parsed : await this.setAside(file);
         } catch {
-            // File access failure
-            return createEmptyLedger();
+            logger.warn('Research', 'The research usage ledger could not be read');
+            return null;
         }
     }
 
@@ -212,7 +250,12 @@ export class ResearchUsageService {
     }
 
     /** Persist ledger to disk. */
-    private async persistLedger(): Promise<void> {
+    private persistLedger(): Promise<void> {
+        return (this.writing = this.writing.then(() => this.writeLedger()));
+    }
+
+    private async writeLedger(): Promise<void> {
+        if (this.unreadable) return;
         try {
             const folder = resolvePluginPath(this.settings, 'Config', 'Config');
             await ensureFolderExists(this.app.vault, folder);
