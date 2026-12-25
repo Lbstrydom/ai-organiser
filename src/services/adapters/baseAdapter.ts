@@ -134,7 +134,7 @@ export abstract class BaseAdapter extends BaseLLMService {
             return { result: ConnectionTestResult.Success };
         } catch (error) {
             const err = error as { message?: string };
-            return { result: ConnectionTestResult.Failed, error: { type: 'unknown', message: err?.message || 'Unknown error' } };
+            return { result: ConnectionTestResult.Failed, error: { message: err?.message || 'Unknown error' } };
         }
     }
 

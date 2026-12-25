@@ -34,6 +34,8 @@ const model = (n: number): Promise<ReviewModel> => buildReviewModel(Array.from({
 async function open(n: number, focusPath?: string): Promise<void> {
     const service = { open: async () => ({ ok: true, value: await model(n) }), reviewer: () => 'this', canSend: () => true, send: async () => ({ ok: true, value: { sent: 0 } }), afterSend: async () => undefined };
     new MeetingActionsReviewModal({} as never, { t: en, settings: DEFAULT_SETTINGS } as never, service as never, focusPath).open();
+    // The window is drawn after many hashes, one after the other: a busy computer needs more than a fixed number of turns.
+    await vi.waitFor(() => expect(groups()).toHaveLength(n), { timeout: 4000 });
     await flush(20);
 }
 const groups = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>('details.ai-organiser-meeting-group'));

@@ -1,6 +1,7 @@
 import { TaggingMode } from './prompts/types';
 import { ContentPart } from './adapters/types';
 import type { AdapterType } from './adapters';
+import type { AiFailure } from './aiFailure';
 import type { OptionName, DropReason, AdjustReason } from './llm/optionCapabilities';
 
 export const MAX_CONCURRENT_REQUESTS = 3;
@@ -98,7 +99,8 @@ export interface LLMService {
      */
     generateTags(prompt: string, options?: GenerateTagsOptions): Promise<GenerateTagsResponse>;
 
-    testConnection(): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }>;
+    /** One small request, without retries. */
+    testConnection(signal?: AbortSignal): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }>;
 
     formatRequest(prompt: string, language?: string): Record<string, unknown>;
 
@@ -181,6 +183,8 @@ export interface SummarizeResult {
     success: boolean;
     content?: string;
     error?: string;
+    /** The kind of failure, when a request failed. */
+    failure?: AiFailure;
     fidelity?: Fidelity;
     /** The reply stopped because it ran out of room: `content`, if any, is only the start. */
     truncated?: boolean;
@@ -247,7 +251,8 @@ export interface MultimodalLLMService extends SummarizableLLMService {
 }
 
 export interface ConnectionTestError {
-    type: "auth" | "network" | "timeout" | "unknown";
+    /** Absent when no request was made: nothing is filled in, or the person stopped it. */
+    failure?: AiFailure;
     message: string;
 }
 

@@ -1,8 +1,10 @@
 import { MultimodalLLMService, SummarizableLLMService, SummarizeOptions, Fidelity } from './types';
+import type { AiFailure } from './aiFailure';
 import { ContentPart } from './adapters/types';
 import { logger } from '../utils/logger';
+import { failureIn } from './aiFailure';
 
-export type LLMCallResult = { success: boolean; content?: string; error?: string; fidelity?: Fidelity; partial?: boolean; truncated?: boolean };
+export type LLMCallResult = { success: boolean; content?: string; error?: string; failure?: AiFailure; fidelity?: Fidelity; partial?: boolean; truncated?: boolean };
 
 export type ServiceTypeInfo = {
     mode: 'cloud' | 'local';
@@ -56,7 +58,8 @@ export async function summarizeText(
         return await context.llmService.summarizeText(prompt, options);
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return { success: false, error: errorMessage };
+        logger.error('LLM', 'The call failed', error);
+        return { success: false, error: errorMessage, failure: failureIn(error) ?? 'no-answer' };
     }
 }
 

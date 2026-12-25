@@ -35,14 +35,15 @@ export async function showResultOrInsert(
     doInsert: () => Promise<boolean>,
     showPreview: boolean,
     noticeMessage?: string | (() => string),
-    title?: string
+    title?: string,
+    insertLabel?: string
 ): Promise<SummaryResultAction | undefined> {
     if (!showPreview) {
         if (await doInsert() || await copyText(plugin, output)) return undefined;
         title = plugin.t.modals.summaryResult.unwritten;
     }
     for (;;) {
-        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve, title).open());
+        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve, title, insertLabel).open());
         if (action === 'discard') return action;
         // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
         if (action === 'cursor' && await doInsert()) {

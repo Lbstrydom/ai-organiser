@@ -20,7 +20,8 @@ export class SummaryResultModal extends Modal {
         plugin: AIOrganiserPlugin,
         content: string,
         onAction: (action: SummaryResultAction) => void,
-        private readonly title?: string
+        private readonly title?: string,
+        private readonly insertLabel?: string
     ) {
         super(app);
         this.plugin = plugin;
@@ -63,7 +64,7 @@ export class SummaryResultModal extends Modal {
                     this.fireAction('copy');
                 }))
             .addButton(btn => btn
-                .setButtonText(sr.insertAtCursor)
+                .setButtonText(this.insertLabel ?? sr.insertAtCursor)
                 .setCta()
                 .onClick(() => {
                     this.fireAction('cursor');
