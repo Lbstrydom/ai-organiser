@@ -37,7 +37,7 @@ describe('the row for whole long notes', () => {
     it('says how many notes, and where their text goes, before the click', async () => {
         expect((await draw()).row?.desc).toMatch(/2 long notes.*their full text is sent again\. It goes to OpenAI\./);
         expect((await draw({ cut: 1 })).row?.desc).toMatch(/1 long note\..*its full text/);
-        expect((await draw({ provider: 'voyage' })).row?.desc).toContain('It goes to Voyage.');
+        expect((await draw({ provider: 'voyage' })).row?.desc).toContain('It goes to Voyage AI.');
         expect((await draw({ main: 'azure-claude' })).row?.desc).toContain(t.wholeNotesAzure);
         expect((await draw({ provider: 'ollama' })).row?.desc).toContain(t.wholeNotesOllama);
         // The service in use counts, not the company in the settings.

@@ -1,5 +1,6 @@
 import { AZURE_DEFAULT_CLAUDE_MODEL } from '../../core/azureDefaults';
 import { BaseAdapter } from './baseAdapter';
+import { PROVIDER_READS } from './providerRegistry';
 import { AdapterConfig, ContentPart, MultimodalCapability } from './types';
 import { SYSTEM_PROMPT } from '../../utils/constants';
 import { claudeSupportsAdaptiveThinking, claudeAlwaysThinkingParams, resolveRequestModels } from './modelCapabilities';
@@ -119,7 +120,7 @@ export class AzureClaudeAdapter extends BaseAdapter {
     }
 
     getMultimodalCapability(): MultimodalCapability {
-        return 'image+document';
+        return PROVIDER_READS['azure-claude'];
     }
 
     formatMultimodalRequest(parts: ContentPart[], options?: { maxTokens?: number }): Record<string, unknown> {

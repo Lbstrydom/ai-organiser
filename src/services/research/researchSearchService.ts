@@ -8,6 +8,7 @@
 import { chosenAzureClaudeIds } from '../../core/modelCatalog';
 import type AIOrganiserPlugin from '../../main';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { waysFor } from '../aiJobs';
 import { getClaudeWebSearchKey } from '../apiKeyHelpers';
 import { isAzureMode } from '../azure/endpointResolver';
 import { capabilityChoice } from '../azure/resolveAzureCapability';
@@ -151,8 +152,7 @@ export class ResearchSearchService {
      *  Single source of truth for the "what should I use?" decision — consumed by
      *  both the auto-detect path above and the fallback chain in `getFallbackProvider`. */
     private async findFirstConfiguredProvider(skipType?: SearchProviderType): Promise<{ type: SearchProviderType; provider: SearchProvider } | null> {
-        const order: SearchProviderType[] = ['claude-web-search', 'tavily', 'brightdata-serp'];
-        for (const type of order) {
+        for (const type of waysFor('web-research').map((way) => way.route as SearchProviderType)) {
             if (type === skipType) continue;
             const provider = this.providers.get(type);
             if (provider && await provider.isConfigured()) return { type, provider };

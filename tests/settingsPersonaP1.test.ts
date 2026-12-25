@@ -19,6 +19,8 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { LLMSettingsSection } from '../src/ui/settings/LLMSettingsSection';
 import { SpecialistProvidersSettingsSection } from '../src/ui/settings/SpecialistProvidersSettingsSection';
+import { ResearchSettingsSection } from '../src/ui/settings/ResearchSettingsSection';
+import { PLUGIN_SECRET_IDS } from '../src/core/secretIds';
 import { AIOrganiserSettingTab } from '../src/ui/settings/AIOrganiserSettingTab';
 
 const DEPS = { Plugin: AIOrganiserPlugin, defaults: DEFAULT_SETTINGS, t: en };
@@ -130,5 +132,62 @@ describe('specialist PDF provider', () => {
         control.change!('claude');
 
         expect(plugin.settings.pdfModel).toBe('claude-model');
+    });
+});
+
+describe('the lines "Using your … key" name the company that the feature uses', () => {
+    async function lines(over: Record<string, unknown>) {
+        const settings = { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType: 'mistral', ...over };
+        const plugin = {
+            settings, t: en, saveSettings: vi.fn(async () => {}),
+            secretStorageService: { isAvailable: () => false, hasSecret: async () => false, getSecret: async () => null, getProviderKey: async () => null },
+        };
+        const el = document.createElement('div');
+        new SpecialistProvidersSettingsSection(plugin as never, el, { display: vi.fn() } as never).display();
+        await flushRender();
+        return Array.from(el.querySelectorAll('.ai-organiser-status-success')).map((e) => e.textContent);
+    }
+
+    it('PDFs set to Gemini with only a Claude key: Claude', async () => {
+        const claude = (await lines({ pdfProvider: 'gemini', providerSettings: { claude: { apiKey: 'k' } } })).join();
+        expect(claude).toContain('Claude');
+        expect(claude).not.toContain('Gemini');
+    });
+
+    it('the short-recording way of OpenAI is OpenAI, not Groq', async () => {
+        const said = await lines({ audioTranscriptionProvider: 'openai-gpt-audio', providerSettings: { openai: { apiKey: 'k' } } });
+        expect(said).toContain(en.settings.audioTranscription.usingOpenAIKey);
+        expect(said).not.toContain(en.settings.audioTranscription.usingGroqKey);
+    });
+});
+
+describe('"Use main Claude API key"', () => {
+    async function press(over: Record<string, unknown>, stored: string | null) {
+        const setSecret = vi.fn(async () => {});
+        const plugin = {
+            settings: { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType: 'claude', researchProvider: 'claude-web-search', ...over }, t: en, saveSettings: vi.fn(async () => {}),
+            secretStorageService: {
+                isAvailable: () => true, hasSecret: async () => true, setSecret,
+                getSecret: async (id: string) => (id === PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY ? 'old-research-key' : null),
+                getProviderKey: async () => stored,
+            },
+        };
+        await new ResearchSettingsSection(plugin as never, document.createElement('div'), { display: vi.fn() } as never).display();
+        await flushRender();
+        const button = recordedSettings.flatMap((r) => r.controls).find((c) => c.buttonText === en.settings.research.useMainClaudeKey);
+        await button!.click!();
+        return setSecret.mock.calls;
+    }
+
+    it('copies the main key over an older research key', async () => {
+        expect(await press({}, 'main-key')).toEqual([[PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, 'main-key']]);
+    });
+
+    it('also finds a main key that is only in the settings', async () => {
+        expect(await press({ providerSettings: { claude: { apiKey: 'plain-key' } } }, null)).toEqual([[PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, 'plain-key']]);
+    });
+
+    it('copies nothing when there is no main key', async () => {
+        expect(await press({}, null)).toEqual([]);
     });
 });

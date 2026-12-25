@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import { BaseSettingSection } from './BaseSettingSection';
 import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { companyName, waysFor } from '../../services/aiJobs';
 import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
 import { renderWholeNotesRow } from './wholeNotesRow';
 import { renderOldIndexRow } from './oldIndexRow';
@@ -47,13 +48,9 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
             .setName(t.settings.semanticSearch.embeddingProvider.name)
             .setDesc(t.settings.semanticSearch.embeddingProvider.description)
             .addDropdown(dropdown => dropdown
-                .addOption('local-onnx', t.settings.semanticSearch.localOnnxLabel)
-                .addOption('openai', ['OpenAI'].join(''))
-                .addOption('gemini', ['Gemini (google)'].join(''))
-                .addOption('ollama', ['Ollama (local)'].join(''))
-                .addOption('openrouter', ['OpenRouter'].join(''))
-                .addOption('cohere', ['Cohere'].join(''))
-                .addOption('voyage', ['Voyage AI'].join(''))
+                .addOptions(Object.fromEntries(waysFor('search').map((way) => [way.route, way.takes === 'consent'
+                    ? t.settings.semanticSearch.localOnnxLabel
+                    : way.takes === 'server' ? `${t.dropdowns.ollama} (local)` : companyName(way.company, true)])))
                 .setValue(plugin.settings.embeddingProvider)
                 .onChange((value: string) => {
                     // npm-audit-remediation Cluster 4: selecting local-onnx

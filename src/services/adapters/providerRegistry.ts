@@ -1,5 +1,6 @@
 import { AZURE_DEFAULT_CLAUDE_MODEL, AZURE_DEFAULT_GPT_MODEL } from '../../core/azureDefaults';
 import type { AdapterType } from './index';
+import type { MultimodalCapability } from './types';
 import * as endpoints from './cloudEndpoints.json';
 
 // Complete list of supported adapters (keep in sync with AdapterType and createAdapter).
@@ -75,6 +76,26 @@ export const PROVIDER_DEFAULT_MODEL: Record<AdapterType, string> = {
   // Azure path (plan AD-5). Endpoints are resolved from vault-local settings.
   'azure-claude': AZURE_DEFAULT_CLAUDE_MODEL,
   'azure-openai': AZURE_DEFAULT_GPT_MODEL,
+};
+
+// What each adapter can send besides text. The adapters return their entry; anything not proven is text only.
+export const PROVIDER_READS: Record<AdapterType, MultimodalCapability> = {
+  openai: 'image',
+  gemini: 'image+document',
+  deepseek: 'text-only',
+  aliyun: 'text-only',
+  claude: 'image+document',
+  groq: 'text-only',
+  vertex: 'text-only',
+  openrouter: 'text-only',
+  bedrock: 'image+document',
+  requesty: 'text-only',
+  cohere: 'text-only',
+  grok: 'text-only',
+  mistral: 'text-only',
+  'openai-compatible': 'text-only',
+  'azure-claude': 'image+document',
+  'azure-openai': 'image',
 };
 
 // Default endpoints per provider

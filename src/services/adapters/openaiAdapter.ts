@@ -1,7 +1,7 @@
 import { BaseAdapter } from './baseAdapter';
 import { AdapterConfig, ContentPart, MultimodalCapability } from './types';
 import * as endpoints from './cloudEndpoints.json';
-import { PROVIDER_DEFAULT_MODEL } from './providerRegistry';
+import { PROVIDER_DEFAULT_MODEL, PROVIDER_READS } from './providerRegistry';
 import { openaiUsesReasoningParams } from './modelCapabilities';
 
 export class OpenAIAdapter extends BaseAdapter {
@@ -28,7 +28,7 @@ export class OpenAIAdapter extends BaseAdapter {
     }
 
     getMultimodalCapability(): MultimodalCapability {
-        return 'image';
+        return PROVIDER_READS.openai;
     }
 
     formatMultimodalRequest(parts: ContentPart[], options?: { maxTokens?: number }): Record<string, unknown> {

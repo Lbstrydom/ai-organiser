@@ -1,4 +1,5 @@
 import { BaseAdapter } from './baseAdapter';
+import { PROVIDER_READS } from './providerRegistry';
 import { AdapterConfig, ContentPart, MultimodalCapability } from './types';
 import * as endpoints from './cloudEndpoints.json';
 import { SYSTEM_PROMPT } from '../../utils/constants';
@@ -113,7 +114,7 @@ export class ClaudeAdapter extends BaseAdapter {
     }
 
     getMultimodalCapability(): MultimodalCapability {
-        return 'image+document';
+        return PROVIDER_READS.claude;
     }
 
     formatMultimodalRequest(parts: ContentPart[], options?: { maxTokens?: number }): Record<string, unknown> {

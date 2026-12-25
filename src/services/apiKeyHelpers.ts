@@ -8,6 +8,7 @@ import { getOpenAIChatEndpoint, getClaudeMessagesEndpoint, isAzureMode } from '.
 import { getAzureApiKey } from './azure/azureKey';
 import { resolveAzureCapability, capabilityChoice } from './azure/resolveAzureCapability';
 import { assertAllowed } from './azure/audioProviderPolicy';
+import { waysFor } from './aiJobs';
 import { companyByShape, companyLabel, keyMayGoTo, labelledCompany } from './keyCompany';
 import { logger } from '../utils/logger';
 import type { ResolvedTranscriptionConfig } from './audioTranscriptionService';
@@ -542,7 +543,9 @@ export async function getAudioTranscriptionApiKey(
         // still find a dedicated AUDIO secret usable for whisper).
     }
 
-    const selectedProvider: 'openai' | 'groq' = configuredStt === 'groq' ? 'groq' : 'openai';
+    // The companies that can do it, the one that is set first.
+    const companies = waysFor('recordings').map((way) => way.route as 'openai' | 'groq');
+    const selectedProvider = companies.find((company) => company === configuredStt) ?? companies[0];
 
     const resolveKey = async (provider: 'openai' | 'groq'): Promise<string | null> => {
         const secretStorage = plugin.secretStorageService;
@@ -565,17 +568,10 @@ export async function getAudioTranscriptionApiKey(
             || null;
     };
 
-    const selectedKey = await resolveKey(selectedProvider);
-    if (selectedKey) {
-        return { key: selectedKey, provider: selectedProvider };
+    for (const provider of [selectedProvider, ...companies.filter((company) => company !== selectedProvider)]) {
+        const key = await resolveKey(provider);
+        if (key) return { key, provider };
     }
-
-    const otherProvider = selectedProvider === 'openai' ? 'groq' : 'openai';
-    const otherKey = await resolveKey(otherProvider);
-    if (otherKey) {
-        return { key: otherKey, provider: otherProvider };
-    }
-
     return null;
 }
 
@@ -626,13 +622,13 @@ export async function getClaudeWebSearchKey(plugin: AIOrganiserPlugin): Promise<
     // Never a silent cross-boundary fallback to a personal Anthropic key.
     // Azure: per-capability websearch routing. The websearch capability runs on
     // the azure-claude surface for ANY azure main provider (incl. azure-openai).
-    // This resolves the KEY only (mode gate) — the endpoint base + Claude
-    // deployment are threaded by researchSearchService/the adapter, so we do NOT
-    // require them here. mode azure → Foundry key; byo/off → null (researchProvider
+    // This resolves the KEY only (mode and address gate); the Claude deployment is
+    // threaded by researchSearchService/the adapter. mode azure → Foundry key; byo/off → null (researchProvider
     // selects tavily/brightdata, or the feature is off).
     if (isAzureMode(plugin.settings)) {
         const choice = capabilityChoice(plugin, 'websearch');
-        return choice.mode === 'azure' ? await getAzureApiKey(plugin, 'azure-claude') : null;
+        // Without the address of Claude in Azure the request would go to Anthropic itself, with the company's key.
+        return choice.mode === 'azure' && resolveEndpoint('azure-claude', plugin) ? await getAzureApiKey(plugin, 'azure-claude') : null;
     }
 
     const dedicated = await secretStorage.getSecret(
@@ -643,7 +639,7 @@ export async function getClaudeWebSearchKey(plugin: AIOrganiserPlugin): Promise<
     if (plugin.settings.cloudServiceType === 'claude') {
         const mainKey = await secretStorage.getSecret('anthropic-api-key');
         if (mainKey) return mainKey;
-        return plugin.settings.cloudApiKey || null;
+        return plugin.settings.cloudApiKey || resolvePlainTextKey(plugin.settings, 'claude');
     }
     // Azure transport (base + Bearer auth + dynamic-filtering `anthropic-beta`
     // header) is wired in `claudeWebSearchAdapter` via the `azureEndpointBase`

@@ -15,6 +15,7 @@ import { GeminiEmbeddingService } from './geminiEmbeddingService';
 import { CohereEmbeddingService } from './cohereEmbeddingService';
 import { VoyageEmbeddingService } from './voyageEmbeddingService';
 import { getOpenAIEmbeddingsEndpoint, isAzureMode } from '../azure/endpointResolver';
+import { wayByRoute } from '../aiJobs';
 import { resolvePlainTextKey } from '../apiKeyHelpers';
 import type { AdapterType } from '../adapters';
 import { Result, ok, err } from '../../core/result';
@@ -338,5 +339,6 @@ export function getAvailableEmbeddingModels(provider: EmbeddingProvider): string
  * Check if a provider requires an API key
  */
 export function requiresApiKey(provider: EmbeddingProvider): boolean {
-    return provider !== 'ollama' && provider !== 'local-onnx';
+    const takes = wayByRoute('search', provider)?.takes;
+    return takes !== 'server' && takes !== 'consent';
 }

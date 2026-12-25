@@ -3,6 +3,7 @@ import type { AdapterType } from './adapters';
 import { isAzureMode } from './azure/endpointResolver';
 import { getAzureApiKey, resolveEndpoint } from './apiKeyHelpers';
 import { extractHost } from '../utils/smallHelpers';
+import { companyName } from './aiJobs';
 
 /**
  * Provider profile — the single source of truth (D1) for "which provider is
@@ -33,26 +34,6 @@ export interface ProviderProfile {
     keySource: 'azure-foundry' | 'provider' | 'none';
     /** Present only when `valid === false` — a user-facing, actionable reason. */
     error?: string;
-}
-
-const PROVIDER_LABELS: Partial<Record<string, string>> = {
-    claude: 'Claude',
-    'azure-claude': 'Claude',
-    openai: 'OpenAI',
-    'azure-openai': 'OpenAI',
-    gemini: 'Gemini',
-    groq: 'Groq',
-    deepseek: 'DeepSeek',
-    mistral: 'Mistral',
-    openrouter: 'OpenRouter',
-    siliconflow: 'SiliconFlow',
-    together: 'Together',
-    perplexity: 'Perplexity',
-    xai: 'xAI',
-};
-
-export function providerLabel(provider: string): string {
-    return PROVIDER_LABELS[provider] ?? (provider.charAt(0).toUpperCase() + provider.slice(1));
 }
 
 /** True only for a well-formed `https:` URL — Azure endpoints must be HTTPS
@@ -136,7 +117,7 @@ export async function resolveProviderProfile(plugin: AIOrganiserPlugin): Promise
             valid,
             mode: 'azure',
             provider: azureProvider,
-            providerLabel: providerLabel(azureProvider),
+            providerLabel: companyName(azureProvider),
             endpointHost,
             model: settings.cloudModel || '',
             keySource: 'azure-foundry',
@@ -159,10 +140,10 @@ export async function resolveProviderProfile(plugin: AIOrganiserPlugin): Promise
         valid,
         mode: 'personal',
         provider,
-        providerLabel: providerLabel(provider),
+        providerLabel: companyName(provider),
         endpointHost: extractHost(endpoint),
         model: settings.cloudModel || '',
         keySource: 'provider',
-        error: valid ? undefined : `No API key configured for ${providerLabel(provider)}. Open Settings → AI provider to add one.`,
+        error: valid ? undefined : `No API key configured for ${companyName(provider)}. Open Settings → AI provider to add one.`,
     };
 }

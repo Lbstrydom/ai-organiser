@@ -10,7 +10,7 @@ import {
 } from './modelCapabilities';
 import { buildClaudeCachedPrompt } from './claudePromptCache';
 import { getModelOutputLimit } from '../tokenLimits';
-import { PROVIDER_DEFAULT_MODEL } from './providerRegistry';
+import { PROVIDER_DEFAULT_MODEL, PROVIDER_READS } from './providerRegistry';
 
 /** InvokeModel's body-level API version for Anthropic models (no `anthropic-version` header on Bedrock). */
 export const BEDROCK_ANTHROPIC_VERSION = 'bedrock-2023-05-31';
@@ -152,7 +152,7 @@ export class BedrockAdapter extends BaseAdapter {
     }
 
     getMultimodalCapability(): MultimodalCapability {
-        return 'image+document';
+        return PROVIDER_READS.bedrock;
     }
 
     formatMultimodalRequest(parts: ContentPart[], options?: { maxTokens?: number }): Record<string, unknown> {

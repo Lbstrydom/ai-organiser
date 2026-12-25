@@ -2297,6 +2297,7 @@ export interface Translations {
             oldFilesDesc: string;
             oldFilesButton: string;
             oldFilesDone: string;
+            oldFilesUnreadable: string;
             wholeNotesBusy: string;
             wholeNotesFailed: string;
             indexOutdated: string;
@@ -3630,6 +3631,21 @@ export interface Translations {
         tagNetwork: string;
     };
 
+    /** Names of the jobs an AI does, and what they need: the one place for them (src/services/aiJobs.ts). */
+    aiJobs: {
+        names: Record<import('../services/aiJobs').AiJobId, string>;
+        worksWithKey: string;
+        worksHere: string;
+        /** There is a key that can do it, but another way is set. {companies} */
+        keyNotChosen: string;
+        worksInAzure: string;
+        /** {companies}: "Gemini (Google) or OpenAI" */
+        needsKey: string;
+        needsMain: string;
+        needsAzure: string;
+        notAvailable: string;
+        or: string;
+    };
     // Dropdown options
     dropdowns: {
         localLLM: string;

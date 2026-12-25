@@ -9,6 +9,8 @@ import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
+import { companyName, waysFor } from '../../services/aiJobs';
+import { resolvePlainTextKey } from '../../services/apiKeyHelpers';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { ResearchSearchService } from '../../services/research/researchSearchService';
@@ -30,9 +32,9 @@ export class ResearchSettingsSection extends BaseSettingSection {
             .setName(rt.provider || 'Search provider')
             .setDesc(rt.providerDesc || 'Which search API to use for web research')
             .addDropdown(dd => {
-                dd.addOption('claude-web-search', rt.claudeWebSearch || 'Claude web search ($0.01/search)');
-                dd.addOption('tavily', 'Tavily');
-                dd.addOption('brightdata-serp', 'Bright data serp');
+                for (const way of waysFor('web-research')) {
+                    dd.addOption(way.route, way.company === 'claude' ? rt.claudeWebSearch : companyName(way.company));
+                }
                 dd.setValue(this.plugin.settings.researchProvider)
                     .onChange(async v => {
                         this.plugin.settings.researchProvider = v as typeof this.plugin.settings.researchProvider;
@@ -91,7 +93,8 @@ export class ResearchSettingsSection extends BaseSettingSection {
                     .addButton(btn => btn
                         .setButtonText(rt.useMainClaudeKey || 'Use main claude API key')
                         .onClick(async () => {
-                            const mainKey = await this.plugin.secretStorageService.getSecret('anthropic-api-key');
+                            // The main key itself: the research key's own route would find the old research key first.
+                            const mainKey = await this.plugin.secretStorageService.getProviderKey('claude') || resolvePlainTextKey(this.plugin.settings, 'claude');
                             if (mainKey) {
                                 await this.plugin.secretStorageService.setSecret(
                                     PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, mainKey,

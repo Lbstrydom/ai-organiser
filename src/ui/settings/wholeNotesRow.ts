@@ -2,7 +2,7 @@ import { Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { isAzureMode } from '../../services/azure/endpointResolver';
-import { providerLabel } from '../../services/providerProfile';
+import { companyName } from '../../services/aiJobs';
 import { plural } from '../../utils/plural';
 
 /** Where the text of the notes goes when they are indexed. */
@@ -13,7 +13,7 @@ function destination(plugin: AIOrganiserPlugin): string {
     if (provider === 'local-onnx') return t.wholeNotesLocal;
     if (provider === 'ollama') return t.wholeNotesOllama;
     if (provider === 'openai' && isAzureMode(plugin.settings)) return t.wholeNotesAzure;
-    return t.wholeNotesCloud.replace('{company}', providerLabel(provider));
+    return t.wholeNotesCloud.replace('{company}', companyName(provider));
 }
 
 /**

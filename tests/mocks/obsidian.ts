@@ -443,6 +443,11 @@ class MockDropdown {
         return this;
     }
 
+    addOptions(options: Record<string, string>) {
+        for (const [value, display] of Object.entries(options)) this.addOption(value, display);
+        return this;
+    }
+
     setValue(value: string) {
         this._value = value;
         return this;

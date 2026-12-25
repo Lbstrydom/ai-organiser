@@ -47,6 +47,7 @@ function makeControl(kind: string, setting: RecordedSetting): { proxy: unknown; 
             if (prop === 'inputEl' || prop === 'buttonEl' || prop === 'selectEl' || prop === 'toggleEl') return el;
             if (prop === 'getValue') return () => control.value;
             if (prop === 'addOption') return (v: string, label: string) => { (control.options ??= []).push([v, label]); return proxy; };
+            if (prop === 'addOptions') return (o: Record<string, string>) => { (control.options ??= []).push(...Object.entries(o)); return proxy; };
             if (prop === 'onChange') return (fn: (v: unknown) => unknown) => { control.change = fn; return proxy; };
             if (prop === 'onClick') return (fn: () => unknown) => { control.click = fn; return proxy; };
             // Obsidian's toggles fire onChange from a later setValue; mimic it so a render that writes shows up.

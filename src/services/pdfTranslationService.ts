@@ -2,6 +2,7 @@ import type AIOrganiserPlugin from '../main';
 import { PLUGIN_SECRET_IDS } from '../core/secretIds';
 import { PdfContent } from './pdfService';
 import { isAzureMode } from './azure/endpointResolver';
+import { wayByRoute, waysFor } from './aiJobs';
 import { getAzureApiKey, resolveEndpoint } from './apiKeyHelpers';
 import { azureCapabilityModel, effectiveAzureClaudeDeployment } from './azure/azureModelSync';
 import { getModelOutputLimit } from './tokenLimits';
@@ -43,6 +44,8 @@ async function translateInFull(
     }
     return { success: false, code: 'translation-truncated', error: 'PDF translation was cut off at the model output limit' };
 }
+
+type PdfCompany = 'claude' | 'gemini';
 
 export interface PdfProviderConfig {
     provider: 'claude' | 'gemini' | 'azure-claude';
@@ -101,7 +104,7 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
     }
 
     const resolveProviderKey = async (
-        provider: 'claude' | 'gemini',
+        provider: PdfCompany,
         options: { primaryId?: string; primaryPlain?: string; useMainKeyFallback?: boolean } = {}
     ): Promise<string | null> => {
         const { primaryId, primaryPlain, useMainKeyFallback = false } = options;
@@ -129,11 +132,12 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
     };
 
     // If main provider supports PDFs and has a key, use it
-    if (mainProvider === 'claude' || mainProvider === 'gemini') {
-        const mainKey = await resolveProviderKey(mainProvider, { useMainKeyFallback: true });
+    const mainReadsPdf = wayByRoute('pdf', mainProvider)?.route as PdfCompany | undefined;
+    if (mainReadsPdf) {
+        const mainKey = await resolveProviderKey(mainReadsPdf, { useMainKeyFallback: true });
         if (mainKey) {
             return {
-                provider: mainProvider,
+                provider: mainReadsPdf,
                 apiKey: mainKey,
                 model: plugin.settings.cloudModel || ''
             };
@@ -162,23 +166,10 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
     }
 
     // Auto mode: try to find any available PDF-capable provider
-    // Check Claude provider settings
-    const claudeKey = await resolveProviderKey('claude');
-    if (claudeKey) {
-        return {
-            provider: 'claude',
-            apiKey: claudeKey,
-            model: plugin.settings.providerSettings?.claude?.model || ''
-        };
-    }
-
-    const geminiKey = await resolveProviderKey('gemini');
-    if (geminiKey) {
-        return {
-            provider: 'gemini',
-            apiKey: geminiKey,
-            model: plugin.settings.providerSettings?.gemini?.model || ''
-        };
+    for (const { route } of waysFor('pdf')) {
+        const provider = route as PdfCompany;
+        const apiKey = await resolveProviderKey(provider);
+        if (apiKey) return { provider, apiKey, model: plugin.settings.providerSettings?.[provider]?.model || '' };
     }
 
     return null;

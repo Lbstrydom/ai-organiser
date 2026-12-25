@@ -36,6 +36,7 @@ import {
     getSpeechFastTranscriptionEndpoint,
 } from './endpointResolver';
 import { getAzureApiKey, getFoundryApiKey } from './azureKey';
+import { wayByRoute, waysFor } from '../aiJobs';
 import { keyMayGoTo } from '../keyCompany';
 import { resolveAzureSpeechCredential } from './azureSpeechCredential';
 import { azureWhisperRetirement } from '../adapters/modelCapabilities';
@@ -90,9 +91,8 @@ export async function isByoConfigured(plugin: AIOrganiserPlugin, kind: ByoConfig
             if (await has(PLUGIN_SECRET_IDS.AUDIO)) return true;
             // Check the SELECTED provider's key, not "any of openai/groq" (G4) —
             // selecting groq with only an openai key must NOT read as configured.
-            const p: AdapterType = settings.audioTranscriptionProvider === 'groq' ? 'groq' : 'openai';
-            if (provKey(p) || await providerKey(p)) return true;
-            return await has(p === 'groq' ? STANDARD_SECRET_IDS.GROQ : STANDARD_SECRET_IDS.OPENAI);
+            const p = (wayByRoute('recordings', settings.audioTranscriptionProvider) ?? waysFor('recordings')[0]).route as AdapterType;
+            return provKey(p) || await providerKey(p); // the key store's id of a company is the one place for its key
         }
         case 'visual-embedding':
             // DEDICATED check (Gemini-R3 G2): ONLY the canonical Cohere visual BYO secret
@@ -109,7 +109,7 @@ export async function isByoConfigured(plugin: AIOrganiserPlugin, kind: ByoConfig
             return false;
         }
         case 'youtube':
-            return await has(PLUGIN_SECRET_IDS.YOUTUBE) || await geminiConfigured();
+            return !!settings.youtubeGeminiApiKey || await has(PLUGIN_SECRET_IDS.YOUTUBE) || await geminiConfigured();
         default:
             return false;
     }
