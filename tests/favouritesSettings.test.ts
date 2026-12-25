@@ -44,3 +44,12 @@ it('the same star twice, with neither saved, ends as it began', async () => {
     await Promise.all([toggleFavourite(p, 'a', vi.fn()), toggleFavourite(p, 'a', vi.fn())]);
     expect(p.settings.pickerPinnedCommandIds).toEqual([]);
 });
+it('a save takes the changes along that were made before it, and says nothing when a later one would fail', async () => {
+    const p = plugin([]);
+    const all = ['a', 'b', 'c'].map((id) => toggleFavourite(p, id, vi.fn()));
+    await all[0];
+    saves.fail = true;
+    await Promise.all(all);
+    expect(saves.written).toEqual([['a', 'b', 'c']]);
+    expect(p.settings.pickerPinnedCommandIds).toEqual(['a', 'b', 'c']);
+});

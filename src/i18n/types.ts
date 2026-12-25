@@ -3043,6 +3043,7 @@ export interface Translations {
             opensSettings: string;
             noMatch: string;
             chipFeatureOff: string;
+            chipHidden: string;
             featureOffAria: string;
             // Requirement chip + reason strings (4 chips + 5 reasons; semantic-search has 2)
             requiresChipNote: string;

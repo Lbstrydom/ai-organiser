@@ -452,6 +452,7 @@ export class CommandPickerModal extends Modal {
     private stateOf(c: PickerCommand, ctx: RequirementContext): { icon: string; text: string; reason?: string; gated: boolean } | null {
         const cp = this.t.modals.commandPicker;
         if (c.featureOff) return { icon: 'power', text: cp.chipFeatureOff, gated: false };
+        if (c.hidden) return { icon: 'power', text: cp.chipHidden, reason: this.t.pluginMenu.window.notNow, gated: true };
         const met = this.checked(c, ctx);
         if (!met.met) return { icon: met.chipIcon!, text: met.chipText!, reason: met.reason, gated: true };
         return c.otherKind ? { icon: 'file-question', text: cp.chipOtherKind, reason: cp.reasonOtherKind, gated: false } : null;
@@ -578,8 +579,9 @@ export class CommandPickerModal extends Modal {
         if (row.go) { this.active = at; this.goTo(row.go); this.takeFocusUnlessTyping(); return; }
         if (c.id === SETTINGS_ROW) { this.openSettings(); return; }
         if (c.stays) { this.run(c); this.takeFocusUnlessTyping(); return; }
-        if (!c.featureOff) {
-            // Asked again: another note may be open now, or the settings may have changed
+        // Asked again: another note may be open now, or the settings may have changed
+        if (!(c.isOff?.() ?? c.featureOff)) {
+            if (c.hidden) { new Notice(this.t.pluginMenu.window.notNow); return; }
             const state = this.checked(c, this.askRequirements());
             if (!state.met) { new Notice(state.reason!); return; }
             if (c.ai && c.ai.need() !== null) { this.close(); c.ai.open(); return; }

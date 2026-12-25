@@ -36,6 +36,10 @@ export interface PickerCommand {
     alsoRequiresFeatures?: readonly FeatureId[];
     /** Its feature is off now: choosing it opens the window that turns it on, and the command never runs. */
     readonly featureOff?: boolean;
+    /** The same, asked at the moment it is chosen. */
+    readonly isOff?: () => boolean;
+    /** Its own setting hides it now. Only a star the person set still shows it, and it cannot run. */
+    readonly hidden?: true;
     /** A row for the thing the window was opened for: the caller already checked that it is ready for it. */
     contextItem?: true;
     /** The action whose row this one replaces in the search: while the window is about a note or file, that action works on it too. */
@@ -138,6 +142,8 @@ function actionRow(def: ActionDef, input: WindowInput, isEnabled: (feature: Feat
         // The rows show what was on when the window opened. Asked again when one is chosen: that may have changed since
         callback: () => (off() ? input.onActivate?.(def.id) : input.execute(`ai-organiser:${def.id}`)),
         featureOff: off(),
+        isOff: off,
+        ...(actionListed(def, input.settings) ? {} : { hidden: true as const }),
         requires: def.requires,
         description: t.modals.commandPicker.descriptions[def.descKey] || def.descFallback,
         words,

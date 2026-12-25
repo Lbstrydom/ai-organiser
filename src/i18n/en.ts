@@ -3070,6 +3070,7 @@ export const en: Translations = {
             opensSettings: "Opens this part of the settings",
             noMatch: "Nothing found for \"{query}\". Try another word.",
             chipFeatureOff: "Feature off",
+            chipHidden: "Not available now",
             featureOffAria: "{name}, feature off: choose to turn it on",
             requiresChipNote: "Needs note",
             requiresChipSelection: "Needs selection",

@@ -432,4 +432,19 @@ describe('after the last review', () => {
         expect(ran).toHaveBeenCalledOnce();
         expect(need).not.toHaveBeenCalled();
     });
+    it('a favourite whose own setting is off keeps its row and star, says so and does not run', () => {
+        const { run } = openWith({}, { page: 'favourites' }, { pickerPinnedCommandIds: ['update-meeting-note'] });
+        const chip = rowEl('update-meeting-note').querySelector('.ai-organiser-command-picker-requires')!;
+        expect(chip.textContent).toContain(en.modals.commandPicker.chipHidden);
+        expect(starOf('update-meeting-note').getAttribute('aria-pressed')).toBe('true');
+        rowEl('update-meeting-note').click();
+        expect(run).not.toHaveBeenCalled();
+    });
+    it('a feature turned on behind the window: the action is checked like any other before it runs', () => {
+        let on = false;
+        const { run } = openWith({ isEnabled: () => on }, { page: 'place:making' });
+        on = true;
+        rowEl('export-note').click();
+        expect(run).not.toHaveBeenCalled();
+    });
 });

@@ -21,11 +21,14 @@ export function changeFavourites(plugin: AIOrganiserPlugin, change: Change, draw
     plugin.settings.pickerPinnedCommandIds = change(favouriteIds(plugin.settings));
     draw();
     return inTurn(plugin, 'pickerPinnedCommandIds', async () => {
+        // An earlier save took this one along
+        if (!line.waiting.has(change)) return;
         const written = favouriteIds(plugin.settings);
+        const along = [...line.waiting];
         try {
             await saveSettingsData(plugin, plugin.settings);
             line.saved = written;
-            line.waiting.delete(change);
+            along.forEach((c) => line.waiting.delete(c));
         } catch (e) {
             logger.warn('UI', 'A favourite could not be saved', e);
             line.waiting.delete(change);
