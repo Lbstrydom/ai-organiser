@@ -230,6 +230,52 @@ export async function getEmbeddingApiKey(
     return await secrets.getProviderKey('openai-compatible') || resolvePlainTextKey(settings, 'openai-compatible');
 }
 
+/** The key boxes that two companies of one job share, and the company the key in it is used for now; null while the job looks for any. */
+const SHARED_BOX: Readonly<Record<string, (settings: AIOrganiserSettings) => string | null>> = {
+    [PLUGIN_SECRET_IDS.AUDIO]: (s) => (s.audioTranscriptionProvider === 'groq' ? 'groq' : 'openai'),
+    [PLUGIN_SECRET_IDS.PDF]: (s) => (s.pdfProvider === 'auto' ? null : s.pdfProvider ?? null),
+};
+const labelId = (id: string): string => `${id}-company`;
+
+/** Store which company the key in a shared box belongs to, as `labelSearchKey` does for search: once for a key without one, and again for a `typed` one. */
+export async function labelSharedKey(plugin: AIOrganiserPlugin, id: string, typed = false): Promise<void> {
+    const secrets = plugin.secretStorageService;
+    const key = await secrets.getSecret(id);
+    if (!key || (!typed && await labelledCompany(await secrets.getSecret(labelId(id)), key))) return;
+    const company = companyByShape(key) ?? SHARED_BOX[id]?.(plugin.settings);
+    if (company) await secrets.setSecret(labelId(id), await companyLabel(company, key));
+}
+
+/** Label every key that can be of several companies; at load, before anything can change a company. */
+export async function labelKeys(plugin: AIOrganiserPlugin): Promise<void> {
+    await labelSearchKey(plugin);
+    for (const id of Object.keys(SHARED_BOX)) await labelSharedKey(plugin, id);
+}
+
+/** The secrets to store for this key: the key, and its company where the box can hold a key of several. */
+export async function secretsFor(id: string, key: string, company: string): Promise<Record<string, string>> {
+    const shared = id === PLUGIN_SECRET_IDS.EMBEDDING || id in SHARED_BOX;
+    return { [id]: key, ...(shared ? { [labelId(id)]: await companyLabel(company, key) } : {}) };
+}
+
+/** A key was typed into the field of this box. */
+export async function labelTypedKey(plugin: AIOrganiserPlugin, id: string): Promise<void> {
+    if (id === PLUGIN_SECRET_IDS.EMBEDDING) await labelSearchKey(plugin, true);
+    else if (id in SHARED_BOX) await labelSharedKey(plugin, id, true);
+}
+
+/** The company of the key that a job has for itself, as far as it is known. */
+export async function companyOfKey(plugin: AIOrganiserPlugin, id: string, key: string): Promise<string | null> {
+    return companyByShape(key) ?? await labelledCompany(await plugin.secretStorageService.getSecret(labelId(id)), key);
+}
+
+/** A key box that several companies of one job share, seen from one of them: a key goes only to the company it is known to belong to, else to the one that is set. */
+export async function sharedKeyBox(plugin: AIOrganiserPlugin, id: string, plain: string | undefined, company: string): Promise<{ id?: string; plain?: string }> {
+    const stored = await plugin.secretStorageService.getSecret(id);
+    const mine = async (key: string): Promise<boolean> => (await companyOfKey(plugin, id, key) ?? SHARED_BOX[id]?.(plugin.settings)) === company;
+    return { id: stored && await mine(stored) ? id : undefined, plain: plain && await mine(plain) ? plain : undefined };
+}
+
 /**
  * Unified specialist provider resolution.
  * Consolidates the shared 80% logic across audit, flashcard, quickPeek, and YouTube resolvers.
@@ -548,21 +594,22 @@ export async function getAudioTranscriptionApiKey(
     const selectedProvider = companies.find((company) => company === configuredStt) ?? companies[0];
 
     const resolveKey = async (provider: 'openai' | 'groq'): Promise<string | null> => {
+        const box = await sharedKeyBox(plugin, PLUGIN_SECRET_IDS.AUDIO, plugin.settings.audioTranscriptionApiKey, provider);
         const secretStorage = plugin.secretStorageService;
         if (secretStorage.isAvailable()) {
             return await secretStorage.resolveApiKey({
-                primaryId: PLUGIN_SECRET_IDS.AUDIO,
+                primaryId: box.id,
                 providerFallback: provider,
                 useMainKeyFallback: plugin.settings.cloudServiceType === provider,
                 plainTextFallback: {
-                    primaryKey: plugin.settings.audioTranscriptionApiKey,
+                    primaryKey: box.plain,
                     providerKey: plugin.settings.providerSettings?.[provider]?.apiKey,
                     mainCloudKey: plugin.settings.cloudApiKey
                 }
             });
         }
 
-        return plugin.settings.audioTranscriptionApiKey
+        return box.plain
             || (plugin.settings.cloudServiceType === provider ? plugin.settings.cloudApiKey : null)
             || plugin.settings.providerSettings?.[provider]?.apiKey
             || null;
@@ -605,7 +652,7 @@ export async function getQuickPeekProviderConfig(
 
 /**
  * Resolve Claude Web Search API key.
- * AD-4/AD-8: dedicated research key → main Claude key (when provider is Claude)
+ * AD-4/AD-8: dedicated research key → main Claude key (when provider is Claude) → a Claude key beside another main AI, when no search company is set up
  * → Azure AI Foundry key (only when provider is `azure-claude`) → null.
  * No silent fall-through to a personal Anthropic key from the Azure tier.
  */
@@ -641,6 +688,10 @@ export async function getClaudeWebSearchKey(plugin: AIOrganiserPlugin): Promise<
         if (mainKey) return mainKey;
         return plugin.settings.cloudApiKey || resolvePlainTextKey(plugin.settings, 'claude');
     }
+    // A Claude key beside another main AI does it only when the person has not set up a search company: nobody changes company by this.
+    const others = waysFor('web-research').flatMap((way) => (way.ownSecret && way.company !== 'claude' ? [way.ownSecret] : []));
+    const setUp = await Promise.all(others.map((id) => secretStorage.getSecret(id)));
+    if (!setUp.some(Boolean)) return await secretStorage.getProviderKey('claude') || resolvePlainTextKey(plugin.settings, 'claude');
     // Azure transport (base + Bearer auth + dynamic-filtering `anthropic-beta`
     // header) is wired in `claudeWebSearchAdapter` via the `azureEndpointBase`
     // option threaded from `researchSearchService`.

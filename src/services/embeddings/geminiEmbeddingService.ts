@@ -8,7 +8,8 @@ import {
     IEmbeddingService,
     EmbeddingResult,
     BatchEmbeddingResult,
-    EmbeddingModelInfo
+    EmbeddingModelInfo,
+    statusIn
 } from './types';
 import { logger } from '../../utils/logger';
 
@@ -68,14 +69,15 @@ export class GeminiEmbeddingService implements IEmbeddingService {
                     content: {
                         parts: [{ text }]
                     }
-                })
+                }),
+                throw: false
             };
 
             const response = await requestUrl(requestParams);
 
             if (response.status !== 200) {
                 const error = response.json?.error?.message || `HTTP ${response.status}`;
-                return { success: false, error };
+                return { success: false, error, status: response.status };
             }
 
             const data = response.json;
@@ -91,7 +93,7 @@ export class GeminiEmbeddingService implements IEmbeddingService {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             logger.error('Search', 'Gemini embedding error:', errorMessage);
-            return { success: false, error: errorMessage };
+            return { success: false, error: errorMessage, status: statusIn(error) };
         }
     }
 
@@ -164,18 +166,6 @@ export class GeminiEmbeddingService implements IEmbeddingService {
             dimensions: this.dimensions,
             maxTokens: 2048 // Gemini embedding models
         };
-    }
-
-    async testConnection(): Promise<{ success: boolean; error?: string }> {
-        try {
-            const result = await this.generateEmbedding('test');
-            return result.success
-                ? { success: true }
-                : { success: false, error: result.error };
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            return { success: false, error: errorMessage };
-        }
     }
 
     async dispose(): Promise<void> {

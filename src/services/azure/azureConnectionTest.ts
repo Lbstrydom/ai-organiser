@@ -253,10 +253,10 @@ async function testEmbeddingsSurface(
 	return { surface, ok, status, message: ok ? 'connected' : redactedMessage(status), ...calledName(endpoint, model) };
 }
 
-/** Build a tiny valid silent WAV (8 kHz mono 16-bit, ~0.2 s) for the Whisper probe. */
-function buildSilentWavBytes(): Uint8Array {
+/** A tiny valid silent WAV (8 kHz, mono, 16 bit). */
+export function buildSilentWavBytes(seconds = 0.2): Uint8Array<ArrayBuffer> {
 	const sampleRate = 8000;
-	const numSamples = 1600; // 0.2 s
+	const numSamples = Math.round(sampleRate * seconds);
 	const dataSize = numSamples * 2;
 	const buf = new ArrayBuffer(44 + dataSize);
 	const dv = new DataView(buf);
@@ -302,7 +302,7 @@ async function testWhisperSurface(
 	if (signal?.aborted) return { surface, ok: false, status: 0, message: 'could not reach endpoint', notice };
 
 	const probe = await probeTranscriptionUpload(
-		buildSilentWavBytes().buffer as ArrayBuffer,
+		buildSilentWavBytes().buffer,
 		{ provider: 'azure', apiKey: key, azureEndpoint: endpoint },
 		60000,
 	);
@@ -456,7 +456,7 @@ async function testSpeechSttSurface(
 	const r = await fastTranscribeRequest({
 		endpoint: ep.value,
 		key: cred.value.key,
-		audioBytes: wav.buffer.slice(0) as ArrayBuffer,
+		audioBytes: wav.buffer.slice(0),
 		filename: 'ping.wav',
 		timeoutMs: 30_000,
 		signal,

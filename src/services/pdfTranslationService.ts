@@ -1,13 +1,16 @@
+import type { App } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { PLUGIN_SECRET_IDS } from '../core/secretIds';
 import { PdfContent } from './pdfService';
 import { isAzureMode } from './azure/endpointResolver';
 import { wayByRoute, waysFor } from './aiJobs';
-import { getAzureApiKey, resolveEndpoint } from './apiKeyHelpers';
+import { PROVIDER_ENDPOINT } from './adapters/providerRegistry';
+import { getAzureApiKey, resolveEndpoint, sharedKeyBox } from './apiKeyHelpers';
 import { azureCapabilityModel, effectiveAzureClaudeDeployment } from './azure/azureModelSync';
 import { getModelOutputLimit } from './tokenLimits';
 import { logger } from '../utils/logger';
 import { REQUEST_TIMEOUT_ERROR } from './baseService';
+import type { CloudLLMService } from './cloudService';
 import type { ContentPart } from './adapters/types';
 import type { MultimodalOptions, MultimodalResult } from './types';
 
@@ -67,6 +70,20 @@ export function pdfUsesMainService(
     config: PdfProviderConfig,
 ): boolean {
     return settings.serviceType === 'cloud' && settings.cloudServiceType === config.provider && !config.ownModel;
+}
+
+/** The text service for PDFs. Azure brings its own address, Claude and Gemini have a fixed one. Whoever asks for it disposes of it. */
+export async function pdfServiceFor(app: App, config: PdfProviderConfig): Promise<CloudLLMService> {
+    const { CloudLLMService } = await import('./cloudService');
+    return new CloudLLMService({
+        type: config.provider,
+        endpoint: config.endpoint || (config.provider === 'claude' ? PROVIDER_ENDPOINT.claude : PROVIDER_ENDPOINT.gemini),
+        apiKey: config.apiKey,
+        // The service itself turns `latest-*` into a model that exists.
+        modelName: config.model || (config.provider === 'claude' ? 'latest-sonnet' : 'latest-flash'),
+        capabilityModel: config.capabilityModel,
+        azureClaudeAuthHeader: config.azureClaudeAuthHeader,
+    }, app);
 }
 
 /**
@@ -150,10 +167,11 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
 
     // If specific PDF provider is selected (not auto)
     if (pdfProvider !== 'auto') {
+        const box = await sharedKeyBox(plugin, PLUGIN_SECRET_IDS.PDF, pdfApiKey, pdfProvider);
         // First try dedicated PDF API key
         const dedicatedKey = await resolveProviderKey(pdfProvider, {
-            primaryId: PLUGIN_SECRET_IDS.PDF,
-            primaryPlain: pdfApiKey,
+            primaryId: box.id,
+            primaryPlain: box.plain,
             useMainKeyFallback: mainProvider === pdfProvider
         });
         if (dedicatedKey) {
@@ -168,7 +186,8 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
     // Auto mode: try to find any available PDF-capable provider
     for (const { route } of waysFor('pdf')) {
         const provider = route as PdfCompany;
-        const apiKey = await resolveProviderKey(provider);
+        const box = await sharedKeyBox(plugin, PLUGIN_SECRET_IDS.PDF, pdfApiKey, provider);
+        const apiKey = await resolveProviderKey(provider, { primaryId: box.id, primaryPlain: box.plain });
         if (apiKey) return { provider, apiKey, model: plugin.settings.providerSettings?.[provider]?.model || '' };
     }
 
@@ -196,8 +215,6 @@ export async function translatePdfWithLLM(
             };
         }
 
-        // Create a cloud service with the PDF provider config
-        const { CloudLLMService } = await import('./cloudService');
         const parts: ContentPart[] = [
             { type: 'document', data: pdfContent.base64Data, mediaType: 'application/pdf' },
             { type: 'text', text: prompt }
@@ -206,28 +223,11 @@ export async function translatePdfWithLLM(
 
         // If main provider matches PDF provider, use existing service
         if (pdfUsesMainService(plugin.settings, pdfConfig)) {
-            const cloudService = plugin.llmService as InstanceType<typeof CloudLLMService>;
+            const cloudService = plugin.llmService as CloudLLMService;
             return await translateInFull(cloudService, parts, outputLimit);
         }
 
-        // Create temporary service with PDF provider config. Azure-claude uses
-        // the resolved vault-local endpoint; claude/gemini use static endpoints.
-        const pdfCloudService = new CloudLLMService({
-            type: pdfConfig.provider,
-            endpoint: pdfConfig.endpoint
-                ? pdfConfig.endpoint
-                : pdfConfig.provider === 'claude'
-                    ? 'https://api.anthropic.com/v1/messages'
-                    : 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-            apiKey: pdfConfig.apiKey,
-            // `latest-*` sentinels resolve inside CloudLLMService constructor
-            // via the dynamic-model cache → static registry → passthrough,
-            // so newly released Sonnet / Flash variants auto-upgrade without
-            // a code change or settings migration.
-            modelName: pdfConfig.model || (pdfConfig.provider === 'claude' ? 'latest-sonnet' : 'latest-flash'),
-            capabilityModel: pdfConfig.capabilityModel,
-            azureClaudeAuthHeader: pdfConfig.azureClaudeAuthHeader
-        }, plugin.app);
+        const pdfCloudService = await pdfServiceFor(plugin.app, pdfConfig);
 
         try {
             return await translateInFull(pdfCloudService, parts, outputLimit);

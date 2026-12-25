@@ -145,10 +145,12 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
     async testConnection(signal?: AbortSignal): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
         const invalid = this.validateLocalConfig();
         if (invalid) return { result: ConnectionTestResult.Failed, error: { message: invalid } };
-        return connectionAnswer(signal, () => this.makeRequest({
+        const answer = await connectionAnswer(signal, () => this.makeRequest({
             method: 'POST',
             body: JSON.stringify({ model: this.modelName, messages: [{ role: 'user', content: 'Connection test' }], max_tokens: 5 }),
         }, this.getSummarizeTimeoutMs(), signal), this.noReply());
+        this.tell('text', answer.error ? answer.error.failure : null);
+        return answer;
     }
 
     /** No reply from a program on this computer means that it does not run. */
@@ -308,6 +310,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
 
             const content = data.choices[0]?.message?.content || '';
             const reported = typeof data.model === 'string' && data.model.trim() ? data.model : undefined;
+            if (content && !options?.modelOverride) this.tell('text', null);
             return {
                 success: true, content, fidelity: this.buildFidelity(options, body, reported),
                 ...(isTruncatedResponse(data) ? { truncated: true } : {}),
@@ -315,6 +318,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             const failure = failureIn(error);
+            if (!options?.modelOverride) this.tell('text', failure);
             return { success: false, error: errorMessage, ...(failure ? { failure } : {}) };
         }
     }
@@ -365,13 +369,15 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
                 throw new Error(`HTTP ${response.status}`);
             }
 
-            return await consumeSseResponse({
+            const streamed = await consumeSseResponse({
                 response,
                 lifecycle,
                 parseChunk: (line) => this.parseSSELine(line),
                 onChunk,
                 fidelity: (reportedModel) => this.buildFidelity(options, requestBody, reportedModel),
             });
+            if (streamed.success && !options?.modelOverride) this.tell('text', null);
+            return streamed;
         } finally {
             lifecycle.dispose();
         }

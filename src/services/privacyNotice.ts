@@ -5,6 +5,7 @@
 
 import { PrivacyNoticeModal } from '../ui/modals/PrivacyNoticeModal';
 import type { App } from 'obsidian';
+import { ALL_ADAPTERS } from './adapters/providerRegistry';
 import type { Translations } from '../i18n/types';
 
 let privacyNoticeShownThisSession = false;
@@ -36,18 +37,9 @@ export function markPrivacyNoticeShown(): void {
  * Check if provider is a cloud provider (sends data externally)
  */
 export function isCloudProvider(serviceType: string): boolean {
-    const cloudProviders = [
-        'cloud',
-        'openai',
-        'openai-compatible',
-        'claude',
-        'gemini',
-        'groq',
-        'deepseek',
-        'openrouter',
-        'aliyun',
-    ];
-    return cloudProviders.includes(serviceType.toLowerCase());
+    const type = serviceType.toLowerCase();
+    // The person's own Azure is not outside; everybody else in the list is.
+    return type === 'cloud' || (!type.startsWith('azure-') && (ALL_ADAPTERS as readonly string[]).includes(type));
 }
 
 /**

@@ -18,7 +18,9 @@ import { logger } from '../../utils/logger';
 import { resolveAzureCapability } from '../azure/resolveAzureCapability';
 import { withAzureLease, buildAzureOpenAIDeploymentKey } from '../azure/azureRequestPacer';
 import { pcmBytesToInt16 } from './pcmUtils';
-import type { TtsEngine } from './ttsEngine';
+import type { AiUse } from '../aiHeard';
+import type { AiJobId } from '../aiJobs';
+import type { CheckableTtsEngine } from './ttsEngine';
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
@@ -40,7 +42,7 @@ function makeAzureSpeechError(status: number, body: string): AzureSpeechHttpErro
     return e;
 }
 
-export class AzureSpeechTtsEngine implements TtsEngine {
+export class AzureSpeechTtsEngine implements CheckableTtsEngine {
     readonly providerId = 'azure-openai';
 
     constructor(
@@ -48,6 +50,10 @@ export class AzureSpeechTtsEngine implements TtsEngine {
         private readonly endpoint: string,   // resolved by getSpeechEndpoint (SSOT)
         private readonly model: string,      // tts deployment/model name
     ) {}
+
+    use(job: AiJobId, voice: string): AiUse {
+        return { job, company: this.providerId, address: this.endpoint, model: `${this.model} ${voice}`, key: this.apiKey };
+    }
 
     async synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array> {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');

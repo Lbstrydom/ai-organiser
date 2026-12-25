@@ -1,7 +1,6 @@
 import * as obsidianModule from 'obsidian';
 import { Notice, setIcon, Setting } from 'obsidian';
-import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
-import { labelSearchKey } from '../../services/apiKeyHelpers';
+import { labelTypedKey } from '../../services/apiKeyHelpers';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import type AIOrganiserPlugin from '../../main';
@@ -147,7 +146,7 @@ export abstract class BaseSettingSection {
                 if (!value) return;
                 try {
                     await secretStorage.setSecret(secretId, value);
-                    if (secretId === PLUGIN_SECRET_IDS.EMBEDDING) await labelSearchKey(this.plugin, true);
+                    await labelTypedKey(this.plugin, secretId);
                 } catch (error) {
                     logger.error('Settings', 'A key could not be stored', error);
                     new Notice(formatGuidance(describeError(this.plugin.t, 'key-not-saved')));

@@ -20,6 +20,11 @@ export const EMBEDDING_DEFAULT_MODEL: Record<EmbeddingProvider, string> = {
     'local-onnx': 'Xenova/all-MiniLM-L6-v2'
 };
 
+/** The search model after a change of company: the usual one of the new company, whose service does not know the names of another. */
+export function modelAfterSwitch(from: string, model: string, to: string): string {
+    return from === to && model ? model : EMBEDDING_DEFAULT_MODEL[to as EmbeddingProvider] ?? EMBEDDING_DEFAULT_MODEL.openai;
+}
+
 /**
  * Available embedding models for each provider
  */

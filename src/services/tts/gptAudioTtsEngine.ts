@@ -24,7 +24,9 @@ import { getGptAudioApiKey } from '../apiKeyHelpers';
 import { PROVIDER_ENDPOINT } from '../adapters/providerRegistry';
 import { getCachedModels } from '../adapters/dynamicModelService';
 import { base64ToUint8Array, pcmBytesToInt16 } from './pcmUtils';
-import type { TtsEngine } from './ttsEngine';
+import type { AiUse } from '../aiHeard';
+import type { AiJobId } from '../aiJobs';
+import type { CheckableTtsEngine } from './ttsEngine';
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
@@ -77,13 +79,17 @@ interface GptAudioResponse {
     choices?: Array<{ message?: { audio?: { data?: string } } }>;
 }
 
-export class GptAudioTtsEngine implements TtsEngine {
+export class GptAudioTtsEngine implements CheckableTtsEngine {
     readonly providerId = 'openai-gpt-audio';
 
     constructor(
         private readonly apiKey: string,
         private readonly modelId: string,
     ) {}
+
+    use(job: AiJobId, voice: string): AiUse {
+        return { job, company: 'openai', address: '', model: `${this.modelId} ${voice}`, key: this.apiKey };
+    }
 
     async synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array> {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');

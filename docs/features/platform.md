@@ -176,6 +176,7 @@ Organize by **user mental model**, not technical implementation:
 
 **Settings:** Collapsible sections (10 groups) - Setup → Core → Advanced → Preferences → Config
 ```
+▾ Your AI                  — What works, what is missing, the check           [open by default]
 ▾ AI Provider              — Configure your main LLM provider                [open by default]
 ▸ Specialist Providers     — Dedicated providers for YouTube, PDF, Audio, Flashcards
 ▸ Tagging                  — AI-powered tag generation and management

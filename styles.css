@@ -10094,6 +10094,78 @@
     color: var(--text-error);
 }
 
+.ai-organiser-first-time-tick {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+    min-height: 44px;
+}
+
+/* ── Your AI ─────────────────────────────────────────────────────────────────── */
+
+.ai-organiser-your-ai-job {
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.ai-organiser-your-ai-job .setting-item {
+    border-top: none;
+}
+
+.ai-organiser-your-ai-sign {
+    display: inline-block;
+    width: 1.4em;
+    font-weight: var(--font-semibold);
+}
+
+.ai-organiser-your-ai .is-worked .ai-organiser-your-ai-sign {
+    color: var(--text-success);
+}
+
+.ai-organiser-your-ai .is-failed .ai-organiser-your-ai-sign,
+.ai-organiser-your-ai .is-missing .ai-organiser-your-ai-sign,
+.ai-organiser-your-ai .is-impossible .ai-organiser-your-ai-sign {
+    color: var(--text-error);
+}
+
+.ai-organiser-your-ai-ways {
+    margin: 0 0 var(--size-4-3) var(--size-4-2);
+    padding-left: var(--size-4-3);
+    border-left: 2px solid var(--background-modifier-border);
+}
+
+.ai-organiser-your-ai-way-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--size-4-2);
+    padding-bottom: var(--size-4-2);
+    overflow-wrap: anywhere;
+}
+
+.ai-organiser-your-ai-request textarea {
+    width: 100%;
+}
+
+.is-mobile .ai-organiser-your-ai button,
+.is-mobile .ai-organiser-your-ai input {
+    min-height: 44px;
+}
+
+@media (max-width: 600px) {
+    .ai-organiser-your-ai .setting-item {
+        flex-wrap: wrap;
+    }
+
+    .ai-organiser-your-ai .setting-item-control {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
+
+    .ai-organiser-your-ai-ways {
+        margin-left: 0;
+    }
+}
+
 /* ── Attachment helper (Find embeds) ─────────────────────────────────────────── */
 
 .ai-organiser-embed-scan-banner {

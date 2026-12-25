@@ -445,21 +445,8 @@ export class ContentExtractionService {
             const prompt = buildPdfExtractionPrompt(item.displayName, this.pdfExtractionConfig.language);
 
             // Call LLM with multimodal request
-            const { CloudLLMService } = await import('./cloudService');
-            const cloudService = new CloudLLMService({
-                type: this.pdfExtractionConfig.provider,
-                // Azure-claude carries a resolved vault-local endpoint; the
-                // static providers use their fixed public endpoints.
-                endpoint: this.pdfExtractionConfig.endpoint
-                    ? this.pdfExtractionConfig.endpoint
-                    : this.pdfExtractionConfig.provider === 'claude'
-                        ? 'https://api.anthropic.com/v1/messages'
-                        : 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-                apiKey: this.pdfExtractionConfig.apiKey,
-                modelName: this.pdfExtractionConfig.model,
-                capabilityModel: this.pdfExtractionConfig.capabilityModel,
-                azureClaudeAuthHeader: this.pdfExtractionConfig.azureClaudeAuthHeader
-            }, this.app);
+            const { pdfServiceFor } = await import('./pdfTranslationService');
+            const cloudService = await pdfServiceFor(this.app, this.pdfExtractionConfig);
 
             try {
                 const parts = [

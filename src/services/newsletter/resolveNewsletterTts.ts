@@ -15,13 +15,13 @@
 
 import type AIOrganiserPlugin from '../../main';
 import { isAzureMode } from '../azure/endpointResolver';
-import type { TtsEngine } from '../tts/ttsEngine';
+import type { CheckableTtsEngine } from '../tts/ttsEngine';
 
 export type NewsletterTtsResolution =
     | {
         ok: true;
         /** Pre-built engine (Azure). Absent => the caller builds Gemini from `apiKey`. */
-        engine?: TtsEngine;
+        engine?: CheckableTtsEngine;
         modelId?: string;
         apiKey: string;
     }
@@ -35,7 +35,7 @@ export type NewsletterTtsResolution =
 
 export async function resolveNewsletterTts(plugin: AIOrganiserPlugin): Promise<NewsletterTtsResolution> {
     const settings = plugin.settings;
-    let azureTtsEngine: TtsEngine | undefined;
+    let azureTtsEngine: CheckableTtsEngine | undefined;
     let azureTtsModelId: string | undefined;
     if (isAzureMode(settings)) {
         const { resolveAzureCapability } = await import('../azure/resolveAzureCapability');

@@ -366,9 +366,21 @@ companies, and one line of text per answer (`t.aiJobs`). It holds data and pure 
 - Azure: one address gives the surfaces to try, all of the same resource; only the surface that answered is stored, and the address of another resource is cleared, because the key is not its own. A host that is not Azure is refused before anything is sent.
 - Tests: `aiFailure`, `mainAi`, `firstTimeModal`, `firstSummary`.
 
+## Your AI: what worked, the check and choosing a way
+
+The settings section "Your AI" (`src/ui/settings/YourAiSection.ts`) has one line per job of a feature that is on. "Worked", "filled in, not tested" and "missing" are different answers.
+
+- **What was heard** (`aiHeard.ts`): a service tells `heard(use, failure)` with exactly what its request was made with (job, company, address, model or voice, key). Kept per device under a hash of all of that, never in the settings, so another key or model shows "not tested" by itself. Only a refusal, missing access, credit, model or address takes a success away; a busy or lost connection does not. A job is told only by its own route.
+- **The check** (`aiCheck.ts`): `askOf(plugin, job)` says who would do the job and how to ask; equal requests go out once, two at a time. Where only "ping" can be sent (YouTube, Claude web search, PDFs with a second company) an answer proves the key and not the job, so it gives no tick. Pictures and PDFs of the main AI are not asked. `aiJobsContract.test.ts` compares `askOf` with the real route in every situation, so **a new way needs its `askOf` too**.
+- **An address that is missing in Azure**: the check asks the same resource at its other address with the same key and offers what answered. Never through a gateway, never stored by itself.
+- **Choosing** (`aiChoice.ts`): `prepareWay` asks and stores nothing; `applyWay` stores exactly that proposal through `storeTogether` (`mainAi.ts`: one queue, all or nothing, refused with `ai-settings-changed` when the settings moved on). One key per company in one place; an outside company for a part of Azure only on the person's click.
+- **What to do** (`aiAdvice.ts`, pure): the ways per line, best first, the request for IT (no address, key or name in it) and "Help me choose" of the first-time window.
+- Tests: `aiHeard`, `aiCheck`, `aiChoice`, `aiAdvice`, `yourAi`.
+
 ## Which company a key belongs to
 
 - The search key can be a key of any search company. `labelSearchKey` (`apiKeyHelpers.ts`) stores its company beside it on the device (`EMBEDDING_COMPANY`, with a hash of the key, so a key that an older version writes later counts as unlabelled). It runs at load, when the key is typed and when the keys move out of the settings. `getEmbeddingApiKey` uses the key only for that company; the key is never deleted, so going back works.
+- The keys for recordings (OpenAI or Groq) and for PDFs (Claude or Gemini) carry their company the same way (`labelKeys`, `labelTypedKey`, `SHARED_BOX`) and are handed out only to it.
 - `companyByShape` (`keyCompany.ts`) reads the beginning of a key. It is a hint that only keeps a key back from another company.
 - **`cloudApiKey` is never an Azure key.** With Azure as the main AI its field is not shown, so a key in there is a personal one: `resolvePlainTextKey`, `resolveApiKey` and the move to secret storage leave it alone.
 - Test: `embeddingKeyCompany`.

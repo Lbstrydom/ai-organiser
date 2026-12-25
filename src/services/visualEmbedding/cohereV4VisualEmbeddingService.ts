@@ -26,6 +26,8 @@ import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import { abortableRequestUrl } from '../../utils/abortableRequestUrl';
 import { logger } from '../../utils/logger';
+import { aiFailureOf } from '../aiFailure';
+import { heard, type AiUse } from '../aiHeard';
 import { VISUAL_EMBED_BATCH_SIZE, type EmbeddingBatch, type IVisualEmbeddingService, type VisualBackend } from './types';
 
 const COHERE_NATIVE_URL = 'https://api.cohere.com/v2/embed';
@@ -54,6 +56,12 @@ const foundryResponseSchema = z.object({
 
 type CohereInput = { content: Array<{ type: 'image_url'; image_url: { url: string } } | { type: 'text'; text: string }> };
 
+/** Exactly what turns page pictures into numbers. */
+export function pagePictureUse(cfg: Pick<CohereV4Config, 'backend' | 'endpoint' | 'modelId' | 'apiKey'>): AiUse {
+    const azure = cfg.backend === 'azure-cohere-v4';
+    return { job: 'page-pictures', company: azure ? 'azure' : 'cohere', address: azure ? cfg.endpoint ?? '' : '', model: cfg.modelId, key: cfg.apiKey };
+}
+
 interface RawHttpResult { status: number; json: unknown }
 
 export class CohereV4VisualEmbeddingService implements IVisualEmbeddingService {
@@ -67,7 +75,16 @@ export class CohereV4VisualEmbeddingService implements IVisualEmbeddingService {
         this.modelId = cfg.modelId;
     }
 
-    embedImages(images: Array<{ dataUrl: string }>): Promise<Result<EmbeddingBatch>> {
+    async embedImages(images: Array<{ dataUrl: string }>): Promise<Result<EmbeddingBatch>> {
+        const made = await this.embedPictures(images);
+        // Only pictures that came back as numbers say that it works; a refusal of the picture itself says nothing.
+        const status = made.ok ? 200 : made.error === 'rate-limited' ? 429 : Number(/^http-(\d+)/.exec(made.error)?.[1] ?? 0);
+        const failure = made.ok || !status ? null : aiFailureOf(status);
+        if (made.ok ? images.length > 0 : failure && failure !== 'no-answer') heard(pagePictureUse(this.cfg), failure);
+        return made;
+    }
+
+    private embedPictures(images: Array<{ dataUrl: string }>): Promise<Result<EmbeddingBatch>> {
         if (this.backend === 'azure-cohere-v4') return this.azureEmbedImages(images);
         const inputs: CohereInput[] = images.map((i) => ({ content: [{ type: 'image_url', image_url: { url: i.dataUrl } }] }));
         return this.nativeEmbed(inputs, 'search_document');

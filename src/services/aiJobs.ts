@@ -6,6 +6,7 @@
  * What is not in the list is not available. "Ready" means that everything is filled in, never that it was seen to work.
  */
 import type { AIOrganiserSettings } from '../core/settings';
+import type { FeatureId } from '../core/features';
 import { PLUGIN_SECRET_IDS } from '../core/secretIds';
 import type { Translations } from '../i18n/types';
 import type { AdapterType } from './adapters';
@@ -25,7 +26,8 @@ export type AiCompany = AdapterType | 'voyage' | 'deepgram' | 'tavily' | 'bright
 
 /**
  * What a way needs:
- * `main` it must be the main AI; `key` a key of the company, wherever it was entered; `main-key` the company's key while it is the main AI;
+ * `main` it must be the main AI; `key` a key of the company, wherever it was entered; `main-key` the company's key while it is the main AI
+ * or while no other company of the job has a key entered for it;
  * `own-key` only a key entered for this job; `server` the person's own server; `consent` a yes to the model on this computer.
  * With `ownSecret`, a key entered for this job does as well.
  */
@@ -116,6 +118,19 @@ export function azureSupportFor(job: AiJobId): AzureSupport {
     return by === 'main' || by === 'claude' || by === 'speech' ? 'full' : getCapability(by).support;
 }
 
+/** The name under which the settings say whether Azure or another company does this part; null when there is no such choice. */
+export function azurePartOf(job: AiJobId): AzureCapabilityId | null {
+    const by = IN_AZURE[job];
+    // Search has its own setting for the company.
+    return by === 'main' || by === 'claude' || by === 'speech' || job === 'search' ? null : by;
+}
+
+/** Features that need a job; it is shown while one of them is on. None: always. */
+export const JOB_FEATURES: Readonly<Record<AiJobId, readonly FeatureId[]>> = {
+    text: [], pictures: ['digitisation'], pdf: ['summarize', 'translate'], recordings: ['minutes', 'summarize'], speakers: ['minutes'], youtube: ['summarize'],
+    search: ['semantic-search'], 'read-aloud': ['audio-narration'], podcast: ['newsletter'], 'web-research': ['research'], 'page-pictures': ['visual-search'],
+};
+
 /** Where a job goes while Azure is the main AI: Azure itself, a way outside it, or nowhere, with the reason. */
 export type AzureJobState = { by: 'azure' } | { by: 'outside' } | { by: 'nothing'; reason: AzureUnavailableReason };
 
@@ -128,8 +143,8 @@ export interface AiFacts {
     mainReady: boolean;
     /** Companies with a key that every job may use. */
     companyKeys: ReadonlySet<string>;
-    /** Secret ids of the keys entered for one job. The search key is in here only when it may go to the company that search uses. */
-    ownKeys: ReadonlySet<string>;
+    /** Secret ids of the keys entered for one job, with the company the key is known to belong to, or null. The search key is in here only when it may go to the company that search uses. */
+    ownKeys: ReadonlyMap<string, string | null>;
     /** The person chose their own server for search. */
     ownServerForSearch: boolean;
     builtInAllowed: boolean;
@@ -160,14 +175,16 @@ function allowed(way: AiWay, facts: AiFacts): boolean {
 
 function hasWhatItNeeds(job: AiJobId, way: AiWay, facts: AiFacts): boolean {
     if (way.ownSecret && facts.ownKeys.has(way.ownSecret)) {
-        // One key box for several companies: the key is for the company that is set.
+        // One key box for several companies: the key is for the company it names, else for the one that is set.
         const shared = waysFor(job).some((other) => other !== way && other.ownSecret === way.ownSecret);
-        if (!shared || facts.chosen[job] === way.route) return true;
+        const named = facts.ownKeys.get(way.ownSecret);
+        if (!shared || (named ? named === way.company : facts.chosen[job] === way.route)) return true;
     }
     switch (way.takes) {
         case 'main': return !facts.ownServerIsMain && facts.cloud === way.company && facts.mainReady;
         case 'key': return facts.companyKeys.has(way.company);
-        case 'main-key': return facts.cloud === way.company && facts.companyKeys.has(way.company);
+        case 'main-key': return facts.companyKeys.has(way.company)
+            && (facts.cloud === way.company || !waysFor(job).some((other) => other !== way && other.ownSecret && facts.ownKeys.has(other.ownSecret)));
         case 'server': return job === 'search' ? facts.ownServerForSearch : facts.ownServerIsMain && facts.mainReady;
         case 'consent': return facts.builtInAllowed;
         default: return false;
@@ -207,6 +224,12 @@ const MAKERS: Partial<Record<string, string>> = { claude: 'Anthropic', gemini: '
 export function companyName(company: string, withMaker = false): string {
     const name = (COMPANY_NAMES as Partial<Record<string, string>>)[company] ?? (company.charAt(0).toUpperCase() + company.slice(1));
     return withMaker && MAKERS[company] ? `${name} (${MAKERS[company]})` : name;
+}
+
+/** The name of the main AI in a sentence. */
+export function mainAiName(t: Translations, company: AdapterType | 'own-server'): string {
+    if (company === 'own-server') return t.welcome.thisComputer;
+    return company.startsWith('azure-') ? t.welcome.inAzure.replace('{company}', companyName(company)) : companyName(company, true);
 }
 
 /** One short line for beside a tick or an action: does it work as things are set, and if not, what does it need. In Azure, Azure comes first. */

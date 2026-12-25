@@ -55,8 +55,9 @@ import { MultiSourceModal, MultiSourceModalResult } from '../ui/modals/MultiSour
 import { DocumentExtractionService } from '../services/documentExtractionService';
 import { summarizeText, pluginContext } from '../services/llmFacade';
 import { withBusyIndicator } from '../utils/busyIndicator';
+import type { CloudLLMService } from '../services/cloudService';
 import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey, checkMainProviderConfigured } from '../services/apiKeyHelpers';
-import { getPdfProviderConfig, pdfUsesMainService } from '../services/pdfTranslationService';
+import { getPdfProviderConfig, pdfServiceFor, pdfUsesMainService } from '../services/pdfTranslationService';
 import type { SummaryResultAction } from '../ui/modals/SummaryResultModal';
 import {
     applyNoteEdit,
@@ -2223,12 +2224,9 @@ async function summarizePdfWithLLM(
             };
         }
 
-        // Create a cloud service with the PDF provider config
-        const { CloudLLMService } = await import('../services/cloudService');
-
         // If main provider matches PDF provider, use existing service
         if (pdfUsesMainService(plugin.settings, pdfConfig)) {
-            const cloudService = plugin.llmService as InstanceType<typeof CloudLLMService>;
+            const cloudService = plugin.llmService as CloudLLMService;
             const parts = [
                 { type: 'document' as const, data: pdfContent.base64Data, mediaType: 'application/pdf' },
                 { type: 'text' as const, text: prompt }
@@ -2237,22 +2235,7 @@ async function summarizePdfWithLLM(
             return response;
         }
 
-        // Create temporary service with PDF provider config. Azure-claude uses
-        // the resolved vault-local endpoint; claude/gemini use static endpoints.
-        const pdfCloudService = new CloudLLMService({
-            type: pdfConfig.provider,
-            endpoint: pdfConfig.endpoint
-                ? pdfConfig.endpoint
-                : pdfConfig.provider === 'claude'
-                    ? 'https://api.anthropic.com/v1/messages'
-                    : 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-            apiKey: pdfConfig.apiKey,
-            // `latest-*` sentinels resolve inside CloudLLMService constructor
-            // so newly released Sonnet / Flash variants auto-upgrade.
-            modelName: pdfConfig.model || (pdfConfig.provider === 'claude' ? 'latest-sonnet' : 'latest-flash'),
-            capabilityModel: pdfConfig.capabilityModel,
-            azureClaudeAuthHeader: pdfConfig.azureClaudeAuthHeader
-        }, plugin.app);
+        const pdfCloudService = await pdfServiceFor(plugin.app, pdfConfig);
 
         try {
             const parts = [

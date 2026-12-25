@@ -9,7 +9,8 @@ import {
     EmbeddingResult,
     BatchEmbeddingResult,
     EmbeddingModelInfo,
-    getEmbeddingDimensions
+    getEmbeddingDimensions,
+    statusIn
 } from './types';
 import { logger } from '../../utils/logger';
 
@@ -66,7 +67,7 @@ export class OllamaEmbeddingService implements IEmbeddingService {
 
             if (response.status !== 200) {
                 const error = response.json?.error || `HTTP ${response.status}`;
-                return { success: false, error };
+                return { success: false, error, status: response.status };
             }
 
             const data = response.json;
@@ -91,12 +92,13 @@ export class OllamaEmbeddingService implements IEmbeddingService {
             if (errorMessage.includes('ECONNREFUSED') || errorMessage.includes('fetch')) {
                 return {
                     success: false,
-                    error: 'Ollama not running. Start Ollama with: ollama serve'
+                    error: 'Ollama not running. Start Ollama with: ollama serve',
+                    status: 0,
                 };
             }
 
             logger.error('Search', 'Ollama embedding error:', errorMessage);
-            return { success: false, error: errorMessage };
+            return { success: false, error: errorMessage, status: statusIn(error) };
         }
     }
 
@@ -160,49 +162,6 @@ export class OllamaEmbeddingService implements IEmbeddingService {
             dimensions: this.dimensions,
             maxTokens: 8192 // Most Ollama embedding models support 8192
         };
-    }
-
-    async testConnection(): Promise<{ success: boolean; error?: string }> {
-        try {
-            // First check if Ollama is running
-            const url = `${this.endpoint}/api/tags`;
-            const response = await requestUrl({ url, method: 'GET' });
-
-            if (response.status !== 200) {
-                return { success: false, error: 'Ollama not responding' };
-            }
-
-            // Check if the model is available
-            const models = response.json?.models || [];
-            const hasModel = models.some((m: { name: string }) =>
-                m.name === this.model ||
-                m.name.startsWith(`${this.model}:`)
-            );
-
-            if (!hasModel) {
-                return {
-                    success: false,
-                    error: `Model "${this.model}" not found. Install with: ollama pull ${this.model}`
-                };
-            }
-
-            // Test actual embedding generation
-            const result = await this.generateEmbedding('test');
-            return result.success
-                ? { success: true }
-                : { success: false, error: result.error };
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-
-            if (errorMessage.includes('ECONNREFUSED') || errorMessage.includes('fetch')) {
-                return {
-                    success: false,
-                    error: 'Ollama not running. Start with: ollama serve'
-                };
-            }
-
-            return { success: false, error: errorMessage };
-        }
     }
 
     async dispose(): Promise<void> {

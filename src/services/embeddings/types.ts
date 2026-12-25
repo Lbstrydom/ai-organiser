@@ -3,6 +3,13 @@
  * Defines contracts for embedding generation used by semantic search
  */
 
+/** The status in what `requestUrl` throws; 0 when nothing came back. */
+export function statusIn(error: unknown): number | undefined {
+    const status = (error as { status?: unknown } | null)?.status;
+    if (typeof status === 'number') return status;
+    return error instanceof SyntaxError ? undefined : 0;
+}
+
 /**
  * Structured failure reason on embedding results (D4.2).
  * - `cooldown`  — short-circuited (no network) because a prior 429 set a cooldown window.
@@ -23,6 +30,8 @@ export interface EmbeddingResult {
     error?: string;
     /** Set on failure to classify retry semantics (D4.2). */
     reason?: EmbeddingFailureReason;
+    /** The HTTP status of a refusal; 0 when no reply came. Absent when it was something else. */
+    status?: number;
 }
 
 /**
@@ -84,11 +93,6 @@ export interface IEmbeddingService {
      * Get full model info
      */
     getModelInfo(): EmbeddingModelInfo;
-
-    /**
-     * Test the connection to the embedding provider
-     */
-    testConnection(): Promise<{ success: boolean; error?: string }>;
 
     /**
      * Cleanup resources

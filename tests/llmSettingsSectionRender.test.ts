@@ -217,7 +217,7 @@ describe('other layouts', () => {
         const llm = en.settings.llm;
         expect(all.filter(Boolean)).toEqual([
             llm.setUp, llm.serviceType, llm.cloudProvider, llm.apiKey, llm.modelName, 'Refresh models from provider',
-            llm.connectionTest, llm.localWizard, en.commands.replaceModelName,
+            llm.localWizard, en.commands.replaceModelName,
             `# ${az.advanced}`, llm.apiEndpoint, llm.debugMode,
             `# ${az.usingAzureHeading}`, az.firstMode,
         ]);

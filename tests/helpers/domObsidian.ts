@@ -27,9 +27,24 @@ export function domObsidian(real: object): object {
 /** A `Setting` whose fields are real inputs, for windows that are used through their fields. */
 export class DomSetting {
     settingEl = document.createElement('div');
-    constructor(parent: HTMLElement) { parent.append(this.settingEl); }
-    setName(t: string): this { this.settingEl.append(Object.assign(document.createElement('span'), { textContent: t })); return this; }
-    setDesc(t: string): this { return this.setName(t); }
+    nameEl = document.createElement('span');
+    descEl = document.createElement('span');
+    constructor(parent: HTMLElement) { parent.append(this.settingEl); this.settingEl.className = 'setting-item'; this.settingEl.append(this.nameEl, this.descEl); }
+    setName(t: string): this { this.nameEl.textContent = t; return this; }
+    setDesc(t: string): this { this.descEl.textContent = t; return this; }
+    setDisabled(d: boolean): this { for (const el of Array.from(this.settingEl.querySelectorAll('button, input'))) (el as HTMLButtonElement).disabled = d; return this; }
+    addButton(cb: (c: unknown) => unknown): this {
+        const buttonEl = document.createElement('button');
+        this.settingEl.append(buttonEl);
+        const button = {
+            buttonEl,
+            setButtonText: (t: string) => { buttonEl.textContent = t; return button; },
+            onClick: (fn: () => void) => { buttonEl.addEventListener('click', fn); return button; },
+            setCta: () => { buttonEl.classList.add('mod-cta'); return button; },
+        };
+        cb(button);
+        return this;
+    }
     addText(cb: (c: unknown) => unknown): this {
         const inputEl = document.createElement('input');
         this.settingEl.append(inputEl);
