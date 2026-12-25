@@ -86,7 +86,8 @@ export interface SummaryRun {
 /** The summary of a text failed: say why and what to do, unless the person stopped it. */
 function showSummaryFailure(plugin: AIOrganiserPlugin, run: SummaryRun, response: { error?: string; failure?: AiFailure }): void {
     if (run.signal?.aborted) return;
-    const text = response.failure ? aiFailureText(plugin.t, response.failure) : `Summarization failed: ${response.error || 'Unknown error'}`;
+    // An error without a kind is a text of our own (cut off, a setting that is wrong), which already says what to do.
+    const text = response.failure || !response.error ? aiFailureText(plugin.t, response.failure ?? 'no-answer') : response.error;
     if (run.onFailure) run.onFailure(text);
     else new Notice(text, 12_000);
 }
@@ -2174,7 +2175,8 @@ async function summarizePlainTextAndInsert(
         }
         showSummaryFailure(plugin, run, response);
     } catch (error) {
-        showSummaryFailure(plugin, run, { error: error instanceof Error ? error.message : undefined });
+        logger.error('Summarize', 'The summary could not be made', error);
+        showSummaryFailure(plugin, run, { failure: 'no-answer' });
     }
     return undefined;
 }

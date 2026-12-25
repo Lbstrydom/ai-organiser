@@ -69,6 +69,12 @@ describe('summarizeNote', () => {
         await summarizeNote(w.plugin, w.note, { onFailure });
         expect([shown.length, onFailure.mock.calls.length]).toEqual([0, 1]);
     });
+    it('a thrown error is told as guidance, never as its own text', async () => {
+        const w = world('Words.', async () => { throw new Error('secret detail'); });
+        const onFailure = vi.fn();
+        await summarizeNote(w.plugin, w.note, { onFailure });
+        expect(onFailure.mock.calls).toEqual([[`${en.guidance['ai-no-answer'].message} ${en.guidance['ai-no-answer'].nextStep}`]]);
+    });
     it('without a window of its own the same text is a notice', async () => {
         const w = world('Words.', async () => ({ success: false, error: 'x', failure: 'busy' }));
         await summarizeNote(w.plugin, w.note, {});
