@@ -154,8 +154,6 @@ export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unkno
     if (isBoolean(raw.azureClaudeViaOpenAIGateway)) { settings.azureClaudeViaOpenAIGateway = raw.azureClaudeViaOpenAIGateway; applied.push('azureClaudeViaOpenAIGateway'); }
     if (isRecord(raw.azureCapabilities)) {
         settings.azureCapabilities = raw.azureCapabilities as typeof settings.azureCapabilities;
-        // An imported read aloud choice is deliberate: the old one-time flip must not undo it.
-        if (isRecord(raw.azureCapabilities.tts)) settings.azureTtsSeedV2 = true;
         applied.push('azureCapabilities');
     }
     if (isRecord(raw.azurePerDeploymentRpm)) {

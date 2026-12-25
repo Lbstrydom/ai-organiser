@@ -409,10 +409,10 @@ describe('migrateOldSettings', () => {
             expect(r.azureCapabilities.tts).toEqual({ mode: 'byo' });
         });
 
-        it('non-azure users are untouched by the tts flip (guard stays false)', () => {
+        it('non-azure users are untouched by the tts flip (guard used up)', () => {
             const r = migrateOldSettings({ cloudServiceType: 'claude' })! as any;
             expect(r.azureCapabilities).toEqual({});
-            expect(r.azureTtsSeedV2).toBe(false);
+            expect(r.azureTtsSeedV2).toBe(true);
         });
 
         it('additively seeds speech-* RPM buckets into a populated map ONCE (azureSpeechRpmSeedV1)', () => {

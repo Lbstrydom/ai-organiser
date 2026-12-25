@@ -910,8 +910,7 @@ export interface AIOrganiserSettings {
      *  Global-Standard surfaces (Whisper, /audio/speech, gpt-audio) are refused fail-closed,
      *  never a silent fallback. Default false = backward-compatible legacy behaviour. */
     azureSpeechRequired: boolean;
-    /** One-time guard (default FALSE): flip the historically auto-seeded tts
-     *  capability 'byo' → 'azure' for Azure users now that Azure voice paths exist. */
+    /** One-time guard: the tts row that an older version filled with 'byo' was moved to 'azure'. Set by the first load of every file. */
     azureTtsSeedV2: boolean;
     /** One-time guard (default FALSE): additively seed the `speech-*` op buckets
      *  into an already-populated per-deployment RPM map (azure-audio follow-up). */
@@ -1519,7 +1518,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureSpeechGlossary: [],
     azureSpeechPhraseHints: false,
     azureSpeechRequired: false,
-    azureTtsSeedV2: false,
+    azureTtsSeedV2: true, // a new install has no old row; an older file is changed once in migrateAzureSettings
     azureSpeechRpmSeedV1: false,
     azureDeploymentRpmSeedV2: false,
     azureDeploymentRpmSeedV3: false,
@@ -2824,19 +2823,14 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         seed('tts', { mode: 'azure' });
         seed('youtube', { mode: 'byo' });
 
-        // One-time flip (azure-audio follow-up, user feedback 2026-06-11): rows
-        // auto-seeded 'byo' before the Azure voice paths existed move to 'azure'
-        // so Azure users default to their own resource. A deliberate later 'byo'
-        // is preserved (guard consumed). Default-FALSE guard (azureModelDefaultsV3
-        // pattern) so it can never persist true-without-flip via the merge.
-        if (s.azureTtsSeedV2 !== true) {
-            if (caps.tts?.mode === 'byo') {
-                caps.tts = { mode: 'azure', deployment: caps.tts.deployment };
-            }
-            s.azureTtsSeedV2 = true;
-        }
     }
-    if (typeof s.azureTtsSeedV2 !== 'boolean') s.azureTtsSeedV2 = false;
+    // One-time change: a row that an older version filled with 'byo', before Azure had voices, moves to 'azure'. Done at the first load for
+    // everybody, also while another company is the main AI, so that it can never meet a 'byo' that somebody chooses later.
+    if (s.azureTtsSeedV2 !== true) {
+        const caps = s.azureCapabilities as Record<string, { mode?: string; deployment?: string } | undefined>;
+        if (caps.tts?.mode === 'byo') caps.tts = { mode: 'azure', deployment: caps.tts.deployment };
+        s.azureTtsSeedV2 = true;
+    }
 
     // ── Azure AI Speech (azure-audio-adapters plan) — public-safe empty defaults ──
     // No behaviour change when unset (#18): empty region/endpoint/voice =
