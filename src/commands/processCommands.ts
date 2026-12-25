@@ -1,16 +1,15 @@
 /** The waiting-page command: opens "What's waiting for me" in a tab. Registered only while a feature that feeds it is on. */
-import { Platform } from 'obsidian';
 import { actionName } from '../core/actionRegistry';
 import type AIOrganiserPlugin from '../main';
 import { PROCESS_VIEW_TYPE, ProcessView } from '../ui/views/ProcessView';
 import { isFeatureEnabled } from '../services/featureService';
+import { uncoverWorkspace } from '../ui/utils/uncoverWorkspace';
 import { logger } from '../utils/logger';
 
 /** Show the page: the open one when there is one, a new tab otherwise. Also what the status item does. `at: 'inbox'` brings the inbox strip into view. */
 export function openWaitingPage(plugin: AIOrganiserPlugin, at?: 'inbox' | 'review'): void {
     const { workspace } = plugin.app;
-    // Opened from a long press in the file list of a phone: the list would stay in front of the page
-    if (Platform.isPhone) workspace.leftSplit.collapse();
+    uncoverWorkspace(plugin.app);
     const showInbox = (leaf: { view: unknown }): void => {
         if (at === 'inbox' && leaf.view instanceof ProcessView) leaf.view.showInbox();
         if (at === 'review' && leaf.view instanceof ProcessView) leaf.view.startReview();

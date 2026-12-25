@@ -1,21 +1,21 @@
-/** "What's waiting" from the file list of a phone: the list goes away, so that the page is seen. */
-import { describe, it, expect, vi } from 'vitest';
+/** A row chosen in the file list of a phone or tablet that shows a page: the list goes away, so that the page is seen. */
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Platform } from 'obsidian';
 import { openWaitingPage } from '../src/commands/processCommands';
 
-const world = () => {
+const device = Platform as { isMobile: boolean };
+const world = (list: object = {}) => {
     const collapse = vi.fn(), setViewState = vi.fn(async () => undefined);
-    openWaitingPage({ app: { workspace: { leftSplit: { collapse }, getLeavesOfType: () => [], getLeaf: () => ({ setViewState }) } } } as never);
-    return { collapse, setViewState };
+    openWaitingPage({ app: { workspace: { leftSplit: { collapse, ...list }, getLeavesOfType: () => [], getLeaf: () => ({ setViewState }) } } } as never);
+    expect(setViewState).toHaveBeenCalledTimes(1);
+    return collapse.mock.calls.length;
 };
+afterEach(() => { device.isMobile = false; });
+
 describe('openWaitingPage', () => {
-    it('closes the file list on a phone only', () => {
-        const device = Platform as { isPhone?: boolean };
-        device.isPhone = true;
-        const on = world();
-        expect([on.collapse, on.setViewState].map((f) => f.mock.calls.length)).toEqual([1, 1]);
-        delete device.isPhone;
-        const off = world();
-        expect([off.collapse, off.setViewState].map((f) => f.mock.calls.length)).toEqual([0, 1]);
+    it('puts the file list away on a phone or tablet, unless it is pinned or closed', () => {
+        expect(world()).toBe(0);
+        device.isMobile = true;
+        expect([world(), world({ isPinned: true }), world({ collapsed: true })]).toEqual([1, 0, 0]);
     });
 });
