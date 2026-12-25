@@ -2044,7 +2044,7 @@ async function summarizePlainTextAndInsert(
 
     const promptTemplate = buildSummaryPrompt(promptOptions);
     const prompt = insertContentIntoPrompt(promptTemplate, content);
-    const title = plugin.t.commands.summarize || plugin.t.commands.summarizeSmart || 'Summary';
+    const title = plugin.t.messages.summaryHeading;
 
     const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt, false, run.signal));
     if (run.signal?.aborted) return undefined;
@@ -2065,7 +2065,7 @@ async function summarizePlainTextInChunks(
     userContext?: string,
     run: SummaryRun = {}
 ): Promise<SummaryResultAction | undefined> {
-    const title = plugin.t.commands.summarize || plugin.t.commands.summarizeSmart || 'Summary';
+    const title = plugin.t.messages.summaryHeading;
     const combinedNotice = plugin.t.messages.summaryCombinedFromSections;
 
     const { finalContent } = await withBusyIndicator(plugin, async () => {

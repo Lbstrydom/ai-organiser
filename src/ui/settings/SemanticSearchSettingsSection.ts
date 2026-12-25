@@ -3,9 +3,11 @@ import type AIOrganiserPlugin from '../../main';
 import { BaseSettingSection } from './BaseSettingSection';
 import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, modelAfterSwitch, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { DEFAULT_SETTINGS } from '../../core/settings';
 import { companyName, waysFor } from '../../services/aiJobs';
 import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
 import { renderWholeNotesRow } from './wholeNotesRow';
+import { renderStoppedModelRow } from './stoppedModelRow';
 import { renderOldIndexRow } from './oldIndexRow';
 import { embeddingUnavailableText } from '../../services/embeddings/embeddingUnavailable';
 import { classifyEmbeddingAvailability } from '../../services/embeddings/embeddingServiceFactory';
@@ -219,6 +221,8 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     });
             });
 
+        renderStoppedModelRow(sectionEl, plugin, () => this.settingTab.display());
+
         // local-onnx: show "ready" notice instead of API key/endpoint.
         // audit-caught (M6): gating on the raw provider field alone let this
         // render alongside the not-consented banner above whenever
@@ -323,12 +327,14 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                 .onChange((value) => {
                     plugin.settings.indexAttachmentText = value;
                     void plugin.saveSettings();
+                    this.settingTab.display();
                 }));
-        new Setting(sectionEl)
+        // Everything is read in a new install. Who has a lower limit keeps it, because a higher one sends more, and can raise it here.
+        if (plugin.settings.indexAttachmentText && plugin.settings.maxAttachmentCharsPerNote < DEFAULT_SETTINGS.maxAttachmentCharsPerNote) new Setting(sectionEl)
             .setName(t.settings.semanticSearch.maxAttachmentCharsPerNote.name)
             .setDesc(t.settings.semanticSearch.maxAttachmentCharsPerNote.description)
             .addText(text => text
-                .setPlaceholder('50000')
+                .setPlaceholder(DEFAULT_SETTINGS.maxAttachmentCharsPerNote.toString())
                 .setValue(plugin.settings.maxAttachmentCharsPerNote.toString())
                 .onChange((value) => {
                     const n = parseInt(value, 10);

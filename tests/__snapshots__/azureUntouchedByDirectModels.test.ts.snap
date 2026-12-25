@@ -319,7 +319,7 @@ exports[`Azure is untouched by the direct-Claude model lists > defaults, model l
     "azureSpeechRpmSeedV1": false,
     "azureSpeechVoice": "",
     "azureThrottleDefaultsV2": true,
-    "azureTtsSeedV2": false,
+    "azureTtsSeedV2": true,
     "azureVisualImageProbe": null,
     "azureWhisperDeployment": "",
   },

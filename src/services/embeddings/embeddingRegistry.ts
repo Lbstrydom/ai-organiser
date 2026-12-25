@@ -25,6 +25,14 @@ export function modelAfterSwitch(from: string, model: string, to: string): strin
     return from === to && model ? model : EMBEDDING_DEFAULT_MODEL[to as EmbeddingProvider] ?? EMBEDDING_DEFAULT_MODEL.openai;
 }
 
+/** Search models that their company no longer answers for. */
+const STOPPED_EMBEDDING_MODELS: readonly string[] = ['text-embedding-004'];
+
+/** What takes the place of a stopped search model; null while the model still works. */
+export function presentModelFor(provider: string, model: string): string | null {
+    return STOPPED_EMBEDDING_MODELS.includes(model) ? modelAfterSwitch(provider, '', provider) : null;
+}
+
 /**
  * Available embedding models for each provider
  */

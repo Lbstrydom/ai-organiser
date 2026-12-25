@@ -1717,6 +1717,7 @@ export interface Translations {
         readingPdf: string;
         summaryInserted: string;
         summaryInsertedIn: string;
+        summaryHeading: string;
         readingFile: string;
         savedAsNewNote: string;
         summaryNoteName: string;
@@ -2267,6 +2268,10 @@ export interface Translations {
             clearDesc: string;
             clearButton: string;
             clearConfirm: string;
+            stoppedName: string;
+            stoppedDesc: string;
+            stoppedElsewhere: string;
+            stoppedButton: string;
             wholeNotesName: string;
             wholeNotesDesc: string;
             wholeNotesNone: string;

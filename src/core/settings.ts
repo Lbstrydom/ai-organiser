@@ -949,6 +949,22 @@ function getDefaultTimezone(): string {
     }
 }
 
+/** The Azure model that an older version filled in by itself, and what took its place. */
+const SUPERSEDED_AZURE_DEFAULTS: Readonly<Record<string, string>> = { 'gpt-5.3-chat': 'gpt-5.5', 'claude-opus-4-6': 'claude-opus-4-7' };
+
+/**
+ * Pacing rows that came after the first map; each group is added once to a saved map (`seedRpmRows`) and is part of the map below. 250 requests
+ * a minute is a careful figure: the real quota of a deployment is set by its owner, who edits the row.
+ */
+const RPM_SEED_V2 = { 'claude-sonnet-5-5': 250, 'claude-opus-5-5': 250, 'gpt-6.1-sol': 250 };
+const RPM_SEED_V3 = { 'gpt-6.2-sol': 250 };
+const RPM_SEED_V4 = { 'claude-sonnet-5-6': 250, 'claude-opus-5-6': 250 };
+/**
+ * Azure AI Speech: not deployments, the pacer keys on `speech-<op>` per resource. The quotas are far above these, so they keep speech fast
+ * (never the careful global figure) and still safe.
+ */
+const RPM_SEED_SPEECH = { 'speech-tts': 600, 'speech-fast-transcription': 120 };
+
 /**
  * Sensible default per-deployment RPM map keyed by the STANDARD Azure AI Foundry
  * deployment names, reflecting Azure's typical Standard / Global-Standard tier
@@ -975,29 +991,18 @@ export const DEFAULT_AZURE_DEPLOYMENT_RPM: Record<string, number> = {
     // opts into fast triage later. Older sonnet-4-6/opus-4-7 pins are kept
     // alongside the current sonnet-5/opus-5 ones — a tenant's deployment may
     // still be named after either generation (deployment names are user-chosen).
-    // 250 RPM: the same conservative figure as claude-opus-5-5. A deployment's real request quota is
-    // resource configuration, never derived from a TPM allocation; a tenant with more edits this row.
-    'claude-sonnet-5-6': 250,
-    'claude-opus-5-6': 250,
-    'claude-sonnet-5-5': 250,
-    'claude-opus-5-5': 250,
+    ...RPM_SEED_V4,
+    ...RPM_SEED_V3,
+    ...RPM_SEED_V2,
     'claude-sonnet-5': 200,
     'claude-opus-5': 100,
     'claude-sonnet-4-6': 200,
     'claude-opus-4-7': 100,
     'claude-haiku-4-5': 10,
-    // 250K TPM at the portal's 1 RPM per 1K TPM ratio (DataZone Standard, Sweden Central).
-    'gpt-6.2-sol': 250,
-    'gpt-6.1-sol': 250,
     'gpt-5.5': 100,
     'gpt-5.4-nano': 100,
     'whisper': 3,
-    // Azure AI Speech op buckets (azure-audio) — NOT deployments: the speech pacer
-    // keys on `speech-<op>` per resource. S0 quotas are far above these (real-time
-    // TTS ~200 transactions/sec), so they exist to keep speech FAST by default
-    // (never the conservative 60-RPM global fallback) while staying throttle-safe.
-    'speech-tts': 600,
-    'speech-fast-transcription': 120,
+    ...RPM_SEED_SPEECH,
 };
 
 /**
@@ -1006,12 +1011,12 @@ export const DEFAULT_AZURE_DEPLOYMENT_RPM: Record<string, number> = {
  * deleted later stays deleted, because the guard is consumed). Names are already canonical here.
  */
 function seedRpmRows(
-    s: Record<string, unknown>, isAzureUser: boolean, guard: string, rows: readonly string[],
+    s: Record<string, unknown>, isAzureUser: boolean, guard: string, rows: Readonly<Record<string, number>>,
 ): void {
     if (isAzureUser && s[guard] !== true) {
         const map = s.azurePerDeploymentRpm as Record<string, number> | undefined;
         if (map && typeof map === 'object' && Object.keys(map).length > 0) {
-            for (const k of rows) if (!(k in map)) map[k] = DEFAULT_AZURE_DEPLOYMENT_RPM[k];
+            for (const [k, rpm] of Object.entries(rows)) if (!(k in map)) map[k] = rpm;
         }
         s[guard] = true;
     }
@@ -1034,7 +1039,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     enableTaxonomyGuardrail: true,
     autoAddNovelDisciplines: true,
     maxTags: 5,
-    autoEnsureNoteStructure: true,
+    autoEnsureNoteStructure: false,
     debugMode: false,
     enableWebSummarization: true,
     summaryLength: 'standard',
@@ -1138,7 +1143,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     chunkSize: 2000,                                    // ~500 tokens (char/4 approximation)
     chunkOverlap: 200,                                  // ~50 tokens overlap
     indexAttachmentText: false,                         // Opt-in (azure-capability-completion-v2 Phase 1)
-    maxAttachmentCharsPerNote: 50_000,                  // ~12k tokens of attachment text per note
+    maxAttachmentCharsPerNote: 1_000_000,
     azureVisualImageProbe: null,                        // Probe cache (C3) — null until first probe
     visualEmbeddingDim: 1536,                           // Cohere v4 default output dimension (D2)
     allowVisualSynthesisImages: false,                  // C5 — separate synthesis-image consent
@@ -2130,14 +2135,17 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     }
 
     // Validate the attachment-text cap (azure-capability-completion-v2 Phase 1): coerce to a
-    // finite int in [1000, 1_000_000], else the default. A 0/negative/garbage value would
+    // finite int in [1000, 1_000_000], else the standard this file was made with. A 0/negative/garbage value would
     // otherwise disable or unbound the per-note work cap.
-    if (oldSettings.indexAttachmentText !== undefined || oldSettings.maxAttachmentCharsPerNote !== undefined) {
+    {
         const n = Math.floor(toNumberSafe(oldSettings.maxAttachmentCharsPerNote));
         oldSettings.maxAttachmentCharsPerNote = Number.isFinite(n)
             ? Math.min(1_000_000, Math.max(1000, n))
-            : DEFAULT_SETTINGS.maxAttachmentCharsPerNote;
+            : 50_000;
     }
+
+    // The standard of a file from before 2026-12, which a new install no longer has: the empty sections below a note.
+    if (typeof oldSettings.autoEnsureNoteStructure !== 'boolean') oldSettings.autoEnsureNoteStructure = true;
 
     migrateVisualSearchSettings(oldSettings);
     migrateProtectedAndAttachmentSettings(oldSettings);
@@ -2699,15 +2707,13 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         (typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure')) ||
         s.azureFirstMode === true;
     if (isAzureUserForV3 && s.azureModelDefaultsV3 !== true) {
-        if (s.azureGPTModel === 'gpt-5.3-chat') s.azureGPTModel = 'gpt-5.5';
+        const bump = (o: Record<string, unknown>, field: string, was: string): void => { if (o[field] === was) o[field] = SUPERSEDED_AZURE_DEFAULTS[was]; };
+        bump(s, 'azureGPTModel', 'gpt-5.3-chat');
         // cloudModel defaulted to gpt-5.3-chat on azure-openai only; azure-claude defaulted to a Sonnet.
-        if (s.cloudServiceType === 'azure-openai' && s.cloudModel === 'gpt-5.3-chat') s.cloudModel = 'gpt-5.5';
+        if (s.cloudServiceType === 'azure-openai') bump(s, 'cloudModel', 'gpt-5.3-chat');
         if (isPlainRecord(s.taskModels)) {
             // Only the two heavy tasks ever defaulted to claude-opus-4-6.
-            const tm = s.taskModels;
-            for (const k of ['audit', 'research'] as const) {
-                if (tm[k] === 'claude-opus-4-6') tm[k] = 'claude-opus-4-7';
-            }
+            for (const k of ['audit', 'research']) bump(s.taskModels, k, 'claude-opus-4-6');
         }
         s.azureModelDefaultsV3 = true;
     }
@@ -2730,10 +2736,10 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     // One-time ADDITIVE pacing seeds, oldest first (see seedRpmRows). Speech: vaults seeded before speech
     // existed would pace it at the conservative 60-RPM global fallback. The model rows are pacing only:
     // no default or chosen model moves to them.
-    seedRpmRows(s, isAzureUserForV3, 'azureSpeechRpmSeedV1', ['speech-tts', 'speech-fast-transcription']);
-    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV2', ['claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-6.1-sol']);
-    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV3', ['gpt-6.2-sol']);
-    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV4', ['claude-sonnet-5-6', 'claude-opus-5-6']);
+    seedRpmRows(s, isAzureUserForV3, 'azureSpeechRpmSeedV1', RPM_SEED_SPEECH);
+    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV2', RPM_SEED_V2);
+    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV3', RPM_SEED_V3);
+    seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV4', RPM_SEED_V4);
     s.azureMaxConcurrentRequests = boundedInt(s.azureMaxConcurrentRequests, 4, 1, 10);
     s.azureMaxRpm = boundedInt(s.azureMaxRpm, 60, 1, 600);
     // Per-deployment RPM map: keep only string→finite-positive-int entries (drop blanks/garbage).
