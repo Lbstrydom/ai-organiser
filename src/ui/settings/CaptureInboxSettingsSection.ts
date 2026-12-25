@@ -38,7 +38,7 @@ export class CaptureInboxSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const c = t.captureInbox;
         const s = this.plugin.settings;
-        this.createSectionHeader(c.sectionTitle, 'inbox', 2);
+        this.createSectionHeader(this.plugin.t.features['capture-inbox'].label, 'inbox', 2);
 
         const folders = this.plugin.app.vault.getAllLoadedFiles().filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path);
         renderSetupStatusRow({

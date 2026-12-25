@@ -135,6 +135,19 @@ function subject(t: Translations, settings: AIOrganiserSettings, id: GuideItemId
     }
 }
 
+/** One text where the feature's own description serves; the guide's own only where it does not. */
+function sentenceOf(t: Translations, id: GuideItemId): string {
+    switch (id) {
+        case 'youtube':
+        case 'pdf':
+        case 'note-filing':
+        case 'weekly-rhythm':
+            return t.guide.sentences[id];
+        default:
+            return t.guide.sentences[id] ?? t.features[id].desc;
+    }
+}
+
 /** Every feature switched on, so the steps of a feature that is off are still known. */
 const ALL_ON = Object.fromEntries(FEATURE_REGISTRY.map((f) => [f.id, true]));
 
@@ -181,7 +194,7 @@ export function featureGuide(t: Translations, input: GuideInput): GuideEntry[] {
     const entries = (Object.keys(GUIDE_ITEMS) as GuideItemId[]).map((id) => {
         const thing = subject(t, input.settings, id);
         const { featureId, name, on } = thing;
-        const sentence = t.guide.sentences[id];
+        const sentence = sentenceOf(t, id);
         const computerOnly = featureId !== null && id !== 'youtube' && id !== 'pdf' && desktopOnly(FEATURE_BY_ID[featureId].id);
         return { id, featureId, step: GUIDE_ITEMS[id].step, name, sentence, on, needs: needsOf(t, input, id, thing), computerOnly };
     });

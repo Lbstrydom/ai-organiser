@@ -86,7 +86,7 @@ export class NewsletterSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const nl = t.settings.newsletter;
 
-        this.createSectionHeader(nl?.title || 'Newsletter digest', 'mail', 2);
+        this.createSectionHeader(this.plugin.t.features.newsletter.label, 'mail', 2);
 
         if (nl?.description) {
             this.containerEl.createEl('p', {
@@ -390,29 +390,18 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                         }));
             }
 
-            new Setting(this.containerEl)
-                .setName(nl?.briefCutoffHour || 'Brief day cutoff')
-                .setDesc(nl?.briefCutoffHourDesc || 'Hour when the daily brief rolls over to a new day. Newsletters arriving before this hour are grouped with the previous day.')
-                .addSlider(slider => slider
-                    .setLimits(0, 12, 1)
-                    .setValue(this.plugin.settings.newsletterBriefCutoffHour ?? 6)
-                    .setDynamicTooltip()
-                    .onChange(value => {
-                        this.plugin.settings.newsletterBriefCutoffHour = value;
-                        void this.plugin.saveSettings();
-                    }));
-
-            new Setting(this.containerEl)
-                .setName(nl?.briefCutoffMinute || 'Brief day cutoff (minutes)')
-                .setDesc(nl?.briefCutoffMinuteDesc || 'Minute offset within the cutoff hour, for sub-hour precision (e.g. 7:30).')
-                .addSlider(slider => slider
-                    .setLimits(0, 45, 15)
-                    .setValue(this.plugin.settings.newsletterBriefCutoffMinute ?? 0)
-                    .setDynamicTooltip()
-                    .onChange(value => {
-                        this.plugin.settings.newsletterBriefCutoffMinute = value;
-                        void this.plugin.saveSettings();
-                    }));
+            new Setting(this.containerEl).setName(nl.dayStart).setDesc(nl.dayStartDesc).addDropdown((dropdown) => {
+                const s = this.plugin.settings;
+                const time = (hour: number, minute: number): string => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+                const now = time(s.newsletterBriefCutoffHour ?? 6, s.newsletterBriefCutoffMinute ?? 0);
+                const times = Array.from({ length: 52 }, (_, i) => time(Math.floor(i / 4), (i % 4) * 15));
+                // A time from the settings file that is not on the list stays as it is
+                for (const at of times.includes(now) ? times : [...times, now].sort()) dropdown.addOption(at, at);
+                dropdown.setValue(now).onChange((value) => {
+                    [s.newsletterBriefCutoffHour, s.newsletterBriefCutoffMinute] = value.split(':').map(Number);
+                    void this.plugin.saveSettings();
+                });
+            });
         }
 
         // ── Fetching and storage ────────────────────────────────────

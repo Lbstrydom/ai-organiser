@@ -56,7 +56,7 @@ export class InboxSweepSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const c = t.inboxSweep;
         const s = this.plugin.settings;
-        this.createSectionHeader(c.sectionTitle, 'inbox', 2);
+        this.createSectionHeader(this.plugin.t.features['inbox-sweep'].label, 'inbox', 2);
 
         const folders = this.plugin.app.vault.getAllLoadedFiles().filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path);
         renderSetupStatusRow({

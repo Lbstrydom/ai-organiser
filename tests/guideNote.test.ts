@@ -48,7 +48,7 @@ describe('the guide note', () => {
         expect(text.match(/```mermaid/g)).toHaveLength(1);
         expect(text.match(/^ {4}s\d\["[^"]+"\]$/gm)).toEqual(['    s0["Capture"]', '    s1["Make notes"]', '    s2["Decide"]', '    s3["File"]', '    s4["Find again"]']);
         expect(text).toContain('## Find again');
-        expect(text).toContain('- **Summarize**: ');
+        expect(text).toContain(`- **${en.features.summarize.label}**: `);
         expect(text.startsWith(GUIDE_MARKERS.start)).toBe(true);
     });
 

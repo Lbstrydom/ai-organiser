@@ -330,7 +330,7 @@ export class RelatedNotesView extends ItemView {
 
         // Check prerequisites with detailed messages
         if (!isFeatureEnabled(this.plugin.settings, 'semantic-search')) {
-            this.renderDisabledState('Semantic search is disabled');
+            this.renderDisabledState(this.plugin.t.messages.semanticSearchDisabled);
             return;
         }
 

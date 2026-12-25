@@ -22,7 +22,7 @@ export class GoogleTasksSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const c = t.googleTasks;
         const s = this.plugin.settings;
-        this.createSectionHeader(c.sectionTitle, 'list-checks', 2);
+        this.createSectionHeader(this.plugin.t.features['google-tasks-export'].label, 'list-checks', 2);
 
         const evaluation = evaluateSetup('google-tasks', s, {
             configHash: tasksConfigKey(s.tasksScriptUrl, s.tasksListId),

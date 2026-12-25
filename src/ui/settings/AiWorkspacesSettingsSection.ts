@@ -50,7 +50,7 @@ export class AiWorkspacesSettingsSection extends BaseSettingSection {
         const s = this.plugin.settings;
         // The saver remembers the values as they are NOW as the last saved ones, so it must exist before any handler below can edit them.
         sharingSaverFor(this.plugin);
-        this.createSectionHeader(c.sectionTitle, 'messages-square', 2);
+        this.createSectionHeader(this.plugin.t.features['ai-workspaces'].label, 'messages-square', 2);
         this.containerEl.createEl('p', { text: c.description, cls: 'setting-item-description' });
         const saveSharing = (): void => { void sharingSaverFor(this.plugin).request(); };
         const save = (): void => { this.plugin.saveSettings().catch((e: unknown) => logger.error('AiWorkspaces', 'Could not save the settings', e)); };
