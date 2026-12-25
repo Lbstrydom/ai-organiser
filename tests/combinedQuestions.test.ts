@@ -114,8 +114,10 @@ describe('the question on the page', () => {
         }
     }, 120000);
 
-    it.each(ids)('%s: choosing an answer writes what it stands for and nothing else', async (id) => {
-        const page = await open(id, true);
+    // The two of the meetings page have other answers and rows where recordings are not imported
+    const cases = [...ids.map((id) => [id, true] as const), ['speaking', false] as const, ['look', false] as const];
+    it.each(cases)('%s, recordings %s: choosing an answer writes what it stands for and nothing else', async (id, recordings) => {
+        const page = await open(id, recordings);
         for (const answer of [...QUESTIONS[id](page.plugin.settings)].reverse()) {
             const before = structuredClone(page.plugin.settings);
             await page.question().change!(answer.id);
@@ -127,8 +129,8 @@ describe('the question on the page', () => {
         }
     });
 
-    it.each(ids)('%s: "As I set it below" writes nothing, shows every setting, and each writes its own', async (id) => {
-        const page = await open(id, true);
+    it.each(cases)('%s, recordings %s: "As I set it below" writes nothing, shows every setting, and each writes its own', async (id, recordings) => {
+        const page = await open(id, recordings);
         const before = structuredClone(page.plugin.settings);
         await page.question().change!(OWN);
         await flushRender();
@@ -217,6 +219,37 @@ describe('the question on the page', () => {
         expect(answerOf('sources', page.plugin.settings)).toBe('none');
         expect(page.rows().inert).toBe(false);
         expect(notices).toHaveLength(1);
+    });
+
+    it.each([['authors', ['authors', 'none', 'authors']], ['none', ['authors', 'numbers', 'none']]] as const)('the last of three quick choices stays (%s), and the one in between is never saved', async (last, choices) => {
+        const page = await open('sources', true);
+        const list = page.question();
+        const kept: (string | null)[] = [];
+        let go = (): void => {};
+        vi.mocked(page.plugin.saveSettings).mockImplementation(async () => { kept.push(answerOf('sources', page.plugin.settings)); if (kept.length === 1) await new Promise<void>((yes) => { go = yes; }); });
+        const all: unknown[] = [];
+        for (const choice of choices) { all.push(list.change!(choice)); await flushRender(); }
+        go();
+        await Promise.all(all);
+        await flushRender();
+        expect(kept).toEqual(['authors', last]);
+        expect(page.list()).toBe(last);
+        expect(page.rows().inert).toBe(false);
+    });
+
+    it('opened while a choice is saved, the rows show the new settings', async () => {
+        const page = await open('sources', true);
+        const list = page.question();
+        let go = (): void => {};
+        vi.mocked(page.plugin.saveSettings).mockImplementationOnce(() => new Promise<void>((_, no) => { go = () => no(new Error('full')); }));
+        const choice = list.change!('authors');
+        await flushRender();
+        await list.change!(OWN);
+        go();
+        await choice;
+        await flushRender();
+        expect(page.list()).toBe(OWN);
+        expect(page.control(en.settings.research.citationStyle)!.value).toBe('numeric');
     });
 
     it('where meeting notes are off, the rows of imported recordings stay with them', async () => {

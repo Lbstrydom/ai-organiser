@@ -31,6 +31,8 @@ export function drawQuestion(el: HTMLElement, plugin: AIOrganiserPlugin, tab: AI
     const t = plugin.t.questions;
     const answers: Readonly<Record<string, { name: string; does: string }>> = t[id].answers;
     let list: DropdownComponent | null = null;
+    /** The choice that is being saved or waits for its turn. */
+    let wanted: string | null = null;
     const box = el.createDiv({ cls: 'ai-organiser-question-rows' });
     // The list stays the same element, so that the focus stays on it; what stands under it is drawn again.
     const shown = (): string => (tab.openQuestions.has(id) ? null : answerOf(id, plugin.settings)) ?? OWN;
@@ -40,14 +42,18 @@ export function drawQuestion(el: HTMLElement, plugin: AIOrganiserPlugin, tab: AI
         dropdown.addOption(OWN, t.own.name).setValue(shown()).onChange(async (value) => {
             if (value === OWN) { tab.openQuestions.add(id); show(); return; }
             const answer = QUESTIONS[id](plugin.settings).find((x) => x.id === value);
-            if (!answer || value === shown()) return;
+            if (!answer || value === (wanted ?? shown())) return;
+            wanted = value;
             tab.openQuestions.delete(id);
             // The same settings must not be changed one by one meanwhile: a failure would put them back
             box.inert = true;
             const saved = await saveSettingsOf(plugin, `question:${id}`, answer.sets);
             // The newer choice draws the page when it is done
             if (saved === 'overtaken') return;
+            wanted = null;
             box.inert = false;
+            // Rows that were opened meanwhile show what is stored now
+            box.empty();
             if (saved === 'failed') new Notice(formatGuidance(describeError(plugin.t, 'setting-not-saved')), 8000);
             tab.changed();
         });
