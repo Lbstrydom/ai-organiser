@@ -119,3 +119,52 @@ describe('attaching an external file', () => {
         expect(notify).toHaveBeenCalledWith(expect.stringContaining(en.guidance['attachment-empty'].message));
     });
 });
+
+describe('a chat opened to ask about a file', () => {
+    const pdf = () => createTFile('Docs/a.pdf');
+    it('a question asked while the file is still being read waits for it', async () => {
+        const { handler, ctx } = setup();
+        vi.stubGlobal('document', { querySelector: () => null });
+        let read: (r: unknown) => void = () => undefined;
+        extractText.mockReturnValue(new Promise((r) => { read = r; }));
+        void handler.attachVaultFile(pdf(), ctx, { notify: vi.fn() });
+        const sent = handler.buildPrompt('What does it say?', '', ctx);
+        read({ success: true, text: 'WORDS OF THE PDF' });
+        const { stablePrefix, prompt } = await sent;
+        expect(`${stablePrefix ?? ''}${prompt}`).toContain('WORDS OF THE PDF');
+        vi.unstubAllGlobals();
+    });
+    it('says it when the file cannot be read, and the chat goes on without it', async () => {
+        const { handler, ctx } = setup();
+        extractText.mockResolvedValue({ success: false, error: 'scan' });
+        const notify = vi.fn();
+        await handler.attachVaultFile(pdf(), ctx, { notify });
+        expect(handler.getAttachments()).toHaveLength(0);
+        expect(notify).toHaveBeenCalledWith(expect.stringContaining(readFailed('a.pdf')));
+        // The AI knows that it does not have the file, and no longer once it was read after all
+        expect((await handler.buildPrompt('q', '', ctx)).prompt).toMatch(/could not be read: .*a\.pdf/);
+        handler.onClear();
+        expect((await handler.buildPrompt('q', '', ctx)).prompt).not.toContain('could not be read');
+        await handler.attachVaultFile(pdf(), ctx, { notify });
+        extractText.mockResolvedValue({ success: true, text: 'WORDS' });
+        await handler.attachVaultFile(pdf(), ctx, { notify });
+        expect((await handler.buildPrompt('q', '', ctx)).prompt).not.toContain('could not be read');
+    });
+    it('the same file asked for twice at once is attached once', async () => {
+        const { handler, ctx } = setup();
+        extractText.mockResolvedValue({ success: true, text: 'WORDS' });
+        handler.rerenderContext = vi.fn();
+        await Promise.all([1, 2].map(() => handler.attachVaultFile(pdf(), ctx, { notify: vi.fn() })));
+        expect(handler.getAttachments()).toHaveLength(1);
+    });
+    it('closed while the file is read: nothing opens or shows afterwards', async () => {
+        const { handler, ctx } = setup();
+        const notify = vi.fn();
+        extractText.mockResolvedValue({ success: true, text: 'x'.repeat(10_000_000) });
+        const reading = handler.attachVaultFile(pdf(), ctx, { notify });
+        handler.dispose();
+        await reading;
+        expect(handler.getAttachments()).toHaveLength(0);
+        expect(notify).not.toHaveBeenCalled();
+    });
+});

@@ -103,7 +103,7 @@ describe('menuFactsOf', () => {
 describe('menuPortsFor', () => {
     const host = (a: App): MenuHost => ({
         app: a, settings: DEFAULT_SETTINGS, offered: () => true, label: (id) => id, rolesOf: () => [], knowledgeOf: () => ({ marks: null, namesWaiting: false }), touch: false,
-        runOnFile: vi.fn(), runOpening: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(), stale: vi.fn(),
+        acceptsFile: () => false, runOnFile: vi.fn(), runOpening: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(), stale: vi.fn(),
     });
     it('hands the clicked file and its selection on', () => {
         const other = file('B.md');

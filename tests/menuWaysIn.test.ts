@@ -267,12 +267,12 @@ describe('a note that is not open', () => {
     });
     it('every action on a note has a way to a closed one, or is named here with the reason', () => {
         const STAYS: Record<string, string> = {
-            'insert-onedrive-link': 'goes to the place in the text the person chose', 'insert-related-notes': 'the same', 'edit-mermaid-diagram': 'works on the diagram at the cursor', 'digitise-image': 'works on the picture at the cursor',
+            'insert-onedrive-link': 'goes to the place in the text the person chose', 'insert-related-notes': 'the same', 'edit-mermaid-diagram': 'works on the diagram at the cursor', 'digitise-image': 'works on the picture at the cursor; a picture itself has a handler',
         };
         const without = ACTIONS.filter((d) => {
             const m = d.menu;
             if (!m || m === 'search-only' || m.boundOnly) return false;
-            return (m.scope === 'aware' || (m.scope === 'item' && !m.on?.includes('mp3'))) && !m.opens && !ACTION_TARGET_HANDLERS[d.id]?.file;
+            return (m.scope === 'aware' || (m.scope === 'item' && !m.on?.includes('mp3'))) && !m.opens && (!ACTION_TARGET_HANDLERS[d.id]?.file || !!ACTION_TARGET_HANDLERS[d.id].only);
         }).map((d) => d.id);
         // This one is offered by its feature, bound to the clicked note
         expect(without.filter((id) => id !== 'regenerate-meeting-summary').sort()).toEqual(Object.keys(STAYS).sort());
@@ -316,6 +316,51 @@ describe('a note that is not open', () => {
         }
         expect(w.executed).toEqual([]);
         expect(ran.calls.filter((c) => c.target.kind === 'active')).toEqual([]);
+    });
+});
+
+describe('a file that is no note', () => {
+    const FILES: [string, string[]][] = [
+        ['Files/Report.pdf', [en.pluginMenu.summarizePdf, en.pluginMenu.askAboutPdf]],
+        ['Files/Talk.m4a', [actionName(en, 'create-meeting-minutes'), actionName(en, 'transcribe-audio')]],
+        ['Files/Told.mp3', [actionName(en, 'create-meeting-minutes'), actionName(en, 'transcribe-audio'), actionName(en, 'play-narration')]],
+        ['Files/Board.PNG', [actionName(en, 'digitise-image'), en.sketch.writeOnPicture]],
+    ];
+    const desk = (open: string | null) => world([...NOTES, ...FILES.map(([path]) => ({ path, text: 'x' }))], open);
+    it.each(FILES)('%s: the rows, the same when it is open, when a note is open and when nothing is', (path, rows) => {
+        expect(desk('Note.md').list(path)).toEqual(rows);
+        expect(desk(null).list(path)).toEqual(rows);
+        const open = desk(path);
+        expect(open.list(path)).toEqual(rows);
+        expect(open.star()).toEqual(rows);
+        expect(titles(open.hotkey()).slice(0, rows.length)).toEqual(rows);
+        mobile.isMobile = true;
+        expect(titles(desk('Note.md').phone(path)).slice(0, rows.length)).toEqual(rows);
+    });
+    it.each(FILES)('%s: every action offered runs on that file, and the open note stays where it is', (path) => {
+        let tried = 0;
+        for (const place of ['top', 'groups', 'more'] as const) {
+            const offered = (w: ReturnType<typeof desk>) => { const p = w.planOf(path); return place === 'top' ? p.top : place === 'more' ? p.more : p.groups.flatMap((g) => g.onItem); };
+            for (const { id } of offered(desk('Note.md'))) {
+                const w = desk('Note.md');
+                if (w.boundIds(path).has(id)) continue; // the feature's own item, bound to the file it was asked for
+                tried++;
+                ran.calls.length = 0;
+                void offered(w).find((a) => a.id === id)!.run();
+                expect(ran.calls, id).toEqual([{ id, target: { kind: 'file', file: w.file(path) }, open: w.file('Note.md') }]);
+            }
+        }
+        expect(tried).toBeGreaterThan(0);
+    });
+    it('a canvas gets no action of a note', () => {
+        const w = world([...NOTES, { path: 'Files/Board.canvas', text: '{}' }], 'Note.md');
+        expect(w.planOf('Files/Board.canvas').groups.flatMap((g) => g.onItem)).toEqual([]);
+    });
+    it('a note keeps the names and the ways it has', () => {
+        const w = desk('Note.md');
+        const rows = w.list('Note.md');
+        expect(rows).toContain(actionName(en, 'smart-summarize'));
+        expect(rows).toContain(actionName(en, 'chat-with-ai'));
     });
 });
 

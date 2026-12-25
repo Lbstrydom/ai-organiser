@@ -102,12 +102,13 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
         return { action: { id: def.id, title: ports.label(def), icon: def.icon, run: () => ports.runOpening(def.id), ...(ports.isOpenFile ? {} : { opens: true as const }) }, onItem: true };
     };
 
+    const suits = single && !!menu.on?.some((fact) => ports.facts.has(fact));
+    const onFile = suits && ports.acceptsFile(def.id) ? as(() => ports.runOnFile(def.id), true) : null;
     if (menu.scope === 'aware') {
         if (ports.kind === 'none') return ports.commandReady(def.id) ? as(() => ports.runCommand(def.id, true), false) : null;
-        return onOpen() ?? opening();
+        return onFile ?? onOpen() ?? opening();
     }
-    if (single && menu.on?.some((fact) => ports.facts.has(fact))) {
-        const onFile = ports.acceptsFile(def.id) ? as(() => ports.runOnFile(def.id), true) : null;
+    if (suits) {
         // In the editor the command also sees the selection; elsewhere the file's own handler is the direct route.
         const found = (ports.kind === 'editor' ? onOpen() ?? onFile : onFile ?? onOpen()) ?? opening();
         if (found) return found;

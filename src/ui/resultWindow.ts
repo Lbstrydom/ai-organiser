@@ -34,8 +34,10 @@ export async function showResultOrInsert(
     output: string,
     doInsert: () => Promise<boolean>,
     showPreview: boolean,
-    noticeMessage?: string | (() => string),
+    /** What to say after a write; `null` when `doInsert` says itself where the text went. */
+    noticeMessage?: string | (() => string) | null,
     title?: string,
+    /** What the main button says, when the text does not go to the cursor. */
     insertLabel?: string
 ): Promise<SummaryResultAction | undefined> {
     if (!showPreview) {
@@ -47,7 +49,7 @@ export async function showResultOrInsert(
         if (action === 'discard') return action;
         // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
         if (action === 'cursor' && await doInsert()) {
-            new Notice((typeof noticeMessage === 'function' ? noticeMessage() : noticeMessage) || plugin.t.messages.summaryInserted);
+            if (noticeMessage !== null) new Notice((typeof noticeMessage === 'function' ? noticeMessage() : noticeMessage) || plugin.t.messages.summaryInserted);
             return action;
         }
         if (await copyText(plugin, output)) return 'copy';

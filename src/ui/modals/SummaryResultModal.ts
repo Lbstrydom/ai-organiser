@@ -21,6 +21,7 @@ export class SummaryResultModal extends Modal {
         content: string,
         onAction: (action: SummaryResultAction) => void,
         private readonly title?: string,
+        /** What the main button says, when the summary does not go to the cursor. */
         private readonly insertLabel?: string
     ) {
         super(app);
