@@ -255,6 +255,7 @@ export class YourAiSection extends BaseSettingSection {
         const row = this.list.createDiv({ cls: 'ai-organiser-your-ai-job' });
         const asking = this.asking.has(job);
         const setting = new Setting(row).setName(this.plugin.t.aiJobs.names[job]);
+        setting.nameEl.id = `ai-organiser-your-ai-${job}`;
         setting.descEl.createSpan({ text: asking ? '…' : SIGN[state], cls: 'ai-organiser-your-ai-sign', attr: { 'aria-hidden': 'true' } });
         setting.descEl.createSpan({ text: asking ? t.checking : this.stateText(line) });
         setting.settingEl.addClass(`is-${asking ? 'asking' : state}`);
@@ -304,7 +305,7 @@ export class YourAiSection extends BaseSettingSection {
     private drawWays(row: HTMLElement, line: Line, ways: readonly WayOn[], facts: AiFacts): void {
         const { t } = this;
         const { job } = line;
-        const place = row.createDiv({ cls: 'ai-organiser-your-ai-ways', attr: { role: 'group', 'aria-label': `${t.whatNow} ${this.plugin.t.aiJobs.names[job]}` } });
+        const place = row.createDiv({ cls: 'ai-organiser-your-ai-ways', attr: { role: 'group', 'aria-labelledby': `ai-organiser-your-ai-${job}` } });
         if (facts.azure && facts.strictSound && SOUND.has(job) && !line.answer.now) place.createEl('p', { text: t.strictSound, cls: 'setting-item-description' });
         let more: HTMLElement | null = null;
         let keys = 0;

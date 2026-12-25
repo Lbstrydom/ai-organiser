@@ -58,7 +58,7 @@ function makePlugin(settingsOverrides: Record<string, unknown> = {}): any {
 	};
 	return {
 		settings,
-		secretStorageService: { isAvailable: () => false },
+		secretStorageService: { isAvailable: () => false, getSecret: async () => null },
 	};
 }
 
