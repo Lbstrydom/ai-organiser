@@ -163,6 +163,19 @@ describe('a key that is missing', () => {
         await flush();
         expect(await ui.plugin.secretStorageService.getSecret(PROVIDER_TO_SECRET_ID.openai as string)).toBeNull();
     });
+    it('leaving the job out while its key is asked stores nothing', async () => {
+        const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
+        await ui.press(t.whatNow, ui.row('recordings'));
+        await ui.typeKey(ui.row('recordings'), 'sk-new');
+        let arrive = (_v: unknown): void => undefined;
+        http.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+        await ui.press(t.checkAndUse, ui.row('recordings'));
+        await ui.press(t.leaveOut, ui.row('recordings'));
+        arrive({ status: 200, headers: {}, text: '{}', json: { text: 'x' } });
+        await flush();
+        expect(await ui.plugin.secretStorageService.getSecret(PROVIDER_TO_SECRET_ID.openai as string)).toBeNull();
+        expect(ui.state('recordings')).toContain(t.leftOut);
+    });
     it('a key that is tried while a check runs ends the check: no line stays at "checking"', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
         await ui.press(t.whatNow, ui.row('recordings'));

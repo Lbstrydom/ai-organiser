@@ -1,8 +1,8 @@
 /**
  * Specialist Providers Settings Section
  * Unified section for all feature-specific LLM/API provider configurations.
- * Consolidates YouTube (Gemini), PDF (Claude/Gemini), Audio Transcription (Whisper),
- * and Flashcard (Claude recommended) provider/key configs in one visible place.
+ * Consolidates YouTube (Gemini), PDF (Claude/Gemini) and Audio Transcription (Whisper)
+ * provider/key configs in one visible place.
  */
 
 import { Setting } from 'obsidian';

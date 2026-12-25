@@ -1,3 +1,5 @@
+import { DEFAULT_IMAGE_MAX_DIMENSION, DEFAULT_IMAGE_QUALITY } from './constants';
+
 /**
  * Values the app decides itself. Each was a setting once (see `removedSettings.ts`); where the settings had a range, a limit that only protects
  * stands at the highest value people could choose, so nobody gets less than before.
@@ -6,16 +8,17 @@ export const FIXED = {
     /** The newest fast Gemini watches YouTube videos. */
     youtubeModel: 'latest-flash',
     /** Longest side and JPEG quality of a picture that is sent. */
-    imageMaxDimension: 1536,
-    imageQuality: 0.85,
+    imageMaxDimension: DEFAULT_IMAGE_MAX_DIMENSION,
+    imageQuality: DEFAULT_IMAGE_QUALITY,
     /** Requests to one company Azure at the same time; the limits per minute are separate settings. */
     azureConcurrentRequests: 4,
     /** Drive folder inventory. */
     inventoryMaxFolders: 5000,
     inventoryMaxFiles: 50_000,
     inventoryDeadlineMs: 30 * 60_000,
-    /** Characters of one note that the inbox sweep reads. */
+    /** Characters of one note that the inbox sweep reads at once, and the length from which it holds a note back. */
     sweepChars: 12_000,
+    sweepHoldChars: 20_000,
     /** A capture with fewer words is not complete yet. */
     captureWords: 3,
     /** Quiet time after a change before a live pack is written again. */

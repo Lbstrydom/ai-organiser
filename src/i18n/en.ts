@@ -731,10 +731,6 @@ export const en: Translations = {
                 description: "Folders to skip (one per line)"
             },
             usingTaggingExclusions: "Using tagging exclusions:",
-            maxChunksPerNote: {
-                name: "Max chunks",
-                description: "Per note limit (default: 10)"
-            },
             manageIndexAction: "Manage index",
             manageIndexActionDesc: "Build, update, or clear your semantic search index",
             manageIndexButton: "Manage",
@@ -2212,6 +2208,7 @@ export const en: Translations = {
             clearConfirm: "Clear the semantic search index? You can rebuild it anytime.",
             stoppedName: "This search model has been stopped",
             stoppedDesc: "{company} no longer answers for {old}, so search finds nothing by meaning. {new} takes its place. It needs a new index: the text of all your notes is sent to {company} again.",
+            stoppedCount: "That is {count} note[s] now.",
             stoppedElsewhere: "Do this on a computer: this device does not build the index.",
             stoppedButton: "Change and build again",
             wholeNotesName: "Whole long notes",
@@ -5506,7 +5503,6 @@ export const en: Translations = {
         claudeToldNone: "Claude is not told where to save yet: choose a folder inside My Drive in Google Drive for desktop.",
         autoName: "Check automatically (minutes)",
         autoDesc: "How often to look while Obsidian is open. 0 means only when you choose import from Claude now.",
-        limitsHeading: "Limits",
         statusName: "Status",
         statusNever: "Not run yet.",
         statusRunning: "Importing…",
@@ -7259,7 +7255,7 @@ export const en: Translations = {
             { was: "Max image dimension, image quality", now: "Pictures are made smaller only as far as the AI can still read them." },
             { was: "PNG scale of diagrams", now: "Diagrams are exported at double size, so they stay sharp." },
             { was: "Chat with vault, include metadata", now: "Vault chat is part of semantic search. Note titles and paths are always added." },
-            { was: "Chunk size, chunk overlap", now: "The app divides your notes for search. A size you set before stays in use." },
+            { was: "Chunk size, chunk overlap, max chunks", now: "The app divides your notes for search. A size you set before stays in use." },
             { was: "Embedding dimension of the visual index", now: "The app uses the standard size. A size you set before stays in use." },
             { was: "Smart compaction", now: "Long chats are always shortened by a summary of the older messages." },
             { was: "Polish passes, brand toggle default", now: "These had no effect. On-brand is chosen in the slides window." },

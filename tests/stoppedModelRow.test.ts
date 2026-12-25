@@ -22,7 +22,7 @@ function draw(over: { model?: string; provider?: string; here?: boolean; save?: 
     const plugin = {
         t: en, settings,
         saveSettings: async () => { order.push(`save ${settings.embeddingModel}`); await over.save?.(); },
-        vectorStoreService: { canIndexHere: over.here ?? true, rebuildVault: async () => { order.push('build'); return over.run ? over.run() : { indexed: 7, failed: 0 }; } },
+        vectorStoreService: { canIndexHere: over.here ?? true, notesToIndex: () => Array(312), rebuildVault: async () => { order.push('build'); return over.run ? over.run() : { indexed: 7, failed: 0 }; } },
     };
     renderStoppedModelRow({ createDiv: () => ({}) } as never, plugin as never, () => { order.push('drawn'); });
     return { row: settingRows[0], settings, order };
@@ -40,6 +40,7 @@ describe('the row for a stopped search model', () => {
         const { row, settings, order } = draw();
         expect(row.desc).toContain(`${EMBEDDING_DEFAULT_MODEL.gemini} takes its place`);
         expect(row.desc).toContain('all your notes is sent to');
+        expect(row.desc).toContain('312 notes');
         expect(row.desc).not.toMatch(/[{}]/);
         expect([settings.embeddingModel, order]).toEqual([OLD, []]);
     });

@@ -677,10 +677,6 @@ export interface Translations {
                 description: string;
             };
             usingTaggingExclusions: string;
-            maxChunksPerNote: {
-                name: string;
-                description: string;
-            };
             manageIndexAction: string;
             manageIndexActionDesc: string;
             manageIndexButton: string;
@@ -2177,6 +2173,7 @@ export interface Translations {
             clearConfirm: string;
             stoppedName: string;
             stoppedDesc: string;
+            stoppedCount: string;
             stoppedElsewhere: string;
             stoppedButton: string;
             wholeNotesName: string;
@@ -4767,7 +4764,6 @@ export interface Translations {
         claudeToldNone: string;
         autoName: string;
         autoDesc: string;
-        limitsHeading: string;
         statusName: string;
         statusNever: string;
         statusRunning: string;

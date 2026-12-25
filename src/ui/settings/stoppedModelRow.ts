@@ -22,7 +22,7 @@ export function renderStoppedModelRow(el: HTMLElement, plugin: AIOrganiserPlugin
         row.setDesc(`${said} ${t.stoppedElsewhere}`);
         return;
     }
-    row.setDesc(said).addButton((button) => button.setButtonText(t.stoppedButton).onClick(async () => {
+    row.setDesc(`${said} ${plural(t.stoppedCount, plugin.vectorStoreService.notesToIndex().length)}`).addButton((button) => button.setButtonText(t.stoppedButton).onClick(async () => {
         button.setDisabled(true).setButtonText(plugin.t.messages.buildingIndex);
         try {
             plugin.settings.embeddingModel = present;

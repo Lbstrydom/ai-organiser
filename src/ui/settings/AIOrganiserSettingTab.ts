@@ -82,9 +82,9 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     private expandedBeforeSearch: Set<string> | null = null;
     private searchTimer: number | null = null;
     private noMatchEl: HTMLElement | null = null;
-    /** What the search found that is not on the page (features that are off, settings that are gone). */
     /** Folds inside a section that the search opened; they close when it ends or moves on. */
     private readonly openedFolds: HTMLDetailsElement[] = [];
+    /** What the search found that is not on the page (features that are off, settings that are gone). */
     private asideEl: HTMLElement | null = null;
     /** Sections that were not drawn, because their feature is off. */
     private offSections: string[] = [];

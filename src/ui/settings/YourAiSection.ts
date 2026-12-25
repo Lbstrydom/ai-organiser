@@ -310,6 +310,8 @@ export class YourAiSection extends BaseSettingSection {
     }
 
     private async leaveOut(job: AiJobId, out: boolean): Promise<void> {
+        // A key that is being checked for this job must not be stored after this.
+        if (this.asking.size === 0) this.stop();
         const { settings } = this.plugin;
         const before = settings.aiJobsLeftOut;
         settings.aiJobsLeftOut = [...(before ?? []).filter((other) => other !== job), ...(out ? [job] : [])];

@@ -82,7 +82,7 @@ function resolveLatestSonnetSentinel(requested: string, azure: boolean, chosen?:
 function isDynamicToolRejection(error: unknown): boolean {
     const message = error instanceof Error ? error.message : '';
     return /web_search_20260209|code[_-]execution/i.test(message)
-        && /not supported|unsupported|not available|not enabled/i.test(message);
+        && /not supported|unsupported|not available|not enabled|expected tags|unexpected value/i.test(message);
 }
 
 export class ClaudeWebSearchAdapter implements SearchProvider {
@@ -430,7 +430,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         return parts.join(' ');
     }
 
-    // ═══ STREAMING INTERNALS ═══
+    // ═══ REQUEST INTERNALS ═══
 
     /** Send a non-streaming request and parse the response.
      *
@@ -526,7 +526,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         return key ? headers[key] : undefined;
     }
 
-    /** Build shared request parts (headers, body without messages) for both streaming and non-streaming. */
+    /** Build shared request parts (headers, body without messages). */
     private async buildRequestParts(options?: ClaudeWebSearchOptions): Promise<{ headers: Record<string, string>; body: Record<string, unknown>; apiKey: string }> {
         const apiKey = await this.getApiKey();
         if (!apiKey) throw new Error('Claude API key not configured for web search');

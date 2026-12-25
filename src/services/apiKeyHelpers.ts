@@ -470,7 +470,7 @@ export async function getCohereVisualApiKey(plugin: AIOrganiserPlugin): Promise<
  * violation. Callers in audioNarration combine the returned apiKey
  * with the `LLM_ENHANCEMENT_PROVIDERS` registry entry locally.
  *
- * Per Deepgram v2 lesson: `useMainKeyFallback: false` for both providers.
+ * Per Deepgram v2 lesson: `useMainKeyFallback: false`. Without a key of its own the Gemini enhancer takes the Google key that YouTube uses.
  */
 export async function resolveLlmEnhancementApiKey(
     plugin: AIOrganiserPlugin,

@@ -63,8 +63,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 ### SOLID/DRY Patterns
 
 **Centralized Constants** (`src/core/constants.ts`):
-- `DEFAULT_MAX_DOCUMENT_CHARS = 50000`: Minutes document limit
-- `DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS = 100000`: Multi-source limit
+- `DOCUMENT_CHARS = 100_000` in `src/core/fixedValues.ts`: the limit of one document, for minutes and for several sources
 - `TruncationChoice`: Type alias for 'truncate' | 'full' | 'skip'
 - `OversizedBehavior`: Type alias for 'ask' | 'truncate' | 'full'
 
@@ -79,7 +78,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 
 **Key Patterns**:
 - **DRY Extensions**: All extension checks use constants from `constants.ts`
-- **DRY Limits**: Use `DEFAULT_MAX_DOCUMENT_CHARS` / `DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS`
+- **DRY Limits**: Use `documentChars(own)` from `src/core/fixedValues.ts`
 - **DRY UI Text**: Truncation labels/tooltips via `getTruncationOptions()` helper
 - **DIP**: Modal services injectable via `MinutesModalDependencies` interface
 - **HTTPS Only**: External URLs must use HTTPS (security requirement)

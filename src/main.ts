@@ -420,11 +420,6 @@ export default class AIOrganiserPlugin extends Plugin {
         }
     }
 
-    /**
-     * Save every setting and apply what changed. Rejects only when the settings were NOT written; the caller may then put its own value back.
-     * What is live after that is written once more a moment later, so a short hiccup (a file held by a sync program) loses nothing, also for
-     * the many controls that do not look at the result. Only when that fails too is the person told.
-     */
     /** Take out the settings that the app decides now, but only when their values are safe in the copy. Otherwise the next load tries again. */
     private async dropRemovedSettings(before: Record<string, unknown>, migrated: Record<string, unknown>): Promise<void> {
         const kept = await keepSettingsCopy(this.app.vault.adapter, this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`, before, new Date().toISOString());
@@ -438,6 +433,11 @@ export default class AIOrganiserPlugin extends Plugin {
         carryRemoved(migrated);
     }
 
+    /**
+     * Save every setting and apply what changed. Rejects only when the settings were NOT written; the caller may then put its own value back.
+     * What is live after that is written once more a moment later, so a short hiccup (a file held by a sync program) loses nothing, also for
+     * the many controls that do not look at the result. Only when that fails too is the person told.
+     */
     public async saveSettings(): Promise<void> {
         if (this.saveAgainTimer !== undefined) window.clearTimeout(this.saveAgainTimer);
         try {

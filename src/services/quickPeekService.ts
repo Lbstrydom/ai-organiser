@@ -10,7 +10,6 @@ import { FIXED } from '../core/fixedValues';
 const QUICK_PEEK_MAX_EXTRACT_CHARS = 3000;
 const QUICK_PEEK_FALLBACK_EXCERPT_CHARS = 200;
 
-/** Session-scoped set — each provider key shown at most once per Obsidian session */
 export interface QuickPeekSource {
     detected: DetectedContent;
     triageSummary: string | null;

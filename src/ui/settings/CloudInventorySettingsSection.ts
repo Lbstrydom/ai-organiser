@@ -16,7 +16,7 @@ import { logger } from '../../utils/logger';
 
 /**
  * Drive folder inventory settings: a status row, the paired folders, the script link with a
- * "Test connection" button, and a collapsed Advanced group for the traversal limits.
+ * "Test connection" button.
  */
 export class CloudInventorySettingsSection extends BaseSettingSection {
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {

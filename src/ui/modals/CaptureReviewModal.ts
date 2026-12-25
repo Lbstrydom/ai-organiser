@@ -19,6 +19,7 @@ import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
 import { CAPTURE_TAGGING_FAILED, type CaptureEntry, type CaptureProposal } from '../../services/captureInbox/captureTypes';
+import { FIXED } from '../../core/fixedValues';
 
 const parseTags = (text: string): string[] => text.split(/[,\n]+/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
 
@@ -203,8 +204,7 @@ export class CaptureReviewModal extends Modal {
             contentEl.createEl('p', { text: on ? t.sweepNotSetUp : t.sweepOff, cls: 'ai-organiser-capture-reason' });
             if (on) this.button(contentEl, t.sweepSetupButton, () => { this.close(); this.ctl.openSweepSetup(); });
         } else {
-            const sweepCap = 20_000;
-            if (`${entry.noteText ?? ''}${entry.text ?? ''}`.length > sweepCap) contentEl.createEl('p', { text: t.sweepLongWarning, cls: 'ai-organiser-capture-warning' });
+            if (`${entry.noteText ?? ''}${entry.text ?? ''}`.length > FIXED.sweepHoldChars) contentEl.createEl('p', { text: t.sweepLongWarning, cls: 'ai-organiser-capture-warning' });
             const sweepBtn = this.button(contentEl, t.runSweep, () => { this.close(); void this.ctl.runSweep(); });
             // A capture is held out of the sweep until it is accepted, organised or skipped.
             if (!accepted) {

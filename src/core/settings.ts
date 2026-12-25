@@ -1159,7 +1159,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     enableResearchUsageGuardrails: true,
     researchMonthlyBudgetUsd: 10,
     researchBlockAtLimit: true,
-    // Phase 3: Quality scoring
     // Phase 3: Academic mode
     researchCitationStyle: 'numeric' as const,
     // Phase 3: Vault pre-check

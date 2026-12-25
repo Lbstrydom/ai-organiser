@@ -725,16 +725,19 @@ export class VectorStoreService implements AttachmentConsumer {
         this.saveLater();
     }
 
+    /** The notes that a whole index holds, and so what a rebuild sends. */
+    notesToIndex(): TFile[] {
+        const excluded = this.getEffectiveExcludedFolders();
+        return this.app.vault.getMarkdownFiles().filter(notPeopleFile).filter((file) => !excluded.some((folder: string) => file.path.startsWith(folder)));
+    }
+
     /**
      * Shared indexing loop. Both indexVault() and rebuildVault() use this.
      */
     private async indexAllNotes(epoch: number): Promise<IndexRunResult> {
-        const excludedFolders = this.getEffectiveExcludedFolders();
-        const files = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
         let indexed = 0, failed = 0;
-        for (const file of files) {
+        for (const file of this.notesToIndex()) {
             if (epoch !== this.indexEpoch) return { indexed, failed, stopped: true };
-            if (excludedFolders.some((folder: string) => file.path.startsWith(folder))) continue;
             // Await the queue's per-batch completion (R3-H2) so a rebuild only
             // reports done once every note has actually drained.
             const success = await this.indexNoteInternal(file, true);

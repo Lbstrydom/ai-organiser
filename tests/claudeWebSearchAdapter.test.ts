@@ -442,6 +442,15 @@ describe('ClaudeWebSearchAdapter', () => {
             expect(JSON.parse(mockRequestUrl.mock.calls[1][0].body).messages[0].content).toBe('first');
         });
 
+        it.each([
+            "tools.0: Input tag 'web_search_20260209' found using 'type' does not match any of the expected tags",
+            'Unexpected value(s) `code-execution-web-tools-2026-02-09` for the `anthropic-beta` header',
+        ])('takes this for a refusal of the dynamic tool too: %s', async (message) => {
+            mockRequestUrl.mockResolvedValueOnce({ status: 400, json: { error: { message } } }).mockResolvedValue({ status: 200, json: buildMockResponse() });
+            await adapter.searchAndSynthesize('first');
+            expect([toolOf(0), toolOf(1)]).toEqual(['web_search_20260209', 'web_search_20250305']);
+        });
+
         it('recovers two searches that were refused at the same time', async () => {
             mockRequestUrl
                 .mockResolvedValueOnce(REJECTION)

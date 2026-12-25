@@ -5,7 +5,7 @@
  * Independently testable. Handles search, extraction, synthesis, and session persistence.
  *
  * Phase 3 additions: usage tracking, quality scoring, vault pre-check,
- * perspective decomposition, source metadata, streaming synthesis.
+ * perspective decomposition, source metadata.
  */
 
 import { requestUrl } from 'obsidian';

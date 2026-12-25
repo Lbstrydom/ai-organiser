@@ -17,7 +17,7 @@ const MOUNT_CODES: Record<string, string> = {
     'mount-vault-unverified': 'claude-import-source-invalid',
 };
 
-/** Import from Claude: the Drive folder to read, the vault folder for copies, what Claude is told, the automatic look and limits. */
+/** Import from Claude: the Drive folder to read, the vault folder for copies, what Claude is told, and the automatic look. */
 export class ClaudeImportSettingsSection extends BaseSettingSection {
     private unsubscribe: (() => void) | null = null;
 
@@ -105,8 +105,6 @@ export class ClaudeImportSettingsSection extends BaseSettingSection {
                 }));
 
         this.renderStatus(el);
-
-        el.createEl('h4', { text: t.limitsHeading });
     }
 
     private toldText(): string {

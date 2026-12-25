@@ -13,6 +13,7 @@ import { readAiFacts } from '../../services/aiJobFacts';
 import { answerJob, companyName, jobNeedText, waysFor } from '../../services/aiJobs';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { ResearchUsageService } from '../../services/research/researchUsageService';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 
 export class ResearchSettingsSection extends BaseSettingSection {
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
@@ -95,7 +96,9 @@ export class ResearchSettingsSection extends BaseSettingSection {
                 this.settingTab.revealSubSection('your-ai', 'your-ai');
                 this.settingTab.display();
             }));
-        void readAiFacts(this.plugin).then((facts) => { if (facts.ok) works.setDesc(jobNeedText(this.plugin.t, answerJob('web-research', facts.value))); });
+        void readAiFacts(this.plugin).then((facts) => {
+            works.setDesc(facts.ok ? jobNeedText(this.plugin.t, answerJob('web-research', facts.value)) : formatGuidance(describeError(this.plugin.t, facts.error)));
+        });
 
         // Preferred Sources
         this.containerEl.createEl('h4', { text: rt.preferredSitesHeader || 'Source preferences' });

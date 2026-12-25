@@ -220,6 +220,7 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                     .onChange((value) => {
                         plugin.settings.embeddingModel = value;
                         void plugin.saveSettings();
+                        this.settingTab.display();
                     });
             });
 

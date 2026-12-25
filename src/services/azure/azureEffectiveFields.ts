@@ -67,7 +67,7 @@ const rpmMapKey = (map: Record<string, number> | undefined): string =>
     JSON.stringify(Object.entries(map ?? {}).sort(([a], [b]) => a.localeCompare(b)));
 
 export type AzureAdvancedId =
-    | 'routing' | 'claude-gateway' | 'max-concurrent' | 'max-rpm' | 'deployment-rpm'
+    | 'routing' | 'claude-gateway' | 'max-rpm' | 'deployment-rpm'
     | 'speech-key' | 'max-speakers' | 'in-region-only' | 'youtube' | 'debug';
 
 /** The Azure layout's Advanced controls, in screen order. */
