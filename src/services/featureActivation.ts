@@ -17,7 +17,7 @@ import { RESUME_MAX_AGE_MS, type ResumeIntent } from '../core/resumeIntent';
 import type { StoredTarget } from '../core/actionTarget';
 import type { Availability } from '../core/actionAvailability';
 import { resolveEnable } from './featureService';
-import { leftOutWith } from './wants';
+import { leftOutWith, saving } from './wants';
 
 export type FeatureFlags = Partial<Record<FeatureId, boolean>>;
 
@@ -80,14 +80,13 @@ export interface ActivationHost {
  * snapshot the window showed). On a failed write both are restored in memory and `save-failed`
  * is returned: nothing reloads, nothing is half-saved.
  */
-const activating = new WeakSet<object>();
-
 export async function applyActivation(host: ActivationHost, plan: ActivationPlan, intent?: ResumeIntent): Promise<Result<'saved'>> {
     if (plan.blocked) return err('blocked');
     // Single-flight: a second activation while one is saving is refused, so two rollbacks can
     // never interleave and undo each other.
-    if (activating.has(host)) return err('busy');
-    activating.add(host);
+    const { settings } = host;
+    if (saving.has(settings)) return err('busy');
+    saving.add(settings);
     const prevFlags = { ...host.settings.featureFlags };
     const prevIntent = host.settings.pendingResume;
     const written = { ...resolveEnable(prevFlags, plan.feature).flags };
@@ -110,7 +109,7 @@ export async function applyActivation(host: ActivationHost, plan: ActivationPlan
         }
         return err('save-failed');
     } finally {
-        activating.delete(host);
+        saving.delete(settings);
     }
 }
 

@@ -3,6 +3,7 @@
  * the plan, the single settings write, the reload adapter's failure states, and the one-shot
  * resume offer.
  */
+import { saveWants, type WantId } from '../src/services/wants';
 import { describe, it, expect, vi } from 'vitest';
 import { clearMockNotices, mockNotices } from './mocks/obsidian';
 import { applyActivation, consumePendingResume, planActivation, featureToActivate, featureExists, type ActivationHost } from '../src/services/featureActivation';
@@ -96,6 +97,8 @@ describe('applyActivation — one write for flags and intent', () => {
         const first = applyActivation(h, planActivation(h.settings.featureFlags, 'inbox-sweep', false), intent);
         const second = await applyActivation(h, planActivation(h.settings.featureFlags, 'kindle', false), intent);
         expect(second).toEqual({ ok: false, error: 'busy' });
+        // The ticks of "What do you want to do?" wait as well.
+        expect((await saveWants({ ...h, applyFeatureFlags: vi.fn() } as never, new Set(), new Set(['kindle' as WantId]))).ok).toBe(false);
         release();
         expect((await first).ok).toBe(true);
         expect(h.settings.featureFlags.kindle).toBeUndefined();

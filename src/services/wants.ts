@@ -112,9 +112,10 @@ export interface WantHost {
     applyFeatureFlags(flags: Flags): Promise<void>;
 }
 
-/** Store the changed ticks in one write, worked out from the settings of this moment. A failed write leaves them as they were. */
-const saving = new WeakSet<object>();
+/** Settings with a change of features being stored: the ticks and the activation window wait for each other. */
+export const saving = new WeakSet<object>();
 
+/** Store the changed ticks in one write, worked out from the settings of this moment. A failed write leaves them as they were. */
 export async function saveWants(host: WantHost, before: ReadonlySet<WantId>, after: ReadonlySet<WantId>): Promise<Result<'same' | 'saved' | 'reload'>> {
     const { settings } = host;
     if (WANT_IDS.every((id) => before.has(id) === after.has(id))) return ok('same');

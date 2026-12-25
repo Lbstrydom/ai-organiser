@@ -425,6 +425,8 @@ describe('ResearchUsageService', () => {
     it.each([
         ['without totals', {}],
         ['with a negative total', { totals: { estimatedUsd: -100, operations: 5 }, byProvider: {} }],
+        ['without a month', { month: undefined, totals: { estimatedUsd: 1, operations: 5 }, byProvider: {} }],
+        ['with a day whose count is no number', { totals: { estimatedUsd: 1, operations: 5 }, byProvider: {}, dailyCounts: { '2026-01-01': { 'brightdata-serp': 'x' } } }],
         ['with a day that is no record', { totals: { estimatedUsd: 1, operations: 5 }, byProvider: {}, dailyCounts: { '2026-01-01': 1 } }],
         ['with a company that is no record', { totals: { estimatedUsd: 1, operations: 5 }, byProvider: { 'brightdata-serp': 7 } }],
     ])('starts afresh from a file %s, and keeps the old one aside', async (_name, content) => {
@@ -448,6 +450,15 @@ describe('ResearchUsageService', () => {
         expect(service.getLedger().totals.operations).toBe(7);
         expect(service.getLedger().byProvider['brightdata-serp'].count).toBe(2);
         expect(mockApp.vault.modify).toHaveBeenCalledTimes(1);
+    });
+
+    it('a broken file that cannot be kept aside is not written over', async () => {
+        mockApp.vault.getAbstractFileByPath.mockReturnValue(new TFile());
+        mockApp.vault.read.mockResolvedValue('{ broken');
+        mockApp.vault.rename.mockRejectedValue(new Error('locked'));
+        await new ResearchUsageService(mockApp, settings).recordOperation('brightdata-serp');
+        expect(mockApp.vault.modify).not.toHaveBeenCalled();
+        expect(mockApp.vault.rename.mock.calls[0][1]).toMatch(/\.bak-\d+$/);
     });
 
     // Obsidian stayed open from one month into the next: the service is loaded, and nothing paid was asked in the new month yet.

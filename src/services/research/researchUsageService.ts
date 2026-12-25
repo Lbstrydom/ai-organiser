@@ -47,11 +47,11 @@ function getTodayKey(): string {
 const isCount = (n: unknown): boolean => typeof n === 'number' && n >= 0 && Number.isFinite(n);
 
 function isLedger(value: unknown): value is UsageLedger {
-    const { version, totals, byProvider, dailyCounts } = (value ?? {}) as Partial<UsageLedger>;
-    return isCount(version) && version !== 0 && isCount(totals?.estimatedUsd) && isCount(totals?.operations)
+    const { version, month, totals, byProvider, dailyCounts } = (value ?? {}) as Partial<UsageLedger>;
+    return isCount(version) && version !== 0 && typeof month === 'string' && /^\d{4}-\d{2}$/.test(month) && isCount(totals?.estimatedUsd) && isCount(totals?.operations)
         && typeof byProvider === 'object' && byProvider !== null
         && Object.values(byProvider).every((entry: UsageLedger['byProvider'][string] | null) => isCount(entry?.count) && isCount(entry?.estimatedUsd))
-        && Object.values(dailyCounts ?? {}).every((day: unknown) => typeof day === 'object' && day !== null);
+        && Object.values(dailyCounts ?? {}).every((day: unknown) => typeof day === 'object' && day !== null && !Array.isArray(day) && Object.values(day).every(isCount));
 }
 
 /** What the file holds and what was counted while it could not be read. */
@@ -207,11 +207,17 @@ export class ResearchUsageService {
 
     // ═══ PRIVATE ═══
 
-    /** Keeps the broken file aside. When that cannot be done (one is there already), counting starts afresh all the same. */
-    private async setAside(file: TFile): Promise<UsageLedger> {
+    /** Keeps the broken file aside, beside an older one; null when that cannot be done, so that nothing is written over it. */
+    private async setAside(file: TFile): Promise<UsageLedger | null> {
         logger.warn('Research', 'Research usage ledger malformed, creating backup and starting fresh');
-        await this.app.vault.rename(file, this.filePath + '.bak').catch(() => logger.warn('Research', 'The malformed ledger could not be kept aside'));
-        return createEmptyLedger();
+        const aside = this.filePath + '.bak';
+        try {
+            await this.app.vault.rename(file, this.app.vault.getAbstractFileByPath(aside) ? `${aside}-${Date.now()}` : aside);
+            return createEmptyLedger();
+        } catch {
+            logger.warn('Research', 'The malformed ledger could not be kept aside');
+            return null;
+        }
     }
 
     /** Load ledger from disk; null when the file is there and cannot be read now. Handles malformed files gracefully (AD-11). */
