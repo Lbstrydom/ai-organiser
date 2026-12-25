@@ -13,20 +13,31 @@ import { actionName } from '../../core/actionRegistry';
 import { applyActivation, featureToActivate, planActivation, type ActivationPlan } from '../../services/featureActivation';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { isGuideItem, OWN_WINDOW_GOES_ON, setUpSteps } from '../../services/guide/setUpSteps';
 import type { FeatureId } from '../../core/features';
+
+export type ResumeInstead = { readonly kind: 'job'; readonly jobId: string } | { readonly kind: 'guide'; readonly id: string };
+
+/** Load AI Organiser again after a saved change that adds commands. */
+export function reloadWithFeature(plugin: AIOrganiserPlugin): void {
+    const { t } = plugin;
+    plugin.featureReloadPending = true;
+    const reload = reloadSelf(plugin.app, plugin.manifest.id, formatGuidance(describeError(t, 'activation-reenable-failed')));
+    if (!reload.ok) new Notice(formatGuidance(describeError(t, reload.error)), 0);
+}
 
 export class FeatureActivationModal extends Modal {
     private busy = false;
 
-    /** `resumeJobId`: after the reload, offer this job instead of the action. */
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly actionId: string, private readonly resumeJobId?: string) {
+    /** `what`: the feature, or the feature of this action. `resume`: what comes after the reload; omitted, the action is offered. */
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly what: string | { readonly feature: FeatureId }, private readonly resume?: ResumeInstead) {
         super(app);
     }
 
     onOpen(): void {
         const t = this.plugin.t;
         const a = t.activation;
-        const feature = featureToActivate(this.actionId);
+        const feature = typeof this.what === 'string' ? featureToActivate(this.what) : this.what.feature;
         if (!feature) { this.close(); return; }
         const plan = planActivation(this.plugin.settings.featureFlags, feature, Platform.isMobile, this.plugin.settings);
         const label = (id: FeatureId): string => t.features[id].label;
@@ -39,9 +50,8 @@ export class FeatureActivationModal extends Modal {
 
         this.section(a.addsHeading, plan.adds.map((d) => actionName(t, d.id)));
         if (plan.also.length > 0) this.section(a.alsoHeading, plan.also.map(label));
-        this.section(a.setupHeading, plan.setup.length > 0
-            ? plan.setup.map((d) => a.setupStep.replace('{action}', actionName(t, d.id)))
-            : [a.setupNone]);
+        const left = this.stepsLeft(plan);
+        this.section(a.setupHeading, left.length > 0 ? left : [a.setupNone]);
 
         if (plan.blocked === 'desktop-only') {
             contentEl.createEl('p', { cls: 'mod-warning', text: a.desktopOnly.replace('{feature}', label(feature)) });
@@ -59,6 +69,16 @@ export class FeatureActivationModal extends Modal {
         }
     }
 
+    /** What is still to do once it is on: the steps of the feature guide, and the set-up action where those steps cannot tell. */
+    private stepsLeft(plan: ActivationPlan): string[] {
+        const { t, settings, aiFacts } = this.plugin;
+        const steps = isGuideItem(plan.feature)
+            ? setUpSteps(t, { settings: { ...settings, featureFlags: plan.flags }, facts: aiFacts.current() }, plan.feature).steps.filter((s) => !s.done).map((s) => s.name)
+            : [];
+        if (isGuideItem(plan.feature) && (steps.length > 0 || !OWN_WINDOW_GOES_ON.has(plan.feature))) return steps;
+        return plan.setup.map((d) => t.activation.setupStep.replace('{action}', () => actionName(t, d.id)));
+    }
+
     private section(heading: string, items: readonly string[]): void {
         const block = this.contentEl.createDiv({ cls: 'ai-organiser-activation-section' });
         block.createEl('h4', { text: heading });
@@ -71,20 +91,16 @@ export class FeatureActivationModal extends Modal {
         this.busy = true;
         const t = this.plugin.t;
         button.setDisabled(true).setButtonText(t.activation.busy);
-        const saved = await applyActivation(this.plugin, plan, this.resumeJobId
-            ? { v: 1, kind: 'job', jobId: this.resumeJobId, createdAt: Date.now() }
-            : { v: 1, kind: 'action', commandId: this.actionId, createdAt: Date.now() });
+        const next = this.resume ?? (typeof this.what === 'string' ? { kind: 'action' as const, commandId: this.what } : null);
+        const saved = await applyActivation(this.plugin, plan, next ? { v: 1, createdAt: Date.now(), ...next } : undefined);
         if (!saved.ok) {
             this.busy = false;
             button.setDisabled(false).setButtonText(t.activation.turnOn);
             new Notice(t.features.saveError, 6000);
             return;
         }
-        this.plugin.featureReloadPending = true;
         this.close();
-        const reenableFailed = formatGuidance(describeError(t, 'activation-reenable-failed'));
-        const reload = reloadSelf(this.app, this.plugin.manifest.id, reenableFailed);
-        if (!reload.ok) new Notice(formatGuidance(describeError(t, reload.error)), 0);
+        reloadWithFeature(this.plugin);
     }
 
     onClose(): void {

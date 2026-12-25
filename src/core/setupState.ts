@@ -95,7 +95,7 @@ export function evaluateScriptCompat(reported: ScriptReport | null | undefined, 
 /** Runtime inputs the pure evaluator needs. Every field is optional: absent means "not observed". */
 export interface SetupObservations {
     /** Normalised paths of vault folders that currently exist. When absent, folder checks are skipped. */
-    existingFolders?: ReadonlySet<string>;
+    existingFolders?: Pick<ReadonlySet<string>, 'has'>;
     /** Hash of the current configuration; a connection test for a different hash is stale. */
     configHash?: string;
     connection?: ConnectionObservation | null;

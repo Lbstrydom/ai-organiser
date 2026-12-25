@@ -5,6 +5,7 @@ export function domObsidian(real: object): object {
     class DomModal {
         contentEl = document.createElement('div');
         modalEl = document.createElement('div');
+        containerEl = this.modalEl;
         titleEl = document.createElement('h2');
         constructor(public app: unknown) {}
         setTitle(t: string): void { this.modalEl.setAttribute('data-title', t); }
@@ -21,7 +22,12 @@ export function domObsidian(real: object): object {
         setCta(): this { this.buttonEl.classList.add('mod-cta'); return this; }
         setDisabled(d: boolean): this { this.buttonEl.disabled = d; return this; }
     }
-    return { ...real, ButtonComponent, requestUrl: vi.fn(), Modal: DomModal, setIcon: vi.fn(), setTooltip: vi.fn() };
+    class Component {
+        private ends: (() => void)[] = [];
+        register(fn: () => void): void { this.ends.push(fn); }
+        unload(): void { for (const fn of this.ends.splice(0)) fn(); }
+    }
+    return { ...real, Component, ButtonComponent, requestUrl: vi.fn(), Modal: DomModal, setIcon: vi.fn(), setTooltip: vi.fn() };
 }
 
 /** A `Setting` whose fields are real inputs, for windows that are used through their fields. */

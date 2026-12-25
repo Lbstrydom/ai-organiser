@@ -2,7 +2,7 @@
  * The note "What AI Organiser can do", written only when the person asks for it. Its text is one owned block: what the person
  * writes outside it is never touched. No AI call, no network, no key or setting value, nothing about the person's notes.
  */
-import { TFile, TFolder } from 'obsidian';
+import { TFile, type Vault } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { assertWritable } from '../../core/protectedPaths';
 import { err, ok, type Result } from '../../core/result';
@@ -18,6 +18,12 @@ import { featureGuide, guideStatus, GUIDE_FLOW, GUIDE_STEPS, type GuideEntry } f
 export const GUIDE_MARKERS: BlockMarkers = { start: '<!-- aio:guide -->', end: '<!-- /aio:guide -->', nestedPrefixes: ['<!-- aio:guide', '<!-- /aio:guide'] };
 
 export const guideNotePath = (plugin: AIOrganiserPlugin): string => `${getEffectiveOutputRoot(plugin.settings)}/${plugin.t.guide.title}.md`;
+
+/** Whether a folder exists, as the guide asks it. The list is made at the first question: with no folder chosen in the settings, never. */
+export function foldersOf(vault: Vault): Pick<ReadonlySet<string>, 'has'> {
+    let known: ReadonlySet<string> | null = null;
+    return { has: (path) => (known ??= toFolderSet(vault.getAllFolders(true).map((f) => f.path))).has(path) };
+}
 
 /** The block's text: a short intro, the flow, then one line per thing under each step. */
 export function renderGuideBlock(t: Translations, entries: readonly GuideEntry[], command: string): string {
@@ -70,8 +76,7 @@ export async function writeGuideNote(plugin: AIOrganiserPlugin, command: string)
     const path = guideNotePath(plugin);
     try {
         const facts = await readAiFacts(plugin);
-        const folders = vault.getAllLoadedFiles().filter((f) => f instanceof TFolder).map((f) => f.path);
-        const entries = featureGuide(plugin.t, { settings: plugin.settings, facts: facts.ok ? facts.value : null, existingFolders: toFolderSet(folders) });
+        const entries = featureGuide(plugin.t, { settings: plugin.settings, facts: facts.ok ? facts.value : null, existingFolders: foldersOf(vault) });
         const block = renderGuideBlock(plugin.t, entries, command);
 
         let file = vault.getAbstractFileByPath(path);

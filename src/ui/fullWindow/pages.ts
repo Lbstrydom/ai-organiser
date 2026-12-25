@@ -7,6 +7,8 @@ import { GUIDE_ACTION, allFormsOf, entriesOf, entryById, formsNow, type ActionEn
 import { TO_START_ELSE, TO_START_WITH, favouriteIds } from '../../core/favourites';
 import { featureToActivate } from '../../services/featureActivation';
 import { sentences } from '../../utils/smallHelpers';
+import { guideStatus, type GuideEntry, type GuideItemId } from '../../services/guide/featureGuide';
+import { FIRST_ACTION } from '../../services/guide/setUpSteps';
 import type { ContextRow, PickerCommand, WindowModel } from './windowModel';
 
 /** `home` is what a narrow window opens with; `more` is the rest of its rows for the open thing. */
@@ -77,10 +79,7 @@ export function pageRows(page: PageId, m: WindowModel): WindowPart[] {
         case 'note': return [...noteRows(m), ...(m.context?.rows.length ? restRows(m) : favouriteRows(m))];
         case 'more': return restRows(m);
         case 'favourites': return favouriteRows(m);
-        case 'off': {
-            const parts = PLACES.flatMap((p) => some(placeName(m, p.id), offRows(m, p.id)));
-            return [...some(null, [row(m.actions.get(GUIDE_ACTION)!)]), ...(parts.length > 0 ? parts : [{ title: null, rows: [], text: m.t.pluginMenu.window.allOn }])];
-        }
+        case 'off': return guideRows(m);
         default: return some(null, m.jobs.map((command) => ({ command })));
     }
 }
@@ -182,6 +181,40 @@ function offRows(m: WindowModel, id: PlaceId): WindowRow[] {
     }
     return rows;
 }
+
+/** Where the things of the guide stand that are no card of a place. */
+const GUIDE_PLACES: Readonly<Partial<Record<GuideItemId, PlaceId>>> = { 'visual-search': 'ask', 'folder-holds': 'files', 'note-filing': 'tasks', 'weekly-rhythm': 'tasks' };
+const FITS_SHOWN = 3;
+
+export function placeOfGuide({ id, featureId }: GuideEntry): PlaceId | undefined {
+    return GUIDE_PLACES[id] ?? PLACES.find((p) => p.cards.some((c) => c.feature === featureId))?.id;
+}
+
+/** The guide note, then each thing that is off or still needs something: what fits the notes first, the rest by place. */
+function guideRows(m: WindowModel): WindowPart[] {
+    const { entries, fits } = m.guide();
+    const open = entries.filter((e) => !e.on || e.needs.length > 0);
+    const first = open.filter((e) => fits.has(e.id) && !(e.computerOnly && m.isMobile)).slice(0, FITS_SHOWN);
+    const rest = open.filter((e) => !first.includes(e));
+    const rows = (of: readonly GuideEntry[]): WindowRow[] => of.map((e) => ({ command: guideCommand(m, e) }));
+    return [
+        ...some(null, [row(m.actions.get(GUIDE_ACTION)!)]),
+        ...some(m.t.guide.setUp.fits, rows(first)),
+        ...PLACES.flatMap((p) => some(placeName(m, p.id), rows(rest.filter((e) => placeOfGuide(e) === p.id)))),
+        ...(open.length > 0 ? [] : [{ title: null, rows: [], text: m.t.pluginMenu.window.allOn }]),
+    ];
+}
+
+function guideCommand(m: WindowModel, e: GuideEntry): PickerCommand {
+    const action = FIRST_ACTION[e.id];
+    const elsewhere = e.computerOnly && m.isMobile;
+    return {
+        id: `guide:${e.id}`, name: e.name, icon: GUIDE_ICONS[e.id] ?? (action ? m.actions.get(action)!.icon : 'circle-plus'),
+        description: e.sentence, need: guideStatus(m.t, e), callback: () => m.onSetUp(e.id),
+        ...(elsewhere ? { platform: 'desktop' as const } : { does: m.t.guide.setUp.setUp }),
+    };
+}
+const GUIDE_ICONS: Readonly<Partial<Record<GuideItemId, string>>> = { 'cloud-offload': 'cloud-upload', 'folder-holds': 'lock', pdf: 'file-text', youtube: 'video', 'visual-search': 'image' };
 
 /** An action of a feature that is off says what it takes to have it. */
 export function offCommand(m: WindowModel, command: PickerCommand): PickerCommand {

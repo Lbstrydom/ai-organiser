@@ -5,9 +5,10 @@ import type { FeatureId } from '../src/core/features';
 import { PLACES } from '../src/core/settingsPlaces';
 import { ENTRIES, allFormsOf, WITHOUT_ENTRY } from '../src/core/actionEntries';
 import { ACTIONS } from '../src/core/actionRegistry';
-import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
+import { featureGuide, type GuideItemId } from '../src/services/guide/featureGuide';
 import { isFeatureEnabled } from '../src/services/featureService';
-import { NAV_PAGES, pageRows, type PageId } from '../src/ui/fullWindow/pages';
+import { NAV_PAGES, pageRows, placeOfGuide, type PageId, type WindowPart } from '../src/ui/fullWindow/pages';
 import { actionChoices, type WindowModel } from '../src/ui/fullWindow/windowModel';
 import { ALL_OWN, about, idsOf, namesOf, rowsOf, windowOf } from './helpers/windowFixtures';
 
@@ -124,30 +125,62 @@ describe('favourites', () => {
 });
 
 describe('more you can do', () => {
-    it('has what is off, by place, and nothing that is on', () => {
-        const m = windowOf({ isEnabled: (f) => isFeatureEnabled(DEFAULT_SETTINGS, f) });
-        const [guide, ...parts] = pageRows('off', m);
-        expect(guide.rows.map((r) => r.command.id)).toEqual(['open-feature-guide']);
+    const page = (settings: AIOrganiserSettings, fits: GuideItemId[] = []) => () => ({ entries: featureGuide(en, { settings, facts: null }), fits: new Set(fits) });
+    const fresh = structuredClone(DEFAULT_SETTINGS);
+    const guideIds = (parts: readonly WindowPart[]): string[] => parts.flatMap((p) => p.rows).map((r) => r.command.id).filter((id) => id.startsWith('guide:'));
+    it('has each thing that is off or needs something once, by place, and nothing that is complete', () => {
+        const parts = pageRows('off', windowOf({ guide: page(fresh) }));
+        const open = page(fresh)().entries.filter((e) => !e.on || e.needs.length > 0).map((e) => `guide:${e.id}`);
+        expect(open.length).toBeGreaterThan(20);
+        expect(guideIds(parts).sort()).toEqual(open.sort());
         const order = PLACES.map((p) => en.settingsPages.pages[p.id].name);
-        expect(parts.map((p) => order.indexOf(p.title!))).toEqual(parts.map((p) => order.indexOf(p.title!)).sort((a, b) => a - b));
-        for (const r of parts.flatMap((p) => p.rows)) expect(r.command.featureOff, r.command.id).toBe(true);
-        expect(pageRows('off', windowOf()).slice(1)).toEqual([{ title: null, rows: [], text: w.allOn }]);
+        const titles = parts.slice(1).map((p) => order.indexOf(p.title!));
+        expect(titles).toEqual([...titles].sort((x, y) => x - y));
+        expect(titles).not.toContain(-1);
     });
-    it('starts with the guide, which runs its own command, also when everything or nothing is on', () => {
-        for (const on of [true, false]) {
+    it('every thing of the guide has a place', () => {
+        for (const e of page(fresh)().entries) expect(placeOfGuide(e), e.id).toBeDefined();
+    });
+    it('says what it is, what it needs and what choosing it does, and opens its steps', () => {
+        const onSetUp = vi.fn(), execute = vi.fn();
+        const [row] = rowsOf('off', windowOf({ guide: page(fresh), onSetUp, execute })).filter((r) => r.command.id === 'guide:newsletter');
+        expect(row.command).toMatchObject({ name: en.features.newsletter.label, description: en.features.newsletter.desc, need: 'Off. A set-up step is left in settings.', does: en.guide.setUp.setUp });
+        void row.command.callback();
+        expect(onSetUp).toHaveBeenCalledWith('newsletter');
+        expect(execute).not.toHaveBeenCalled();
+    });
+    it('what fits the notes comes first, at most three, and not again below', () => {
+        const parts = pageRows('off', windowOf({ guide: page(fresh, ['web-reader', 'digitisation', 'kindle', 'sketch', 'summarize']) }));
+        expect(parts[1].title).toBe(en.guide.setUp.fits);
+        expect(parts[1].rows).toHaveLength(3);
+        // On and complete: it fits, but there is nothing to set up
+        expect(guideIds(parts)).not.toContain('guide:summarize');
+        expect(new Set(guideIds(parts)).size).toBe(guideIds(parts).length);
+    });
+    it('on a phone a thing for the computer says so, has no button and is not put first', () => {
+        const parts = pageRows('off', windowOf({ guide: page(fresh, ['onedrive-link']), isMobile: true }));
+        expect(parts[1].title).not.toBe(en.guide.setUp.fits);
+        const { command } = parts.flatMap((p) => p.rows).find((r) => r.command.id === 'guide:onedrive-link')!;
+        expect(command.platform).toBe('desktop');
+        expect(command.does).toBeUndefined();
+    });
+    it('starts with the guide note, which runs its own command, also when nothing is left', () => {
+        for (const guide of [page(fresh), undefined]) {
             const execute = vi.fn();
-            const [first] = rowsOf('off', windowOf({ execute, isEnabled: (f) => on || f === 'provider' }));
+            const m = windowOf({ execute, ...(guide ? { guide } : {}) });
+            const [first] = rowsOf('off', m);
             expect(first.command.name).toBe(en.commands.openFeatureGuide);
             expect(first.star).toBe('open-feature-guide');
             void first.command.callback();
             expect(execute).toHaveBeenCalledWith('ai-organiser:open-feature-guide');
+            if (!guide) expect(pageRows('off', m).slice(1)).toEqual([{ title: null, rows: [], text: w.allOn }]);
         }
     });
-    it('every feature that has an action can be turned on from there', () => {
-        const m = windowOf({ settings: ALL_OWN, isEnabled: () => false });
-        const shown = new Set(rowsOf('off', m).map((r) => r.command.feature));
-        const missing = ENTRIES.flatMap(allFormsOf).map((id) => m.actions.get(id)!.feature).filter((f) => !shown.has(f));
-        expect([...new Set(missing)]).toEqual([]);
+    it('the notes are not looked at before the page is shown', () => {
+        const guide = vi.fn(page(fresh));
+        const m = windowOf({ guide });
+        for (const p of ['home', 'note', 'favourites', 'place:notes'] as const) pageRows(p, m);
+        expect(guide).not.toHaveBeenCalled();
     });
 });
 

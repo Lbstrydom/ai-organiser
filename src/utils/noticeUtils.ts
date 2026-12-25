@@ -13,6 +13,7 @@
 import { Notice, Platform } from 'obsidian';
 import type { SettingsPageId } from '../core/settingsPlaces';
 import type AIOrganiserPlugin from '../main';
+import type { AiJobId } from '../services/aiJobs';
 
 interface SettingApi { open(): void; openTabById(id: string): void }
 interface AppWithSetting { setting?: SettingApi }
@@ -99,7 +100,7 @@ export function noticeWithAction(message: string, buttonLabel: string, onClick: 
     }
 }
 
-interface OurSettingTab { id?: string; page?: SettingsPageId | null; showPage?: (page: SettingsPageId | null) => void; revealSection?: (sectionId: string) => void; display?: () => unknown }
+interface OurSettingTab { containerEl?: HTMLElement; yourAi?: { openJob: string | null; focus: string | null }; id?: string; page?: SettingsPageId | null; showPage?: (page: SettingsPageId | null) => void; revealSection?: (sectionId: string) => void; display?: () => unknown }
 
 /** Open AI Organiser's settings and let `go` choose what they show. */
 function openSettings(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, go: (tab: OurSettingTab) => void): void {
@@ -121,6 +122,27 @@ export function openSettingsSection(plugin: Pick<AIOrganiserPlugin, 'app' | 'man
 /** Open AI Organiser's settings at one page; null is the first one. */
 export function openSettingsPage(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, page: SettingsPageId | null): void {
     openSettings(plugin, (tab) => tab.showPage?.(page));
+}
+
+/** The page draws its lines when it has read the keys, and Obsidian then puts the focus on the whole page: the line is looked for until both are done. */
+function bringUp(tab: OurSettingTab, job: AiJobId, tries: number, seen = 0): void {
+    window.setTimeout(() => {
+        const line = tab.containerEl?.querySelector(`#ai-organiser-your-ai-${job}`)?.closest('.ai-organiser-your-ai-job');
+        if (line) {
+            line.querySelector<HTMLElement>('button')?.focus();
+            line.scrollIntoView({ block: 'start' });
+        }
+        if (tries > 0 && seen < 3) bringUp(tab, job, tries - 1, line ? seen + 1 : 0);
+    }, 100);
+}
+
+/** Open the page "Your AI" at one job, with the ways to get it. */
+export function openSettingsAiJob(plugin: Pick<AIOrganiserPlugin, 'app' | 'manifest'>, job: AiJobId): void {
+    openSettings(plugin, (tab) => {
+        tab.showPage?.('your-ai');
+        if (tab.yourAi) { tab.yourAi.openJob = job; tab.yourAi.focus = job; }
+        bringUp(tab, job, 20);
+    });
 }
 
 /**

@@ -356,6 +356,19 @@ Without Obsidian's submenu API the same rows stand flat in the first menu.
 
 `src/services/guide/featureGuide.ts` (pure) is the one list of what a person can do: name, one sentence, on or off, and what it still needs. It asks the owners (`isFeatureEnabled`, the filing and rhythm gates, `answerJob`, `evaluateSetup`, `captureBlocker`) and claims nothing it cannot read (a sign-in, an AI look-up that failed). Any screen that explains features draws from it; a new feature needs an entry in `GUIDE_ITEMS` (a type error otherwise). A sentence is the feature's description (`t.features[id].desc`) unless `t.guide.sentences[id]` overrides it, which is only for what has none or whose description does not serve a newcomer. Names come from each thing's label key, so never type a feature name into a sentence or message. The last group, `apps`, is listed but not in the diagram (`GUIDE_FLOW`). Set-up steps come from `services/setupNeeds.ts`. `guideNote.ts` writes the note into the output folder only when the action `open-feature-guide` is run: one owned block `aio:guide`, text outside it untouched, no AI call, no setting value.
 
+### More you can do, and "Set up"
+
+- **The page** (`guideRows` in `src/ui/fullWindow/pages.ts`): the guide note, at most three things that fit the notes, then by place every entry of the guide that is off or still needs something. Name, sentence and need come from the guide; there is no second text. A thing for the computer says so on a phone or tablet and has no way in.
+- **The way** (`src/services/guide/setUpSteps.ts`, `src/ui/modals/SetUpStepsModal.ts`): "Set up" opens a list of steps with one button on the first that is open. The steps are worked out from the settings each time; no other window reports back. The list looks again when a window above it is gone, when the Obsidian window gets the focus, and when asked. It never says ready while the guide still says a need, or while what the AI can do could not be read. What the settings cannot tell (`OWN_WINDOW_GOES_ON`: a sign-in, a program, an index) is handed to that thing's own window.
+- **What a test showed** ("Your AI", `aiLines.ts`) belongs to the step with the AI: a failure or a test that runs keeps the step open, so "ready" is never said then; no answer yet is said as "not tested yet". While nothing has worked, the list looks every second, because an answer can come after the settings are closed. The list never opens `aiRetest` itself: that would watch typing in the wrong window.
+- **The end** is the first action. A thing without one says where it is done and leads there (`placeToGo`).
+- **The reload** that adds commands ends the list. `pendingResume` kind `guide` is saved together with the switch and opens the list again, once.
+- An action that works on the open note is no button when none is open: videos, PDFs and summaries start in a new note, the others say to open one.
+- Asking for a job that was left out (a new installation leaves videos and PDFs out) takes it back in, because a job left out shows no way to get it.
+- Page pictures (`visual-search`) are never turned on from the list: the consent is in the settings.
+- **What fits** (`src/services/guide/fitsNotes.ts`): file endings, and web addresses in the properties that Obsidian holds in memory, of the first `LOOK_AT` files (measured with 20,000 notes: about 10 ms, 60 ms on a computer slowed six times); looked at when the page is first shown and kept until the plugin stops. No file is opened and nothing is written. Never put a read of note text here.
+- A new entry of the guide needs an entry in `FIRST_ACTION` (a type error otherwise), and one in `SET_UP` when it has a set-up step (`tests/setUpSteps.test.ts`).
+
 ## Process view (What's waiting for me)
 
 `src/ui/views/ProcessView.ts` (a workspace view, command **What's waiting for me**, id `open-process`) is the one page for everything that waits for the

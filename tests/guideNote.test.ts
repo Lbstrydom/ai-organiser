@@ -26,7 +26,7 @@ function makePlugin(notes: Record<string, string> = {}, over: Record<string, unk
         settings: { ...structuredClone(DEFAULT_SETTINGS), pluginFolder: 'AI-Organiser', outputRootFolder: '', ...over },
         app: {
             vault: {
-                getAllLoadedFiles: () => [],
+                getAllFolders: () => [],
                 getAbstractFileByPath: (p: string) => { if (!vault.has(p)) return null; const f = new TFile(); f.path = p; return f; },
                 read: async (f: { path: string }) => vault.get(f.path) ?? '',
                 create: async (p: string, c: string) => { vault.set(p, c); },
