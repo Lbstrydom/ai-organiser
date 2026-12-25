@@ -57,10 +57,6 @@ class MockEmbeddingService implements IEmbeddingService {
         };
     }
 
-    async testConnection(): Promise<{ success: boolean; error?: string }> {
-        return { success: true };
-    }
-
     async dispose(): Promise<void> {}
 }
 

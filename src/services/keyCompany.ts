@@ -15,6 +15,13 @@ const SHAPES: ReadonlyArray<readonly [start: string, company: string]> = [
     ['pa-', 'voyage'],
 ];
 
+/** Where a new key is made, for the companies a new person starts with. Brand pages, so not translated. */
+export const KEY_PAGES: ReadonlyMap<string, string> = new Map([
+    ['gemini', 'https://aistudio.google.com/apikey'],
+    ['openai', 'https://platform.openai.com/api-keys'],
+    ['claude', 'https://console.anthropic.com/settings/keys'],
+]);
+
 /** The company that the form of a key names, or null when it says nothing. */
 export function companyByShape(key: string): string | null {
     return SHAPES.find(([start]) => key.trim().startsWith(start))?.[1] ?? null;

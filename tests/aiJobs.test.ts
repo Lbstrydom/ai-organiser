@@ -4,7 +4,7 @@ import { PLUGIN_SECRET_IDS } from '../src/core/secretIds';
 import { AI_JOBS, answerJob, azureSupportFor, companyName, jobNeedText, waysFor, type AiFacts, type AiJobId } from '../src/services/aiJobs';
 
 const nobody: AiFacts = {
-    cloud: 'openai', ownServerIsMain: false, mainReady: false, companyKeys: new Set(), ownKeys: new Set(),
+    cloud: 'openai', ownServerIsMain: false, mainReady: false, companyKeys: new Set(), ownKeys: new Map(),
     ownServerForSearch: false, builtInAllowed: false, strictSound: false, chosen: {}, azure: null,
 };
 const withKey = (company: 'openai' | 'gemini' | 'claude'): AiFacts => ({ ...nobody, cloud: company, mainReady: true, companyKeys: new Set([company]) });
@@ -43,7 +43,7 @@ describe('what is not known is not available', () => {
             expect(answer).toEqual({ now: null, ready: [], add: [], azure: { support: 'none' } });
             expect(jobNeedText(en, answer)).toBe('Not available');
         }
-        expect(answerJob('speakers', { ...nobody, ownKeys: new Set([PLUGIN_SECRET_IDS.DEEPGRAM]), chosen: { speakers: 'assemblyai' } }).now).toBeNull();
+        expect(answerJob('speakers', { ...nobody, ownKeys: new Map([[PLUGIN_SECRET_IDS.DEEPGRAM, null]]), chosen: { speakers: 'assemblyai' } }).now).toBeNull();
     });
 });
 
@@ -71,7 +71,7 @@ describe('company Azure', () => {
         }
     });
     it('with strict sound no outside company is named for sound, whatever keys there are', () => {
-        const facts = inAzure({ strictSound: true, companyKeys: new Set(['gemini', 'openai', 'groq']), ownKeys: new Set([PLUGIN_SECRET_IDS.DEEPGRAM]) });
+        const facts = inAzure({ strictSound: true, companyKeys: new Set(['gemini', 'openai', 'groq']), ownKeys: new Map([[PLUGIN_SECRET_IDS.DEEPGRAM, null]]) });
         for (const job of ['recordings', 'speakers', 'read-aloud', 'podcast'] as const) {
             const { now, ready, add } = answerJob(job, facts);
             expect({ now, ready, add }).toEqual({ now: null, ready: [], add: [] });

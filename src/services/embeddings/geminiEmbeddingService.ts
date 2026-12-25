@@ -8,8 +8,10 @@ import {
     IEmbeddingService,
     EmbeddingResult,
     BatchEmbeddingResult,
-    EmbeddingModelInfo
+    EmbeddingModelInfo,
+    refusalText, statusIn
 } from './types';
+import { EMBEDDING_DEFAULT_MODEL } from './embeddingRegistry';
 import { logger } from '../../utils/logger';
 
 /**
@@ -39,8 +41,13 @@ export class GeminiEmbeddingService implements IEmbeddingService {
 
     constructor(config: GeminiEmbeddingConfig) {
         this.apiKey = config.apiKey;
-        this.model = config.model || 'text-embedding-004';
+        this.model = config.model || EMBEDDING_DEFAULT_MODEL.gemini;
         this.dimensions = GEMINI_DIMENSIONS[this.model] || GEMINI_DIMENSIONS['default'];
+    }
+
+    /** The present models give a longer vector unless they are asked for this size; the earlier ones do not know the field. */
+    private size(): { outputDimensionality?: number } {
+        return this.model.startsWith('gemini-embedding') ? { outputDimensionality: this.dimensions } : {};
     }
 
     /** Max chunks per single network request (D4.4 — queue dequeue size). */
@@ -67,15 +74,17 @@ export class GeminiEmbeddingService implements IEmbeddingService {
                     model: `models/${this.model}`,
                     content: {
                         parts: [{ text }]
-                    }
-                })
+                    },
+                    ...this.size()
+                }),
+                throw: false
             };
 
             const response = await requestUrl(requestParams);
 
             if (response.status !== 200) {
-                const error = response.json?.error?.message || `HTTP ${response.status}`;
-                return { success: false, error };
+                const error = refusalText(response, (body) => body?.error?.message);
+                return { success: false, error, status: response.status };
             }
 
             const data = response.json;
@@ -91,7 +100,7 @@ export class GeminiEmbeddingService implements IEmbeddingService {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             logger.error('Search', 'Gemini embedding error:', errorMessage);
-            return { success: false, error: errorMessage };
+            return { success: false, error: errorMessage, status: statusIn(error) };
         }
     }
 
@@ -110,7 +119,8 @@ export class GeminiEmbeddingService implements IEmbeddingService {
                 model: `models/${this.model}`,
                 content: {
                     parts: [{ text }]
-                }
+                },
+                ...this.size()
             }));
 
             const requestParams: RequestUrlParam = {
@@ -125,7 +135,7 @@ export class GeminiEmbeddingService implements IEmbeddingService {
             const response = await requestUrl(requestParams);
 
             if (response.status !== 200) {
-                const error = response.json?.error?.message || `HTTP ${response.status}`;
+                const error = refusalText(response, (body) => body?.error?.message);
                 return { success: false, error };
             }
 
@@ -164,18 +174,6 @@ export class GeminiEmbeddingService implements IEmbeddingService {
             dimensions: this.dimensions,
             maxTokens: 2048 // Gemini embedding models
         };
-    }
-
-    async testConnection(): Promise<{ success: boolean; error?: string }> {
-        try {
-            const result = await this.generateEmbedding('test');
-            return result.success
-                ? { success: true }
-                : { success: false, error: result.error };
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            return { success: false, error: errorMessage };
-        }
     }
 
     async dispose(): Promise<void> {

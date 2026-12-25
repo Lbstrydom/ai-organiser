@@ -46,6 +46,7 @@ import { AgentConnectorsSettingsSection } from './AgentConnectorsSettingsSection
 import { SECTION_FEATURE, INFRA_SECTIONS, FEATURE_BY_ID, type FeatureId } from '../../core/features';
 import { isFeatureEnabled } from '../../services/featureService';
 import { nameContainer } from '../utils/domUtils';
+import { newYourAiMemory, YourAiSection } from './YourAiSection';
 
 /** Sub-sections with no feature switch of their own, and the feature whose stage they share (stage chips only). */
 const SECTION_HOSTED_STAGE_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = {
@@ -55,9 +56,11 @@ const SECTION_HOSTED_STAGE_FEATURE: Readonly<Partial<Record<string, FeatureId>>>
 
 export class AIOrganiserSettingTab extends PluginSettingTab {
     private plugin: AIOrganiserPlugin;
-    // Only AI provider opens by default — Features is an infrequent-access
+    // Only the AI opens by default — Features is an infrequent-access
     // section (user feedback 2026-06-11), so it starts collapsed like the rest.
-    private expandedSections = new Set<string>(['ai-provider']);
+    private expandedSections = new Set<string>(['your-ai', 'ai-provider']);
+    /** What the section "Your AI" keeps while the page is drawn again. */
+    readonly yourAi = newYourAiMemory();
 
     /** The redraw now running, and whether another was asked for while it ran. */
     private rendering: Promise<void> | null = null;
@@ -168,6 +171,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     /** Leaving the settings ends a search, so the next visit shows every section again. */
     hide(): void {
         this.endSearch();
+        // A key that is still being asked is not stored after the person left.
+        this.yourAi.run?.abort();
         super.hide();
     }
 
@@ -299,6 +304,12 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
 
         // Every feature-owned child section below is wrapped in `renderIfEnabled` (the FT-4
         // guard / render-spy); infra children render unconditionally.
+
+        // What works and what is missing — provider (core)
+        await this.renderIfEnabled('your-ai', () => {
+            const { title, desc } = this.plugin.t.yourAi;
+            new YourAiSection(this.plugin, this.createCollapsibleSection('your-ai', title, 'list-checks', desc), this).display();
+        });
 
         // 1. AI Provider (open by default) — provider (core)
         await this.renderIfEnabled('ai-provider', () => {
@@ -537,7 +548,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         // the panel first. preventScroll keeps the scroll position stable
         // across re-renders triggered by toggling.
         containerEl.setAttribute('tabindex', '-1');
-        containerEl.focus({ preventScroll: true });
+        // A section that put the focus where the person was working keeps it.
+        if (!containerEl.querySelector(':focus')) containerEl.focus({ preventScroll: true });
 
         // Deep-link consumer — scroll the requested sub-section into view.
         // One-shot: cleared after consumption so a later display() doesn't

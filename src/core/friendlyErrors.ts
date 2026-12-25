@@ -614,6 +614,9 @@ export const GUIDANCE_CODES = [
     'ai-no-connection',
     'ai-no-answer',
     'ai-setup-unfinished',
+    'ai-settings-changed',
+    'ai-key-other-company',
+    'ai-facts-unreadable',
     'azure-address-invalid',
     'local-ai-not-running',
 ] as const;

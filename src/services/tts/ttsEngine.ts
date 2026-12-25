@@ -10,9 +10,11 @@
  * into Mp3Writer. Engine never holds multiple chunks' PCM in memory.
  */
 
-import { requestUrl } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { abortableRequestUrl } from '../../utils/abortableRequestUrl';
 import { logger } from '../../utils/logger';
+import type { AiUse } from '../aiHeard';
+import type { AiJobId } from '../aiJobs';
 import { getAudioNarrationProviderConfig } from '../apiKeyHelpers';
 import { base64ToUint8Array, pcmBytesToInt16 } from './pcmUtils';
 
@@ -24,6 +26,11 @@ export interface TtsEngine {
      *         are caught by `retryWithBackoff`.
      */
     synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array>;
+}
+
+/** An engine that can say exactly what a voice would be made with. Every real one can. */
+export interface CheckableTtsEngine extends TtsEngine {
+    use(job: AiJobId, voice: string): AiUse;
 }
 
 const GEMINI_TTS_ENDPOINT_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -52,13 +59,17 @@ function makeGeminiError(status: number, body: string): GeminiHttpError {
     return e;
 }
 
-export class GeminiTtsEngine implements TtsEngine {
+export class GeminiTtsEngine implements CheckableTtsEngine {
     readonly providerId = 'gemini';
 
     constructor(
         private readonly apiKey: string,
         private readonly modelId: string,
     ) {}
+
+    use(job: AiJobId, voice: string): AiUse {
+        return { job, company: this.providerId, address: '', model: `${this.modelId} ${voice}`, key: this.apiKey };
+    }
 
     async synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array> {
         if (signal?.aborted) {
@@ -77,13 +88,13 @@ export class GeminiTtsEngine implements TtsEngine {
             },
         };
 
-        const response = await requestUrl({
+        const response = await abortableRequestUrl({
             url,
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
             throw: false,
-        });
+        }, { signal });
 
         if (signal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');

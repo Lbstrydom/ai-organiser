@@ -10,7 +10,7 @@ import { logger } from '../utils/logger';
 import type { AdapterType } from './adapters';
 import { ALL_ADAPTERS } from './adapters/providerRegistry';
 import { AI_JOBS, wayByRoute, waysFor, type AiFacts, type AiJobId, type AzureJobState } from './aiJobs';
-import { getClaudeWebSearchKey, getEmbeddingApiKey, resolveEndpoint, resolvePlainTextKey } from './apiKeyHelpers';
+import { companyOfKey, getClaudeWebSearchKey, getEmbeddingApiKey, resolveEndpoint, resolvePlainTextKey } from './apiKeyHelpers';
 import { assertAllowed } from './azure/audioProviderPolicy';
 import { isAzureMode } from './azure/endpointResolver';
 import { isAzureSpeechFastTranscriptionConfigured } from './azure/azureSpeechCredential';
@@ -34,17 +34,19 @@ async function keysOfCompanies(plugin: AIOrganiserPlugin): Promise<Set<AdapterTy
     return new Set(companies.filter((_company, i) => keys[i]));
 }
 
-async function keysOfJobs(plugin: AIOrganiserPlugin): Promise<Set<string>> {
-    const found = new Set<string>();
+async function keysOfJobs(plugin: AIOrganiserPlugin): Promise<Map<string, string | null>> {
+    const found = new Map<string, string | null>();
     const ids = new Set(AI_JOBS.flatMap((job) => waysFor(job).map((way) => way.ownSecret)));
     for (const id of ids) {
         if (!id) continue;
         const field = PLAIN_FIELD[id];
         // The search key may be a key of another company than search uses; its own route knows.
-        const has = id === PLUGIN_SECRET_IDS.EMBEDDING
-            ? wayByRoute('search', plugin.settings.embeddingProvider)?.ownSecret === id && await getEmbeddingApiKey(plugin)
-            : await plugin.secretStorageService.getSecret(id) || (field && plugin.settings[field]);
-        if (has) found.add(id);
+        if (id === PLUGIN_SECRET_IDS.EMBEDDING) {
+            if (wayByRoute('search', plugin.settings.embeddingProvider)?.ownSecret === id && await getEmbeddingApiKey(plugin)) found.set(id, null);
+            continue;
+        }
+        const key = await plugin.secretStorageService.getSecret(id) || (field && plugin.settings[field]);
+        if (typeof key === 'string' && key) found.set(id, await companyOfKey(plugin, id, key));
     }
     return found;
 }
@@ -61,7 +63,7 @@ function chosenRoutes(settings: AIOrganiserSettings): AiFacts['chosen'] {
     };
 }
 
-async function azureStates(plugin: AIOrganiserPlugin, mainReady: boolean, ownKeys: ReadonlySet<string>): Promise<Record<AiJobId, AzureJobState>> {
+async function azureStates(plugin: AIOrganiserPlugin, mainReady: boolean, ownKeys: ReadonlyMap<string, string | null>): Promise<Record<AiJobId, AzureJobState>> {
     const { settings } = plugin;
     const azure: AzureJobState = { by: 'azure' };
     const outside: AzureJobState = { by: 'outside' };
@@ -105,8 +107,8 @@ async function azureStates(plugin: AIOrganiserPlugin, mainReady: boolean, ownKey
         speakers: await speakers(),
         youtube: await capability('youtube'),
         search: await searchInAzure(),
-        // Reading a note aloud asks the guard about the stored voice company before it asks for the speech service in Azure.
-        'read-aloud': assertAllowed(plugin, { op: 'tts', providerId: settings.audioNarrationProvider || 'gemini' }).ok
+        // Outside Azure the stored company is used, and must pass the guard.
+        'read-aloud': speech.by !== 'outside' || assertAllowed(plugin, { op: 'tts', providerId: settings.audioNarrationProvider || 'gemini' }).ok
             ? speech : { by: 'nothing', reason: 'no-azure-path' },
         podcast: speech,
         'web-research': await research(),

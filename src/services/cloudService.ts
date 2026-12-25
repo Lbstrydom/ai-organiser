@@ -78,7 +78,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
     private readonly MAX_RETRY_DELAY_MS = 60_000; // 60 seconds
 
     constructor(config: Omit<LLMServiceConfig, 'type'> & { type: AdapterType; thinkingMode?: 'standard' | 'adaptive' }, app: App) {
-        super(config, app);
+        super(config, app, config.type);
         this.adapterType = config.type;
         // Resolve `latest-*` symbolic IDs to the newest concrete model in
         // that tier. Users on "latest-opus" follow the registry forward
@@ -468,6 +468,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             logger.debug('LLM', `HTTP ${response.status} on ${this.adapter.getEndpoint()} — body: ${response.text?.slice(0, 500) || '(empty)'}`);
 
             if (this.isNonRetriableClientError(response.status)) {
+                this.tell('text', aiFailureOf(response.status, response.text));
                 throw new Error(this.explainModelError(
                     this.formatHttpClientError(response.status, response.text),
                     response.status, response.text, this.buildTagRequestBody(prompt, opts)));
@@ -518,13 +519,15 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
     async testConnection(signal?: AbortSignal): Promise<{ result: ConnectionTestResult; error?: ConnectionTestError }> {
         const invalid = this.validateCloudConfig();
         if (invalid) return { result: ConnectionTestResult.Failed, error: { message: invalid } };
-        return connectionAnswer(signal, () => this.pacedRequestUrl({
+        const answer = await connectionAnswer(signal, () => this.pacedRequestUrl({
             url: this.adapter.getEndpoint(),
             method: 'POST',
             headers: this.adapter.getHeaders(),
             body: JSON.stringify(this.buildTagRequestBody('Connection test')),
             throw: false,
         }, this.getRequestTimeoutMs(), signal));
+        this.tell('text', answer.error ? answer.error.failure : null);
+        return answer;
     }
 
     /**
@@ -569,6 +572,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             if (!content) {
                 throw new Error('No content found in response');
             }
+            this.tell('text', null);
             return content;
         } catch (error) {
             if (error instanceof Error) {
@@ -596,10 +600,12 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         this.noteCall(options?.label ?? 'chat');
         try {
             const { content, fidelity, truncated } = await this.sendSummarizeRequest(prompt, options);
+            if (!options?.modelOverride) this.tell('text', null);
             return { success: true, content, fidelity, ...(truncated ? { truncated } : {}) };
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             const failure = failureIn(error);
+            if (!options?.modelOverride) this.tell('text', failure);
             return { success: false, error: errorMessage, ...(failure ? { failure } : {}), ...(error instanceof TruncatedOutputError ? { truncated: true } : {}) };
         }
     }
@@ -993,6 +999,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             const capability = this.adapter.getMultimodalCapability();
             const hasImage = parts.some(p => p.type === 'image');
             const hasDocument = parts.some(p => p.type === 'document');
+            const job = hasDocument ? 'pdf' : hasImage ? 'pictures' : 'text';
 
             if (hasImage && capability === 'text-only') {
                 return {
@@ -1026,6 +1033,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
 
             if (response.status < 200 || response.status >= 300) {
                 const responseText = response.text;
+                this.tell(job, aiFailureOf(response.status, responseText));
                 logger.error('LLM', `Multimodal API error ${response.status}:`, responseText?.substring(0, 500));
                 logger.error('LLM', 'Request URL:', this.adapter.getEndpoint());
                 const explain = (m: string): Error =>
@@ -1054,6 +1062,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 return { success: false, error: 'No content found in response', ...cutOff };
             }
 
+            this.tell(job, null);
             return { success: true, content, ...cutOff };
 
         } catch (error) {
@@ -1116,14 +1125,17 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         return this.adapter.getMultimodalCapability();
     }
 
-    /** `HTTP <status>`, plus the next step for a missing model. Always releases the body. */
-    private async streamHttpError(response: Response, body: Record<string, unknown>): Promise<string> {
+    /** `HTTP <status>`, plus the next step for a missing model. Tells what was heard, because a refused key can be a 400 that only its text explains. Always releases the body. */
+    private async streamHttpError(response: Response, body: Record<string, unknown>, tell: boolean): Promise<string> {
         const message = `HTTP ${response.status}`;
-        if (response.status !== 400 && response.status !== 404) {
+        // 403 and 429 say in their text whether access or credit is missing.
+        if (![400, 403, 404, 429].includes(response.status)) {
             void response.body?.cancel().catch(() => undefined);
+            if (tell) this.tell('text', aiFailureOf(response.status));
             return message;
         }
         const text = await response.text().catch(() => '');
+        if (tell) this.tell('text', aiFailureOf(response.status, text));
         return this.explainModelError(message, response.status, text, body);
     }
 
@@ -1196,16 +1208,18 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             }
 
             if (!response.ok) {
-                return { success: false, error: await this.streamHttpError(response, body), fidelity: fidelity() };
+                return { success: false, error: await this.streamHttpError(response, body, !options?.modelOverride), fidelity: fidelity() };
             }
 
-            return await consumeSseResponse({
+            const streamed = await consumeSseResponse({
                 response,
                 lifecycle,
                 parseChunk: (line) => this.adapter.parseStreamingChunk!(line),
                 onChunk,
                 fidelity,
             });
+            if (streamed.success && !options?.modelOverride) this.tell('text', null);
+            return streamed;
         } finally {
             lifecycle.dispose();
         }

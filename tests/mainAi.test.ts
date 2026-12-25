@@ -259,7 +259,7 @@ describe('useMainAi', () => {
     it('the save fails and the earlier key cannot be put back: says so', async () => {
         const w = world({}, { [ID]: 'before' });
         vi.mocked(w.plugin.saveSettings).mockRejectedValue(new Error('disk full'));
-        w.secretStorageService.setSecret.mockImplementationOnce(async () => undefined).mockRejectedValueOnce(new Error('locked'));
+        w.secretStorageService.setSecret.mockImplementationOnce(async (id: string, v: string) => { w.store.set(id, v); }).mockRejectedValueOnce(new Error('locked'));
         expect(await useMainAi(w.plugin, keyCandidate(w.settings, true, 'gemini', 'G'))).toEqual({ ok: false, error: 'ai-setup-unfinished' });
     });
     it('the key cannot be stored: nothing changes', async () => {

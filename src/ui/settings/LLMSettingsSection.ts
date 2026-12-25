@@ -1,5 +1,4 @@
 import { Setting, ButtonComponent, Notice, Platform, requestUrl } from 'obsidian';
-import { ConnectionTestResult } from '../../services';
 import { BaseSettingSection } from './BaseSettingSection';
 import type { AdapterType } from '../../services/adapters';
 import { PROVIDER_ENDPOINT, PROVIDER_DEFAULT_MODEL, buildProviderOptions } from '../../services/adapters/providerRegistry';
@@ -38,8 +37,6 @@ import { isFeatureEnabled } from '../../services/featureService';
 import { AzureCapabilitiesSettingsSection } from './AzureCapabilitiesSettingsSection';
 
 export class LLMSettingsSection extends BaseSettingSection {
-    private statusContainer: HTMLElement = null!;
-    private statusEl: HTMLElement = null!;
     /** Escape-hatch: when true, reveal the full provider dropdown even in
      *  streamlined Azure mode. Resets each settings-tab open (instance-local). */
     private azureShowFullProvider = false;
@@ -89,8 +86,6 @@ export class LLMSettingsSection extends BaseSettingSection {
         this.renderAzureReadAloud();
         this.renderAzureWebSearch();
         this.renderReplaceModelName();
-        // The honest list of what has no Azure path and needs a separate key.
-        if (isAzureMode(this.plugin.settings)) this.renderProviderCapabilityBanner();
         this.renderAzureAdvanced();
     }
 
@@ -1108,56 +1103,6 @@ export class LLMSettingsSection extends BaseSettingSection {
         tipsEl.addClass('ai-organiser-rounded');
         tipsEl.addClass('ai-organiser-mb-16');
         tipsEl.addClass('ai-organiser-text-ui-small');
-
-        this.createTestButton();
-    }
-
-    private createTestButton(): void {
-        const testContainer = this.containerEl.createDiv('ai-organiser-connection-test-container');
-
-        const testSetting = new Setting(testContainer)
-            .setName(this.plugin.t.settings.llm.connectionTest)
-            .setDesc(this.plugin.t.settings.llm.connectionTestDesc);
-
-        const buttonContainer = testSetting.settingEl.createDiv('setting-item-control');
-        const button = new ButtonComponent(buttonContainer)
-            .setButtonText(this.plugin.t.settings.llm.testConnection)
-            .onClick(async () => {
-                // Disable button during test
-                button.setButtonText(this.plugin.t.settings.llm.testing);
-                button.setDisabled(true);
-
-                // Clear previous status
-                if (this.statusContainer) {
-                    this.statusContainer.addClass('ai-organiser-block');
-                    this.statusEl.textContent = '';
-                    this.statusEl.className = '';
-                }
-
-                try {
-                    const testResult = await this.plugin.llmService.testConnection();
-
-                    if (testResult.result === ConnectionTestResult.Success) {
-                        this.setStatusMessage(this.plugin.t.settings.llm.connectionSuccessful, 'success');
-                    } else {
-                        this.setStatusMessage(`${this.plugin.t.settings.llm.connectionFailed}: ${testResult.error?.message || 'Unknown error'}`, 'error');
-                    }
-                } catch (error) {
-                    this.setStatusMessage(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-                } finally {
-                    // Re-enable button
-                    button.setButtonText(this.plugin.t.settings.llm.testConnection);
-                    button.setDisabled(false);
-                }
-            });
-
-        this.statusContainer = testContainer.createDiv('ai-organiser-connection-test-status');
-        this.statusEl = this.statusContainer.createSpan();
-
-        // Hide status container initially
-        if (this.statusContainer) {
-            this.statusContainer.addClass('ai-organiser-hidden');
-        }
     }
 
     // Predefined model lists for providers with known models
@@ -1177,12 +1122,6 @@ export class LLMSettingsSection extends BaseSettingSection {
         // escape hatch is expanded) — pick a non-Azure provider and this generic
         // config renders for it.
         if (isAzureMode(this.plugin.settings)) {
-            // The generic cloud config is suppressed in Azure mode, but the
-            // capability banner MUST still render — it's the honest list of what
-            // has NO Azure path and needs a separate key (YouTube + audio
-            // narration/podcast via Gemini). Without this the banner was dead
-            // code in Azure mode and the gaps were silent.
-            this.renderProviderCapabilityBanner();
             return;
         }
 
@@ -1327,9 +1266,6 @@ export class LLMSettingsSection extends BaseSettingSection {
         }
 
         if (!endpointIsAdvanced(serviceType)) this.renderCloudEndpoint();
-        this.renderProviderCapabilityBanner();
-
-        this.createTestButton();
     }
 
     private renderCloudEndpoint(): void {
@@ -1386,54 +1322,6 @@ export class LLMSettingsSection extends BaseSettingSection {
             .onClick(() => {
                 void import('../modals/LocalSetupWizardModal').then((m) => new m.LocalSetupWizardModal(this.plugin.app, this.plugin).open());
             }));
-    }
-
-    private renderProviderCapabilityBanner(): void {
-        const provider = this.plugin.settings.cloudServiceType;
-        const t = this.plugin.t.settings.llm.providerCapabilities;
-
-        const caps = {
-            youtube: ['gemini'],
-            audio: ['openai', 'groq'],
-            pdf: ['claude', 'gemini'],
-            embeddings: ['openai', 'gemini', 'cohere', 'voyage', 'openrouter', 'ollama']
-        };
-
-        const missing: string[] = [];
-        if (provider.startsWith('azure')) {
-            // In Azure mode, audio (Whisper), PDF (Azure Claude) and embeddings
-            // (Azure OpenAI) are auto-handled by Azure. YouTube AND audio
-            // narration/podcast (Gemini TTS) have no Azure path — both need a
-            // separate Gemini key (narration TTS is "coming soon" on Azure).
-            missing.push(t.youtube);
-            missing.push(t.narration);
-        } else {
-            if (!caps.youtube.includes(provider)) missing.push(t.youtube);
-            if (!caps.audio.includes(provider)) missing.push(t.audio);
-            if (!caps.pdf.includes(provider)) missing.push(t.pdf);
-            if (provider === 'claude') missing.push(t.embeddings);
-            // Narration TTS is Gemini-only — any non-gemini main provider needs a key.
-            if (provider !== 'gemini') missing.push(t.narration);
-        }
-
-        if (missing.length === 0) return;
-
-        const bannerEl = this.containerEl.createDiv({ cls: 'ai-organiser-settings-info' });
-        bannerEl.createEl('strong', { text: t.title });
-        const list = bannerEl.createEl('ul');
-        list.setCssProps({ '--margin': '4px 0 0 0' }); list.addClass('ai-organiser-margin-custom');
-        list.setCssProps({ '--pl': '20px' }); list.addClass('ai-organiser-pl-custom');
-        for (const item of missing) {
-            list.createEl('li', { text: item, cls: 'setting-item-description' });
-        }
-    }
-
-    private setStatusMessage(message: string, status: 'success' | 'error'): void {
-        if (!this.statusContainer || !this.statusEl) return;
-
-        this.statusContainer.addClass('ai-organiser-block');
-        this.statusContainer.className = 'ai-organiser-connection-test-status ' + status;
-        this.statusEl.textContent = message;
     }
 
     private async checkLocalService(endpoint: string): Promise<void> {

@@ -39,7 +39,7 @@ const OWN_SERVER_CHECK_MS = 120_000;
 const FIND_MS = 5_000;
 
 /** The settings after a change, and only those that changed. */
-function changed(settings: AIOrganiserSettings, change: (draft: AIOrganiserSettings) => void): Partial<AIOrganiserSettings> {
+export function changed(settings: AIOrganiserSettings, change: (draft: AIOrganiserSettings) => void): Partial<AIOrganiserSettings> {
     const draft = structuredClone(settings);
     change(draft);
     const before = settings as unknown as Record<string, unknown>;
@@ -245,39 +245,75 @@ async function secretIdFor(plugin: AIOrganiserPlugin, candidate: MainAi): Promis
     return separate ? PLUGIN_SECRET_IDS.AZURE_OPENAI : PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY;
 }
 
+/** Settings and keys that belong together: all of them are stored, or none. */
+export interface Change {
+    set: Partial<AIOrganiserSettings>;
+    /** Secret id -> key. */
+    secrets: Readonly<Record<string, string>>;
+    /** What these settings must still be, or the change was made for something else. */
+    was?: Partial<AIOrganiserSettings>;
+}
+
 /** One at a time: putting back an earlier key must never undo a later one. */
 let storing: Promise<unknown> = Promise.resolve();
 
-/** Make this the main AI. When the settings cannot be written, everything is as it was, the earlier key included. Never rejects. */
-export function useMainAi(plugin: AIOrganiserPlugin, candidate: MainAi): Promise<Result<void>> {
-    const run = storing.then(() => storeMainAi(plugin, candidate));
+/** Store settings and keys together. `make` runs when it is this change's turn. When something cannot be written, all is as it was. Never rejects. */
+export function storeTogether(plugin: AIOrganiserPlugin, make: () => Promise<Result<Change>>): Promise<Result<void>> {
+    const run = storing.then(async () => {
+        const change = await make();
+        return change.ok ? await store(plugin, change.value) : err<void>(change.error);
+    }).catch((error: unknown) => {
+        logger.error('AI', 'A change could not be prepared', error);
+        return err<void>('ai-facts-unreadable');
+    });
     storing = run;
     return run;
 }
 
-async function storeMainAi(plugin: AIOrganiserPlugin, candidate: MainAi): Promise<Result<void>> {
+/** Make this the main AI. */
+export function useMainAi(plugin: AIOrganiserPlugin, candidate: MainAi): Promise<Result<void>> {
+    return storeTogether(plugin, async () => {
+        const id = await secretIdFor(plugin, candidate).catch(() => undefined);
+        return id === undefined ? err('key-not-saved') : ok({ set: candidate.set, secrets: id ? { [id]: candidate.key } : {} });
+    });
+}
+
+async function store(plugin: AIOrganiserPlugin, { set, secrets, was = {} }: Change): Promise<Result<void>> {
     const settings = plugin.settings as unknown as Record<string, unknown>;
-    const entries = Object.entries(structuredClone(candidate.set));
-    const before = entries.map(([field]) => [field, settings[field]] as const);
-    const store = plugin.secretStorageService;
-    let secretId: string | null;
-    let keyBefore: string | null;
+    if (Object.entries(was).some(([field, value]) => JSON.stringify(settings[field]) !== JSON.stringify(value))) return err('ai-settings-changed');
+    const entries = Object.entries(structuredClone(set));
+    const before = entries.map(([field]) => settings[field]);
+    const keys = plugin.secretStorageService;
+    const written: Array<[id: string, key: string, before: string]> = [];
+    /** Put back only what this change wrote itself; a key that somebody stored meanwhile stays. */
+    const putKeysBack = async (): Promise<boolean> => {
+        let all = true;
+        for (const [id, key, old] of written) {
+            try {
+                if (await keys.getSecret(id) === key) await keys.setSecret(id, old);
+            } catch {
+                all = false; // the others are still put back
+            }
+        }
+        return all;
+    };
     try {
-        secretId = await secretIdFor(plugin, candidate);
-        keyBefore = secretId ? await store.getSecret(secretId) : null;
-        if (secretId) await store.setSecret(secretId, candidate.key);
+        for (const [id, key] of Object.entries(secrets)) {
+            const old = await keys.getSecret(id) ?? '';
+            await keys.setSecret(id, key);
+            written.push([id, key, old]);
+        }
     } catch {
-        return err('key-not-saved');
+        return err(await putKeysBack() ? 'key-not-saved' : 'ai-setup-unfinished');
     }
     for (const [field, value] of entries) settings[field] = value;
     try {
         await plugin.saveSettings();
         return ok(undefined);
     } catch (error) {
-        logger.error('AI', 'The main AI could not be saved', error);
-        entries.forEach(([field, value], i) => { if (settings[field] === value) settings[field] = before[i][1]; });
-        if (!secretId) return err('setting-not-saved');
-        return store.setSecret(secretId, keyBefore ?? '').then(() => err<void>('setting-not-saved'), () => err<void>('ai-setup-unfinished'));
+        logger.error('AI', 'The settings of the AI could not be saved', error);
+        entries.forEach(([field, value], i) => { if (settings[field] === value) settings[field] = before[i]; });
+        return err(await putKeysBack() ? 'setting-not-saved' : 'ai-setup-unfinished');
     }
 }
 

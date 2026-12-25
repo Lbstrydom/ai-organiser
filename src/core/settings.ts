@@ -804,6 +804,8 @@ export interface AIOrganiserSettings {
     pendingResume?: ResumeIntent;
     /** The first-run welcome was shown (or this install predates it). */
     welcomeSeen?: boolean;
+    /** Jobs of the AI that the person leaves out for now (names of `aiJobs.ts`). It only quiets their line on the page Your AI. */
+    aiJobsLeftOut?: string[];
 
     // === SECRET STORAGE ===
     // SecretStorage API integration (Obsidian 1.11+)

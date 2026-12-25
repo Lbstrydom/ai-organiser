@@ -26,6 +26,8 @@ vi.mock('../src/ui/modals/AzureConfigImportModal', () => ({ AzureConfigImportMod
 vi.mock('../src/commands/summarizeCommands', () => ({ summarizeNote }));
 
 const w = en.welcome;
+const { help } = en.yourAi;
+const gone = { value: false };
 const flush = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 type Run = { signal: AbortSignal; onFailure: (t: string) => void; onInserted: () => void };
 
@@ -36,7 +38,7 @@ async function open(o: { settings?: Partial<AIOrganiserSettings>; note?: string 
     const openFile = vi.fn(async () => undefined);
     const app = {
         workspace: { getActiveFile: () => note, getLeaf: () => ({ openFile }) },
-        vault: { cachedRead: async () => o.note ?? 'Some words' },
+        vault: { cachedRead: async () => o.note ?? 'Some words', getAbstractFileByPath: (path: string) => (gone.value ? null : path === note?.path ? note : null) },
     };
     const plugin = asPlugin({ app, settings, t: en, secretStorageService: { isAvailable: () => true, getProviderKey: async () => null, getSecret: async () => null } });
     const actions = { jobs: vi.fn(), browse: vi.fn(), seen: vi.fn() };
@@ -80,15 +82,58 @@ beforeEach(() => {
     installObsidianDomShims();
     vi.resetAllMocks();
     Platform.isMobile = false;
+    gone.value = false;
     checkMainAi.mockImplementation(async (_app, _settings, candidates: MainAi[]) => ({ ok: true, value: candidates[0] }));
     useMainAi.mockImplementation(async (plugin: { settings: object }, candidate: MainAi) => { Object.assign(plugin.settings, candidate.set); return { ok: true, value: undefined }; });
 });
 
 describe('which AI', () => {
-    it('three ways on a computer; no program on a phone', async () => {
-        expect((await open()).buttons().map((b) => b.slice(0, 8))).toEqual([w.doorKey, w.doorAzure, w.doorLocal].map((d) => d.slice(0, 8)));
+    it('three ways on a computer and help to choose; no program on a phone', async () => {
+        expect((await open()).buttons().map((b) => b.slice(0, 8))).toEqual([w.doorKey, w.doorAzure, w.doorLocal, help.door].map((d) => d.slice(0, 8)));
         Platform.isMobile = true;
         expect((await open()).find(w.doorLocal)).toBeUndefined();
+    });
+});
+
+describe('help me choose', () => {
+    it('ticks lead to the smallest start, and that to the page and key of its company; nothing is stored', async () => {
+        const ui = await open();
+        const before = JSON.stringify(ui.settings);
+        await ui.press(help.door);
+        const tick = (name: string): void => { Array.from(ui.modal.contentEl.querySelectorAll('label')).find((l) => l.textContent === name)?.querySelector('input')?.click(); };
+        tick(en.aiJobs.names.youtube);
+        tick(en.aiJobs.names.recordings);
+        await ui.press(help.next);
+        expect(ui.buttons()[0]).toContain('Gemini (Google)');
+        expect(ui.buttons()[0]).toContain(help.later.replace('{jobs}', en.aiJobs.names.recordings).replace('{company}', 'OpenAI'));
+        expect(ui.buttons()[1]).toContain(help.here);
+        await ui.press(help.firstKey.slice(0, 10));
+        expect(ui.buttons().filter((b) => b.startsWith(w.openPage.slice(0, 13)))).toEqual([w.openPage.replace('{company}', 'Gemini (Google)')]);
+        await ui.press(w.back);
+        await ui.press(w.back);
+        expect(ui.inputs().filter((i) => i.checked)).toHaveLength(2); // the ticks are still there
+        expect(JSON.stringify(ui.settings)).toBe(before);
+    });
+    it('one key for everything says so; a phone gets no program', async () => {
+        Platform.isMobile = true;
+        const ui = await open();
+        await ui.press(help.door);
+        for (const job of ['youtube', 'pdf'] as const) Array.from(ui.modal.contentEl.querySelectorAll('label')).find((l) => l.textContent === en.aiJobs.names[job])?.querySelector('input')?.click();
+        expect(ui.inputs().filter((i) => i.checked)).toHaveLength(2);
+        await ui.press(help.next);
+        expect(ui.buttons()[0]).toContain(help.oneKey.split('{')[0]);
+        expect(ui.buttons()[0]).toContain('Gemini (Google)');
+        expect(ui.find(help.here)).toBeUndefined();
+    });
+});
+
+describe('a note that was deleted', () => {
+    it('is not offered again after its summary', async () => {
+        const ui = await open({ settings: { cloudServiceType: 'openai', cloudApiKey: 'k' } });
+        summarizeNote.mockImplementationOnce(async () => { gone.value = true; return 'closed'; });
+        await ui.press(w.summarise);
+        expect(ui.find(w.summarise)).toBeUndefined();
+        expect(ui.find(w.chooseNote)).toBeDefined();
     });
 });
 

@@ -15,6 +15,8 @@ import { PROVIDER_ENDPOINT } from './adapters/providerRegistry';
 import { transcriptionModelFamily } from './adapters/modelCapabilities';
 import { withTranscribeApiVersion } from './azure/endpointResolver';
 import { isModelNotFound } from './modelNames/modelNotFound';
+import { aiFailureOf } from './aiFailure';
+import { heard, type AiUse } from './aiHeard';
 import { formatGuidance, type GuidanceCode } from '../core/friendlyErrors';
 import { getTranslations } from '../i18n';
 import { err, ok, type Result } from '../core/result';
@@ -264,17 +266,34 @@ async function postTranscription(
         throw: false
     }, limitMs, options.signal);
 
-    if (options.provider !== 'azure') return send(endpoint);
+    if (options.provider !== 'azure') return told(options, await send(endpoint));
 
     const deployment = extractWhisperDeployment(endpoint);
     const family = transcriptionModelFamily(deployment);
     const gptShape: TranscriptionShape = { responseFormat: 'json', model: deployment };
-    if (family === 'gpt-transcribe') return send(endpoint, gptShape);
+    if (family === 'gpt-transcribe') return told(options, await send(endpoint, gptShape));
     const response = await send(endpoint);
-    if (family === 'whisper' || !rejectsWhisperShape(response)) return response;
+    if (family === 'whisper' || !rejectsWhisperShape(response)) return told(options, response);
     const left = timeoutMs === undefined ? undefined : timeoutMs - (Date.now() - startedAt);
-    if (left !== undefined && left <= 0) return response;
-    return send(withTranscribeApiVersion(endpoint), gptShape, left);
+    if (left !== undefined && left <= 0) return told(options, response);
+    return told(options, await send(withTranscribeApiVersion(endpoint), gptShape, left));
+}
+
+/** Exactly what writes a recording out. A short clip that goes to another model of OpenAI counts as the same. */
+export function recordingUse(options: Pick<TranscriptionOptions, 'provider' | 'apiKey' | 'azureEndpoint'>, job: 'recordings' | 'speakers' = 'recordings'): AiUse {
+    const company = options.provider === 'openai-gpt-audio' ? 'openai' : options.provider;
+    return { job, company, address: options.azureEndpoint ?? '', model: '', key: options.apiKey };
+}
+
+/** Pass on what a sound service answered. A refusal of the sound itself says nothing about the service. */
+function heardSound(use: AiUse, status: number, body: string): void {
+    const failure = status === 200 ? null : aiFailureOf(status, body);
+    if (failure !== 'no-answer') heard(use, failure);
+}
+
+function told(options: TranscriptionOptions, response: import('obsidian').RequestUrlResponse): import('obsidian').RequestUrlResponse {
+    heardSound(recordingUse(options), response.status, response.text ?? '');
+    return response;
 }
 
 /**
@@ -855,6 +874,7 @@ export async function fastTranscribeRequest(
     if (audioBytes.byteLength === 0) return err('empty-audio');
 
     const definition = buildFastDefinition(args);
+    const speechUse = recordingUse({ provider: 'azure-speech', apiKey: key, azureEndpoint: endpoint }, args.diarization ? 'speakers' : 'recordings');
 
     const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
     const mimeType = args.mimeType
@@ -919,12 +939,14 @@ export async function fastTranscribeRequest(
             if (last.status === 200) {
                 const json = last.json as FastTranscriptionResponse | null;
                 if (!json || typeof json !== 'object') return err('malformed-response');
+                heardSound(speechUse, 200, '');
                 return ok(json);
             }
             const info = parseAzureRateLimitHeaders(last.headers);
             logAzureRateLimitHeaders(info, 'azure-speech-stt');
             const retriable = last.status === 429 || (last.status >= 500 && last.status < 600);
             if (!retriable || attempt >= SPEECH_MAX_RETRIES - 1 || (last.status === 504 && (await args.stopOnGatewayTimeout?.()) === true)) {
+                heardSound(speechUse, last.status, last.text ?? '');
                 // Long enough to keep the inner error code (the length refusal is read from it).
                 return err(`http-${last.status}: ${(last.text ?? '').slice(0, 500)}`);
             }

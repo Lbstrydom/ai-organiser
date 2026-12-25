@@ -7,14 +7,13 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), requestUrl: () => Promise.reject(new Error('no request in this test')) }));
 
-import { App } from 'obsidian';
-import { en } from '../src/i18n/en';
-import AIOrganiserPlugin from '../src/main';
-import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
-import { PLUGIN_SECRET_IDS as OWN, PROVIDER_TO_SECRET_ID } from '../src/core/secretIds';
-import { createAdapter, type AdapterType } from '../src/services/adapters';
+import type AIOrganiserPlugin from '../src/main';
+import type { AIOrganiserSettings } from '../src/core/settings';
+import { PLUGIN_SECRET_IDS as OWN } from '../src/core/secretIds';
+import { createAdapter } from '../src/services/adapters';
 import { ALL_ADAPTERS, PROVIDER_READS } from '../src/services/adapters/providerRegistry';
 import { AI_JOBS, answerJob, waysFor, type AiJobId } from '../src/services/aiJobs';
+import { askOf } from '../src/services/aiCheck';
 import { readAiFacts } from '../src/services/aiJobFacts';
 import { getAudioTranscriptionApiKey, getDeepgramApiKey, getEmbeddingApiKey, getYouTubeGeminiApiKey } from '../src/services/apiKeyHelpers';
 import { prepareNarration } from '../src/services/audioNarration/audioNarrationService';
@@ -27,32 +26,11 @@ import { getPdfProviderConfig } from '../src/services/pdfTranslationService';
 import { resolveProviderProfile } from '../src/services/providerProfile';
 import { ResearchSearchService } from '../src/services/research/researchSearchService';
 import type { SearchProvider } from '../src/services/research/researchTypes';
-import { SecretStorageService } from '../src/services/secretStorageService';
 import { listProviders } from '../src/services/tts/ttsProviderRegistry';
 import { selectVisualBackend } from '../src/services/visualEmbedding/visualBackendResolver';
-import { MockSecretStorage } from './mocks/mockSecretStorage';
+import { AZURE, AZURE_KEYS, keyOf, own, person, SPEECH, type Person, type Settings } from './helpers/aiPerson';
 
 vi.stubGlobal('window', globalThis); // the narration route hashes the text with window.crypto
-
-type Settings = Partial<AIOrganiserSettings>;
-interface Person { settings?: Settings; secrets?: Record<string, string>; storage?: boolean }
-
-const keyOf = (company: AdapterType): Record<string, string> => ({ [PROVIDER_TO_SECRET_ID[company] as string]: `KEY-${company}` });
-const own = (...ids: string[]): Record<string, string> => Object.fromEntries(ids.map((id) => [id, `KEY-${id}`]));
-
-function person({ settings = {}, secrets = {}, storage = true }: Person): AIOrganiserPlugin {
-    const app = new App();
-    const store = new MockSecretStorage();
-    for (const [id, value] of Object.entries(secrets)) void store.setSecret(id, value);
-    if (storage) (app as unknown as { secretStorage: unknown }).secretStorage = store;
-
-    const plugin = new AIOrganiserPlugin(app as never, { id: 't', version: '1.0.0', name: 'T', author: 'T', minAppVersion: '0.0.0', description: 'T' });
-    plugin.settings = { ...structuredClone(DEFAULT_SETTINGS), featureFlags: { 'semantic-search': true }, ...settings };
-    plugin.t = en;
-    (plugin.app.vault as unknown as { read: unknown }).read = () => Promise.resolve('Words to read aloud.');
-    plugin.secretStorageService = new SecretStorageService(app as never, plugin as never);
-    return plugin;
-}
 
 type Real = { company: string; key?: string } | null;
 const azureOr = (company: string): string => (company.startsWith('azure') ? 'azure' : company);
@@ -126,12 +104,6 @@ async function listed(p: AIOrganiserPlugin, job: AiJobId): Promise<string | null
     return now === 'azure' ? 'azure' : now?.company ?? null;
 }
 
-const AZURE: Settings = {
-    cloudServiceType: 'azure-claude', cloudModel: 'claude-x', azureAIEndpoint: 'https://a.services.ai.azure.com', azureOpenAIEndpoint: 'https://a.openai.azure.com',
-};
-const AZURE_KEYS = own(OWN.AZURE_AI_FOUNDRY, OWN.AZURE_OPENAI);
-const SPEECH: Settings = { azureSpeechRegion: 'swedencentral', azureSpeechVoice: 'en-US-AvaNeural', azureSpeechEndpoint: 'https://a.cognitiveservices.azure.com' };
-
 /** Name, job, person, the company and (where the route shows it) the key it must be. */
 const PINNED: Array<[string, AiJobId, Person, Real]> = [
     ['main Gemini comes before Claude set for PDFs', 'pdf', { settings: { cloudServiceType: 'gemini', pdfProvider: 'claude' }, secrets: { ...keyOf('gemini'), ...keyOf('claude') } }, { company: 'gemini', key: 'KEY-gemini' }],
@@ -153,7 +125,11 @@ const PINNED: Array<[string, AiJobId, Person, Real]> = [
     ['read aloud: set to Gemini, only an OpenAI key', 'read-aloud', { settings: { audioNarrationProvider: 'gemini' }, secrets: keyOf('openai') }, null],
     ['read aloud with OpenAI', 'read-aloud', { settings: { audioNarrationProvider: 'openai-gpt-audio' }, secrets: keyOf('openai') }, { company: 'openai' }],
     ['the podcast has no OpenAI voice', 'podcast', { settings: { audioNarrationProvider: 'openai-gpt-audio' }, secrets: keyOf('openai') }, null],
-    ['web research: a Claude key that is not the main AI does not count', 'web-research', { settings: { cloudServiceType: 'openai' }, secrets: { ...keyOf('openai'), ...keyOf('claude') } }, null],
+    ['web research: a Claude key beside another main AI does it', 'web-research', { settings: { cloudServiceType: 'openai' }, secrets: { ...keyOf('openai'), ...keyOf('claude') } }, { company: 'claude' }],
+    ['web research: with Tavily set up, a Claude key beside another main AI changes nothing', 'web-research', { settings: { cloudServiceType: 'openai', researchProvider: 'claude-web-search' }, secrets: { ...own(OWN.RESEARCH_TAVILY_API_KEY), ...keyOf('claude') } }, { company: 'tavily' }],
+    ['recordings: a Groq key in the shared box never goes to OpenAI', 'recordings', { settings: { audioTranscriptionProvider: 'openai' }, secrets: { [OWN.AUDIO]: 'gsk_x' } }, { company: 'groq', key: 'gsk_x' }],
+    ['PDFs: a Claude key in the shared box goes to Claude, never to Gemini', 'pdf', { settings: { cloudServiceType: 'openai', pdfProvider: 'gemini' }, secrets: { [OWN.PDF]: 'sk-ant-x' } }, { company: 'claude', key: 'sk-ant-x' }],
+    ['strict sound with the speech service set up: read aloud works in Azure', 'read-aloud', { settings: { ...AZURE, ...SPEECH, azureSpeechRequired: true }, secrets: AZURE_KEYS }, { company: 'azure' }],
     ['web research: set to Tavily without a key takes Claude', 'web-research', { settings: { cloudServiceType: 'claude', researchProvider: 'tavily' }, secrets: keyOf('claude') }, { company: 'claude' }],
     ['pictures in PDFs: never the ordinary Cohere key', 'page-pictures', { settings: { cloudServiceType: 'cohere' }, secrets: keyOf('cohere') }, null],
     ['web research in Azure without an address for Claude: nothing goes to Anthropic', 'web-research', { settings: { cloudServiceType: 'azure-openai', azureOpenAIEndpoint: 'https://a.openai.azure.com' }, secrets: AZURE_KEYS }, null],
@@ -167,6 +143,8 @@ describe('pinned: the company and the key of every choice', () => {
         const used = await real[job](p);
         expect(used && { company: used.company, ...(expected?.key ? { key: used.key } : {}) }).toEqual(expected);
         expect(await listed(p, job)).toBe(expected?.company ?? null);
+        await (p as unknown as { initializeLLMService(): Promise<void> }).initializeLLMService();
+        if (expected?.key) expect((await askOf(p, job))?.use.key).toBe(expected.key);
     });
 });
 
@@ -216,8 +194,12 @@ describe('the list agrees with the route in every situation', () => {
             const p = person({ settings: { ...main, ...choice }, secrets });
             const used = (await real[job](p))?.company ?? null;
             const list = await listed(p, job);
+            await (p as unknown as { initializeLLMService(): Promise<void> }).initializeLLMService();
+            // What a check would ask, and what an answer is booked on.
+            const asked = (await askOf(p, job))?.use;
+            const by = asked ? azureOr(asked.company === 'openai-gpt-audio' ? 'openai' : asked.company) : null;
             if (used) some++;
-            if (used !== list) differ.push({ main, choice, keys: Object.values(secrets), used, list });
+            if (used !== list || (used !== by)) differ.push({ main, choice, keys: Object.values(secrets), used, list, by });
         }
         expect(differ.slice(0, 5).map((d) => JSON.stringify(d))).toEqual([]);
         expect(some).toBeGreaterThan(10); // the route was really there to compare with
@@ -252,7 +234,7 @@ describe('the other tables say the same', () => {
     it('no key gets into the facts, and a key store that fails is an error, not a missing key', async () => {
         const p = person({ settings: { cloudApiKey: 'KEY-PLAIN' }, secrets: { ...keyOf('openai'), ...own(OWN.PDF, OWN.EMBEDDING) } });
         const facts = await readAiFacts(p);
-        expect(JSON.stringify(facts, (_k, v: unknown) => (v instanceof Set ? [...v] : v))).not.toContain('KEY-');
+        expect(JSON.stringify(facts, (_k, v: unknown) => (v instanceof Set || v instanceof Map ? [...v as Set<unknown>] : v))).not.toContain('KEY-');
         p.secretStorageService.getSecret = () => Promise.reject(new Error('locked KEY-X'));
         expect(await readAiFacts(p)).toEqual({ ok: false, error: 'ai-facts-unreadable' });
     });

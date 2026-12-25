@@ -1,7 +1,7 @@
 import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { BaseSettingSection } from './BaseSettingSection';
-import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
+import { EMBEDDING_DEFAULT_MODEL, getEmbeddingModelOptions, modelAfterSwitch, EmbeddingProvider } from '../../services/embeddings/embeddingRegistry';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { companyName, waysFor } from '../../services/aiJobs';
 import { getEmbeddingApiKey } from '../../services/apiKeyHelpers';
@@ -109,14 +109,8 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                         return;
                     }
 
-                    const previousDefault = this.getDefaultEmbeddingModel(plugin.settings.embeddingProvider);
+                    plugin.settings.embeddingModel = modelAfterSwitch(plugin.settings.embeddingProvider, plugin.settings.embeddingModel, value);
                     plugin.settings.embeddingProvider = value as typeof plugin.settings.embeddingProvider;
-
-                    // Auto-set embedding model if empty or was the previous default
-                    const newDefault = this.getDefaultEmbeddingModel(value);
-                    if (!plugin.settings.embeddingModel || plugin.settings.embeddingModel === previousDefault) {
-                        plugin.settings.embeddingModel = newDefault;
-                    }
 
                     void plugin.saveSettings();
                     void this.display(); // Refresh to show provider-specific settings

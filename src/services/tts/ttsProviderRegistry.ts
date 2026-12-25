@@ -6,7 +6,7 @@
  */
 
 import type AIOrganiserPlugin from '../../main';
-import { createGeminiTtsEngine, type TtsEngine } from './ttsEngine';
+import { createGeminiTtsEngine, type CheckableTtsEngine } from './ttsEngine';
 import { createAzureSpeechTtsEngine } from './azureSpeechTtsEngine';
 import { createCognitiveSpeechTtsEngine } from './cognitiveSpeechTtsEngine';
 import { createGptAudioTtsEngine, resolveGptAudioModel } from './gptAudioTtsEngine';
@@ -37,7 +37,7 @@ export interface NarrationProviderConfig {
     /** Key passed to ensurePrivacyConsent — must match an existing notice key. */
     readonly privacyConsentKey: string;
     /** Async factory; returns null when no API key resolvable. */
-    readonly factory: (plugin: AIOrganiserPlugin) => Promise<TtsEngine | null>;
+    readonly factory: (plugin: AIOrganiserPlugin) => Promise<CheckableTtsEngine | null>;
     /** Resolve the model actually used at call time (auto-latest). When present it
      *  drives BOTH the engine AND the narration cache fingerprint, so a model rotation
      *  invalidates the cache. Absent → the static `modelId` is used as-is. */

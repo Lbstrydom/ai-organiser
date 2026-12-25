@@ -44,7 +44,7 @@ function plugin(overrides: Partial<AIOrganiserSettings> = {}, send = vi.fn()) {
         plugin: {
             settings, t: en, app: {}, llmService: { sendMultimodal: send },
             withForeground: (fn: () => unknown) => fn(),
-            secretStorageService: { isAvailable: () => false },
+            secretStorageService: { isAvailable: () => false, getSecret: () => Promise.resolve(null) },
         } as never,
     };
 }

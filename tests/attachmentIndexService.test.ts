@@ -27,7 +27,6 @@ function makeEmbeddingService(dims = 4): IEmbeddingService {
         getModelDimensions: () => dims,
         getModelName: () => 'test-model',
         getModelInfo: () => ({ provider: 'test', model: 'test-model', dimensions: dims, maxTokens: 512 }),
-        testConnection: async () => ({ success: true }),
         dispose: async () => {},
     };
 }
