@@ -271,7 +271,7 @@ export async function runSendApproved(plugin: AIOrganiserPlugin): Promise<void> 
         if (s.error) { sendGuidanceNotice(plugin, s.error); return; }
         // Notes whose tasks are now safe are filed as the person chose in the review.
         void runPendingFiling(plugin);
-        new Notice(t.sentNotice.replace('{exported}', String(s.exported)).replace('{pending}', String(s.pending)).replace('{blocked}', String(s.blocked.length)), 8000);
+        new Notice(plural(t.sentNotice, s.exported, 'exported').replace('{pending}', String(s.pending)).replace('{blocked}', String(s.blocked.length)), 8000);
         // Items that were not sent are never silent: each distinct reason is said once, with what to do next.
         for (const reason of new Set((s.held ?? []).map((h) => h.reason))) {
             if (reason === 'tasks-list-not-approved' && plugin.settings.tasksAutoLists) offerApproveLists(plugin);

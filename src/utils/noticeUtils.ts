@@ -98,7 +98,11 @@ export function noticeWithAction(message: string, buttonLabel: string, onClick: 
     }
 }
 
-interface SettingTabWithReveal { revealSubSection?: (parentId: string, subId: string) => void; display?: () => unknown }
+interface SettingTabWithReveal { revealSubSection?: (parentId: string, subId: string) => void; display?: () => unknown; render?: () => Promise<void>; containerEl?: HTMLElement }
+
+/** Sections above fill in just after the page is drawn, and some only once they come near the screen: a smooth scroll that began before goes to
+ *  where the section was. So the section is put in its place after the page is drawn, and again while the rest still moves it. */
+const SECTION_SETTLE_MS = [150, 250, 400];
 
 /**
  * Open AI Organiser's settings at one sub-section: the parent and the sub-section are opened
@@ -111,7 +115,10 @@ export function openSettingsSection(plugin: Pick<AIOrganiserPlugin, 'app' | 'man
     api.openTabById(plugin.manifest.id);
     const tab = api.activeTab;
     tab?.revealSubSection?.(parentId, subId);
-    void tab?.display?.();
+    if (!tab?.render) { void tab?.display?.(); return; }
+    void tab.render().then(() => {
+        for (const ms of SECTION_SETTLE_MS) window.setTimeout(() => tab.containerEl?.querySelector(`[data-section-id="${subId}"]`)?.scrollIntoView({ block: 'start' }), ms);
+    });
 }
 
 /**

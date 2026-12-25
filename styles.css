@@ -1804,6 +1804,12 @@
     padding: var(--size-4-3);
 }
 .ai-organiser-command-picker-list:focus { outline: none; }
+/* The parts of what the search finds */
+.ai-organiser-picker-part { margin-top: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-2); }
+.ai-organiser-picker-part:first-child { margin-top: 0; border-top: none; padding-top: 0; }
+.ai-organiser-picker-part-title { padding: var(--size-4-1) var(--size-4-3); color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); }
+.ai-organiser-picker-gone { padding: var(--size-4-2) var(--size-4-3); color: var(--text-muted); }
+.ai-organiser-picker-gone .ai-organiser-command-picker-name { white-space: normal; }
 .ai-organiser-command-picker-box .ai-organiser-picker-stage-chips { flex: none; }
 
 /* ── Mobile / tablet ── */

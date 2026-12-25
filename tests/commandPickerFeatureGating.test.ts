@@ -109,7 +109,7 @@ describe('buildVisibleItems feature gating', () => {
             collectLeaves([setup]).map((l) => l.feature!).filter(Boolean),
         );
         const items = buildVisibleItems(
-            categories, new Set(), null, new Set(categories.map((c) => c.id)),
+            categories, new Set(), new Set(categories.map((c) => c.id)),
             (f) => !setupFeatures.has(f),
         );
         expect(items.some((i) => i.kind === 'category-header' && i.categoryId === 'setup')).toBe(false);
@@ -117,7 +117,7 @@ describe('buildVisibleItems feature gating', () => {
 
     it('keeps an enabled category visible', () => {
         const items = buildVisibleItems(
-            categories, new Set(), null, new Set(['all']),
+            categories, new Set(), new Set(['all']),
             () => true,
         );
         expect(items.some((i) => i.kind === 'category-header' && i.categoryId === 'all')).toBe(true);

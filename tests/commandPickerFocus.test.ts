@@ -14,10 +14,13 @@ vi.mock('obsidian', async (orig) => {
         onOpen(): void { /* the picker's own */ }
         onClose(): void { /* the picker's own */ }
     }
-    return { ...real, Modal: DomModal, prepareFuzzySearch: () => () => ({ score: 0, matches: [] }) };
+    return { ...real, Modal: DomModal, prepareFuzzySearch: () => () => null };
 });
 
+vi.mock('../src/utils/noticeUtils', async (orig) => ({ ...await orig<typeof import('../src/utils/noticeUtils')>(), openSettingsSection: vi.fn() }));
+
 import { en } from '../src/i18n/en';
+import { openSettingsSection } from '../src/utils/noticeUtils';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { CommandPickerModal, buildCommandCategories } from '../src/ui/modals/CommandPickerModal';
 import { readFileSync } from 'node:fs';
@@ -129,5 +132,99 @@ describe('command picker layout', () => {
         expect(rule('ai-organiser-command-picker-box')).toMatch(/overflow: clip/);
         expect(rule('ai-organiser-command-picker-list')).toMatch(/position: relative/);
         expect(css).toMatch(/\.is-mobile \.ai-organiser-command-picker-container \{[^}]*--keyboard-height/);
+    });
+});
+
+describe('what is typed in the search box', () => {
+    const type = (text: string): void => { input().value = text; input().dispatchEvent(new Event('input', { bubbles: true })); vi.runAllTimers(); };
+    const list = (): HTMLElement => document.querySelector<HTMLElement>('#picker-listbox')!;
+    const parts = (): Array<string | undefined> => Array.from(list().querySelectorAll<HTMLElement>('[role="group"]')).map((g) => g.querySelector('.ai-organiser-picker-part-title')?.textContent ?? undefined);
+    const chosen = (): HTMLElement | null => list().querySelector<HTMLElement>('.is-selected');
+    const cp = en.modals.commandPicker;
+
+    const rowIn = (part: string, text: string): HTMLElement => Array.from(list().querySelectorAll<HTMLElement>('[role="group"]')).filter((g) => g.querySelector('.ai-organiser-picker-part-title')?.textContent === part)
+        .flatMap((g) => Array.from(g.querySelectorAll<HTMLElement>('.ai-organiser-command-picker-item'))).find((r) => r.textContent?.includes(text))!;
+
+    it('shows what works without a heading, then what is not ready, what is turned off and the settings', () => {
+        const activated = vi.fn();
+        const run = openWith({ isEnabled: (f) => f !== 'newsletter', onActivate: activated });
+        type('audio');
+        expect(list().firstElementChild?.classList.contains('ai-organiser-command-picker-item')).toBe(true);
+        expect(parts()).toEqual([cp.partNotReady, cp.partOff, cp.categorySettings]);
+        rowIn(cp.partOff, en.commands.newsletterAudio).click();
+        expect(activated).toHaveBeenCalledWith('newsletter-audio');
+        expect(run).not.toHaveBeenCalled();
+    });
+
+    it('a settings row opens that part of the settings', () => {
+        const opened = vi.mocked(openSettingsSection);
+        openPicker();
+        type('api key');
+        rowIn(cp.categorySettings, en.settings.llm.title).click();
+        expect(opened).toHaveBeenCalledWith(expect.anything(), 'ai-provider', 'ai-provider');
+    });
+
+    it('the arrows go from row to row past the headings, down to the last one', () => {
+        openPicker();
+        type('note');
+        const rows = list().querySelectorAll('.ai-organiser-command-picker-item');
+        expect(parts().length).toBeGreaterThan(0);
+        for (let i = 1; i < rows.length; i++) input().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(chosen()).toBe(rows[rows.length - 1]);
+        expect(list().querySelectorAll('.is-selected')).toHaveLength(1);
+    });
+
+    it('says that nothing was found, with the words as typed', () => {
+        openPicker();
+        type('zz$&zz');
+        expect(list().textContent).toBe(cp.noMatch.replace('{query}', () => 'zz$&zz'));
+    });
+
+    it('a cleared box, or only spaces, shows the window as it was', () => {
+        openPicker();
+        const before = list().textContent;
+        type('note');
+        type('   ');
+        expect(list().textContent).toBe(before);
+    });
+
+    const openWith = (options: Parameters<typeof buildCommandCategories>[3], run = vi.fn()): ReturnType<typeof vi.fn> => {
+        const plugin = { t: en, settings: { ...DEFAULT_SETTINGS, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'audio-narration': true } }, vectorStore: null, app: { workspace: { getActiveFile: () => null, activeEditor: null }, vault: { getMarkdownFiles: () => [] } } };
+        new CommandPickerModal(plugin.app as never, plugin as never, en, buildCommandCategories(en, run, [], options)).open();
+        return run;
+    };
+
+    it('an AI that cannot do it: the row says so under "Not ready yet", also the one for the open note, and a click opens what is missing', () => {
+        const opened = vi.fn(), ran = vi.fn();
+        const need = (id: string): string | null => (id === 'smart-summarize' ? 'Needs a key of a company that reads PDF files.' : null);
+        openWith({ context: { label: 'x', items: [{ id: 'smart-summarize', title: 'Summarize this PDF', icon: 'x', run: ran }] }, aiNeed: need, onAiNeed: opened });
+        type('summarize this');
+        expect(parts()[0]).toBe(cp.partNotReady);
+        const row = list().querySelector<HTMLElement>('.ai-organiser-command-picker-item')!;
+        expect(row.textContent).toContain('Needs a key');
+        row.click();
+        expect(opened).toHaveBeenCalledWith('smart-summarize');
+        expect(ran).not.toHaveBeenCalled();
+    });
+
+    it('one row for the open note and the action itself, and it runs on the note', () => {
+        const ran = vi.fn();
+        const run = openWith({ context: { label: 'x', items: [{ id: 'chat-with-ai', title: 'Ask about this note', icon: 'x', run: ran }] } });
+        type(en.commands.chatWithAI);
+        const rows = Array.from(list().querySelectorAll<HTMLElement>('.ai-organiser-command-picker-item')).filter((r) => /Ask about this note|Chat with AI/.test(r.querySelector('.ai-organiser-command-picker-name')?.textContent ?? ''));
+        expect(rows.map((r) => r.querySelector('.ai-organiser-command-picker-name')?.textContent)).toEqual(['Ask about this note']);
+        rows[0].click();
+        expect(ran).toHaveBeenCalledOnce();
+        expect(run).not.toHaveBeenCalled();
+    });
+
+    it('a row drawn under a resting mouse is not chosen, a move chooses it', () => {
+        openPicker();
+        type('note');
+        const rows = list().querySelectorAll<HTMLElement>('.ai-organiser-command-picker-item');
+        rows[1].dispatchEvent(new MouseEvent('mouseenter'));
+        expect(chosen()).toBe(rows[0]);
+        rows[1].dispatchEvent(new MouseEvent('mousemove'));
+        expect(chosen()).toBe(rows[1]);
     });
 });
