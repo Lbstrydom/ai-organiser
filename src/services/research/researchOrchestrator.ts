@@ -13,7 +13,7 @@ import { TFile, TFolder } from 'obsidian';
 import { Readability } from '@mozilla/readability';
 import type AIOrganiserPlugin from '../../main';
 import { isFeatureEnabled } from '../featureService';
-import { summarizeText, summarizeTextStream, pluginContext } from '../llmFacade';
+import { summarizeText, pluginContext } from '../llmFacade';
 import type { SummarizeOptions } from '../types';
 import { computeAvailableModelIds } from '../cloudService';
 import { resolveLatestModel, claudeSupportsAdaptiveThinking } from '../adapters/modelCapabilities';
@@ -38,7 +38,6 @@ import type {
     SourceMetadata,
     PerspectiveQuery,
     ClaudeWebSearchResponse,
-    ClaudeWebSearchStreamCallbacks,
     ParsedCitation,
     SearchConstraintReport,
 } from './researchTypes';
@@ -59,6 +58,7 @@ import { tryExtractJson } from '../../utils/responseParser';
 import { RAGService } from '../ragService';
 import { getMaxContentCharsForModel, truncateAtBoundary } from '../tokenLimits';
 import { azureCapabilityModel, mainCapabilityModel } from '../azure/azureModelSync';
+import { FIXED } from '../../core/fixedValues';
 
 /** Callback to request user consent before escalating to a paid tier. */
 /** Maximum parallel fetch+extract operations during source reading. */
@@ -267,7 +267,7 @@ export class ResearchOrchestrator {
                 .map((a: TriageAssessment) => a.url);
 
             // Phase 3: apply quality scoring if enabled
-            if (this.qualityService && this.plugin.settings.enableResearchQualityScoring) {
+            if (this.qualityService) {
                 this.qualityService.scoreResults(results);
             }
 
@@ -521,46 +521,6 @@ export class ResearchOrchestrator {
         return { ...finalized, rawContent: response.rawContent, constraintReports: response.constraintReports };
     }
 
-    /**
-     * Streaming Claude Web Search — progressive text output via SSE.
-     * Feature-gated by enableResearchStreamingSynthesis setting.
-     * Shares accumulation + finalization logic with non-streaming path.
-     */
-    async executeClaudeWebSearchStream(
-        question: string,
-        options: ClaudeWebSearchOptions,
-        callbacks: ClaudeWebSearchStreamCallbacks,
-        signal?: AbortSignal,
-    ): Promise<{
-        results: SearchResult[];
-        synthesis: string;
-        sourceMetadata: SourceMetadata[];
-        searchCount: number;
-        rawContent: unknown[];
-        constraintReports?: SearchConstraintReport[];
-    }> {
-        callbacks.onPhaseChange?.('searching');
-
-        const provider = this.getClaudeWebSearchProvider();
-        this.checkClaudeWebSearchBudget();
-
-        let response = await provider.searchAndSynthesizeStream(question, options, callbacks, signal);
-
-        let totalSearchCount = response.searchCount;
-        let continuations = 0;
-        while (response.paused && continuations < provider.maxContinuations) {
-            continuations++;
-            callbacks.onPhaseChange?.('continuing');
-            const prev = response;
-            response = await provider.continueSearchStream(question, prev.rawContent, options, callbacks, signal);
-            totalSearchCount += response.searchCount;
-            this.accumulateContinuation(prev, response);
-        }
-
-        const finalized = await this.finalizeClaudeWebSearchResult(response, totalSearchCount, callbacks, { academicMode: options.academicMode });
-        return { ...finalized, rawContent: response.rawContent, constraintReports: response.constraintReports };
-    }
-
     // ═══ CLAUDE WEB SEARCH MULTI-TURN (Phase 3, AD-18) ═══
 
     /**
@@ -600,50 +560,6 @@ export class ResearchOrchestrator {
                 { role: 'user', content: 'Please continue.' },
             ];
             response = await provider.searchAndSynthesizeMultiTurn(continuationMessages, options);
-            totalSearchCount += response.searchCount;
-            this.accumulateContinuation(prev, response);
-        }
-
-        const finalized = await this.finalizeClaudeWebSearchResult(response, totalSearchCount, callbacks, { academicMode: options.academicMode });
-        return { ...finalized, rawContent: response.rawContent, constraintReports: response.constraintReports };
-    }
-
-    /**
-     * Streaming multi-turn Claude Web Search.
-     */
-    async executeClaudeWebSearchMultiTurnStream(
-        messages: Array<{ role: string; content: unknown }>,
-        options: ClaudeWebSearchOptions,
-        callbacks: ClaudeWebSearchStreamCallbacks,
-        signal?: AbortSignal,
-    ): Promise<{
-        results: SearchResult[];
-        synthesis: string;
-        sourceMetadata: SourceMetadata[];
-        searchCount: number;
-        rawContent: unknown[];
-        constraintReports?: SearchConstraintReport[];
-    }> {
-        callbacks.onPhaseChange?.('searching');
-
-        const provider = this.getClaudeWebSearchProvider();
-        this.checkClaudeWebSearchBudget();
-
-        let response = await provider.searchAndSynthesizeMultiTurnStream(messages, options, callbacks, signal);
-
-        let totalSearchCount = response.searchCount;
-        let continuations = 0;
-        while (response.paused && continuations < provider.maxContinuations) {
-            continuations++;
-            callbacks.onPhaseChange?.('continuing');
-            const prev = response;
-            // Keep full message history including the user's follow-up, then append paused assistant + continue prompt
-            const continuationMessages = [
-                ...messages,
-                { role: 'assistant', content: prev.rawContent },
-                { role: 'user', content: 'Please continue.' },
-            ];
-            response = await provider.searchAndSynthesizeMultiTurnStream(continuationMessages, options, callbacks, signal);
             totalSearchCount += response.searchCount;
             this.accumulateContinuation(prev, response);
         }
@@ -739,7 +655,7 @@ export class ResearchOrchestrator {
             this.enrichAcademicMetadata(response.searchResults);
         }
 
-        if (this.qualityService && this.plugin.settings.enableResearchQualityScoring) {
+        if (this.qualityService) {
             this.qualityService.scoreResults(response.searchResults);
         }
 
@@ -820,68 +736,6 @@ export class ResearchOrchestrator {
         return { synthesis: 'Synthesis failed. Please try again.', sourceMetadata };
     }
 
-    /** Streaming variant of synthesize(). Delivers chunks via onChunk callback,
-     *  then returns the full result with citation verification. */
-    async synthesizeStream(
-        extractions: SourceExtraction[],
-        question: string,
-        onChunk: (chunk: string) => void,
-        streamOpts?: {
-            signal?: AbortSignal;
-            noteContext?: string;
-            language?: string;
-            includeCitations?: boolean;
-            citationStyle?: 'numeric' | 'author-year';
-            searchResults?: SearchResult[];
-            /** D6: per-session Deep-thinking toggle — drives adaptive thinking on synthesis. */
-            deepThinking?: boolean;
-        },
-    ): Promise<{ synthesis: string; sourceMetadata: SourceMetadata[] }> {
-        const { signal, noteContext, language, includeCitations } = streamOpts ?? {};
-        const summaries = extractions
-            .filter(e => !e.error)
-            .map(e => {
-                const result = streamOpts?.searchResults?.find(r => r.url === e.url);
-                return {
-                    url: e.url,
-                    title: e.title,
-                    findings: e.findings,
-                    authors: result?.authors,
-                    year: result?.year,
-                    doi: result?.doi,
-                };
-            });
-
-        const prompt = buildSynthesisPrompt(
-            summaries, question, noteContext, language, includeCitations,
-            streamOpts?.citationStyle,
-        );
-        const response = await summarizeTextStream(
-            pluginContext(this.plugin), prompt, onChunk, signal,
-            buildResearchSynthesisOptions({ deepThinking: streamOpts?.deepThinking }),
-        );
-
-        const sourceMetadata: SourceMetadata[] = summaries.map(s => ({
-            url: s.url,
-            title: s.title,
-            domain: extractDomain(s.url),
-            doi: s.doi,
-            authors: s.authors,
-            year: s.year,
-            accessedDate: new Date().toISOString().slice(0, 10),
-            extractionMethod: extractions.find(e => e.url === s.url)?.extractionMethod || 'readability',
-            findings: s.findings,
-        }));
-
-        if (response.success && response.content) {
-            const synthesis = includeCitations === false
-                ? response.content
-                : this.verifyCitations(response.content, summaries);
-            return { synthesis, sourceMetadata };
-        }
-        return { synthesis: 'Synthesis failed. Please try again.', sourceMetadata };
-    }
-
     /**
      * Verify [N] citation indices in synthesis match actual source list.
      * Removes hallucinated citations. Adds missing source entries.
@@ -931,10 +785,9 @@ export class ResearchOrchestrator {
                 this.plugin.embeddingService,
             );
 
-            const minSimilarity = this.plugin.settings.researchVaultPrecheckMinSimilarity ?? 0.65;
             const context = await ragService.retrieveContext(question, noteFile, {
                 maxChunks: 5,
-                minSimilarity,
+                minSimilarity: FIXED.researchNoteSimilarity,
             });
 
             if (!context?.chunks?.length) return null;
@@ -942,7 +795,7 @@ export class ResearchOrchestrator {
             interface ContextChunk { similarity?: number; filePath?: string; path?: string; content?: string }
             const chunks = context.chunks as ContextChunk[];
             const maxSimilarity = Math.max(...chunks.map((c) => c.similarity ?? 0));
-            if (maxSimilarity < minSimilarity) return null;
+            if (maxSimilarity < FIXED.researchNoteSimilarity) return null;
 
             const relatedNotes = chunks
                 .slice(0, 5)

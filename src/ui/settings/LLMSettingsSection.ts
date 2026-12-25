@@ -29,7 +29,6 @@ import {
     setDeploymentField,
     standardAdvancedSettings,
     type AdvancedSetting,
-    type AzureAdvancedId,
     type DeploymentFieldId,
     type StandardAdvancedId,
 } from '../../services/azure/azureEffectiveFields';
@@ -44,18 +43,14 @@ export class LLMSettingsSection extends BaseSettingSection {
     private static readonly advancedOpen = new WeakMap<object, boolean>();
 
     /**
-     * Streamlined Azure UX is active when Azure-first mode is on, the main
-     * provider is an Azure surface, and the user hasn't clicked the
+     * Streamlined Azure UX is active when the main provider is an Azure
+     * surface and the user hasn't clicked the
      * "Use a different provider" escape hatch. In this state the generic full
      * provider dropdown is suppressed (redundant with
      * the Azure section, which owns the azure-claude vs azure-openai choice).
      */
     private isStreamlinedAzure(): boolean {
-        return (
-            !!this.plugin.settings.azureFirstMode &&
-            isAzureMode(this.plugin.settings) &&
-            !this.azureShowFullProvider
-        );
+        return isAzureMode(this.plugin.settings) && !this.azureShowFullProvider;
     }
 
     display(): void {
@@ -63,7 +58,7 @@ export class LLMSettingsSection extends BaseSettingSection {
         this.renderSecretStorageMigrationNotice();
         const s = this.plugin.settings;
         // An Azure provider is configured only through the Azure fields, however it was chosen.
-        if (s.azureFirstMode || (s.serviceType !== 'local' && isAzureMode(s))) {
+        if (s.serviceType !== 'local' && isAzureMode(s)) {
             this.renderAzureLayout();
         } else {
             this.renderStandardLayout();
@@ -75,10 +70,9 @@ export class LLMSettingsSection extends BaseSettingSection {
         }
     }
 
-    /** Azure-first layout: connection, then one group per capability, then Advanced. */
+    /** Azure layout: connection, then one group per capability, then Advanced. */
     private renderAzureLayout(): void {
         this.renderSetUp();
-        this.renderAzureFirstToggle();
         this.renderAzureConnection();
         this.renderAzureChat();
         this.renderAzureSearch();
@@ -102,8 +96,6 @@ export class LLMSettingsSection extends BaseSettingSection {
         if (!Platform.isMobile) this.renderLocalWizard();
         this.renderReplaceModelName();
         this.renderStandardAdvanced();
-        this.containerEl.createEl('h4', { text: this.plugin.t.settings.llm.azure.usingAzureHeading });
-        this.renderAzureFirstToggle();
     }
 
     private renderReplaceModelName(): void {
@@ -187,18 +179,11 @@ export class LLMSettingsSection extends BaseSettingSection {
     }
 
     private renderAzureAdvanced(): void {
-        const s = this.plugin.settings;
-        // A non-Azure main provider (reached through "Use a different provider") keeps its own advanced rows.
-        const extra = isAzureMode(s) ? [] : standardAdvancedSettings(s).filter(item => item.id !== 'debug');
-        const list: ReadonlyArray<AdvancedSetting<AzureAdvancedId | StandardAdvancedId>> = [...extra, ...AZURE_ADVANCED];
         const az = this.plugin.t.settings.llm.azure;
-        this.renderAdvanced(list, (id) => {
+        this.renderAdvanced(AZURE_ADVANCED, (id) => {
             switch (id) {
-                case 'endpoint': return this.renderCloudEndpoint();
-                case 'thinking': return this.renderThinkingMode();
                 case 'routing': return this.renderRoutingMode();
                 case 'claude-gateway': return this.renderClaudeGateway();
-                case 'max-concurrent': return this.renderMaxConcurrent();
                 case 'max-rpm': return this.renderMaxRpm();
                 // Per-deployment RPM overrides: user-entered quotas, nothing shipped or derived.
                 case 'deployment-rpm': return this.renderPerDeploymentRpmEditor(az);
@@ -225,56 +210,6 @@ export class LLMSettingsSection extends BaseSettingSection {
 
     private renderGroupHeading(text: string): void {
         this.containerEl.createEl('h4', { text, cls: 'ai-organiser-settings-group' });
-    }
-
-    /**
-     * Azure-first mode toggle. It changes the main provider and model: ON selects
-     * Azure (remembering the personal provider and model), OFF restores them.
-     */
-    private renderAzureFirstToggle(): void {
-        const az = this.plugin.t.settings.llm.azure;
-        new Setting(this.containerEl)
-            .setName(az.firstMode)
-            .setDesc(az.firstModeDesc)
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.azureFirstMode ?? false)
-                .onChange((value) => {
-                    // The toggle is a CORPORATE ↔ PERSONAL switch: ON selects Azure for
-                    // all routing; OFF restores the personal provider the user had before
-                    // (e.g. direct Anthropic). We snapshot on enter and restore on exit so
-                    // a private-PC user flips back to their own provider, not stranded on Azure.
-                    const s = this.plugin.settings;
-                    if (value) {
-                        if (!isAzureMode(s)) {
-                            s.preAzureFirstProvider = s.cloudServiceType; // remember personal (e.g. 'claude')
-                            if (!s.providerSettings) s.providerSettings = {};
-                            const ps = s.providerSettings[s.cloudServiceType] ?? (s.providerSettings[s.cloudServiceType] = {});
-                            if (s.cloudModel) ps.model = s.cloudModel;
-                            s.cloudServiceType = 'azure-claude';
-                            s.cloudEndpoint = '';
-                            s.cloudModel = s.taskModels?.chat || PROVIDER_DEFAULT_MODEL['azure-claude'];
-                        }
-                        s.azureFirstMode = true;
-                    } else {
-                        s.azureFirstMode = false;
-                        if (s.cloudServiceType.startsWith('azure')) {
-                            const target = (s.preAzureFirstProvider && !s.preAzureFirstProvider.startsWith('azure'))
-                                ? s.preAzureFirstProvider : 'claude';
-                            const t = target as typeof s.cloudServiceType;
-                            const saved = s.providerSettings?.[t];
-                            s.cloudServiceType = t;
-                            s.cloudEndpoint = PROVIDER_ENDPOINT[t] ?? '';
-                            s.cloudModel = saved?.model || PROVIDER_DEFAULT_MODEL[t] || 'latest-sonnet';
-                            const secretId = PROVIDER_TO_SECRET_ID[t];
-                            s.cloudApiKey = (this.plugin.secretStorageService.isAvailable() && secretId)
-                                ? '' : (saved?.apiKey || '');
-                        }
-                        s.preAzureFirstProvider = '';
-                    }
-                    void this.plugin.saveSettings();
-                    this.settingTab.display();
-                })
-            );
     }
 
     /** The shared Azure picker; `set` mutates settings and this saves. */
@@ -463,19 +398,13 @@ export class LLMSettingsSection extends BaseSettingSection {
             );
         }
 
-        // A local or non-Azure setup keeps its service and provider controls here.
-        if (s.serviceType === 'local' || !this.isStreamlinedAzure()) {
+        // "Use a different provider" was clicked: the full list, until something else is chosen.
+        if (!this.isStreamlinedAzure()) {
             this.renderServiceType();
-            if (s.serviceType === 'local') {
-                this.displayLocalSettings();
-            } else {
-                this.renderProviderDropdown();
-                if (!isAzureMode(s)) this.displayCloudSettings();
-            }
+            this.renderProviderDropdown();
         }
 
-        // Escape hatch — reveal the full provider dropdown for users who want a
-        // non-Azure provider while keeping Azure-first mode on.
+        // The way out of Azure: reveal the full provider dropdown.
         if (this.isStreamlinedAzure()) {
             const hatch = this.containerEl.createDiv({ cls: 'setting-item-description ai-organiser-mt-4' });
             const link = hatch.createEl('a', {
@@ -722,23 +651,6 @@ export class LLMSettingsSection extends BaseSettingSection {
                 .setValue(this.plugin.settings.azureClaudeViaOpenAIGateway)
                 .onChange((value) => {
                     this.plugin.settings.azureClaudeViaOpenAIGateway = value;
-                    void this.plugin.saveSettings();
-                }));
-    }
-
-    private renderMaxConcurrent(): void {
-        const az = this.plugin.t.settings.llm.azure;
-        // Rate-limit pacing — Azure deployments ship with low default quotas;
-        // pace request starts to stay under them. Defaults: 4 concurrent / 60 RPM.
-        new Setting(this.containerEl)
-            .setName(az.maxConcurrent)
-            .setDesc(az.maxConcurrentDesc)
-            .addText(text => text
-                .setPlaceholder('4')
-                .setValue(String(this.plugin.settings.azureMaxConcurrentRequests))
-                .onChange((value) => {
-                    const n = Math.floor(Number(value));
-                    this.plugin.settings.azureMaxConcurrentRequests = Number.isFinite(n) ? Math.min(10, Math.max(1, n)) : 4;
                     void this.plugin.saveSettings();
                 }));
     }

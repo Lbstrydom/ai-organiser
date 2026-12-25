@@ -47,6 +47,7 @@ import { refreshProcessViews } from '../ui/views/processRefresh';
 import { plural } from '../utils/plural';
 import { runPendingFiling } from '../services/inboxSweep/sweepFiling';
 import { notPeopleFile } from '../core/peopleFiles';
+import { FIXED } from '../core/fixedValues';
 
 // ─── Deps over the live vault ───────────────────────────────────────────────
 
@@ -97,7 +98,7 @@ function previewSweep(plugin: AIOrganiserPlugin, draft: ScopeDraft & { report: s
         policy: () => withCaptureHold(plugin, base(), draft.inbox),
         basePolicy: base,
     };
-    return estimateSweep(deps, { maxNotes: plugin.settings.sweepMaxNotes, maxChars: plugin.settings.sweepMaxChars });
+    return estimateSweep(deps, { maxNotes: plugin.settings.sweepMaxNotes, maxChars: FIXED.sweepChars });
 }
 
 // ─── Preconditions ──────────────────────────────────────────────────────────
@@ -156,7 +157,7 @@ export async function runInboxSweep(plugin: AIOrganiserPlugin): Promise<void> {
         if (repaired.error) { new Notice(t.reportConflictNotice.replace('{path}', repaired.path ?? ''), 10000); return; }
 
         const deps = buildSweepDeps(plugin, ctl.signal);
-        const limits = { maxNotes: plugin.settings.sweepMaxNotes, maxChars: plugin.settings.sweepMaxChars };
+        const limits = { maxNotes: plugin.settings.sweepMaxNotes, maxChars: FIXED.sweepChars };
         const estimated = await estimateSweep(deps, limits);
         if (!estimated.ok) { guidanceNotice(plugin, estimated.error); return; }
         const estimate = estimated.value;

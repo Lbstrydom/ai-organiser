@@ -226,20 +226,14 @@ describe('migrateOldSettings', () => {
             expect(DEFAULT_SETTINGS.auditProvider).toBe('main');
         });
 
-        it('should have auditModel default to empty string', () => {
-            expect(DEFAULT_SETTINGS.auditModel).toBe('');
-        });
-
         it('should preserve existing audit settings during migration', () => {
             const old = {
                 enableLLMAudit: true,
-                auditProvider: 'claude',
-                auditModel: 'claude-opus-4-6'
+                auditProvider: 'claude'
             } as any;
             const result = migrateOldSettings(old)!;
             expect(result.enableLLMAudit).toBe(true);
             expect(result.auditProvider).toBe('claude');
-            expect(result.auditModel).toBe('claude-opus-4-6');
         });
 
         it('should not add audit settings if not present (handled by DEFAULT_SETTINGS merge)', () => {
@@ -247,68 +241,6 @@ describe('migrateOldSettings', () => {
             const result = migrateOldSettings(old)!;
             // migrateOldSettings doesn't add missing keys — that's done by {...DEFAULT_SETTINGS, ...loaded}
             expect(result.enableLLMAudit).toBeUndefined();
-        });
-    });
-
-    describe('Gemini deprecated-id → latest-* sentinel migration', () => {
-        it('migrates gemini-3-pro-preview → latest-pro (discontinued March 2026)', () => {
-            const old = { youtubeGeminiModel: 'gemini-3-pro-preview', pdfModel: 'gemini-3-pro-preview' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.youtubeGeminiModel).toBe('latest-pro');
-            expect(result.pdfModel).toBe('latest-pro');
-        });
-
-        it('migrates gemini-3-flash → latest-flash (never existed on Google API)', () => {
-            const old = { youtubeGeminiModel: 'gemini-3-flash', pdfModel: 'gemini-3-flash' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.youtubeGeminiModel).toBe('latest-flash');
-            expect(result.pdfModel).toBe('latest-flash');
-        });
-
-        it('migrates gemini-3.1-pro → latest-pro (never existed on Google API)', () => {
-            const old = { youtubeGeminiModel: 'gemini-3.1-pro', pdfModel: 'gemini-3.1-pro' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.youtubeGeminiModel).toBe('latest-pro');
-            expect(result.pdfModel).toBe('latest-pro');
-        });
-
-        it('migrates gemini-2.0-flash → latest-flash (deprecated)', () => {
-            const old = { youtubeGeminiModel: 'gemini-2.0-flash' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.youtubeGeminiModel).toBe('latest-flash');
-        });
-
-        it('migrates gemini-2.0-flash-lite → latest-flash (deprecated)', () => {
-            const old = { pdfModel: 'gemini-2.0-flash-lite' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.pdfModel).toBe('latest-flash');
-        });
-
-        it('leaves gemini-3.1-pro-preview unchanged (valid Google preview ID)', () => {
-            const old = { youtubeGeminiModel: 'gemini-3.1-pro-preview', pdfModel: 'gemini-3.1-pro-preview' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.youtubeGeminiModel).toBe('gemini-3.1-pro-preview');
-            expect(result.pdfModel).toBe('gemini-3.1-pro-preview');
-        });
-
-        it('leaves gemini-3-flash-preview unchanged (valid Google preview ID)', () => {
-            const old = { youtubeGeminiModel: 'gemini-3-flash-preview', pdfModel: 'gemini-3-flash-preview' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.youtubeGeminiModel).toBe('gemini-3-flash-preview');
-            expect(result.pdfModel).toBe('gemini-3-flash-preview');
-        });
-
-        it('leaves already-sentinel values unchanged', () => {
-            const old = { youtubeGeminiModel: 'latest-flash', pdfModel: 'latest-pro' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.youtubeGeminiModel).toBe('latest-flash');
-            expect(result.pdfModel).toBe('latest-pro');
-        });
-
-        it('should not change empty pdfModel', () => {
-            const old = { pdfModel: '' } as any;
-            const result = migrateOldSettings(old)!;
-            expect(result.pdfModel).toBe('');
         });
     });
 
@@ -580,21 +512,18 @@ describe('migrateOldSettings', () => {
     });
 
     describe('Azure throttle defaults bump (v2)', () => {
-        it('bumps the old defaults (2/10) once when V2 flag absent', () => {
-            const r = migrateOldSettings({ azureMaxConcurrentRequests: 2, azureMaxRpm: 10 })!;
-            expect(r.azureMaxConcurrentRequests).toBe(4);
+        it('bumps the old default (10) once when V2 flag absent', () => {
+            const r = migrateOldSettings({ azureMaxRpm: 10 })!;
             expect(r.azureMaxRpm).toBe(60);
             expect(r.azureThrottleDefaultsV2).toBe(true);
         });
         it('preserves a customised value (does not clobber)', () => {
-            const r = migrateOldSettings({ azureMaxConcurrentRequests: 6, azureMaxRpm: 30 })!;
-            expect(r.azureMaxConcurrentRequests).toBe(6);
+            const r = migrateOldSettings({ azureMaxRpm: 30 })!;
             expect(r.azureMaxRpm).toBe(30);
             expect(r.azureThrottleDefaultsV2).toBe(true);
         });
         it('does not re-bump once V2 flag is set', () => {
-            const r = migrateOldSettings({ azureMaxConcurrentRequests: 2, azureMaxRpm: 10, azureThrottleDefaultsV2: true })!;
-            expect(r.azureMaxConcurrentRequests).toBe(2);
+            const r = migrateOldSettings({ azureMaxRpm: 10, azureThrottleDefaultsV2: true })!;
             expect(r.azureMaxRpm).toBe(10);
         });
     });

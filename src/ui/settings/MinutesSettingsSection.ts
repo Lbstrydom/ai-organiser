@@ -90,20 +90,6 @@ export class MinutesSettingsSection extends BaseSettingSection {
                 }));
 
         new Setting(this.containerEl)
-            .setName(t.settings.minutes?.maxDocumentChars || 'Maximum document size')
-            .setDesc(t.settings.minutes?.maxDocumentCharsDesc || 'Documents larger than this will trigger truncation options (default: 50000)')
-            .addText(text => text
-                .setPlaceholder('50000')
-                .setValue(String(this.plugin.settings.maxDocumentChars))
-                .onChange((value) => {
-                    const num = parseInt(value, 10);
-                    if (!isNaN(num) && num >= 1000) {
-                        this.plugin.settings.maxDocumentChars = num;
-                        void this.plugin.saveSettings();
-                    }
-                }));
-
-        new Setting(this.containerEl)
             .setName(t.settings.minutes?.oversizedBehavior || 'Oversized document handling')
             .setDesc(t.settings.minutes?.oversizedBehaviorDesc || 'What to do when a document exceeds the size limit')
             .addDropdown(dropdown => dropdown

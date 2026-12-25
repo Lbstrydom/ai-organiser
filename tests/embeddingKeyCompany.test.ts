@@ -25,7 +25,7 @@ import { SecretStorageService } from '../src/services/secretStorageService';
 import { createEmbeddingServiceFromSettings } from '../src/services/embeddings';
 import { isByoConfigured } from '../src/services/azure/resolveAzureCapability';
 import { companyLabel, keyMayGoTo } from '../src/services/keyCompany';
-import { checkMainProviderConfigured, getAudioTranscriptionApiKey, getEmbeddingApiKey, labelSearchKey, resolvePlainTextKey, getFlashcardProviderConfig, getQuickPeekProviderConfig } from '../src/services/apiKeyHelpers';
+import { checkMainProviderConfigured, getAudioTranscriptionApiKey, getEmbeddingApiKey, labelSearchKey, resolvePlainTextKey } from '../src/services/apiKeyHelpers';
 import { embeddingUnavailableText } from '../src/services/embeddings/embeddingUnavailable';
 import { MockSecretStorage } from './mocks/mockSecretStorage';
 
@@ -248,11 +248,9 @@ describe('without a usable key the person is told once', () => {
 describe('the same rule elsewhere: a plain-text main key stays with its company', () => {
     const plainClaude = { cloudServiceType: 'claude', cloudApiKey: MAIN } as const;
 
-    it('transcription, flashcards and Quick peek', async () => {
-        const plugin = makePlugin({ ...plainClaude, audioTranscriptionProvider: 'openai', flashcardProvider: 'openai', quickPeekProvider: 'gemini' });
+    it('transcription', async () => {
+        const plugin = makePlugin({ ...plainClaude, audioTranscriptionProvider: 'openai' });
         expect(await getAudioTranscriptionApiKey(plugin)).toBeNull();
-        expect(await getFlashcardProviderConfig(plugin)).toBeNull();
-        expect(await getQuickPeekProviderConfig(plugin)).toBeNull();
     });
 
     it('the phone fallback', async () => {
@@ -276,9 +274,8 @@ describe('the same rule elsewhere: a plain-text main key stays with its company'
     });
 
     it('the same company still gets its key', async () => {
-        const plugin = makePlugin({ cloudServiceType: 'openai', cloudApiKey: 'FAKE-OK', audioTranscriptionProvider: 'openai', flashcardProvider: 'openai' });
+        const plugin = makePlugin({ cloudServiceType: 'openai', cloudApiKey: 'FAKE-OK', audioTranscriptionProvider: 'openai' });
         expect((await getAudioTranscriptionApiKey(plugin))?.key).toBe('FAKE-OK');
-        expect((await getFlashcardProviderConfig(plugin))?.apiKey).toBe('FAKE-OK');
     });
 });
 
@@ -387,7 +384,6 @@ describe('with Azure as the main AI, a personal key in the main key field is nev
         expect(h.requests).toEqual([]);
         expect(await checkMainProviderConfigured(plugin)).toContain('No API key');
         expect(resolvePlainTextKey(plugin.settings, 'azure-openai')).toBeNull();
-        expect(await getFlashcardProviderConfig(makePlugin({ ...azure, flashcardProvider: 'azure-openai' as never }))).toBeNull();
         expect(await checkMainProviderConfigured(makePlugin({ ...azure }, { [PLUGIN_SECRET_IDS.AZURE_AI_FOUNDRY]: 'FAKE-AZURE' }))).toBeNull();
         expect(await checkMainProviderConfigured(makePlugin({ ...azure, azureApiKey: 'FAKE-AZURE' }))).toBeNull();
     });

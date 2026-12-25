@@ -64,7 +64,7 @@ export function sweepPolicy(plugin: AIOrganiserPlugin): SweepPolicy {
         excludedProperties: s.sweepExcludedProperties,
         excludedTerms: s.sweepExcludedTerms,
         protectedFolders: s.protectedFolders,
-        maxNoteChars: Math.max(s.sweepMaxChars, 20_000),
+        maxNoteChars: 20_000,
     };
 }
 

@@ -237,18 +237,9 @@ describe('saving back and confirmed packs in the scope', () => {
 		}
 	});
 
-	it('turns a tiny size setting into a whole byte limit its own parser accepts', async () => {
-		for (const maxKb of [0.5, 1, 3.7, 4096, 99999]) {
-			const doc = await buildScopeDocument(settings({ ...base, claudeImportMaxKB: maxKb }, on), 'T');
-			if (!doc.ok) throw new Error('scope not built');
-			expect(Number.isInteger(doc.value.writeBack?.maxBytes)).toBe(true);
-			expect(parseScopeDocument(JSON.stringify(doc.value))).toEqual(doc.value);
-		}
-	});
-
 	it('publishes the save folder only while the switch, the feature and Import from Claude are all on', async () => {
 		const doc = await buildScopeDocument(settings(base, on), 'T');
-		expect(doc.ok && doc.value.writeBack).toEqual({ folder, confirm: true, maxBytes: 512 * 1024 });
+		expect(doc.ok && doc.value.writeBack).toEqual({ folder, confirm: true, maxBytes: 1024 * 1024 });
 		for (const [over, flags] of [
 			[{ ...base, agentConnectorWriteBack: false }, on],
 			[base, { ...on, 'claude-import': false }],

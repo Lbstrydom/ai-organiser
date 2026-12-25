@@ -658,7 +658,6 @@ export class LocalSetupWizardModal extends Modal {
         if (this.selectedEmbeddingModel) {
             this.plugin.settings.embeddingProvider = 'ollama';
             this.plugin.settings.embeddingModel = this.selectedEmbeddingModel;
-            this.plugin.settings.embeddingEndpoint = 'http://localhost:11434';
         }
 
         await this.plugin.saveSettings();

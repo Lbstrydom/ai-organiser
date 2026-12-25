@@ -86,6 +86,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/offload/offloadRuntime.ts': { count: 1, cls: 'guarded', reason: 'the final trash asserts writability of the source file first; note edits go through applyNoteEdit and canvas edits through the canvas write port' },
 	'src/services/aiWorkspaces/packStore.ts': { count: 5, cls: 'guarded', reason: 'plugin-owned pack output in the chosen visible folder: packFolderPath and assertWritable before every create, only the store\'s own pack-*.md names are ever trashed' },
 	'src/utils/ensureFolderTree.ts': { count: 1, cls: 'guarded', reason: 'createFolder for each missing level of a folder each after assertWritable; its callers are the connector export and the AI workspace pack store' },
+	'src/services/settingsCopy.ts': { count: 1, cls: 'plugin-data', reason: 'the copy of the settings that is made before old ones are taken out, in the plugin folder' },
 	'src/services/operations/operationIndex.ts': { count: 3, cls: 'plugin-data', reason: 'operation summaries and their folder live in the plugin folder; nothing is written to a note' },
 	'src/services/offload/offloadJournal.ts': { count: 9, cls: 'plugin-data', reason: 'the offload journal and its temp files live in the plugin folder' },
 

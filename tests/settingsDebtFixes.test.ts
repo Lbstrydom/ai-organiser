@@ -9,7 +9,7 @@ import {
 const migrate = (stored: Record<string, unknown>) => migrateOldSettings(stored)! as Record<string, unknown>;
 
 describe('stored whole numbers', () => {
-    it.each(['captureMaxPerRun', 'captureMinWords', 'captureStabilitySeconds'] as const)('%s: a blank string is the default, not the minimum', (key) => {
+    it.each(['captureMaxPerRun', 'captureStabilitySeconds'] as const)('%s: a blank string is the default, not the minimum', (key) => {
         expect(migrate({ [key]: '  ' })[key]).toBe(DEFAULT_SETTINGS[key]);
     });
 });

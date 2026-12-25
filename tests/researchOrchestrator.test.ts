@@ -1016,7 +1016,6 @@ describe('ResearchOrchestrator', () => {
         describe('Quality Scoring Integration', () => {
             it('triageResults calls qualityService.scoreResults when enabled', async () => {
                 const qualityService = makeQualityService();
-                plugin.settings.enableResearchQualityScoring = true;
 
                 const orch = new ResearchOrchestrator(searchService, plugin, { qualityService });
 
@@ -1034,28 +1033,6 @@ describe('ResearchOrchestrator', () => {
                 await orch.triageResults(results, 'question');
 
                 expect(qualityService.scoreResults).toHaveBeenCalledWith(results);
-            });
-
-            it('triageResults does NOT call qualityService when disabled', async () => {
-                const qualityService = makeQualityService();
-                plugin.settings.enableResearchQualityScoring = false;
-
-                const orch = new ResearchOrchestrator(searchService, plugin, { qualityService });
-
-                const results = [
-                    makeResult({ url: 'https://a.com', title: 'A' }),
-                ];
-
-                mockSummarizeText.mockResolvedValue({
-                    success: true,
-                    content: JSON.stringify([
-                        { url: 'https://a.com', score: 8, assessment: 'Relevant', selected: true },
-                    ]),
-                });
-
-                await orch.triageResults(results, 'question');
-
-                expect(qualityService.scoreResults).not.toHaveBeenCalled();
             });
         });
 

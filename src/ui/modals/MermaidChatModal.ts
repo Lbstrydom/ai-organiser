@@ -43,6 +43,7 @@ import { holdEditorNote, type NoteTarget } from '../../services/noteEdit/applyNo
 import { textOf, writeResult } from '../resultWindow';
 import { insertAtCursor } from '../../utils/editorUtils';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
+import { FIXED } from '../../core/fixedValues';
 interface ConversationTurn {
     role: 'user' | 'assistant';
     content: string;
@@ -909,7 +910,7 @@ export class MermaidChatModal extends Modal {
                     const altText = await getAltText();
                     await this.exportService.exportPNG(
                         this.previewEl,
-                        this.plugin.settings.mermaidChatExportScale,
+                        FIXED.diagramExportScale,
                         name,
                         altText,
                     );

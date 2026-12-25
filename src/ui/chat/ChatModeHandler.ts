@@ -155,8 +155,6 @@ export interface ActionDescriptor {
 
 export interface ActionCallbacks {
     addAssistantMessage(content: string): void;
-    /** Update last assistant message in-place (for streaming). */
-    updateAssistantMessage(content: string): void;
     addSystemNotice(content: string): void;
     /** Show the in-chat thinking placeholder. Pass a phase-specific message
      *  (e.g. "Searching web (2/5)…") in place of the default "Thinking…" —

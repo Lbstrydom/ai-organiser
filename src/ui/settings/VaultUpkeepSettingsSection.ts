@@ -96,9 +96,5 @@ export class VaultUpkeepSettingsSection extends BaseSettingSection {
             tx.inputEl.addEventListener('blur', check);
         });
         new Setting(details).setName(c.mobileName).setDesc(c.mobileDesc).addToggle((tg) => tg.setValue(s.upkeepRunOnMobile).onChange((v) => { s.upkeepRunOnMobile = v; save(); }));
-        new Setting(details).setName(c.capName).addText((tx) => tx.setValue(String(s.upkeepRunCapSeconds)).onChange((v) => {
-            const n = Math.floor(Number(v));
-            if (Number.isFinite(n) && n >= 10) { s.upkeepRunCapSeconds = Math.min(900, n); save(); }
-        }));
     }
 }

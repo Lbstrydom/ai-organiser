@@ -9,6 +9,7 @@ import { buildDigitisePrompt } from './prompts/digitisePrompts';
 import { ImageProcessorService, type ProcessedImage } from './imageProcessorService';
 import { sendMultimodal, isMultimodalService } from './llmFacade';
 import type { ContentPart } from './adapters/types';
+import { FIXED } from '../core/fixedValues';
 
 export type DigitiseMode = 'auto' | 'handwriting' | 'diagram' | 'whiteboard' | 'mixed';
 
@@ -45,8 +46,8 @@ export class VisionService {
      */
     async digitise(file: TFile, options?: DigitiseOptions): Promise<DigitiseResult> {
         const mode = options?.mode ?? this.plugin.settings.digitiseDefaultMode;
-        const maxDimension = options?.maxDimension ?? this.plugin.settings.digitiseMaxDimension;
-        const quality = options?.quality ?? this.plugin.settings.digitiseImageQuality;
+        const maxDimension = options?.maxDimension ?? FIXED.imageMaxDimension;
+        const quality = options?.quality ?? FIXED.imageQuality;
 
         // Process image (Phase 2 pipeline)
         const processedImage = await this.imageProcessor.processImage(file, {
@@ -65,8 +66,8 @@ export class VisionService {
      */
     async digitiseBytes(bytes: ArrayBuffer, fileExtension: string, options?: DigitiseOptions): Promise<DigitiseResult> {
         const mode = options?.mode ?? this.plugin.settings.digitiseDefaultMode;
-        const maxDimension = options?.maxDimension ?? this.plugin.settings.digitiseMaxDimension;
-        const quality = options?.quality ?? this.plugin.settings.digitiseImageQuality;
+        const maxDimension = options?.maxDimension ?? FIXED.imageMaxDimension;
+        const quality = options?.quality ?? FIXED.imageQuality;
         const processedImage = await this.imageProcessor.processImageBytes(bytes, fileExtension, { maxDimension, quality });
         return this.digitiseProcessed(processedImage, mode);
     }
@@ -100,8 +101,8 @@ export class VisionService {
      */
     async digitiseWithImage(file: TFile, options?: DigitiseOptions): Promise<DigitiseResultWithImage> {
         const mode = options?.mode ?? this.plugin.settings.digitiseDefaultMode;
-        const maxDimension = options?.maxDimension ?? this.plugin.settings.digitiseMaxDimension;
-        const quality = options?.quality ?? this.plugin.settings.digitiseImageQuality;
+        const maxDimension = options?.maxDimension ?? FIXED.imageMaxDimension;
+        const quality = options?.quality ?? FIXED.imageQuality;
 
         // Process image with blob capture for potential vault replacement
         const processedImage = await this.imageProcessor.processImage(file, {

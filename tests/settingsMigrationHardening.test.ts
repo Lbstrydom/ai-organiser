@@ -171,10 +171,9 @@ describe('Azure-first with no stored provider is reconciled', () => {
         expect(migrateOldSettings(stored)!.cloudServiceType).toBe('azure-claude');
     });
 
-    it('control: a stored personal provider is still remembered and replaced', () => {
-        const out = migrateOldSettings(fresh({ azureFirstMode: true, cloudServiceType: 'claude', preAzureFirstProvider: '' }))!;
+    it('control: a stored personal provider is replaced', () => {
+        const out = migrateOldSettings(fresh({ azureFirstMode: true, cloudServiceType: 'claude' }))!;
         expect(out.cloudServiceType).toBe('azure-claude');
-        expect(out.preAzureFirstProvider).toBe('claude');
     });
 
     it('control: Azure-first off leaves a missing provider alone', () => {

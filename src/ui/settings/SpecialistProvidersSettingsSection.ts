@@ -10,11 +10,8 @@ import { BaseSettingSection } from './BaseSettingSection';
 import { companyName, wayByRoute, waysFor } from '../../services/aiJobs';
 import { PLUGIN_SECRET_IDS, PROVIDER_TO_SECRET_ID } from '../../core/secretIds';
 import type { AdapterType } from '../../services/adapters';
-import { buildProviderOptions, PROVIDER_DEFAULT_MODEL } from '../../services/adapters/providerRegistry';
-import { getProviderModels } from '../../services/adapters/modelRegistry';
+import { buildProviderOptions } from '../../services/adapters/providerRegistry';
 import { isAzureMode } from '../../services/azure/endpointResolver';
-import { effectiveAzureClaudeDeployment } from '../../services/azure/azureModelSync';
-import { addAzureModelPicker } from './azureModelPicker';
 
 export class SpecialistProvidersSettingsSection extends BaseSettingSection {
     async display(): Promise<void> {
@@ -43,7 +40,6 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
             // "Handled automatically by Azure" status. NOT a fallback: these are
             // genuinely served by the configured Azure resource.
             this.renderAzureAutoStatus();
-            this.renderAzurePdfDeployment();
         } else {
             // === PDF (Claude or Gemini) ===
             await this.renderPdfProvider(hasSecretStorage, mainProvider);
@@ -52,14 +48,8 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
             await this.renderAudioProvider(hasSecretStorage, mainProvider);
         }
 
-        // === FLASHCARD (Any provider, Claude recommended) ===
-        this.renderFlashcardProvider();
-
         // === AUDIT (Any provider, Opus recommended) ===
         this.renderAuditProvider();
-
-        // === QUICK PEEK (Any provider, fast/cheap recommended) ===
-        this.renderQuickPeekProvider();
     }
 
     // ─── Azure auto-routing status (Audio / PDF / Embeddings) ───────────
@@ -74,23 +64,6 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         list.createEl('li', { text: az.autoAudio, cls: 'setting-item-description' });
         list.createEl('li', { text: az.autoPdf, cls: 'setting-item-description' });
         list.createEl('li', { text: az.autoEmbeddings, cls: 'setting-item-description' });
-    }
-
-    /** PDFs are read by Claude on Azure; which deployment is the person's choice. */
-    private renderAzurePdfDeployment(): void {
-        const az = this.plugin.t.settings.llm.azure;
-        const claude = effectiveAzureClaudeDeployment(this.plugin.settings);
-        addAzureModelPicker(new Setting(this.containerEl).setName(az.pdfDeployment).setDesc(az.pdfDeploymentDesc), {
-            kind: 'claude',
-            current: this.plugin.settings.azurePdfDeployment,
-            placeholder: az.pdfDeploymentPlaceholder,
-            customLabel: az.modelCustom,
-            emptyLabel: az.pdfDeploymentSame.replace('{deployment}', claude),
-            commit: (value) => {
-                this.plugin.settings.azurePdfDeployment = value;
-                void this.plugin.saveSettings();
-            },
-        });
     }
 
     // ─── YouTube (Gemini) ───────────────────────────────────────────────
@@ -198,27 +171,6 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                 href: 'https://aistudio.google.com/apikey'
             });
         }
-
-        // Model selection
-        new Setting(this.containerEl)
-            .setName(yt?.model || 'Gemini model')
-            .setDesc(yt?.modelDesc || 'Model to use for YouTube video analysis')
-            .addDropdown(dropdown => {
-                // `latest-*` sentinels auto-upgrade to the newest tier
-                // when Google releases a new model — chosen over hardcoded
-                // ids so users don't get silently stranded on stale preview
-                // suffixes (user report 2026-04-22).
-                const flashLabel = 'Flash (latest, recommended)';
-                const proLabel = 'Pro (latest, higher quality)';
-                dropdown
-                    .addOption('latest-flash', flashLabel)
-                    .addOption('latest-pro', proLabel)
-                    .setValue(this.plugin.settings.youtubeGeminiModel)
-                    .onChange((value) => {
-                        this.plugin.settings.youtubeGeminiModel = value;
-                        void this.plugin.saveSettings();
-                    });
-            });
     }
 
     private describeYouTubeKeySource(sources: {
@@ -298,8 +250,6 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                         .addOptions(Object.fromEntries(waysFor('pdf').map((way) => [way.route, companyName(way.company, true)])))
                         .setValue(selectedPdfProvider)
                         .onChange((value) => {
-                            // A model name belongs to one vendor: it does not follow the provider.
-                            if (value !== selectedPdfProvider) this.plugin.settings.pdfModel = '';
                             this.plugin.settings.pdfProvider = value as 'auto' | 'claude' | 'gemini';
                             void this.plugin.saveSettings();
                             this.settingTab.display();
@@ -336,27 +286,6 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                         href: 'https://aistudio.google.com/apikey'
                     });
                 }
-            }
-
-            if (selectedPdfProvider !== 'auto') {
-                new Setting(this.containerEl)
-                    .setName(pdf?.model || 'Model')
-                    .setDesc(pdf?.modelDesc || 'Model to use for PDF analysis')
-                    .addDropdown(dropdown => {
-                        const provider = selectedPdfProvider === 'claude' ? 'claude' : 'gemini';
-                        // The registry is the model list; an unlisted stored value stays selectable.
-                        const models = getProviderModels(provider);
-                        const stored = this.plugin.settings.pdfModel;
-                        dropdown.addOption('', provider === 'claude' ? 'Default (latest sonnet)' : 'Default (latest flash)');
-                        for (const [id, label] of Object.entries(models)) dropdown.addOption(id, label);
-                        if (stored && !Object.prototype.hasOwnProperty.call(models, stored)) dropdown.addOption(stored, stored);
-                        dropdown
-                            .setValue(this.plugin.settings.pdfModel)
-                            .onChange((value) => {
-                                this.plugin.settings.pdfModel = value;
-                                void this.plugin.saveSettings();
-                            });
-                    });
             }
         }
     }
@@ -475,60 +404,6 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         }
     }
 
-    // ─── Flashcard (Any provider, Claude recommended) ───────────────────
-
-    private renderFlashcardProvider(): void {
-        const sp = this.plugin.t.settings.specialistProviders;
-        const exportT = this.plugin.t.settings.export;
-        const providerOptions = buildProviderOptions(this.plugin.t.dropdowns);
-        const currentProvider = this.plugin.settings.flashcardProvider;
-
-        // Sub-header
-        this.containerEl.createEl('h4', { text: sp?.flashcardHeader || '🃏 Flashcards — claude recommended' });
-
-        let modelSetting: Setting | undefined;
-
-        new Setting(this.containerEl)
-            .setName(exportT?.flashcardProvider || 'Flashcard provider')
-            .setDesc(exportT?.flashcardProviderDesc || 'A strong reasoning model gives the best flashcards.')
-            .addDropdown(dropdown => {
-                dropdown.addOption('main', exportT?.flashcardProviderMain || 'Use main provider');
-                for (const [key, label] of Object.entries(providerOptions)) {
-                    const isRecommended = key === 'claude';
-                    dropdown.addOption(key, isRecommended ? `${label} (Recommended)` : label);
-                }
-                dropdown.setValue(currentProvider);
-                dropdown.onChange((value) => {
-                    this.plugin.settings.flashcardProvider = value as 'main' | AdapterType;
-                    this.plugin.settings.flashcardModel = '';
-                    void this.plugin.saveSettings();
-                    if (modelSetting) {
-                        this.settingTab.display();
-                    }
-                });
-            });
-
-        const defaultModel = currentProvider === 'main'
-            ? ''
-            : PROVIDER_DEFAULT_MODEL[currentProvider] || '';
-
-        modelSetting = new Setting(this.containerEl)
-            .setName(exportT?.flashcardModel || 'Flashcard model')
-            .setDesc(exportT?.flashcardModelDesc || 'Override the default model. Leave empty for provider default.')
-            .addText(text => {
-                text
-                    .setPlaceholder(defaultModel || 'Provider default')
-                    .setValue(this.plugin.settings.flashcardModel)
-                    .onChange((value) => {
-                        this.plugin.settings.flashcardModel = value.trim();
-                        void this.plugin.saveSettings();
-                    });
-                if (currentProvider === 'main') {
-                    text.setDisabled(true);
-                }
-            });
-    }
-
     // ─── Audit (Any provider, Opus recommended) ─────────────────────────
 
     private renderAuditProvider(): void {
@@ -555,8 +430,6 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
 
         if (!this.plugin.settings.enableLLMAudit) return;
 
-        let modelSetting: Setting | undefined;
-
         new Setting(this.containerEl)
             .setName(sp?.auditProvider || 'Audit provider')
             .setDesc(sp?.auditProviderDesc || 'Claude opus is recommended for strongest reasoning.')
@@ -569,83 +442,9 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                 dropdown.setValue(currentProvider);
                 dropdown.onChange((value) => {
                     this.plugin.settings.auditProvider = value as 'main' | AdapterType;
-                    this.plugin.settings.auditModel = '';
                     void this.plugin.saveSettings();
-                    if (modelSetting) {
-                        this.settingTab.display();
-                    }
                 });
-            });
-
-        const defaultModel = currentProvider === 'main'
-            ? ''
-            : PROVIDER_DEFAULT_MODEL[currentProvider] || '';
-
-        modelSetting = new Setting(this.containerEl)
-            .setName(sp?.auditModel || 'Audit model')
-            .setDesc(sp?.auditModelDesc || 'Override the default model. Leave empty for provider default.')
-            .addText(text => {
-                text
-                    .setPlaceholder(defaultModel || 'Provider default')
-                    .setValue(this.plugin.settings.auditModel)
-                    .onChange((value) => {
-                        this.plugin.settings.auditModel = value.trim();
-                        void this.plugin.saveSettings();
-                    });
-                if (currentProvider === 'main') {
-                    text.setDisabled(true);
-                }
             });
     }
 
-    // ─── Quick Peek (Any provider, fast/cheap recommended) ──────────────
-
-    private renderQuickPeekProvider(): void {
-        const sp = this.plugin.t.settings.specialistProviders;
-        const providerOptions = buildProviderOptions(this.plugin.t.dropdowns);
-        const currentProvider = this.plugin.settings.quickPeekProvider;
-
-        this.containerEl.createEl('h4', { text: sp?.quickPeekHeader || '⚡ Quick peek — fast triage' });
-
-        let modelSetting: Setting | undefined;
-
-        new Setting(this.containerEl)
-            .setName(sp?.quickPeekProvider || 'Quick peek provider')
-            .setDesc(sp?.quickPeekProviderDesc || 'LLM provider for quick triage summaries. Choose a fast, cheap model.')
-            .addDropdown(dropdown => {
-                dropdown.addOption('main', sp?.quickPeekProviderMain || 'Use main provider');
-                for (const [key, label] of Object.entries(providerOptions)) {
-                    dropdown.addOption(key, label);
-                }
-                dropdown.setValue(currentProvider);
-                dropdown.onChange((value) => {
-                    this.plugin.settings.quickPeekProvider = value as 'main' | AdapterType;
-                    this.plugin.settings.quickPeekModel = '';
-                    void this.plugin.saveSettings();
-                    if (modelSetting) {
-                        this.settingTab.display();
-                    }
-                });
-            });
-
-        const defaultModel = currentProvider === 'main'
-            ? ''
-            : PROVIDER_DEFAULT_MODEL[currentProvider] || '';
-
-        modelSetting = new Setting(this.containerEl)
-            .setName(sp?.quickPeekModel || 'Quick peek model')
-            .setDesc(sp?.quickPeekModelDesc || 'Model override (empty = provider default)')
-            .addText(text => {
-                text
-                    .setPlaceholder(defaultModel || 'Provider default')
-                    .setValue(this.plugin.settings.quickPeekModel)
-                    .onChange((value) => {
-                        this.plugin.settings.quickPeekModel = value.trim();
-                        void this.plugin.saveSettings();
-                    });
-                if (currentProvider === 'main') {
-                    text.setDisabled(true);
-                }
-            });
-    }
 }

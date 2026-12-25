@@ -57,9 +57,8 @@ export function switchMainProvider(settings: AIOrganiserSettings, hasKeyStore: b
     settings.cloudServiceType = newType;
     settings.cloudApiKey = (!(hasKeyStore && PROVIDER_TO_SECRET_ID[newType]) && saved[newType]?.apiKey) || '';
     settings.cloudEndpoint = PROVIDER_ENDPOINT[newType];
-    settings.cloudModel = saved[newType]?.model || PROVIDER_DEFAULT_MODEL[newType] || PROVIDER_DEFAULT_MODEL.openai;
-    // Leaving Azure turns Azure-first off, or the next load would bring Azure back.
-    if (settings.azureFirstMode && !newType.startsWith('azure')) settings.azureFirstMode = false;
+    const named = newType === 'azure-claude' ? settings.taskModels?.chat : newType === 'azure-openai' ? settings.azureGPTModel : '';
+    settings.cloudModel = saved[newType]?.model || named || PROVIDER_DEFAULT_MODEL[newType] || PROVIDER_DEFAULT_MODEL.openai;
 }
 
 /** The companies for which a key alone is enough. Azure and services with an address or region of their own ask for more. */
@@ -140,7 +139,6 @@ export function azureCandidates(
             // After the switch: the names in the text are for the model that is sent now.
             if (setup !== undefined) applyAzureConfigImport(draft, setup);
             draft.serviceType = 'cloud';
-            draft.azureFirstMode = true;
             if (hasKeyStore) draft.azureKeyStored = true;
             else draft.azureApiKey = key;
             if (named && company === 'azure-claude') applyAzureClaudeDeployment(draft, named);

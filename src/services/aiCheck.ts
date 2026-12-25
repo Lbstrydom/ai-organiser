@@ -35,6 +35,7 @@ import { resolveGeminiTtsModel } from './tts/ttsProviderRegistry';
 import { selectVisualBackend } from './visualEmbedding/visualBackendResolver';
 import { pagePictureUse } from './visualEmbedding/cohereV4VisualEmbeddingService';
 import { youtubeUse } from './youtubeService';
+import { FIXED } from '../core/fixedValues';
 
 /** What an AI said: `null` it did the job, a kind when not, `undefined` when the reply says nothing about the job. */
 export type Told = AiFailure | null | undefined;
@@ -179,7 +180,7 @@ const ASK: Record<AiJobId, (plugin: AIOrganiserPlugin) => Promise<JobAsk | null>
     youtube: async (plugin) => {
         const key = await getYouTubeGeminiApiKey(plugin);
         return key ? {
-            use: youtubeUse(key, plugin.settings.youtubeGeminiModel), kind: 'ping',
+            use: youtubeUse(key, FIXED.youtubeModel), kind: 'ping',
             ask: (signal) => ping(new CloudLLMService({ type: 'gemini', endpoint: PROVIDER_ENDPOINT.gemini, apiKey: key, modelName: 'latest-flash' }, plugin.app), signal),
         } : null;
     },

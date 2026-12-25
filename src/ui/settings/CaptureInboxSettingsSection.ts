@@ -12,6 +12,7 @@ import { ConfirmationModal } from '../modals/ConfirmationModal';
 import { openCaptureInboxSetup } from '../modals/CaptureInboxSetupModal';
 import { captureBlocker } from '../../services/captureInbox/captureConfig';
 import { emptyCounters, type CaptureCounters } from '../../services/captureInbox/captureTypes';
+import { DEFAULT_SETTINGS } from '../../core/settings';
 
 const sum = (record: Record<string, number>): number => Object.values(record).reduce((a, b) => a + b, 0);
 
@@ -85,10 +86,10 @@ export class CaptureInboxSettingsSection extends BaseSettingSection {
         num(c.onOpenMaxName, null, () => s.captureOnOpenMaxPerRun, (n) => { s.captureOnOpenMaxPerRun = n; }, 1, 10);
         num(c.maxPerRunName, null, () => s.captureMaxPerRun, (n) => { s.captureMaxPerRun = n; }, 1, 50);
         num(c.maxAttachmentName, c.maxAttachmentDesc, () => s.captureMaxAttachmentMB, (n) => { s.captureMaxAttachmentMB = n; }, 1, 25);
-        num(c.minWordsName, c.minWordsDesc, () => s.captureMinWords, (n) => { s.captureMinWords = n; }, 1, 50);
         toggle(c.digitiseImagesName, c.digitiseImagesDesc, () => s.captureDigitiseImages, (v) => { s.captureDigitiseImages = v; });
-        num(c.stabilityName, c.stabilityDesc, () => s.captureStabilitySeconds, (n) => { s.captureStabilitySeconds = n; }, 2, 120);
-        toggle(c.requireMarkerName, c.requireMarkerDesc, () => s.captureRequireMarker, (v) => { s.captureRequireMarker = v; });
+        // Only for who once changed them.
+        if (s.captureStabilitySeconds !== DEFAULT_SETTINGS.captureStabilitySeconds) num(c.stabilityName, c.stabilityDesc, () => s.captureStabilitySeconds, (n) => { s.captureStabilitySeconds = n; }, 2, 120);
+        if (s.captureRequireMarker) toggle(c.requireMarkerName, c.requireMarkerDesc, () => s.captureRequireMarker, (v) => { s.captureRequireMarker = v; });
 
         // Local counters only. Nothing here is sent anywhere; "Copy summary" puts the counts on the clipboard.
         const counters = ctl?.store.get().counters ?? emptyCounters();

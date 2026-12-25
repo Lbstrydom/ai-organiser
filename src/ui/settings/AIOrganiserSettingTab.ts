@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { planSearch, planStageFilter, type SearchableSection, type StagedSection } from './settingsSearch';
+import { matchesQuery, planAside, planSearch, planStageFilter, type SearchableSection, type StagedSection } from './settingsSearch';
 import { WORKFLOW_STAGES, type WorkflowStage } from '../../core/workflowStages';
 import { LLMSettingsSection } from './LLMSettingsSection';
 import { SpecialistProvidersSettingsSection } from './SpecialistProvidersSettingsSection';
@@ -47,6 +47,7 @@ import { SECTION_FEATURE, INFRA_SECTIONS, FEATURE_BY_ID, type FeatureId } from '
 import { isFeatureEnabled } from '../../services/featureService';
 import { nameContainer } from '../utils/domUtils';
 import { newYourAiMemory, YourAiSection } from './YourAiSection';
+import { sectionTexts } from './sectionTexts';
 
 /** Sub-sections with no feature switch of their own, and the feature whose stage they share (stage chips only). */
 const SECTION_HOSTED_STAGE_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = {
@@ -81,6 +82,10 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     private expandedBeforeSearch: Set<string> | null = null;
     private searchTimer: number | null = null;
     private noMatchEl: HTMLElement | null = null;
+    /** What the search found that is not on the page (features that are off, settings that are gone). */
+    private asideEl: HTMLElement | null = null;
+    /** Sections that were not drawn, because their feature is off. */
+    private offSections: string[] = [];
     /** Stage chips under the search box (null = every stage). Session-only, like the picker's. */
     private stageFilter: WorkflowStage | null = null;
     private stageChipsEl: HTMLElement | null = null;
@@ -123,7 +128,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
      */
     private async renderIfEnabled(sectionId: string, render: () => void | Promise<void>): Promise<void> {
         this.sectionRenderSpy?.(sectionId);
-        if (!this.isSectionEnabled(sectionId)) return;
+        if (!this.isSectionEnabled(sectionId)) { this.offSections.push(sectionId); return; }
         await render();
         this.addTurnOffLink(sectionId);
     }
@@ -288,6 +293,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         // A change inside the page (adding a folder, flipping a switch) redraws it; stay where the person was.
         const keepScrollTop = containerEl.scrollTop;
         containerEl.empty();
+        this.offSections = [];
         containerEl.addClass('ai-organiser-settings');
         this.renderSearchBox(containerEl);
 
@@ -582,6 +588,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         });
         input.value = this.searchDraft ?? this.searchQuery;
         this.noMatchEl = box.createDiv({ cls: 'ai-organiser-settings-search-empty ai-organiser-hidden' });
+        this.asideEl = box.createDiv({ cls: 'ai-organiser-settings-search-aside' });
         this.stageChipsEl = box.createDiv({
             cls: 'ai-organiser-picker-stage-chips ai-organiser-settings-stage-chips',
             attr: { role: 'group' },
@@ -697,18 +704,60 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
                 c.toggleClass('ai-organiser-settings-hidden', plan.hidden.has(subId));
             }
         }
-        this.scrollToBest(plan.best);
-        if (this.noMatchEl) {
-            this.noMatchEl.setText(plan.visible.size === 0 ? this.plugin.t.settingsSearch.noMatch.replace('{query}', this.searchQuery) : '');
-            this.noMatchEl.toggleClass('ai-organiser-hidden', plan.visible.size > 0);
+        const { hit, named } = this.markRows();
+        this.scrollToBest(plan.best, hit);
+        const aside = this.renderAside(named);
+        const none = plan.visible.size === 0 && !aside;
+        this.noMatchEl?.setText(none ? this.plugin.t.settingsSearch.noMatch.replace('{query}', this.searchQuery) : '');
+        this.noMatchEl?.toggleClass('ai-organiser-hidden', !none);
+    }
+
+    /** Mark the rows that hold every word, and return the first one (a row whose name holds them goes before one that only describes it). */
+    private markRows(): { hit: HTMLElement | null; named: boolean } {
+        let first: HTMLElement | null = null;
+        let named: HTMLElement | null = null;
+        for (const row of Array.from(this.containerEl.querySelectorAll<HTMLElement>('details .setting-item'))) {
+            const name = row.querySelector('.setting-item-name')?.textContent ?? '';
+            const texts = [name, row.querySelector('.setting-item-description')?.textContent ?? ''];
+            const isHit = this.searchQuery !== '' && matchesQuery(texts, this.searchQuery) && !row.closest('.ai-organiser-settings-hidden');
+            row.toggleClass('ai-organiser-settings-hit', isHit);
+            if (!isHit) continue;
+            first ??= row;
+            if (matchesQuery([name], this.searchQuery)) named ??= row;
         }
+        return { hit: named ?? first, named: named !== null };
+    }
+
+    /** Under the box: sections of features that are off, with the way to their switch, and settings that the app decides now. */
+    private renderAside(named: boolean): boolean {
+        const el = this.asideEl;
+        if (!el) return false;
+        el.empty();
+        const t = this.plugin.t.settingsSearch;
+        const off = this.offSections.flatMap((id) => {
+            const feature = SECTION_FEATURE[id];
+            const found = sectionTexts(this.plugin.t, id);
+            return feature && found ? [{ ...found, feature }] : [];
+        });
+        const plan = planAside(off, t.gone, this.searchQuery, named);
+        for (const { title, feature } of plan.off) {
+            const name = this.featureLabel(feature);
+            new Setting(el).setName(t.inOff.replace('{section}', title)).setDesc(t.offDesc.replace('{feature}', name))
+                .addButton((b) => {
+                    b.setButtonText(t.offButton).onClick(() => this.revealFeatureSwitch(feature));
+                    b.buttonEl.setAttribute('aria-label', t.offButtonFor.replace('{feature}', name));
+                });
+        }
+        for (const { was, now } of plan.gone) new Setting(el).setName(was).setDesc(now);
+        return plan.off.length + plan.gone.length > 0;
     }
 
     /** Bring the best match into view, once per change of best so typing on does not jump. Focus stays in the search box. */
-    private scrollToBest(id: string | null): void {
-        if (id === this.searchBest) return;
-        this.searchBest = id;
-        const target = id ? this.containerEl.querySelector<HTMLElement>(`details[data-section-id="${id}"]`) : null;
+    private scrollToBest(id: string | null, hit: HTMLElement | null): void {
+        const best = id ?? hit?.querySelector('.setting-item-name')?.textContent ?? null;
+        if (best === this.searchBest) return;
+        this.searchBest = best;
+        const target = id ? this.containerEl.querySelector<HTMLElement>(`details[data-section-id="${id}"]`) : hit;
         if (target) window.requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }));
     }
 
@@ -718,6 +767,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         this.searchDraft = null;
         this.searchQuery = '';
         this.searchBest = null;
+        this.markRows();
+        this.asideEl?.empty();
         const before = this.expandedBeforeSearch;
         this.expandedBeforeSearch = null;
         if (before) {

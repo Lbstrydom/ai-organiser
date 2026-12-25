@@ -17,6 +17,8 @@ import { logger } from '../../utils/logger';
 import { inTurn } from './saveSetting';
 import { putBack } from '../../core/settingsRollback';
 
+const OLLAMA_ADDRESS = 'http://localhost:11434';
+
 export class SemanticSearchSettingsSection extends BaseSettingSection {
     private sectionEl: HTMLElement | null = null;
 
@@ -277,19 +279,17 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
 
         // Embedding Endpoint (for Ollama or custom endpoints)
         if (plugin.settings.embeddingProvider === 'ollama') {
+            // The same address as the one of a local main AI: that is what the search reads.
             new Setting(sectionEl)
-                .setName(t.settings.semanticSearch.embeddingEndpoint.name)
-                .setDesc(t.settings.semanticSearch.embeddingEndpoint.description)
-                .addText(text => {
-                    const endpointPlaceholder = 'http://localhost:11434';
-                    return text
-                        .setPlaceholder(endpointPlaceholder)
-                        .setValue(plugin.settings.embeddingEndpoint)
-                        .onChange((value) => {
-                            plugin.settings.embeddingEndpoint = value;
-                            void plugin.saveSettings();
-                        });
-                });
+                .setName(t.settings.semanticSearch.ollamaAddress.name)
+                .setDesc(t.settings.semanticSearch.ollamaAddress.description)
+                .addText(text => text
+                    .setPlaceholder(OLLAMA_ADDRESS)
+                    .setValue(plugin.settings.localEndpoint)
+                    .onChange((value) => {
+                        plugin.settings.localEndpoint = value.trim();
+                        void plugin.saveSettings();
+                    }));
 
             // Local Setup Wizard button
             new Setting(sectionEl)
@@ -399,36 +399,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                 });
         }
 
-        // Chunk size
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.chunkSize.name)
-            .setDesc(t.settings.semanticSearch.chunkSize.description)
-            .addText(text => text
-                .setPlaceholder('2000')
-                .setValue(plugin.settings.chunkSize.toString())
-                .onChange((value) => {
-                    const numValue = parseInt(value);
-                    if (!isNaN(numValue) && numValue > 0) {
-                        plugin.settings.chunkSize = numValue;
-                        void plugin.saveSettings();
-                    }
-                }));
-
-        // Chunk overlap
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.chunkOverlap.name)
-            .setDesc(t.settings.semanticSearch.chunkOverlap.description)
-            .addText(text => text
-                .setPlaceholder('200')
-                .setValue(plugin.settings.chunkOverlap.toString())
-                .onChange((value) => {
-                    const numValue = parseInt(value);
-                    if (!isNaN(numValue) && numValue >= 0) {
-                        plugin.settings.chunkOverlap = numValue;
-                        void plugin.saveSettings();
-                    }
-                }));
-
         renderWholeNotesRow(sectionEl, plugin);
         renderOldIndexRow(sectionEl, plugin);
 
@@ -447,28 +417,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
 
         // === RAG Settings ===
         sectionEl.createEl('h3', { text: t.settings.semanticSearch.rag.title });
-
-        // Enable Vault Chat
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.enableVaultChat.name)
-            .setDesc(t.settings.semanticSearch.enableVaultChat.description)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.enableVaultChat)
-                .onChange((value) => {
-                    plugin.settings.enableVaultChat = value;
-                    void plugin.saveSettings();
-                    // Refresh to show/hide RAG options
-                    void this.display();
-                }));
-
-        // Only show RAG options if Vault Chat is enabled
-        if (!plugin.settings.enableVaultChat) {
-            sectionEl.createEl('p', {
-                text: t.settings.semanticSearch.enableVaultChatForRag,
-                cls: 'setting-item-description mod-warning'
-            });
-            return;
-        }
 
         // Chat export folder
         new Setting(sectionEl)
@@ -495,17 +443,6 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
                         plugin.settings.ragContextChunks = numValue;
                         void plugin.saveSettings();
                     }
-                }));
-
-        // Include metadata in RAG context
-        new Setting(sectionEl)
-            .setName(t.settings.semanticSearch.ragIncludeMetadata.name)
-            .setDesc(t.settings.semanticSearch.ragIncludeMetadata.description)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.ragIncludeMetadata)
-                .onChange((value) => {
-                    plugin.settings.ragIncludeMetadata = value;
-                    void plugin.saveSettings();
                 }));
 
         new Setting(sectionEl)

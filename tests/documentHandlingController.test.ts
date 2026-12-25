@@ -3,6 +3,7 @@ import { DocumentHandlingController, DocumentItem, AddResult } from '../src/ui/c
 import type { App, TFile } from 'obsidian';
 import { DocumentExtractionService } from '../src/services/documentExtractionService';
 import type AIOrganiserPlugin from '../src/main';
+import { DOCUMENT_CHARS } from '../src/core/fixedValues';
 
 // Mock Obsidian modules
 vi.mock('obsidian', () => ({
@@ -219,7 +220,7 @@ describe('DocumentHandlingController', () => {
 
     describe('truncation', () => {
         beforeEach(() => {
-            mockPlugin.settings.maxDocumentChars = 100;
+            mockPlugin.settings.maxDocumentChars = 100; // under the built-in limit: that one counts
         });
 
         it('should apply truncation choice - truncate', async () => {
@@ -231,7 +232,7 @@ describe('DocumentHandlingController', () => {
 
             controller.addFromVault(mockFile);
 
-            const longText = 'a'.repeat(200);
+            const longText = 'a'.repeat(DOCUMENT_CHARS + 100);
             mockDocumentService.extractText.mockResolvedValue({
                 success: true,
                 text: longText
@@ -241,7 +242,7 @@ describe('DocumentHandlingController', () => {
             controller.setTruncationChoice('folder/doc.pdf', 'truncate');
 
             const docs = controller.getDocuments();
-            expect(docs[0].extractedText).toHaveLength(100 + '\n\n[Truncated...]'.length);
+            expect(docs[0].extractedText).toHaveLength(DOCUMENT_CHARS + '\n\n[Truncated...]'.length);
             expect(docs[0].extractedText).toContain('[Truncated...]');
         });
 
@@ -254,7 +255,7 @@ describe('DocumentHandlingController', () => {
 
             controller.addFromVault(mockFile);
 
-            const longText = 'a'.repeat(200);
+            const longText = 'a'.repeat(DOCUMENT_CHARS + 100);
             mockDocumentService.extractText.mockResolvedValue({
                 success: true,
                 text: longText
@@ -298,7 +299,7 @@ describe('DocumentHandlingController', () => {
 
             controller.addFromVault(mockFile);
 
-            const longText = 'a'.repeat(200);
+            const longText = 'a'.repeat(DOCUMENT_CHARS + 100);
             mockDocumentService.extractText.mockResolvedValue({
                 success: true,
                 text: longText
@@ -308,7 +309,7 @@ describe('DocumentHandlingController', () => {
 
             const oversized = controller.getOversizedDocuments();
             expect(oversized).toHaveLength(1);
-            expect(oversized[0].charCount).toBe(200);
+            expect(oversized[0].charCount).toBe(DOCUMENT_CHARS + 100);
         });
 
         it('should apply truncation to all oversized documents', async () => {
@@ -327,7 +328,7 @@ describe('DocumentHandlingController', () => {
             controller.addFromVault(mockFile1);
             controller.addFromVault(mockFile2);
 
-            const longText = 'a'.repeat(200);
+            const longText = 'a'.repeat(DOCUMENT_CHARS + 100);
             mockDocumentService.extractText.mockResolvedValue({
                 success: true,
                 text: longText

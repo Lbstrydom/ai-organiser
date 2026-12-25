@@ -11,7 +11,6 @@ import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { readAiFacts } from '../../services/aiJobFacts';
 import { answerJob, companyName, jobNeedText, waysFor } from '../../services/aiJobs';
-import { resolvePlainTextKey } from '../../services/apiKeyHelpers';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { ResearchUsageService } from '../../services/research/researchUsageService';
 
@@ -75,26 +74,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
                 onChange: () => {},
             });
 
-            // "Use main Claude API key" button (AD-4)
-            if (this.plugin.settings.cloudServiceType === 'claude') {
-                new Setting(this.containerEl)
-                    .addButton(btn => btn
-                        .setButtonText(rt.useMainClaudeKey || 'Use main claude API key')
-                        .onClick(async () => {
-                            // The main key itself: the research key's own route would find the old research key first.
-                            const mainKey = await this.plugin.secretStorageService.getProviderKey('claude') || resolvePlainTextKey(this.plugin.settings, 'claude');
-                            if (mainKey) {
-                                await this.plugin.secretStorageService.setSecret(
-                                    PLUGIN_SECRET_IDS.RESEARCH_CLAUDE_WEB_SEARCH_KEY, mainKey,
-                                );
-                                new Notice(rt.keyCopied || 'Main claude API key copied to research key');
-                                this.settingTab.display();
-                            } else {
-                                new Notice(rt.noMainKey || 'No main claude API key found');
-                            }
-                        }));
-            }
-
             // Max searches per query (AD-7)
             new Setting(this.containerEl)
                 .setName(rt.claudeMaxSearches || 'Max searches per query')
@@ -105,17 +84,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
                     .setDynamicTooltip()
                     .onChange(async v => {
                         this.plugin.settings.researchClaudeMaxSearches = v;
-                        await this.plugin.saveSettings();
-                    }));
-
-            // Dynamic filtering toggle (AD-7)
-            new Setting(this.containerEl)
-                .setName(rt.claudeDynamicFiltering || 'Dynamic filtering')
-                .setDesc(rt.claudeDynamicFilteringDesc || 'Claude filters results with code before reasoning.')
-                .addToggle(toggle => toggle
-                    .setValue(this.plugin.settings.researchClaudeUseDynamicFiltering)
-                    .onChange(async v => {
-                        this.plugin.settings.researchClaudeUseDynamicFiltering = v;
                         await this.plugin.saveSettings();
                     }));
 
@@ -234,20 +202,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
                 }));
 
         new Setting(this.containerEl)
-            .setName(rt.warnThreshold || 'Warn threshold (%)')
-            .setDesc(rt.warnThresholdDesc || 'Show a warning when spend reaches this percentage of the budget')
-            .addText(text => text
-                .setPlaceholder('80')
-                .setValue(String(this.plugin.settings.researchWarnThresholdPercent))
-                .onChange(async v => {
-                    const num = Number.parseInt(v, 10);
-                    if (!Number.isNaN(num) && num >= 0 && num <= 100) {
-                        this.plugin.settings.researchWarnThresholdPercent = num;
-                        await this.plugin.saveSettings();
-                    }
-                }));
-
-        new Setting(this.containerEl)
             .setName(rt.blockAtLimit || 'Block at limit')
             .setDesc(rt.blockAtLimitDesc || 'Prevent paid operations when the monthly budget is reached')
             .addToggle(toggle => toggle
@@ -279,16 +233,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
         this.containerEl.createEl('h4', { text: rt.qualitySection || 'Quality & academic' });
 
         new Setting(this.containerEl)
-            .setName(rt.qualityScoring || 'Quality scoring')
-            .setDesc(rt.qualityScoringDesc || 'Score and rank results by relevance, authority, freshness, depth, and diversity')
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.enableResearchQualityScoring)
-                .onChange(async v => {
-                    this.plugin.settings.enableResearchQualityScoring = v;
-                    await this.plugin.saveSettings();
-                }));
-
-        new Setting(this.containerEl)
             .setName(rt.citationStyle || 'Citation style')
             .setDesc(rt.citationStyleDesc || 'How to format citations in the synthesis')
             .addDropdown(dd => {
@@ -312,22 +256,7 @@ export class ResearchSettingsSection extends BaseSettingSection {
                 .onChange(async v => {
                     this.plugin.settings.enableResearchVaultPrecheck = v;
                     await this.plugin.saveSettings();
-                    this.settingTab.display();
                 }));
-
-        if (this.plugin.settings.enableResearchVaultPrecheck) {
-            new Setting(this.containerEl)
-                .setName(rt.vaultPrecheckSimilarity || 'Minimum similarity')
-                .setDesc(rt.vaultPrecheckSimilarityDesc || 'Minimum similarity score for vault pre-check results (0.3–0.9)')
-                .addSlider(slider => slider
-                    .setLimits(0.3, 0.9, 0.05)
-                    .setValue(this.plugin.settings.researchVaultPrecheckMinSimilarity)
-                    .setDynamicTooltip()
-                    .onChange(async v => {
-                        this.plugin.settings.researchVaultPrecheckMinSimilarity = v;
-                        await this.plugin.saveSettings();
-                    }));
-        }
 
         new Setting(this.containerEl)
             .setName(rt.perspectives || 'Multi-perspective queries')
@@ -369,16 +298,6 @@ export class ResearchSettingsSection extends BaseSettingSection {
                         }));
             }
         }
-
-        new Setting(this.containerEl)
-            .setName(rt.streaming || 'Streaming synthesis')
-            .setDesc(rt.streamingDesc || 'Show synthesis as it\'s generated (experimental)')
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.enableResearchStreamingSynthesis)
-                .onChange(async v => {
-                    this.plugin.settings.enableResearchStreamingSynthesis = v;
-                    await this.plugin.saveSettings();
-                }));
 
         // Integrations
         this.containerEl.createEl('h4', { text: rt.integrationsSection || 'Integrations' });

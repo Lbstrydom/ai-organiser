@@ -128,28 +128,6 @@ export class SlidesSettingsSection extends BaseSettingSection {
         // migrateOldSettings().
 
         new Setting(containerEl)
-            .setName(chat.refinementPassesTitle)
-            .setDesc(chat.refinementPassesDesc)
-            .addDropdown(dd => dd
-                .addOption('1', chat.refinementPassesQuick)
-                .addOption('2', chat.refinementPassesThorough)
-                .setValue(String(plugin.settings.aichatRefinementPasses))
-                .onChange(value => {
-                    plugin.settings.aichatRefinementPasses = value === '2' ? 2 : 1;
-                    void plugin.saveSettings();
-                }));
-
-        new Setting(containerEl)
-            .setName(chat.brandToggleDefaultTitle)
-            .setDesc(chat.brandToggleDefaultDesc)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.aichatBrandToggleDefault)
-                .onChange(value => {
-                    plugin.settings.aichatBrandToggleDefault = value;
-                    void plugin.saveSettings();
-                }));
-
-        new Setting(containerEl)
             .setName(chat.groundWebSearchTitle)
             .setDesc(chat.groundWebSearchDesc)
             .addToggle(toggle => toggle

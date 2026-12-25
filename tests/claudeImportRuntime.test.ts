@@ -51,10 +51,10 @@ describe('claude import: off path', () => {
         expect(plugin.saveData).not.toHaveBeenCalled();
     });
     it('migrates settings idempotently with clamped limits', () => {
-        const once = migrateOldSettings({ claudeImportMaxKB: 99999, claudeImportStabilitySeconds: 1, claudeImportAutoMinutes: 0, claudeImportSourceFolder: '  G:\\x  ' }) as Record<string, unknown>;
-        expect([once.claudeImportMaxKB, once.claudeImportStabilitySeconds, once.claudeImportAutoMinutes, once.claudeImportSourceFolder]).toEqual([4096, 5, 0, 'G:\\x']);
+        const once = migrateOldSettings({ claudeImportAutoMinutes: 0, claudeImportSourceFolder: '  G:\\x  ' }) as Record<string, unknown>;
+        expect([once.claudeImportAutoMinutes, once.claudeImportSourceFolder]).toEqual([0, 'G:\\x']);
         const twice = migrateOldSettings({ ...once }) as Record<string, unknown>;
-        expect([twice.claudeImportMaxKB, twice.claudeImportStabilitySeconds, twice.claudeImportAutoMinutes]).toEqual([4096, 5, 0]);
+        expect(twice.claudeImportAutoMinutes).toBe(0);
         expect((migrateOldSettings({ claudeImportAutoMinutes: 1 }) as Record<string, unknown>).claudeImportAutoMinutes).toBe(2);
     });
 });

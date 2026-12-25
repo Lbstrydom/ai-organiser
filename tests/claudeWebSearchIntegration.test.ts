@@ -59,7 +59,6 @@ function makePlugin(overrides: Record<string, unknown> = {}) {
         settings: {
             cloudServiceType: 'claude',
             cloudModel: 'claude-sonnet-4-6',
-            enableResearchQualityScoring: false,
             summaryLanguage: '',
             ...overrides,
         },
@@ -121,7 +120,7 @@ describe('executeClaudeWebSearch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         adapter = new ClaudeWebSearchAdapter(() => Promise.resolve('test-key'), {
-            model: 'claude-sonnet-4-6', maxSearches: 5, useDynamicFiltering: true,
+            model: 'claude-sonnet-4-6', maxSearches: 5,
         });
         plugin = makePlugin();
         usageService = makeUsageService();
@@ -305,7 +304,6 @@ describe('executeClaudeWebSearch', () => {
     // ═══ Quality scoring ═══
 
     it('applies quality scoring when enabled', async () => {
-        plugin.settings.enableResearchQualityScoring = true;
         const mockQualityService = { scoreResults: vi.fn() };
         (orchestrator as any).qualityService = mockQualityService;
 
@@ -422,7 +420,7 @@ describe('executeClaudeWebSearchMultiTurn', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         adapter = new ClaudeWebSearchAdapter(() => Promise.resolve('test-key'), {
-            model: 'claude-sonnet-4-6', maxSearches: 5, useDynamicFiltering: true,
+            model: 'claude-sonnet-4-6', maxSearches: 5,
         });
         plugin = makePlugin();
         usageService = makeUsageService();

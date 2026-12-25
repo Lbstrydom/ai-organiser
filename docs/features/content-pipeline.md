@@ -44,13 +44,13 @@ Centralized document detection and extraction supporting Office documents (docx,
 
 **Minutes** (`src/ui/modals/MinutesCreationModal.ts`):
 - Context Documents section with inline truncation controls
-- Settings: `maxDocumentChars`, `oversizedDocumentBehavior`
+- Settings: `oversizedDocumentBehavior`; the limit is `documentChars(maxDocumentChars)`: at least 100000 characters, more for somebody who had set more (no row)
 - Bulk "Apply to all" for multiple oversized documents
 
 **Multi-Source** (`src/ui/modals/MultiSourceModal.ts`):
 - Documents section between PDFs and Audio
 - Detection from note content and manual input
-- Settings: `multiSourceMaxDocumentChars`, `multiSourceOversizedBehavior`
+- Settings: `multiSourceOversizedBehavior`; the limit works as for minutes (`multiSourceMaxDocumentChars`)
 
 **NotebookLM** (`src/services/notebooklm/sourcePackService.ts`):
 - `detectLinkedDocuments()`: Find linked documents in selected notes
@@ -239,7 +239,7 @@ after a sync changes a page this device wrote, or puts a conflict copy beside it
 ### Digitisation Settings
 
 **DigitisationSettingsSection** (`src/ui/settings/DigitisationSettingsSection.ts`):
-- `digitiseDefaultMode`, `digitiseMaxDimension`, `digitiseImageQuality`
+- `digitiseDefaultMode`; pictures are sent at 1536 px and quality 0.85 (`FIXED`)
 
 **SketchSettingsSection** (`src/ui/settings/SketchSettingsSection.ts`):
 - `sketchOutputFolder`, `sketchAutoDigitise`, `sketchDefaultPenColour`, `sketchDefaultPenWidth`

@@ -31,9 +31,6 @@ import { getResearchOutputFullPath } from '../../core/settings';
 import { ensureFolderExists } from '../../utils/minutesUtils';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
 import type AIOrganiserPlugin from '../../main';
-import { LongRunningOpController } from '../../services/longRunningOp/progressController';
-import { RESEARCH_SOFT_BUDGET_MS, RESEARCH_HARD_BUDGET_MS } from '../../services/research/researchConstants';
-import { getExtendDisplayMs } from '../../services/chat/presentationConstants';
 
 import { addUrlsToPendingSection } from '../../utils/pendingSection';
 import type { EditSnapshot } from '../../services/noteEdit/applyNoteEdit';
@@ -101,7 +98,6 @@ export class ResearchModeHandler implements ChatModeHandler {
     private perspectiveMode = false;
     private sourceMetadata: SourceMetadata[] = [];
     private streamAbortController: AbortController | null = null;
-    private currentSearchQuery: string | null = null;
     private skipVaultPrecheck = false;
     private pendingPrecheckQuery: string | null = null;
     private pendingPrecheckResult: import('../../services/research/researchTypes').VaultPrecheckResult | null = null;
@@ -458,109 +454,7 @@ export class ResearchModeHandler implements ChatModeHandler {
         // Phase 3.4: Multi-turn — use conversation history if available
         const isMultiTurn = this.conversationHistory.length > 0;
 
-        // Streaming path — return streamingSetup so the modal can wire progressive updates
-        if (ctx.fullPlugin.settings.enableResearchStreamingSynthesis) {
-            return {
-                prompt: '',
-                streamingSetup: {
-                    start: async (streamCb) => {
-                        this.streamAbortController = new AbortController();
-                        this.currentSearchQuery = null;
-                        let accumulated = '';
-                        // Wire the handler's thinking-updater to the modal's
-                        // streamingCallback so setPhase can bubble phase text.
-                        this.activeThinkingUpdater = (m) => streamCb.updateThinking?.(m);
-
-                        // Phase 3: two-tier budget via LongRunningOpController.
-                        // Soft at 3min → research-specific extend card;
-                        // Hard at 6min → abort + hard-cap notice. Cancel
-                        // button in the thinking row uses the same
-                        // mode-agnostic handler plumbing as presentation.
-                        const tr = ctx.plugin.t.modals.unifiedChat;
-                        streamCb.showCancelButton?.(() => {
-                            this.streamAbortController?.abort();
-                        });
-                        const controller = new LongRunningOpController({
-                            softBudgetMs: RESEARCH_SOFT_BUDGET_MS,
-                            hardBudgetMs: RESEARCH_HARD_BUDGET_MS,
-                            abortController: this.streamAbortController,
-                            onSoftBudget: (elapsedMs) => {
-                                if (!streamCb.requestBudgetExtension) return;
-                                // Fire-and-forget; cancel path handled on resolution.
-                                void (async () => {
-                                    const choice = await streamCb.requestBudgetExtension!({
-                                        elapsedMs,
-                                        softBudgetMs: RESEARCH_SOFT_BUDGET_MS,
-                                        hardBudgetMs: RESEARCH_HARD_BUDGET_MS,
-                                        title: tr.researchExtendBudgetTitle,
-                                        body: tr.researchExtendBudgetBody,
-                                        onRegisterCancelHook: (fn) => {
-                                            controller.setExtendCardCancelHook(fn);
-                                        },
-                                    });
-                                    if (choice === 'cancel') {
-                                        this.streamAbortController?.abort();
-                                        streamCb.addSystemNotice(tr.researchCancelled);
-                                    }
-                                })();
-                            },
-                            onHardBudget: () => {
-                                const budgetMinutes = Math.round(RESEARCH_HARD_BUDGET_MS / 60_000);
-                                streamCb.addSystemNotice(
-                                    tr.researchHardCapped.replace('{budgetMinutes}', String(budgetMinutes)),
-                                );
-                            },
-                        });
-                        // Silence unused-var lint — controller holds its own lifetime via timers.
-                        void getExtendDisplayMs;
-                        const streamCallbacks = {
-                            onSearchQuery: (q: string) => {
-                                this.currentSearchQuery = q;
-                                this.rerenderContextPanel();
-                            },
-                            onTextChunk: (text: string) => {
-                                accumulated += text;
-                                streamCb.updateMessage(accumulated);
-                            },
-                            onPhaseChange: (phase: string) => {
-                                this.setPhase(phase as ResearchPhase);
-                                this.rerenderContextPanel();
-                            },
-                        };
-                        try {
-                            let result;
-                            if (isMultiTurn) {
-                                const messages = [...this.conversationHistory, { role: 'user', content: query }];
-                                result = await this.orchestrator.executeClaudeWebSearchMultiTurnStream(
-                                    messages, searchOptions, streamCallbacks, this.streamAbortController.signal,
-                                );
-                            } else {
-                                result = await this.orchestrator.executeClaudeWebSearchStream(
-                                    query, searchOptions, streamCallbacks, this.streamAbortController.signal,
-                                );
-                            }
-                            this.applyClaudeWebSearchResult(result);
-                            this.updateConversationHistory(query, result.rawContent);
-                            const searchNote = (t.claudeSearchCount || 'Claude performed {count} searches')
-                                .replace('{count}', String(result.searchCount));
-                            const constraintNote = this.describeConstraintReports(result.constraintReports, t);
-                            return { finalContent: `${result.synthesis}\n\n*${searchNote}*${constraintNote ? `\n\n*${constraintNote}*` : ''}` };
-                        } catch (error) {
-                            this.setPhase('idle');
-                            this.currentSearchQuery = null;
-                            this.rerenderContextPanel();
-                            return { finalContent: `Search failed: ${(error as Error).message}` };
-                        } finally {
-                            controller.dispose();
-                            this.streamAbortController = null;
-                            this.activeThinkingUpdater = null;
-                        }
-                    },
-                },
-            };
-        }
-
-        // Non-streaming path. Leaving the chat stops it before the next request; one already out cannot be recalled.
+        // Leaving the chat stops it before the next request; one already out cannot be recalled.
         const stop = new AbortController();
         this.streamAbortController = stop;
         const stoppable = { ...searchOptions, signal: stop.signal };
@@ -634,7 +528,6 @@ export class ResearchModeHandler implements ChatModeHandler {
         this.selectedUrls = result.results.map(r => r.url);
         this.lastSynthesis = result.synthesis;
         this.sourceMetadata = result.sourceMetadata;
-        this.currentSearchQuery = null;
         this.setPhase('done');
         this.rerenderContextPanel();
     }
@@ -852,42 +745,16 @@ export class ResearchModeHandler implements ChatModeHandler {
                     extractionMethod: 'readability' as const,
                 }));
 
-            // Phase 3: Streaming synthesis (AD-16) — feature-flagged, graceful fallback
-            if (ctx.fullPlugin.settings.enableResearchStreamingSynthesis) {
-                this.streamAbortController = new AbortController();
-                cb.hideThinking();
-                let accumulated = '';
-                const result = await this.orchestrator.synthesizeStream(
-                    successful, this.lastQuestion,
-                    (chunk) => {
-                        accumulated += chunk;
-                        cb.updateAssistantMessage(accumulated);
-                    },
-                    {
-                        signal: this.streamAbortController.signal,
-                        noteContext: ctx.options.noteContent?.slice(0, 20_000),
-                        language, includeCitations, citationStyle,
-                        searchResults: this.searchResults,
-                        deepThinking: this.deepThinking,
-                    },
-                );
-                this.lastSynthesis = result.synthesis;
-                this.sourceMetadata = result.sourceMetadata;
-                // Final update with citation-verified content
-                cb.updateAssistantMessage(result.synthesis);
-            } else {
-                const result = await this.orchestrator.synthesize(
-                    successful, this.lastQuestion,
-                    ctx.options.noteContent?.slice(0, 20_000), language, includeCitations,
-                    { citationStyle, searchResults: this.searchResults, deepThinking: this.deepThinking },
-                );
-                this.lastSynthesis = result.synthesis;
-                this.sourceMetadata = result.sourceMetadata;
-                cb.addAssistantMessage(result.synthesis);
-            }
+            const result = await this.orchestrator.synthesize(
+                successful, this.lastQuestion,
+                ctx.options.noteContent?.slice(0, 20_000), language, includeCitations,
+                { citationStyle, searchResults: this.searchResults, deepThinking: this.deepThinking },
+            );
+            this.lastSynthesis = result.synthesis;
+            this.sourceMetadata = result.sourceMetadata;
+            cb.addAssistantMessage(result.synthesis);
             this.setPhase('done');
         } finally {
-            this.streamAbortController = null;
             this.activeThinkingUpdater = null;
             cb.hideThinking();
             this.rerenderContextPanel();
@@ -1031,7 +898,6 @@ export class ResearchModeHandler implements ChatModeHandler {
         this.lastQuestion = '';
         this.pendingPrecheckQuery = null;
         this.pendingPrecheckResult = null;
-        this.currentSearchQuery = null;
         this.forceNewSearch = false;
         void this.orchestrator.clearSession();
         this.rerenderContextPanel();
@@ -1286,21 +1152,10 @@ export class ResearchModeHandler implements ChatModeHandler {
 
             if (!Platform.isMobile) {
                 const ct = this.lastCtx?.plugin.t.modals.unifiedChat as Record<string, string>;
-                const label = stepEl.createEl('span', {
+                stepEl.createEl('span', {
                     cls: 'ai-organiser-research-step-label',
                     text: ct?.[step.key] || step.key,
                 });
-
-                // Show current search query below the searching step during streaming
-                if (isActive && step.key === 'phaseSearch' && this.currentSearchQuery) {
-                    const truncated = this.currentSearchQuery.length > 60
-                        ? this.currentSearchQuery.slice(0, 57) + '...'
-                        : this.currentSearchQuery;
-                    label.createEl('span', {
-                        cls: 'ai-organiser-research-step-detail',
-                        text: truncated,
-                    });
-                }
             }
         });
     }
@@ -1372,7 +1227,7 @@ export class ResearchModeHandler implements ChatModeHandler {
             (checkbox).checked = isSelected;
 
             // Phase 3: Quality badge (if quality scoring enabled and score exists)
-            if (result.qualityScore !== undefined && ctx.fullPlugin.settings.enableResearchQualityScoring) {
+            if (result.qualityScore !== undefined) {
                 const label = SourceQualityService.getQualityLabel(result.qualityScore);
                 const labelKey = `researchQuality${label}`;
                 const badgeCls = `ai-organiser-research-quality-badge ai-organiser-research-quality-${label.toLowerCase()}`;

@@ -74,7 +74,6 @@ export type AzureAdvancedId =
 export const AZURE_ADVANCED: ReadonlyArray<AdvancedSetting<AzureAdvancedId>> = [
     { id: 'routing', isOverride: (s) => s.azureRoutingMode !== DEFAULT_SETTINGS.azureRoutingMode },
     { id: 'claude-gateway', isOverride: (s) => !!s.azureClaudeViaOpenAIGateway !== DEFAULT_SETTINGS.azureClaudeViaOpenAIGateway },
-    { id: 'max-concurrent', isOverride: (s) => s.azureMaxConcurrentRequests !== DEFAULT_SETTINGS.azureMaxConcurrentRequests },
     { id: 'max-rpm', isOverride: (s) => s.azureMaxRpm !== DEFAULT_SETTINGS.azureMaxRpm },
     { id: 'deployment-rpm', isOverride: (s) => rpmMapKey(s.azurePerDeploymentRpm) !== rpmMapKey(DEFAULT_SETTINGS.azurePerDeploymentRpm) },
     { id: 'speech-key', isOverride: (s, ctx) => !!ctx.speechKeySet || !!s.azureSpeechApiKey },

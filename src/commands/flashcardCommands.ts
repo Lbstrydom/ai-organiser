@@ -28,9 +28,8 @@ import { getMaxContentChars } from '../services/tokenLimits';
 import { ImageProcessorService } from '../services/imageProcessorService';
 import { VisionService } from '../services/visionService';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
-import { getFlashcardProviderConfig } from '../services/apiKeyHelpers';
-import { CloudLLMService } from '../services/cloudService';
 import { notPeopleFile } from '../core/peopleFiles';
+import { FIXED } from '../core/fixedValues';
 
 /**
  * Register flashcard-related commands
@@ -142,10 +141,7 @@ async function handleScreenshotSource(
         return;
     }
 
-    // Privacy consent — use dedicated flashcard provider if configured
-    const flashcardConfig = await getFlashcardProviderConfig(plugin);
-    const providerName = flashcardConfig?.provider ?? getServiceType(pluginContext(plugin)).provider;
-    const consented = await ensurePrivacyConsent(plugin, providerName);
+    const consented = await ensurePrivacyConsent(plugin, getServiceType(pluginContext(plugin)).provider);
     if (!consented) return;
 
     await generateFlashcardsFromScreenshot(plugin, result);
@@ -240,10 +236,7 @@ async function generateFlashcardsWithImages(
     const t = plugin.t.messages;
     const tp = plugin.t.progress;
 
-    // Privacy consent — use dedicated flashcard provider if configured
-    const flashcardConfig = await getFlashcardProviderConfig(plugin);
-    const providerName = flashcardConfig?.provider ?? getServiceType(pluginContext(plugin)).provider;
-    const consented = await ensurePrivacyConsent(plugin, providerName);
+    const consented = await ensurePrivacyConsent(plugin, getServiceType(pluginContext(plugin)).provider);
     if (!consented) return;
 
     type Phase = 'generating' | 'validating' | 'saving';
@@ -280,8 +273,8 @@ async function generateFlashcardsWithImages(
             for (const imgFile of imageFiles) {
                 try {
                     const processed = await imageProcessor.processImage(imgFile, {
-                        maxDimension: plugin.settings.digitiseMaxDimension,
-                        quality: plugin.settings.digitiseImageQuality,
+                        maxDimension: FIXED.imageMaxDimension,
+                        quality: FIXED.imageQuality,
                     });
                     parts.push({ type: 'image', data: processed.base64, mediaType: processed.mediaType });
                 } catch (err) {
@@ -347,8 +340,8 @@ async function generateFlashcardsFromScreenshot(
         async (reporter) => {
             const imageProcessor = new ImageProcessorService(plugin.app);
             const processed = await imageProcessor.processImage(imageFile, {
-                maxDimension: plugin.settings.digitiseMaxDimension,
-                quality: plugin.settings.digitiseImageQuality,
+                maxDimension: FIXED.imageMaxDimension,
+                quality: FIXED.imageQuality,
             });
 
             const prompt = buildScreenshotFlashcardPrompt(
@@ -451,9 +444,7 @@ export async function assembleMultiNoteContent(
     plugin: AIOrganiserPlugin,
     notes: TFile[]
 ): Promise<{ content: string; wasTruncated: boolean }> {
-    const flashcardConfig = await getFlashcardProviderConfig(plugin);
-    const provider = flashcardConfig?.provider ?? getServiceType(pluginContext(plugin)).provider;
-    const maxTotal = getMaxContentChars(provider);
+    const maxTotal = getMaxContentChars(getServiceType(pluginContext(plugin)).provider);
     const promptOverhead = 3000; // prompt + style instructions + context
     const budget = maxTotal - promptOverhead;
     const perNoteBudget = Math.floor(budget / notes.length);
@@ -588,58 +579,14 @@ function cleanCSVResponse(raw: string): string {
     return csv;
 }
 
-/**
- * Create a temporary CloudLLMService for the dedicated flashcard provider,
- * or return null to use the main provider.
- */
-async function getFlashcardService(plugin: AIOrganiserPlugin): Promise<CloudLLMService | null> {
-    const config = await getFlashcardProviderConfig(plugin);
-    if (!config) return null;
-
-    const service = new CloudLLMService({
-        type: config.provider,
-        endpoint: config.endpoint,
-        apiKey: config.apiKey,
-        modelName: config.model
-    }, plugin.app);
-
-    if (plugin.settings.debugMode) service.setDebugMode(true);
-    return service;
+/** Generate flashcards from text. */
+function callLLMForFlashcards(plugin: AIOrganiserPlugin, prompt: string): Promise<{ success: boolean; content?: string; error?: string }> {
+    return withBusyIndicator(plugin, () => summarizeText(pluginContext(plugin), prompt));
 }
 
-/**
- * Call LLM service to generate flashcards (text-based workflows).
- * Uses dedicated flashcard provider when configured, otherwise main provider.
- */
-async function callLLMForFlashcards(
-    plugin: AIOrganiserPlugin,
-    prompt: string
+/** Generate flashcards from text and pictures. */
+function sendMultimodalForFlashcards(
+    plugin: AIOrganiserPlugin, parts: ContentPart[], options?: { maxTokens?: number }
 ): Promise<{ success: boolean; content?: string; error?: string }> {
-    const dedicated = await getFlashcardService(plugin);
-    if (dedicated) {
-        return await withBusyIndicator(plugin, () => dedicated.summarizeText(prompt));
-    }
-    return await withBusyIndicator(plugin, () => summarizeText(pluginContext(plugin), prompt));
-}
-
-/**
- * Send multimodal content for flashcards.
- * Uses dedicated flashcard provider when configured and it supports vision.
- */
-async function sendMultimodalForFlashcards(
-    plugin: AIOrganiserPlugin,
-    parts: ContentPart[],
-    options?: { maxTokens?: number }
-): Promise<{ success: boolean; content?: string; error?: string }> {
-    const dedicated = await getFlashcardService(plugin);
-    if (dedicated) {
-        const capability = dedicated.getMultimodalCapability();
-        if (capability !== 'text-only') {
-            return await withBusyIndicator(plugin, () => dedicated.sendMultimodal(parts, options));
-        }
-        // Dedicated provider doesn't support vision — fall through to main
-    }
-    return await withBusyIndicator(plugin, () =>
-        sendMultimodal(pluginContext(plugin), parts, options)
-    );
+    return withBusyIndicator(plugin, () => sendMultimodal(pluginContext(plugin), parts, options));
 }

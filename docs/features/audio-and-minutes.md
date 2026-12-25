@@ -215,7 +215,7 @@ narrate-note command
 - `src/services/audioNarration/llmEnhancerProvider.ts`: `LlmEnhancementProvider` interface + Gemini Flash + Claude Haiku impls. All HTTP via `abortableRequestUrl`. Discriminated `EnhancerCallOutcome` (not `Result<T>`) carries per-call metadata — safe for concurrent invocation (Gemini G2-H1 race fix). Gemini uses `gemini-flash-latest` URL alias + `x-goog-api-key` HEADER (audit-code H10 — not URL query). Haiku resolves newest via `/v1/models` query, cached per-account (audit-code M15).
 - `src/services/audioNarration/llmMarkdownEnhancer.ts`: `splitByH2` fence-aware splitter (skips `## ` inside code/mermaid/frontmatter/callouts). `enhanceMarkdown` orchestrates 4-parallel chunks with signal-aware worker pool (audit-code H7 — drops queued chunks on abort), `retryWithBackoff` shared from `tts/ttsRetry`, `onChunkComplete` throw-guard (audit-code M16), graceful per-chunk fallback.
 - `src/services/audioNarration/audioNarrationService.ts`: `prepareNarration` extended to estimate LLM cost without calling the LLM and snapshot `llmIntent` (provider + sentinel, NOT key). `executeNarration` runs the LLM AFTER cost confirmation with TOCTOU mtime check, settings-race intent validation, hard cap on enhanced length.
-- `src/services/apiKeyHelpers.ts`: `hasLlmEnhancementKey` (boolean, no key exposure) + `resolveLlmEnhancementApiKey` (primitive `string | null`, no audioNarration types imported — avoids upward layering violation per Gemini G2-M2). Both pass `useMainKeyFallback: false` (Deepgram v2 lesson). Optional `llmEnhancerReuseYoutubeKey` toggle reuses the full `getYouTubeGeminiApiKey` chain (Gemini G2-M1).
+- `src/services/apiKeyHelpers.ts`: `hasLlmEnhancementKey` (boolean, no key exposure) + `resolveLlmEnhancementApiKey` (primitive `string | null`, no audioNarration types imported — avoids upward layering violation per Gemini G2-M2). Both pass `useMainKeyFallback: false` (Deepgram v2 lesson). The Gemini enhancer falls back to the full `getYouTubeGeminiApiKey` chain: one Google key serves both.
 - `src/services/audioNarration/narrationCostEstimator.ts`: `estimateLlmEnhancementCostUsd(noteChars, provider)` — deterministic char-based math; no LLM call.
 
 ### Settings
@@ -226,7 +226,6 @@ narrate-note command
 | `audioNarrationLlmProvider` | `'gemini'` | `'gemini'` (Gemini Flash, ~$0.01/long-note) or `'haiku'` (~$0.10). |
 | `llmEnhancerGeminiApiKey` | `''` | Transient; migrated to SecretStorage on save. |
 | `llmEnhancerAnthropicApiKey` | `''` | Transient; migrated to SecretStorage on save. |
-| `llmEnhancerReuseYoutubeKey` | `false` | Opt-in fallback to YouTube Gemini key when no dedicated key set. |
 
 ### Fingerprint discipline
 
@@ -452,7 +451,7 @@ onOpen() {
 - `tests/sketchExport.test.ts` (49 tests): Canvas mock → blob → vault file
 - `tests/mediaCompression.test.ts` (143 lines): Compression offer logic, vault replacement
 
-- `tests/streamingSynthesis.test.ts` (76 tests): P2 fixes, adapter streaming, orchestrator streaming, Siliconflow
+- `tests/streamingSynthesis.test.ts`: P2 fixes, adapter streaming, Siliconflow
 - `tests/llmFacadeStream.test.ts` (6 tests): Streaming facade fallback (incl. abort guard)
 - `tests/claudeAdapterThinking.test.ts` (31 tests): Adaptive thinking params, response parsing, streaming chunks
 - `tests/claudeWebSearchAdapter.test.ts` (60 tests): Adapter unit tests (parseResponse, domain filtering, academic, perspective, multi-turn)

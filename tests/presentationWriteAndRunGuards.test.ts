@@ -212,15 +212,3 @@ describe('storyline notes and protected folders', () => {
         await expect(save(ctx, pending())).rejects.toThrow(formatGuidance(describeError(en, 'protected-path')));
     });
 });
-
-describe('retired Gemini ids', () => {
-    for (const inherited of ['constructor', 'toString', '__proto__']) {
-        it(`leaves a stored "${inherited}" as it is`, () => {
-            expect(migrateOldSettings({ pdfModel: inherited })!.pdfModel).toBe(inherited);
-        });
-    }
-
-    it('still converts a retired id', () => {
-        expect(migrateOldSettings({ pdfModel: 'gemini-3-flash' })!.pdfModel).toBe('latest-flash');
-    });
-});

@@ -107,28 +107,6 @@ export class ClaudeImportSettingsSection extends BaseSettingSection {
         this.renderStatus(el);
 
         el.createEl('h4', { text: t.limitsHeading });
-        new Setting(el)
-            .setName(t.maxName)
-            .setDesc(t.maxDesc)
-            .addText((text) => text
-                .setValue(String(s.claudeImportMaxKB))
-                .onChange(async (value) => {
-                    const n = Number(value);
-                    if (!Number.isFinite(n)) return;
-                    s.claudeImportMaxKB = Math.min(4096, Math.max(16, Math.round(n)));
-                    await this.plugin.saveSettings();
-                }));
-        new Setting(el)
-            .setName(t.settleName)
-            .setDesc(t.settleDesc)
-            .addText((text) => text
-                .setValue(String(s.claudeImportStabilitySeconds))
-                .onChange(async (value) => {
-                    const n = Number(value);
-                    if (!Number.isFinite(n)) return;
-                    s.claudeImportStabilitySeconds = Math.min(600, Math.max(5, Math.round(n)));
-                    await this.plugin.saveSettings();
-                }));
     }
 
     private toldText(): string {

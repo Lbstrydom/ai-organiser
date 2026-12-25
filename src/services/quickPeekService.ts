@@ -1,20 +1,16 @@
-import { App, Notice } from 'obsidian';
+import { App } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import type { DetectedContent } from '../utils/embeddedContentDetector';
 import { ContentExtractionService } from './contentExtractionService';
 import { buildTriagePrompt, insertContentIntoTriagePrompt } from './prompts/triagePrompts';
 import { summarizeText, pluginContext } from './llmFacade';
-import { CloudLLMService } from './cloudService';
-import { getQuickPeekProviderConfig, getYouTubeGeminiApiKey, getAudioTranscriptionApiKey } from './apiKeyHelpers';
-import type { QuickPeekProviderConfig } from './apiKeyHelpers';
-import { logger } from '../utils/logger';
+import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey } from './apiKeyHelpers';
+import { FIXED } from '../core/fixedValues';
 
 const QUICK_PEEK_MAX_EXTRACT_CHARS = 3000;
 const QUICK_PEEK_FALLBACK_EXCERPT_CHARS = 200;
 
 /** Session-scoped set — each provider key shown at most once per Obsidian session */
-const shownFallbackNotice = new Set<string>();
-
 export interface QuickPeekSource {
     detected: DetectedContent;
     triageSummary: string | null;
@@ -50,7 +46,6 @@ export class QuickPeekService {
         }
 
         const extractor = await this.buildExtractor();
-        const config = await this.resolveProviderConfig();
 
         // Parallel processing — each source triaged concurrently. Serial was ~45s
         // for 5 sources; parallel is bounded by slowest source. Persona-round-1
@@ -59,7 +54,7 @@ export class QuickPeekService {
         // just finished. Results are returned in input order.
         let done = 0;
         const promises = items.map(async (item, index) => {
-            const source = await this.processItem(item, extractor, config, signal);
+            const source = await this.processItem(item, extractor, signal);
             done += 1;
             onSourceComplete?.(index, source);
             onProgress?.(done, items.length, item);
@@ -88,7 +83,7 @@ export class QuickPeekService {
             this.plugin.pdfService,
             this.plugin.documentExtractionService,
             youtubeApiKey
-                ? { apiKey: youtubeApiKey, model: this.plugin.settings.youtubeGeminiModel || '' }
+                ? { apiKey: youtubeApiKey, model: FIXED.youtubeModel }
                 : undefined
         );
         if (audioConfig) {
@@ -97,30 +92,16 @@ export class QuickPeekService {
         return extractor;
     }
 
-    private async resolveProviderConfig(): Promise<QuickPeekProviderConfig | null> {
-        const config = await getQuickPeekProviderConfig(this.plugin);
-        if (!config && this.plugin.settings.quickPeekProvider !== 'main') {
-            const key = this.plugin.settings.quickPeekProvider;
-            if (!shownFallbackNotice.has(key)) {
-                shownFallbackNotice.add(key);
-                new Notice(this.plugin.t.messages.quickPeekProviderFallback, 4000);
-            }
-            logger.debug('Core', 'Quick Peek: specialist provider unavailable, falling back to main');
-        }
-        return config;
-    }
-
     private async processItem(
         item: DetectedContent,
         extractor: ContentExtractionService,
-        config: QuickPeekProviderConfig | null,
         signal?: AbortSignal
     ): Promise<QuickPeekSource> {
         const { text: extractedText, error: extractionError } = await this.extractItem(item, extractor);
         if (signal?.aborted || !extractedText) {
             return { detected: item, triageSummary: null, extractionError, llmFailed: false };
         }
-        return this.triageItem(item, extractedText, config, extractionError);
+        return this.triageItem(item, extractedText, extractionError);
     }
 
     private async extractItem(
@@ -142,7 +123,6 @@ export class QuickPeekService {
     private async triageItem(
         item: DetectedContent,
         extractedText: string,
-        config: QuickPeekProviderConfig | null,
         extractionError: string | null
     ): Promise<QuickPeekSource> {
         const language = this.plugin.settings.summaryLanguage || '';
@@ -152,7 +132,7 @@ export class QuickPeekService {
         );
 
         try {
-            const llmResult = await this.callLLM(config, prompt);
+            const llmResult = await summarizeText(pluginContext(this.plugin), prompt);
             if (llmResult.success && llmResult.content) {
                 return { detected: item, triageSummary: llmResult.content.trim(), extractionError, llmFailed: false };
             }
@@ -166,18 +146,6 @@ export class QuickPeekService {
             extractionError,
             llmFailed: true
         };
-    }
-
-    private async callLLM(config: QuickPeekProviderConfig | null, prompt: string) {
-        if (config) {
-            const service = new CloudLLMService(
-                { type: config.provider, endpoint: config.endpoint, apiKey: config.apiKey, modelName: config.model },
-                this.app
-            );
-            if (this.plugin.settings.debugMode) service.setDebugMode(true);
-            return service.summarizeText(prompt);
-        }
-        return summarizeText(pluginContext(this.plugin), prompt);
     }
 
     private mapContentType(type: string): 'web' | 'pdf' | 'youtube' | 'document' | 'audio' {

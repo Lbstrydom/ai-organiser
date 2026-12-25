@@ -29,7 +29,7 @@ One guided setup (`Set up Drive folder inventory`, or Settings → Integrations)
 
 ## Settings
 
-`cloudInventoryScriptUrl`, `cloudInventoryPairs` (`id`, `vaultFolder`, `driveFolderId`, `placement`, optional `label`), `cloudInventoryMaxFolders` (300), `cloudInventoryMaxFiles` (3000), `cloudInventoryDeadlineMinutes` (clamped), `cloudInventoryLastTest`. `migrateOldSettings` drops invalid or duplicate pairs and clamps the limits.
+`cloudInventoryScriptUrl`, `cloudInventoryPairs` (`id`, `vaultFolder`, `driveFolderId`, `placement`, optional `label`), `cloudInventoryLastTest`. Limits per pair are built in: 5000 folders, 50000 files, 30 minutes (`FIXED`). `migrateOldSettings` drops invalid or duplicate pairs and clamps the limits.
 
 ## Tests
 

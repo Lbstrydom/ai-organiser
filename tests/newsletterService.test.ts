@@ -159,7 +159,6 @@ describe('Newsletter settings defaults', () => {
         const { DEFAULT_SETTINGS } = await import('../src/core/settings');
 
         expect(DEFAULT_SETTINGS.newsletterEnabled).toBe(false);
-        expect(DEFAULT_SETTINGS.newsletterSource).toBe('apps-script');
         expect(DEFAULT_SETTINGS.newsletterScriptUrl).toBe('');
         expect(DEFAULT_SETTINGS.newsletterOutputFolder).toBe('Newsletter Inbox');
         expect(DEFAULT_SETTINGS.newsletterAutoTag).toBe(true);

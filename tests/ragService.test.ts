@@ -356,7 +356,6 @@ function createMockSettings(overrides?: Partial<AIOrganiserSettings>): AIOrganis
     return {
         serviceType: 'local',
         ragContextChunks: 5,
-        ragIncludeMetadata: true,
         ...overrides
     } as AIOrganiserSettings;
 }
@@ -540,15 +539,6 @@ describe('RAGService', () => {
             const context = await service.retrieveContext('learning');
             
             expect(context.chunks.length).toBeLessThanOrEqual(3);
-        });
-
-        it('should use default includeMetadata from settings', async () => {
-            const customSettings = createMockSettings({ ragIncludeMetadata: false });
-            const service = new RAGService(vectorStore, customSettings, embeddingService);
-            
-            const context = await service.retrieveContext('learning');
-            
-            expect(context.formattedContext).not.toContain('File:');
         });
 
         it('should handle empty query', async () => {

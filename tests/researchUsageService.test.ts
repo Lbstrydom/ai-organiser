@@ -192,7 +192,6 @@ describe('ResearchUsageService', () => {
             // Too many ops; let's lower the budget instead
             const lowBudgetSettings = createMockSettings({
                 researchMonthlyBudgetUsd: 0.05,
-                researchWarnThresholdPercent: 80,
             });
             const service2 = new ResearchUsageService(mockApp, lowBudgetSettings);
             // $0.05 budget, 80% warn = $0.04. scraping-browser = $0.01 each, 4 ops = $0.04
@@ -225,7 +224,6 @@ describe('ResearchUsageService', () => {
             const noblockSettings = createMockSettings({
                 researchMonthlyBudgetUsd: 0.01,
                 researchBlockAtLimit: false,
-                researchWarnThresholdPercent: 80,
             });
             const service = new ResearchUsageService(mockApp, noblockSettings);
             await service.recordOperation('scraping-browser');
@@ -262,7 +260,6 @@ describe('ResearchUsageService', () => {
         it('should return allowed=true with warning message when warn level', async () => {
             const lowBudgetSettings = createMockSettings({
                 researchMonthlyBudgetUsd: 0.05,
-                researchWarnThresholdPercent: 80,
             });
             const service = new ResearchUsageService(mockApp, lowBudgetSettings);
             // 4 x $0.01 = $0.04 = 80% of $0.05

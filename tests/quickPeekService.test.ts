@@ -1,7 +1,7 @@
 /**
  * QuickPeekService tests
  * Covers: provider resolution, extraction success/failure, LLM success/failure,
- *         fallback excerpt, AbortSignal, one-time fallback notice.
+ *         fallback excerpt, AbortSignal.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -29,11 +29,9 @@ vi.mock('../src/services/contentExtractionService', () => ({
 
 const mockGetYouTubeGeminiApiKey = vi.fn().mockResolvedValue(null);
 const mockGetAudioTranscriptionApiKey = vi.fn().mockResolvedValue(null);
-const mockGetQuickPeekProviderConfig = vi.fn().mockResolvedValue(null);
 vi.mock('../src/services/apiKeyHelpers', () => ({
     getYouTubeGeminiApiKey: (...a: unknown[]) => mockGetYouTubeGeminiApiKey(...a),
-    getAudioTranscriptionApiKey: (...a: unknown[]) => mockGetAudioTranscriptionApiKey(...a),
-    getQuickPeekProviderConfig: (...a: unknown[]) => mockGetQuickPeekProviderConfig(...a)
+    getAudioTranscriptionApiKey: (...a: unknown[]) => mockGetAudioTranscriptionApiKey(...a)
 }));
 
 const mockSummarizeText = vi.fn();
@@ -57,16 +55,13 @@ function makePlugin(overrides: Record<string, unknown> = {}): unknown {
     return {
         app: {},
         settings: {
-            quickPeekProvider: 'main',
             quickPeekModel: '',
             summaryLanguage: '',
             debugMode: false,
-            youtubeGeminiModel: '',
             ...overrides
         },
         t: {
             messages: {
-                quickPeekProviderFallback: 'Quick Peek specialist provider unavailable — using main provider'
             }
         }
     };
@@ -95,7 +90,6 @@ function makeExtractResult(success: boolean, content?: string, error?: string) {
 describe('QuickPeekService', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mockGetQuickPeekProviderConfig.mockResolvedValue(null);
         mockSummarizeText.mockResolvedValue({ success: true, content: 'LLM summary.' });
     });
 
@@ -180,28 +174,12 @@ describe('QuickPeekService', () => {
     });
 
     describe('provider resolution', () => {
-        it('uses main provider when quickPeekProvider is main', async () => {
+        it('uses the main provider', async () => {
             mockExtractContent.mockResolvedValue(makeExtractResult(true, 'text'));
             const service = new QuickPeekService({} as never, makePlugin() as never);
             await service.triageSources([makeItem()]);
 
             expect(mockSummarizeText).toHaveBeenCalledTimes(1);
-        });
-
-        it('shows one-time notice when specialist provider key is missing', async () => {
-            const { Notice } = await import('obsidian');
-            const plugin = makePlugin({ quickPeekProvider: 'gemini' });
-
-            // Simulate missing key → getQuickPeekProviderConfig returns null
-            mockGetQuickPeekProviderConfig.mockResolvedValue(null);
-            mockExtractContent.mockResolvedValue(makeExtractResult(true, 'text'));
-
-            const service = new QuickPeekService({} as never, plugin as never);
-            await service.triageSources([makeItem()]);
-            await service.triageSources([makeItem()]); // second run
-
-            // Notice should appear only once per provider key
-            expect(vi.mocked(Notice)).toHaveBeenCalledTimes(1);
         });
     });
 

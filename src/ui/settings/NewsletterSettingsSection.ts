@@ -102,69 +102,53 @@ export class NewsletterSettingsSection extends BaseSettingSection {
             cls: 'setting-item-description'
         });
 
-        // Source dropdown (Apps Script recommended; Gmail API is Tier 2 / not yet implemented)
+        // Script URL
         new Setting(this.containerEl)
-            .setName(nl?.source || 'Connection method')
-            .addDropdown(dropdown => dropdown
-                .addOption('apps-script', nl?.sourceAppsScript || 'Google apps script (recommended)')
-                .addOption('gmail-api', (nl?.sourceGmailApi || 'Gmail API (desktop only)') + ' \u2014 coming soon')
-                .setValue(this.plugin.settings.newsletterSource)
+            .setName(nl?.scriptUrl || 'Apps script URL')
+            .setDesc(nl?.scriptUrlDesc || 'Paste the web app URL from your deployed Apps Script')
+            .addText(text => text
+                .setPlaceholder(nl?.scriptUrlPlaceholder || 'https://script.google.com/macros/s/.../exec')
+                .setValue(this.plugin.settings.newsletterScriptUrl)
                 .onChange(value => {
-                    this.plugin.settings.newsletterSource = value as 'apps-script' | 'gmail-api';
+                    this.plugin.settings.newsletterScriptUrl = value.trim();
                     void this.plugin.saveSettings();
-                    this.settingTab.display();
                 }));
 
-        // Apps Script fields — hidden when Gmail API is selected (Tier 2, not yet implemented)
-        if (this.plugin.settings.newsletterSource !== 'gmail-api') {
-            // Script URL
-            new Setting(this.containerEl)
-                .setName(nl?.scriptUrl || 'Apps script URL')
-                .setDesc(nl?.scriptUrlDesc || 'Paste the web app URL from your deployed Apps Script')
-                .addText(text => text
-                    .setPlaceholder(nl?.scriptUrlPlaceholder || 'https://script.google.com/macros/s/.../exec')
-                    .setValue(this.plugin.settings.newsletterScriptUrl)
-                    .onChange(value => {
-                        this.plugin.settings.newsletterScriptUrl = value.trim();
-                        void this.plugin.saveSettings();
-                    }));
+        // Re-deploy notice for existing users
+        const upgradeBox = this.containerEl.createDiv({ cls: 'setting-item-description' });
+        upgradeBox.setCssProps({ '--border-left': '3px solid var(--text-warning)' }); upgradeBox.addClass('ai-organiser-border-left-custom');
+        upgradeBox.setCssProps({ '--pl': '8px' }); upgradeBox.addClass('ai-organiser-pl-custom');
+        upgradeBox.addClass('ai-organiser-mb-12');
+        upgradeBox.createEl('strong', { text: 'Existing users: ' });
+        upgradeBox.createSpan({
+            text: 'The script template was updated to support two-phase confirmation. '
+                + 'Re-copy the template below and re-deploy your Apps Script to ensure '
+                + 'newsletters are only marked as read after notes are safely saved.',
+        });
 
-            // Re-deploy notice for existing users
-            const upgradeBox = this.containerEl.createDiv({ cls: 'setting-item-description' });
-            upgradeBox.setCssProps({ '--border-left': '3px solid var(--text-warning)' }); upgradeBox.addClass('ai-organiser-border-left-custom');
-            upgradeBox.setCssProps({ '--pl': '8px' }); upgradeBox.addClass('ai-organiser-pl-custom');
-            upgradeBox.addClass('ai-organiser-mb-12');
-            upgradeBox.createEl('strong', { text: 'Existing users: ' });
-            upgradeBox.createSpan({
-                text: 'The script template was updated to support two-phase confirmation. '
-                    + 'Re-copy the template below and re-deploy your Apps Script to ensure '
-                    + 'newsletters are only marked as read after notes are safely saved.',
-            });
+        // Setup instructions
+        this.containerEl.createEl('h4', { text: nl?.setupTitle || 'Setup instructions' });
 
-            // Setup instructions
-            this.containerEl.createEl('h4', { text: nl?.setupTitle || 'Setup instructions' });
-
-            const infoBox = this.containerEl.createDiv({ cls: 'setting-item-description' });
-            const steps = [
-                nl?.setupStep1 || '1. Go to script.google.com → New Project',
-                nl?.setupStep2 || '2. Paste the template (click Copy below)',
-                nl?.setupStep3 || '3. Deploy → Web App → Execute as Me, access Anyone',
-                nl?.setupStep4 || '4. Copy the URL and paste it above',
-            ];
-            for (const step of steps) {
-                infoBox.createEl('p', { text: step });
-            }
-
-            // Copy Script Template button
-            new Setting(this.containerEl)
-                .setName(nl?.copyTemplate || 'Copy script template')
-                .addButton(btn => btn
-                    .setButtonText(nl?.copyTemplate || 'Copy script template')
-                    .onClick(async () => {
-                        await navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE);
-                        new Notice(nl?.copyTemplateSuccess || 'Script template copied to clipboard');
-                    }));
+        const infoBox = this.containerEl.createDiv({ cls: 'setting-item-description' });
+        const steps = [
+            nl?.setupStep1 || '1. Go to script.google.com → New Project',
+            nl?.setupStep2 || '2. Paste the template (click Copy below)',
+            nl?.setupStep3 || '3. Deploy → Web App → Execute as Me, access Anyone',
+            nl?.setupStep4 || '4. Copy the URL and paste it above',
+        ];
+        for (const step of steps) {
+            infoBox.createEl('p', { text: step });
         }
+
+        // Copy Script Template button
+        new Setting(this.containerEl)
+            .setName(nl?.copyTemplate || 'Copy script template')
+            .addButton(btn => btn
+                .setButtonText(nl?.copyTemplate || 'Copy script template')
+                .onClick(async () => {
+                    await navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE);
+                    new Notice(nl?.copyTemplateSuccess || 'Script template copied to clipboard');
+                }));
 
         // Gmail Label setting
         new Setting(this.containerEl)

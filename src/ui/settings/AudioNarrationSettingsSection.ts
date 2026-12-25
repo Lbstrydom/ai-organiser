@@ -258,14 +258,6 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
                         await this.plugin.saveSettings();
                     });
                 });
-            new Setting(container)
-                .setName(tEnh.reuseYoutubeKeyLabel)
-                .addToggle(toggle => toggle
-                    .setValue(this.plugin.settings.llmEnhancerReuseYoutubeKey)
-                    .onChange(async (value) => {
-                        this.plugin.settings.llmEnhancerReuseYoutubeKey = value;
-                        await this.plugin.saveSettings();
-                    }));
         } else {
             new Setting(container)
                 .setName(tEnh.anthropicKeyLabel)

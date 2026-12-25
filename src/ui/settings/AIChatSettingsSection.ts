@@ -40,17 +40,6 @@ export class AIChatSettingsSection extends BaseSettingSection {
                     void plugin.saveSettings();
                 }));
 
-        // Smart compaction
-        new Setting(containerEl)
-            .setName(t.enableCompactionTitle)
-            .setDesc(t.enableCompactionDesc)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.chatAutoCompaction)
-                .onChange(value => {
-                    plugin.settings.chatAutoCompaction = value;
-                    void plugin.saveSettings();
-                }));
-
         // Retention days
         new Setting(containerEl)
             .setName(t.chatRetentionTitle)

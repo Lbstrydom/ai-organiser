@@ -73,14 +73,13 @@ describe('settings migration', () => {
 	it('repairs corrupt values to the defaults and clamps numbers', () => {
 		const out = migrateOldSettings({
 			upkeepInterval: 'sometimes', upkeepCustomMinutes: 1, upkeepTasks: { agentIndex: 'yes', inventories: true },
-			upkeepAutoRefreshIndex: 'on', upkeepRunCapSeconds: 99999, upkeepFailures: -4, upkeepLastRun: { startedAt: 1 },
+			upkeepAutoRefreshIndex: 'on', upkeepFailures: -4, upkeepLastRun: { startedAt: 1 },
 			upkeepLastProposals: { items: [{ kind: 'x' }, 5, null], omitted: -3 }, upkeepReportFolder: 42,
 		}) as Record<string, unknown>;
 		expect(out.upkeepInterval).toBe('off');
 		expect(out.upkeepCustomMinutes).toBe(15);
 		expect(out.upkeepTasks).toEqual({ agentIndex: false, inventories: true, attachments: false });
 		expect(out.upkeepAutoRefreshIndex).toBe(false);
-		expect(out.upkeepRunCapSeconds).toBe(900);
 		expect(out.upkeepFailures).toBe(0);
 		expect(out.upkeepLastRun).toBeNull();
 		expect(out.upkeepLastProposals).toEqual({ items: [{ kind: 'x' }], omitted: 0 });

@@ -185,14 +185,6 @@ export interface ParsedCitation {
     citedText: string;
 }
 
-/** Callbacks for progressive streaming during Claude Web Search. */
-export interface ClaudeWebSearchStreamCallbacks {
-    onSearchQuery?: (query: string) => void;
-    onTextChunk?: (text: string) => void;
-    onSearchResult?: (result: SearchResult) => void;
-    onPhaseChange?: (phase: string) => void;
-}
-
 // ═══ Phase 3: Zotero CSL-JSON (AD-17) ═══
 
 export interface CslJsonItem {

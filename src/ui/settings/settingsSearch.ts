@@ -26,6 +26,22 @@ export function matchesQuery(texts: readonly string[], query: string): boolean {
     return w.every((x) => hay.includes(x));
 }
 
+/** What a search finds that is not on the page: sections of features that are off, and settings that the app decides now. */
+export interface AsidePlan<O, G> { readonly off: readonly O[]; readonly gone: readonly G[] }
+
+/**
+ * `named`: a setting on the page has every word in its name. Then the person has what they typed, and only a section with these words in its title is
+ * offered beside it. Without that, everything that holds the words is.
+ */
+export function planAside<O extends { title: string; texts: readonly string[] }, G extends { was: string }>(off: readonly O[], gone: readonly G[], query: string, named: boolean): AsidePlan<O, G> {
+    // One or two letters are in nearly every text: that is not a search yet.
+    if (query.trim().length < 3) return { off: [], gone: [] };
+    return {
+        off: off.filter((o) => matchesQuery([o.title], query) || (!named && o.texts.some((x) => matchesQuery([o.title, x], query)))),
+        gone: named ? [] : gone.filter((g) => matchesQuery([g.was], query)),
+    };
+}
+
 export interface SearchPlan {
     /** Top-level sections that stay visible. */
     readonly visible: ReadonlySet<string>;

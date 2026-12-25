@@ -203,7 +203,7 @@ export class CaptureReviewModal extends Modal {
             contentEl.createEl('p', { text: on ? t.sweepNotSetUp : t.sweepOff, cls: 'ai-organiser-capture-reason' });
             if (on) this.button(contentEl, t.sweepSetupButton, () => { this.close(); this.ctl.openSweepSetup(); });
         } else {
-            const sweepCap = Math.max(this.plugin.settings.sweepMaxChars, 20_000);
+            const sweepCap = 20_000;
             if (`${entry.noteText ?? ''}${entry.text ?? ''}`.length > sweepCap) contentEl.createEl('p', { text: t.sweepLongWarning, cls: 'ai-organiser-capture-warning' });
             const sweepBtn = this.button(contentEl, t.runSweep, () => { this.close(); void this.ctl.runSweep(); });
             // A capture is held out of the sweep until it is accepted, organised or skipped.

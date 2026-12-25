@@ -46,56 +46,6 @@ export class DigitisationSettingsSection extends BaseSettingSection {
                     });
             });
 
-        // Max dimension setting
-        new Setting(containerEl)
-            .setName(t?.maxDimension || 'Maximum image dimension')
-            .setDesc(t?.maxDimensionDesc || 'Resize images to this maximum width/height before sending to AI. Lower values use fewer tokens but may reduce OCR accuracy.')
-            .addSlider(slider => {
-                slider
-                    .setLimits(512, 2048, 256)
-                    .setValue(this.plugin.settings.digitiseMaxDimension)
-                    .setDynamicTooltip()
-                    .onChange((value) => {
-                        this.plugin.settings.digitiseMaxDimension = value;
-                        void this.plugin.saveSettings();
-                    });
-            })
-            .addExtraButton(button => {
-                button
-                    .setIcon('reset')
-                    .setTooltip(t?.resetToDefault || 'Reset to default (1536px)')
-                    .onClick(async () => {
-                        this.plugin.settings.digitiseMaxDimension = 1536;
-                        await this.plugin.saveSettings();
-                        this.settingTab.display();
-                    });
-            });
-
-        // Image quality setting
-        new Setting(containerEl)
-            .setName(t?.imageQuality || 'Image quality')
-            .setDesc(t?.imageQualityDesc || 'JPEG compression quality (0.1-1.0). Higher quality preserves detail but increases file size and token usage.')
-            .addSlider(slider => {
-                slider
-                    .setLimits(0.1, 1.0, 0.05)
-                    .setValue(this.plugin.settings.digitiseImageQuality)
-                    .setDynamicTooltip()
-                    .onChange((value) => {
-                        this.plugin.settings.digitiseImageQuality = value;
-                        void this.plugin.saveSettings();
-                    });
-            })
-            .addExtraButton(button => {
-                button
-                    .setIcon('reset')
-                    .setTooltip(t?.resetToDefault || 'Reset to default (0.85)')
-                    .onClick(async () => {
-                        this.plugin.settings.digitiseImageQuality = 0.85;
-                        await this.plugin.saveSettings();
-                        this.settingTab.display();
-                    });
-            });
-
         // --- Image Compression (Phase 5) ---
         containerEl.createEl('h4', { text: t?.offerCompression || 'Image compression' });
 

@@ -6,7 +6,7 @@ import { AZURE_DEFAULT_CLAUDE_HEAVY_MODEL, AZURE_DEFAULT_CLAUDE_MODEL, AZURE_DEF
 import { LanguageCode } from '../services/types';
 import { AdapterType } from '../services/adapters';
 import { SupportedLanguage, DEFAULT_LANGUAGE } from '../i18n';
-import { DEFAULT_MAX_DOCUMENT_CHARS, DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS, OversizedBehavior, MinutesStyle, DEFAULT_MINUTES_STYLE, MEDIA_SIZE_WARN_BYTES, DEFAULT_RECORDING_FOLDER, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX } from './constants';
+import { OversizedBehavior, MinutesStyle, DEFAULT_MINUTES_STYLE, MEDIA_SIZE_WARN_BYTES, DEFAULT_RECORDING_FOLDER, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX } from './constants';
 import type { KindleSyncState } from '../services/kindle/kindleTypes';
 import type { AiStatusProperty } from './aiStatus';
 import { FEATURE_REGISTRY, type FeatureId } from './features';
@@ -31,6 +31,7 @@ import { DEFAULT_AUDIO_MODE, deriveAudioMode, type NewsletterAudioMode } from '.
 import { parseTemplateProfile, type TemplateProfile } from '../services/slideTemplate/templateTypes';
 import { DEFAULT_READ_MODE, isReadMode, type NewsletterReadMode } from '../services/newsletter/newsletterReadMode';
 import { normaliseCleanupDays, normaliseWhenBehind, type WhenBehind } from '../services/newsletter/catchUp/catchUpTypes';
+import { DOCUMENT_CHARS } from './fixedValues';
 
 // Per-provider settings storage - API keys and models persist when switching providers
 export interface ProviderSettings {
@@ -135,7 +136,7 @@ export interface AIOrganiserSettings {
     // Advanced Summarization Settings
     summarizeTimeoutSeconds: number;     // Timeout for summarization requests (default: 120s)
     // Multi-source document settings
-    multiSourceMaxDocumentChars: number; // Default: 100000
+    multiSourceMaxDocumentChars: number; // No row: a higher own limit counts (documentChars), a lower one does not
     multiSourceOversizedBehavior: 'truncate' | 'full' | 'ask'; // Default: 'full'
     // Meeting Minutes Settings
     minutesOutputFolder: string;         // Folder for meeting minutes notes
@@ -148,7 +149,7 @@ export interface AIOrganiserSettings {
     enableSpeakerLabelling: boolean;          // LLM speaker-labelling pre-pass (Phase 4 TRA)
     audioDiarisationProvider: 'none' | 'assemblyai' | 'deepgram' | 'azure-speech'; // Diarisation provider (v2: 'deepgram'; azure-audio plan adds 'azure-speech'; 'assemblyai' reserved)
     deepgramApiKey?: string;             // Deepgram key — transient; migrated to SecretStorage on save
-    maxDocumentChars: number;            // Minutes: max document size before truncation
+    maxDocumentChars: number;            // Minutes: as above
     oversizedDocumentBehavior: 'truncate' | 'full' | 'ask'; // Minutes: oversized behavior
     // Export Settings (DOCX/PPTX)
     exportOutputFolder: string;          // Folder for exported documents
@@ -162,8 +163,6 @@ export interface AIOrganiserSettings {
     exportMinFontTable: number;          // Universal min-font floor (pt) for table text on export
     // Flashcard Settings
     flashcardFolder: string;             // Subfolder for flashcard exports (under pluginFolder)
-    flashcardProvider: 'main' | AdapterType;  // LLM provider for flashcards ('main' = use main provider)
-    flashcardModel: string;                    // Model override for flashcard provider (empty = provider default)
     // Plugin Folder Settings (unified structure)
     pluginFolder: string;                // Main plugin folder (contains Config, Transcripts, Flashcards)
     outputRootFolder: string;            // Root folder for generated output (empty = use pluginFolder)
@@ -172,8 +171,6 @@ export interface AIOrganiserSettings {
 
     // === CHAT EXPORT SETTINGS ===
     chatExportFolder: string;           // Subfolder under pluginFolder for chat exports
-    aichatRefinementPasses: 1 | 2;       // Number of refinement passes in presentation build
-    aichatBrandToggleDefault: boolean;   // Whether brand toggle is on by default
     presentationGroundWebSearch: boolean; // LLM-ground presentation web-search queries in attached notes + prompt (sends note-derived terms to the search provider)
     presentationPlanMode: 'storyline' | 'direct'; // The create panel's last Plan choice: 'storyline' drafts an outline to review first, 'direct' makes the slides straight away. Remembered per user.
     // Per-role model selection for the consultant pipeline (plan Cluster B). Each value is a
@@ -206,7 +203,6 @@ export interface AIOrganiserSettings {
     // === CHAT PERSISTENCE & PROJECTS ===
     chatRootFolder: string;              // Root folder for conversations and projects (default: 'AI Chat')
     enableChatPersistence: boolean;      // Auto-save conversations to vault
-    chatAutoCompaction: boolean;         // Smart compaction vs hard truncation
     chatRetentionDays: number;           // Auto-prune inbox conversations (0 = never)
 
     // === CANVAS SETTINGS ===
@@ -225,7 +221,6 @@ export interface AIOrganiserSettings {
     mermaidChatStalenessGutter: boolean;      // Show gutter indicator next to stale diagrams
     mermaidChatGenerateAltText: boolean;      // Auto-generate alt text on PNG export
     mermaidChatExportTheme: 'default' | 'dark' | 'forest' | 'neutral';  // Theme for SVG/PNG render
-    mermaidChatExportScale: number;           // PNG pixel density multiplier (1-4)
     
     // === SEMANTIC SEARCH SETTINGS ===
     enableSemanticSearch: boolean;       // Master toggle for semantic search features
@@ -235,7 +230,6 @@ export interface AIOrganiserSettings {
     embeddingProvider: 'openai' | 'gemini' | 'ollama' | 'openrouter' | 'cohere' | 'voyage' | 'local-onnx';
     embeddingModel: string;              // e.g., 'text-embedding-3-small', 'nomic-embed-text'
     embeddingApiKey: string;             // May differ from chat API key
-    embeddingEndpoint: string;           // For local providers (Ollama URL)
     /** Opt-in consent for the local ONNX embedding fallback (npm-audit-remediation
      *  plan, Cluster 4). Default false — the @xenova/transformers -> onnxruntime-web
      *  -> protobufjs chain has a critical unpatched RCE-class vulnerability; this
@@ -274,14 +268,11 @@ export interface AIOrganiserSettings {
     cohereVisualRpm: number;
 
     // Search & RAG Settings
-    enableVaultChat: boolean;            // Enable Chat with Vault (RAG) - Phase 2
     ragContextChunks: number;            // How many chunks to include in context (default: 5)
-    ragIncludeMetadata: boolean;         // Include file path, headings in context
     relatedNotesCount: number;           // How many related notes to show (default: 15)
 
     // === OBSIDIAN BASES INTEGRATION ===
     enableStructuredMetadata: boolean;   // Use structured frontmatter properties for Bases
-    includeModelInMetadata: boolean;     // Track which LLM model was used
     autoDetectContentType: boolean;      // Auto-classify content type
     /** Where the AI's processing mark is kept: the shared `status` (default, unchanged) or the plugin-owned `aio-status` (opt-in) */
     aiStatusProperty: AiStatusProperty;
@@ -320,13 +311,11 @@ export interface AIOrganiserSettings {
     // === YOUTUBE SETTINGS ===
     // Gemini-native YouTube processing (more reliable than transcript scraping)
     youtubeGeminiApiKey: string;         // Dedicated Gemini key for YouTube (uses main key if provider is Gemini)
-    youtubeGeminiModel: string;          // Gemini model for YouTube (default: latest-flash — auto-tracks newest)
 
     // === PDF SETTINGS ===
     // PDF processing requires multimodal models (Claude or Gemini only)
     pdfProvider: 'claude' | 'gemini' | 'auto';  // Which provider to use for PDFs
     pdfApiKey: string;                   // Dedicated API key for PDF provider (empty = use main key if compatible)
-    pdfModel: string;                    // Model to use for PDF processing
 
     // === AUDIO TRANSCRIPTION SETTINGS ===
     // Whisper API for audio transcription (OpenAI or Groq)
@@ -362,31 +351,23 @@ export interface AIOrganiserSettings {
     // Phase 3: Usage guardrails
     enableResearchUsageGuardrails: boolean;
     researchMonthlyBudgetUsd: number;
-    researchWarnThresholdPercent: number;
     researchBlockAtLimit: boolean;
-    // Phase 3: Quality scoring
-    enableResearchQualityScoring: boolean;
     // Phase 3: Academic mode
     researchCitationStyle: 'numeric' | 'author-year';
     // Phase 3: Vault pre-check
     enableResearchVaultPrecheck: boolean;
-    researchVaultPrecheckMinSimilarity: number;
     // Phase 3: Multi-perspective
     enableResearchPerspectiveQueries: boolean;
     researchPerspectivePreset: 'balanced' | 'critical' | 'historical' | 'custom';
     researchCustomPerspectives: string;
     // Claude Web Search settings
     researchClaudeMaxSearches: number;              // Max searches per request (cost control)
-    researchClaudeUseDynamicFiltering: boolean;     // Dynamic filtering (requires Claude 4.6)
     // Phase 3: Feature-flagged (Track B)
-    enableResearchStreamingSynthesis: boolean;
     enableResearchZoteroIntegration: boolean;
     researchZoteroCollection: string;
 
     // === SMART DIGITISATION SETTINGS (Phase 3) ===
     digitiseDefaultMode: 'auto' | 'handwriting' | 'diagram' | 'whiteboard' | 'mixed';  // Default digitisation mode
-    digitiseMaxDimension: number;         // Max image dimension for vision LLM (default: 1536px)
-    digitiseImageQuality: number;         // JPEG quality 0.1-1.0 (default: 0.85)
 
     // === SKETCH PAD SETTINGS (Phase 4) ===
     sketchOutputFolder: string;           // Where sketch PNG files are saved
@@ -409,11 +390,6 @@ export interface AIOrganiserSettings {
     // === LLM AUDIT SETTINGS ===
     enableLLMAudit: boolean;                     // Feature flag for optional LLM audit layer (default: false)
     auditProvider: 'main' | AdapterType;         // Which provider to use for audit calls (default: 'main')
-    auditModel: string;                          // Model override for audit provider (empty = provider default)
-
-    // === QUICK PEEK SETTINGS ===
-    quickPeekProvider: 'main' | AdapterType;     // Which provider to use for quick peek triage (default: 'main')
-    quickPeekModel: string;                      // Model override for quick peek provider (empty = provider default)
 
     // === CLAUDE THINKING MODE ===
     // Controls adaptive thinking for Claude Opus 4.6
@@ -491,16 +467,10 @@ export interface AIOrganiserSettings {
     aiWorkspaces: Record<string, WorkspaceRecord>;
     /** Default folder (absolute, inside Google Drive for desktop, outside the vault) offered when a live pack is turned on. Writes outside the vault. */
     aiWorkspaceLiveFolder: string;
-    /** Quiet minutes after the last change before a live pack is rebuilt (1-60). */
-    aiWorkspaceLiveDelayMinutes: number;
     /** Import from Claude: the folder (absolute, inside Google Drive for desktop, outside the vault) new files are copied FROM. Read only. */
     claudeImportSourceFolder: string;
     /** Import from Claude: the vault folder the copies are created in (best inside an inbox folder, so the capture inbox sees them). */
     claudeImportDestination: string;
-    /** Import from Claude: the largest file copied, in KB (16-4096). A larger file is refused, never cut. */
-    claudeImportMaxKB: number;
-    /** Import from Claude: seconds a file must stay unchanged before it is copied (5-600). */
-    claudeImportStabilitySeconds: number;
     /** Import from Claude: minutes between automatic looks while Obsidian is open (0 = only when you ask; otherwise 2-240). */
     claudeImportAutoMinutes: number;
     /** Import from Claude: the computer that imports (set when the folder is chosen there). Other computers do not import. */
@@ -629,9 +599,6 @@ export interface AIOrganiserSettings {
     cloudInventoryScriptUrl: string;
     /** Vault folder <-> Drive folder pairs. */
     cloudInventoryPairs: CloudInventoryPair[];
-    cloudInventoryMaxFolders: number;
-    cloudInventoryMaxFiles: number;
-    cloudInventoryDeadlineMinutes: number;
     /** ISO time each pair was last refreshed, kept here and not in the notes. */
     cloudInventoryLastChecked: Record<string, string>;
     /** The last "Test connection" result, tied to the configuration it tested. */
@@ -647,7 +614,6 @@ export interface AIOrganiserSettings {
     /** Folder for the optional saved report note; empty = the vault root */
     upkeepReportFolder: string;
     upkeepRunOnMobile: boolean;
-    upkeepRunCapSeconds: number;
     upkeepLastRun: (RunSummary & { endedAt: number }) | null;
     upkeepLastProposals: { items: Proposal[]; omitted: number } | null;
     upkeepFailures: number;
@@ -685,7 +651,6 @@ export interface AIOrganiserSettings {
     /** The living report note that gets one section per run */
     sweepReportPath: string;
     sweepMaxNotes: number;
-    sweepMaxChars: number;
     sweepLedger: SweepLedger;
     sweepApprovals: ApprovalRecord[];
     /** Approval records that no longer validate, kept verbatim (newest last, never trimmed) so a bad field never silently deletes recovery state. Read-only; nothing consumes it yet. */
@@ -701,8 +666,6 @@ export interface AIOrganiserSettings {
     captureMaxPerRun: number;
     /** Larger audio or image files are skipped without upload */
     captureMaxAttachmentMB: number;
-    /** A note with fewer written words than this counts as having no usable text */
-    captureMinWords: number;
     /** Digitise images even when the note already has text */
     captureDigitiseImages: boolean;
     captureMaxImagesPerCapture: number;
@@ -731,7 +694,6 @@ export interface AIOrganiserSettings {
 
     // === NEWSLETTER DIGEST ===
     newsletterEnabled: boolean;
-    newsletterSource: 'apps-script' | 'gmail-api';
     newsletterScriptUrl: string;
     newsletterOutputFolder: string;
     newsletterAutoTag: boolean;
@@ -783,7 +745,6 @@ export interface AIOrganiserSettings {
     audioNarrationLlmProvider: 'gemini' | 'haiku';                       // Which LLM provider performs the enhancement
     llmEnhancerGeminiApiKey?: string;                                    // Transient — migrated to SecretStorage on save
     llmEnhancerAnthropicApiKey?: string;                                 // Transient — migrated to SecretStorage on save
-    llmEnhancerReuseYoutubeKey: boolean;                                 // Fall back to YouTube Gemini key if no dedicated key configured
 
     // === COMMAND PICKER ===
     /** User-configurable Pinned list — up to 5 favourite command IDs promoted
@@ -812,21 +773,10 @@ export interface AIOrganiserSettings {
     secretStorageMigrated: boolean;      // Whether keys have been migrated to SecretStorage
 
     // === AZURE AI FOUNDRY (Plan A — Azure providers) ===
-    /** Azure-first mode is UX-ONLY (plan AD-6): when true, the settings UI promotes
-     *  the Azure section and collapses the other providers. It does NOT route
-     *  requests — actual routing stays driven by `cloudServiceType` + per-task
-     *  provider selection. Vault-local; default off. */
-    azureFirstMode: boolean;
-    /** The non-Azure ("personal") provider the user was on before they enabled
-     *  Azure-first (corporate) mode — restored on toggle-off so they return to
-     *  e.g. direct Anthropic. Empty when not in / never entered Azure-first. */
-    preAzureFirstProvider: string;
     /** Write-once migration input; cleared after the SecretStorage write. */
     azureApiKey: string;
     /** Soft indicator that a key lives in SecretStorage. */
     azureKeyStored: boolean;
-    /** Max concurrent in-flight Azure requests (rate-limit pacing; default 4). */
-    azureMaxConcurrentRequests: number;
     /** Max Azure requests started per rolling 60s (rate-limit pacing; default 60). */
     azureMaxRpm: number;
     /** One-time guard: bump stale low throttle defaults (2/10) to the post-quota-upgrade values (4/60) once, without clobbering user customisations. */
@@ -876,8 +826,6 @@ export interface AIOrganiserSettings {
     azureClaudeViaOpenAIGateway: boolean;
     /** Optional model behind a custom Azure Claude deployment name (`cloudModel`). Empty = read the name. */
     azureClaudeModel: string;
-    /** Azure Claude deployment that reads PDFs. Empty = the main Claude deployment. */
-    azurePdfDeployment: string;
     /** User dismissed the API Management gateway advice banner (Azure settings). */
     azureGatewayAdviceDismissed: boolean;
     /** Deployment-qualified paths (whisper + chat/embeddings) carry a DATED api-version;
@@ -1050,7 +998,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     saveTranscripts: 'file',
     transcriptFolder: 'Transcripts',
     summarizeTimeoutSeconds: 120,        // 2 minutes default, power users can increase
-    multiSourceMaxDocumentChars: DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS,
+    multiSourceMaxDocumentChars: DOCUMENT_CHARS,
     multiSourceOversizedBehavior: 'full' as OversizedBehavior,
     minutesOutputFolder: 'Meetings',
     // F3 (R3 H4): folder under plugin root for Transcribe-audio output notes.
@@ -1062,7 +1010,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     enableSpeakerLabelling: false,
     audioDiarisationProvider: 'none',
     deepgramApiKey: '',
-    maxDocumentChars: DEFAULT_MAX_DOCUMENT_CHARS,
+    maxDocumentChars: DOCUMENT_CHARS,
     oversizedDocumentBehavior: 'ask' as OversizedBehavior,
     exportOutputFolder: 'Exports',
     exportFontFace: 'Noto Sans',
@@ -1074,8 +1022,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     exportMinFontCaption: 10,
     exportMinFontTable: 11,
     flashcardFolder: 'Flashcards',
-    flashcardProvider: 'main',
-    flashcardModel: '',
     pluginFolder: DEFAULT_PLUGIN_FOLDER,
     outputRootFolder: '',                                  // Empty = use pluginFolder (backward compatible)
     configFolderPath: 'Config',
@@ -1083,8 +1029,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
 
     // Chat Export Defaults
     chatExportFolder: 'Chats',
-    aichatRefinementPasses: 1,
-    aichatBrandToggleDefault: false,
     presentationGroundWebSearch: true,   // Automatic per user request; toggle gives privacy-conscious users an off switch
     presentationPlanMode: 'direct',     // New users start Straight to slides; the panel remembers the last choice
     presentationModelRoles: { storyboardGenerator: null, independentCritic: null, slideDesigner: null }, // null = "Main" (designer: the outline writer's model)
@@ -1107,7 +1051,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // Chat Persistence & Projects Defaults
     chatRootFolder: 'AI Chat',
     enableChatPersistence: true,
-    chatAutoCompaction: true,
     chatRetentionDays: 90,
 
     // Canvas Defaults
@@ -1126,14 +1069,12 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     mermaidChatStalenessGutter: false,
     mermaidChatGenerateAltText: false,
     mermaidChatExportTheme: 'default',
-    mermaidChatExportScale: 2,
     
     // Semantic Search Defaults
     enableSemanticSearch: false,                        // User must opt-in
     embeddingProvider: 'openai',                        // Cloud-first default
     embeddingModel: 'text-embedding-3-small',           // OpenAI default model
     embeddingApiKey: '',                                // Will use cloudApiKey if empty and provider matches
-    embeddingEndpoint: 'http://localhost:11434',       // For Ollama
     enableLocalOnnxEmbeddings: false,                   // User must opt-in (npm-audit-remediation Cluster 4)
     autoIndexNewNotes: true,                            // Auto-index when enabled
     useSharedExcludedFolders: true,                     // Share with tagging by default
@@ -1150,14 +1091,11 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     allowVisualPageTextInRag: true,                     // C18 — named in the enable consent
     maxVisualPagesPerAttachment: 20,                    // C7/G3 work cap
     cohereVisualRpm: 60,                                // Conservative native-backend RPM (C2/M5)
-    enableVaultChat: false,                             // Phase 2 feature
     ragContextChunks: 5,                                // Standard context window
-    ragIncludeMetadata: true,                           // Include paths/headings
     relatedNotesCount: 15,
     
     // Bases Integration Defaults
     enableStructuredMetadata: true,                     // Enable by default
-    includeModelInMetadata: true,                       // Track model usage
     autoDetectContentType: true,                        // Auto-classify content
     aiStatusProperty: 'status',                         // Opt-in only: the mark stays in `status` unless the user moves it
     
@@ -1185,12 +1123,10 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
 
     // YouTube Defaults (Gemini-native processing)
     youtubeGeminiApiKey: '',                            // Empty = use main Gemini key if available
-    youtubeGeminiModel: 'latest-flash',                  // Auto-tracks newest Flash tier
 
     // PDF Defaults (requires multimodal: Claude or Gemini)
     pdfProvider: 'auto',                                // Auto = use main provider if compatible, else prompt
     pdfApiKey: '',                                      // Empty = use main key if provider compatible
-    pdfModel: '',                                       // Empty = use provider default
 
     // Audio Transcription Defaults (Whisper API)
     audioTranscriptionApiKey: '',                       // Empty = use main OpenAI/Groq key if available
@@ -1222,31 +1158,24 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // Phase 3: Usage guardrails
     enableResearchUsageGuardrails: true,
     researchMonthlyBudgetUsd: 10,
-    researchWarnThresholdPercent: 80,
     researchBlockAtLimit: true,
     // Phase 3: Quality scoring
-    enableResearchQualityScoring: true,
     // Phase 3: Academic mode
     researchCitationStyle: 'numeric' as const,
     // Phase 3: Vault pre-check
     enableResearchVaultPrecheck: true,
-    researchVaultPrecheckMinSimilarity: 0.65,
     // Phase 3: Multi-perspective
     enableResearchPerspectiveQueries: true,
     researchPerspectivePreset: 'balanced' as const,
     researchCustomPerspectives: '',
     // Claude Web Search defaults
     researchClaudeMaxSearches: 5,
-    researchClaudeUseDynamicFiltering: true,
     // Phase 3: Feature-flagged (Track B)
-    enableResearchStreamingSynthesis: false,
     enableResearchZoteroIntegration: false,
     researchZoteroCollection: 'AI Organiser Research',
 
     // Smart Digitisation Defaults (Phase 3)
     digitiseDefaultMode: 'auto' as const,              // Auto-detect content type
-    digitiseMaxDimension: 1536,                        // 1536px longest edge (good OCR quality)
-    digitiseImageQuality: 0.85,                        // 85% JPEG quality
 
     // Sketch Pad Defaults (Phase 4)
     sketchOutputFolder: 'Sketches',
@@ -1267,11 +1196,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // LLM Audit Defaults
     enableLLMAudit: false,                              // Disabled by default (DD-5)
     auditProvider: 'main' as const,                     // Use main provider
-    auditModel: '',                                     // Use provider default
-
-    // Quick Peek Defaults
-    quickPeekProvider: 'main' as const,                 // Use main provider
-    quickPeekModel: '',                                 // Use provider default
 
     // Claude Thinking Mode Defaults
     claudeThinkingMode: 'standard' as const,            // Thinking is opt-in (D3); Research's Deep-thinking toggle restores it
@@ -1314,11 +1238,8 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     aiWorkspaces: {},
     aiWorkspaceChatMap: {},
     aiWorkspaceLiveFolder: '',
-    aiWorkspaceLiveDelayMinutes: 5,
     claudeImportSourceFolder: '',
     claudeImportDestination: '0 Inbox/From Claude',
-    claudeImportMaxKB: 512,
-    claudeImportStabilitySeconds: 30,
     claudeImportAutoMinutes: 10,
     claudeImportDeviceId: '',
     plaudImportFolder: '0 Inbox',
@@ -1377,9 +1298,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     // Cloud folder inventory
     cloudInventoryScriptUrl: '',
     cloudInventoryPairs: [],
-    cloudInventoryMaxFolders: 300,
-    cloudInventoryMaxFiles: 3000,
-    cloudInventoryDeadlineMinutes: 3,
     cloudInventoryLastChecked: {},
     cloudInventoryLastTest: null,
     upkeepInterval: 'off',
@@ -1389,7 +1307,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     upkeepIncludeDuplicates: false,
     upkeepReportFolder: '',
     upkeepRunOnMobile: false,
-    upkeepRunCapSeconds: 120,
     upkeepLastRun: null,
     upkeepLastProposals: null,
     upkeepFailures: 0,
@@ -1410,7 +1327,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     tasksIncludeNoteLink: false,
     sweepReportPath: 'Inbox sweep report.md',
     sweepMaxNotes: 20,
-    sweepMaxChars: 12000,
     sweepLedger: {},
     sweepApprovals: [],
     sweepApprovalsQuarantine: [],
@@ -1419,7 +1335,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     captureOnOpenMaxPerRun: 3,
     captureMaxPerRun: 10,
     captureMaxAttachmentMB: 10,
-    captureMinWords: 3,
     captureDigitiseImages: false,
     captureMaxImagesPerCapture: 3,
     captureMaxTextChars: 12000,
@@ -1437,7 +1352,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
 
     // Newsletter Digest Defaults
     newsletterEnabled: false,
-    newsletterSource: 'apps-script' as const,
     newsletterScriptUrl: '',
     newsletterOutputFolder: 'Newsletter Inbox',
     newsletterAutoTag: true,
@@ -1477,7 +1391,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     audioNarrationLlmProvider: 'gemini',
     llmEnhancerGeminiApiKey: '',
     llmEnhancerAnthropicApiKey: '',
-    llmEnhancerReuseYoutubeKey: false,
 
     // Command picker — Pinned defaults to empty array (picker falls
     // back to static chat / search / quick-peek defaults).
@@ -1491,11 +1404,8 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
 
     // Azure AI Foundry Defaults — ALL endpoints empty in the public store.
     // No corporate value ships in DEFAULT_SETTINGS (plan §2/§8).
-    azureFirstMode: false,
-    preAzureFirstProvider: '',
     azureApiKey: '',
     azureKeyStored: false,
-    azureMaxConcurrentRequests: 4,
     azureMaxRpm: 60,
     azureThrottleDefaultsV2: true,
     azureModelDefaultsV3: false,
@@ -1510,7 +1420,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureDeployments: {},
     azureClaudeViaOpenAIGateway: false,
     azureClaudeModel: '',
-    azurePdfDeployment: '',
     azureGatewayAdviceDismissed: false,
     azureApiVersionOverride: {},
     azureCapabilities: {},   // seeded from observable state by migrateOldSettings; empty → defaultModeFor at resolve time
@@ -2086,8 +1995,6 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         oldSettings.presLayout = { railCollapsed: false, railWidthPx: 360, filmstripCollapsed: false };
     }
 
-    migrateDeprecatedGeminiIds(oldSettings);
-
     // Phase 2 TRA: Migrate minutesDefaultPersona + minutesDetailLevel → minutesStyle
     if (!oldSettings.minutesStyle && (oldSettings.minutesDefaultPersona || oldSettings.minutesDetailLevel)) {
         const persona = oldSettings.minutesDefaultPersona || 'standard';
@@ -2250,8 +2157,6 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
     old.aiWorkspaces = normaliseWorkspaces(old.aiWorkspaces);
     old.aiWorkspaceLiveRevocations = normaliseRevocations(revocations);
     old.aiWorkspaceLiveFolder = typeof old.aiWorkspaceLiveFolder === 'string' ? old.aiWorkspaceLiveFolder.trim() : d.aiWorkspaceLiveFolder;
-    old.aiWorkspaceLiveDelayMinutes = typeof old.aiWorkspaceLiveDelayMinutes === 'number' && Number.isFinite(old.aiWorkspaceLiveDelayMinutes)
-        ? Math.min(60, Math.max(1, Math.round(old.aiWorkspaceLiveDelayMinutes))) : d.aiWorkspaceLiveDelayMinutes;
     old.aiWorkspaceLiveStatus = normaliseLiveStatus(old.aiWorkspaceLiveStatus, Object.keys(old.aiWorkspaces as Record<string, unknown>));
     old.aiWorkspaceChatMap = normaliseChatMap(old.aiWorkspaceChatMap);
     // Import from Claude: text fields trimmed, numbers clamped (idempotent; an absent or invalid value takes the default).
@@ -2259,8 +2164,6 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
         typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : fallback;
     old.claudeImportSourceFolder = typeof old.claudeImportSourceFolder === 'string' ? old.claudeImportSourceFolder.trim() : d.claudeImportSourceFolder;
     old.claudeImportDestination = typeof old.claudeImportDestination === 'string' && old.claudeImportDestination.trim() !== '' ? old.claudeImportDestination.trim() : d.claudeImportDestination;
-    old.claudeImportMaxKB = clampInt(old.claudeImportMaxKB, 16, 4096, d.claudeImportMaxKB);
-    old.claudeImportStabilitySeconds = clampInt(old.claudeImportStabilitySeconds, 5, 600, d.claudeImportStabilitySeconds);
     old.claudeImportAutoMinutes = typeof old.claudeImportAutoMinutes === 'number' && Number.isFinite(old.claudeImportAutoMinutes) && Math.round(old.claudeImportAutoMinutes) === 0
         ? 0 : clampInt(old.claudeImportAutoMinutes, 2, 240, d.claudeImportAutoMinutes);
     old.claudeImportDeviceId = typeof old.claudeImportDeviceId === 'string' ? old.claudeImportDeviceId : d.claudeImportDeviceId;
@@ -2286,9 +2189,6 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
             localMountFolder: typeof r.localMountFolder === 'string' && r.localMountFolder.trim() !== '' ? r.localMountFolder.trim() : undefined,
         }];
     });
-    old.cloudInventoryMaxFolders = boundedInt(old.cloudInventoryMaxFolders, d.cloudInventoryMaxFolders, 1, 5000);
-    old.cloudInventoryMaxFiles = boundedInt(old.cloudInventoryMaxFiles, d.cloudInventoryMaxFiles, 1, 50000);
-    old.cloudInventoryDeadlineMinutes = boundedInt(old.cloudInventoryDeadlineMinutes, d.cloudInventoryDeadlineMinutes, 1, 30);
 
     const checked = old.cloudInventoryLastChecked;
     const cleaned: Record<string, string> = {};
@@ -2322,7 +2222,6 @@ export function migrateUpkeepSettings(old: Record<string, unknown>): void {
     old.upkeepIncludeDuplicates = old.upkeepIncludeDuplicates === true;
     old.upkeepReportFolder = typeof old.upkeepReportFolder === 'string' ? old.upkeepReportFolder.trim() : '';
     old.upkeepRunOnMobile = old.upkeepRunOnMobile === true;
-    old.upkeepRunCapSeconds = boundedInt(old.upkeepRunCapSeconds, d.upkeepRunCapSeconds, 10, 900);
     const last = old.upkeepLastRun as Record<string, unknown> | null | undefined;
     const taskNames = ['agentIndex', 'inventories', 'attachments'];
     const taskStatuses = ['ok', 'skipped', 'failed', 'cancelled'];
@@ -2354,7 +2253,6 @@ export function migrateCaptureSettings(old: Record<string, unknown>): void {
     old.captureOnOpenMaxPerRun = boundedInt(old.captureOnOpenMaxPerRun, d.captureOnOpenMaxPerRun, 1, 10);
     old.captureMaxPerRun = boundedInt(old.captureMaxPerRun, d.captureMaxPerRun, 1, 50);
     old.captureMaxAttachmentMB = boundedInt(old.captureMaxAttachmentMB, d.captureMaxAttachmentMB, 1, 25);
-    old.captureMinWords = boundedInt(old.captureMinWords, d.captureMinWords, 1, 50);
     old.captureDigitiseImages = old.captureDigitiseImages === true;
     old.captureMaxImagesPerCapture = boundedInt(old.captureMaxImagesPerCapture, d.captureMaxImagesPerCapture, 1, 10);
     old.captureMaxTextChars = boundedInt(old.captureMaxTextChars, d.captureMaxTextChars, 1000, 60000);
@@ -2390,7 +2288,6 @@ export function migrateSweepSettings(old: Record<string, unknown>): void {
     old.tasksIncludeNoteLink = old.tasksIncludeNoteLink === true;
     old.sweepReportPath = typeof old.sweepReportPath === 'string' && old.sweepReportPath.trim() !== '' ? old.sweepReportPath.trim() : d.sweepReportPath;
     old.sweepMaxNotes = boundedInt(old.sweepMaxNotes, d.sweepMaxNotes, 1, 200);
-    old.sweepMaxChars = boundedInt(old.sweepMaxChars, d.sweepMaxChars, 500, 100000);
 
     const ledger: SweepLedger = {};
     if (old.sweepLedger && typeof old.sweepLedger === 'object' && !Array.isArray(old.sweepLedger)) {
@@ -2661,34 +2558,28 @@ function migrateBrandSettings(s: Record<string, unknown>): void {
 /**
  * Plan A — Azure providers migration (sync, pure; plan §9).
  *
- * - Rename the work-fork `workplaceMode` flag → `azureFirstMode` (non-destructive).
+ * - Use up the old `azureFirstMode` flag (`workplaceMode` in the work fork): only the provider decides now.
  * - Seed missing Azure connection-config + `taskModels` defaults so a settings
  *   object saved before these fields existed type-narrows cleanly.
  *
- * Intentionally does NOT force `cloudServiceType` or rewrite `embeddingProvider`
- * (the work fork did — that is corporate routing behaviour). Public Azure-first
- * mode is UX-only (plan AD-6); the user explicitly selects the Azure provider.
+ * Intentionally does NOT rewrite `embeddingProvider` (the work fork did: that is corporate routing behaviour).
  *
  * Async secret-id migration (SecretStorage keychain) cannot run inside this pure
  * function — it lives in `main.ts` `migrateAzureSecretOnLoad()`, called from
  * `loadSettings()` after this pure pass.
  */
 function migrateAzureSettings(s: Record<string, unknown>): void {
-    // workplaceMode (work-fork) → azureFirstMode (public). Non-destructive rename.
-    if (typeof s.workplaceMode === 'boolean' && s.azureFirstMode === undefined) {
-        s.azureFirstMode = s.workplaceMode;
-    }
+    // The old switch counts for Azure when an older file still has it. It is used up here, at the end of the reconcile step below.
+    const azureFirst = s.azureFirstMode === true || (s.azureFirstMode === undefined && s.workplaceMode === true);
     delete s.workplaceMode;
-
-    if (typeof s.azureFirstMode !== 'boolean') s.azureFirstMode = DEFAULT_SETTINGS.azureFirstMode;
+    delete s.azureFirstMode;
     if (typeof s.azureApiKey !== 'string') s.azureApiKey = DEFAULT_SETTINGS.azureApiKey;
     if (typeof s.azureKeyStored !== 'boolean') s.azureKeyStored = DEFAULT_SETTINGS.azureKeyStored;
     // Azure rate-limit pacing: coerce to finite ints in range, else default.
-    // One-time bump: the old conservative defaults (2 concurrent / 10 RPM) were
-    // set for a low Azure quota. Post-quota-upgrade defaults are 4/60. Bump ONLY
-    // when the user is still on the exact old defaults (never clobber a custom value).
+    // One-time bump: the old conservative default (10 RPM) was set for a low Azure
+    // quota. The default after the quota upgrade is 60. Bump ONLY
+    // when the user is still on the exact old default (never clobber a custom value).
     if (s.azureThrottleDefaultsV2 !== true) {
-        if (toNumberSafe(s.azureMaxConcurrentRequests) === 2) s.azureMaxConcurrentRequests = 4;
         if (toNumberSafe(s.azureMaxRpm) === 10) s.azureMaxRpm = 60;
         s.azureThrottleDefaultsV2 = true;
     }
@@ -2705,7 +2596,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     // (a direct-Claude user keeping claude-opus-4-6 is left alone; fires if they later switch).
     const isAzureUserForV3 =
         (typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure')) ||
-        s.azureFirstMode === true;
+        azureFirst;
     if (isAzureUserForV3 && s.azureModelDefaultsV3 !== true) {
         const bump = (o: Record<string, unknown>, field: string, was: string): void => { if (o[field] === was) o[field] = SUPERSEDED_AZURE_DEFAULTS[was]; };
         bump(s, 'azureGPTModel', 'gpt-5.3-chat');
@@ -2740,7 +2631,6 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV2', RPM_SEED_V2);
     seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV3', RPM_SEED_V3);
     seedRpmRows(s, isAzureUserForV3, 'azureDeploymentRpmSeedV4', RPM_SEED_V4);
-    s.azureMaxConcurrentRequests = boundedInt(s.azureMaxConcurrentRequests, 4, 1, 10);
     s.azureMaxRpm = boundedInt(s.azureMaxRpm, 60, 1, 600);
     // Per-deployment RPM map: keep only string→finite-positive-int entries (drop blanks/garbage).
     s.azurePerDeploymentRpm = canonicalRpmMap(s.azurePerDeploymentRpm);
@@ -2760,7 +2650,6 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.azureRoutingMode = DEFAULT_SETTINGS.azureRoutingMode;
     }
     if (typeof s.azureClaudeModel !== 'string') s.azureClaudeModel = DEFAULT_SETTINGS.azureClaudeModel;
-    if (typeof s.azurePdfDeployment !== 'string') s.azurePdfDeployment = DEFAULT_SETTINGS.azurePdfDeployment;
     if (typeof s.azureClaudeViaOpenAIGateway !== 'boolean') {
         s.azureClaudeViaOpenAIGateway = DEFAULT_SETTINGS.azureClaudeViaOpenAIGateway;
     }
@@ -2775,20 +2664,15 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.taskModels = { ...DEFAULT_SETTINGS.taskModels };
     }
 
-    // Reconcile azureFirstMode ↔ provider: Azure-first ON must mean an Azure
-    // provider, else isAzureMode stays false and mobile/specialists never route
-    // to Azure (and the generic provider UI duplicates the Azure section). Auto-
-    // heal a diverged state (e.g. user toggled Azure-first but provider = claude).
+    // Azure-first ON must mean an Azure provider, else isAzureMode stays false and
+    // mobile/specialists never route to Azure.
     // An absent or non-string provider is not an Azure one: the default that fills it in later is not Azure.
-    if (s.azureFirstMode === true && !(typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure'))) {
-        // Remember the personal provider so a later toggle-off restores it (corporate↔personal).
-        if (!s.preAzureFirstProvider && typeof s.cloudServiceType === 'string') s.preAzureFirstProvider = s.cloudServiceType;
+    if (azureFirst && !(typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure'))) {
         s.cloudServiceType = 'azure-claude';
         s.cloudEndpoint = '';
         const tm = s.taskModels as { chat?: string } | undefined;
         s.cloudModel = (tm && typeof tm.chat === 'string' && tm.chat) || AZURE_DEFAULT_CLAUDE_MODEL;
     }
-    if (typeof s.preAzureFirstProvider !== 'string') s.preAzureFirstProvider = DEFAULT_SETTINGS.preAzureFirstProvider;
 
     // Stale hardcoded mobile fallback model (an old default) → the latest-* sentinel,
     // so normal-mode mobile uses the newest model instead of a pinned old one.
@@ -2807,9 +2691,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     if (!isPlainRecord(s.azureCapabilities)) {
         s.azureCapabilities = {};
     }
-    const isAzureUser =
-        (typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure')) ||
-        s.azureFirstMode === true;
+    const isAzureUser = typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure');
     if (isAzureUser) {
         const caps = s.azureCapabilities as Record<string, { mode: 'azure' | 'byo' | 'off'; deployment?: string }>;
         const seed = (id: string, choice: { mode: 'azure' | 'byo' | 'off'; deployment?: string }): void => {
@@ -2863,42 +2745,3 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     }
 }
 
-/**
- * Replace deprecated / never-existed Gemini model IDs with the `latest-*`
- * sentinel (which now resolves to Google's auto-rotating `gemini-{tier}-latest`
- * alias). Keeps users on a working model instead of a stale pin.
- *
- * Do NOT migrate IDs that are actually valid on Google's API right now —
- * a previous version of this migration mistakenly rewrote valid preview
- * IDs to sentinels, and we don't want to repeat that.
- *
- * Maps:
- * - `gemini-3-flash`         → `latest-flash` (nonexistent; a prior commit
- *                                              wrongly dropped `-preview`
- *                                              assuming GA release)
- * - `gemini-3.1-pro`         → `latest-pro`   (same class of bad rename)
- * - `gemini-3-pro-preview`   → `latest-pro`   (discontinued March 9 2026)
- * - `gemini-2.0-flash`       → `latest-flash` (deprecated)
- * - `gemini-2.0-flash-lite`  → `latest-flash` (deprecated)
- *
- * KEEP unchanged (these are the correct IDs Google ships today):
- *   gemini-3.1-pro-preview, gemini-3-flash-preview,
- *   gemini-3.1-flash-lite-preview, gemini-2.5-{pro,flash,flash-lite}
- */
-function migrateDeprecatedGeminiIds(s: Record<string, unknown>): void {
-    const remap: Record<string, string> = {
-        'gemini-3-flash': 'latest-flash',
-        'gemini-3.1-pro': 'latest-pro',
-        'gemini-3-pro-preview': 'latest-pro',
-        'gemini-2.0-flash': 'latest-flash',
-        'gemini-2.0-flash-lite': 'latest-flash',
-    };
-    const modelKeys = ['youtubeGeminiModel', 'pdfModel'] as const;
-    for (const key of modelKeys) {
-        const current = s[key];
-        // Own keys only: `in` also matches inherited names such as "constructor".
-        if (typeof current === 'string' && Object.prototype.hasOwnProperty.call(remap, current)) {
-            s[key] = remap[current];
-        }
-    }
-}
