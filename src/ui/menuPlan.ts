@@ -8,9 +8,12 @@
  */
 import { ACTIONS, type ActionDef } from '../core/actionRegistry';
 import { MENU_GROUPS, MENU_TOP_MAX, type ActionMenu, type MenuFact, type MenuGroupId } from '../core/menuGroups';
-import { FILE_NOTE, noteKind, rowsOf, takesGlobal, takesRest, UNDER_POINTER, type KindInput, type NoteKind, type PlanTargetKind, type RowSlot } from '../core/noteKind';
+import { FILE_NOTE, MAIN_ACTION, noteKind, rowsOf, stepsOf, takesGlobal, takesRest, UNDER_POINTER, type KindInput, type NoteKind, type PlanTargetKind, type RowSlot } from '../core/noteKind';
 
 export type { PlanTargetKind } from '../core/noteKind';
+
+/** Its feature is off, or no AI can do it with what is filled in. */
+export type Missing = 'off' | 'setup';
 
 export interface MenuContribution {
     /** Stable id; contributions with the same id appear once. Usually the action id. */
@@ -34,6 +37,12 @@ export interface MenuPorts {
     readonly contributions: readonly MenuContribution[];
     /** Feature on, right platform, and what the vault itself must have (notes, an index). */
     readonly offered: (def: ActionDef) => boolean;
+    /** Why the main action of a file type cannot run, when the person can change that and wants to hear it. */
+    readonly missing: (id: string) => Missing | null;
+    /** The action is on, and is done in the desktop app only while this is a phone or tablet. */
+    readonly onComputer: (id: string) => boolean;
+    /** The name in the menu of this thing, for what a feature offers; null keeps the feature's own. */
+    readonly rowName: (id: string) => string | null;
     /** The command is registered and can run now. */
     readonly commandReady: (id: string) => boolean;
     /** The action has a handler that takes the clicked file. */
@@ -69,6 +78,13 @@ export interface PlannedGroup {
 }
 
 export interface MenuPlan {
+    readonly kind: NoteKind;
+    /** Rows that are the next step. */
+    readonly next: readonly string[];
+    /** Steps that wait and are done on the computer; they come before the rows. */
+    readonly elsewhere: readonly { readonly id: string; readonly title: string }[];
+    /** The main action of this file type, while something is missing for it; it comes before the rows. */
+    readonly offer: { readonly id: string; readonly title: string; readonly missing: Missing } | null;
     /** The rows for the clicked thing, the same and in the same order on every way in. */
     readonly top: readonly PlannedAction[];
     /** What else is bound to the clicked thing, for the full window. */
@@ -106,7 +122,9 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
     const onFile = suits && ports.acceptsFile(def.id) ? as(() => ports.runOnFile(def.id), true) : null;
     if (menu.scope === 'aware') {
         if (ports.kind === 'none') return ports.commandReady(def.id) ? as(() => ports.runCommand(def.id, true), false) : null;
-        return onFile ?? onOpen() ?? opening();
+        const open = onOpen();
+        // An open PDF, picture or canvas has no text to take: such an action is not about it
+        return onFile ?? (open && !ports.facts.has('note') ? { ...open, onItem: false } : open) ?? opening();
     }
     if (suits) {
         // In the editor the command also sees the selection; elsewhere the file's own handler is the direct route.
@@ -121,7 +139,7 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
  * The rows of the one table (src/core/noteKind.ts) that can really run on the clicked thing, five at most. A row that cannot run is left
  * out; nothing takes its place. "File this note" is never the one that falls off.
  */
-function planTop(ports: MenuPorts, kind: NoteKind, rows: readonly RowSlot[], resolved: ReadonlyMap<string, Resolved>): PlannedAction[] {
+function planTop(ports: MenuPorts, kind: NoteKind, rows: readonly RowSlot[], resolved: ReadonlyMap<string, Resolved>, max: number): PlannedAction[] {
     const bound = new Map<string, PlannedAction>();
     for (const c of ports.contributions) if (!bound.has(c.id)) bound.set(c.id, c);
     // An action that needs no note may still offer to put its result in the open one: on another note it is left to the groups.
@@ -144,8 +162,8 @@ function planTop(ports: MenuPorts, kind: NoteKind, rows: readonly RowSlot[], res
     if (kind === 'marked') pointer();
     if (takesRest(kind)) ports.contributions.forEach(take);
     const all = [...top.values()];
-    if (all.length <= MENU_TOP_MAX) return all;
-    const kept = all.slice(0, MENU_TOP_MAX);
+    if (all.length <= max) return all;
+    const kept = all.slice(0, max);
     const filing = all.find((a) => a.id === FILE_NOTE);
     return filing && !kept.includes(filing) ? [...kept.slice(0, -1), filing] : kept;
 }
@@ -156,7 +174,7 @@ export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS):
     const byId = new Map(defs.map((d) => [d.id, d]));
     const ports: MenuPorts = {
         ...live,
-        contributions: live.contributions.filter((c) => { const def = byId.get(c.id); return !def || live.offered(def); }),
+        contributions: live.contributions.filter((c) => { const def = byId.get(c.id); return !def || live.offered(def); }).map((c) => ({ ...c, title: live.rowName(c.id) ?? c.title })),
     };
     const resolved = defs.flatMap((def) => {
         const menu = menuOf(def);
@@ -178,11 +196,19 @@ export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS):
         const onItem = mine.filter((r) => r.onItem).map((r) => r.action).sort((a, b) => rank(a) - rank(b));
         return [{ id, icon, onItem, anywhere: mine.filter((r) => !r.onItem).map((r) => r.action) }];
     });
-    const top = planTop(ports, kind, rows, new Map(resolved.map((r) => [r.action.id, r])));
+    const byAction = new Map(resolved.map((r) => [r.action.id, r]));
+    const named = (id: string): string => { const def = byId.get(id); return def ? ports.label(def) : id; };
+    const steps = stepsOf(kind, ports.facts);
+    const bound = new Set(ports.contributions.map((c) => c.id));
+    const elsewhere = steps.filter((id) => !bound.has(id) && !byAction.has(id) && ports.onComputer(id)).map((id) => ({ id, title: named(id) }));
+    const main = MAIN_ACTION[kind];
+    const missing = main && !bound.has(main) && !byAction.get(main)?.onItem ? ports.missing(main) : null;
+    const offer = main && missing ? { id: main, title: named(main), missing } : null;
+    const top = planTop(ports, kind, rows, byAction, MENU_TOP_MAX - elsewhere.length - (offer ? 1 : 0));
     const shown = new Set(top.map((a) => a.id));
     const more = new Map<string, PlannedAction>();
     for (const a of [...ports.contributions, ...groups.flatMap((g) => g.onItem)]) {
         if (!shown.has(a.id) && !more.has(a.id)) more.set(a.id, a);
     }
-    return { top, more: [...more.values()], groups };
+    return { kind, next: top.map((a) => a.id).filter((id) => steps.includes(id)), elsewhere, offer, top, more: [...more.values()], groups };
 }

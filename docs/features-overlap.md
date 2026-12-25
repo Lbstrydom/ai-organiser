@@ -14,16 +14,16 @@ Captured via `npm run persona:entry-points` (2026-04-19).
 
 | Surface | Plugin items | Condition |
 |---|---|---|
-| Ribbon icon "AI organiser" | Desktop: the cascading menu ([platform](features/platform.md#the-cascading-right-click-menu)), search first. Mobile: the command picker | always |
+| Ribbon icon "AI organiser" | The full window, starting with the rows of [the short menu](features/platform.md#the-short-menu) for what is open | always |
 | Ribbon icon "Tag this note" | Runs tag command | always (second icon — worth reviewing if necessary) |
-| Any right-click, desktop | One "AI organiser" item: up to four items for what was clicked (the rows below feed these), the subject groups, Search all actions… | always |
+| Any right-click, desktop | One "AI organiser" item: up to five rows for what was clicked (the rows below feed these), up to two own stars, More for this note… | always |
 | File tree right-click, single MD file | Tag this note | md extension |
 | File tree right-click, multi-select | Tag N notes | ≥1 md selected |
 | File tree right-click, folder | Create bases dashboard | via dashboardCommands |
 | Editor right-click, no selection | _(nothing — only Obsidian core items)_ | |
-| Editor right-click, selection | Highlight · Ask AI · Translate · Add to pending | selection non-empty |
+| Editor right-click, selection | Ask about this text · Translate this text · Make a task of it · Highlight · Keep it for later in this note | selection non-empty |
 | Editor right-click, selection with link | + Quick Peek | selection contains a link |
-| Editor right-click, cursor on image embed | AI: digitise | cursor on `![[...]]` image |
+| Editor right-click, cursor on image embed | Read the text in this picture | cursor on `![[...]]` image |
 | Editor right-click, cursor inside mermaid fence | AI: edit diagram | cursor inside ```mermaid fence |
 | Command palette (Ctrl+P) | 54 commands, all prefixed "AI Organiser:" | always |
 | Command picker modal (command, hotkey, Search all actions…) | ~36 leaves across 4 top-level categories | always |

@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 
+import { QUIET_PORTS } from './helpers/quietPorts';
 import { renderCreatePanel, type CreatePanelOptions } from '../src/ui/chat/presentation/CreatePanel';
 import { PresentationModeHandler } from '../src/ui/chat/PresentationModeHandler';
 import { outlineTitle } from '../src/services/presentationIr/outlineTitle';
@@ -183,7 +184,7 @@ describe('Create slides from this outline', () => {
 
     it('is shown once in the right-click menu, in Slides and diagrams after Create slides', () => {
         const p: MenuPorts = {
-            kind: 'file', isOpenFile: true, contributions: [], offered: () => true, commandReady: () => true, acceptsFile: () => false,
+            ...QUIET_PORTS, kind: 'file', isOpenFile: true, contributions: [], offered: () => true, commandReady: () => true, acceptsFile: () => false,
             label: (d) => d.id, marked: false, touch: false, canOpenFor: () => false, runOpening: vi.fn(), runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(), facts: new Set(['storyline', 'note']),
         };
         const plan = planMenu(p);

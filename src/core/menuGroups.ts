@@ -32,7 +32,7 @@ export const MENU_FACTS = [
     'meeting', 'minutes', 'storyline', 'brief', 'episode', 'handback', 'project',
     'mp3', 'audio', 'picture', 'pdf', 'canvas', 'web-links', 'adoptable', 'note',
     // Marks: what waits on a meeting note, what the note is for, where it stands, what is in it
-    'names-waiting', 'actions-pending', 'coming-meeting', 'person', 'inbox', 'empty', 'mostly-link',
+    'names-waiting', 'actions-pending', 'coming-meeting', 'person', 'inbox', 'empty', 'mostly-link', 'video',
 ] as const;
 export type MenuFact = typeof MENU_FACTS[number];
 

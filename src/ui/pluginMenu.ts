@@ -7,16 +7,14 @@
  * items, so a feature that is off contributes nothing (its registrar never runs). For each menu
  * the coordinator collects every provider's contributions for the clicked target.
  *
- * Desktop: one "AI Organiser" item that cascades: up to five rows for what was clicked, the
- * subject groups, and "Search all actions…" opening the picker scoped to the target. What is in
- * it is decided in `menuPlan.ts`. Where Obsidian has no submenus, the items for the clicked
- * thing and the search follow flat. The ribbon icon opens the same menu, search first.
- * Mobile: one "AI Organiser…" item opening that picker. Its "For this context" section lists the same rows of the same plan, then
- * what else is bound to the clicked thing (`planRows`), and so does the picker opened by its hotkey or from the ribbon.
+ * Computer: one "AI Organiser" item that opens the short menu beside it. Phone and tablet: one "AI Organiser…" item; tapped, it opens the
+ * same menu on its own, which Obsidian draws as a sheet on a phone. What stands in it is decided in `menuPlan.ts` and `shortMenu.ts`; here
+ * it is only drawn. Its last row opens the full window for the clicked thing, and that window starts with the same rows. The star icon on
+ * the left and the hotkey open that window for what is open.
  */
 import { Menu, MenuItem, Platform, TFile, TFolder, type Editor, type EventRef, type MarkdownFileInfo, type MarkdownView, type TAbstractFile, type Workspace } from 'obsidian';
-import type { MenuGroupId } from '../core/menuGroups';
-import type { MenuContribution, MenuPlan, PlannedAction, PlannedGroup } from './menuPlan';
+import type { MenuContribution, MenuPlan, PlannedAction } from './menuPlan';
+import { shortMenu, windowRows, type MenuOfferRow, type MenuRow, type ShortMenuInput } from './shortMenu';
 
 export type { MenuContribution } from './menuPlan';
 
@@ -58,41 +56,41 @@ export function menuProviders(plugin: object): readonly MenuProvider[] {
     return providersByPlugin.get(plugin) ?? [];
 }
 
-/** What the full window lists under "For this context": the rows of the menu, in the same order, then what else is bound to the clicked thing. */
-export const planRows = (plan: MenuPlan): PlannedAction[] => [...plan.top, ...plan.more];
-
 /** `setSubmenu` exists since Obsidian 1.x but is not in the public typings. */
 interface SubmenuCapable { setSubmenu?: () => Menu }
 
 export interface SectionLabels {
     readonly title: string;
     readonly mobileTitle: string;
-    readonly searchAll: string;
-    /** Under the rows, or under those of a group, when one of them opens the clicked note. */
+    /** Under the rows, when one of them opens the clicked note. */
     readonly opensNote: string;
-    readonly groups: Readonly<Record<MenuGroupId, string>>;
 }
 
-const fill = (item: MenuItem, a: PlannedAction): MenuItem => item.setTitle(a.title).setIcon(a.icon).onClick(() => { void a.run(); });
-const fillSearch = (item: MenuItem, labels: SectionLabels, onSearch: () => void): MenuItem =>
-    item.setTitle(labels.searchAll).setIcon('search').onClick(onSearch);
-
-/** Says once under these rows that one of them opens the clicked note. */
-function addOpensNote(rows: readonly PlannedAction[], labels: SectionLabels, add: (cb: (i: MenuItem) => void) => void): void {
-    if (rows.some((a) => a.opens)) add((i) => i.setTitle(labels.opensNote).setIsLabel(true));
+/** The menu of one clicked thing, ready to be drawn. */
+export interface DrawnMenu {
+    /** On a phone or tablet the menu stands on its own, so it says what it is about. */
+    readonly name: string;
+    readonly rows: readonly MenuRow[];
+    readonly tail: readonly MenuRow[];
 }
 
-function addGroups(menu: Menu, groups: readonly PlannedGroup[], labels: SectionLabels): void {
-    for (const g of groups) {
-        menu.addItem((item) => {
-            const sub = (item.setTitle(labels.groups[g.id]).setIcon(g.icon) as unknown as SubmenuCapable).setSubmenu?.();
-            if (!sub) return;
-            for (const a of g.onItem) sub.addItem((i) => fill(i, a));
-            addOpensNote(g.onItem, labels, (cb) => sub.addItem(cb));
-            if (g.onItem.length > 0 && g.anywhere.length > 0) sub.addSeparator();
-            for (const a of g.anywhere) sub.addItem((i) => fill(i, a));
-        });
-    }
+const fill = (item: MenuItem, row: MenuRow): MenuItem => item.setTitle(row.title).setIcon(row.icon).onClick(() => { void row.run(); });
+
+function drawRows(menu: Menu, { rows, tail }: DrawnMenu, labels: SectionLabels, section?: string): void {
+    const add = (draw: (i: MenuItem) => MenuItem): void => { menu.addItem((i) => draw(section ? i.setSection(section) : i)); };
+    for (const row of rows) add((i) => fill(i, row));
+    if (rows.some((row) => row.opens)) add((i) => i.setTitle(labels.opensNote).setIsLabel(true));
+    if (rows.length > 0 && !section) menu.addSeparator();
+    for (const row of tail) add((i) => fill(i, row));
+}
+
+/** The menu on its own, where the finger was. */
+function openSheet(made: DrawnMenu, labels: SectionLabels, evt: MouseEvent | KeyboardEvent): void {
+    const menu = new Menu();
+    if (made.name) menu.addItem((i) => i.setTitle(made.name).setIsLabel(true));
+    drawRows(menu, made, labels);
+    if ('clientX' in evt) menu.showAtMouseEvent(evt);
+    else menu.showAtPosition({ x: activeWindow.innerWidth / 2, y: activeWindow.innerHeight / 3 });
 }
 
 /**
@@ -100,57 +98,28 @@ function addGroups(menu: Menu, groups: readonly PlannedGroup[], labels: SectionL
  * when Obsidian fires two of our events for the same menu.
  */
 const rendered = new WeakSet<Menu>();
-export function renderPluginSection(
-    menu: Menu,
-    makePlan: () => MenuPlan,
-    labels: SectionLabels,
-    onSearch: () => void,
-    isMobile: boolean = Platform.isMobile,
-): void {
+export function renderPluginSection(menu: Menu, make: () => DrawnMenu, labels: SectionLabels, isMobile: boolean = Platform.isMobile): void {
     if (rendered.has(menu)) return;
     rendered.add(menu);
     if (isMobile) {
-        menu.addItem((item) => item.setSection(mobileSection(menu)).setTitle(labels.mobileTitle).setIcon('ai-organiser').onClick(onSearch));
+        menu.addItem((item) => item.setSection(mobileSection(menu)).setTitle(labels.mobileTitle).setIcon('ai-organiser').onClick((evt) => openSheet(make(), labels, evt)));
         return;
     }
-    const plan = makePlan();
-    const { top, groups } = plan;
+    const made = make();
     let flat = false;
     menu.addItem((item: MenuItem) => {
         item.setSection(MENU_SECTION);
         const sub = (item as unknown as SubmenuCapable).setSubmenu?.();
-        if (!sub) {
-            // No submenu API: this item becomes the first of a flat list, without the groups.
-            flat = true;
-            if (top.length > 0) fill(item, top[0]); else fillSearch(item, labels, onSearch);
+        if (sub) {
+            item.setTitle(labels.title).setIcon('ai-organiser');
+            drawRows(sub, made, labels);
             return;
         }
-        item.setTitle(labels.title).setIcon('ai-organiser');
-        for (const a of top) sub.addItem((i) => fill(i, a));
-        addOpensNote(top, labels, (cb) => sub.addItem(cb));
-        if (top.length > 0) sub.addSeparator();
-        addGroups(sub, groups, labels);
-        if (groups.length > 0) sub.addSeparator();
-        sub.addItem((i) => fillSearch(i, labels, onSearch));
+        // No submenu API: this item names the section, and its rows follow flat
+        flat = true;
+        item.setTitle(labels.title).setIsLabel(true);
     });
-    if (!flat || top.length === 0) return;
-    for (const a of top.slice(1)) menu.addItem((i) => fill(i.setSection(MENU_SECTION), a));
-    addOpensNote(top, labels, (cb) => menu.addItem((i) => cb(i.setSection(MENU_SECTION))));
-    menu.addItem((i) => fillSearch(i.setSection(MENU_SECTION), labels, onSearch));
-}
-
-/** The ribbon's menu: the search first, then the items for the open file and the groups. */
-export function renderRibbonMenu(menu: Menu, plan: MenuPlan, labels: SectionLabels, onSearch: () => void): void {
-    let cascades = false;
-    menu.addItem((item) => {
-        cascades = typeof (item as unknown as SubmenuCapable).setSubmenu === 'function';
-        fillSearch(item, labels, onSearch);
-    });
-    if (plan.top.length > 0) menu.addSeparator();
-    for (const a of plan.top) menu.addItem((i) => fill(i, a));
-    if (!cascades || plan.groups.length === 0) return;
-    menu.addSeparator();
-    addGroups(menu, plan.groups, labels);
+    if (flat) drawRows(menu, made, labels, MENU_SECTION);
 }
 
 /** Build the target from what Obsidian passes to each event. */
@@ -180,9 +149,15 @@ export interface MenuDeps {
     /** What the cascading menu shows for a target; `null` is the ribbon with no file open. */
     planFor: (target: MenuTarget | null, contributions: readonly MenuContribution[]) => MenuPlan;
     /** Open the picker scoped to the target, listing these items under "For this context". */
-    openScoped: (target: MenuTarget, items: readonly PlannedAction[]) => void;
-    /** Open the picker as the command and the hotkey do. */
-    openPicker: () => void;
+    openScoped: (target: MenuTarget, rows: readonly MenuRow[]) => void;
+    /** What the short menu needs besides the plan. */
+    shortInput: (openAll: () => void) => Omit<ShortMenuInput, 'openOffer'>;
+    /** Say what the main action of a file needs; `run` is for when it needs nothing any more. */
+    openOffer: (offer: MenuOfferRow, run: () => void) => void;
+    /** Say that what was offered no longer fits. */
+    stale: () => void;
+    /** What the menu is about, in words. */
+    nameOf: (target: MenuTarget) => string;
     /** What is open: the marked text, else the file. For every way in that is not a click on something. */
     openTarget: () => MenuTarget | null;
     labels: () => SectionLabels;
@@ -190,7 +165,7 @@ export interface MenuDeps {
 }
 
 /** Every item runs inside one error boundary: a throw or a rejected promise is reported, never lost. */
-function guarded<T extends PlannedAction>(item: T, onError: (e: unknown) => void): T {
+function guarded<T extends PlannedAction | MenuRow>(item: T, onError: (e: unknown) => void): T {
     return {
         ...item,
         run: () => {
@@ -220,33 +195,41 @@ export function planForTarget(plugin: object, target: MenuTarget | null, deps: M
     let plan: MenuPlan;
     try { plan = deps.planFor(target, contributions); } catch (e) {
         deps.onError(e);
-        plan = { top: [], more: [], groups: [] };
+        plan = { kind: 'other', next: [], elsewhere: [], offer: null, top: [], more: [], groups: [] };
     }
     return {
+        ...plan,
         top: plan.top.map(guard),
         more: plan.more.map(guard),
         groups: plan.groups.map((g) => ({ ...g, onItem: g.onItem.map(guard), anywhere: g.anywhere.map(guard) })),
     };
 }
 
-function showSection(plugin: object, menu: Menu, target: MenuTarget | null, deps: MenuDeps): void {
-    if (!target) return;
-    // Planned when it is needed: at once for the cascade, on a phone only when the item is tapped. Obsidian's own menu waits for nothing.
-    let made: MenuPlan | null = null;
-    const plan = (): MenuPlan => (made ??= planForTarget(plugin, target, deps));
-    renderPluginSection(menu, plan, deps.labels(), () => deps.openScoped(target, planRows(plan())));
+function inputFor(plugin: object, target: MenuTarget, deps: MenuDeps, openAll: () => void): ShortMenuInput {
+    // Asked again when the person comes back to it: by then the file, the settings and the AI may have changed
+    const run = (id: string): void => {
+        const now = planForTarget(plugin, target, deps);
+        const found = [...now.top, ...now.more].find((a) => a.id === id);
+        if (found) void found.run(); else deps.stale();
+    };
+    return { ...deps.shortInput(openAll), openOffer: (offer) => deps.openOffer(offer, () => run(offer.id)) };
 }
 
-/** The ribbon icon: the same menu beside the icon on desktop, the picker on mobile. */
-export function showRibbonMenu(plugin: object, deps: MenuDeps, evt: MouseEvent, isMobile: boolean = Platform.isMobile): void {
-    if (isMobile) { deps.openPicker(); return; }
-    const menu = new Menu();
-    renderRibbonMenu(menu, planForTarget(plugin, deps.openTarget(), deps), deps.labels(), deps.openPicker);
-    const icon = evt.currentTarget as HTMLElement | null;
-    if (icon) {
-        const { x, y, width } = icon.getBoundingClientRect();
-        menu.showAtPosition({ x, y, width });
-    } else menu.showAtMouseEvent(evt);
+/** What the full window lists first for a target. */
+export const rowsForWindow = (plugin: object, target: MenuTarget, deps: MenuDeps): MenuRow[] =>
+    windowRows(planForTarget(plugin, target, deps), inputFor(plugin, target, deps, () => {})).map((row) => guarded(row, deps.onError));
+
+/** The menu of a target. */
+export function menuForTarget(plugin: object, target: MenuTarget, deps: MenuDeps): DrawnMenu {
+    const plan = planForTarget(plugin, target, deps);
+    const input: ShortMenuInput = inputFor(plugin, target, deps, () => deps.openScoped(target, windowRows(plan, input).map((row) => guarded(row, deps.onError))));
+    const { rows, tail } = shortMenu(plan, input);
+    return { name: deps.nameOf(target), rows: rows.map((row) => guarded(row, deps.onError)), tail: tail.map((row) => guarded(row, deps.onError)) };
+}
+
+function showSection(plugin: object, menu: Menu, target: MenuTarget | null, deps: MenuDeps): void {
+    // Planned when it is needed: at once on a computer, on a phone only when the item is tapped. Obsidian's own menu waits for nothing.
+    if (target) renderPluginSection(menu, () => menuForTarget(plugin, target, deps), deps.labels());
 }
 
 /** Register the three menu events once. Feature modules call `addMenuProvider` instead. */

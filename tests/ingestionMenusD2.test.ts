@@ -13,6 +13,7 @@ vi.mock('obsidian', async () => {
     return { ...m, ItemView: DomItemView };
 });
 
+import { QUIET_PORTS } from './helpers/quietPorts';
 import { registerFilingCommands } from '../src/commands/filingCommands';
 import { registerProcessCommands } from '../src/commands/processCommands';
 import { menuProviders } from '../src/ui/pluginMenu';
@@ -57,7 +58,7 @@ describe('File this note is offered only where it runs', () => {
         }
     });
     const ports = (contributions: MenuPorts['contributions']): MenuPorts => ({
-        kind: 'file', facts: new Set<MenuFact>(['meeting', 'note']), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => true,
+        ...QUIET_PORTS, kind: 'file', facts: new Set<MenuFact>(['meeting', 'note']), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => true,
         offered: () => true, label: (d) => d.id, marked: false, touch: false, canOpenFor: () => false, runOpening: vi.fn(), runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(),
     });
     it('a filed meeting note does not offer to be filed; the inbox case is in ingestionMenusD3.test.ts with the real providers', () => {

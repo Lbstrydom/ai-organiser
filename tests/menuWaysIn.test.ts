@@ -1,6 +1,6 @@
 /**
  * One note, one answer: the real commands, the real providers and the real plan, asked by right-click in the list, right-click in the
- * text, the full window behind "Search all actions", the star icon and the hotkey, on a computer and on a phone. Also: nothing is read to
+ * text, the full window behind its last row and the hotkey, on a computer and on a phone. Also: nothing is read to
  * build a menu, whatever the note's length.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -31,9 +31,14 @@ vi.mock('../src/ui/modals/CommandPickerModal', async (importOriginal) => ({
     CommandPickerModal: class { open(): void { /* not drawn */ } },
 }));
 
-// The filing window gets the path of the note it is about
+// The window that says what an action needs is not drawn; what it is given is kept
+const offers = vi.hoisted(() => ({ shown: [] as { state: () => Promise<unknown>; run: () => void; hide: () => Promise<boolean> }[] }));
+vi.mock('../src/ui/modals/MenuOfferModal', () => ({ MenuOfferModal: class { constructor(_app: unknown, _t: unknown, private readonly offer: never) {} open(): void { offers.shown.push(this.offer); } } }));
+
+// These windows get the path of the note they are about
 const filed = vi.hoisted(() => ({ paths: [] as string[] }));
 vi.mock('../src/ui/modals/FileNoteModal', () => ({ FileNoteModal: class { constructor(_app: unknown, _plugin: unknown, path: string) { filed.paths.push(path); } open(): void { /* not drawn */ } } }));
+vi.mock('../src/ui/modals/MeetingNoteChangesModal', () => ({ openMeetingNoteChanges: (_plugin: unknown, _service: unknown, path: string) => { filed.paths.push(path); } }));
 
 import { inert } from './helpers/inert';
 import AIOrganiserPlugin from '../src/main';
@@ -42,20 +47,27 @@ import { ACTION_BY_ID, ACTIONS, actionName } from '../src/core/actionRegistry';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
+import { rowNameKey } from '../src/core/menuNames';
+import type { MenuFact } from '../src/core/menuGroups';
 import { LINK_NOTE_MAX_SIZE, TextMarks } from '../src/services/textMarks';
-import { collectContributions, fileTarget, menuProviders, planForTarget, showRibbonMenu } from '../src/ui/pluginMenu';
+import { collectContributions, fileTarget, menuProviders, planForTarget } from '../src/ui/pluginMenu';
 import { ACTION_TARGET_HANDLERS } from '../src/services/actionRunner';
 import { MarkdownView } from 'obsidian';
+import type { AiFacts } from '../src/services/aiJobs';
 import type { MenuPlan } from '../src/ui/menuPlan';
+import { APPROVED } from './fixtures/shortMenuRows';
 import { FakeMenu, type FakeItem } from './helpers/fakeMenu';
 
 const MEETING = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio-note-type': 'meeting', 'aio-actions': 'pending' };
 const VIDEO = 'https://www.youtube.com/watch?v=abc123def45';
 const LONG = 'Some words of a long note.\n'.repeat(200_000);
 
+/** What the AI can do in this test; null is "not known". */
+const ai = vi.hoisted(() => ({ facts: null as unknown }));
+
 const over = (own: object, base: unknown): never => new Proxy(own, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : (base as Record<string | symbol, unknown>)[k]) }) as never;
 
-interface Note { path: string; fm?: Record<string, unknown>; text?: string; sections?: string[] }
+interface Note { path: string; headings?: string[]; fm?: Record<string, unknown>; text?: string; sections?: string[] }
 
 function world(notes: Note[], open: string | null, vaultSize = 0) {
     const base = inert();
@@ -87,7 +99,7 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     const vault = over({ read: reads.read, cachedRead: reads.cachedRead, on: () => ({}), getMarkdownFiles: () => all, getFiles: () => all, getAbstractFileByPath: (p: string) => files.get(p)?.file ?? null }, base);
     const metadataCache = over({
         on: () => ({}), getFirstLinkpathDest: () => null,
-        getFileCache: (f: TFile) => { const n = files.get(f.path)!.note; return { frontmatter: n.fm, sections: (n.sections ?? ['yaml', 'paragraph']).map((type) => ({ type })) }; },
+        getFileCache: (f: TFile) => { const n = files.get(f?.path)?.note ?? { path: '' } as Note; return { frontmatter: n.fm, headings: n.headings?.map((heading) => ({ heading, level: 2 })), sections: (n.sections ?? ['yaml', 'paragraph']).map((type) => ({ type })) }; },
     }, base);
     const settings = {
         ...DEFAULT_SETTINGS, sweepInboxFolders: ['Inbox'], noteFiling: true, weeklyRhythm: true, tasksListId: 'list', peopleNotesFolder: 'People',
@@ -98,9 +110,9 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     if (openFile) textMarks.remember(openFile, files.get(open!)!.note.text ?? '');
     // The small ones were read ahead after the start (textMarks.test.ts)
     for (const { file: f, note } of files.values()) if (f.stat.size > 0 && f.stat.size <= LINK_NOTE_MAX_SIZE) textMarks.remember(f, note.text ?? '');
-    const names = over({ namesWaitFor: () => false, wanted: () => false, meetingOf: () => null }, base);
+    const names = over({ namesWaitFor: () => false, wanted: () => false, meetingOf: (path: string) => files.get(path)?.note.fm?.['aio-meeting-id'] ?? null }, base);
     const own = Object.assign(Object.create(AIOrganiserPlugin.prototype) as object, {
-        t: en, settings, textMarks, vectorStore: {}, plaudImport: over({ names }, base), registerEvent: () => {}, addRibbonIcon: () => ({}),
+        t: en, settings, textMarks, aiFacts: { current: () => ai.facts, refresh: async () => {} }, waitingStore: { snapshot: () => ({ count: 5 }), follow: () => () => {}, request: () => {} }, vectorStore: {}, plaudImport: over({ names }, base), registerEvent: () => {}, addRibbonIcon: () => ({}),
         app: over({ workspace, vault, metadataCache, commands: { commands, executeCommandById: (id: string) => { executed.push(id); } } }, base),
         // Obsidian gives a command for the editor a check of its own
         addCommand: (c: { id: string; editorCallback?: unknown }) => { commands[`ai-organiser:${c.id}`] = c.editorCallback ? { ...c, checkCallback: () => openFile !== null } : c; return c; },
@@ -111,20 +123,22 @@ function world(notes: Note[], open: string | null, vaultSize = 0) {
     /** The titles above the first separator of the cascade, after the search on the star icon. */
     const rowsOf = (m: FakeMenu, from = 0): string[] => { const t = m.titles().slice(from).filter((x) => x !== en.pluginMenu.opensNote); const end = t.indexOf('—'); return end < 0 ? t : t.slice(0, end); };
     const listedAfter = (open: () => void) => { delete given.context; open(); return (given as { context?: { items: { id: string; title: string; run: () => void }[] } }).context?.items ?? []; };
-    const inFull = (m: FakeMenu) => listedAfter(() => (m.items[0] as FakeItem).sub!.item(en.pluginMenu.searchAll).click!());
+    const sheetOf = (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'more-options'); (m.items[0] as FakeItem).click!({ clientX: 1, clientY: 1 }); };
+    const inFull = (m: FakeMenu) => listedAfter(() => { const sub = (m.items[0] as FakeItem).sub!; (sub.items.find((i): i is FakeItem => i !== 'separator' && LAST.includes(i.title)))!.click!(); });
     return {
         reads,
+        settings,
+        /** The whole menu as it is drawn, on a computer or on a phone. */
+        menu: (path: string) => { if (Platform.isMobile) { sheetOf(path); return shown.menus[shown.menus.length - 1] as FakeMenu; } const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return (m.items[0] as FakeItem).sub!; },
         select: (text: string) => { selection = text; },
         list: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return rowsOf((m.items[0] as FakeItem).sub!); },
         text: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return rowsOf((m.items[0] as FakeItem).sub!); },
-        star: () => { showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, false); return rowsOf(shown.menus[shown.menus.length - 1] as FakeMenu, 2); },
         searchAll: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'file-explorer-context-menu'); return inFull(m); },
         searchFolder: (f: TFolder) => { const m = new FakeMenu(); handlers['file-menu'](m, f, 'file-explorer-context-menu'); return inFull(m); },
         searchFiles: (paths: string[]) => { const m = new FakeMenu(); handlers['files-menu'](m, paths.map(file), 'file-explorer-context-menu'); return inFull(m); },
         searchAllFromText: () => { const m = new FakeMenu(); handlers['editor-menu'](m, editor, { file: openFile }); return inFull(m); },
-        phone: (path: string) => { const m = new FakeMenu(); handlers['file-menu'](m, file(path), 'more-options'); return listedAfter(() => (m.items[0] as FakeItem).click!()); },
+        phone: (path: string) => listedAfter(() => { sheetOf(path); (shown.menus[shown.menus.length - 1] as FakeMenu).items.find((i): i is FakeItem => i !== 'separator' && LAST.includes(i.title))!.click!(); }),
         hotkey: () => listedAfter(() => plugin.openCommandPicker()),
-        star4phone: () => listedAfter(() => showRibbonMenu(plugin, plugin.menuDeps(), { currentTarget: null } as never, true)),
         file,
         plugin,
         executed,
@@ -149,12 +163,15 @@ const NOTES: Note[] = [
     { path: 'Note.md', text: 'An ordinary note' },
     { path: 'Long.md', text: LONG },
 ];
+/** The last row of a menu: the way to everything else. */
+const LAST: string[] = [...Object.values(en.pluginMenu.more), en.pluginMenu.allActions];
+const name = (id: string, ...facts: MenuFact[]): string => { const key = rowNameKey(id, new Set(facts), { marked: false, several: false }); return key ? en.pluginMenu.rows[key] : actionName(en, id); };
 const titles = (xs: readonly { title: string }[]) => xs.map((x) => x.title);
 const { mockNotices, clearMockNotices } = obsidian as unknown as { mockNotices: string[]; clearMockNotices: () => void };
 vi.stubGlobal('window', globalThis);
 vi.stubGlobal('activeDocument', { visibilityState: 'hidden' });
 const mobile = Platform as { isMobile: boolean };
-afterEach(() => { mobile.isMobile = false; });
+afterEach(() => { mobile.isMobile = false; ai.facts = null; });
 
 describe('the same note gives the same rows from every way in', () => {
     it.each(NOTES.map((n) => n.path))('%s', (path) => {
@@ -163,7 +180,6 @@ describe('the same note gives the same rows from every way in', () => {
         expect(rows.length).toBeGreaterThan(0);
         expect(rows.length).toBeLessThanOrEqual(5);
         expect(w.text()).toEqual(rows);
-        expect(w.star()).toEqual(rows);
         const full = titles(w.searchAll(path));
         expect(full.slice(0, rows.length)).toEqual(rows);
         expect(titles(w.hotkey())).toEqual(full);
@@ -173,7 +189,7 @@ describe('the same note gives the same rows from every way in', () => {
         expect(fromText).toContain(actionName(en, 'narrate-note'));
         expect(full).toContain(actionName(en, 'narrate-note'));
         expect(new Set(full).size).toBe(full.length);
-        expect(rows.some((r) => r === actionName(en, 'file-note'))).toBe(path.startsWith('Inbox/') && path !== 'Inbox/Call.md');
+        expect(rows.some((r) => r === name('file-note'))).toBe(path.startsWith('Inbox/') && path !== 'Inbox/Call.md');
     });
     it.each(NOTES.map((n) => n.path))('on a phone: %s', (path) => {
         mobile.isMobile = true;
@@ -181,24 +197,23 @@ describe('the same note gives the same rows from every way in', () => {
         const three = w.phone(path).map((x) => x.id);
         expect(three.length).toBeGreaterThan(0);
         expect(w.hotkey().map((x) => x.id)).toEqual(three);
-        expect(w.star4phone().map((x) => x.id)).toEqual(three);
-        if (/Team/.test(path)) expect(three[0]).toBe('share-meeting');
-        for (const id of three) expect(ACTION_BY_ID.get(id)?.platform, id).not.toBe('desktop');
+        // What waits and is done on the computer is said first, and only told
+        if (/Team/.test(path)) expect(three.slice(0, 2)).toEqual(['review-meeting-actions', 'share-meeting']);
+        for (const id of three) if (id !== 'review-meeting-actions') expect(ACTION_BY_ID.get(id)?.platform, id).not.toBe('desktop');
     });
-    it('marked text gives the actions on that text, from the click, the star and the hotkey', () => {
+    it('marked text gives the actions on that text, from the click and the hotkey', () => {
         const w = world(NOTES, 'Note.md');
         w.select('some words');
         const rows = w.text();
-        expect(rows[0]).toBe(en.contextMenu.askAI);
-        expect(w.star()).toEqual(rows);
+        expect(rows[0]).toBe(en.pluginMenu.rows.askText);
         expect(titles(w.hotkey()).slice(0, rows.length)).toEqual(rows);
     });
     it('a click on the line with a link puts the quick look at that link first; the other rows keep their order', () => {
         const w = world([{ path: 'Video.md', text: VIDEO }], 'Video.md');
         const rows = w.list('Video.md');
         const peek = w.text()[0];
-        expect(peek).toBe(en.contextMenu.quickPeek);
-        expect(w.text().slice(1)).toEqual(rows.filter((r) => r !== actionName(en, 'quick-peek')).slice(0, 4));
+        expect(peek).toBe(en.pluginMenu.rows.peekOne);
+        expect(w.text().slice(1)).toEqual(rows.filter((r) => r !== en.pluginMenu.rows.peekOne).slice(0, 4));
     });
     it('nothing open: the hotkey lists nothing for this context', () => {
         expect(world(NOTES, null).hotkey()).toEqual([]);
@@ -207,7 +222,7 @@ describe('the same note gives the same rows from every way in', () => {
 
 describe('a note that is not open', () => {
     /** Left out on a closed note: its window would offer to put the recording in the note that is open. */
-    const ONLY_OPEN = [actionName(en, 'record-audio')];
+    const ONLY_OPEN = [name('record-audio')];
     it('gets the action itself, not the note that is open', async () => {
         const w = world(NOTES, 'Note.md');
         ran.real = true;
@@ -321,10 +336,10 @@ describe('a note that is not open', () => {
 
 describe('a file that is no note', () => {
     const FILES: [string, string[]][] = [
-        ['Files/Report.pdf', [en.pluginMenu.summarizePdf, en.pluginMenu.askAboutPdf]],
-        ['Files/Talk.m4a', [actionName(en, 'create-meeting-minutes'), actionName(en, 'transcribe-audio')]],
-        ['Files/Told.mp3', [actionName(en, 'create-meeting-minutes'), actionName(en, 'transcribe-audio'), actionName(en, 'play-narration')]],
-        ['Files/Board.PNG', [actionName(en, 'digitise-image'), en.sketch.writeOnPicture]],
+        ['Files/Report.pdf', [name('smart-summarize', 'pdf'), name('chat-with-ai', 'pdf')]],
+        ['Files/Talk.m4a', [name('create-meeting-minutes', 'audio'), name('transcribe-audio', 'audio')]],
+        ['Files/Told.mp3', [name('create-meeting-minutes', 'audio'), name('transcribe-audio', 'audio'), name('play-narration')]],
+        ['Files/Board.PNG', [name('digitise-image', 'picture'), en.sketch.writeOnPicture]],
     ];
     const desk = (open: string | null) => world([...NOTES, ...FILES.map(([path]) => ({ path, text: 'x' }))], open);
     it.each(FILES)('%s: the rows, the same when it is open, when a note is open and when nothing is', (path, rows) => {
@@ -332,7 +347,6 @@ describe('a file that is no note', () => {
         expect(desk(null).list(path)).toEqual(rows);
         const open = desk(path);
         expect(open.list(path)).toEqual(rows);
-        expect(open.star()).toEqual(rows);
         expect(titles(open.hotkey()).slice(0, rows.length)).toEqual(rows);
         mobile.isMobile = true;
         expect(titles(desk('Note.md').phone(path)).slice(0, rows.length)).toEqual(rows);
@@ -356,11 +370,100 @@ describe('a file that is no note', () => {
         const w = world([...NOTES, { path: 'Files/Board.canvas', text: '{}' }], 'Note.md');
         expect(w.planOf('Files/Board.canvas').groups.flatMap((g) => g.onItem)).toEqual([]);
     });
-    it('a note keeps the names and the ways it has', () => {
-        const w = desk('Note.md');
-        const rows = w.list('Note.md');
-        expect(rows).toContain(actionName(en, 'smart-summarize'));
-        expect(rows).toContain(actionName(en, 'chat-with-ai'));
+    it('a note gets the names for a note', () => {
+        const rows = desk('Note.md').list('Note.md');
+        expect(rows).toContain(name('smart-summarize', 'note'));
+        expect(rows).toContain(name('chat-with-ai', 'note'));
+    });
+});
+
+describe('the approved menu', () => {
+    const ALL: Note[] = [...NOTES, { path: 'Meetings/Done.md', fm: { ...MEETING, 'aio-actions': 'done' }, text: 'Notes' }, { path: 'Video.md', text: VIDEO },
+        { path: 'Projects/Handed.md', fm: { 'aio-role': 'project' }, text: 'x', headings: ['Handoff'] }, ...APPROVED.filter((a) => a.path.startsWith('Files/')).map((a) => ({ path: a.path, text: 'x' }))];
+    const drawn = (m: FakeMenu) => m.titles().filter((t) => t !== en.pluginMenu.opensNote);
+    it.each(APPROVED)('$path on a computer', ({ path, computer, last }) => {
+        const w = world(ALL, path);
+        expect(drawn(w.menu(path))).toEqual([...computer, ...(computer.length > 0 ? ['—'] : []), last]);
+        // The full window starts with the same rows
+        expect(titles(w.searchAll(path)).slice(0, computer.length)).toEqual(computer);
+    });
+    it.each(APPROVED)('$path on a phone: under its name, with what waits in all notes', ({ path, computer, touch, last }) => {
+        mobile.isMobile = true;
+        const w = world(ALL, path);
+        const rows = touch ?? computer;
+        const menu = w.menu(path);
+        expect(drawn(menu)).toEqual([path.split('/').pop()!.replace(/\.md$/, ''), ...rows, ...(rows.length > 0 ? ['—'] : []), last, "What's waiting, in all notes (5)"]);
+        expect(menu.items[0]).toMatchObject({ label: true });
+        expect(titles(w.phone(path)).slice(0, rows.length)).toEqual(rows);
+    });
+    it('the next step has the dot, and the step for the computer is only told', () => {
+        const w = world(ALL, 'Note.md');
+        expect(w.menu('Meetings/Team.md').item('Review the actions').icon).toBe('circle-dot');
+        expect(w.menu('Meetings/Team.md').item('Share this meeting').icon).not.toBe('circle-dot');
+        mobile.isMobile = true;
+        clearMockNotices();
+        ran.calls.length = 0;
+        world(ALL, 'Note.md').menu('Meetings/Team.md').item('On your computer: review the actions').click!();
+        expect(mockNotices).toEqual([en.pluginMenu.computerStep.replace('{action}', 'Review the actions')]);
+        expect(ran.calls).toEqual([]);
+    });
+    it('own stars: at most two that work on this note and are not there yet, none by default', () => {
+        const w = world(ALL, 'Note.md');
+        const stars = (path: string) => w.menu(path).items.flatMap((i) => (i !== 'separator' && i.icon === 'star' ? [i.title] : []));
+        expect(stars('Inbox/Idea.md')).toEqual([]);
+        w.settings.pickerPinnedCommandIds = ['smart-summarize', 'newsletter-fetch', 'export-note', 'chat-with-ai', 'find-related'];
+        expect(stars('Inbox/Idea.md')).toEqual([name('export-note'), name('chat-with-ai')]);
+        expect(stars('Files/Report.pdf')).toEqual([]);
+        ran.calls.length = 0;
+        w.menu('Inbox/Idea.md').item(name('chat-with-ai')).click!();
+    });
+    it('the search of the full window finds a row by its old name too', () => {
+        const w = world(ALL, 'Note.md');
+        const row = (id: string) => (w.searchAll('Note.md').find((x) => x.id === id) as unknown as { title: string; aliases: string[] });
+        expect(row('chat-with-ai')).toMatchObject({ title: 'Ask about this note' });
+        expect(row('chat-with-ai').aliases).toContain(actionName(en, 'chat-with-ai'));
+    });
+});
+
+describe('what a file is for, while it cannot run', () => {
+    const PDF = { path: 'Files/Report.pdf', text: 'x' }, PICTURE = { path: 'Files/Board.PNG', text: 'x' };
+    const files = [...NOTES, PDF, PICTURE];
+    const facts = (keys: string[] = []): AiFacts => ({ cloud: 'gemini', ownServerIsMain: false, mainReady: keys.length > 0, companyKeys: new Set(keys), ownKeys: new Set(), ownServerForSearch: false, builtInAllowed: false, strictSound: false, chosen: {}, azure: null });
+    it('feature off: one row says so and opens a window; it runs nothing', () => {
+        const w = world(files, 'Note.md');
+        w.settings.featureFlags = { ...w.settings.featureFlags, digitisation: false, summarize: false };
+        ran.calls.length = 0;
+        offers.shown.length = 0;
+        expect(w.list(PICTURE.path)[0]).toBe('Read the text in it: turn on…');
+        expect(w.list(PDF.path)[0]).toBe('Summarize this PDF: turn on…');
+        w.menu(PICTURE.path).item('Read the text in it: turn on…').click!();
+        expect(offers.shown).toHaveLength(1);
+        expect(ran.calls).toEqual([]);
+        // No such row on a note: a note has other things to do
+        expect(w.list('Note.md').join()).not.toContain('turn on');
+        w.settings.menuHiddenOffers = ['digitise-image'];
+        expect(w.list(PICTURE.path)).toEqual(['Write on it']);
+        expect(w.list(PDF.path)[0]).toBe('Summarize this PDF: turn on…');
+    });
+    it('no AI that can do it: "set up"; not known yet: the action itself; and what to run is asked again', async () => {
+        const w = world(files, 'Note.md');
+        ai.facts = facts();
+        expect(w.list(PDF.path)[0]).toBe('Summarize this PDF: set up…');
+        expect(w.list(PICTURE.path)[0]).toBe('Read the text in it: set up…');
+        offers.shown.length = 0;
+        ran.calls.length = 0;
+        w.menu(PDF.path).item('Summarize this PDF: set up…').click!();
+        const offer = offers.shown[0];
+        expect(await offer.state()).toMatchObject({ off: null, ai: expect.any(String) });
+        // The key is there by now
+        ai.facts = facts(['gemini']);
+        expect(await offer.state()).toEqual({ off: null, ai: null });
+        expect(ran.calls).toEqual([]);
+        offer.run();
+        expect(ran.calls).toEqual([{ id: 'smart-summarize', target: { kind: 'file', file: w.file(PDF.path) }, open: w.file('Note.md') }]);
+        expect(w.list(PDF.path)[0]).toBe('Summarize this PDF');
+        ai.facts = null;
+        expect(w.list(PDF.path)[0]).toBe('Summarize this PDF');
     });
 });
 

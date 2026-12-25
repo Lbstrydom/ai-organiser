@@ -14,7 +14,7 @@ import type { Translations } from '../i18n/types';
 import type { FeatureId } from './features';
 import type { WorkflowStage } from './workflowStages';
 import type { ActionTargetKind } from './actionTarget';
-import type { MenuChoice, MenuFact } from './menuGroups';
+import type { MenuChoice } from './menuGroups';
 
 /** Render-time precondition for an action — drives the picker's requirement chip. */
 export type RequirementKind =
@@ -237,14 +237,6 @@ export function actionName(t: Translations, id: string): string {
     const def = ACTION_BY_ID.get(id);
     if (!def) throw new Error(`Unknown action id: ${id}`);
     return t.commands[def.labelKey];
-}
-
-const ON_PDF: Readonly<Record<string, 'summarizePdf' | 'askAboutPdf'>> = { 'smart-summarize': 'summarizePdf', 'chat-with-ai': 'askAboutPdf' };
-
-/** Its name in the menu of one thing: on a PDF two actions do something else than their name says elsewhere. */
-export function menuName(t: Translations, id: string, facts: ReadonlySet<MenuFact>): string {
-    const onPdf = facts.has('pdf') ? ON_PDF[id] : undefined;
-    return onPdf ? t.pluginMenu[onPdf] : actionName(t, id);
 }
 
 /** Run by itself, the action works on, or takes something from, the note that is open. */

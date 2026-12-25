@@ -23,7 +23,7 @@ import type { NoteTextMarks } from '../services/textMarks';
 import { isReadSignalEnabled } from '../services/newsletter/newsletterMemoryPolicy';
 import { digestBucketForPath } from '../services/newsletter/newsletterService';
 import { parseEpisodeFrontmatter } from '../services/newsletter/catchUp/catchUpCoverage';
-import type { MenuContribution, MenuPorts } from './menuPlan';
+import type { MenuContribution, MenuPorts, Missing } from './menuPlan';
 import type { MenuTarget } from './pluginMenu';
 
 interface NoteView { file?: TFile | null; getMode?: () => string }
@@ -132,6 +132,7 @@ export function menuFactsOf(app: App, settings: AIOrganiserSettings, file: TFile
     if (known.marks?.webLinks) facts.add('web-links');
     if (known.marks?.storyline) facts.add('storyline');
     if (known.marks?.mostlyLink) facts.add('mostly-link');
+    if (known.marks?.video) facts.add('video');
     return facts;
 }
 
@@ -140,8 +141,12 @@ export interface MenuHost {
     readonly app: App;
     readonly settings: AIOrganiserSettings;
     /** Feature on, right platform, and what the vault itself must have. */
-    offered: (def: ActionDef) => boolean;
-    label: (id: string, facts: ReadonlySet<MenuFact>) => string;
+    offered: (def: ActionDef, facts: ReadonlySet<MenuFact>) => boolean;
+    missing: (id: string, facts: ReadonlySet<MenuFact>) => Missing | null;
+    onComputer: (id: string) => boolean;
+    /** The name in the menu; null when it has none of its own there. */
+    rowName: (id: string, facts: ReadonlySet<MenuFact>, target: MenuTarget | null) => string | null;
+    label: (id: string) => string;
     rolesOf: (file: TFile) => readonly ContextRole[];
     knowledgeOf: (file: TFile) => NoteKnowledge;
     readonly touch: boolean;
@@ -170,10 +175,13 @@ export function menuPortsFor(host: MenuHost, target: MenuTarget | null, contribu
         touch: host.touch,
         isOpenFile: file !== null && app.workspace.getActiveFile() === file,
         contributions,
-        offered: host.offered,
+        offered: (def) => host.offered(def, facts),
+        missing: (id) => host.missing(id, facts),
+        onComputer: host.onComputer,
+        rowName: (id) => host.rowName(id, facts, target),
         commandReady: (id) => commandReady(app, id),
         acceptsFile: (id) => file !== null && host.acceptsFile(id, file),
-        label: (def) => host.label(def.id, facts),
+        label: (def) => host.rowName(def.id, facts, target) ?? host.label(def.id),
         runOnFile: (id) => { if (file) host.runOnFile(id, file); },
         canOpenFor: (id) => canOpenFor(app, id),
         runOpening: (id) => { if (file) host.runOpening(id, file); },

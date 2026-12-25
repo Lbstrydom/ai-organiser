@@ -7,6 +7,7 @@
 import type { Plugin, TFile } from 'obsidian';
 import { notPeopleFile } from '../core/peopleFiles';
 import { logger } from '../utils/logger';
+import { extractYouTubeVideoId } from './youtubeService';
 import { isStorylineNote } from './chat/storylineNote';
 
 export interface NoteTextMarks {
@@ -14,6 +15,8 @@ export interface NoteTextMarks {
     readonly storyline: boolean;
     /** At least one web address, and little text beside it. */
     readonly mostlyLink: boolean;
+    /** It is mostly a link, and that link is one YouTube video. */
+    readonly video: boolean;
 }
 
 /** The most text beside its links that a note may have and still be about the link: about 65 words, a title and a description. */
@@ -44,10 +47,17 @@ function besideLinks(body: string): number {
 /** In bytes, as the size of a file is: the same note is small or not before and after it was opened. */
 const isSmall = (text: string): boolean => text.length <= LINK_NOTE_MAX_SIZE && new TextEncoder().encode(text).length <= LINK_NOTE_MAX_SIZE;
 
+/** Every address in this small text is the same YouTube video. */
+function isOneVideo(body: string): boolean {
+    const ids = new Set((body.match(URL) ?? []).map(extractYouTubeVideoId));
+    return ids.size === 1 && !ids.has(null);
+}
+
 export function readTextMarks(text: string): NoteTextMarks {
     const body = text.replace(FRONTMATTER, '');
     const webLinks = /https?:\/\//.test(text);
-    return { webLinks, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink: /https?:\/\//.test(body) && isSmall(text) && besideLinks(body) <= LINK_NOTE_MAX_TEXT };
+    const mostlyLink = /https?:\/\//.test(body) && isSmall(text) && besideLinks(body) <= LINK_NOTE_MAX_TEXT;
+    return { webLinks, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink, video: mostlyLink && isOneVideo(body) };
 }
 
 export class TextMarks {
