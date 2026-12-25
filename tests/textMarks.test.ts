@@ -186,4 +186,13 @@ describe('reading ahead', () => {
             }
         } finally { vi.useRealTimers(); }
     });
+
+    it('unloaded before the layout was ready: nothing is read any more', () => {
+        const cachedRead = vi.fn(async () => 'x');
+        let ready = (): void => {}, stop = (): void => {};
+        new TextMarks().watch({ registerEvent: vi.fn(), register: (fn: () => void) => { stop = fn; }, app: { vault: { cachedRead, getMarkdownFiles: () => [] }, metadataCache: { on: () => ({}) }, workspace: { on: () => ({}), onLayoutReady: (fn: () => void) => { ready = fn; }, getActiveFile: () => file() } } } as never);
+        stop();
+        ready();
+        expect(cachedRead).not.toHaveBeenCalled();
+    });
 });

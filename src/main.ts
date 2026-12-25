@@ -2389,7 +2389,7 @@ export default class AIOrganiserPlugin extends Plugin {
             new Notice(this.t.pluginMenu.staleTarget, 6000);
             return;
         }
-        runAction(this, actionId, { kind: 'active' }, this.runContext());
+        runAction(this, actionId, { kind: 'active' }, { ...this.runContext(), clicked: true });
     }
 
     /** What the one right-click section needs from the plugin. */

@@ -121,6 +121,7 @@ export class TextMarks {
         let timer = 0;
         plugin.register(() => { stopped = true; window.clearTimeout(timer); });
         workspace.onLayoutReady(() => {
+            if (stopped) return;
             open(workspace.getActiveFile());
             timer = window.setTimeout(() => { void this.fill(vault.getMarkdownFiles(), (f) => vault.cachedRead(f), () => stopped); }, FILL_START_MS);
         });

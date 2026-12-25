@@ -4,6 +4,7 @@
  */
 import type { Result } from '../core/result';
 import type { AiFacts } from './aiJobs';
+import { logger } from '../utils/logger';
 
 /** A key can be stored without a save of the settings: a menu that finds an older answer asks again for the next time. */
 export const FACTS_MAX_AGE_MS = 10_000;
@@ -41,8 +42,9 @@ export class AiFactsSnapshot {
         do {
             this.again = false;
             const turn = this.turn;
-            const found = await this.read().catch(() => null);
+            const found = await this.read().catch((e: unknown) => { logger.debug('Menu', 'What the AI can do could not be looked up', e); return null; });
             if (turn !== this.turn) { this.again = true; continue; }
+            if (found && !found.ok) logger.debug('Menu', `What the AI can do is not known: ${found.error}`);
             this.known = found?.ok ? found.value : null;
             this.readAt = this.now();
         } while (this.again);

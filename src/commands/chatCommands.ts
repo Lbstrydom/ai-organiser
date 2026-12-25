@@ -41,7 +41,7 @@ export function openChatWithSelection(plugin: AIOrganiserPlugin, editor: Editor)
  * editor, auto-selecting the best mode. Shared by the `chat-with-ai` command
  * and the dedicated Chat ribbon icon (R5 menu audit 2026-04-21).
  */
-export function openAIChat(plugin: AIOrganiserPlugin): void {
+export function openAIChat(plugin: AIOrganiserPlugin, aboutNote = false): void {
     const activeEditor = plugin.app.workspace.activeEditor?.editor;
     const activeFile = plugin.app.workspace.getActiveFile();
     const content = activeEditor?.getValue() || undefined;
@@ -51,10 +51,14 @@ export function openAIChat(plugin: AIOrganiserPlugin): void {
         noteContent: content,
         noteTitle: activeFile?.basename,
         editorSelection: selection,
-        // No initialMode — let auto-selection pick the best mode
+        // Without a mode the window picks the best one, which may be the whole vault
+        ...(aboutNote && content?.trim() ? { initialMode: 'note' as const, startNew: true } : {}),
     });
     modal.open();
 }
+
+/** "Ask about this note" in the menu: a new talk about the open note. The command and the icon still offer the earlier ones. */
+export const askAboutOpenNote = (plugin: AIOrganiserPlugin): void => openAIChat(plugin, true);
 
 /** Ask about a file that is no note: a chat with that file attached. The open note is not taken along. */
 export function askAboutFile(plugin: AIOrganiserPlugin, file: TFile): void {

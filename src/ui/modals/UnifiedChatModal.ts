@@ -264,8 +264,8 @@ export class UnifiedChatModal extends Modal {
         // Create slides: it opens on the create panel, which offers Saved presentations.
         const opensSlides = !!this.options.buildStorylineNotePath || this.options.initialMode === 'presentation';
         // Opened about one file: an earlier conversation is about something else
-        const { attachFile } = this.options;
-        if (this.persistenceService && this.projectService && !opensSlides && !attachFile) {
+        const { attachFile, startNew } = this.options;
+        if (this.persistenceService && this.projectService && !opensSlides && !attachFile && !startNew) {
             const resumeResult = await this.showResumePicker();
             if (resumeResult?.action === 'resume') {
                 resumedMode = await this.resumeConversation(resumeResult.filePath);

@@ -37,6 +37,8 @@ export interface UnifiedChatOptions {
     initialMode?: ChatMode;
     /** Opened to ask about this file: it is attached, and the note that is open is left out. */
     attachFile?: TFile;
+    /** Opened to ask about one thing: earlier conversations are not offered first. */
+    startNew?: boolean;
     /** B3: when set, open in presentation mode and rebuild a deck from this saved
      *  storyline note (`build-presentation-from-storyline` command). */
     buildStorylineNotePath?: string;
