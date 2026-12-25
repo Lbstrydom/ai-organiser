@@ -361,11 +361,14 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
                     signal: lifecycle.signal,
                 });
             } catch (e) {
-                throw lifecycle.classify(e);
+                const error = lifecycle.classify(e);
+                if (!lifecycle.signal.aborted && !options?.modelOverride) this.tell('text', this.noReply());
+                throw error;
             }
 
             if (!response.ok) {
                 void response.body?.cancel().catch(() => undefined);
+                if (!options?.modelOverride) this.tell('text', aiFailureOf(response.status));
                 throw new Error(`HTTP ${response.status}`);
             }
 

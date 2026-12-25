@@ -183,6 +183,25 @@ describe('a key that is missing', () => {
         await vi.waitFor(() => expect(ui.state('text')).toContain(t.workedToday));
         expect(http).toHaveBeenCalledTimes(1);
     });
+    it('a stored key that is refused can be replaced where it stands', async () => {
+        const ui = await open({ settings: { cloudServiceType: 'claude', audioTranscriptionProvider: 'openai' }, secrets: { ...keyOf('claude'), ...keyOf('openai') } });
+        status = 401;
+        await ui.press(t.check);
+        await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
+        await ui.press(t.whatNow, ui.row('recordings'));
+        expect(ui.row('recordings').querySelector('.ai-organiser-your-ai-key span')?.textContent).toBe(t.wayKeyNew.replace('{company}', 'OpenAI'));
+        status = 200;
+        await ui.typeKey(ui.row('recordings'), 'sk-new');
+        await ui.press(t.checkAndUse, ui.row('recordings'));
+        await vi.waitFor(() => expect(ui.state('recordings')).toContain(t.workedToday));
+    });
+    it('typing a key while a check runs leaves the check alone', async () => {
+        const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
+        await ui.press(t.whatNow, ui.row('recordings'));
+        await ui.press(t.check);
+        await ui.typeKey(ui.row('recordings'), 'sk-new');
+        await vi.waitFor(() => expect(ui.state('text')).toContain(t.workedToday));
+    });
     it('left out: quiet, turned back with one click, and nothing else changes', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });
         const flags = structuredClone(ui.plugin.settings.featureFlags);

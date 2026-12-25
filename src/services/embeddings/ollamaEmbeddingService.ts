@@ -10,7 +10,7 @@ import {
     BatchEmbeddingResult,
     EmbeddingModelInfo,
     getEmbeddingDimensions,
-    statusIn
+    refusalText, statusIn
 } from './types';
 import { logger } from '../../utils/logger';
 
@@ -66,7 +66,7 @@ export class OllamaEmbeddingService implements IEmbeddingService {
             const response = await requestUrl(requestParams);
 
             if (response.status !== 200) {
-                const error = response.json?.error || `HTTP ${response.status}`;
+                const error = refusalText(response, (body) => body?.error);
                 return { success: false, error, status: response.status };
             }
 

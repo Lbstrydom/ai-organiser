@@ -9,7 +9,7 @@ import {
     EmbeddingResult,
     BatchEmbeddingResult,
     EmbeddingModelInfo,
-    statusIn
+    refusalText, statusIn
 } from './types';
 import { logger } from '../../utils/logger';
 
@@ -78,7 +78,7 @@ export class VoyageEmbeddingService implements IEmbeddingService {
             const response = await requestUrl(requestParams);
 
             if (response.status !== 200) {
-                const error = response.json?.detail || response.json?.error || `HTTP ${response.status}`;
+                const error = refusalText(response, (body) => body?.detail || body?.error);
                 return { success: false, error, status: response.status };
             }
 
@@ -135,7 +135,7 @@ export class VoyageEmbeddingService implements IEmbeddingService {
                 const response = await requestUrl(requestParams);
 
                 if (response.status !== 200) {
-                    const error = response.json?.detail || response.json?.error || `HTTP ${response.status}`;
+                    const error = refusalText(response, (body) => body?.detail || body?.error);
                     return { success: false, error };
                 }
 

@@ -6,6 +6,7 @@ vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), requestU
 
 import { PLUGIN_SECRET_IDS as OWN, PROVIDER_TO_SECRET_ID } from '../src/core/secretIds';
 import type AIOrganiserPlugin from '../src/main';
+import { EMBEDDING_DEFAULT_MODEL } from '../src/services/embeddings/embeddingRegistry';
 import { askNow, askOf, checkJobs, type Checked } from '../src/services/aiCheck';
 import { listenToAi } from '../src/services/aiHeard';
 import type { AiJobId } from '../src/services/aiJobs';
@@ -70,6 +71,14 @@ describe('what is sent', () => {
         expect(told.get(job)).toBeNull();
         expect(await resultOf(p, job)).toMatchObject({ at: expect.any(Number) as number });
         expect((await resultOf(p, job))?.failure).toBeUndefined();
+    });
+    it('Google: the present search model, in the size that the index expects; a refusal that is not JSON keeps its status', async () => {
+        const p = await started({ settings: { embeddingProvider: 'gemini', embeddingModel: EMBEDDING_DEFAULT_MODEL.gemini }, secrets: keyOf('gemini') });
+        await check(p, 'search');
+        expect(JSON.parse(bodyText(sent()[0]))).toMatchObject({ outputDimensionality: 768 });
+        expect(sent()[0].url).toContain('/models/gemini-embedding-');
+        http.mockImplementation(async () => ({ status: 403, headers: {}, text: '<html>', get json(): unknown { throw new SyntaxError('<'); } }));
+        expect((await check(p, 'search')).told.get('search')).toBe('no-access');
     });
     it('separating voices is really asked for', async () => {
         await check(await started({ settings: { ...AZURE, ...SPEECH, audioDiarisationProvider: 'azure-speech' }, secrets: AZURE_KEYS }), 'speakers');

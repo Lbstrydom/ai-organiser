@@ -13,7 +13,7 @@ export type EmbeddingProvider = 'openai' | 'ollama' | 'gemini' | 'cohere' | 'voy
 export const EMBEDDING_DEFAULT_MODEL: Record<EmbeddingProvider, string> = {
     openai: 'text-embedding-3-small',
     ollama: 'nomic-embed-text',
-    gemini: 'text-embedding-004',
+    gemini: 'gemini-embedding-2',
     cohere: 'embed-english-v3.0',
     voyage: 'voyage-3',
     openrouter: 'openai/text-embedding-3-small',
@@ -41,8 +41,9 @@ export const EMBEDDING_MODELS: Record<EmbeddingProvider, string[]> = {
         'qwen3-embedding:0.6b'
     ],
     gemini: [
-        'text-embedding-004',
-        'text-multilingual-embedding-002'
+        'gemini-embedding-2',
+        'gemini-embedding-001',
+        'text-embedding-004' // no longer served; listed so that a stored choice shows as what it is
     ],
     cohere: [
         'embed-english-v3.0',
@@ -88,8 +89,9 @@ export function getEmbeddingModelOptions(provider: EmbeddingProvider): Embedding
             'text-embedding-ada-002': 'text-embedding-ada-002 (legacy)'
         },
         gemini: {
-            'text-embedding-004': 'text-embedding-004 (latest)',
-            'text-multilingual-embedding-002': 'text-multilingual-embedding-002'
+            'gemini-embedding-2': 'gemini-embedding-2 (recommended)',
+            'gemini-embedding-001': 'gemini-embedding-001',
+            'text-embedding-004': 'text-embedding-004 (Google has stopped it)'
         },
         ollama: {
             'nomic-embed-text': 'nomic-embed-text (recommended)',

@@ -411,7 +411,7 @@ export class YourAiSection extends BaseSettingSection {
         // One key per company: say what else it brings. In Azure every job outside is a choice of its own.
         const also = facts.azure ? [] : this.lines.filter((other) => other.job !== line.job && !other.answer.now
             && other.answer.add.some((w) => w.company === way.company && w.takes === 'key')).map((other) => this.plugin.t.aiJobs.names[other.job]);
-        const row = new Setting(place).setName((facts.azure ? t.wayKeyOnlyThis : t.wayKey).replace('{company}', company))
+        const row = new Setting(place).setName((way === line.answer.now ? t.wayKeyNew : facts.azure ? t.wayKeyOnlyThis : t.wayKey).replace('{company}', company))
             .setDesc([this.leavesText(line.job, way, facts), also.length > 0 ? t.alsoDoes.replace('{jobs}', also.join(', ')) : ''].filter(Boolean).join(' '));
         row.settingEl.addClass('ai-organiser-your-ai-key');
         let key = '';
@@ -420,7 +420,7 @@ export class YourAiSection extends BaseSettingSection {
             Object.assign(text.inputEl, { type: 'password', autocomplete: 'off' });
             text.setPlaceholder(this.plugin.t.welcome.keyPlaceholder);
             text.inputEl.setAttribute('aria-label', t.keyName.replace('{company}', company));
-            text.onChange((value) => { key = value.trim(); this.stop(); this.wayStatus(row, ''); });
+            text.onChange((value) => { key = value.trim(); if (this.asking.size === 0) this.stop(); this.wayStatus(row, ''); });
             text.inputEl.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go(); } });
         });
         row.addButton((b) => b.setButtonText(t.checkAndUse).setCta().onClick(go));

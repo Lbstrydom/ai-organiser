@@ -1128,7 +1128,8 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
     /** `HTTP <status>`, plus the next step for a missing model. Tells what was heard, because a refused key can be a 400 that only its text explains. Always releases the body. */
     private async streamHttpError(response: Response, body: Record<string, unknown>, tell: boolean): Promise<string> {
         const message = `HTTP ${response.status}`;
-        if (response.status !== 400 && response.status !== 404) {
+        // 403 and 429 say in their text whether access or credit is missing.
+        if (![400, 403, 404, 429].includes(response.status)) {
             void response.body?.cancel().catch(() => undefined);
             if (tell) this.tell('text', aiFailureOf(response.status));
             return message;

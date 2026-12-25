@@ -10,7 +10,7 @@ import {
     BatchEmbeddingResult,
     EmbeddingModelInfo,
     getEmbeddingDimensions,
-    statusIn
+    refusalText, statusIn
 } from './types';
 import { EmbeddingCooldown } from './embeddingCooldown';
 import { logger } from '../../utils/logger';
@@ -90,13 +90,13 @@ export class OpenAIEmbeddingService implements IEmbeddingService {
      * callers MUST use throw:false so the 429 + its Retry-After reach here.
      */
     private classifyHttpFailure(
-        response: { status: number; headers?: Record<string, string>; json?: { error?: { message?: string } } },
+        response: { status: number; headers?: Record<string, string>; json: { error?: { message?: string } } },
     ): { success: false; error: string; reason: 'rate-limit' | 'error'; status: number } {
         if (response.status === 429) {
             this.cooldown?.note429(this.readHeader(response.headers, 'retry-after'));
             return { success: false, error: 'Rate limited (429)', reason: 'rate-limit', status: 429 };
         }
-        const error = response.json?.error?.message || `HTTP ${response.status}`;
+        const error = refusalText(response, (body) => body?.error?.message);
         return { success: false, error, reason: 'error', status: response.status };
     }
 

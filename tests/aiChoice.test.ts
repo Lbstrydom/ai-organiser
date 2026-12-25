@@ -49,7 +49,9 @@ describe('a new key', () => {
     it('a refused key gives no way to look like it worked', async () => {
         status = 401;
         const p = await started({ secrets: keyOf('claude') });
-        expect(value(await prepareWay(p, 'recordings', way('recordings', 'openai'), 'sk-proj-x', never)).told).toBe('key-refused');
+        const refused = value(await prepareWay(p, 'recordings', way('recordings', 'openai'), 'sk-proj-x', never));
+        expect(refused.told).toBe('key-refused');
+        expect(await applyWay(p, refused)).toEqual({ ok: false, error: 'ai-key-refused' });
         expect(await secret(p, company('openai'))).toBeNull();
     });
     it('of another company is refused before it is sent anywhere', async () => {

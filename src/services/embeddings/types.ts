@@ -3,11 +3,20 @@
  * Defines contracts for embedding generation used by semantic search
  */
 
-/** The status in what `requestUrl` throws; 0 when nothing came back. */
+/** The status in what `requestUrl` throws; 0 when nothing came back, nothing when a reply came that could not be read. */
 export function statusIn(error: unknown): number | undefined {
     const status = (error as { status?: unknown } | null)?.status;
     if (typeof status === 'number') return status;
-    return error instanceof SyntaxError ? undefined : 0;
+    return error instanceof SyntaxError || error instanceof TypeError ? undefined : 0;
+}
+
+/** The company's own words in a refusal. A gateway answers with a page of its own, and reading that as JSON throws. */
+export function refusalText<T>(response: { status: number; json: T }, words: (body: T) => unknown): string {
+    try {
+        const text = words(response.json);
+        if (typeof text === 'string' && text) return text;
+    } catch { /* not JSON: the status says enough */ }
+    return `HTTP ${response.status}`;
 }
 
 /**

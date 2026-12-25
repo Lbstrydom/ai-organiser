@@ -118,8 +118,10 @@ describe('help me choose', () => {
         Platform.isMobile = true;
         const ui = await open();
         await ui.press(help.door);
+        for (const job of ['youtube', 'pdf'] as const) Array.from(ui.modal.contentEl.querySelectorAll('label')).find((l) => l.textContent === en.aiJobs.names[job])?.querySelector('input')?.click();
         await ui.press(help.next);
         expect(ui.buttons()[0]).toContain(help.oneKey.split('{')[0]);
+        expect(ui.buttons()[0]).toContain('Gemini (Google)');
         expect(ui.find(help.here)).toBeUndefined();
     });
 });

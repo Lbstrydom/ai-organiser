@@ -110,6 +110,7 @@ const sameUse = (a: AiUse | undefined, b: AiUse | undefined): boolean =>
 /** Store exactly this proposal, unless something it was made for has changed, and keep what the AI said. Never rejects. */
 export async function applyWay(plugin: AIOrganiserPlugin, proposal: Proposal): Promise<Result<void>> {
     const { job, set, secrets, was, use, told } = proposal;
+    if (told === 'key-refused') return err('ai-key-refused');
     const stored = await storeTogether(plugin, async () => {
         if (use && !sameUse(use, (await askOf(asIf(plugin, set, secrets), job))?.use)) return err('ai-settings-changed');
         return ok({ set, secrets, was });

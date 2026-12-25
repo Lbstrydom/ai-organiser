@@ -61,8 +61,8 @@ describe('ways on', () => {
         expect(shown('read-aloud', withKeys('claude', 'claude'), ['read-aloud', 'youtube'])[0]).toBe('key gemini');
         expect(shown('read-aloud', withKeys('claude', 'claude'), ['read-aloud', 'recordings'])[0]).toBe('key openai');
     });
-    it('a job that failed offers the others, and leaving it out is no answer', () => {
-        expect(shown('recordings', withKeys('openai', 'openai'), undefined, ['recordings'])).toEqual(['key groq']);
+    it('a job that failed offers another key of the same company, then the others, and leaving it out is no answer', () => {
+        expect(shown('recordings', withKeys('openai', 'openai'), undefined, ['recordings'])).toEqual(['key openai', 'key groq']);
     });
     it('search can also stay on this computer', () => {
         expect(shown('search', withKeys('claude', 'claude'))).toContain('here');

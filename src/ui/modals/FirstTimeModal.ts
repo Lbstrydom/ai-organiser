@@ -449,7 +449,7 @@ export class FirstTimeModal extends Modal {
         const choose = (): void => openVaultFilePicker(this.app, {
             predicate: (file) => file.extension === 'md', placeholder: this.t.chooseNote, onChoose: (file) => { void this.summarise(file, home); },
         });
-        if (note) this.door(this.t.summarise, `${this.t.summariseNote.replace('{note}', note.basename)} ${this.whereTo()}`, () => { void this.summarise(note, home); }, true);
+        if (note) this.door(this.t.summarise, `${this.t.summariseNote.replace('{note}', () => note.basename)} ${this.whereTo()}`, () => { void this.summarise(note, home); }, true);
         this.door(this.t.chooseNote, note ? this.t.chooseNoteDesc : `${this.t.chooseNoteDesc} ${this.whereTo()}`, choose, !note && !written);
         if (home) {
             this.button(this.t.useOther, () => this.showDoors());
@@ -516,6 +516,6 @@ export class FirstTimeModal extends Modal {
             return;
         }
         const next = (Platform.isMobile ? this.t.nextTimePhone : this.t.nextTime).replace('{action}', actionName(this.plugin.t, 'smart-summarize'));
-        this.say(inserted ? `${this.t.inserted.replace('{note}', note.basename)} ${next}` : next, inserted ? 'good' : '');
+        this.say(inserted ? `${this.t.inserted.replace('{note}', () => note.basename)} ${next}` : next, inserted ? 'good' : '');
     }
 }

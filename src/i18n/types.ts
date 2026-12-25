@@ -6574,6 +6574,7 @@ export interface Translations {
         wayStopDesc: string;
         wayUse: string;
         wayKey: string;
+        wayKeyNew: string;
         wayKeyOnlyThis: string;
         alsoDoes: string;
         others: string;

@@ -60,6 +60,12 @@ export function waysOn(line: JobLine, facts: AiFacts, lines: readonly JobLine[])
     }
     // The main AI does these itself.
     if (job === 'text' || job === 'pictures') return isOpen(line) ? [...ways, { kind: 'main' }] : ways;
+    // The key that is there was refused, or has no credit: another one of the same company comes first.
+    if (state === 'failed' && now && now !== 'azure') {
+        if (now.company === facts.cloud && job === 'pdf') ways.push({ kind: 'main' });
+        else if (now.takes === 'key' || now.takes === 'main-key' || now.takes === 'own-key') ways.push({ kind: 'key', way: now });
+    }
+    if (state === 'failed' && now === 'azure') ways.push({ kind: 'it' });
     if (job === 'page-pictures') return isOpen(line) ? [...ways, { kind: 'page-pictures' }, { kind: 'leave' }] : ways;
 
     const takesKey = (way: AiWay): boolean => way !== now && (way.takes === 'key' || way.takes === 'main-key' || way.takes === 'own-key');
@@ -84,12 +90,12 @@ const PART: Partial<Record<AiJobId, ItPart>> = {
 
 /** Everything that is missing in Azure and that IT can add, each once. */
 export function partsForIt(lines: readonly JobLine[], facts: AiFacts): ItPart[] {
-    const parts = lines.filter((line) => waysOn(line, facts, lines).some((way) => way.kind === 'it')).map((line) => PART[line.job]);
+    const parts = lines.filter((line) => !line.answer.now && waysOn(line, facts, lines).some((way) => way.kind === 'it')).map((line) => PART[line.job]);
     return [...new Set(parts.filter((part): part is ItPart => part !== undefined))];
 }
 
 /** The jobs that somebody who has no AI yet can tick. */
-export const START_JOBS = ['text', 'pictures', 'recordings', 'youtube', 'search', 'read-aloud', 'web-research'] as const satisfies readonly AiJobId[];
+export const START_JOBS = ['text', 'pictures', 'pdf', 'recordings', 'youtube', 'search', 'read-aloud', 'web-research'] as const satisfies readonly AiJobId[];
 /** Companies whose key a new person can get in a few minutes. */
 export const START_COMPANIES = ['gemini', 'openai', 'claude'] as const;
 export type StartCompany = (typeof START_COMPANIES)[number];

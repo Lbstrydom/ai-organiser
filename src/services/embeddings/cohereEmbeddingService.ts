@@ -9,7 +9,7 @@ import {
     EmbeddingResult,
     BatchEmbeddingResult,
     EmbeddingModelInfo,
-    statusIn
+    refusalText, statusIn
 } from './types';
 import { logger } from '../../utils/logger';
 
@@ -76,7 +76,7 @@ export class CohereEmbeddingService implements IEmbeddingService {
             const response = await requestUrl(requestParams);
 
             if (response.status !== 200) {
-                const error = response.json?.message || `HTTP ${response.status}`;
+                const error = refusalText(response, (body) => body?.message);
                 return { success: false, error, status: response.status };
             }
 
@@ -136,7 +136,7 @@ export class CohereEmbeddingService implements IEmbeddingService {
                 const response = await requestUrl(requestParams);
 
                 if (response.status !== 200) {
-                    const error = response.json?.message || `HTTP ${response.status}`;
+                    const error = refusalText(response, (body) => body?.message);
                     return { success: false, error };
                 }
 

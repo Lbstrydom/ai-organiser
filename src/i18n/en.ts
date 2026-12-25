@@ -7416,6 +7416,7 @@ export const en: Translations = {
         wayStopDesc: "The key stays stored.",
         wayUse: "Use your key from {company}",
         wayKey: "Add a key from {company}",
+        wayKeyNew: "Enter another key from {company}",
         wayKeyOnlyThis: "Add a key from {company}, only for this",
         alsoDoes: "The same key also does: {jobs}.",
         others: "Another company",

@@ -369,6 +369,7 @@ async function callGeminiWithVideo(
         throw: false
     });
 
+    void responsePromise.catch(() => heard(use, 'no-connection'));
     const response = await Promise.race([responsePromise, timeoutPromise]);
 
     if (response.status < 200 || response.status >= 300) {
