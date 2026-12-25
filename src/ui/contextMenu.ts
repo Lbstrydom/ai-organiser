@@ -67,7 +67,7 @@ function quickPeekContribution(plugin: AIOrganiserPlugin, editor: Editor, file: 
     const lines = Array.from({ length: last - first + 1 }, (_, i) => editor.getLine(first - 1 + i)).join('\n');
     const sources = getQuickPeekSources(detectEmbeddedContent(plugin.app, lines, file ?? undefined)).map((src) => ({ ...src, lineNumber: src.lineNumber + first - 1 }));
     if (sources.length === 0) return [];
-    return [{ id: 'quick-peek', title: plugin.t.contextMenu.quickPeek || 'Quick peek', icon: 'zap', run: () => quickPeekFromSelection(plugin, editor, sources) }];
+    return [{ id: 'quick-peek', title: plugin.t.contextMenu.quickPeek, icon: 'zap', run: () => quickPeekFromSelection(plugin, editor, sources) }];
 }
 
 /**

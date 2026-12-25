@@ -9,7 +9,7 @@
  */
 import { ACTIONS_HEADING, MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
 import {
-    DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, ACTIONS_GUIDANCE, NO_ACTIONS, NO_OWNER, fencedLines, layoutEvidence, sectionEnd,
+    DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, NO_ACTIONS, NO_OWNER, fencedLines, isActionsGuidance, layoutEvidence, sectionEnd,
 } from './meetingNoteFormat';
 import { ownerKindOf } from './meetingActions';
 
@@ -178,7 +178,7 @@ export function toOrderTwo(text: string, myNames: readonly string[], from: strin
     const mine = !name || kept.length === 0 ? kept : [`<!-- aio-own-name ${name} -->`, ...kept];
     // A line under no name needs an owner as much as one under "No owner yet"
     const above = fencedLines(groups[0].lines);
-    const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || (l.trim() !== NO_ACTIONS && l.trim() !== ACTIONS_GUIDANCE)));
+    const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || (l.trim() !== NO_ACTIONS && !isActionsGuidance(l.trim()))));
     const unowned = trimmed([...loose, '', ...bare(named.filter(nobody))]);
     const others = trimmed(whole(named.filter((g) => !own(g) && !also(g) && !nobody(g))));
 

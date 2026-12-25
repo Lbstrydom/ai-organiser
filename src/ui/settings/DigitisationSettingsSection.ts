@@ -11,8 +11,7 @@ export class DigitisationSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.settings.digitisation;
 
         // Section header
-        this.createSectionHeader(
-            t?.title || 'Smart digitisation',
+        this.createSectionHeader(this.plugin.t.features.digitisation.label,
             'sparkles',
             2
         );

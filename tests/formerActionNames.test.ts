@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import former from './fixtures/former-action-names.json';
 import { en } from '../src/i18n/en';
-import { ACTION_BY_ID, actionName } from '../src/core/actionRegistry';
+import { ACTIONS, ACTION_BY_ID, actionName } from '../src/core/actionRegistry';
 import { foundAs, prepareActionSearch, searchActions } from '../src/ui/modals/commandPickerViewModel';
 import type { WindowModel } from '../src/ui/fullWindow/windowModel';
 import { stringLeaves } from '../src/utils/smallHelpers';
@@ -39,12 +39,19 @@ describe('the names of before', () => {
 describe('no text sends a person to a name that is gone', () => {
     const now = new Set(Object.values(en.commands).map((n) => n.toLowerCase()));
     const gone = names.filter(([id, name]) => name.toLowerCase() !== actionName(en, id).toLowerCase() && name.split(' ').length > 1 && !now.has(name.toLowerCase()));
-    /** Texts that hold the words for another reason. */
-    const MEANT_ELSE: readonly string[] = [];
+    /** Ordinary words for a thing, also after the action got another name */
+    const ORDINARY = ['Newsletter audio', 'Fetch newsletters', 'Set up Google Tasks'];
 
     it('an old name of two words or more is nowhere', () => {
-        const texts = stringLeaves(en).filter((s) => !MEANT_ELSE.includes(s));
-        const found = gone.flatMap(([, name]) => texts.filter((s) => s.toLowerCase().includes(name.toLowerCase())).map((s) => `${name}  <-  ${s.slice(0, 160)}`));
+        // The settings search holds the old names on purpose
+        const texts = stringLeaves({ ...en, settingsSearch: null });
+        const found = gone.filter(([, name]) => !ORDINARY.includes(name)).flatMap(([, name]) => texts.filter((s) => s.toLowerCase().includes(name.toLowerCase())).map((s) => `${name}  <-  ${s.slice(0, 160)}`));
         expect(found).toEqual([]);
+    });
+
+    it('a set-up action is called after its feature', () => {
+        const pairs = ACTIONS.filter((a) => en.commands[a.labelKey].startsWith('Set up: ')).map((a) => [a.id, en.commands[a.labelKey], `Set up: ${en.features[a.feature].label}`]);
+        expect(pairs).toHaveLength(9);
+        for (const [id, name, expected] of pairs) expect(name, id).toBe(expected);
     });
 });

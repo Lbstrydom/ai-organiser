@@ -182,7 +182,7 @@ describe('activity summary', () => {
 describe('strings', () => {
   it('every capture string is sentence case (no Title Case Words in a label)', () => {
     const t = en.captureInbox;
-    const labels = [t.sectionTitle, t.setupButton, t.runNow, t.reviewButton, t.acceptText, t.runSweep, t.processNow, t.transcribeAnyway, t.processAgain];
+    const labels = [en.features['capture-inbox'].label, t.setupButton, t.runNow, t.reviewButton, t.acceptText, t.runSweep, t.processNow, t.transcribeAnyway, t.processAgain];
     for (const label of labels) {
       const words = label.replace(/\(.*\)/, '').split(' ').slice(1);
       expect(words.filter((w) => /^[A-Z][a-z]/.test(w)), label).toEqual([]);

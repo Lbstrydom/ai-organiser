@@ -26,7 +26,7 @@ export class VaultUpkeepSettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const c = t.vaultUpkeep;
         const s = this.plugin.settings;
-        this.createSectionHeader(c.sectionTitle, 'broom', 2);
+        this.createSectionHeader(this.plugin.t.features['vault-upkeep'].label, 'broom', 2);
 
         const folders = this.plugin.app.vault.getAllLoadedFiles().filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path);
         renderSetupStatusRow({

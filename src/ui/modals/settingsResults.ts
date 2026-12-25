@@ -3,10 +3,10 @@
  * the texts and the list of gone settings are those of the settings page, so both searches answer alike. Pure.
  */
 import type { Translations } from '../../i18n/types';
-import type { FeatureId } from '../../core/features';
+import { SECTION_FEATURE, type FeatureId } from '../../core/features';
 import { SETTINGS_PAGES, sectionsOf } from '../../core/settingsPlaces';
 import { foldWords, queryWords } from '../../core/actionSearch';
-import { goneLines, matchesQuery } from '../settings/settingsSearch';
+import { goneLines, matchesQuery, namesBefore } from '../settings/settingsSearch';
 import { sectionTexts } from '../settings/sectionTexts';
 import { SETTINGS_SECTIONS } from '../settings/settingsSections';
 
@@ -46,20 +46,24 @@ export interface SettingsResults { readonly rows: readonly SettingsRow[]; readon
 export function findSettings(t: Translations, query: string, isEnabled: (feature: FeatureId) => boolean, named: boolean, answered: ReadonlySet<FeatureId>): SettingsResults {
     // One or two letters are in nearly every text: that is not a search yet.
     if (query.trim().length < 3) return { rows: [], gone: [] };
+    const was = (text: string): string => namesBefore(t.settingsSearch.renamed, text);
     const sections = SETTINGS_PAGES.flatMap((page) => sectionsOf(page).flatMap((id) => {
         const feature = page.cards.find((card) => card.sections.includes(id))?.feature;
         const off = feature && !isEnabled(feature) ? feature : null;
         if (off && answered.has(off)) return [];
         const own = sectionTexts(t, id)?.texts ?? [];
-        return [{ id, title: SETTINGS_SECTIONS[id].title(t), own, texts: WORDS[id] ? [...own, WORDS[id]] : own, off }];
+        const title = SETTINGS_SECTIONS[id].title(t);
+        // The name a feature had before counts as its title
+        const old = t.settingsSearch.oldNames[SECTION_FEATURE[id]!] ?? was(title);
+        return [{ id, old, title, own, texts: WORDS[id] ? [...own, WORDS[id]] : own, off }];
     }));
-    const found = sections.filter((s) => matchesQuery([s.title], query) || (!named && s.texts.some((x) => matchesQuery([s.title, x], query))));
+    const found = sections.filter((s) => matchesQuery([s.title], query) || (s.old && matchesQuery([s.old], query)) || (!named && s.texts.some((x) => matchesQuery([s.title, x, was(x)], query))));
     // The page marks letters in a section the person sees; a row here needs a word that begins so ("ask" is not in "Tasks")
     const typed = queryWords(query);
     const begins = (texts: readonly string[]): boolean => { const words = foldWords(texts.join(' ')); return typed.every((w) => words.some((x) => x.startsWith(w))); };
-    const titled = (title: string): boolean => begins([title]);
-    const rows = found.filter((s) => begins([s.title, ...s.texts])).map(({ id, title, own, off }) => ({
-        id, title, off, titled: titled(title), text: titled(title) ? null : own.find((x) => begins([title, x])) ?? own.find((x) => matchesQuery([title, x], query)) ?? null,
+    const titled = (title: string, old: string): boolean => begins([title]) || begins([old]);
+    const rows = found.filter((s) => begins([s.title, s.old, ...s.texts, ...s.own.map(was)])).map(({ id, title, old, own, off }) => ({
+        id, title, off, titled: titled(title, old), text: titled(title, old) ? null : own.find((x) => begins([title, x, was(x)])) ?? own.find((x) => matchesQuery([title, x, was(x)], query)) ?? null,
     }));
     return { rows: [...rows.filter((r) => r.titled), ...rows.filter((r) => !r.titled)], gone: goneLines(t.settingsSearch.gone, query, named) };
 }

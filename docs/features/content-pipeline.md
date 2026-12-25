@@ -57,7 +57,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 - Display in export preview modal
 
 **Pending Integration** (`src/commands/integrationCommands.ts`):
-- "Resolve pending embeds" command extracts text from embedded docs
+- "Work in what I kept: first take the text out of its files" command extracts text from embedded docs
 - Replaces embed syntax with extracted content for review
 
 ### SOLID/DRY Patterns

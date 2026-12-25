@@ -26,7 +26,7 @@ export class KindleSettingsSection extends BaseSettingSection {
     async display(): Promise<void> {
         const t = this.plugin.t;
 
-        this.createSectionHeader(t.settings.kindle.title, 'book-open', 2);
+        this.createSectionHeader(this.plugin.t.features.kindle.label, 'book-open', 2);
 
         // Description with desktop-only badge when applicable
         const descText = Platform.isMobile

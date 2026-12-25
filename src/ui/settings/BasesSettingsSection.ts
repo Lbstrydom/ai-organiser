@@ -11,7 +11,7 @@ import { AiStatusMoveModal } from '../modals/AiStatusMoveModal';
 export class BasesSettingsSection extends BaseSettingSection {
     display(): void {
         // === Obsidian Bases (subsection under Integrations) ===
-        this.createSectionHeader(this.plugin.t.settings.bases.title, 'database', 2);
+        this.createSectionHeader(this.plugin.t.features.bases.label, 'database', 2);
 
         // Enable structured metadata
         new Setting(this.containerEl)

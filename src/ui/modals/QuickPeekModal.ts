@@ -117,7 +117,7 @@ export class QuickPeekModal extends Modal {
         this.contentEl.empty();
 
         // Title
-        this.titleEl.setText('Quick peek');
+        this.titleEl.setText(this.plugin.t.features['quick-peek'].label);
 
         if (this.phase !== 'done') {
             this.renderProgress();
@@ -179,7 +179,7 @@ export class QuickPeekModal extends Modal {
         if (allDone) {
             const footer = this.contentEl.createDiv({ cls: 'ai-organiser-quick-peek-footer' });
             new ButtonComponent(footer)
-                .setButtonText(t.commands.quickPeek + ' — Insert All')
+                .setButtonText(t.commands.quickPeekInsertAll)
                 .setCta()
                 .onClick(() => {
                     void this.insertAllPeeks();

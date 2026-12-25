@@ -5,7 +5,7 @@ import { addFolderPicker } from './components/FolderSuggest';
 export class SketchSettingsSection extends BaseSettingSection {
     display(): void {
         const t = this.plugin.t.settings.sketch;
-        this.createSectionHeader(t?.title || 'Sketch pad', 'pencil', 2);
+        this.createSectionHeader(this.plugin.t.features.sketch.label, 'pencil', 2);
 
         addFolderPicker(
             new Setting(this.containerEl)

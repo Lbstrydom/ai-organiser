@@ -64,7 +64,7 @@ export class CloudInventorySettingsSection extends BaseSettingSection {
         const t = this.plugin.t;
         const c = t.cloudInventory;
         const s = this.plugin.settings;
-        this.createSectionHeader(c.sectionTitle, 'cloud', 2);
+        this.createSectionHeader(this.plugin.t.features['cloud-inventory'].label, 'cloud', 2);
 
         renderSetupStatusRow({
             container: this.containerEl,

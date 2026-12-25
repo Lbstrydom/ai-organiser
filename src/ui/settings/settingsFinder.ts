@@ -2,8 +2,7 @@
  * The search of the settings: every row of the features that are on, by its own name; every feature that is off; and what the app decides itself now.
  * The rows are read from the sections themselves, drawn once outside the page at the first letter and kept until a feature is switched.
  */
-import { FEATURE_BY_ID } from '../../core/features';
-import type { FeatureId } from '../../core/features';
+import { FEATURE_BY_ID, type FeatureId } from '../../core/features';
 import { SETTINGS_PAGES, sectionsOf, type SettingsPageId } from '../../core/settingsPlaces';
 import type AIOrganiserPlugin from '../../main';
 import { isFeatureEnabled } from '../../services/featureService';
@@ -12,7 +11,7 @@ import { logger } from '../../utils/logger';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { sectionTexts } from './sectionTexts';
 import { drawDoor, drawSection } from './settingsParts';
-import { findLines, goneLines, type SearchEntry } from './settingsSearch';
+import { findLines, goneLines, namesBefore, type SearchEntry } from './settingsSearch';
 import { SETTINGS_SECTIONS } from './settingsSections';
 
 export interface Place { page: SettingsPageId; section?: string; row?: string; feature?: FeatureId }
@@ -36,11 +35,11 @@ export async function settingsIndex(plugin: AIOrganiserPlugin, tab: AIOrganiserS
             const add = (row: string, texts: string[]): void => {
                 if (!row || seen.has(row)) return;
                 seen.add(row);
-                entries.push({ name: row, where, texts: [title, ...texts], page: page.id, section: id, row, feature });
+                entries.push({ name: row, where, texts: [title, namesBefore(t.settingsSearch.renamed, row), ...texts], page: page.id, section: id, row, feature });
             };
             // Not drawn a second time: it looks up every key and draws nothing before that.
             if (id === 'your-ai') { for (const job of Object.values(t.aiJobs.names)) add(job, []); continue; }
-            if (!feature || page.cards.some((card) => card.sections.length > 1 && card.sections.includes(id))) entries.push({ name: title, where: name, texts: [], page: page.id, section: id, feature });
+            if (!feature || page.cards.some((card) => card.sections.length > 1 && card.sections.includes(id))) entries.push({ name: title, where: name, texts: [namesBefore(t.settingsSearch.renamed, title)], page: page.id, section: id, feature });
             const el = await drawSection(plugin, tab, doc.createElement('div'), id, false);
             for (const row of Array.from(el.querySelectorAll('.setting-item'))) {
                 add(row.querySelector('.setting-item-name')?.textContent?.trim() ?? '', [row.querySelector('.setting-item-description')?.textContent ?? '']);
@@ -51,8 +50,8 @@ export async function settingsIndex(plugin: AIOrganiserPlugin, tab: AIOrganiserS
             const { label, desc: does } = t.features[feature];
             const wants = WANT_IDS.filter((id) => WANTS[id].features.includes(feature)).map((id) => t.settingsPages.wants.names[id]);
             // Its sections are not drawn: what they hold is read from the language file.
-            const rows = off ? sections.flatMap((id) => { const found = sectionTexts(t, id); return found ? [found.title, ...found.texts] : []; }) : [];
-            entries.push({ name: label, where: off ? `${name} · ${t.settingsPages.off}` : name, texts: [does, ...wants], loose: rows, page: page.id, feature });
+            const rows = off ? sections.flatMap((id) => { const found = sectionTexts(t, id); return found ? [found.title, ...found.texts.map((x) => `${x} ${namesBefore(t.settingsSearch.renamed, x)}`)] : []; }) : [];
+            entries.push({ name: label, where: off ? `${name} · ${t.settingsPages.off}` : name, texts: [does, t.settingsSearch.oldNames[feature] ?? '', ...wants], loose: rows, page: page.id, feature });
         }
     }
     const provider = t.features[FEATURE_BY_ID.provider.id];

@@ -31,4 +31,4 @@ export function menuNamesOf(t: Translations, id: string): string[] {
     return [...new Set(keys.filter((k): k is RowNameKey => !!k))].map((k) => t.pluginMenu.rows[k]);
 }
 /** Every action with a name of its own in a menu, for the tests. */
-export const NAMED_IDS: readonly string[] = [...new Set([...Object.keys(NAMES), ...Object.keys(BY_FACT), 'smart-tag'])];
+export const NAMED_IDS: readonly string[] = [...new Set([...Object.keys(NAMES), ...Object.keys(BY_FACT), 'smart-tag', 'make-google-task'])];

@@ -101,7 +101,7 @@ describe('Regenerate audio for today (the daily pipeline)', () => {
         await runRegenerateAudio(plugin({ newsletterAudioMode: mode }));
         expect(service.regenerateAudioForToday).not.toHaveBeenCalled();
         expect(notices.join(' ')).toContain('only applies to daily audio');
-        expect(notices.join(' ')).toContain('Open newsletter audio');
+        expect(notices.join(' ')).toContain('Open Listen to my newsletters');
         expect(notices.join(' ')).not.toContain('Switch audio delivery');
     });
 

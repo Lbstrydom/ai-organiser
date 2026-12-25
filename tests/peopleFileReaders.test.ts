@@ -76,7 +76,7 @@ const READERS: Record<string, Reader> = {
     'src/services/vector/vectorStoreService.ts': { count: 2, guarded: true },
     'src/services/visualEmbedding/visualIndexService.ts': { count: 1, guarded: true },
     'src/ui/coordinators/AudioAttachCoordinator.ts': { count: 1, why: AUDIO },
-    'src/ui/modals/CommandPickerModal.ts': { count: 2, why: 'asks only whether the vault has any note' },
+    'src/ui/modals/CommandPickerModal.ts': { count: 1, why: 'asks only whether the vault has any note' },
     'src/ui/modals/ExportModal.ts': { count: 1, guarded: true },
     'src/ui/modals/FlashcardExportModal.ts': { count: 2, guarded: true, other: 'lists documents and images only' },
     'src/ui/modals/GuidedJobModal.ts': { count: 1, why: AUDIO },

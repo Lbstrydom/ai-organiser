@@ -21,7 +21,7 @@ describe('storyboardToMarkdown', () => {
         const md = storyboardToMarkdown(storyboard);
         expect(md.split('\n')[0]).toBe('> **Thesis:** Growth was regionally concentrated');
         expect(md).not.toMatch(/^# /m);
-        expect(md).toContain('**Create slides from this outline**');
+        expect(md).toContain('**Make slides from this outline**');
         expect(md).not.toContain('comment:');
     });
 

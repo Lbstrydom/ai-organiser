@@ -100,7 +100,10 @@ export function layoutEvidence(text: string): Layout {
     const named = lines.flatMap((l, i) => (fenced[i] ? [] : [LAYOUT_MARKER.exec(l)?.[1]])).find(isStoredLayout);
     return named ?? 'classic';
 }
-export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
+export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review the actions.';
+/** As notes of earlier versions have it: read as the same line, never written again */
+const EARLIER_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
+export const isActionsGuidance = (line: string): boolean => line === ACTIONS_GUIDANCE || line === EARLIER_GUIDANCE;
 /** Under the heading of a lean note without actions */
 export const NO_ACTIONS = 'No actions.';
 

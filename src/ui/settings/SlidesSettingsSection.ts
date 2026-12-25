@@ -101,7 +101,7 @@ export class SlidesSettingsSection extends BaseSettingSection {
         const { containerEl, plugin } = this;
         const t = plugin.t;
         const chat = t.settings.aichat;
-        this.createSectionHeader(t.presentationModels.settingsTitle, 'presentation', 2);
+        this.createSectionHeader(this.plugin.t.features.presentation.label, 'presentation', 2);
         containerEl.createEl('p', { text: t.presentationModels.settingsDescription, cls: 'setting-item-description' });
 
         addFolderPicker(

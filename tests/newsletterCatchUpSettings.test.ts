@@ -122,7 +122,7 @@ describe('settings grouping', () => {
         expect(recorded.items[at].heading).toBe(true);
         expect(names().indexOf('Keep newsletters for')).toBe(at + 1);
         expect(names().indexOf('Auto-fetch')).toBeGreaterThan(at);
-        if (brief) expect(names().indexOf('Brief day cutoff')).toBeLessThan(at);
+        if (brief) expect(names().indexOf('A new day starts at')).toBeLessThan(at);
     });
 });
 
@@ -344,7 +344,7 @@ describe('settings structure', () => {
     it('the audio podcast description no longer carries the cutoff jargon, the cutoff explains itself', () => {
         render({ newsletterAudioMode: 'on-demand' });
         expect(find('Audio podcast')!.desc).not.toMatch(/schedule trigger/);
-        expect(find('Brief day cutoff')!.desc).toMatch(/does not schedule anything/);
+        expect(find('A new day starts at')!.desc).toMatch(/does not start anything/);
     });
 
     it('long-option dropdowns take a full row on a phone', () => {
