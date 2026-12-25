@@ -1,7 +1,7 @@
 /**
  * Set up the AI and make a first summary, in one window: which AI, its key (or the address from IT, or the program on this computer),
  * one check, one note. Opens once on a new install; later from Setup and tools, the settings, or Summarise without an AI.
- * What is typed here is stored only after it answered, or when the person keeps it untested.
+ * What is typed here is stored only after it answered, or when the person keeps it anyway.
  */
 import { App, ButtonComponent, DropdownComponent, Modal, Notice, Platform, Setting, TextComponent, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -198,7 +198,7 @@ export class FirstTimeModal extends Modal {
         }
         const name = this.nameOf(candidate.company);
         if (answered) this.showReady(this.t.answered.replace('{company}', name), false, 'good');
-        else this.showReady(this.t.untested, false);
+        else this.showReady(this.t.keptAnyway, false, 'bad');
     }
 
     // ── Which AI ─────────────────────────────────────────────────────────────
@@ -448,7 +448,7 @@ export class FirstTimeModal extends Modal {
     // ── The first summary ────────────────────────────────────────────────────
 
     /** An AI is there: try it on a note. `home` adds the other ways in, for somebody who comes back. */
-    private showReady(line: string, home: boolean, kind: '' | 'good' = ''): void {
+    private showReady(line: string, home: boolean, kind: '' | 'good' | 'bad' = ''): void {
         this.view(home ? this.t.homeTitle : this.t.title, () => {
             this.say(line, kind);
             const run = this.begin();

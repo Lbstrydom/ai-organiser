@@ -109,7 +109,7 @@ import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
 import { reconcileCloudEndpoint } from './services/adapters/providerRegistry';
 import { PLUGIN_SECRET_IDS } from './core/secretIds';
-import { AiHeardStore, HEARD_KEY, listenToAi } from './services/aiHeard';
+import { AiHeardStore, HEARD_KEY, listenToAi, NO_ANSWER_KEY } from './services/aiHeard';
 import { getAzureApiKey, getEmbeddingApiKey, labelKeys, resolveEndpoint, resolvePlainTextKey } from './services/apiKeyHelpers';
 import { embeddingUnavailableText } from './services/embeddings/embeddingUnavailable';
 import { isAzureMode, getOpenAIEmbeddingsEndpoint } from './services/azure/endpointResolver';
@@ -235,6 +235,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** What every AI answered the last time, on this device. */
     public readonly aiHeard = new AiHeardStore({
         load: () => this.app.loadLocalStorage(HEARD_KEY) as unknown, save: (value) => this.app.saveLocalStorage(HEARD_KEY, value),
+    }, Date.now, {
+        load: () => this.app.loadLocalStorage(NO_ANSWER_KEY) as unknown, save: (value) => this.app.saveLocalStorage(NO_ANSWER_KEY, value),
     });
     public basesService: BasesService;
     public embeddingService: IEmbeddingService | null = null;
@@ -2135,7 +2137,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     public onunload(): void {
-        this.aiRetest.stop();
+        void this.aiRetest.stop();
         this.livePacks?.stop();
         this.claudeImport?.stop();
         this.laterReturn?.stop();

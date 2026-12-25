@@ -19,6 +19,7 @@ vi.mock('../src/services/pluginLifecycle', () => ({ reloadSelf }));
 const w = en.settingsPages.wants;
 const flush = async (): Promise<void> => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
 
+let heard: { at: number; failure?: string } | null = null;
 async function open(over: Partial<AIOrganiserSettings> = {}, also?: ReadonlySet<WantId>) {
     document.body.replaceChildren();
     const settings = makeFullSettings({ cloudServiceType: 'claude', cloudApiKey: 'k' });
@@ -27,6 +28,7 @@ async function open(over: Partial<AIOrganiserSettings> = {}, also?: ReadonlySet<
     const app = { vault: {}, workspace: {} };
     const plugin = asPlugin({
         app, settings, t: en, manifest: { id: 'ai-organiser' }, secretStorageService: person({ settings }).secretStorageService,
+        aiHeard: { of: async () => heard, unclearOf: async () => null },
         saveSettings: vi.fn(async () => {}), applyFeatureFlags: vi.fn(async (flags: AIOrganiserSettings['featureFlags']) => { settings.featureFlags = flags; }),
     });
     const modal = new WantListModal(app as never, plugin, also);
@@ -39,9 +41,16 @@ async function open(over: Partial<AIOrganiserSettings> = {}, also?: ReadonlySet<
     return { modal, plugin, settings, label, tick, main, press };
 }
 
-beforeEach(() => { installObsidianDomShims(); Platform.isMobile = false; vi.clearAllMocks(); });
+beforeEach(() => { heard = null; installObsidianDomShims(); Platform.isMobile = false; vi.clearAllMocks(); });
 
 describe('the ticks', () => {
+    it('something that is set up and did not work says so, with what to do', async () => {
+        heard = { at: Date.now(), failure: 'no-credit' };
+        const ui = await open();
+        const text = ui.label('pdf').textContent;
+        expect(text).toContain(en.yourAi.failedToday);
+        expect(text).toContain(en.guidance['ai-no-credit'].nextStep);
+    });
     it('a new user sees none set, and beside each what it needs with the key that is there', async () => {
         const ui = await open();
         expect(ui.modal.contentEl.querySelectorAll('input:checked')).toHaveLength(0);

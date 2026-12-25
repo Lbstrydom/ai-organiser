@@ -9,11 +9,12 @@ vi.mock('obsidian', async () => {
 
 import { PLUGIN_SECRET_IDS as OWN, PROVIDER_TO_SECRET_ID } from '../src/core/secretIds';
 import type { FeatureId } from '../src/core/features';
+import type AIOrganiserPlugin from '../src/main';
 import { en } from '../src/i18n/en';
 import type { AiJobId } from '../src/services/aiJobs';
 import type { AIOrganiserSettingTab } from '../src/ui/settings/AIOrganiserSettingTab';
 import { newYourAiMemory, YourAiSection } from '../src/ui/settings/YourAiSection';
-import { good, reply, type Sent } from './helpers/aiServer';
+import { bodyText, good, reply, type Sent } from './helpers/aiServer';
 import { AZURE, AZURE_KEYS, keyOf, own, started, type Person } from './helpers/aiPerson';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 
@@ -32,16 +33,18 @@ beforeEach(() => {
     http.mockImplementation(async (req: Sent & { throw?: boolean }) => reply(status === 200 ? good(req) : { status, text: '{"error":{"message":"no"}}' }, req));
 });
 
-async function open(who: Person) {
-    const plugin = await started({ ...who, settings: { featureFlags: FLAGS as never, ...who.settings } });
+/** `auto`: as in the settings, where what has no result is tested by itself. Without it, only clicks send something. */
+async function open(who: Person, { auto = false, only = undefined as AiJobId[] | undefined, plugin: there = undefined as AIOrganiserPlugin | undefined } = {}) {
+    const plugin = there ?? await started({ ...who, settings: { featureFlags: FLAGS as never, ...who.settings } });
     const page = document.body.appendChild(document.createElement('div'));
     const tab = { yourAi: newYourAiMemory(), reveal: vi.fn(), display: vi.fn() };
-    const draw = (): void => { page.replaceChildren(); new YourAiSection(plugin, page, tab as unknown as AIOrganiserSettingTab).display(); };
+    const draw = (): void => { page.replaceChildren(); new YourAiSection(plugin, page, tab as unknown as AIOrganiserSettingTab, only).display(); };
+    const close = auto ? plugin.aiRetest.open((run) => tab.yourAi.retested?.(run), document) : (): void => undefined;
     tab.display.mockImplementation(draw);
     draw();
     await flush();
     const ui = {
-        plugin, tab,
+        plugin, tab, close,
         text: () => page.textContent ?? '',
         row: (job: AiJobId): HTMLElement => {
             const row = Array.from(page.querySelectorAll<HTMLElement>('.ai-organiser-your-ai-job')).find((r) => r.querySelector('span')?.textContent === names[job]);
@@ -71,8 +74,8 @@ describe('what a line says', () => {
     it('only the jobs of features that are on, and nothing is called working before it worked', async () => {
         const ui = await open(GEMINI);
         expect(() => ui.row('web-research')).toThrow();
-        expect(ui.state('text')).toBe(`?${t.untested}. ${t.by.replace('{company}', 'Gemini (Google)')}`);
-        expect(ui.state('pictures')).toContain(t.untested);
+        expect(ui.state('text')).toBe(`${t.setUpOnly} ${t.by.replace('{company}', 'Gemini (Google)')}`);
+        expect(ui.state('pictures')).toContain(t.setUpOnly);
         expect(ui.state('recordings')).toContain(t.missing);
         expect(ui.text()).not.toContain('✓');
         expect(http).not.toHaveBeenCalled();
@@ -83,8 +86,8 @@ describe('what a line says', () => {
         await vi.waitFor(() => expect(ui.state('text')).toContain(`✓${t.workedToday}`));
         await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
         for (const job of ['search', 'pictures', 'pdf', 'youtube', 'read-aloud'] as const) expect(ui.state(job)).toContain(t.workedToday);
-        expect(ui.text()).not.toContain(t.untested);
-        expect(ui.text()).not.toContain(t.noResult);
+        expect(ui.text()).not.toContain(t.setUpOnly);
+        expect(ui.text()).not.toContain(t.noAnswer);
         expect(ui.state('recordings')).toContain(t.missing);
     });
     it('a refused key: the reason and what to do', async () => {
@@ -107,14 +110,14 @@ describe('what a line says', () => {
         expect(ui.text()).not.toContain(t.missing);
         ui.plugin.secretStorageService.getSecret = getSecret;
         await ui.press(t.tryAgain);
-        expect(ui.state('text')).toContain(t.untested);
+        expect(ui.state('text')).toContain(t.setUpOnly);
     });
     it('an own test for a line that is not tested, and only for that job', async () => {
         const ui = await open(GEMINI);
         await ui.press(t.test, ui.row('pictures'));
         await vi.waitFor(() => expect(ui.state('pictures')).toContain(t.workedToday));
         expect(http).toHaveBeenCalledTimes(1);
-        expect(ui.state('pdf')).toContain(t.untested);
+        expect(ui.state('pdf')).toContain(t.setUpOnly);
         expect(ui.find(t.test, ui.row('pictures'))).toBeUndefined();
         expect(document.activeElement?.closest('.ai-organiser-your-ai-job')).toBe(ui.row('pictures'));
     });
@@ -146,13 +149,13 @@ describe('what a line says', () => {
         });
         it('named and tested, and it cannot: said, and it can be tested again', async () => {
             const ui = await open({ settings: { ...AZURE, featureFlags: flags, azureCapabilities: { 'visual-embeddings': { mode: 'azure', deployment: 'embed-x' } } }, secrets: AZURE_KEYS });
-            expect(ui.state('page-pictures')).toContain(t.untested);
+            expect(ui.state('page-pictures')).toContain(t.setUpOnly);
             status = 400;
             await ui.press(t.test, ui.row('page-pictures'));
             await vi.waitFor(() => expect(ui.state('page-pictures')).toContain(`✗${t.failedToday}`));
             expect(ui.plugin.settings.azureVisualImageProbe?.status).toBe('unsupported');
             status = 200;
-            await ui.press(t.test, ui.row('page-pictures'));
+            await ui.press(t.testAgain, ui.row('page-pictures'));
             await vi.waitFor(() => expect(ui.state('page-pictures')).toContain(`✓${t.workedToday}`));
         });
     });
@@ -167,6 +170,77 @@ describe('what a line says', () => {
     });
 });
 
+describe('opening the page', () => {
+    const done = (ui: Awaited<ReturnType<typeof open>>) => vi.waitFor(() => { expect(ui.text()).toContain(t.workedToday); expect(ui.text()).not.toContain(t.checking); });
+    it('tests what is set up and has no result, once; the next time nothing is sent', async () => {
+        const ui = await open(GEMINI, { auto: true });
+        await done(ui);
+        for (const job of ['text', 'search', 'pictures', 'pdf', 'youtube', 'read-aloud'] as const) expect(ui.state(job)).toContain(t.workedToday);
+        expect(ui.state('recordings')).toContain(t.missing);
+        expect(ui.text()).not.toContain('?A'); // no sign that asks
+        const hosts = new Set(http.mock.calls.map(([req]) => new URL((req as Sent).url).host));
+        expect(hosts).toEqual(new Set(['generativelanguage.googleapis.com']));
+        http.mockClear();
+        ui.tab.display();
+        await flush();
+        ui.close();
+        const again = await open(GEMINI, { auto: true, plugin: ui.plugin });
+        expect(again.state('text')).toContain(t.workedToday);
+        expect(http).not.toHaveBeenCalled();
+    });
+    it('while it runs each line says so, and two redraws at once send it once', async () => {
+        let go = (): void => undefined;
+        const gate = new Promise<void>((resolve) => { go = resolve; });
+        const answer = http.getMockImplementation() as (r: unknown) => Promise<unknown>;
+        http.mockImplementation(async (r: unknown) => { await gate; return answer(r); });
+        const ui = await open(GEMINI, { auto: true });
+        ui.tab.display();
+        ui.tab.display();
+        await flush();
+        expect(ui.state('text')).toBe(t.checking);
+        go();
+        await done(ui);
+        const texts = http.mock.calls.map(([req]) => bodyText(req as Sent));
+        expect(new Set(texts).size).toBe(texts.length);
+    });
+    it('no answer: said in words with "Test again", and not sent again without a click, also after a restart', async () => {
+        status = 503;
+        const ui = await open(GEMINI, { auto: true });
+        await vi.waitFor(() => expect(ui.state('pictures')).toContain(en.guidance['ai-busy'].message));
+        await vi.waitFor(() => expect(ui.text()).not.toContain(t.checking));
+        expect(ui.state('pictures').startsWith(t.noAnswer)).toBe(true);
+        expect(ui.text()).not.toMatch(/✓/);
+        ui.close();
+        http.mockClear();
+        status = 200;
+        const again = await open(GEMINI, { auto: true, plugin: ui.plugin });
+        expect(http).not.toHaveBeenCalled();
+        await again.press(t.testAgain, again.row('pictures'));
+        await vi.waitFor(() => expect(again.state('pictures')).toContain(t.workedToday));
+        expect(http).toHaveBeenCalledTimes(1);
+    });
+    it('stopped: it stays stopped', async () => {
+        http.mockImplementation(() => new Promise(() => undefined));
+        const ui = await open(GEMINI, { auto: true });
+        await vi.waitFor(() => expect(http).toHaveBeenCalled());
+        await ui.press(t.stop);
+        await vi.waitFor(() => expect(ui.state('text')).toContain(en.guidance['ai-test-stopped'].message));
+        http.mockClear();
+        ui.tab.display();
+        await flush();
+        expect(http).not.toHaveBeenCalled();
+    });
+    it('leaving at once does not lose the tests; the page of a place sends nothing', async () => {
+        const ui = await open(GEMINI, { auto: true });
+        ui.close();
+        await vi.waitFor(() => expect(ui.plugin.aiRetest.now).toBeNull());
+        http.mockClear();
+        const place = await open({ settings: { cloudServiceType: 'openai' }, secrets: keyOf('openai') }, { auto: true, only: ['text', 'pdf'] });
+        expect(place.state('text')).toContain(t.setUpOnly);
+        expect(http).not.toHaveBeenCalled();
+    });
+});
+
 describe('a key that is missing', () => {
     it('is entered at the job, asked, stored and used; the same key does the others too', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude', embeddingProvider: 'openai' }, secrets: keyOf('claude') });
@@ -178,7 +252,7 @@ describe('a key that is missing', () => {
         await ui.press(t.checkAndUse, ui.row('recordings'));
         await vi.waitFor(() => expect(ui.state('recordings')).toContain(t.workedToday));
         expect(await ui.plugin.secretStorageService.getSecret(PROVIDER_TO_SECRET_ID.openai as string)).toBe('sk-new');
-        expect(ui.state('search')).toContain(t.untested);
+        expect(ui.state('search')).toContain(t.setUpOnly);
         expect(document.activeElement?.closest('.ai-organiser-your-ai-job')).toBe(ui.row('recordings'));
     });
     it('a refused key is not stored and stays in the field; another failure can be kept, and is never called working', async () => {
@@ -188,14 +262,14 @@ describe('a key that is missing', () => {
         status = 401;
         await ui.press(t.checkAndUse, ui.row('recordings'));
         await vi.waitFor(() => expect(ui.row('recordings').textContent).toContain(en.guidance['ai-key-refused'].message));
-        expect(ui.find(t.keepUntested)).toBeUndefined();
+        expect(ui.find(t.keepAnyway)).toBeUndefined();
         expect(ui.row('recordings').querySelector('input')?.value).toBe('sk-new');
         expect(await ui.plugin.secretStorageService.getSecret(PROVIDER_TO_SECRET_ID.openai as string)).toBeNull();
         status = 503;
         await ui.press(t.checkAndUse, ui.row('recordings'));
-        await vi.waitFor(() => expect(ui.find(t.keepUntested)).toBeDefined());
-        await ui.press(t.keepUntested);
-        await vi.waitFor(() => expect(ui.state('recordings')).toBe(`?${t.noResult} ${en.guidance['ai-busy'].message} ${en.guidance['ai-busy'].nextStep}`));
+        await vi.waitFor(() => expect(ui.find(t.keepAnyway)).toBeDefined());
+        await ui.press(t.keepAnyway);
+        await vi.waitFor(() => expect(ui.state('recordings')).toBe(`${t.noAnswer} ${en.guidance['ai-busy'].message} ${en.guidance['ai-busy'].nextStep}`));
     });
     it('leaving the page while a key is asked stores nothing', async () => {
         const ui = await open({ settings: { cloudServiceType: 'claude' }, secrets: keyOf('claude') });

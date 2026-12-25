@@ -1,5 +1,5 @@
 /**
- * Testing what was just set up: when a key or a setting changes what does a job, that job is tested straight away.
+ * Testing what is set up, without a click: when a key or a setting changes what does a job, and once for what has no result on this device.
  *
  * It compares what every job uses, so no field has to ask for a test and a new setting is covered by itself. Only while the settings or the
  * set-up window are open, only for features that are on, and never while somebody is typing: half an address would get the key.
@@ -9,11 +9,14 @@ import { logger } from '../utils/logger';
 import { askOf, checkJobs } from './aiCheck';
 import type { AiUse } from './aiHeard';
 import { AI_JOBS, JOB_FEATURES, type AiJobId } from './aiJobs';
+import { lookAtAi } from './aiLines';
 import { isFeatureEnabled } from './featureService';
 
-/** The tests of one change. The same object from the first news to the last. */
+/** The tests of one change, or the first tests of what is set up. The same object from the first news to the last. */
 export interface Retest {
     readonly jobs: readonly AiJobId[];
+    /** The ones that somebody just changed: said beside the row that was changed. */
+    readonly changed: readonly AiJobId[];
     /** Not answered yet. */
     readonly waiting: Set<AiJobId>;
 }
@@ -39,6 +42,8 @@ export class AiRetest {
     private wanted = false;
     private doc: Document | null = null;
     private run: { abort: AbortController; news: Retest } | null = null;
+    /** The latest tests, down to the note of the last answer. */
+    private ended: Promise<void> = Promise.resolve();
     /** One comparison after the other, so that no change is seen twice or missed. */
     private queue: Promise<void> = Promise.resolve();
 
@@ -72,14 +77,27 @@ export class AiRetest {
         this.wait();
     }
 
+    /** "Your AI" is open: what is set up and was never tested as it is now is tested, once. While other tests run nothing starts; the page looks again when they end. */
+    first(): void {
+        this.queue = this.queue.then(async () => {
+            if (this.run || this.listeners.size === 0) return;
+            await this.ended;
+            const look = await lookAtAi(this.plugin);
+            const lines = look?.lines.filter((line) => line.toTest) ?? [];
+            if (lines.length > 0 && this.listeners.size > 0) this.start(lines.map((line) => line.job), [], new Set(lines.map((line) => line.job)));
+        }).catch((error: unknown) => logger.error('AI', 'What is set up could not be tested', error));
+    }
+
     /** What is being tested now, for a page that is drawn meanwhile. */
     get now(): Retest | null {
         return this.run?.news ?? null;
     }
 
-    stop(): void {
+    /** Resolves when nothing of it is still being noted. */
+    stop(): Promise<void> {
         this.run?.abort.abort();
         this.run = null;
+        return this.ended;
     }
 
     private readonly onInput = (event: Event): void => {
@@ -142,16 +160,22 @@ export class AiRetest {
             if (!heard || Date.now() - heard.at > JUST_NOW_MS) waiting.add(job);
         }
         if (waiting.size === 0) return;
-        this.stop();
-        const run = { abort: new AbortController(), news: { jobs: all, waiting } };
+        const earlier = this.run?.news.changed ?? [];
+        this.start(all, all.filter((job) => jobs.includes(job) || earlier.includes(job)), waiting);
+    }
+
+    private start(jobs: readonly AiJobId[], changed: readonly AiJobId[], waiting: Set<AiJobId>): void {
+        void this.stop();
+        const run = { abort: new AbortController(), news: { jobs, changed, waiting } };
         this.run = run;
         const tell = (): void => { if (this.run === run) for (const listener of this.listeners) listener(run.news); };
         tell();
         // Not waited for: the next change must be able to end it.
-        void checkJobs(this.plugin, [...waiting], run.abort.signal, (job) => { waiting.delete(job); tell(); }).then(() => {
+        this.ended = checkJobs(this.plugin, [...waiting], run.abort.signal, (job) => { waiting.delete(job); tell(); }).then(() => {
+            if (this.run !== run) return;
+            this.run = null;
             waiting.clear();
-            tell();
-            if (this.run === run) this.run = null;
+            for (const listener of this.listeners) listener(run.news);
         }).catch((error: unknown) => logger.error('AI', 'What changed could not be tested', error));
     }
 

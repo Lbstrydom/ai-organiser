@@ -6,15 +6,15 @@ import type { AiFailure } from './aiFailure';
 import type { Heard } from './aiHeard';
 import { azurePartOf, waysFor, type AiFacts, type AiJobAnswer, type AiJobId, type AiWay } from './aiJobs';
 
-/** `failed` was asked and did not do it; `untested` everything is filled in; `impossible` the company's Azure cannot do it, and IT cannot add it. */
-export type JobState = 'worked' | 'failed' | 'untested' | 'missing' | 'impossible' | 'left-out';
+/** `failed` was asked and did not do it; `no-answer` everything is filled in, and no test has said anything about it yet; `impossible` the company's Azure cannot do it, and IT cannot add it. */
+export type JobState = 'worked' | 'failed' | 'no-answer' | 'missing' | 'impossible' | 'left-out';
 
 /** Passing by itself: heard in real use, it says no more than a test that was too early. */
 export const momentary = (failure: AiFailure | undefined): failure is 'busy' | 'no-connection' => failure === 'busy' || failure === 'no-connection';
 
 export function stateOf(answer: AiJobAnswer, result: Heard | null, leftOut = false): JobState {
     // "Busy" and "no answer" say nothing about the job.
-    if (answer.now) return !result || momentary(result.failure) ? 'untested' : result.failure ? 'failed' : 'worked';
+    if (answer.now) return !result || momentary(result.failure) ? 'no-answer' : result.failure ? 'failed' : 'worked';
     if (leftOut) return 'left-out';
     return answer.azure?.support === 'none' || (!answer.azure && answer.ready.length + answer.add.length === 0) ? 'impossible' : 'missing';
 }

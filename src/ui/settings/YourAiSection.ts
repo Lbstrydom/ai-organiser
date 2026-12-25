@@ -1,7 +1,7 @@
 /**
  * "Your AI": for every job of a feature that is on, whether this person's AI can do it, what is proven, and what to do when it cannot.
  * Draws only. What does a job is in `aiJobs.ts`, what was heard in `aiHeard.ts`, the ways on in `aiAdvice.ts`; asking is `aiCheck.ts` and
- * storing `aiChoice.ts`. Nothing is asked by opening the page; what was changed is asked by `aiRetest.ts`.
+ * storing `aiChoice.ts`. What was changed, and what has no result on this device yet, is asked by `aiRetest.ts`, once.
  */
 import { ButtonComponent, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -138,6 +138,8 @@ export class YourAiSection extends BaseSettingSection {
         }
         this.drawHead();
         for (const line of this.lines) this.drawLine(line);
+        // Only on the page of the AI itself. While a check runs, it does the same.
+        if (!this.only && this.asking.size === 0 && this.lines.some((line) => line.toTest)) this.plugin.aiRetest.first();
         const { focus } = this.memory;
         this.memory.focus = null;
         const row = focus && this.rows.get(focus);
@@ -172,7 +174,11 @@ export class YourAiSection extends BaseSettingSection {
         if (parts.length > 0) {
             row.addButton((b) => b.setButtonText(this.t.requestButton.replace('{n}', String(parts.length))).onClick(() => this.showRequest()));
         }
-        if (running) row.addButton((b) => b.setButtonText(this.t.stop).onClick(() => { this.stop(); this.plugin.aiRetest.stop(); this.say(this.t.checkStopped); void this.afterCheck(true); }));
+        if (running) row.addButton((b) => b.setButtonText(this.t.stop).onClick(() => {
+            this.stop();
+            this.say(this.t.checkStopped);
+            void this.plugin.aiRetest.stop().then(() => this.afterCheck(true));
+        }));
         else if (asked.length > 0) {
             row.addButton((b) => {
                 b.setButtonText(this.t.check).setCta().onClick(() => void this.check(this.lines.map((line) => line.job)));
@@ -210,7 +216,6 @@ export class YourAiSection extends BaseSettingSection {
 
     private async check(jobs: readonly AiJobId[]): Promise<void> {
         const run = this.begin();
-        this.plugin.aiRetest.stop();
         const asked = this.lines.filter((line) => jobs.includes(line.job) && line.ask);
         for (const { job } of asked) this.asking.add(job);
         this.memory.found.clear();
@@ -263,13 +268,13 @@ export class YourAiSection extends BaseSettingSection {
         const asking = this.isAsked(job);
         const setting = new Setting(row).setName(this.plugin.t.aiJobs.names[job]);
         setting.nameEl.id = `ai-organiser-your-ai-${job}`;
-        setting.descEl.createSpan({ text: asking ? '…' : SIGN[state], cls: 'ai-organiser-your-ai-sign', attr: { 'aria-hidden': 'true' } });
+        setting.descEl.createSpan({ text: asking ? '' : SIGN[state], cls: 'ai-organiser-your-ai-sign', attr: { 'aria-hidden': 'true' } });
         setting.descEl.createSpan({ text: asking ? t.checking : lineText(this.plugin.t, line, !!facts.azure) });
         setting.settingEl.addClass(`is-${asking ? 'asking' : state}`);
         const ways = asking ? [] : waysOn(line, facts, this.lines);
-        if (line.ask && !asking && (state === 'untested' || state === 'failed' || line.unclear)) {
+        if (line.ask && !asking && (state === 'no-answer' || state === 'failed' || line.unclear)) {
             setting.addButton((b) => {
-                b.setButtonText(t.test).onClick(() => { this.memory.focus = job; void this.check([job]); });
+                b.setButtonText(line.unclear || state === 'failed' ? t.testAgain : t.test).onClick(() => { this.memory.focus = job; void this.check([job]); });
                 b.buttonEl.setAttribute('aria-describedby', setting.nameEl.id);
             });
         }
@@ -278,7 +283,7 @@ export class YourAiSection extends BaseSettingSection {
         } else if (ways.length > 0) {
             const open = this.memory.openJob === job;
             setting.addButton((b) => {
-                b.setButtonText(state === 'worked' || state === 'untested' ? t.change : t.whatNow).onClick(() => this.toggle(job));
+                b.setButtonText(state === 'worked' || state === 'no-answer' ? t.change : t.whatNow).onClick(() => this.toggle(job));
                 b.buttonEl.setAttribute('aria-expanded', String(open));
             });
             if (open) this.drawWays(row, line, ways, facts);
@@ -467,7 +472,7 @@ export class YourAiSection extends BaseSettingSection {
             return;
         }
         // A refused key never works; anything else can be right and only not reachable now.
-        this.wayStatus(row, `✗ ${toldText(this.plugin.t, told)}`, told === 'key-refused' ? [] : [[this.t.keepUntested, () => void this.store(prepared.value, row)]]);
+        this.wayStatus(row, `✗ ${toldText(this.plugin.t, told)}`, told === 'key-refused' ? [] : [[this.t.keepAnyway, () => void this.store(prepared.value, row)]]);
         done();
     }
 

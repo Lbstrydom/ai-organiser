@@ -5,6 +5,7 @@ const http = vi.hoisted(() => vi.fn());
 vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), requestUrl: http }));
 
 import { PLUGIN_SECRET_IDS as OWN, PROVIDER_TO_SECRET_ID } from '../src/core/secretIds';
+import { HEARD_KEY } from '../src/services/aiHeard';
 import type AIOrganiserPlugin from '../src/main';
 import type { Retest } from '../src/services/aiRetest';
 import { good, host, reply, type Reply, type Sent } from './helpers/aiServer';
@@ -38,7 +39,7 @@ const CLAUDE: Person = { settings: { cloudServiceType: 'claude', embeddingProvid
 const field = (type = 'text'): HTMLInputElement => Object.assign(document.body.appendChild(document.createElement('input')), { type });
 const write = (input: HTMLInputElement, value: string): void => { input.focus(); input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
 const leave = (input: HTMLInputElement): void => { input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); input.blur(); };
-const noted = async (plugin: AIOrganiserPlugin) => plugin.app.loadLocalStorage('x') as unknown;
+const noted = async (plugin: AIOrganiserPlugin) => plugin.app.loadLocalStorage(HEARD_KEY) as unknown;
 
 describe('after a change', () => {
     it('opening the settings sends nothing', async () => {

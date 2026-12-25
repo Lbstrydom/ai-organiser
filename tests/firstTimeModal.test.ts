@@ -186,7 +186,7 @@ describe('a key', () => {
         expect(useMainAi).not.toHaveBeenCalled();
         await ui.press(w.keep);
         expect(useMainAi).toHaveBeenCalledTimes(1);
-        expect(ui.status()).toBe(w.untested);
+        expect(ui.status()).toBe(`✗ ${w.keptAnyway}`);
         expect(ui.text()).not.toContain('✓');
     });
     it('a changed field ends the check: its late answer stores nothing', async () => {

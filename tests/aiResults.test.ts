@@ -42,7 +42,9 @@ it('a key that was entered: its test stands under that row, stays through a redr
     if (!field) throw new Error(`no key field in: ${recordedSettings.map((s) => s.name).join(' | ')}`);
     const input = field.el.querySelector('input[type="password"]') as HTMLInputElement;
     const row = nameOf(field.el);
-    expect(http).not.toHaveBeenCalled();
+    // What is set up is tested by itself; it says so in its own lines, not beside a row.
+    await vi.waitFor(() => { expect(http).toHaveBeenCalled(); expect(plugin.aiRetest.now).toBeNull(); });
+    expect(tab.containerEl.querySelector('.ai-organiser-tested')).toBeNull();
     for (const control of field.controls) if (control.kind === 'text') control.value = 'sk-new';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('blur'));
@@ -64,8 +66,8 @@ it('a key that was entered: its test stands under that row, stays through a redr
 it('while it is asked, each line says so', async () => {
     const plugin = await started({ secrets: keyOf('openai') });
     const place = document.body.appendChild(document.createElement('div'));
-    await drawResults(plugin, place, { jobs: ['recordings'], waiting: new Set(['recordings']) });
-    expect(place.textContent).toBe(`${t.testing}…${en.aiJobs.names.recordings}: ${t.checking}`);
+    await drawResults(plugin, place, { jobs: ['recordings', 'text'], changed: ['recordings'], waiting: new Set(['recordings']) });
+    expect(place.textContent).toBe(`${t.testing}${en.aiJobs.names.recordings}: ${t.checking}`);
 });
 
 it('every job says what its test sends, and every reason for "no result" has its words', async () => {
@@ -73,7 +75,7 @@ it('every job says what its test sends, and every reason for "no result" has its
     expect(sentText(t, ['text', 'search', 'pictures', 'recordings'])).toBe(`${t.sends.text}, ${t.sends.pictures} ${t.sends.and} ${t.sends.recordings}`);
     const plugin = await started({ secrets: keyOf('openai') });
     const [line] = (await lookAtAi(plugin))?.lines ?? [];
-    const texts = (['busy', 'no-connection', 'no-video', 'test-refused', 'loading', 'stopped'] as const).map((unclear) => lineText(en, { ...line, state: 'untested', unclear }, false));
+    const texts = (['busy', 'no-connection', 'no-video', 'test-refused', 'loading', 'stopped'] as const).map((unclear) => lineText(en, { ...line, state: 'no-answer', unclear }, false));
     expect(new Set(texts).size).toBe(6);
     for (const text of texts) expect(text).not.toContain(en.guidance.unknown.message);
 });

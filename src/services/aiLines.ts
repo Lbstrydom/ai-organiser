@@ -12,6 +12,8 @@ export interface AiLine extends JobLine {
     ask: JobAsk | null;
     /** Why the last question said nothing about the job. */
     unclear?: Unclear;
+    /** Set up, and never tested on this device as it is now. */
+    toTest: boolean;
 }
 export interface AiLook { facts: AiFacts; lines: AiLine[] }
 
@@ -19,8 +21,10 @@ export async function lineOf(plugin: AIOrganiserPlugin, job: AiJobId, facts: AiF
     const answer = answerJob(job, facts);
     const ask = answer.now ? await askOf(plugin, job) : null;
     const result = ask ? await plugin.aiHeard.of(ask.use) : null;
-    const unclear = (ask && await plugin.aiHeard.unclearOf(ask.use)) ?? (momentary(result?.failure) ? result?.failure : undefined);
-    return { job, answer, ask, result, unclear, state: stateOf(answer, result, plugin.settings.aiJobsLeftOut?.includes(job) ?? false) };
+    const silent = ask && await plugin.aiHeard.unclearOf(ask.use);
+    const unclear = silent ?? (momentary(result?.failure) ? result?.failure : undefined);
+    const state = stateOf(answer, result, plugin.settings.aiJobsLeftOut?.includes(job) ?? false);
+    return { job, answer, ask, result, unclear, state, toTest: state === 'no-answer' && !!ask && !silent };
 }
 
 /** Null when it cannot be read: calling a job missing because a key could not be read would be wrong. */

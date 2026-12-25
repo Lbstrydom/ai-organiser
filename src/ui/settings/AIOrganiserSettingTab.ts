@@ -74,7 +74,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     /** What was changed is being tested: said at the row that was changed, and in the lines of "Your AI". */
     private onRetest(run: Retest): void {
         if (this.left) return;
-        if (this.tested?.run !== run) this.tested = { run, at: this.touched };
+        if (run.changed.length > 0 && this.tested?.run !== run) this.tested = { run, at: this.touched };
         this.yourAi.retested?.(run);
         this.drawTested();
     }

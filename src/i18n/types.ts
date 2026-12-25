@@ -6438,10 +6438,11 @@ export interface Translations {
         worked: string;
         failedToday: string;
         failed: string;
-        untested: string;
-        noResult: string;
+        setUpOnly: string;
+        noAnswer: string;
         thisTime: string;
         test: string;
+        testAgain: string;
         testing: string;
         tested: string;
         sends: {
@@ -6492,7 +6493,7 @@ export interface Translations {
         keyName: string;
         checkAndUse: string;
         checkingKey: string;
-        keepUntested: string;
+        keepAnyway: string;
         saved: string;
         wayMain: string;
         wayMainDesc: string;
@@ -6596,7 +6597,7 @@ export interface Translations {
         localModel: string;
         localUse: string;
         answered: string;
-        untested: string;
+        keptAnyway: string;
         inAzure: string;
         thisComputer: string;
         homeNow: string;

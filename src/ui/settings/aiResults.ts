@@ -8,7 +8,8 @@ import { lineOf, type AiLine } from '../../services/aiLines';
 import type { Retest } from '../../services/aiRetest';
 import { logger } from '../../utils/logger';
 
-export const SIGN = { worked: '✓', failed: '✗', untested: '?', missing: '✗', impossible: '✗', 'left-out': '–' } as const;
+/** No answer has no sign: the words say it. */
+export const SIGN = { worked: '✓', failed: '✗', 'no-answer': '', missing: '✗', impossible: '✗', 'left-out': '–' } as const;
 
 function byText(t: Translations, now: AiWay | 'azure' | null, inAzure: boolean): string {
     if (now === 'azure') return t.yourAi.byAzure;
@@ -28,7 +29,7 @@ export function lineText(all: Translations, line: AiLine, inAzure: boolean): str
         // "Stopped" says nothing new about something that worked.
         case 'worked': return `${today ? t.workedToday : t.worked.replace('{date}', date)}. ${by}${unclear && unclear !== 'stopped' ? ` ${t.thisTime} ${toldText(all, unclear)}` : ''}`;
         case 'failed': return `${today ? t.failedToday : t.failed.replace('{date}', date)}. ${result?.failure ? aiFailureText(all, result.failure) : ''}`;
-        case 'untested': return unclear ? `${t.noResult} ${toldText(all, unclear)}` : `${t.untested}. ${by}`;
+        case 'no-answer': return unclear ? `${t.noAnswer} ${toldText(all, unclear)}` : `${t.setUpOnly} ${by}`;
         case 'missing': return `${t.missing}. ${jobNeedText(all, answer)}.`;
         case 'impossible': return `${t.impossible}. ${answer.azure ? t.impossibleAzure : ''}`;
         default: return `${t.leftOut}.`;
@@ -45,24 +46,25 @@ export function sentText(t: Translations['yourAi'], jobs: readonly AiJobId[]): s
 /** One line per job that was tested because of a change. `place` keeps its element, so that a screen reader hears what is new. */
 export async function drawResults(plugin: AIOrganiserPlugin, place: HTMLElement, run: Retest): Promise<void> {
     const { t } = plugin;
+    if (run.changed.length === 0) return;
     let facts: AiFacts;
     let lines: AiLine[];
     try {
         const read = await readAiFacts(plugin);
         if (!read.ok) return;
         facts = read.value;
-        lines = await Promise.all(run.jobs.map((job) => lineOf(plugin, job, facts)));
+        lines = await Promise.all(run.changed.map((job) => lineOf(plugin, job, facts)));
     } catch {
         logger.warn('Settings', 'What was tested could not be shown'); // no error text: it could hold an address or a key
         return;
     }
     place.empty();
     place.addClass('ai-organiser-tested');
-    place.createDiv({ text: run.waiting.size > 0 ? t.yourAi.testing : t.yourAi.tested, cls: 'ai-organiser-tested-title' });
+    place.createDiv({ text: run.changed.some((job) => run.waiting.has(job)) ? t.yourAi.testing : t.yourAi.tested, cls: 'ai-organiser-tested-title' });
     for (const line of lines) {
         const asking = run.waiting.has(line.job);
         const row = place.createDiv({ cls: `ai-organiser-tested-line is-${asking ? 'asking' : line.state}` });
-        row.createSpan({ text: asking ? '…' : SIGN[line.state], cls: 'ai-organiser-your-ai-sign', attr: { 'aria-hidden': 'true' } });
+        row.createSpan({ text: asking ? '' : SIGN[line.state], cls: 'ai-organiser-your-ai-sign', attr: { 'aria-hidden': 'true' } });
         row.createSpan({ text: `${t.aiJobs.names[line.job]}: ${asking ? t.yourAi.checking : lineText(t, line, !!facts.azure)}` });
     }
 }
