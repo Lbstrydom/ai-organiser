@@ -1748,6 +1748,7 @@ export interface Translations {
         noteDeletedEditCancelled: string;
         nothingToInsert: string;
         noteChangedReRun: string;
+        highlightTextChanged: string;
         couldNotWriteNote: string;
         protectedNoteNotModified: string;
         insertionPointMovedAppended: string;

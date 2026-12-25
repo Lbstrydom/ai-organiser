@@ -5,9 +5,10 @@
 
 import { Editor, MarkdownView, MarkdownFileInfo, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
-import { HighlightColorModal, HighlightColor, HIGHLIGHT_COLORS } from '../ui/modals/HighlightColorModal';
-
+import { HighlightColorModal, HighlightColor, HIGHLIGHT_COLORS, NO_HIGHLIGHT } from '../ui/modals/HighlightColorModal';
+import { viewOfEditor } from '../services/noteEdit/applyNoteEdit';
 import { guardActiveNote } from '../utils/protectedGuard';
+
 export function registerHighlightCommands(plugin: AIOrganiserPlugin): void {
     // Command: Highlight selection with color picker
     plugin.addCommand({
@@ -22,15 +23,7 @@ export function registerHighlightCommands(plugin: AIOrganiserPlugin): void {
                 return;
             }
 
-            // Show color picker modal
-            const modal = new HighlightColorModal(
-                plugin.app,
-                plugin.t,
-                (color: HighlightColor) => {
-                    applyHighlight(editor, selection, color);
-                }
-            );
-            modal.open();
+            new HighlightColorModal(plugin.app, plugin.t, holdSelection(plugin, editor)).open();
         }
     });
 
@@ -48,7 +41,7 @@ export function registerHighlightCommands(plugin: AIOrganiserPlugin): void {
                     return;
                 }
 
-                applyHighlight(editor, selection, color);
+                holdSelection(plugin, editor)(color);
             }
         });
     }
@@ -66,7 +59,7 @@ export function registerHighlightCommands(plugin: AIOrganiserPlugin): void {
                 return;
             }
 
-            removeHighlight(editor, selection);
+            holdSelection(plugin, editor)(NO_HIGHLIGHT);
         }
     });
 
@@ -74,32 +67,22 @@ export function registerHighlightCommands(plugin: AIOrganiserPlugin): void {
 }
 
 /**
- * Apply highlight to selected text
+ * The selected text of one note. The colour window waits for a click, and a tab keeps its editor when another note is opened in it: the
+ * selection is only replaced while it is still that text in that note, so nothing else is written over.
  */
-function applyHighlight(editor: Editor, selection: string, color: HighlightColor): void {
-    if (color.id === 'clear') {
-        removeHighlight(editor, selection);
-        return;
-    }
-
-    // Check if already highlighted and remove existing highlight first
-    const cleanedSelection = stripExistingHighlight(selection);
-
-    // Use HTML mark tag with inline style for custom colors
-    // This provides the most flexibility and works in both edit and preview modes
-    const highlighted = `<mark class="ao-highlight ao-highlight-${color.id}">${cleanedSelection}</mark>`;
-
-    if (!guardActiveNote(editor)) return;
-    editor.replaceSelection(highlighted);
-}
-
-/**
- * Remove highlight from selected text
- */
-function removeHighlight(editor: Editor, selection: string): void {
-    const cleanedSelection = stripExistingHighlight(selection);
-    if (!guardActiveNote(editor)) return;
-    editor.replaceSelection(cleanedSelection);
+export function holdSelection(plugin: AIOrganiserPlugin, editor: Editor): (color: HighlightColor) => void {
+    const selection = editor.getSelection();
+    const file = viewOfEditor(plugin.app, editor)?.file;
+    return (color) => {
+        if (editor.getSelection() !== selection || viewOfEditor(plugin.app, editor)?.file !== file) {
+            new Notice(plugin.t.messages.highlightTextChanged);
+            return;
+        }
+        const plain = stripExistingHighlight(selection);
+        if (!guardActiveNote(editor)) return;
+        // A mark tag shows in both editing and reading
+        editor.replaceSelection(color.id === 'clear' ? plain : `<mark class="ao-highlight ao-highlight-${color.id}">${plain}</mark>`);
+    };
 }
 
 /**

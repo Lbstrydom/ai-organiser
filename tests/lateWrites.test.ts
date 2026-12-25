@@ -1,0 +1,175 @@
+/**
+ * What is asked for in one note is written in that note. A tab keeps its editor when another note is opened in it, so while the AI works,
+ * or while a window waits for a click, the same editor can come to show another note: that note must stay as it is.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][] }));
+vi.mock('../src/ui/modals/MultiSourceModal', () => ({ MultiSourceModal: class { constructor(_a: unknown, _p: unknown, _c: unknown, done: (r: unknown) => void) { at.choose = done; } open() { /* the test chooses */ } } }));
+vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void) {} open() { this.done(at.action); } } }));
+vi.mock('../src/ui/modals/HighlightColorModal', async (real) => ({ ...(await real<object>()), HighlightColorModal: class { constructor(_a: unknown, _t: unknown, pick: (c: unknown) => void) { at.pick = pick; } open() { /* the test picks */ } } }));
+vi.mock('../src/services/llmFacade', () => ({ pluginContext: () => ({}), summarizeText: async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; } }));
+vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true, resetPrivacyNotice: () => undefined }));
+vi.mock('../src/services/apiKeyHelpers', () => ({ checkMainProviderConfigured: async () => null, getYouTubeGeminiApiKey: async () => 'k', getAudioTranscriptionApiKey: async () => null }));
+vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fetchArticle: async (url: string) => ({ success: true, content: { title: 'Page', url, content: 'Words.', textContent: 'Words.', links: [], fetchedAt: new Date(0) } }) }));
+vi.mock('../src/services/youtubeService', async (real) => ({ ...(await real<object>()), summarizeYouTubeWithGemini: async () => { at.wait(); return at.answer ? { success: true, content: at.answer, videoInfo: { title: 'Video', channelName: 'C' } } : { success: false, error: 'busy' }; } }));
+vi.mock('../src/services/pdfTranslationService', () => ({ getPdfProviderConfig: async () => ({ provider: 'claude' }), pdfUsesMainService: () => true }));
+vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { readPdfAsBase64 = async () => ({ success: true, content: { fileName: 'a.pdf', filePath: 'a.pdf', base64Data: '' } }); } }));
+vi.mock('../src/services/documentExtractionService', () => ({ DocumentExtractionService: class { extractText = async () => ({ success: true, text: 'Words.' }); } }));
+vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: async (...a: unknown[]) => { at.marked.push(a); return true; } }));
+
+import { MarkdownView, Notice } from 'obsidian';
+import { createTFile } from './mocks/obsidian';
+import { en } from '../src/i18n/en';
+import { openQuickPeekFullSummary } from '../src/commands/summarizeCommands';
+import { registerHighlightCommands } from '../src/commands/highlightCommands';
+import { editorContributions } from '../src/ui/contextMenu';
+import { HIGHLIGHT_COLORS, NO_HIGHLIGHT } from '../src/ui/modals/HighlightColorModal';
+
+const LINK = 'https://example.org/page';
+const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+const ASKED = `# Asked\n\nMy own words.\n\n${LINK}\n\n${VIDEO}\n`;
+const OTHER = '# Other\n\nNothing to do with it.\n';
+
+/** One tab on a vault of two notes; `turn` opens another note in that tab, as Obsidian does: same view, same editor. */
+function desk() {
+    const files = { asked: createTFile('asked.md'), other: createTFile('other.md'), pdf: createTFile('a.pdf'), doc: createTFile('a.docx') };
+    const disk = new Map<string, string>([['asked.md', ASKED], ['other.md', OTHER]]);
+    let text = ASKED;
+    let sel: [number, number] = [0, 0];
+    const editor = {
+        getValue: () => text, getCursor: (w?: string) => (w === 'from' ? sel[0] : sel[1]), posToOffset: (o: number) => o, offsetToPos: (o: number) => o,
+        getSelection: () => text.slice(...sel), somethingSelected: () => sel[0] !== sel[1],
+        replaceRange: (s: string, a: number, b: number) => { text = text.slice(0, a) + s + text.slice(b); disk.set(view.file.path, text); },
+        replaceSelection: (s: string) => editor.replaceRange(s, ...sel),
+        getLine: () => '',
+    };
+    const view = Object.assign(new (MarkdownView as any)(), { file: files.asked, editor });
+    const process = vi.fn(async (f: { path: string }, fn: (s: string) => string) => { disk.set(f.path, fn(disk.get(f.path)!)); });
+    const all = Object.values(files);
+    const app = {
+        workspace: { getLeavesOfType: () => [{ view }], getActiveViewOfType: () => view },
+        vault: { process, read: async (f: { path: string }) => disk.get(f.path), getAbstractFileByPath: (p: string) => all.find((f) => f.path === p) ?? null },
+        metadataCache: { getFirstLinkpathDest: (p: string) => all.find((f) => f.path === p) ?? null, getFileCache: () => null },
+    };
+    const commands = new Map<string, any>();
+    const plugin = {
+        app, t: en, addCommand: (c: { id: string }) => commands.set(c.id, c), withForeground: (f: () => unknown) => f(),
+        llmService: { sendMultimodal: async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; } },
+        configService: { getSummaryPersonaPrompt: async () => 'P' },
+        settings: { serviceType: 'cloud', cloudServiceType: 'claude', summaryLength: 'brief', summaryLanguage: 'en', saveTranscripts: 'none', enableStructuredMetadata: false, defaultSummaryPersona: 'p', summarizeTimeoutSeconds: 1, featureFlags: {} },
+    } as any;
+    return {
+        plugin, editor: editor as any, view, files, disk, commands, process,
+        turn: () => { view.file = files.other; text = disk.get('other.md')!; sel = [2, 7]; },
+        select: (s: string) => { const i = text.indexOf(s); sel = [i, i + s.length]; },
+        type: (s: string) => { text += s; disk.set(view.file.path, text); },
+    };
+}
+
+const nothing = { urls: [] as string[], youtube: [] as string[], pdfs: [] as unknown[], documents: [] as unknown[], audio: [], images: [] };
+const SOURCES: [string, object][] = [
+    ['a web page', { sources: { ...nothing, urls: [LINK] } }],
+    ['a video', { sources: { ...nothing, youtube: [VIDEO] } }],
+    ['a PDF', { sources: { ...nothing, pdfs: [{ path: 'a.pdf', isVaultFile: true }] } }],
+    ['a document', { sources: { ...nothing, documents: [{ path: 'a.docx', isVaultFile: true }] } }],
+    ['the note itself', { summarizeNote: true, sources: nothing }],
+];
+
+async function summarize(d: ReturnType<typeof desk>, what: object, before = () => { /* chosen at once */ }) {
+    openQuickPeekFullSummary(d.plugin, d.editor, ASKED);
+    before();
+    at.choose!({ summarizeNote: false, personaId: 'p', ...what });
+    // Every step here is a resolved promise; a few turns of the event loop finish them all
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+}
+
+beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [] }); vi.mocked(Notice as any).mockClear?.(); });
+
+describe('the summary of one source', () => {
+    it.each(SOURCES)('of %s goes into the note it was asked in, also when that tab shows another note by then', async (_n, what) => {
+        const d = desk();
+        at.wait = d.turn;
+        await summarize(d, what);
+        expect(d.disk.get('other.md')).toBe(OTHER);
+        expect(d.editor.getValue()).toBe(OTHER);
+        expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
+        expect(d.disk.get('asked.md')).toContain('My own words.');
+        // The note that is marked as summarised is that note too, and is not counted by the text of the other one
+        for (const [, file, , options] of at.marked) {
+            expect(file).toBe(d.files.asked);
+            expect((options as { contentForWordCount?: string }).contentForWordCount).toBeUndefined();
+        }
+    });
+    it('goes into the note it was asked in when another note is opened while the window is still open', async () => {
+        const d = desk();
+        await summarize(d, SOURCES[0][1], d.turn);
+        expect(d.disk.get('other.md')).toBe(OTHER);
+        expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
+    });
+    it.each(SOURCES)('of %s keeps what was typed in the note meanwhile', async (_n, what) => {
+        const d = desk();
+        at.wait = () => d.type('\nTyped while waiting.\n');
+        await summarize(d, what);
+        expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
+        expect(d.disk.get('asked.md')).toContain('Typed while waiting.');
+        expect(d.process).not.toHaveBeenCalled();
+    });
+    it.each([['a web page', SOURCES[0][1], LINK], ['a video', SOURCES[1][1], VIDEO]])('takes the link to %s out of the text only when the summary is in the note', async (_n, what, link) => {
+        const body = (d: ReturnType<typeof desk>) => d.disk.get('asked.md')!.split('## References')[0];
+        const done = desk();
+        await summarize(done, what);
+        expect(body(done)).not.toContain(link);
+        const discarded = desk();
+        at.action = 'discard';
+        await summarize(discarded, what);
+        expect(discarded.disk.get('asked.md')).toBe(ASKED);
+        const failed = desk();
+        Object.assign(at, { action: 'cursor', answer: '' });
+        await summarize(failed, what);
+        expect(failed.disk.get('asked.md')).toBe(ASKED);
+    });
+});
+
+describe('the highlight colour window', () => {
+    const open: [string, (d: ReturnType<typeof desk>) => void][] = [
+        ['from Ctrl+P', (d) => { registerHighlightCommands(d.plugin); d.commands.get('highlight-selection').editorCallback(d.editor, d.view); }],
+        ['from the right-click', (d) => { void editorContributions(d.plugin, d.editor, d.files.asked as any).find((c) => c.id === 'highlight-selection')!.run(); }],
+    ];
+    const pink = HIGHLIGHT_COLORS.find((c) => c.id === 'pink')!;
+    it.each(open)('%s colours the selected text, and takes the colour away', (_n, start) => {
+        const d = desk();
+        d.select('own');
+        start(d);
+        at.pick!(pink);
+        expect(d.editor.getValue()).toContain('My <mark class="ao-highlight ao-highlight-pink">own</mark> words.');
+        d.select('<mark class="ao-highlight ao-highlight-pink">own</mark>');
+        start(d);
+        at.pick!(NO_HIGHLIGHT);
+        expect(d.editor.getValue()).toBe(ASKED);
+    });
+    it.each(open)('%s writes nothing when the tab shows another note by then', (_n, start) => {
+        const d = desk();
+        d.select('own');
+        start(d);
+        d.turn();
+        at.pick!(pink);
+        expect([d.disk.get('asked.md'), d.disk.get('other.md')]).toEqual([ASKED, OTHER]);
+    });
+    it.each(open)('%s writes nothing when other text, or the same words in another note, are selected by then', (_n, start) => {
+        const d = desk();
+        d.select('own');
+        start(d);
+        d.select('words');
+        at.pick!(pink);
+        expect(d.editor.getValue()).toBe(ASKED);
+        const e = desk();
+        e.disk.set('other.md', 'their own note');
+        e.select('own');
+        start(e);
+        e.turn();
+        e.select('own');
+        at.pick!(pink);
+        expect(e.disk.get('other.md')).toBe('their own note');
+    });
+});

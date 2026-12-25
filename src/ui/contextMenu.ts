@@ -9,8 +9,8 @@
 import { type App, Editor, MarkdownView, TFile } from 'obsidian';
 import { addMenuProvider, type MenuContribution } from './pluginMenu';
 import type AIOrganiserPlugin from '../main';
-import { HighlightColorModal, HighlightColor } from '../ui/modals/HighlightColorModal';
-import { stripExistingHighlight } from '../commands/highlightCommands';
+import { HighlightColorModal, NO_HIGHLIGHT } from '../ui/modals/HighlightColorModal';
+import { holdSelection, stripExistingHighlight } from '../commands/highlightCommands';
 import { translateSelectionFromMenu } from '../commands/translateCommands';
 import { openChatWithSelection } from '../commands/chatCommands';
 import { dropSelectionToPending } from '../commands/integrationCommands';
@@ -20,7 +20,6 @@ import { cursorInsideMermaidFence } from '../utils/mermaidUtils';
 import { detectEmbeddedContent, getQuickPeekSources } from '../utils/embeddedContentDetector';
 import { isFeatureEnabled } from '../services/featureService';
 
-import { guardActiveNote } from '../utils/protectedGuard';
 /** Image extensions for embed detection (without dots) */
 const IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','svg','heic','heif','tiff','tif','avif']);
 
@@ -42,35 +41,12 @@ export function lineHasImageEmbed(line: string): boolean {
 }
 
 /**
- * Apply highlight to selected text
- */
-function applyHighlightFromMenu(editor: Editor, selection: string, color: HighlightColor): void {
-    if (color.id === 'clear') {
-        const cleaned = stripExistingHighlight(selection);
-        if (!guardActiveNote(editor)) return;
-        editor.replaceSelection(cleaned);
-        return;
-    }
-    const cleanedSelection = stripExistingHighlight(selection);
-    const highlighted = `<mark class="ao-highlight ao-highlight-${color.id}">${cleanedSelection}</mark>`;
-    if (!guardActiveNote(editor)) return;
-    editor.replaceSelection(highlighted);
-}
-
-/**
  * Check if cursor line contains an image embed
  */
 export function cursorOnImageEmbed(editor: Editor): boolean {
     const cursor = editor.getCursor();
     const line = editor.getLine(cursor.line);
     return lineHasImageEmbed(line);
-}
-
-function openHighlightModal(plugin: AIOrganiserPlugin, editor: Editor, selection: string): void {
-    new HighlightColorModal(
-        plugin.app, plugin.t,
-        (color) => applyHighlightFromMenu(editor, selection, color)
-    ).open();
 }
 
 // ── Editor contributions to the AI Organiser section ─────────────────────────
@@ -106,11 +82,11 @@ export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, f
     const t = plugin.t;
     if (hasSelection) {
         if (isFeatureEnabled(plugin.settings, 'smart-note')) {
-            out.push({ id: 'highlight-selection', title: t.commands.highlightSelection || 'Highlight', icon: 'highlighter', run: () => openHighlightModal(plugin, editor, selection) });
+            const held = holdSelection(plugin, editor);
+            out.push({ id: 'highlight-selection', title: t.commands.highlightSelection || 'Highlight', icon: 'highlighter', run: () => { new HighlightColorModal(plugin.app, plugin.t, held).open(); } });
             if (selection.length <= 5000) {
-                const stripped = stripExistingHighlight(selection);
-                if (stripped !== selection) {
-                    out.push({ id: 'remove-highlight', title: t.commands.removeHighlight || 'Remove highlight', icon: 'eraser', run: () => { if (guardActiveNote(editor)) editor.replaceSelection(stripped); } });
+                if (stripExistingHighlight(selection) !== selection) {
+                    out.push({ id: 'remove-highlight', title: t.commands.removeHighlight || 'Remove highlight', icon: 'eraser', run: () => held(NO_HIGHLIGHT) });
                 }
             }
         }

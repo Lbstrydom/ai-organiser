@@ -22,6 +22,9 @@ export const HIGHLIGHT_COLORS: HighlightColor[] = [
     { id: 'purple', name: 'Purple', color: '#d4a5ff' },
 ];
 
+/** Takes the colour away. */
+export const NO_HIGHLIGHT: HighlightColor = { id: 'clear', name: 'Clear', color: '' };
+
 export class HighlightColorModal extends Modal {
     private t: Translations;
     private onSelect: (color: HighlightColor) => void;
@@ -85,7 +88,7 @@ export class HighlightColorModal extends Modal {
         const clearBtn = contentEl.createDiv({ cls: 'ai-organiser-highlight-clear-btn' });
         clearBtn.setText(t?.clearHighlight || 'Remove highlight');
         clearBtn.addEventListener('click', () => {
-            this.onSelect({ id: 'clear', name: 'Clear', color: '' });
+            this.onSelect(NO_HIGHLIGHT);
             this.close();
         });
     }

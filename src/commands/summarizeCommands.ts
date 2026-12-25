@@ -60,8 +60,9 @@ import { getPdfProviderConfig, pdfUsesMainService } from '../services/pdfTransla
 import { SummaryResultModal, type SummaryResultAction } from '../ui/modals/SummaryResultModal';
 import {
     applyNoteEdit,
-    captureSnapshot,
-    captureSnapshotFromEditor,
+    holdNote,
+    viewOfEditor,
+    type NoteTarget,
 } from '../services/noteEdit/applyNoteEdit';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
@@ -87,9 +88,18 @@ async function showSummaryPreviewOrInsert(
                     // doInsert routes through the applyNoteEdit write seam; only fire the
                     // success notice when the write actually committed (not on a safe abort).
                     const wrote = await doInsert();
-                    if (wrote) {
-                        new Notice(noticeMessage || plugin.t.messages.summaryInserted);
+                    if (!wrote) {
+                        // The summary is not lost, and what follows an insert (taking the link out of the note) does not happen
+                        try {
+                            await navigator.clipboard.writeText(output);
+                            new Notice(plugin.t.messages.copiedToClipboard);
+                        } catch (e) {
+                            logger.warn('Summary', 'Could not copy the summary', e);
+                        }
+                        resolve('discard');
+                        return;
                     }
+                    new Notice(noticeMessage || plugin.t.messages.summaryInserted);
                 } else if (action === 'copy') {
                     void navigator.clipboard.writeText(output);
                     new Notice(plugin.t.messages.copiedToClipboard);
@@ -258,7 +268,7 @@ function executeSmartSummarize(
     const noteContent = view.editor.getValue();
 
     // Open multi-source modal with auto-detected sources
-    openMultiSourceModal(plugin, pdfService, view.editor, view, noteContent);
+    openMultiSourceModal(plugin, pdfService, view, noteContent);
 }
 
 /**
@@ -271,12 +281,13 @@ export function openQuickPeekFullSummary(
     sourceText: string
 ): void {
     const pdfService = new PdfService(plugin.app);
-    const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    // The note that was peeked in, not whichever is in front by now
+    const view = viewOfEditor(plugin.app, editor);
     if (!view) {
         new Notice(plugin.t.messages.pleaseOpenNote);
         return;
     }
-    openMultiSourceModal(plugin, pdfService, editor, view, sourceText);
+    openMultiSourceModal(plugin, pdfService, view, sourceText);
 }
 
 /**
@@ -285,17 +296,22 @@ export function openQuickPeekFullSummary(
 function openMultiSourceModal(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    editor: Editor,
     view: MarkdownView,
     noteContent: string
 ): void {
+    // The note this is about, from here to the last write, whatever is opened meanwhile
+    const into = holdNote(plugin.app, view);
+    if (!into) {
+        new Notice(plugin.t.messages.openNote);
+        return;
+    }
     const modal = new MultiSourceModal(
         plugin.app,
         plugin,
         noteContent,
         (result: MultiSourceModalResult) => { void (async () => {
             try {
-                await handleMultiSourceResult(plugin, pdfService, editor, view, result);
+                await handleMultiSourceResult(plugin, pdfService, into, result);
             } catch (e) {
                 logger.error('Summary', 'Error in handleMultiSourceResult:', e);
                 new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -312,8 +328,7 @@ function openMultiSourceModal(
 async function handleMultiSourceResult(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    editor: Editor,
-    view: MarkdownView,
+    into: NoteTarget,
     result: MultiSourceModalResult
 ): Promise<void> {
     logger.debug('Summary', 'handleMultiSourceResult called with:', {
@@ -328,11 +343,7 @@ async function handleMultiSourceResult(
 
     // Capture the edit context at command start — the write seam re-verifies this
     // captured file/baseline at commit (data-loss safety) before the long pipeline.
-    const snapshot = captureSnapshot(view);
-    if (!snapshot) {
-        new Notice(plugin.t.messages.openNote);
-        return;
-    }
+    const snapshot = into.snapshot();
 
     // Use persona from modal result, fallback to settings default
     const personaId = result.personaId || plugin.settings.defaultSummaryPersona;
@@ -356,18 +367,18 @@ async function handleMultiSourceResult(
     // For single source, use existing handlers directly
     if (totalSources === 1) {
         if (result.summarizeNote) {
-            await summarizeCurrentNote(plugin, editor, view, personaPrompt);
+            await summarizeCurrentNote(plugin, into, personaPrompt);
             return;
         }
         if (result.sources.urls.length === 1) {
             const url = result.sources.urls[0];
             try {
-                const outcome = await handleUrlSummarization(plugin, pdfService, editor, url, personaPrompt, result.focusContext, personaId);
+                const outcome = await handleUrlSummarization(plugin, pdfService, into, url, personaPrompt, result.focusContext, personaId);
                 // Only strip the source URL from the note body if the summary
                 // was actually inserted — preserves the user's content when the
                 // LLM call fails, config is missing, or user discards the preview.
                 if (outcome.success) {
-                    await removeSourceFromEditor(plugin, editor, url);
+                    await removeSourceFromEditor(plugin, into, url);
                 }
             } catch (e) {
                 logger.error('Summary', 'Error in handleUrlSummarization:', e);
@@ -378,9 +389,9 @@ async function handleMultiSourceResult(
         if (result.sources.youtube.length === 1) {
             const url = result.sources.youtube[0];
             try {
-                await handleYouTubeSummarization(plugin, editor, url, personaPrompt, result.focusContext, personaId);
-                // Remove YouTube URL from note body after processing
-                await removeSourceFromEditor(plugin, editor, url);
+                const inserted = await handleYouTubeSummarization(plugin, into, url, personaPrompt, result.focusContext, personaId);
+                // The link leaves the text only when its summary is in the note
+                if (inserted) await removeSourceFromEditor(plugin, into, url);
             } catch (e) {
                 logger.error('Summary', 'Error in handleYouTubeSummarization:', e);
                 new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -392,8 +403,7 @@ async function handleMultiSourceResult(
             if (pdf.isVaultFile) {
                 // Use Obsidian's link resolution to handle short links (just filename)
                 // getFirstLinkpathDest resolves links relative to the current file
-                const currentFile = view.file;
-                let file = plugin.app.metadataCache.getFirstLinkpathDest(pdf.path, currentFile?.path || '');
+                let file = plugin.app.metadataCache.getFirstLinkpathDest(pdf.path, into.file.path);
 
                 // Fallback to direct path lookup if link resolution fails
                 if (!file) {
@@ -405,7 +415,7 @@ async function handleMultiSourceResult(
 
                 if (file instanceof TFile) {
                     try {
-                        await handlePdfSummarization(plugin, pdfService, editor, file, personaPrompt, result.focusContext, personaId);
+                        await handlePdfSummarization(plugin, pdfService, into, file, personaPrompt, result.focusContext, personaId);
                     } catch (e) {
                         logger.error('Summary', 'Error in handlePdfSummarization:', e);
                         new Notice(plugin.t.messages.errorProcessingPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -415,7 +425,7 @@ async function handleMultiSourceResult(
                 }
             } else {
                 try {
-                    await handleExternalPdfSummarization(plugin, pdfService, editor, pdf.path, personaPrompt, result.focusContext, personaId);
+                    await handleExternalPdfSummarization(plugin, pdfService, into, pdf.path, personaPrompt, result.focusContext, personaId);
                 } catch (e) {
                     logger.error('Summary', 'Error in handleExternalPdfSummarization:', e);
                     new Notice(plugin.t.messages.errorProcessingExternalPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -426,7 +436,7 @@ async function handleMultiSourceResult(
         if (result.sources.documents.length === 1) {
             const document = result.sources.documents[0];
             try {
-                await handleDocumentSummarization(plugin, editor, view, document, personaPrompt, result.focusContext, personaId);
+                await handleDocumentSummarization(plugin, into, document, personaPrompt, result.focusContext, personaId);
             } catch (e) {
                 logger.error('Summary', 'Error in handleDocumentSummarization:', e);
                 new Notice(plugin.t.messages.errorProcessingDocument.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -441,7 +451,7 @@ async function handleMultiSourceResult(
     // urls → youtube → pdfs → documents → audio → images) for the orchestrator. Order
     // matches the legacy per-source loops so the checklist + references are identical.
     const resolved: ResolvedSource[] = [];
-    if (result.summarizeNote && view.file) resolved.push({ kind: 'note', file: view.file });
+    if (result.summarizeNote) resolved.push({ kind: 'note', file: into.file });
     for (const url of result.sources.urls) resolved.push({ kind: 'url', url });
     for (const url of result.sources.youtube) resolved.push({ kind: 'youtube', url });
     for (const pdf of result.sources.pdfs) resolved.push({ kind: 'pdf', path: pdf.path, isVaultFile: pdf.isVaultFile });
@@ -465,7 +475,7 @@ async function handleMultiSourceResult(
         plugin,
         summarizeContent: (content, persona, focus, isRaw, signal) => callSummarizeService(plugin, content, persona, focus, isRaw, signal),
         summarizePdf: (path, isVault, options) => summarizePdfWithFullWorkflow(plugin, pdfService, path, isVault, options),
-        extractDocument: (document) => extractDocumentTextForMultiSource(plugin, view, document),
+        extractDocument: (document) => extractDocumentTextForMultiSource(plugin, into.file, document),
         notify: (message, timeoutMs) => { new Notice(message, timeoutMs); },
         onAudioCleanup: async (file, transcriptionResult) => {
             const { offerPostTranscriptionCleanup } = await import('../services/audioCleanupService');
@@ -477,7 +487,7 @@ async function handleMultiSourceResult(
     const runResult = await orchestrator.run(resolved, {
         personaPrompt,
         focusContext: result.focusContext,
-        currentFilePath: view.file?.path,
+        currentFilePath: into.file.path,
         today,
         onProgress: (done, total) => {
             _progressNotice.setMessage(
@@ -574,9 +584,8 @@ async function handleMultiSourceResult(
  * References). Routes through the write seam (additive cleanup, no review) so it
  * targets the editor's actual note and preserves cursor via the minimal-diff write.
  */
-async function removeSourceFromEditor(plugin: AIOrganiserPlugin, editor: Editor, url: string): Promise<void> {
-    const snapshot = captureSnapshotFromEditor(plugin.app, editor);
-    if (!snapshot) return;
+async function removeSourceFromEditor(plugin: AIOrganiserPlugin, into: NoteTarget, url: string): Promise<void> {
+    const snapshot = into.snapshot();
     const target = {
         kind: 'composite' as const,
         filePath: snapshot.filePath,
@@ -649,29 +658,23 @@ async function callSummarizeService(
 
 async function summarizeCurrentNote(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
-    view: MarkdownView,
+    into: NoteTarget,
     personaPrompt: string
 ): Promise<void> {
-    if (!view.file) {
-        new Notice(plugin.t.messages.openNote);
-        return;
-    }
-
-    const content = await plugin.app.vault.read(view.file);
+    const content = await plugin.app.vault.read(into.file);
     if (!content.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
     }
 
-    await handleTextSummarization(plugin, editor, content, personaPrompt);
+    await handleTextSummarization(plugin, into, content, personaPrompt);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- exported helper retained for future reuse
 async function openUrlSummarizeModal(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    editor: Editor
+    into: NoteTarget
 ): Promise<void> {
     const personas = await plugin.configService.getSummaryPersonas();
     const modal = new UrlInputModal(
@@ -682,7 +685,7 @@ async function openUrlSummarizeModal(
         plugin.settings.enableStudyCompanion,
         (result) => { void (async () => {
             const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(result.personaId);
-            await handleUrlSummarization(plugin, pdfService, editor, result.url, personaPrompt, result.context, result.personaId);
+            await handleUrlSummarization(plugin, pdfService, into, result.url, personaPrompt, result.context, result.personaId);
         })(); }
     );
     modal.open();
@@ -692,7 +695,7 @@ async function openUrlSummarizeModal(
 async function openPdfSummarizeModal(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    editor: Editor,
+    into: NoteTarget,
     view: MarkdownView
 ): Promise<void> {
     if (!(await canSummarizePdf(plugin))) {
@@ -744,12 +747,12 @@ async function openPdfSummarizeModal(
         (result) => { void (async () => {
             if (result.file) {
                 const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(result.personaId);
-                await handlePdfSummarization(plugin, pdfService, editor, result.file, personaPrompt, result.context, result.personaId);
+                await handlePdfSummarization(plugin, pdfService, into, result.file, personaPrompt, result.context, result.personaId);
             }
         })(); },
         (result) => { void (async () => {
             const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(result.personaId);
-            await handleExternalPdfSummarization(plugin, pdfService, editor, result.externalPath, personaPrompt, result.context, result.personaId);
+            await handleExternalPdfSummarization(plugin, pdfService, into, result.externalPath, personaPrompt, result.context, result.personaId);
         })(); }
     );
     modal.open();
@@ -758,7 +761,7 @@ async function openPdfSummarizeModal(
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- exported helper retained for future reuse
 async function openYouTubeSummarizeModal(
     plugin: AIOrganiserPlugin,
-    editor: Editor
+    into: NoteTarget
 ): Promise<void> {
     const personas = await plugin.configService.getSummaryPersonas();
     const modal = new YouTubeInputModal(
@@ -769,7 +772,7 @@ async function openYouTubeSummarizeModal(
         plugin.settings.enableStudyCompanion,
         (result) => { void (async () => {
             const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(result.personaId);
-            await handleYouTubeSummarization(plugin, editor, result.url, personaPrompt, result.context, result.personaId);
+            await handleYouTubeSummarization(plugin, into, result.url, personaPrompt, result.context, result.personaId);
         })(); }
     );
     modal.open();
@@ -778,7 +781,7 @@ async function openYouTubeSummarizeModal(
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- exported helper retained for future reuse
 async function openAudioSummarizeModal(
     plugin: AIOrganiserPlugin,
-    editor: Editor
+    into: NoteTarget
 ): Promise<void> {
     // Use the new helper that checks dedicated key, main provider, and provider settings
     const transcriptionConfig = await getAudioTranscriptionApiKey(plugin);
@@ -800,7 +803,7 @@ async function openAudioSummarizeModal(
         personas,
         plugin.settings.enableStudyCompanion,
         (result: AudioSelectResult) => { void (async () => {
-            await handleAudioSummarization(plugin, editor, result, transcriptionConfig.provider, transcriptionConfig.key, transcriptionConfig.azureEndpoint);
+            await handleAudioSummarization(plugin, into, result, transcriptionConfig.provider, transcriptionConfig.key, transcriptionConfig.azureEndpoint);
         })(); }
     );
     modal.open();
@@ -942,7 +945,7 @@ function trimTrailingPunctuation(value: string): string {
 async function handleUrlSummarization(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    editor: Editor,
+    into: NoteTarget,
     url: string,
     personaPrompt: string,
     userContext?: string,
@@ -977,9 +980,7 @@ async function handleUrlSummarization(
         const pdfFile = await pdfService.downloadPdfToVault(url, fileName);
 
         if (pdfFile && await canSummarizePdf(plugin)) {
-            await handlePdfSummarization(plugin, pdfService, editor, pdfFile, personaPrompt);
-            // PDF path handles its own source cleanup and feedback.
-            return { success: true };
+            return { success: await handlePdfSummarization(plugin, pdfService, into, pdfFile, personaPrompt) };
         } else if (!await canSummarizePdf(plugin)) {
             new Notice(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
             return { success: false };
@@ -1027,12 +1028,11 @@ async function handleUrlSummarization(
                 return { success: false };
             } else if (choice === 'truncate') {
                 const truncatedContent = truncateContent(content, serviceType);
-                const res = await summarizeAndInsert(plugin, editor, truncatedContent, result.content, personaPrompt, userContext, personaId);
+                const res = await summarizeAndInsert(plugin, into, truncatedContent, result.content, personaPrompt, userContext, personaId);
                 new Notice(plugin.t.messages.contentTruncated);
                 return res;
             } else if (choice === 'chunk') {
-                await summarizeInChunks(plugin, editor, content, result.content, serviceType, personaPrompt, userContext);
-                return { success: true };
+                return await summarizeInChunks(plugin, into, content, result.content, serviceType, personaPrompt, userContext);
             }
             return { success: false };
         }
@@ -1042,11 +1042,10 @@ async function handleUrlSummarization(
         // would lose middle-of-content detail. Auto-chunk transparently.
         const qualityAssessment = assessContent(content, 'summarization', serviceType, plugin.settings);
         if (qualityAssessment.strategy !== 'direct') {
-            await summarizeInChunks(plugin, editor, content, result.content, serviceType, personaPrompt, userContext);
-            return { success: true };
+            return await summarizeInChunks(plugin, into, content, result.content, serviceType, personaPrompt, userContext);
         }
 
-        return await summarizeAndInsert(plugin, editor, content, result.content, personaPrompt, userContext, personaId);
+        return await summarizeAndInsert(plugin, into, content, result.content, personaPrompt, userContext, personaId);
     } else if (result.requiresPdfFallback) {
         // Offer PDF fallback
         new Notice(plugin.t.messages.fetchFailed + ' ' + plugin.t.messages.openingBrowser);
@@ -1066,7 +1065,7 @@ async function handleUrlSummarization(
  */
 async function handleTextSummarization(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     text: string,
     personaPrompt: string,
     userContext?: string
@@ -1090,10 +1089,10 @@ async function handleTextSummarization(
             return;
         } else if (choice === 'truncate') {
             const truncatedContent = truncateContent(text, serviceType);
-            await summarizePlainTextAndInsert(plugin, editor, truncatedContent, personaPrompt, userContext);
+            await summarizePlainTextAndInsert(plugin, into, truncatedContent, personaPrompt, userContext);
             new Notice(plugin.t.messages.contentTruncated);
         } else if (choice === 'chunk') {
-            await summarizePlainTextInChunks(plugin, editor, text, serviceType, personaPrompt, userContext);
+            await summarizePlainTextInChunks(plugin, into, text, serviceType, personaPrompt, userContext);
         }
         return;
     }
@@ -1102,11 +1101,11 @@ async function handleTextSummarization(
     // under the hard limit but exceeds the quality threshold (~40K chars).
     const qualityAssessment = assessContent(text, 'summarization', serviceType, plugin.settings);
     if (qualityAssessment.strategy !== 'direct') {
-        await summarizePlainTextInChunks(plugin, editor, text, serviceType, personaPrompt, userContext);
+        await summarizePlainTextInChunks(plugin, into, text, serviceType, personaPrompt, userContext);
         return;
     }
 
-    await summarizePlainTextAndInsert(plugin, editor, text, personaPrompt, userContext);
+    await summarizePlainTextAndInsert(plugin, into, text, personaPrompt, userContext);
 }
 
 /**
@@ -1115,12 +1114,12 @@ async function handleTextSummarization(
 async function handlePdfSummarization(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    editor: Editor,
+    into: NoteTarget,
     file: TFile,
     personaPrompt: string,
     userContext?: string,
     personaId?: string
-): Promise<void> {
+): Promise<boolean> {
     const serviceType = plugin.settings.serviceType === 'cloud'
         ? plugin.settings.cloudServiceType
         : 'local';
@@ -1128,7 +1127,7 @@ async function handlePdfSummarization(
     // Privacy notice gating (centralized)
     {
         const proceed = await ensurePrivacyConsent(plugin, serviceType);
-        if (!proceed) return;
+        if (!proceed) return false;
     }
 
     new Notice(plugin.t.messages.readingPdf);
@@ -1144,27 +1143,23 @@ async function handlePdfSummarization(
 
     if (!result.success || !result.summary || !result.pdfContent) {
         new Notice(result.error || 'Failed to summarize PDF');
-        return;
+        return false;
     }
 
     // Preview modal + metadata — outside busy indicator
-    const action = await insertPdfSummary(editor, result.summary, result.pdfContent, plugin, true, true);
+    const action = await insertPdfSummary(into, result.summary, result.pdfContent, plugin, true, true);
 
     // Only skip metadata if user actively chose NOT to insert (copy/discard)
-    if (action && action !== 'cursor') return;
+    if (action && action !== 'cursor') return false;
 
-    // Post-op metadata refresh — pass editor buffer so word_count reflects
-    // the just-inserted summary (insertPdfSummary mutates editor in-memory;
-    // vault is not flushed yet).
+    // The words are counted in the editor: what was just inserted may not be saved yet
     if (personaId) {
-        const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-        if (view?.file) {
-            await markNoteProcessed(plugin, view.file, {
-                summary: createSummaryHook(result.summary),
-                source_url: result.pdfContent.filePath,
-            }, { contentForWordCount: editor.getValue() });
-        }
+        await markNoteProcessed(plugin, into.file, {
+            summary: createSummaryHook(result.summary),
+            source_url: result.pdfContent.filePath,
+        }, { contentForWordCount: into.openText() });
     }
+    return true;
 }
 
 /**
@@ -1173,7 +1168,7 @@ async function handlePdfSummarization(
 async function handleExternalPdfSummarization(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
-    editor: Editor,
+    into: NoteTarget,
     filePath: string,
     personaPrompt: string,
     userContext?: string,
@@ -1206,20 +1201,17 @@ async function handleExternalPdfSummarization(
     }
 
     // Preview modal + metadata — outside busy indicator
-    const action = await insertPdfSummary(editor, result.summary, result.pdfContent, plugin, false, true);
+    const action = await insertPdfSummary(into, result.summary, result.pdfContent, plugin, false, true);
 
     // Only skip metadata if user actively chose NOT to insert (copy/discard)
     if (action && action !== 'cursor') return;
 
-    // Post-op metadata refresh — pass editor buffer (vault not flushed)
+    // The words are counted in the editor: what was just inserted may not be saved yet
     if (personaId) {
-        const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-        if (view?.file) {
-            await markNoteProcessed(plugin, view.file, {
-                summary: createSummaryHook(result.summary),
-                source_url: result.pdfContent.filePath,
-            }, { contentForWordCount: editor.getValue() });
-        }
+        await markNoteProcessed(plugin, into.file, {
+            summary: createSummaryHook(result.summary),
+            source_url: result.pdfContent.filePath,
+        }, { contentForWordCount: into.openText() });
     }
 }
 
@@ -1228,14 +1220,13 @@ async function handleExternalPdfSummarization(
  */
 async function handleDocumentSummarization(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
-    view: MarkdownView,
+    into: NoteTarget,
     document: { path: string; isVaultFile: boolean },
     personaPrompt: string,
     userContext?: string,
     _personaId?: string
 ): Promise<void> {
-    const result = await extractDocumentTextForMultiSource(plugin, view, document);
+    const result = await extractDocumentTextForMultiSource(plugin, into.file, document);
     if (!result.success || !result.text) {
         new Notice(result.error || 'Failed to extract document text');
         return;
@@ -1249,23 +1240,22 @@ async function handleDocumentSummarization(
     // easily exceed 40K chars (a 20-page Word doc averages ~60K chars).
     const qualityAssessment = assessContent(result.text, 'document', serviceType, plugin.settings);
     if (qualityAssessment.strategy !== 'direct') {
-        await summarizePlainTextInChunks(plugin, editor, result.text, serviceType, personaPrompt, userContext);
+        await summarizePlainTextInChunks(plugin, into, result.text, serviceType, personaPrompt, userContext);
         return;
     }
 
-    await summarizePlainTextAndInsert(plugin, editor, result.text, personaPrompt, userContext);
+    await summarizePlainTextAndInsert(plugin, into, result.text, personaPrompt, userContext);
 }
 
 async function extractDocumentTextForMultiSource(
     plugin: AIOrganiserPlugin,
-    view: MarkdownView,
+    currentFile: TFile,
     document: { path: string; isVaultFile: boolean }
 ): Promise<{ success: boolean; text?: string; error?: string }> {
     const documentService = new DocumentExtractionService(plugin.app);
 
     if (document.isVaultFile) {
-        const currentFile = view.file;
-        let file = plugin.app.metadataCache.getFirstLinkpathDest(document.path, currentFile?.path || '');
+        let file = plugin.app.metadataCache.getFirstLinkpathDest(document.path, currentFile.path);
 
         if (!file) {
             const directFile = plugin.app.vault.getAbstractFileByPath(document.path);
@@ -1332,7 +1322,7 @@ async function applyMultiSourceTruncation(
  */
 async function handleAudioSummarization(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     result: AudioSelectResult,
     provider: TranscriptionProvider,
     apiKey: string,
@@ -1515,10 +1505,10 @@ async function handleAudioSummarization(
             return;
         } else if (choice === 'truncate') {
             const truncatedContent = truncateContent(transcript, serviceType);
-            await summarizeAudioAndInsert(plugin, editor, truncatedContent, audioFileInfo, transcriptionResult.duration, undefined, transcriptPath);
+            await summarizeAudioAndInsert(plugin, into, truncatedContent, audioFileInfo, transcriptionResult.duration, undefined, transcriptPath);
             new Notice(plugin.t.messages.contentTruncated);
         } else if (choice === 'chunk') {
-            await summarizeAudioInChunks(plugin, editor, transcript, audioFileInfo, serviceType, transcriptionResult.duration, transcriptPath);
+            await summarizeAudioInChunks(plugin, into, transcript, audioFileInfo, serviceType, transcriptionResult.duration, transcriptPath);
         }
         return;
     }
@@ -1526,11 +1516,11 @@ async function handleAudioSummarization(
     // Quality-threshold auto-chunking — long transcript under hard limit.
     const qualityAssessment = assessContent(transcript, 'summarization', serviceType, plugin.settings);
     if (qualityAssessment.strategy !== 'direct') {
-        await summarizeAudioInChunks(plugin, editor, transcript, audioFileInfo, serviceType, transcriptionResult.duration, transcriptPath);
+        await summarizeAudioInChunks(plugin, into, transcript, audioFileInfo, serviceType, transcriptionResult.duration, transcriptPath);
         return;
     }
 
-    await summarizeAudioAndInsert(plugin, editor, transcript, audioFileInfo, transcriptionResult.duration, undefined, transcriptPath);
+    await summarizeAudioAndInsert(plugin, into, transcript, audioFileInfo, transcriptionResult.duration, undefined, transcriptPath);
 }
 
 /**
@@ -1538,7 +1528,7 @@ async function handleAudioSummarization(
  */
 async function summarizeAudioAndInsert(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     transcript: string,
     file: AudioFileInfo,
     duration?: number,
@@ -1568,15 +1558,15 @@ async function summarizeAudioAndInsert(
         logger.debug('Summary', 'Summary response:', response);
 
         if (response.success && response.content) {
-            await insertAudioSummary(editor, response.content, file, duration, plugin, transcriptPath, true);
+            await insertAudioSummary(into, response.content, file, duration, plugin, transcriptPath, true);
         } else {
             new Notice(`Summarization failed: ${response.error || 'Unknown error'}`);
-            await insertAudioSummary(editor, `[Summarization failed: ${response.error || 'No content returned'}]`, file, duration, plugin, transcriptPath);
+            await insertAudioSummary(into, `[Summarization failed: ${response.error || 'No content returned'}]`, file, duration, plugin, transcriptPath);
         }
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
         new Notice(`Error summarizing: ${errorMessage}`);
-        await insertAudioSummary(editor, `[Error: ${errorMessage}]`, file, duration, plugin, transcriptPath);
+        await insertAudioSummary(into, `[Error: ${errorMessage}]`, file, duration, plugin, transcriptPath);
     }
 }
 
@@ -1688,7 +1678,7 @@ async function summarizeContentInChunks(
  */
 async function summarizeAudioInChunks(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     transcript: string,
     file: AudioFileInfo,
     provider: string,
@@ -1708,7 +1698,7 @@ async function summarizeAudioInChunks(
     // note on top of that (audit finding M7 2026-04-23).
     if (!finalContent || !finalContent.trim()) return;
 
-    await insertAudioSummary(editor, finalContent, file, duration, plugin, transcriptPath, true);
+    await insertAudioSummary(into, finalContent, file, duration, plugin, transcriptPath, true);
 }
 
 /**
@@ -1716,7 +1706,7 @@ async function summarizeAudioInChunks(
  * Adds source to References section
  */
 async function insertAudioSummary(
-    editor: Editor,
+    into: NoteTarget,
     summary: string,
     file: AudioFileInfo,
     duration: number | undefined,
@@ -1738,8 +1728,7 @@ async function insertAudioSummary(
     }
 
     const doInsert = async (): Promise<boolean> => {
-        const snap = captureSnapshotFromEditor(plugin.app, editor);
-        if (!snap) { new Notice(plugin.t.messages.openNote); return false; }
+        const snap = into.snapshot();
         const sourceRef: SourceReference = {
             type: 'audio',
             title: file.basename,
@@ -1769,29 +1758,29 @@ async function insertAudioSummary(
  */
 async function handleYouTubeSummarization(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     url: string,
     personaPrompt: string,
     userContext?: string,
     personaId?: string
-): Promise<void> {
+): Promise<boolean> {
     // Validate YouTube URL
     if (!isYouTubeUrl(url)) {
         new Notice(plugin.t.messages.invalidYouTubeUrl || 'Invalid YouTube URL');
-        return;
+        return false;
     }
 
     // Check for Gemini API key
     const geminiKey = await getYouTubeGeminiApiKey(plugin);
     if (!geminiKey) {
         new Notice(plugin.t.settings.youtube?.noKeyWarning || 'Configure Gemini API key in Settings > YouTube to enable video processing');
-        return;
+        return false;
     }
 
     // Privacy notice for Gemini (centralized)
     {
         const proceed = await ensurePrivacyConsent(plugin, 'gemini');
-        if (!proceed) return;
+        if (!proceed) return false;
     }
 
     // Persistent progress notice — Gemini video processing is a 30s–3min
@@ -1822,7 +1811,7 @@ async function handleYouTubeSummarization(
         if (!result.success || !result.content) {
             progress.hide();
             new Notice(result.error || 'Failed to process YouTube video');
-            return;
+            return false;
         }
 
         const videoInfo = result.videoInfo;
@@ -1873,28 +1862,25 @@ async function handleYouTubeSummarization(
         // Only proceed with metadata updates when the user actually inserted
         // the summary — choosing Copy or Discard from the preview modal
         // shouldn't trigger mutations (H5 audit finding 2026-04-23).
-        const insertAction = await insertYouTubeSummary(editor, summary, videoInfo, plugin, transcriptPath, true);
-        if (insertAction !== 'cursor') return;
+        const insertAction = await insertYouTubeSummary(into, summary, videoInfo, plugin, transcriptPath, true);
+        if (insertAction !== 'cursor') return false;
 
-        // Post-op metadata refresh — pass editor buffer so word_count
-        // reflects the just-inserted summary (insertYouTubeSummary mutates
-        // the editor in-memory; the vault file isn't flushed yet).
+        // The words are counted in the editor: what was just inserted may not be saved yet
         if (personaId && videoInfo) {
-            const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-            if (view?.file) {
-                await markNoteProcessed(plugin, view.file, {
-                    summary: createSummaryHook(summary),
-                    source_url: url,
-                }, { contentForWordCount: editor.getValue() });
-            }
+            await markNoteProcessed(plugin, into.file, {
+                summary: createSummaryHook(summary),
+                source_url: url,
+            }, { contentForWordCount: into.openText() });
         }
 
         new Notice(`YouTube video summarized: ${videoInfo?.title?.substring(0, 40) || 'video'}...`);
+        return true;
 
     } catch (error) {
         progress.hide();
         logger.error('Summary', 'YouTube Gemini error:', error);
         new Notice(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        return false;
     }
 }
 
@@ -1908,7 +1894,7 @@ async function handleYouTubeSummarization(
  * Adds source to References section
  */
 async function insertYouTubeSummary(
-    editor: Editor,
+    into: NoteTarget,
     summary: string,
     videoInfo: YouTubeVideoInfo | undefined,
     plugin: AIOrganiserPlugin,
@@ -1929,8 +1915,7 @@ async function insertYouTubeSummary(
     }
 
     const doInsert = async (): Promise<boolean> => {
-        const snap = captureSnapshotFromEditor(plugin.app, editor);
-        if (!snap) { new Notice(plugin.t.messages.openNote); return false; }
+        const snap = into.snapshot();
         const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
         if (videoInfo) {
             const sourceRef: SourceReference = {
@@ -1979,7 +1964,7 @@ async function showContentSizeModal(
  */
 async function summarizeAndInsert(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     content: string,
     webContent: WebContent,
     personaPrompt: string,
@@ -2022,27 +2007,22 @@ async function summarizeAndInsert(
 
                 if (structured && !looksLikeRawJson(structured.body_content)) {
                     // Insert body content — only update metadata if user chose to insert
-                    const action = await insertWebSummary(editor, structured.body_content, webContent, plugin, true);
+                    const action = await insertWebSummary(into, structured.body_content, webContent, plugin, true);
 
                     if (action !== 'cursor') return { success: false };
 
-                    // Post-op metadata refresh — pass editor buffer to skip
-                    // the disk read (avoids stale word_count and the prior
-                    // explicit vault.modify flush).
-                    const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-                    if (view?.file) {
-                        await markNoteProcessed(plugin, view.file, {
-                            summary: structured.summary_hook,
-                            source_url: webContent.url,
-                        }, { contentForWordCount: editor.getValue() });
-                    }
+                    // The words are counted in the editor: what was just inserted may not be saved yet
+                    await markNoteProcessed(plugin, into.file, {
+                        summary: structured.summary_hook,
+                        source_url: webContent.url,
+                    }, { contentForWordCount: into.openText() });
                     return { success: true };
                 } else {
                     // Structured parsing failed or returned raw JSON as body_content.
                     // Fall back: extract markdown from the response content directly.
                     logger.warn('Summary', 'Structured response parsing fell to fallback — inserting raw content as markdown.');
                     const markdownContent = stripJsonWrapperIfPresent(response.content);
-                    const action = await insertWebSummary(editor, markdownContent, webContent, plugin, true);
+                    const action = await insertWebSummary(into, markdownContent, webContent, plugin, true);
                     return { success: action === 'cursor' };
                 }
             } else {
@@ -2070,7 +2050,7 @@ async function summarizeAndInsert(
             const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt));
 
             if (response.success && response.content) {
-                const action = await insertWebSummary(editor, response.content, webContent, plugin, true);
+                const action = await insertWebSummary(into, response.content, webContent, plugin, true);
                 return { success: action === 'cursor' };
             } else {
                 new Notice(`Summarization failed: ${response.error || 'Unknown error'}`);
@@ -2089,19 +2069,22 @@ async function summarizeAndInsert(
  */
 async function summarizeInChunks(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     content: string,
     webContent: WebContent,
     provider: string,
     personaPrompt: string,
     userContext?: string
-): Promise<void> {
+): Promise<{ success: boolean }> {
     const { finalContent } = await withBusyIndicator(plugin, async () => {
         const result = await summarizeContentInChunks(plugin, content, provider, personaPrompt, userContext);
         return { finalContent: result };
     });
 
-    await insertWebSummary(editor, finalContent, webContent, plugin, true);
+    // Every part failed, and the message is shown already
+    if (!finalContent.trim()) return { success: false };
+    const action = await insertWebSummary(into, finalContent, webContent, plugin, true);
+    return { success: action === 'cursor' };
 }
 
 /**
@@ -2109,7 +2092,7 @@ async function summarizeInChunks(
  */
 async function summarizePlainTextAndInsert(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     content: string,
     personaPrompt: string,
     userContext?: string
@@ -2129,7 +2112,7 @@ async function summarizePlainTextAndInsert(
         const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt));
 
         if (response.success && response.content) {
-            await insertTextSummary(editor, response.content, plugin, title, true);
+            await insertTextSummary(into, response.content, plugin, title, true);
         } else {
             new Notice(`Summarization failed: ${response.error || 'Unknown error'}`);
         }
@@ -2144,7 +2127,7 @@ async function summarizePlainTextAndInsert(
  */
 async function summarizePlainTextInChunks(
     plugin: AIOrganiserPlugin,
-    editor: Editor,
+    into: NoteTarget,
     content: string,
     provider: string,
     personaPrompt: string,
@@ -2158,7 +2141,8 @@ async function summarizePlainTextInChunks(
         return { finalContent: result };
     });
 
-    await insertTextSummary(editor, finalContent, plugin, title, true, combinedNotice);
+    if (!finalContent.trim()) return;
+    await insertTextSummary(into, finalContent, plugin, title, true, combinedNotice);
 }
 
 /**
@@ -2574,7 +2558,7 @@ export async function summarizePdfWithFullWorkflow(
  * Adds source to References section
  */
 async function insertWebSummary(
-    editor: Editor,
+    into: NoteTarget,
     summary: string,
     webContent: WebContent,
     plugin: AIOrganiserPlugin,
@@ -2601,8 +2585,7 @@ async function insertWebSummary(
     }
 
     const doInsert = async (): Promise<boolean> => {
-        const snap = captureSnapshotFromEditor(plugin.app, editor);
-        if (!snap) { new Notice(plugin.t.messages.openNote); return false; }
+        const snap = into.snapshot();
 
         let sourceName = webContent.siteName || 'Source';
         try {
@@ -2639,7 +2622,7 @@ async function insertWebSummary(
  * Insert plain text summary into editor
  */
 function insertTextSummary(
-    editor: Editor,
+    into: NoteTarget,
     summary: string,
     plugin: AIOrganiserPlugin,
     title: string,
@@ -2655,8 +2638,7 @@ function insertTextSummary(
     output += summary;
 
     const doInsert = async (): Promise<boolean> => {
-        const snap = captureSnapshotFromEditor(plugin.app, editor);
-        if (!snap) { new Notice(plugin.t.messages.openNote); return false; }
+        const snap = into.snapshot();
         const r = await applyNoteEdit(plugin, {
             kind: 'composite',
             filePath: snap.filePath,
@@ -2707,7 +2689,7 @@ function escapeMarkdownLinkText(text: string): string {
  * Adds source to References section
  */
 function insertPdfSummary(
-    editor: Editor,
+    into: NoteTarget,
     summary: string,
     pdfContent: PdfContent,
     plugin: AIOrganiserPlugin,
@@ -2723,8 +2705,7 @@ function insertPdfSummary(
     output += summary;
 
     const doInsert = async (): Promise<boolean> => {
-        const snap = captureSnapshotFromEditor(plugin.app, editor);
-        if (!snap) { new Notice(plugin.t.messages.openNote); return false; }
+        const snap = into.snapshot();
         // Add source to References section
         const sourceRef: SourceReference = {
             type: 'pdf',

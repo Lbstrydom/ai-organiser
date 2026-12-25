@@ -1796,6 +1796,7 @@ export const en: Translations = {
         noteDeletedEditCancelled: "The note was deleted — edit cancelled.",
         nothingToInsert: "Nothing to insert.",
         noteChangedReRun: "Note changed — re-run to apply (result copied).",
+        highlightTextChanged: "The note or the selected text changed, so nothing was changed. Select the text again.",
         couldNotWriteNote: "Could not write to the note.",
         protectedNoteNotModified: "This note is in a protected folder, so AI Organiser did not change it.",
         insertionPointMovedAppended: "Insertion point moved — appended at end.",
