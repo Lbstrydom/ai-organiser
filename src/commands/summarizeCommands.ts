@@ -12,7 +12,7 @@ import { logger } from '../utils/logger';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { getPath } from '../utils/desktopRequire';
 import { fetchArticle, openInBrowser, WebContent } from '../services/webContentService';
-import { assessContent } from '../services/contentSizePolicy';
+import { assessContent, isLongSource } from '../services/contentSizePolicy';
 import { orchestrateChunked } from '../services/chunkingOrchestrator';
 import { PdfService, PdfContent, PdfServiceResult, isPdfPageLimitError } from '../services/pdfService';
 import { buildSummaryPrompt, buildSummaryPromptParts, buildChunkCombinePrompt, insertContentIntoPrompt, insertSectionsIntoPrompt, SummaryPromptOptions } from '../services/prompts/summaryPrompts';
@@ -646,6 +646,7 @@ async function callSummarizeService(
             length: plugin.settings.summaryLength,
             language,
             personaPrompt,
+            longSource: isLongSource(content),
             userContext: focusContext,
         };
         const prompt = buildSummaryPrompt(promptOptions);
@@ -1512,6 +1513,7 @@ async function summarizeAudioAndInsert(
         length: plugin.settings.summaryLength,
         language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
         personaPrompt: actualPersonaPrompt,
+        longSource: isLongSource(transcript),
     };
 
     const promptTemplate = buildSummaryPrompt(promptOptions);
@@ -1927,6 +1929,7 @@ async function summarizeAndInsert(
             length: plugin.settings.summaryLength,
             language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
             personaPrompt: personaPrompt,
+            longSource: isLongSource(content),
             userContext: userContext,
         };
 
@@ -1982,6 +1985,7 @@ async function summarizeAndInsert(
             length: plugin.settings.summaryLength,
             language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
             personaPrompt: personaPrompt,
+            longSource: isLongSource(content),
             userContext: userContext,
         };
 
@@ -2045,6 +2049,7 @@ async function summarizePlainTextAndInsert(
         length: plugin.settings.summaryLength,
         language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
         personaPrompt: personaPrompt,
+        longSource: isLongSource(content),
         userContext: userContext,
     };
 

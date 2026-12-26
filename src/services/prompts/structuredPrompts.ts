@@ -5,7 +5,7 @@
 
 import { getLanguageNameForPrompt } from '../languages';
 import { fillTrailingSlot } from './promptParts';
-import { CRITICAL_INSTRUCTIONS_DOCUMENT } from './summaryPrompts';
+import { COVERAGE_REQUIREMENT, CRITICAL_INSTRUCTIONS_DOCUMENT } from './summaryPrompts';
 
 /**
  * Structured summary response format
@@ -35,6 +35,8 @@ export interface StructuredSummaryOptions {
     language?: string;
     personaPrompt?: string;
     userContext?: string;
+    /** The source is long and read in one call: ask for coverage from beginning to end. */
+    longSource?: boolean;
 }
 
 // 'standard' says nothing: the style and the content decide the length.
@@ -56,7 +58,7 @@ export function buildStructuredSummaryPrompt(options: StructuredSummaryOptions =
         lengthRequirement,
         "Use only what the source says. Keep its figures, names and reservations. If you add an explanation or comparison of your own, make it recognisable as yours.",
         'Say each thing once.',
-        'Let the length follow the content: an article usually needs 400 to 700 words, a thin text much less.',
+        options.longSource ? COVERAGE_REQUIREMENT : 'Let the length follow the content: an article usually needs 400 to 700 words, a thin text much less.',
         'Keep links that a reader would want to follow, as [text](url). Do not start with a link to the source: its address is stored separately.',
         `Write in ${language ?? 'the language of the source'}, in Markdown.`,
     ].filter(Boolean);

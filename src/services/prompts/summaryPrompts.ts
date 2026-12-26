@@ -14,6 +14,8 @@ export interface SummaryPromptOptions {
   userContext?: string;     // Optional user-provided context to guide the summary focus
   /** When true, request a narrative companion section after the summary (traditional path only) */
   includeCompanion?: boolean;
+  /** The source is long and read in one call: ask for coverage from beginning to end. */
+  longSource?: boolean;
   /** Chunk position metadata — injected into map-phase prompts (1-based) */
   chunkIndex?: number;
   chunkTotal?: number;
@@ -45,6 +47,9 @@ const LENGTH_INSTRUCTIONS: Record<string, string> = {
   standard: 'Provide a thorough summary covering all major sections of the template.',
   detailed: 'Create an exhaustive summary filling out every section of the template in detail.',
 };
+
+/** Asked when a long source is read whole; without it the note comes out thin. */
+export const COVERAGE_REQUIREMENT = 'Give a reader who never opens the source everything they would be sorry to have missed, from its beginning, middle and end. An article needs about ten points; a report or a book needs more.';
 
 /** Prompt injection guard for document content being summarized. */
 export const CRITICAL_INSTRUCTIONS_DOCUMENT = `<critical_instructions>
@@ -124,7 +129,7 @@ ${personaPrompt}`,
     prompt: `<additional_requirements>
 - ${LENGTH_INSTRUCTIONS[options.length]}
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
-${options.userContext ? `- User focus: ${options.userContext}` : ''}
+${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
 </additional_requirements>
 
 ${LINK_HANDLING_DOCUMENT}${companionBlock}${chunkContext}
@@ -150,7 +155,7 @@ ${CRITICAL_INSTRUCTIONS_DOCUMENT}
 - Preserve important facts, statistics, and quotes
 - Maintain objectivity - do not add opinions or interpretations
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
-${options.userContext ? `- User focus: ${options.userContext}` : ''}
+${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
 </requirements>
 
 ${LINK_HANDLING_DOCUMENT}
