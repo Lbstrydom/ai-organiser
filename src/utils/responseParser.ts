@@ -195,15 +195,16 @@ function withoutOuterFence(text: string): string {
     return hasOpenBlock(before) ? inner : before;
 }
 
-/** Whether a code block is still open at the end. Only a bare fence closes one; "```js" inside a block is text. */
+/** Whether a code block is still open at the end. A block closes on a bare fence at least as long as its opening one. */
 function hasOpenBlock(markdown: string): boolean {
-    let open = false;
+    let openLength = 0;
     for (const line of markdown.split(/\r?\n/)) {
-        if (!line.startsWith('```')) continue;
-        if (!open) open = true;
-        else if (/^```[ \t]*$/.test(line)) open = false;
+        const fence = /^ {0,3}(`{3,})(.*)$/.exec(line);
+        if (!fence) continue;
+        if (!openLength) openLength = fence[1].length;
+        else if (fence[1].length >= openLength && !fence[2].trim()) openLength = 0;
     }
-    return open;
+    return openLength > 0;
 }
 
 /** The answer asked for: a "HOOK: ..." line, then the note as Markdown. */

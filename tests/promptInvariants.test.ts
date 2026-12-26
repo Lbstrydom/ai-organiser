@@ -554,6 +554,14 @@ describe('Web summary answer', () => {
         const r = parseStructuredResponse('```markdown\nHOOK: About code.\n\n```text\n```literal\n```');
         expect(r?.body_content).toBe('```text\n```literal\n```');
     });
+    it.each([
+        ['indented', '  ```js\nx();\n```'],
+        ['longer', '````text\n```\n```'],
+    ])('keeps the closing fence of an %s block when the outer fence was never closed', (_n, block) => {
+        const r = parseStructuredResponse(`\`\`\`markdown\nHOOK: About code.\n\n${block}`);
+        expect(r?.body_content.endsWith(block.slice(-7))).toBe(true);
+        expect(r?.body_content).toContain(block.trim());
+    });
     it('takes off a wrapper around a note that holds a code block', () => {
         const r = parseStructuredResponse('```markdown\nHOOK: About code.\n\n```js\nx();\n```\n```');
         expect(r?.body_content).toBe('```js\nx();\n```');
