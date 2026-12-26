@@ -27,7 +27,7 @@ it.each(['current-note', 'multiple-notes'])('%s', async (source) => {
             vault: { read: async () => 'Water boils at 100 degrees.\n\n---\n\n## Kept for later\n\n### Source: A page (2026-01-01)\n\nIt boils at 90 degrees.\n' },
             metadataCache: { getFirstLinkpathDest: () => null, getFileCache: () => null },
         },
-        settings: { serviceType: 'cloud', cloudServiceType: 'openai' }, secretStorageService: { isAvailable: () => false }, llmService: { summarizeText }, t: en,
+        settings: { serviceType: 'cloud', cloudServiceType: 'openai' }, secretStorageService: { isAvailable: () => false }, llmService: { summarizeText }, t: en, saveSettings: async () => undefined,
     } as never);
     await seen.confirm!({ source, format: { id: 'anki' }, context: '', style: 'basic', selectedNotes: [note] });
     expect(summarizeText).toHaveBeenCalledTimes(1);

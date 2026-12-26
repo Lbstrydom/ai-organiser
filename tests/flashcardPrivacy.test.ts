@@ -32,6 +32,7 @@ async function confirm(source: 'current-note' | 'multiple-notes'): Promise<void>
         settings: { serviceType: 'cloud', cloudServiceType: 'openai' },
         secretStorageService: { isAvailable: () => false },
         llmService: { summarizeText },
+        saveSettings: async () => undefined,
         t: en,
     } as never;
     exportFlashcards(plugin);

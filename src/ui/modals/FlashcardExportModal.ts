@@ -77,12 +77,16 @@ export class FlashcardExportModal extends Modal {
         app: App,
         translations: Translations,
         visionSupported: boolean,
-        onSubmit: (result: FlashcardExportResult) => void | Promise<void>
+        onSubmit: (result: FlashcardExportResult) => void | Promise<void>,
+        /** What was chosen the last time. */
+        last: { format?: string; style?: FlashcardStyle } = {}
     ) {
         super(app);
         this.t = translations;
         this.visionSupported = visionSupported;
         this.onSubmit = onSubmit;
+        if (last.format && FLASHCARD_FORMATS.some(f => f.id === last.format)) this.selectedFormatId = last.format;
+        if (last.style && FLASHCARD_STYLES.some(s => s.id === last.style)) this.selectedStyle = last.style;
     }
 
     onOpen(): void {
@@ -141,7 +145,7 @@ export class FlashcardExportModal extends Modal {
                 : (modalT?.styleDesc || 'Choose between standard Q&A or multiple choice format'))
             .addDropdown(dropdown => {
                 for (const style of FLASHCARD_STYLES) {
-                    dropdown.addOption(style.id, `${style.name} - ${style.description}`);
+                    dropdown.addOption(style.id, style.name);
                 }
                 dropdown.setValue(this.selectedStyle);
                 dropdown.setDisabled(this.selectedSource === 'screenshot');
@@ -151,23 +155,20 @@ export class FlashcardExportModal extends Modal {
             });
 
         // Format selection dropdown
-        new Setting(contentEl)
+        // How math is written depends on the choice, so it is that row's help
+        const formatRow = new Setting(contentEl)
             .setName(modalT?.formatLabel || 'Export format')
-            .setDesc(modalT?.formatDesc || 'Choose the flashcard application format')
+            .setDesc(this.mathHelp())
             .addDropdown(dropdown => {
                 for (const format of FLASHCARD_FORMATS) {
-                    dropdown.addOption(format.id, `${format.name} - ${format.description}`);
+                    dropdown.addOption(format.id, format.name);
                 }
                 dropdown.setValue(this.selectedFormatId);
                 dropdown.onChange(value => {
                     this.selectedFormatId = value;
-                    this.updateMathNotice(contentEl);
+                    formatRow.setDesc(this.mathHelp());
                 });
             });
-
-        // Math notation notice
-        contentEl.createDiv({ cls: 'ai-organiser-math-notice' });
-        this.updateMathNotice(contentEl);
 
         // Optional context textarea
         new Setting(contentEl)
@@ -325,26 +326,9 @@ export class FlashcardExportModal extends Modal {
         modal.open();
     }
 
-    private updateMathNotice(contentEl: HTMLElement): void {
-        const noticeEl = contentEl.querySelector('.ai-organiser-math-notice');
-        if (!noticeEl) return;
-
-        const format = FLASHCARD_FORMATS.find(f => f.id === this.selectedFormatId);
+    private mathHelp(): string {
         const modalT = this.t.modals.flashcardExport;
-
-        noticeEl.empty();
-
-        if (format?.mathSupport === 'mathjax') {
-            noticeEl.createEl('div', {
-                cls: 'ai-organiser-notice ai-organiser-notice-info',
-                text: modalT?.mathNoticeAnki || String.raw`Math will use MathJax notation (\(...\) for inline, \[...\] for display). Ensure Anki has MathJax support enabled.`
-            });
-        } else if (format?.mathSupport === 'plain') {
-            noticeEl.createEl('div', {
-                cls: 'ai-organiser-notice ai-organiser-notice-warning',
-                text: modalT?.mathNoticeBrainscape || 'Math will use Unicode symbols (Brainscape does not support LaTeX rendering).'
-            });
-        }
+        return this.selectedFormatId === 'brainscape' ? modalT.mathNoticeBrainscape : modalT.mathNoticeAnki;
     }
 
     private async submit(): Promise<void> {

@@ -5,6 +5,7 @@
  * Supports browsing for external files (Google Drive, OneDrive, etc.)
  */
 
+import { shownStyleName } from '../../utils/styleNames';
 import { App, Modal, TFile, setIcon, Setting, Platform } from 'obsidian';
 import { Translations } from '../../i18n/types';
 import type { Persona } from '../../services/configurationService';
@@ -128,7 +129,7 @@ export class AudioSelectModal extends Modal {
             .setDesc(this.t.modals.audioSelect?.personaDesc || 'Choose how to format the summary')
             .addDropdown(dropdown => {
                 for (const persona of this.personas) {
-                    dropdown.addOption(persona.id, persona.name);
+                    dropdown.addOption(persona.id, shownStyleName(persona.name));
                 }
                 dropdown.setValue(this.personaId);
                 dropdown.onChange(value => {
