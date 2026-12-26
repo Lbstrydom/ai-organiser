@@ -8,6 +8,8 @@ const at = vi.hoisted(() => ({ who: '',
     action: ['cursor'] as string[], label: undefined as string | undefined, shown: 0, provider: true, consent: true, answer: 'THE SUMMARY', chat: null as unknown,
     save: null as null | ((text: string) => Promise<boolean>), end: null as null | ((a: string) => void), looked: [] as unknown[],
 }));
+// A running summary shows a notice with a ticking time: not drawn here
+vi.mock('../src/services/progress/progressReporter', () => ({ ProgressReporter: class { setPhase(): void { /* not drawn */ } succeed(): void { /* not drawn */ } } }));
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void, _title?: string, label?: string) { at.label = label; } open() { at.shown++; this.done(at.action.shift() ?? 'discard'); } } }));
 vi.mock('../src/ui/modals/UnifiedChatModal', () => ({ UnifiedChatModal: class { constructor(_a: unknown, _p: unknown, options: unknown) { at.chat = options; } open() { /* not drawn */ } } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async (_p: unknown, who: string) => { at.who = who; return at.consent; }, resetPrivacyNotice: () => undefined }));

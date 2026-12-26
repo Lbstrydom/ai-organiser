@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const notices: string[] = [];
+const aborts: AbortController[] = [];
 const reporters: { phases: string[]; ended: number }[] = [];
 vi.mock('obsidian', async () => ({
     ...await import('./mocks/obsidian'),
@@ -13,6 +14,7 @@ vi.mock('../src/services/progress/progressReporter', () => ({
         constructor(options: { initialPhase: { params: { text: string } }; abortController: AbortController }) {
             this.seen.phases.push(options.initialPhase.params.text);
             reporters.push(this.seen);
+            aborts.push(options.abortController);
         }
         setPhase(phase: { params: { text: string } }): void { this.seen.phases.push(phase.params.text); }
         succeed(): void { this.seen.ended++; }
@@ -41,6 +43,21 @@ describe('summary run', () => {
         await first;
         expect(summarySignal()).toBeUndefined();
         expect(summaryStopped()).toBe(false);
+    });
+
+    it('after Cancel, says why the next one still waits, and keeps the old one stopped', async () => {
+        let release = () => { };
+        let stopped = false;
+        const first = inSummaryRun(plugin, 'A', async () => {
+            await new Promise<void>((r) => { release = r; });
+            stopped = summaryStopped();
+        });
+        aborts.at(-1)!.abort();
+        await inSummaryRun(plugin, 'B', async () => { });
+        expect(notices).toEqual([en.messages.summaryStillStopping]);
+        release();
+        await first;
+        expect(stopped).toBe(true);
     });
 
     it('lets the next one start once there is something to show, and ends after a failure', async () => {

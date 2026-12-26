@@ -1575,6 +1575,7 @@ export const en: Translations = {
         summarizingChunk: "Section {current}/{total}...",
         summarizingName: "Summarizing {name}…",
         summaryAlreadyRunning: "A summary is already being made. Wait for it, or cancel it first.",
+        summaryStillStopping: "The cancelled summary is still finishing a step. Answer any open question, then try again in a moment.",
         summaryCutOff: "The answer was cut off, so the summary is incomplete. Try a shorter source or a model that allows longer answers.",
         combiningChunks: "Combining...",
         urlValidationError: "Invalid URL",

@@ -10,7 +10,8 @@ let current: { abort: AbortController; reporter: ProgressReporter<'summary'> } |
 
 export async function inSummaryRun(plugin: AIOrganiserPlugin, name: string, work: () => Promise<void>): Promise<void> {
     if (current) {
-        new Notice(plugin.t.messages.summaryAlreadyRunning, 6000);
+        // Cancelled, but a step that cannot be stopped (a download, a transcription, an open question) is still on
+        new Notice(current.abort.signal.aborted ? plugin.t.messages.summaryStillStopping : plugin.t.messages.summaryAlreadyRunning, 6000);
         return;
     }
     const abort = new AbortController();

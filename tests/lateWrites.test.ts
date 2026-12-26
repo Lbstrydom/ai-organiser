@@ -5,6 +5,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0, page: 'Words.', pdf: null as unknown, cut: false }));
+// A running summary shows a notice with a ticking time: not drawn here
+vi.mock('../src/services/progress/progressReporter', () => ({ ProgressReporter: class { setPhase(): void { /* not drawn */ } succeed(): void { /* not drawn */ } } }));
 vi.mock('../src/ui/modals/MultiSourceModal', () => ({ MultiSourceModal: class { constructor(_a: unknown, _p: unknown, _c: unknown, done: (r: unknown) => void) { at.choose = done; } open() { /* the test chooses */ } } }));
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void) {} open() { at.shown++; this.done(at.action); } } }));
 vi.mock('../src/ui/modals/HighlightColorModal', async (real) => ({ ...(await real<object>()), HighlightColorModal: class { constructor(_a: unknown, _t: unknown, pick: (c: unknown) => void) { at.pick = pick; } open() { /* the test picks */ } } }));

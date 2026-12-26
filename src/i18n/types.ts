@@ -1511,6 +1511,7 @@ export interface Translations {
         summarizingChunk: string;
         summarizingName: string;
         summaryAlreadyRunning: string;
+        summaryStillStopping: string;
         summaryCutOff: string;
         combiningChunks: string;
         urlValidationError: string;
