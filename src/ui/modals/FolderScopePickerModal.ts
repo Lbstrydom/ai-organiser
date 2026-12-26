@@ -213,9 +213,11 @@ export class FolderScopePickerModal extends Modal {
     private async confirm(): Promise<void> {
         const folder = this.selectedFolder;
         if (folder && this.options.allowNewFolder) {
+            this.selectButton?.setDisabled(true); // one confirmation, also on a double click
             try {
                 await ensureFolderExists(this.app.vault, folder);
             } catch {
+                this.selectButton?.setDisabled(false);
                 return; // The window stays, so another folder can be chosen.
             }
         }

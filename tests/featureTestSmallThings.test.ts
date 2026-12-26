@@ -64,6 +64,7 @@ describe('found when the fixes were tried', () => {
         const save = Array.from(picker.contentEl.querySelectorAll('button')).find((b) => b.textContent === 'Save')!;
         expect(save.disabled).toBe(false);
         save.click();
+        save.click();
         await vi.waitFor(() => expect(chosen).toEqual(['AI-Organiser/Canvas']));
         expect(made).toContain('AI-Organiser/Canvas');
     });
