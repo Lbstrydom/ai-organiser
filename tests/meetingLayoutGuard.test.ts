@@ -16,8 +16,8 @@ import { MeetingActionsService } from '../src/services/meetingPipeline/meetingAc
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 
 const ID = 'meet-1';
-const ME = ['Louis'];
-const actions: MeetingAction[] = [{ text: 'Draft the training plan', owner: 'Louis' }, { text: 'Send the price list', owner: 'Anna' }];
+const ME = ['Owen'];
+const actions: MeetingAction[] = [{ text: 'Draft the training plan', owner: 'Owen' }, { text: 'Send the price list', owner: 'Anna' }];
 const input: BriefInput = {
     rows: [{ id: 'D1', kind: 'decision', text: 'Ship the pilot in March' }], later: [], agenda: [],
     header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ME,

@@ -123,14 +123,14 @@ const rows: Row[] = [
     { id: 'Q1', kind: 'question', text: 'Who signs off the budget', at: '09:30', agenda: 2 },
     { id: 'N1', kind: 'inform-point', text: 'The plant runs at 18 MW', at: '12:00' },
 ];
-const input: BriefInput = { rows, later: [], agenda: ['Pilot', 'Budget'], header: { attendees: ['Louis', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis'] };
+const input: BriefInput = { rows, later: [], agenda: ['Pilot', 'Budget'], header: { attendees: ['Owen', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Owen'] };
 const brief = (): ExecBriefV1 => { const b = codeOnlyBrief(input); if (!b.ok) throw new Error(b.error); return b.value; };
-const briefContent: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: brief(), actions: [{ text: 'Draft the training plan', owner: 'Louis' }] };
+const briefContent: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: brief(), actions: [{ text: 'Draft the training plan', owner: 'Owen' }] };
 const meetingId = 'meet-1';
 const fresh = `---\naio-meeting-id: ${meetingId}\n---\n# Meeting\n`;
 
 const write = (note: string, c: unknown, documents: boolean, id = meetingId): string => {
-    const r = planWrite(note, { meetingId: id, kind: 'meeting' }, c as never, { writeId: 'w1', myNames: ['Louis'], ...(documents ? { documents: true } : {}) });
+    const r = planWrite(note, { meetingId: id, kind: 'meeting' }, c as never, { writeId: 'w1', myNames: ['Owen'], ...(documents ? { documents: true } : {}) });
     if (r.kind !== 'write') throw new Error(JSON.stringify(r));
     return r.text;
 };
@@ -147,7 +147,7 @@ describe('where the section stands', () => {
         expect(note).toContain('## Agenda check\n\n<!-- aio:meeting-doc');
         // The actions are still read from their own section
         expect(layoutGuard(note).ok).toBe(true);
-        expect(parseMeetingActions(note, ['Louis'], false).lines.map((l) => l.text)).toEqual(['Draft the training plan']);
+        expect(parseMeetingActions(note, ['Owen'], false).lines.map((l) => l.text)).toEqual(['Draft the training plan']);
         // A block added before the summary stands in the same place once the summary is written
         const ids = (t: string): string => t.replace(/\^aio-[a-z0-9]{6}/g, '^aio-id');
         expect(ids(write(added(fresh, part), briefContent, true))).toBe(ids(note));
@@ -161,7 +161,7 @@ describe('where the section stands', () => {
         const order = ['## Actions', DOCS_OPEN, '## Minutes'].map((s) => note.indexOf(s));
         expect(order.every((i) => i >= 0)).toBe(true);
         expect(order).toEqual([...order].sort((a, b) => a - b));
-        expect(options('w').myNames).toEqual(['Louis']);
+        expect(options('w').myNames).toEqual(['Owen']);
         expect(ID).toBe('11111111-2222-4333-8444-555555555555');
     });
 });
@@ -325,7 +325,7 @@ describe('the Word export', () => {
     it('still reads the actions and the minutes with the section between them, and names it as the person\'s own text', async () => {
         const { parseMeetingDocument } = await import('../src/services/meetingPipeline/meetingDocument');
         const note = added(write(fresh, briefContent, true), agendaPart([pt('Parking for visitors', 'not-discussed')]));
-        const doc = parseMeetingDocument(note, { kind: 'meeting', basename: 'Meeting', myNames: ['Louis'] });
+        const doc = parseMeetingDocument(note, { kind: 'meeting', basename: 'Meeting', myNames: ['Owen'] });
         if (!doc.ok) throw new Error(doc.error);
         expect(doc.value.sections.map((x) => x.id)).toContain('actions');
         expect(doc.value.leftOut.map((l) => l.heading)).toContain('Agenda check');

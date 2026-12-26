@@ -28,7 +28,7 @@ const coverage = { on: '2027-01-12', compared: 5, all: 7, sheet: 'Tasks', pictur
 const NO_ROWS = { tasks: [], actions: [] };
 const part = (x: Partial<TaskPart> = {}): string => renderTaskPart({ id: A, talk: B, name: 'Team plan.xlsx', tool: 'planner', coverage, tasks, actions, undecided: NO_ROWS, leftOut: NO_ROWS, changedMeanwhile: 0, noActions: false, ...x });
 const doc = renderPart({ id: A, talk: B, kind: 'pptx', name: 'plan.pptx', coverage: { compared: 1, total: 1, notRead: 0, hiddenLeftOut: 0 }, extracts: [] });
-const NOTE = '---\naio-meeting-id: x\n---\n# Plan\n\n<!-- aio:meeting-glance write=w1 -->\n## At a glance\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Louis\n- [ ] Draft the training plan ^aio-aaaaa1\n- [x] Ask ^aio-aaaaa2\n\n## Minutes\nText\n';
+const NOTE = '---\naio-meeting-id: x\n---\n# Plan\n\n<!-- aio:meeting-glance write=w1 -->\n## At a glance\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Owen\n- [ ] Draft the training plan ^aio-aaaaa1\n- [x] Ask ^aio-aaaaa2\n\n## Minutes\nText\n';
 const good = (r: { ok: true; value: string } | { ok: false; error: string }): string => { if (!r.ok) throw new Error(r.error); return r.value; };
 
 describe('what the block says', () => {

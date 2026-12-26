@@ -9,7 +9,7 @@ import { renderBriefBody } from '../src/services/meetingPipeline/execBriefRender
 import { keepShownLines, shownLinesOf, withoutTakenOutShown } from '../src/services/meetingPipeline/remakeKeep';
 import { briefReply as reply, briefInput as input, builtBrief as brief, figure as fig } from './helpers/briefFixtures';
 
-const note = (b: ExecBriefV1, writeId = 'w1'): string => `---\naio-layout: brief\n---\n${renderBriefBody({ kind: 'meeting', layout: 'brief', brief: b, actions: [] }, { writeId, myNames: ['Louis'] })}`;
+const note = (b: ExecBriefV1, writeId = 'w1'): string => `---\naio-layout: brief\n---\n${renderBriefBody({ kind: 'meeting', layout: 'brief', brief: b, actions: [] }, { writeId, myNames: ['Owen'] })}`;
 /** The bullets of one section of a rendered note: `##` or `###` heading, up to the next heading or marker */
 const section = (text: string, heading: string): string[] => {
     const lines = text.split('\n');
@@ -154,7 +154,7 @@ describe('a remake of the same talk keeps the rest of the note', () => {
 
     it('a matter the note gives as an action in Next steps is not added again as a follow-up', () => {
         const b1 = firstBrief();
-        const n1 = note(b1).replace('No actions.', '### Louis\n\n- [ ] Print the raffle tickets on the parish printer [due:: 2027-01-08] ^aio-k3m9qz');
+        const n1 = note(b1).replace('No actions.', '### Owen\n\n- [ ] Print the raffle tickets on the parish printer [due:: 2027-01-08] ^aio-k3m9qz');
         const n2 = note(keepShownLines(secondBrief(), n1, b1).brief, 'w2');
         expect(section(n2, SMALL)).toEqual(section(n1, SMALL));
     });

@@ -98,7 +98,7 @@ describe('two writers of the processing record in one process', () => {
 
 describe('note format details', () => {
     it('a key fact carries its time in plain parentheses', () => {
-        const body = renderNoteBody({ kind: 'meeting', glance: { purpose: 'P', keyFacts: [{ text: 'Revenue up', at: '00:21' }], options: [], nextSteps: [] }, actions: [], minutes: '## Minutes' }, { writeId: 'w', myNames: ['Louis'], newId: () => 'abcdef' });
+        const body = renderNoteBody({ kind: 'meeting', glance: { purpose: 'P', keyFacts: [{ text: 'Revenue up', at: '00:21' }], options: [], nextSteps: [] }, actions: [], minutes: '## Minutes' }, { writeId: 'w', myNames: ['Owen'], newId: () => 'abcdef' });
         expect(body).toContain('Revenue up (00:21)');
         expect(body).not.toContain('([');
     });
@@ -107,10 +107,10 @@ describe('note format details', () => {
 describe('a diarization label is not an owner', () => {
     it('Speaker 2 files under Unassigned, a real name stays', async () => {
         const { ownerHeading } = await import('../src/services/meetingPipeline/meetingNoteFormat');
-        expect(ownerHeading('Speaker 2', ['Louis'])).toBe('Unassigned');
-        expect(ownerHeading('speaker1', ['Louis'])).toBe('Unassigned');
-        expect(ownerHeading('Priya', ['Louis'])).toBe('Priya');
-        expect(ownerHeading('Louis Strydom', ['Louis'])).toBe('Louis');
+        expect(ownerHeading('Speaker 2', ['Owen'])).toBe('Unassigned');
+        expect(ownerHeading('speaker1', ['Owen'])).toBe('Unassigned');
+        expect(ownerHeading('Priya', ['Owen'])).toBe('Priya');
+        expect(ownerHeading('Owen Strand', ['Owen'])).toBe('Owen');
     });
 });
 

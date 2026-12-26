@@ -14,6 +14,6 @@ export function task(n: number, name: string, x: Made = {}): TaskRow {
         state: x.state === null ? { form: 'not-shown' } : { form: 'value', value: x.state ?? 'open', text: STATES[x.state ?? 'open'] },
     };
 }
-export const action = (n: number, text: string, owner = 'Louis'): NoteAction => ({ id: `A${n}`, blockId: `aio-aaaaa${n}`, text, owner });
+export const action = (n: number, text: string, owner = 'Owen'): NoteAction => ({ id: `A${n}`, blockId: `aio-aaaaa${n}`, text, owner });
 /** `['Anna', 'words']` per line, ten seconds apart. */
 export const talk = (...lines: Array<[string, string]>): Spoken[] => spokenPassages(lines.map(([speaker, text], i) => ({ at: i * 10, speaker, text })));

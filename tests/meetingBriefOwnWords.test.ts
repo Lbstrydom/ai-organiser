@@ -10,7 +10,7 @@ import { lintBrief, renderBriefBody } from '../src/services/meetingPipeline/exec
 import type { MeetingAction } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { planWrite, type WritePlan } from '../src/services/meetingPipeline/meetingNoteWriter';
 
-const ME = ['Louis'];
+const ME = ['Owen'];
 const BASE: Row = { id: 'D9', kind: 'decision', text: 'Ship the pilot in March', at: '04:10' };
 const input = (over: Partial<BriefInput> = {}): BriefInput => ({ rows: [BASE], later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ME, ...over });
 const REPLY: BriefReply = { bullets: [], worth: [], figures: [], options: [], dropped: 0 };
@@ -90,7 +90,7 @@ describe('"Your move" in the words of a line', () => {
     });
     it('a stored brief that has one is still written', () => {
         const brief: ExecBriefV1 = { ...briefOf(), bottom: [{ text: 'Your move: decide on the pilot', ids: ['D9'], by: 'model' }] };
-        expect(noteOf(brief, [{ text: 'Call Ben', owner: 'Louis' }])).toContain('## Bottom line\n\n- Your move: decide on the pilot\n- Your move: Call Ben\n');
+        expect(noteOf(brief, [{ text: 'Call Ben', owner: 'Owen' }])).toContain('## Bottom line\n\n- Your move: decide on the pilot\n- Your move: Call Ben\n');
     });
 });
 
@@ -144,7 +144,7 @@ describe('words that look like structure', () => {
     it.each(ODD)('never stop the note, wherever they stand: %j', (odd) => {
         const header = { attendees: [odd], apologies: [odd], documents: [odd] };
         for (const kind of KINDS) expect(write(briefOf({ ...row(kind, odd, { owner: odd }), header })).kind, kind).toBe('write');
-        expect(write(briefOf({ agenda: [odd, 'Pilot'], later: [{ text: odd, day: '2026-12-18' }, { text: odd, day: '', about: 'D9' }] }), [{ text: odd, owner: odd }, { text: odd, owner: 'Louis' }]).kind).toBe('write');
+        expect(write(briefOf({ agenda: [odd, 'Pilot'], later: [{ text: odd, day: '2026-12-18' }, { text: odd, day: '', about: 'D9' }] }), [{ text: odd, owner: odd }, { text: odd, owner: 'Owen' }]).kind).toBe('write');
     });
 });
 

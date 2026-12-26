@@ -10,8 +10,8 @@ Recordings in the last 7 days: 1
 const TRANSCRIPT = `
 Transcript: 12-04 Work Coordination: 2027 Presentation and Project Setbacks
 
-[00:01 - 00:13] Louis: Yeah, Monday. You're pretty optimistic.
-[00:13 - 00:16] Louis: So I don't know where you think we're going to find time on Monday.
+[00:01 - 00:13] Owen: Yeah, Monday. You're pretty optimistic.
+[00:13 - 00:16] Owen: So I don't know where you think we're going to find time on Monday.
 [00:18 - 00:21] Thorsten: I don't. I don't want to run.
 `;
 
@@ -47,14 +47,14 @@ describe('parseTranscript', () => {
         if (!r.ok) return;
         expect(r.value.title).toBe('12-04 Work Coordination: 2027 Presentation and Project Setbacks');
         expect(r.value.lines).toHaveLength(3);
-        expect(r.value.lines[0]).toBe("[00:01 - 00:13] Louis: Yeah, Monday. You're pretty optimistic.");
+        expect(r.value.lines[0]).toBe("[00:01 - 00:13] Owen: Yeah, Monday. You're pretty optimistic.");
     });
     it('accepts CRLF and hour timestamps', () => {
         const r = parseTranscript('Transcript: T\r\n\r\n[1:02:03 - 1:02:09] A: x\r\n');
         expect(r.ok && r.value.lines).toEqual(['[1:02:03 - 1:02:09] A: x']);
     });
     it('rejects the whole transcript when any line is not a segment', () => {
-        const bad = TRANSCRIPT.replace('[00:13 - 00:16] Louis:', '[00:13 - 00:16]Louis:');
+        const bad = TRANSCRIPT.replace('[00:13 - 00:16] Owen:', '[00:13 - 00:16]Owen:');
         expect(parseTranscript(bad)).toEqual({ ok: false, error: 'plaud-output-unreadable' });
         const continuation = TRANSCRIPT.replace("[00:18 - 00:21] Thorsten: I don't.", "[00:18 - 00:21] Thorsten: I don't.\nand then she carried on");
         expect(parseTranscript(continuation).ok).toBe(false);
@@ -146,7 +146,7 @@ describe('names and notes', () => {
         expect(fileNameFor(rec, (n) => taken.has(n))).toBeNull();
     });
     it('renders the note the owner already has by hand', () => {
-        const text = renderNote(rec, ['[00:01 - 00:13] Louis: Yeah.']);
-        expect(text).toBe('---\nsource: plaud\nplaud-id: f_s_01a241ad9e387fa78d73057941c21841\nrecorded: 2026-12-04\n---\n\n# Work Coordination: 2027 Presentation and Project Setbacks\n\n[00:01 - 00:13] Louis: Yeah.\n');
+        const text = renderNote(rec, ['[00:01 - 00:13] Owen: Yeah.']);
+        expect(text).toBe('---\nsource: plaud\nplaud-id: f_s_01a241ad9e387fa78d73057941c21841\nrecorded: 2026-12-04\n---\n\n# Work Coordination: 2027 Presentation and Project Setbacks\n\n[00:01 - 00:13] Owen: Yeah.\n');
     });
 });

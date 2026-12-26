@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { makeRig, REC_A } from './helpers/plaudFakes';
 
 const NOTE_A = '0 Inbox/2026-12-04 Work Coordination - 2027 Presentation and Project Setbacks.md';
-const PINNED_NOTE = '---\nsource: plaud\nplaud-id: f_s_01a241ad9e387fa78d73057941c21841\nrecorded: 2026-12-04\n---\n\n# Work Coordination: 2027 Presentation and Project Setbacks\n\n[00:01 - 00:13] Louis: Yeah, Monday.\n[00:13 - 00:16] Louis: Remind me to send the deck.\n';
+const PINNED_NOTE = '---\nsource: plaud\nplaud-id: f_s_01a241ad9e387fa78d73057941c21841\nrecorded: 2026-12-04\n---\n\n# Work Coordination: 2027 Presentation and Project Setbacks\n\n[00:01 - 00:13] Owen: Yeah, Monday.\n[00:13 - 00:16] Owen: Remind me to send the deck.\n';
 
 describe('the default mode is the transcript import, unchanged', () => {
     it('is the shipped default, and anything else stored is coerced back to it', () => {

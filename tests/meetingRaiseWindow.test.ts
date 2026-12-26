@@ -44,7 +44,7 @@ function setup(over: Record<string, unknown> = {}, present: string[] = ['Anna Be
         holdReviewed: (p: string) => { calls.hold.push(p); },
         releaseReviewed: async (p: string[]) => { calls.release.push(...p); return ok(model); },
     };
-    const base = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Louis'], ...over }) as Record<string, unknown>;
+    const base = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Owen'], ...over }) as Record<string, unknown>;
     const plugin = { ...base, plaudImport: { names: { presentNames: () => present } } };
     const modal = new MeetingActionsReviewModal({} as never, plugin as never, service as never, '0 Inbox/Meeting.md');
     modal.open();

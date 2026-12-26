@@ -106,7 +106,7 @@ function isTask(said: string, rest: string): boolean {
 }
 
 /**
- * `[00:13 - 00:16] Louis: ` at the start of a transcript line. Plaud puts the speaker in exactly this slot, so a label is stripped only
+ * `[00:13 - 00:16] Owen: ` at the start of a transcript line. Plaud puts the speaker in exactly this slot, so a label is stripped only
  * when it looks like a name: one to three words of letters, digits, `.`, an apostrophe, `-` or space, not made only of digits, no URL scheme
  * and not one of the cues the sentence rules read ("Action item:", "Note:"). Anything else is kept, so an ambiguous prefix is never lost.
  */

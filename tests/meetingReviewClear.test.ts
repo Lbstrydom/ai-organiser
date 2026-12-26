@@ -32,7 +32,7 @@ import { installObsidianDomShims } from './helpers/obsidianDom';
 import { flush } from './helpers/testUtils';
 
 const t = en.meetingPipeline;
-const NOTE = ['# Plan', '', '## Actions', '', '### Louis', '- [ ] Draft the plan ^aio-aaaaaa', '', '### Anna', '- [ ] Book the hall ^aio-bbbbbb', '', '### Unassigned', '- [ ] Invite the guests ^aio-dddddd', ''].join('\n');
+const NOTE = ['# Plan', '', '## Actions', '', '### Owen', '- [ ] Draft the plan ^aio-aaaaaa', '', '### Anna', '- [ ] Book the hall ^aio-bbbbbb', '', '### Unassigned', '- [ ] Invite the guests ^aio-dddddd', ''].join('\n');
 
 function world(fail = false) {
     let ledger = emptyLedger();
@@ -40,7 +40,7 @@ function world(fail = false) {
     const calls = { send: [] as Selection[][], held: [] as string[], released: [] as string[][] };
     const service = {
         open: async () => ok(await buildReviewModel([0, 1].map((i) => ({
-            notePath: `m${i}.md`, title: `Meeting ${i}`, recorded: '2027-01-12', meetingId: `11111111-2222-4333-8444-00000000000${i}`, voice: false, parsed: parseMeetingActions(NOTE, ['Louis'], false), actionsStatus: 'pending',
+            notePath: `m${i}.md`, title: `Meeting ${i}`, recorded: '2027-01-12', meetingId: `11111111-2222-4333-8444-00000000000${i}`, voice: false, parsed: parseMeetingActions(NOTE, ['Owen'], false), actionsStatus: 'pending',
         })), ledger, [])),
         reviewer: () => 'this', canSend: () => true, hasSecret: async () => true, files: { unreadable: 0, unshared: null }, afterSend: async () => undefined,
         send: async (sel: Selection[]) => { calls.send.push(sel); return ok({ sent: sel.length }); },

@@ -31,5 +31,5 @@ export const content = (): NoteContent => ({
 
 export const options = (writeId: string) => {
     let n = 0;
-    return { writeId, myNames: ['Louis'], importedHeadings: ['2026-01-01 09.00'], newId: () => `id${(n++).toString(36).padStart(4, '0')}` };
+    return { writeId, myNames: ['Owen'], importedHeadings: ['2026-01-01 09.00'], newId: () => `id${(n++).toString(36).padStart(4, '0')}` };
 };

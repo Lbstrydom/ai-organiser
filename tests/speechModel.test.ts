@@ -67,7 +67,7 @@ describe('request definition: off is byte-identical', () => {
     it('a glossary and names never reach a default request', async () => {
         mockRequestUrl.mockReset();
         mockRequestUrl.mockResolvedValueOnce(ok(FIXTURE));
-        const a = new AzureSpeechDiarizationAdapter(makePlugin({ azureSpeechGlossary: ['Kubernetes'], meetingMyNames: ['Louis'] }));
+        const a = new AzureSpeechDiarizationAdapter(makePlugin({ azureSpeechGlossary: ['Kubernetes'], meetingMyNames: ['Owen'] }));
         await a.transcribeWithDiarization(app, audio(), { languageHint: 'en' });
         expect(JSON.stringify(definitionOf(mockRequestUrl.mock.calls[0][0]))).toBe('{"locales":["en-US"],"diarization":{"enabled":true,"maxSpeakers":4}}');
     });
@@ -77,13 +77,13 @@ describe('MAI request', () => {
     it('is enhancedMode with clean style, no maxSpeakers, short locale, phrases', () => {
         const d = buildFastDefinition({
             locales: ['en'], diarization: { enabled: true, maxSpeakers: 0 },
-            enhanced: { model: AZURE_SPEECH_MAI_MODEL, transcribeStyle: 'clean', timestamps: 'segment' }, phrases: ['Louis', 'Kubernetes'],
+            enhanced: { model: AZURE_SPEECH_MAI_MODEL, transcribeStyle: 'clean', timestamps: 'segment' }, phrases: ['Owen', 'Kubernetes'],
         });
         expect(d).toEqual({
             locales: ['en'],
             enhancedMode: { enabled: true, model: 'MAI-Transcribe-2.5', modelOptions: { transcribeStyle: 'clean', timestamps: 'segment' } },
             diarization: { enabled: true },
-            phraseList: { phrases: ['Louis', 'Kubernetes'] },
+            phraseList: { phrases: ['Owen', 'Kubernetes'] },
         });
     });
     it('sends no locale when none is known, and no phraseList when there are no phrases', () => {
@@ -98,20 +98,20 @@ describe('MAI request', () => {
     it('the adapter sends MAI when selected, names and glossary de-duplicated', async () => {
         mockRequestUrl.mockReset();
         mockRequestUrl.mockResolvedValueOnce(ok(FIXTURE));
-        const a = new AzureSpeechDiarizationAdapter(makePlugin({ azureSpeechModel: 'mai-transcribe', azureSpeechGlossary: ['louis', 'Kubernetes'], meetingMyNames: ['Louis'] }));
+        const a = new AzureSpeechDiarizationAdapter(makePlugin({ azureSpeechModel: 'mai-transcribe', azureSpeechGlossary: ['owen', 'Kubernetes'], meetingMyNames: ['Owen'] }));
         const r = await a.transcribeWithDiarization(app, audio(), { languageHint: 'en' });
         expect(r.ok && r.value.model).toBe('mai-transcribe');
         const def = definitionOf(mockRequestUrl.mock.calls[0][0]);
         expect(def.enhancedMode).toBeTruthy();
         expect(def.diarization).toEqual({ enabled: true });
-        expect(def.phraseList).toEqual({ phrases: ['Louis', 'Kubernetes'] });
+        expect(def.phraseList).toEqual({ phrases: ['Owen', 'Kubernetes'] });
         expect(def.locales).toEqual(['en']);
     });
 });
 
 describe('phrase list', () => {
     it('trims, de-duplicates case-insensitively, drops empties, names first', () => {
-        expect(buildPhraseList(['Louis', ' '], ['louis', ' Azure ', ''])).toEqual(['Louis', 'Azure']);
+        expect(buildPhraseList(['Owen', ' '], ['owen', ' Azure ', ''])).toEqual(['Owen', 'Azure']);
     });
     it('caps at the word limit by whole terms', () => {
         const big = Array.from({ length: MAI_PHRASE_WORD_CAP + 50 }, (_, i) => `w${i}`);

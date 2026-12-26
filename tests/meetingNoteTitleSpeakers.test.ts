@@ -32,10 +32,10 @@ const entry = (over: Partial<JournalEntry> = {}): JournalEntry => ({
 const imported = `---\nsource: plaud\naio-meeting-id: ${ID}\naio-note-type: meeting\n---\n\n# Recording 09:30\n\n![[rec/a.ogg]]\n`;
 const content: MeetingContent = {
     kind: 'meeting', title: 'Budget review with finance', glance: { purpose: 'Plan', keyFacts: [], options: [], nextSteps: [] },
-    actions: [{ text: 'Send the deck', owner: 'Kenneth (Speaker 6)' }, { text: 'Book the room', owner: 'Louis (Speaker 1)' }, { text: 'Chase it', owner: 'Speaker 3' }],
+    actions: [{ text: 'Send the deck', owner: 'Marek (Speaker 6)' }, { text: 'Book the room', owner: 'Owen (Speaker 1)' }, { text: 'Chase it', owner: 'Speaker 3' }],
     minutes: '## Minutes\n- text',
 };
-const opts = { writeId: 'w1', myNames: ['Louis'], transcriptPath: TRANSCRIPT, importedHeadings: ['Recording 09:30', '2026-12-14 09:30:49'], newId: (() => { let n = 0; return () => `id${(n++).toString(36).padStart(4, '0')}`; })() };
+const opts = { writeId: 'w1', myNames: ['Owen'], transcriptPath: TRANSCRIPT, importedHeadings: ['Recording 09:30', '2026-12-14 09:30:49'], newId: (() => { let n = 0; return () => `id${(n++).toString(36).padStart(4, '0')}`; })() };
 
 describe('generated title', () => {
     it('both prompts ask for a short title without a date', () => {
@@ -95,8 +95,8 @@ describe('the write: heading and transcript link', () => {
         expect(edited.kind === 'write' && edited.text.includes('# Recording 09:30') && !edited.text.includes('# Budget review')).toBe(true);
     });
     it('a heading the person retyped stays, and an unknown imported heading is never replaced', () => {
-        const retyped = planWrite(imported.replace('# Recording 09:30', '# Kenneth one-to-one'), { meetingId: ID, kind: 'meeting' }, content, opts);
-        expect(retyped.kind === 'write' && retyped.text.includes('# Kenneth one-to-one') && !retyped.text.includes('# Budget review')).toBe(true);
+        const retyped = planWrite(imported.replace('# Recording 09:30', '# Marek one-to-one'), { meetingId: ID, kind: 'meeting' }, content, opts);
+        expect(retyped.kind === 'write' && retyped.text.includes('# Marek one-to-one') && !retyped.text.includes('# Budget review')).toBe(true);
         const legacy = `---\nsource: plaud\naio-meeting-id: ${ID}\naio-note-type: meeting\n---\n\n# 2026-12-14 09:30:49\n\n![[rec/a.ogg]]\n`;
         const old = planWrite(legacy, { meetingId: ID, kind: 'meeting' }, content, opts);
         expect(old.kind === 'write' && old.text.includes('\n# Budget review with finance\n')).toBe(true);
@@ -187,8 +187,8 @@ describe('rename to the generated title', () => {
         expect((await renameAfterWrite(entry(), undefined, 'w1', w)).notePath).toBe(NOTE);
         expect((await renameAfterWrite(entry(), content.title, 'w-other', w)).notePath).toBe(NOTE);
         expect((await renameAfterWrite(entry({ meetingId: '00000000-0000-4000-8000-000000000000' }), content.title, 'w1', w)).notePath).toBe(NOTE);
-        w.files.set('0 Inbox/Kenneth sync.md', writtenNote());
-        expect((await renameAfterWrite(entry({ notePath: '0 Inbox/Kenneth sync.md' }), content.title, 'w1', w)).notePath).toBe('0 Inbox/Kenneth sync.md');
+        w.files.set('0 Inbox/Marek sync.md', writtenNote());
+        expect((await renameAfterWrite(entry({ notePath: '0 Inbox/Marek sync.md' }), content.title, 'w1', w)).notePath).toBe('0 Inbox/Marek sync.md');
         w.allowed = () => false;
         expect((await renameAfterWrite(entry(), content.title, 'w1', w)).notePath).toBe(NOTE);
         expect(w.saved).toEqual([]);
@@ -285,16 +285,16 @@ describe('rename to the generated title', () => {
 
 describe('speaker names', () => {
     const lines: TranscriptLine[] = [
-        { at: 1, speaker: 'Speaker 1', text: 'Hi, I am Louis.' }, { at: 5, speaker: 'Speaker 6', text: "I'm Kenneth." }, { at: 9, speaker: 'Speaker 3', text: 'ok' }, { at: 12, text: 'no label' },
+        { at: 1, speaker: 'Speaker 1', text: 'Hi, I am Owen.' }, { at: 5, speaker: 'Speaker 6', text: "I'm Marek." }, { at: 9, speaker: 'Speaker 3', text: 'ok' }, { at: 12, text: 'no label' },
     ];
     it('names the labels the suggestions cover and keeps the label in brackets', () => {
-        const named = applySpeakerNames(lines, [{ label: 'Speaker 1', name: 'Louis' }, { label: 'Speaker 6', name: 'Ken:ne*th' }]);
-        expect(named.map((l) => l.speaker)).toEqual(['Louis (Speaker 1)', 'Kenneth (Speaker 6)', 'Speaker 3', undefined]);
+        const named = applySpeakerNames(lines, [{ label: 'Speaker 1', name: 'Owen' }, { label: 'Speaker 6', name: 'Ma:re*k' }]);
+        expect(named.map((l) => l.speaker)).toEqual(['Owen (Speaker 1)', 'Marek (Speaker 6)', 'Speaker 3', undefined]);
         expect(applySpeakerNames(lines, [])).toEqual(lines);
     });
     it('the named speakers become the minutes participants', () => {
-        const named = applySpeakerNames(lines, [{ label: 'Speaker 1', name: 'Louis' }, { label: 'Speaker 6', name: 'Kenneth' }]);
-        expect(namedParticipants(named)).toBe('Louis\nKenneth');
+        const named = applySpeakerNames(lines, [{ label: 'Speaker 1', name: 'Owen' }, { label: 'Speaker 6', name: 'Marek' }]);
+        expect(namedParticipants(named)).toBe('Owen\nMarek');
         expect(namedParticipants(lines)).toBe('');
     });
     it('speakers that are already people (a Teams transcript) are the participants and are never sent to be named', async () => {
@@ -305,21 +305,21 @@ describe('speaker names', () => {
         expect(await nameSpeakersInLines(teams, p)).toBe(teams);
         expect(p.calls).toBe(0);
         // A mixed transcript: only the Speaker N labels may be renamed, whatever the suggester returns.
-        const mixed: TranscriptLine[] = [{ at: 1, speaker: 'Alice Jones', text: 'Hi.' }, { at: 4, speaker: 'Speaker 6', text: "I'm Kenneth." }];
-        const out = await nameSpeakersInLines(mixed, ports({ suggest: async () => ok([{ label: 'Alice Jones', name: 'Bob' }, { label: 'Speaker 6', name: 'Kenneth' }]) }));
-        expect(out.map((l) => l.speaker)).toEqual(['Alice Jones', 'Kenneth (Speaker 6)']);
+        const mixed: TranscriptLine[] = [{ at: 1, speaker: 'Alice Jones', text: 'Hi.' }, { at: 4, speaker: 'Speaker 6', text: "I'm Marek." }];
+        const out = await nameSpeakersInLines(mixed, ports({ suggest: async () => ok([{ label: 'Alice Jones', name: 'Bob' }, { label: 'Speaker 6', name: 'Marek' }]) }));
+        expect(out.map((l) => l.speaker)).toEqual(['Alice Jones', 'Marek (Speaker 6)']);
     });
     it('the people an imported transcript names are remembered; labels, addresses and dial-ins are not', () => {
         expect(transcriptPeople(['Alice Jones', 'Speaker 2', 'jane.doe@contoso.com', '+44 20 7946 0000', 'van der Berg, Jan'])).toEqual(['Alice Jones', 'van der Berg, Jan']);
     });
     it('a named label files under the name; my names map to my section; a bare label stays unassigned', () => {
-        expect(ownerHeading('Kenneth (Speaker 6)', ['Louis'])).toBe('Kenneth');
-        expect(ownerHeading('Louis (Speaker 1)', ['Louis'])).toBe('Louis');
-        expect(ownerHeading('louis strydom', ['Louis'])).toBe('Louis');
-        expect(ownerHeading('Speaker 3', ['Louis'])).toBe('Unassigned');
+        expect(ownerHeading('Marek (Speaker 6)', ['Owen'])).toBe('Marek');
+        expect(ownerHeading('Owen (Speaker 1)', ['Owen'])).toBe('Owen');
+        expect(ownerHeading('owen strand', ['Owen'])).toBe('Owen');
+        expect(ownerHeading('Speaker 3', ['Owen'])).toBe('Unassigned');
         const md = renderActions(content.actions, { ...opts, grouped: true });
-        expect(md).toMatch(/### Louis\n- \[ \] Book the room/);
-        expect(md).toMatch(/### Kenneth\n- \[ \] Send the deck/);
+        expect(md).toMatch(/### Owen\n- \[ \] Book the room/);
+        expect(md).toMatch(/### Marek\n- \[ \] Send the deck/);
         expect(md).toMatch(/### Unassigned\n- \[ \] Chase it/);
     });
     const ports = (over: Partial<NamingPorts> = {}): NamingPorts & { calls: number } => {
@@ -327,7 +327,7 @@ describe('speaker names', () => {
             calls: 0,
             enabled: () => true,
             egressAllowed: async () => ok(undefined) as Result<void>,
-            suggest: async () => { p.calls++; return ok([{ label: 'Speaker 6', name: 'Kenneth' }]); },
+            suggest: async () => { p.calls++; return ok([{ label: 'Speaker 6', name: 'Marek' }]); },
             aborted: () => false,
             log: () => undefined,
             ...over,
@@ -338,7 +338,7 @@ describe('speaker names', () => {
         const p = ports();
         const named = await nameSpeakersInLines(lines, p);
         expect(p.calls).toBe(1);
-        expect(named[1].speaker).toBe('Kenneth (Speaker 6)');
+        expect(named[1].speaker).toBe('Marek (Speaker 6)');
     });
     it('sends nothing while its setting is off, without consent, with one speaker, or once cancelled', async () => {
         for (const over of [{ enabled: () => false }, { egressAllowed: async () => err('plaud-process-consent-stale') as Result<void> }, { aborted: () => true }]) {

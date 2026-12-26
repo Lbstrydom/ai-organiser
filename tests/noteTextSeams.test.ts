@@ -90,10 +90,10 @@ describe('what is kept for later is not the note', () => {
 
 describe('what leaves the note for people', () => {
     it('Copy for the team does not contain the property', () => {
-        expect(buildTeamCopy(NOTE, ['Louis'], false)).not.toContain('Anna Berg');
+        expect(buildTeamCopy(NOTE, ['Owen'], false)).not.toContain('Anna Berg');
     });
     it('the Word export does not contain it', () => {
-        const r = parseMeetingDocument(NOTE, { kind: 'meeting', basename: 'Budget', myNames: ['Louis'] });
+        const r = parseMeetingDocument(NOTE, { kind: 'meeting', basename: 'Budget', myNames: ['Owen'] });
         expect(JSON.stringify(r)).not.toContain('Anna Berg');
     });
 });

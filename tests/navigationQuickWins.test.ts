@@ -138,7 +138,7 @@ describe('Tag selected (files-menu)', () => {
     });
 });
 
-describe('wording Louis found unclear', () => {
+describe('wording Owen found unclear', () => {
     it('a project with no Drive link shows no pairing text', () => {
         expect(en.projects.pairing.none).toBe('');
         expect(en.projects.pairing.paired).toMatch(/drive folder/i);

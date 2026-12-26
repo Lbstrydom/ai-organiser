@@ -12,7 +12,7 @@ import type { JournalEntry } from './processingJournal';
 import type { TranscriptLine } from './transcriptFile';
 
 const SEGMENT = /^\[([\d:]+) - ([\d:]+)\] (.+)$/;
-/** `Louis: text`, as Plaud prints a segment that has a speaker (`Louis: ` alone when nothing was said) */
+/** `Owen: text`, as Plaud prints a segment that has a speaker (`Owen: ` alone when nothing was said) */
 const LABEL = /^([^:]{1,60}):(?:\s+(.*))?$/;
 
 /** The tool prints minutes past an hour (`100:05`), so the parts are added up rather than read as a clock. */

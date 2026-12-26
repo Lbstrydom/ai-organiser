@@ -1,9 +1,9 @@
 /**
  * Named speaker labels for the meeting pipeline. Pure.
  *
- * A grounded suggestion turns `Speaker 6` into `Kenneth (Speaker 6)` in the lines the minutes and the glance read: the name is what
+ * A grounded suggestion turns `Speaker 6` into `Marek (Speaker 6)` in the lines the minutes and the glance read: the name is what
  * the model files actions under, and the bracketed label keeps the line traceable to the transcript file (which is never rewritten).
- * `ownerHeading` files `Kenneth (Speaker 6)` under `Kenneth`.
+ * `ownerHeading` files `Marek (Speaker 6)` under `Marek`.
  */
 import type { Result } from '../../core/result';
 import type { LabelledTimedTranscript } from '../transcriptTypes';
@@ -95,7 +95,7 @@ const NAMED = /^(.+?) \((?:speaker|participant|guest|voice)\s*\d+\)$/i;
 
 /**
  * The named speakers of a transcript, one per line in order of first appearance (the minutes' participants list). '' when none. A named
- * label (`Kenneth (Speaker 6)`) gives its name; a speaker that is already a person's name (`Alice Jones` from a Teams transcript) is
+ * label (`Marek (Speaker 6)`) gives its name; a speaker that is already a person's name (`Alice Jones` from a Teams transcript) is
  * itself; a bare `Speaker N` is nobody.
  */
 export function namedParticipants(lines: readonly TranscriptLine[]): string {
@@ -109,7 +109,7 @@ export function namedParticipants(lines: readonly TranscriptLine[]): string {
 }
 
 /**
- * The labels whose name is sure: the person's own answer gave it (`Kenneth (Speaker 6)` then), or a meeting platform's transcript has it.
+ * The labels whose name is sure: the person's own answer gave it (`Marek (Speaker 6)` then), or a meeting platform's transcript has it.
  * A name only a model suggested is not among them, nor one a recorder's own transcript brought along. The two never mix in one meeting:
  * with an answer the lines are the answer's and no model is asked for names (`processingQueue`, `regenerate`). Keep it so, or pass the labels.
  */

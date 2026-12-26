@@ -5,7 +5,7 @@ import type { Figure } from '../../src/services/meetingPipeline/glanceSections';
 
 export const briefReply = (over: Partial<BriefReply> = {}): BriefReply => ({ bullets: [], worth: [], figures: [], options: [], dropped: 0, ...over });
 export const briefInput = (rows: Row[], over: Partial<BriefInput> = {}): BriefInput => ({
-    rows, later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis'], ...over,
+    rows, later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Owen'], ...over,
 });
 export const figure = (label: string, value: string): Figure => ({ label, value, at: '01:00' });
 /** The brief made from a request and an answer, which must be one the builder may make; a refusal throws with its code */

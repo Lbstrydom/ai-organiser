@@ -117,7 +117,7 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
         }
     }
     const HEADING_SPACE = { before: 200, after: 80 };
-    /** "Chair: Louis": a line of facts, kept close to its neighbours. */
+    /** "Chair: Owen": a line of facts, kept close to its neighbours. */
     const isFact = (b: Block | undefined): boolean => b?.type === 'paragraph' && b.runs[0]?.bold === true && /:\s*$/.test(b.runs[0].text);
 
     /** `sink` is the document or, inside a box, the box's cell. `least`: headings are never above this level (0 is Heading 1). */

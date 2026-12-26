@@ -45,8 +45,8 @@ const answer = { status: 200, text: JSON.stringify(FIXTURE), json: FIXTURE, head
 const refusal = (body: string): object => ({ status: 400, text: body, json: null, headers: {}, arrayBuffer: new ArrayBuffer(0) });
 const definitions = (): string[] => mockRequestUrl.mock.calls.map((call) => call[0] as { body: ArrayBuffer }).map((c) => /name="definition"\r\nContent-Type: application\/json\r\n\r\n(\{.*?\})\r\n/s.exec(new TextDecoder().decode(c.body))![1]);
 const BARE = '{"locales":["en-US"],"diarization":{"enabled":true,"maxSpeakers":4}}';
-const WITH = `${BARE.slice(0, -1)},"phraseList":{"phrases":["Mia Strom","Louis","Talinko"]}}`;
-const ON = { azureSpeechPhraseHints: true, azureSpeechGlossary: ['Talinko'], meetingMyNames: ['Louis'] };
+const WITH = `${BARE.slice(0, -1)},"phraseList":{"phrases":["Mia Strom","Owen","Talinko"]}}`;
+const ON = { azureSpeechPhraseHints: true, azureSpeechGlossary: ['Talinko'], meetingMyNames: ['Owen'] };
 
 function adapter(over: object = {}): AzureSpeechDiarizationAdapter {
     return new AzureSpeechDiarizationAdapter({
@@ -95,7 +95,7 @@ describe('what is sent', () => {
     });
     it('cleans, and keeps the first of a repeat', () => {
         expect(buildStandardPhrases(['  Anna‑Lena (Berg)  ', "O'Neil", '***', '', 'talinko', 'Talinko', 'Zoë', 7 as never]).phrases).toEqual(['Anna Lena Berg', "O'Neil", 'talinko', 'Zoë']);
-        expect(resolveSpeechModelRequest({ ...ON, azureSpeechModel: 'default', azureSpeechGlossary: ['y'.repeat(61)] })).toEqual({ phrases: ['Louis'], left: 1 });
+        expect(resolveSpeechModelRequest({ ...ON, azureSpeechModel: 'default', azureSpeechGlossary: ['y'.repeat(61)] })).toEqual({ phrases: ['Owen'], left: 1 });
     });
 });
 

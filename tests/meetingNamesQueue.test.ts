@@ -158,18 +158,18 @@ describe('the answer', () => {
 
     it('is not undone by a guess, also on Regenerate', async () => {
         const c = importer({ meetingNameSpeakers: true });
-        model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Kenneth Wrong', basis: 'addressed', quote: 'Thank you Anna', atMs: 90_000 }]);
+        model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Marek Wrong', basis: 'addressed', quote: 'Thank you Anna', atMs: 90_000 }]);
         await seedMeeting(c, 1);
         const r = await go(c);
         await r.names.whenAsked();
-        expect((await open(r, 1)).speakers[1].suggested).toMatchObject({ name: 'Kenneth Wrong' });
+        expect((await open(r, 1)).speakers[1].suggested).toMatchObject({ name: 'Marek Wrong' });
         await confirm(r, 1, named('Anna Berg', 'Bo Lund'));
         const path = c.journal().rec1.notePath;
         for (let i = 0; i < 2; i++) expect((await r.processing.regenerate(path)).ok).toBe(true);
         expect(model.calls.suggestHints).toHaveLength(1);
         expect(model.calls.prompts.slice(-1)[0]).toContain('Bo Lund (Speaker 2)');
-        expect(JSON.stringify(model.calls)).not.toContain('Kenneth');
-        expect(note(c, 1)).not.toContain('Kenneth');
+        expect(JSON.stringify(model.calls)).not.toContain('Marek');
+        expect(note(c, 1)).not.toContain('Marek');
         expect(c.settings.meetingKnownPeople).toEqual([]);
     });
 
@@ -271,11 +271,11 @@ describe('suggestions', () => {
         await seedMeeting(c, 1);
         const r = await go(c);
         await confirm(r, 1, named('Anna Berg'));
-        answer(ok([{ label: 'Speaker 2', name: 'Kenneth', basis: 'addressed', quote: 'x', atMs: 0 }]) as never);
+        answer(ok([{ label: 'Speaker 2', name: 'Marek', basis: 'addressed', quote: 'x', atMs: 0 }]) as never);
         await r.names.whenAsked();
         await rest(r);
-        expect(JSON.stringify([...r.names.store.get().waiting.values()])).not.toContain('Kenneth');
-        expect(note(c, 1)).not.toContain('Kenneth');
+        expect(JSON.stringify([...r.names.store.get().waiting.values()])).not.toContain('Marek');
+        expect(note(c, 1)).not.toContain('Marek');
     });
 
     it('send known names sorted by name, never those of a removed person, and nothing without consent', async () => {
@@ -291,7 +291,7 @@ describe('suggestions', () => {
         await seedMeeting(c, 2);
         const r2 = await go(c);
         await r2.names.whenAsked();
-        expect(model.calls.suggestHints).toEqual([['Bo Lund', 'Louis', 'Maja Lind', 'Zed Old']]);
+        expect(model.calls.suggestHints).toEqual([['Bo Lund', 'Maja Lind', 'Owen', 'Zed Old']]);
         c.settings.plaudAutoProcessConsent = null;
         expect((await r2.names.suggest(idOf(2))).ok).toBe(false);
         expect(model.calls.suggestHints).toHaveLength(1);

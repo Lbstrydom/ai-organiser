@@ -13,7 +13,7 @@ const index = buildPersonIndex([person('Anna Berg', ['Anna']), person('Ben Olsen
 
 describe('who is linked', () => {
     it('confirmed names only: one exact note each, never the person\'s own name, an alias counts, a double and a stranger are left out', () => {
-        const plan = planAttendees(index, ['Louis Strydom'], { add: ['Anna', 'Ben Olsen', 'Louis Strydom', 'Cara Dale', 'Dan Smith'] });
+        const plan = planAttendees(index, ['Owen Strand'], { add: ['Anna', 'Ben Olsen', 'Owen Strand', 'Cara Dale', 'Dan Smith'] });
         expect(plan.add.map((p) => p.name)).toEqual(['Anna Berg', 'Ben Olsen']);
         expect(plan.remove).toEqual([]);
     });
@@ -57,7 +57,7 @@ describe('audit fixes', () => {
 
 describe('writing into the note', () => {
     let w: World;
-    const plug = (over: Record<string, unknown> = {}) => w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Louis Strydom'], ...over }) as never;
+    const plug = (over: Record<string, unknown> = {}) => w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Owen Strand'], ...over }) as never;
     beforeEach(() => {
         w = new World();
         w.files.set('5 People', createTFolder('5 People'));
@@ -101,7 +101,7 @@ describe('a person just made or given an alias, with a cache that does not know 
     it('is linked through the known person; never the user\'s own name, never a name that now answers to several notes', () => {
         const stale = buildPersonIndex([person('Ben Olsen')]);
         const key = [...known('Cara')][0][0];
-        const plan = planAttendees(stale, ['Louis Strydom'], { add: ['Cara'], known: new Map([[key, person('Cara Dale')]]) });
+        const plan = planAttendees(stale, ['Owen Strand'], { add: ['Cara'], known: new Map([[key, person('Cara Dale')]]) });
         expect(plan.add.map((p) => p.name)).toEqual(['Cara Dale']);
         expect(planAttendees(stale, ['Cara'], { add: ['Cara'], known: new Map([[key, person('Cara Dale')]]) }).add).toEqual([]);
         const two = buildPersonIndex([person('Cara A', ['Cara']), person('Cara B', ['Cara'])]);

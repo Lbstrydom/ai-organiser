@@ -342,7 +342,7 @@ describe('suggestions and skipping', () => {
         expect(w.contentEl.querySelector<HTMLInputElement>('[data-control="speaker-Speaker 2"]')?.checked).toBe(true);
     });
 
-    const suggest = (): void => { model.suggest = async () => ok([{ label: 'Speaker 1', name: 'Kenneth', basis: 'addressed', quote: 'Thank you Kenneth', atMs: 90_000 }, { label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 95_000 }]); };
+    const suggest = (): void => { model.suggest = async () => ok([{ label: 'Speaker 1', name: 'Marek', basis: 'addressed', quote: 'Thank you Marek', atMs: 90_000 }, { label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 95_000 }]); };
 
     it('a suggestion is marked in words with its quote, its slot is empty, and Confirm does not take it', async () => {
         suggest();
@@ -350,12 +350,12 @@ describe('suggestions and skipping', () => {
         await seedMeeting(c, 1);
         const r = await go(c);
         const w = await show(c, r);
-        expect(text(w)).toContain('Suggested: Kenneth');
-        expect(text(w)).toContain('Thank you Kenneth');
+        expect(text(w)).toContain('Suggested: Marek');
+        expect(text(w)).toContain('Thank you Marek');
         expect(slot(w, 'Speaker 1')).toBe('No name yet');
         button(w, 'Confirm').click();
         await settle(r);
-        expect(note(c, 1)).not.toContain('Kenneth');
+        expect(note(c, 1)).not.toContain('Marek');
         expect(r.names.people(null)).toEqual([]);
     });
 
@@ -366,10 +366,10 @@ describe('suggestions and skipping', () => {
         const r = await go(c);
         const w = await show(c, r);
         buttons(w).filter((b) => b.textContent === 'Use')[0].click();
-        expect(slot(w, 'Speaker 1')).toBe('Kenneth');
+        expect(slot(w, 'Speaker 1')).toBe('Marek');
         button(w, 'Confirm').click();
         await settle(r);
-        expect(r.names.people(null).map((p) => p.name)).toEqual(['Kenneth']);
+        expect(r.names.people(null).map((p) => p.name)).toEqual(['Marek']);
     });
 
     it('Use suggested names says which names and that nobody is kept; Skip says what the summary will show', async () => {
@@ -380,15 +380,15 @@ describe('suggestions and skipping', () => {
         const r = await go(c);
         await r.names.whenAsked();
         const w = await show(c, r);
-        expect(text(w)).toContain('Speaker 1: Kenneth, Speaker 2: Anna. They are not added to your people.');
+        expect(text(w)).toContain('Speaker 1: Marek, Speaker 2: Anna. They are not added to your people.');
         expect(text(w)).toContain('The summary will say Speaker 1, Speaker 2.');
         button(w, 'Use suggested names').click();
         await settle(r);
-        expect(note(c, 1)).toContain('### Kenneth');
+        expect(note(c, 1)).toContain('### Marek');
         expect(r.names.people(null)).toEqual([]);
         button(w, 'Skip').click();
         await settle(r);
-        expect(note(c, 2)).not.toContain('Kenneth');
+        expect(note(c, 2)).not.toContain('Marek');
         expect(model.calls.minutes[1].transcript).toContain('Speaker 1: Good morning');
     });
 
@@ -398,10 +398,10 @@ describe('suggestions and skipping', () => {
         const r = await go(c);
         const w = await show(c, r);
         // What "Use all clear matches" does with the names of a call transcript that names one of the two speakers.
-        (w as unknown as { fillIn(n: Array<[string, string]>): void }).fillIn([['Speaker 1', 'Kenneth']]);
+        (w as unknown as { fillIn(n: Array<[string, string]>): void }).fillIn([['Speaker 1', 'Marek']]);
         type(w, 'Maren Holm');
         key(filter(w), 'Enter');
-        expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['Kenneth', 'Maren Holm']);
+        expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['Marek', 'Maren Holm']);
     });
 
     it('Use suggested names after a name was chosen fills in the rest, keeps the choice and waits for Confirm', async () => {
@@ -415,7 +415,7 @@ describe('suggestions and skipping', () => {
         key(filter(w), 'Enter');
         expect(slot(w, 'Speaker 1')).toBe('Maren Holm');
         expect(text(w)).toContain('Speaker 2: Anna. Fills in the speakers without a name. Your own choices stay.');
-        expect(text(w)).not.toContain('Speaker 1: Kenneth, Speaker 2');
+        expect(text(w)).not.toContain('Speaker 1: Marek, Speaker 2');
         button(w, 'Use suggested names').click();
         await settle(r);
         expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['Maren Holm', 'Anna']);
@@ -425,7 +425,7 @@ describe('suggestions and skipping', () => {
         button(w, 'Confirm').click();
         await settle(r);
         expect(note(c, 1)).toContain('### Maren Holm');
-        expect(note(c, 1)).not.toContain('Kenneth');
+        expect(note(c, 1)).not.toContain('Marek');
     });
 
     it('a due day with a wrong year gets the year of the meeting in the note', async () => {
@@ -741,7 +741,7 @@ describe('Skip after some names', () => {
 });
 
 describe('suggestions follow the invite', () => {
-    const heard = (): void => { model.suggest = async () => ok([{ label: 'Speaker 1', name: 'Kenneth', basis: 'addressed', quote: 'Thank you Kenneth', atMs: 90_000 }, { label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 95_000 }]); };
+    const heard = (): void => { model.suggest = async () => ok([{ label: 'Speaker 1', name: 'Marek', basis: 'addressed', quote: 'Thank you Marek', atMs: 90_000 }, { label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 95_000 }]); };
     const invite = async (w: MeetingNamesModal, r: PlaudRuntime, names: string): Promise<void> => {
         const field = w.contentEl.querySelector<HTMLTextAreaElement>('[data-control="invite-text"]')!;
         field.value = names;
@@ -758,13 +758,13 @@ describe('suggestions follow the invite', () => {
         const r = await go(c);
         await r.names.whenAsked();
         const w = await show(c, r);
-        await invite(w, r, 'Anna Berg\nKenneth Ray\nKenneth Oh');
+        await invite(w, r, 'Anna Berg\nMarek Ray\nMarek Oh');
         expect(text(w)).toContain('Suggested: Anna Berg');
         expect(text(w)).toContain('Which one:');
-        expect(w.contentEl.querySelector('[data-control="which-Speaker 1-1"]')?.getAttribute('aria-label')).toBe('Use Kenneth Oh: Speaker 1');
+        expect(w.contentEl.querySelector('[data-control="which-Speaker 1-1"]')?.getAttribute('aria-label')).toBe('Use Marek Oh: Speaker 1');
         expect(text(w)).toContain('Speaker 2: Anna Berg. They are not added to your people.');
         w.contentEl.querySelector<HTMLButtonElement>('[data-control="which-Speaker 1-1"]')!.click();
-        expect(slot(w, 'Speaker 1')).toBe('Kenneth Oh');
+        expect(slot(w, 'Speaker 1')).toBe('Marek Oh');
     });
 
     it('a name that is not on the invite is asked about and never filled in', async () => {
@@ -775,7 +775,7 @@ describe('suggestions follow the invite', () => {
         await r.names.whenAsked();
         const w = await show(c, r);
         await invite(w, r, 'Dora Falk');
-        expect(text(w)).toContain('Is this Kenneth? They are not on the invite.');
+        expect(text(w)).toContain('Is this Marek? They are not on the invite.');
         expect(buttons(w).map((b) => b.textContent)).not.toContain('Use suggested names');
     });
 
@@ -891,10 +891,10 @@ describe('a finished note', () => {
         const { c, r } = await finish({ meetingNamesFirst: false, meetingNameSpeakers: true });
         // The automatic path found no names here: the person puts one action under a heading of their own.
         const p = c.journal().rec1.notePath;
-        c.files.set(p, c.files.get(p)!.replace(/### Unassigned\n/, '### Kenneth\n'));
+        c.files.set(p, c.files.get(p)!.replace(/### Unassigned\n/, '### Marek\n'));
         c.settings.meetingNamesFirst = true;
         const w = await show(c, r, idOf(1));
-        expect(text(w)).toContain('“Kenneth” (2 actions) belongs to');
+        expect(text(w)).toContain('“Marek” (2 actions) belongs to');
         const choice = w.contentEl.querySelector<HTMLSelectElement>('[data-control="heading-0"]')!;
         expect([choice.value, ...Array.from(choice.options).map((o) => o.textContent)]).toEqual(['', 'Leave as it is', 'Speaker 1', 'Speaker 2']);
         for (const [i, n] of ['Bo Lund', 'Anna Holm'].entries()) { speaker(w, `Speaker ${i + 1}`); type(w, n); key(filter(w), 'Enter'); }
@@ -904,7 +904,7 @@ describe('a finished note', () => {
         await settle(r);
         await settle(r);
         expect(heading(note(c, 1), 'Anna Holm')).toContain('Send the figures');
-        expect(note(c, 1)).not.toContain('### Kenneth');
+        expect(note(c, 1)).not.toContain('### Marek');
     });
 
     it('says that the actions are left, and why, when the note does not say which heading holds them', async () => {
