@@ -303,6 +303,9 @@ export class MinutesCreationModal extends Modal {
     async onOpen(): Promise<void> {
         keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
+        // A redraw builds new elements: let go of what listened on the old ones
+        for (const cleanup of this.cleanups) cleanup();
+        this.cleanups = [];
         contentEl.empty();
         contentEl.addClass('ai-organiser-minutes-modal');
 
@@ -322,22 +325,23 @@ export class MinutesCreationModal extends Modal {
             this.sectionRegistry = new SectionRegistryController();
             this.sourceFileAtOpen = this.openNote();
             this.controllersInitialized = true;
+
+            // Audio attach coordinator — owns picker dispatch, vault-import wiring,
+            // and preview-URL lifecycle for this modal session. Disposed in onClose.
+            // Imports go under AI-Organiser/Imports/ to keep them separate from
+            // in-app recordings (AI-Organiser/Recordings/) — conceptually they're
+            // different (device imports vs generated audio).
+            this.audioCoordinator = new AudioAttachCoordinator(this.app, {
+                importTargetFolder: 'AI-Organiser/Imports',
+                translations: this.plugin.t,
+                plugin: this.plugin,
+            });
         }
 
-        // Audio attach coordinator — owns picker dispatch, vault-import wiring,
-        // and preview-URL lifecycle for this modal session. Disposed in onClose.
-        // Imports go under AI-Organiser/Imports/ to keep them separate from
-        // in-app recordings (AI-Organiser/Recordings/) — conceptually they're
-        // different (device imports vs generated audio).
-        this.audioCoordinator = new AudioAttachCoordinator(this.app, {
-            importTargetFolder: 'AI-Organiser/Imports',
-            translations: this.plugin.t,
-            plugin: this.plugin,
-        });
         // Restore modal-scoped opt-in after coordinator (re)creation — without
         // this line, `rerenderModal()` would wipe the user's "Identify speakers"
         // choice every time they attach a file.
-        this.audioCoordinator.setDiarizationOptIn(this.diarizationOptedIn);
+        this.audioCoordinator?.setDiarizationOptIn(this.diarizationOptedIn);
 
         // Diarization opt-in flag — async availability resolution kicks off here,
         // then re-renders the audio section once known (or stays unchecked).
@@ -4002,6 +4006,8 @@ export class MinutesCreationModal extends Modal {
         return new Promise((resolve) => {
             const modal = new Modal(this.app);
             let inputValue = '';
+            let answer: string | null = null;
+            modal.onClose = () => resolve(answer); // Escape and the X are Cancel
 
             modal.contentEl.createEl('p', { text: prompt });
 
@@ -4015,23 +4021,22 @@ export class MinutesCreationModal extends Modal {
             });
             input.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
+                    answer = inputValue.trim() || null;
                     modal.close();
-                    resolve(inputValue.trim() || null);
+                    resolve(answer);
                 }
             });
 
             const footer = modal.contentEl.createDiv({ cls: 'ai-organiser-minutes-prompt-footer' });
 
             const cancelBtn = footer.createEl('button', { text: this.plugin.t.common?.cancel || 'Cancel' });
-            cancelBtn.addEventListener('click', () => {
-                modal.close();
-                resolve(null);
-            });
+            cancelBtn.addEventListener('click', () => modal.close());
 
             const okBtn = footer.createEl('button', { text: this.plugin.t.common?.save || 'Save', cls: 'mod-cta' });
             okBtn.addEventListener('click', () => {
+                answer = inputValue.trim() || null;
                 modal.close();
-                resolve(inputValue.trim() || null);
+                resolve(answer);
             });
 
             modal.open();
@@ -4172,21 +4177,21 @@ export class MinutesCreationModal extends Modal {
     private async confirmAction(message: string): Promise<boolean> {
         return new Promise((resolve) => {
             const modal = new Modal(this.app);
+            let answer = false;
+            modal.onClose = () => resolve(answer); // Escape and the X are Cancel
 
             modal.contentEl.createEl('p', { text: message });
 
             const footer = modal.contentEl.createDiv({ cls: 'ai-organiser-minutes-prompt-footer' });
 
             const cancelBtn = footer.createEl('button', { text: this.plugin.t.common?.cancel || 'Cancel' });
-            cancelBtn.addEventListener('click', () => {
-                modal.close();
-                resolve(false);
-            });
+            cancelBtn.addEventListener('click', () => modal.close());
 
             const okBtn = footer.createEl('button', { text: this.plugin.t.common?.confirm || 'Confirm', cls: 'mod-cta' });
             okBtn.addEventListener('click', () => {
+                answer = true;
                 modal.close();
-                resolve(true);
+                resolve(answer);
             });
 
             modal.open();

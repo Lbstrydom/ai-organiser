@@ -11097,3 +11097,32 @@ button.ai-organiser-choice-row[hidden] {
     margin-right: var(--size-4-2);
     vertical-align: middle;
 }
+
+/* A button bar stays in view while its window scrolls; the shadow covers the window's padding below it. */
+.modal .setting-item.ai-organiser-flashcard-buttons,
+.is-phone .ai-organiser-pres-create > .ai-organiser-chat-input-row {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--modal-background, var(--background-primary));
+}
+
+.modal .setting-item.ai-organiser-flashcard-buttons,
+.ai-organiser-minutes-footer,
+.ai-organiser-multi-source-buttons,
+.ai-organiser-result ~ .setting-item,
+.is-phone .ai-organiser-pres-create > .ai-organiser-chat-input-row {
+    box-shadow: 0 var(--size-4-8) 0 var(--modal-background, var(--background-primary));
+}
+
+.ai-organiser-audio-attach-header,
+.ai-organiser-audio-attach-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--size-4-2);
+}
+
+/* Phone styles clear a row's background; this bar needs one. */
+.is-phone .modal .modal-content .setting-item.ai-organiser-flashcard-buttons {
+    background: var(--modal-background, var(--background-primary));
+}
