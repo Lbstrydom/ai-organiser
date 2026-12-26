@@ -70,7 +70,7 @@ import { aiFailureText, type AiFailure } from '../services/aiFailure';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
 import { showResultOrInsert as showResult } from '../ui/resultWindow';
-import { inSummaryRun, summaryProgress, summaryReady, summarySignal, summaryStopped } from '../services/summaryRun';
+import { inSummaryRun, summaryBusy, summaryProgress, summaryReady, summarySignal, summaryStopped } from '../services/summaryRun';
 import { deriveCleanupTargets, addSourceReferences } from '../services/multiSource/sourceMetadataWriter';
 import type { ResolvedSource } from '../services/multiSource/multiSourceTypes';
 
@@ -105,6 +105,11 @@ function showSummaryFailure(plugin: AIOrganiserPlugin, run: SummaryRun, response
 
 /** Summarise one note with the usual style, open or not. Undefined: there was no summary to show. */
 export async function summarizeNote(plugin: AIOrganiserPlugin, file: TFile, run: SummaryRun): Promise<SummaryResultAction | undefined> {
+    // Not beside a running one: that one's Cancel would drop this one's result unseen
+    if (summaryBusy()) {
+        run.onFailure?.(plugin.t.messages.summaryAlreadyRunning);
+        return undefined;
+    }
     const content = toModelText(await plugin.app.vault.read(file), file.path);
     const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(plugin.settings.defaultSummaryPersona);
     return handleTextSummarization(plugin, null, content, personaPrompt, undefined, { ...run, into: file });
@@ -396,7 +401,7 @@ async function handleMultiSourceResult(
                 }
             } catch (e) {
                 logger.error('Summary', 'Error in handleUrlSummarization:', e);
-                new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
             }
             return;
         }
@@ -408,7 +413,7 @@ async function handleMultiSourceResult(
                 if (inserted) await removeSourceFromEditor(plugin, into, url);
             } catch (e) {
                 logger.error('Summary', 'Error in handleYouTubeSummarization:', e);
-                new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
             }
             return;
         }
@@ -432,7 +437,7 @@ async function handleMultiSourceResult(
                         await handlePdfSummarization(plugin, pdfService, into, { path: file.path, isVaultFile: true }, personaPrompt, result.focusContext, personaId);
                     } catch (e) {
                         logger.error('Summary', 'Error in handlePdfSummarization:', e);
-                        new Notice(plugin.t.messages.errorProcessingPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                        if (!summaryStopped()) new Notice(plugin.t.messages.errorProcessingPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
                     }
                 } else {
                     new Notice(plugin.t.messages.couldNotFindPdfFile.replace('{path}', pdf.path));
@@ -442,7 +447,7 @@ async function handleMultiSourceResult(
                     await handlePdfSummarization(plugin, pdfService, into, { path: pdf.path, isVaultFile: false }, personaPrompt, result.focusContext, personaId);
                 } catch (e) {
                     logger.error('Summary', 'Error in handlePdfSummarization (outside the vault):', e);
-                    new Notice(plugin.t.messages.errorProcessingExternalPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                    if (!summaryStopped()) new Notice(plugin.t.messages.errorProcessingExternalPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
                 }
             }
             return;
@@ -453,7 +458,7 @@ async function handleMultiSourceResult(
                 await handleDocumentSummarization(plugin, into, document, personaPrompt, result.focusContext, personaId);
             } catch (e) {
                 logger.error('Summary', 'Error in handleDocumentSummarization:', e);
-                new Notice(plugin.t.messages.errorProcessingDocument.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                if (!summaryStopped()) new Notice(plugin.t.messages.errorProcessingDocument.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
             }
             return;
         }
@@ -482,7 +487,7 @@ async function handleMultiSourceResult(
         summarizeContent: (content, persona, focus, isRaw, signal) => callSummarizeService(plugin, content, persona, focus, isRaw, signal),
         summarizePdf: (path, isVault, options) => summarizePdfWithFullWorkflow(plugin, pdfService, path, isVault, options),
         extractDocument: (document) => extractDocumentTextForMultiSource(plugin, into.file, document),
-        notify: (message, timeoutMs) => { new Notice(message, timeoutMs); },
+        notify: (message, timeoutMs) => { if (!summaryStopped()) new Notice(message, timeoutMs); },
         onAudioCleanup: async (file, transcriptionResult) => {
             const { offerPostTranscriptionCleanup } = await import('../services/audioCleanupService');
             await offerPostTranscriptionCleanup(plugin, { file, transcriptionResult });
@@ -508,7 +513,7 @@ async function handleMultiSourceResult(
     if (summaryStopped()) return;
 
     if (!runResult.ok) {
-        new Notice(plugin.t.messages.errorGeneric.replace('{error}', 'Could not process sources'), 8000);
+        if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', 'Could not process sources'), 8000);
         return;
     }
 
@@ -545,7 +550,7 @@ async function handleMultiSourceResult(
             }
         } else {
             const error = allSources[0]?.error || 'Unknown error';
-            new Notice(plugin.t.messages.errorGeneric.replace('{error}', error), 8000);
+            if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', error), 8000);
         }
         return;
     }

@@ -31,6 +31,9 @@ export async function inSummaryRun(plugin: AIOrganiserPlugin, name: string, work
     }
 }
 
+/** Another window that summarises on its own waits while this is true. */
+export const summaryBusy = (): boolean => current !== null;
+
 /** What a request of the running summary is cancelled with. */
 export const summarySignal = (): AbortSignal | undefined => current?.abort.signal;
 
