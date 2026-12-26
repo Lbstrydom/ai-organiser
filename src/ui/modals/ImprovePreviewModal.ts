@@ -68,11 +68,14 @@ export class ImprovePreviewModal extends Modal {
                         this.fireAction('discard');
                     });
             })
-            .addButton(btn => btn
-                .setButtonText(t?.previewCopy || 'Copy to clipboard')
-                .onClick(() => {
-                    this.fireAction('copy');
-                }))
+            .addButton(btn => {
+                btn.setButtonText(t?.previewCopy || 'Copy to clipboard')
+                    .onClick(() => {
+                        this.fireAction('copy');
+                    });
+                // Replacing overwrites the note, so there Enter only copies: the draft is kept either way
+                if (isDestructive) window.setTimeout(() => btn.buttonEl?.focus({ preventScroll: true }), 50);
+            })
             .addButton(btn => {
                 btn.setButtonText(ctaText)
                     .onClick(() => {
@@ -82,6 +85,7 @@ export class ImprovePreviewModal extends Modal {
                     btn.setWarning();
                 } else {
                     btn.setCta();
+                    window.setTimeout(() => btn.buttonEl?.focus({ preventScroll: true }), 50);
                 }
             });
         mainFirstOnPhone(discard);

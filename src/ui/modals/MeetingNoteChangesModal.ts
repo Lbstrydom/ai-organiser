@@ -14,7 +14,7 @@ import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { LeftOutSection } from './leftOutSection';
 import type { LeftOutOffer } from '../../services/meetingPipeline/leftOutActions';
-import { listen } from '../utils/domUtils';
+import { listen, keepFieldsNamed } from '../utils/domUtils';
 import { cardReady, type ActionCard, type ChangeCard, type NewCard } from '../../services/meetingPipeline/noteChanges/checkChanges';
 import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, committed, linesOf, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
 import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
@@ -99,6 +99,7 @@ export class MeetingNoteChangesModal extends Modal {
     private get t(): AIOrganiserPlugin['t']['noteChanges'] { return this.plugin.t.noteChanges; }
 
     onOpen(): void {
+        keepFieldsNamed(this.contentEl);
         const t = this.t;
         const el = this.contentEl;
         this.modalEl.addClass(CLS);

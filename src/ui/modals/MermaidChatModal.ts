@@ -12,6 +12,7 @@
  */
 
 import { Modal, MarkdownRenderer, Platform, Component, Notice, Editor, App, FuzzySuggestModal, Menu, TFile } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
 import { MermaidContextService } from '../../services/mermaidContextService';
 import { MermaidTemplateService } from '../../services/mermaidTemplateService';
@@ -154,6 +155,7 @@ export class MermaidChatModal extends Modal {
     }
 
     onOpen() {
+        keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
         const t = this.plugin.t.modals.mermaidChat;
 
@@ -1017,6 +1019,7 @@ class TemplateNameModal extends Modal {
     }
 
     onOpen(): void {
+        keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
         contentEl.createEl('p', { text: this.promptText });
 

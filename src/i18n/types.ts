@@ -1357,6 +1357,7 @@ export interface Translations {
     // Sketch Pad (Phase 4)
     sketch: {
         title: string;
+        colourNames: Record<string, string>;
         undo: string;
         redo: string;
         pen: string;
@@ -1943,6 +1944,8 @@ export interface Translations {
             continueButton: string;
         };
         multiSource: {
+            addButton: string;
+            removeButton: string;
             title: string;
             description: string;
             currentNote: string;
@@ -2685,6 +2688,7 @@ export interface Translations {
             resumeProjectCreate: string;
             resumeProjectCancel: string;
             resumeRename: string;
+            resumeRenameFailed: string;
             resumeRenamePlaceholder: string;
             resumeRenameSave: string;
             resumeRenameCancel: string;

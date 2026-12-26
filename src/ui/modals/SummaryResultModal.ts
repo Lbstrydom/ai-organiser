@@ -58,7 +58,6 @@ export class SummaryResultModal extends Modal {
             .addButton(btn => {
                 discard = btn.buttonEl;
                 btn.setButtonText(sr.discard)
-                    .setWarning()
                     .onClick(() => {
                         this.fireAction('discard');
                     });
@@ -68,12 +67,15 @@ export class SummaryResultModal extends Modal {
                 .onClick(() => {
                     this.fireAction('copy');
                 }))
-            .addButton(btn => btn
-                .setButtonText(this.insertLabel ?? sr.insertAtCursor)
-                .setCta()
-                .onClick(() => {
-                    this.fireAction('cursor');
-                }));
+            .addButton(btn => {
+                btn.setButtonText(this.insertLabel ?? sr.insertAtCursor)
+                    .setCta()
+                    .onClick(() => {
+                        this.fireAction('cursor');
+                    });
+                // Enter keeps the text: it never throws it away
+                window.setTimeout(() => btn.buttonEl?.focus({ preventScroll: true }), 50);
+            });
         mainFirstOnPhone(discard);
     }
 

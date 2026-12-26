@@ -3,6 +3,7 @@
  * picture file on closing, on the next page and when the app goes to the background. There is no way out of it that loses what was written.
  */
 import { MarkdownView, Modal, Notice, Platform, TFile, setIcon } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { withBusyIndicator } from '../../utils/busyIndicator';
@@ -97,6 +98,7 @@ export class SketchPadModal extends Modal {
     }
 
     onOpen(): void {
+        keepFieldsNamed(this.contentEl);
         this.into = holdNote(this.app, this.app.workspace.getActiveViewOfType(MarkdownView));
         const t = this.plugin.t.sketch;
         this.contentEl.empty();
@@ -299,6 +301,7 @@ export class SketchPadModal extends Modal {
             const btn = colorBar.createEl('button', { cls: 'ai-organiser-sketch-color ai-organiser-color-swatch' });
             btn.setCssProps({ '--swatch-color': color });
             btn.title = color;
+            btn.setAttribute('aria-label', this.plugin.t.sketch.colourNames[color] ?? color);
             if (color.toLowerCase() === this.activeColor.toLowerCase()) {
                 btn.addClass('is-active');
             }

@@ -334,7 +334,7 @@ export class ProgressReporter<TKey extends string> {
         let cancelBtn: HTMLButtonElement | null = null;
         if (this.abortController) {
             cancelBtn = messageEl.createEl('button', {
-                cls: 'ai-organiser-progress-cancel-btn mod-warning',
+                cls: 'ai-organiser-progress-cancel-btn',
                 text: this.plugin.t?.progress?.cancelButton || 'Cancel',
             });
             const onClick = (evt: MouseEvent): void => {
@@ -385,7 +385,7 @@ export class ProgressReporter<TKey extends string> {
         void label;
 
         const cancelBtn = messageEl.createEl('button', {
-            cls: 'ai-organiser-progress-cancel-btn mod-warning',
+            cls: 'ai-organiser-progress-cancel-btn',
             text: this.plugin.t?.progress?.cancelButton || 'Cancel',
         });
         const onClick = (evt: MouseEvent): void => {
@@ -402,7 +402,7 @@ export class ProgressReporter<TKey extends string> {
 
     private mountCancelButton(slot: HTMLElement): void {
         const cancelBtn = slot.createEl('button', {
-            cls: 'ai-organiser-progress-cancel-btn mod-warning',
+            cls: 'ai-organiser-progress-cancel-btn',
             text: this.plugin.t?.progress?.cancelButton || 'Cancel',
         });
         const onClick = (evt: MouseEvent): void => {
