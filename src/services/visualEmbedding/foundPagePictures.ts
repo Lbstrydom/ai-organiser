@@ -31,7 +31,7 @@ export async function foundPagePictures(plugin: AIOrganiserPlugin, items: RagCon
 
     const renderPage = async (ref: PdfPageRef): Promise<Result<string>> => {
         const file = plugin.app.vault.getAbstractFileByPath(ref.pdfPath);
-        if (!plugin.visualPool || !(file instanceof TFile)) return err('pdf-not-available');
+        if (!plugin.visualPool || isKeptOutOfSearch(plugin.settings, ref.pdfPath) || !(file instanceof TFile)) return err('pdf-not-available');
         const lease = await plugin.visualPool.lease(file);
         if (!lease.ok) return err(lease.error);
         try {
