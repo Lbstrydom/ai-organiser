@@ -1007,6 +1007,29 @@ describe('the people list: order and edit', () => {
         return { c, r: again, w: await show(c, again, idOf(1)) };
     };
 
+    it('removes a name that was only seen before, and an older settings file does not bring it back', async () => {
+        const { c, r, w } = await world(['Ida Roe']);
+        c.settings.meetingKnownPeople = ['Tove Gone', 'Stay Here'];
+        edit(w);
+        edit(w);
+        edit(w);
+        row(w, 'Tove Gone').querySelector<HTMLButtonElement>('[data-control="remove"]')!.click();
+        await settle(r);
+        expect(c.settings.meetingKnownPeople).toEqual(['Stay Here']);
+        expect(row(w, 'Tove Gone')).toBeUndefined();
+        expect(row(w, 'Stay Here').querySelector('[data-control="rename"]')).toBeNull();
+        // Another computer's settings arrive with the name still in them.
+        c.settings.meetingKnownPeople = ['Tove Gone', 'Stay Here'];
+        // The last one gone, the edit mode can still be left.
+        row(w, 'Stay Here').querySelector<HTMLButtonElement>('[data-control="remove"]')!.click();
+        await settle(r);
+        expect(w.contentEl.querySelector('[data-control="edit-people"]')).not.toBeNull();
+        c.settings.meetingKnownPeople = ['Tove Gone', 'Fresh Face'];
+        r.stop();
+        const later = await go(c);
+        expect(later.names.seenBefore()).toEqual(['Fresh Face']);
+    });
+
     it('is A to Z by the name as shown, ignoring case and accents, and a click does not move anybody', async () => {
         const { w } = await world(['zoe Ek', 'Åsa Berg', 'anna Cole', 'Bo Lund', 'Edda Fox']);
         const order = ['anna Cole', 'Åsa Berg', 'Bo Lund', 'Edda Fox', 'zoe Ek'];

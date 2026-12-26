@@ -35,6 +35,8 @@ export interface PeopleEditing {
     toggled(): void;
     rename(id: string, name: string): Promise<string | null>;
     remove(id: string): Promise<string | null>;
+    /** A name from before that nobody confirmed. */
+    removeSeen(name: string): Promise<string | null>;
 }
 
 /** By the name as shown: case and accents do not decide the order, and the same name keeps the same place. */
@@ -114,7 +116,7 @@ export class PeopleChips {
     }
     private drawToggle(el: HTMLElement, parts: Array<() => void>): void {
         const t = this.t;
-        if (this.edit?.canEdit() && this.order.length > 0) {
+        if (this.edit?.canEdit() && (this.editing || this.order.length > 0 || this.names.seenBefore().length > 0)) {
             const toggle = el.createEl('button', { cls: 'ai-organiser-names-edit-toggle', attr: { type: 'button', 'data-control': 'edit-people', 'aria-pressed': String(this.editing) } });
             setIcon(toggle, 'pencil');
             this.toggleEl = toggle;
@@ -168,10 +170,27 @@ export class PeopleChips {
             remove.disabled = this.working;
             setIcon(remove, 'trash-2');
             remove.addEventListener('click', () => {
-                const ids = Array.from(this.peopleEl?.querySelectorAll<HTMLElement>('.ai-organiser-names-edit-row') ?? []).map((r) => r.getAttribute('data-control')?.slice('edit-row-'.length) ?? '');
+                const ids = Array.from(this.peopleEl?.querySelectorAll<HTMLElement>('.ai-organiser-names-edit-row[data-control]') ?? []).map((r) => r.getAttribute('data-control')?.slice('edit-row-'.length) ?? '');
                 const at = ids.indexOf(id);
                 void this.run(this.edit!.remove(id), id, ids[at + 1] ?? ids[at - 1] ?? null);
             });
+        }
+        this.drawSeenRows(el, box, wanted);
+    }
+    /** Names nobody confirmed can only be removed: there is no kept person to rename. */
+    private drawSeenRows(el: HTMLElement, box: HTMLElement, wanted: string): void {
+        const t = this.t;
+        const seen = this.seen().filter((c) => wanted === '' || nameFit(wanted, [c.name]) !== null);
+        if (seen.length === 0) return;
+        box.createDiv({ cls: 'setting-item-description', text: t.seenBefore });
+        for (const c of seen) {
+            const row = box.createDiv({ cls: 'ai-organiser-names-edit-row', attr: { role: 'listitem' } });
+            row.createSpan({ cls: 'ai-organiser-names-edit-name', text: c.name });
+            const remove = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'data-control': 'remove', 'aria-label': t.removeFor.replace('{name}', () => c.name), title: t.remove } });
+            remove.disabled = this.working;
+            setIcon(remove, 'trash-2');
+            // No row to go on with is named: the focus goes back to the toggle.
+            remove.addEventListener('click', () => void this.run(this.edit!.removeSeen(c.name), c.key));
         }
     }
     private async run(work: Promise<string | null>, focusAfter: string | null, next: string | null = null): Promise<void> {
