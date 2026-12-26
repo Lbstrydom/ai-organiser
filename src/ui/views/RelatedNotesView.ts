@@ -405,7 +405,7 @@ export class RelatedNotesView extends ItemView {
             this.state.lastFetchedScope = scope;
 
             // Decide which render path based on results + scope
-            if (results.length === 0 && this.state.folderScope !== null) {
+            if (results.length === 0 && this.state.folderScope !== null && !isKeptOutOfSearch(this.plugin.settings, currentFile.path)) {
                 this.renderScopedEmptyState();
             } else {
                 this.renderResults();
