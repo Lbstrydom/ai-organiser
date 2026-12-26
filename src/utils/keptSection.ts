@@ -308,7 +308,7 @@ function lineBelow(text: string, { lines, body }: Scan, words: string): number |
     const last = from + found[0].index + found[0][0].length - 1;
     const at = lines.findIndex((l) => l.end > last);
     const limit = lines.findIndex((l) => l.start >= end), stop = limit === -1 ? lines.length : limit;
-    for (let h = at; h >= body && h > at - 9; h--) if (lines[h].level > 0 && h + lines[h].span > at) return h + lines[h].span;
+    for (let h = at; h >= body; h--) if (lines[h].level > 0 && h + lines[h].span > at) return h + lines[h].span;
     const filled = (i: number): boolean => i >= body && i < stop && (lines[i].code || !blank(lines[i])) && !isDivider(lines[i]) && lines[i].level === 0;
     const inside = (i: number): boolean => filled(i) && (LIST_ITEM.test(lines[i].text) || /^(?: {2}|\t)/.test(lines[i].text));
     const past = (i: number, step: 1 | -1): number => { while (i >= body && i < stop && !lines[i].code && blank(lines[i])) i += step; return i; };

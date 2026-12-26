@@ -20,6 +20,8 @@ vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fe
 import { registerIntegrationCommands } from '../src/commands/integrationCommands';
 import { en } from '../src/i18n/en';
 import { entriesOf } from '../src/utils/keptSection';
+import { buildWorkInPrompt } from '../src/services/prompts/integrationPrompts';
+import { DEFAULT_DETAIL_STRATEGY, DEFAULT_FORMAT_STRATEGY } from '../src/core/constants';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { oneTab } from './helpers/oneTab';
 
@@ -57,6 +59,9 @@ Three sails are enough.
 const [OAK, YARD, SAILS] = entriesOf(NOTE);
 const add = (item: number, after: string, words: string, contradicts = false) => ({ item, after, text: words, contradicts });
 const THREE = JSON.stringify({ additions: [add(1, 'Paint comes later', 'Oak needs oil.'), add(2, 'wood is best', 'Steel lasts longer.', true), add(3, '', 'Three sails.')] });
+
+/** The length of the instructions around the texts. */
+const around = () => buildWorkInPrompt('', [], { format: DEFAULT_FORMAT_STRATEGY, detail: DEFAULT_DETAIL_STRATEGY, persona: 'Be plain.' }).length;
 
 async function desk(note = NOTE) {
     const d = oneTab(note, '# Other\n', async () => ({ success: true }));
@@ -206,7 +211,7 @@ describe('what stays, and why', () => {
         expect(entriesOf(d.note()).map((e) => e.title)).toEqual(['Oak', 'Sails']);
     });
     it('no room for all: the rest is named and stays', async () => {
-        at.room = 4000 + OWN.length + 520;
+        at.room = around() + OWN.length + 520;
         const d = await desk(NOTE.replace('Three sails are enough.', 'Three sails. '.repeat(60)));
         at.answer = JSON.stringify({ additions: [add(1, '', 'Oak.'), add(2, '', 'Steel.')] });
         await press(t.start);
@@ -216,7 +221,7 @@ describe('what stays, and why', () => {
         expect(entriesOf(d.note()).map((e) => e.title)).toEqual(['Sails']);
     });
     it('the note alone is too long: nothing is read or sent, and the choices come back', async () => {
-        at.room = 4100;
+        at.room = around() + 100;
         await desk();
         set(ticks()[2], false);
         await press(t.start);
@@ -248,6 +253,16 @@ describe('meanwhile', () => {
         await press(t.add);
         expect(d.note()).toContain('I think oak is best.\n\nPaint comes later.\n\nOak needs oil.');
         expect(d.note()).toContain('> Steel lasts longer.');
+    });
+    it('a kept thing was changed while the choices were open: its old text is not sent, and the choices come again', async () => {
+        const d = await desk();
+        d.editor.replaceRange(NOTE.replace('Oak is hard.', 'Oak is soft.'), 0, NOTE.length);
+        await press(t.start);
+        expect(at.prompts).toEqual([]);
+        expect(at.notices).toEqual([t.keptChanged]);
+        expect(document.querySelector('li details div')!.textContent).toContain('Oak is soft.');
+        await press(t.start);
+        expect(at.prompts[0]).toContain('Oak is soft.');
     });
     it('another note is in front: it goes to the note it was asked in', async () => {
         const d = await desk();

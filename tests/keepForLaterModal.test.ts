@@ -190,6 +190,7 @@ it('while it is written nothing more can be typed or chosen, and a note that can
     d.open();
     button(t.anotherNote).click();
     seen.pickers[0].onChooseItem(d.files.other);
+    expect(document.activeElement).toBe(field()); // back in the text after the choice
     type('Slow.');
     button(t.keep).click();
     await settle();

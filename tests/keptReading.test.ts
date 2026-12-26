@@ -10,6 +10,7 @@ vi.mock('../src/services/pdfTranslationService', () => ({ getPdfProviderConfig: 
 import { createTFile } from './mocks/obsidian';
 import { ContentExtractionService, type ExtractedContent } from '../src/services/contentExtractionService';
 import { readKept } from '../src/services/keptForLater/workInReading';
+import { en } from '../src/i18n/en';
 import { FIXED } from '../src/core/fixedValues';
 import type { DetectedContent } from '../src/utils/embeddedContentDetector';
 import { entriesOf } from '../src/utils/keptSection';
@@ -20,6 +21,7 @@ const VAULT = ['report.pdf', 'talk.wav', 'pic.png', 'Sails.md'].map((p) => creat
 const plugin = (settings: object = {}) => ({
     app: { metadataCache: { getFirstLinkpathDest: (p: string) => VAULT.find((f) => f.path === p || f.path === `${p}.md`) ?? null }, vault: {} },
     settings: { serviceType: 'cloud', cloudServiceType: 'claude', summarizeTimeoutSeconds: 120, summaryLanguage: 'auto', ...settings },
+    t: en,
 }) as any;
 const kept = (...lines: string[]) => entriesOf(`## Kept for later\n\n${lines.map((l, i) => `### Source: T${i} (2026-01-01)\n\n${l}`).join('\n\n')}\n`);
 const read = async (p: any, entries = kept('https://a.example/x'), signal?: AbortSignal): Promise<ReadKept[]> => { const r = await readKept(p, entries, VAULT[0], () => undefined, signal); if (!r.ok) throw new Error(r.error); return r.value; };
@@ -55,6 +57,7 @@ describe('reading kept things', () => {
         const [itself, named] = await read(plugin(), kept('[[Sails]]', 'As I say in [[Sails]], wood.'));
         expect(asked().map((i) => i.url)).toEqual(['Sails']);
         expect(itself.text).toContain('words of Sails');
+        expect(itself.read).toEqual([{ type: 'note', title: 'Sails', link: 'Sails', isInternal: true }]);
         expect(named).toMatchObject({ text: 'As I say in [[Sails]], wood.', unread: [] });
     });
     it('says of each that could not be read why, and keeps the rest; one with nothing else has nothing to send', async () => {
@@ -66,6 +69,20 @@ describe('reading kept things', () => {
         expect(asked().map((i) => i.url)).not.toContain('talk.wav');
         extract.mockImplementation(async (items: DetectedContent[]) => ({ items: items.map((source): ExtractedContent => ({ source, content: '', success: false })), textContent: [], binaryContent: [], errors: [] }));
         expect((await read(plugin(), kept('![[gone.pdf]] ![[report.pdf]] https://youtu.be/dQw4w9WgXcQ')))[0].unread.map((u) => u.reason).sort()).toEqual(['file', 'missing', 'video']);
+    });
+});
+
+describe('when something breaks', () => {
+    it('one link: the others are still read', async () => {
+        extract.mockRejectedValueOnce(new Error('socket'));
+        const [thing] = await read(plugin(), kept('https://a.example/x https://b.example/z'));
+        expect(thing.unread.map((u) => u.reason)).toEqual(['page']);
+        expect(thing.text).toContain('words of https://b.example/z');
+    });
+    it('the keys cannot be reached: a reason in words, not a crash', async () => {
+        m.video.mockRejectedValue(new Error('locked'));
+        await expect(read(plugin(), kept('https://youtu.be/dQw4w9WgXcQ'))).rejects.toThrow(en.modals.workIn.nothingRead);
+        expect(extract).not.toHaveBeenCalled();
     });
 });
 

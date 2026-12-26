@@ -2410,6 +2410,7 @@ export interface Translations {
             reading: string;
             asking: string;
             noteTooLong: string;
+            keptChanged: string;
             nothingRead: string;
             reviewTitle: string;
             reviewIntro: string;

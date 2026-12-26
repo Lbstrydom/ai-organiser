@@ -28,7 +28,8 @@ export function fitKept(things: readonly ReadKept[], room: number): Fitted {
     for (const thing of things) {
         const size = thing.text.length + thingTitle(thing.entry).length + 40;
         if (size > left) {
-            if (!sent.length) sent.push({ ...thing, text: truncateAtBoundary(thing.text, Math.max(0, left - 40), ''), cut: true });
+            const text = sent.length ? '' : truncateAtBoundary(thing.text, Math.max(0, left - (size - thing.text.length)), '');
+            if (text) sent.push({ ...thing, text, cut: true });
             break;
         }
         sent.push({ ...thing, cut: false });
@@ -37,9 +38,11 @@ export function fitKept(things: readonly ReadKept[], room: number): Fitted {
     return { sent, tooLong: things.slice(sent.length) };
 }
 
+/** A text that was typed is kept as "Added 10:30": that says nothing in a list, so its first words do. */
+const hasName = (entry: KeptEntry): boolean => entry.title !== null && (entry.link !== null || !entry.text || !/^Added \d/.test(entry.title));
 /** What a kept thing is called in a window: its title, or its first words. */
 export function thingTitle(entry: KeptEntry): string {
-    if (entry.title) return entry.title;
+    if (hasName(entry)) return entry.title ?? '';
     const words = oneLine(entry.text.replace(/^[-*+]\s+/, ''));
     return words.length > 80 ? `${words.slice(0, 79).trimEnd()}…` : words;
 }
@@ -75,7 +78,7 @@ export function parseAdditions(answer: string, sent: number, note: string): Addi
 /** An addition as it stands in the note. One that contradicts the note is a box that names where it comes from. */
 export function additionText(a: Addition, entry: KeptEntry, says: string): string {
     if (!a.contradicts) return a.text;
-    return [`> [!warning] ${says.replace('{source}', () => thingTitle(entry))}`, ...a.text.split('\n').map((l) => `> ${l}`.trimEnd())].join('\n');
+    return [`> [!warning] ${says.replace('{source}', () => (hasName(entry) ? thingTitle(entry) : `\u201c${thingTitle(entry).replace(/[.,;:!?]+$/, '')}\u201d`))}`, ...a.text.split('\n').map((l) => `> ${l}`.trimEnd())].join('\n');
 }
 
 /** Whether a kept thing can leave "Kept for later" once its text is in the note: it was read and sent whole. */

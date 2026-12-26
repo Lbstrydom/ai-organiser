@@ -87,6 +87,7 @@ export class KeepForLaterModal extends Modal {
     }
 
     private choose(file: TFile): void {
+        this.field.focus();
         if (this.into?.file === file) return;
         this.into = noteOfFile(file);
         this.shown = null;

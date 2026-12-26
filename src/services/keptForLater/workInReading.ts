@@ -14,7 +14,7 @@ import { getPdfProviderConfig } from '../pdfTranslationService';
 import { ensurePrivacyConsent } from '../privacyNotice';
 import type { ReadKept, UnreadReason } from './workInText';
 
-interface Target { readonly source: SourceReference | null; readonly item: DetectedContent }
+interface Target { readonly source: SourceReference; readonly item: DetectedContent }
 
 /** The links to read of one thing: its sources, and notes only when it is nothing but links. A note that is named in passing is not sent. */
 function targetsOf(plugin: AIOrganiserPlugin, entry: KeptEntry, file: TFile): Target[] {
@@ -24,7 +24,7 @@ function targetsOf(plugin: AIOrganiserPlugin, entry: KeptEntry, file: TFile): Ta
     const seen = new Set(sources.map((s) => s.link.toLowerCase()));
     for (const m of entry.text.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
         const link = m[1].split('|')[0].split('#')[0].trim();
-        if (link && !seen.has(link.toLowerCase())) { seen.add(link.toLowerCase()); targets.push({ source: null, item: detectLink(plugin.app, link, link, file) }); }
+        if (link && !seen.has(link.toLowerCase())) { seen.add(link.toLowerCase()); targets.push({ source: { type: 'note', title: link.split('/').pop() ?? link, link, isInternal: true }, item: detectLink(plugin.app, link, link, file) }); }
     }
     return targets;
 }
@@ -41,8 +41,19 @@ function reasonOf({ type, isExternal, resolvedFile }: DetectedContent): UnreadRe
     return 'file';
 }
 
-/** Read every link of these things. `cancelled` when the person stopped it or said no to sending. */
-export async function readKept(plugin: AIOrganiserPlugin, entries: readonly KeptEntry[], file: TFile, onProgress: (name: string, current: number, total: number) => void, signal?: AbortSignal): Promise<Result<ReadKept[]>> {
+type OnProgress = (name: string, current: number, total: number) => void;
+
+/** Read every link of these things. `cancelled` when the person stopped it or said no to sending; any other error is a text for the person. */
+export async function readKept(plugin: AIOrganiserPlugin, entries: readonly KeptEntry[], file: TFile, onProgress: OnProgress, signal?: AbortSignal): Promise<Result<ReadKept[]>> {
+    try {
+        return await readAll(plugin, entries, file, onProgress, signal);
+    } catch (e) {
+        logger.error('KeptForLater', 'Reading stopped', e);
+        return err(plugin.t.modals.workIn.nothingRead);
+    }
+}
+
+async function readAll(plugin: AIOrganiserPlugin, entries: readonly KeptEntry[], file: TFile, onProgress: OnProgress, signal?: AbortSignal): Promise<Result<ReadKept[]>> {
     const targets = entries.map((e) => targetsOf(plugin, e, file));
     const has = (type: DetectedContent['type']): boolean => targets.some((of) => of.some((t) => t.item.type === type));
     const [videoKey, audio, pdf] = [has('youtube') ? await getYouTubeGeminiApiKey(plugin) : null, has('audio') ? await getAudioTranscriptionApiKey(plugin) : null, has('pdf') ? await getPdfProviderConfig(plugin) : null];
@@ -63,9 +74,13 @@ export async function readKept(plugin: AIOrganiserPlugin, entries: readonly Kept
     /** What was read already, for a link that stands in more than one thing. */
     const known = new Map<string, Promise<string | null>>();
     const textBehind = async (item: DetectedContent): Promise<string | null> => {
-        const { items: [got] } = await reader.extractContent([item], undefined, !pdf);
-        if (got?.success && got.content.trim() && !got.base64) return got.content.trim();
-        logger.warn('KeptForLater', `Could not read ${item.type}`, got?.error);
+        try {
+            const { items: [got] } = await reader.extractContent([item], undefined, !pdf);
+            if (got?.success && got.content.trim() && !got.base64) return got.content.trim();
+            logger.warn('KeptForLater', `Could not read ${item.type}`, got?.error);
+        } catch (e) {
+            logger.warn('KeptForLater', `Could not read ${item.type}`, e);
+        }
         return null;
     };
     const out: ReadKept[] = [];
@@ -81,7 +96,7 @@ export async function readKept(plugin: AIOrganiserPlugin, entries: readonly Kept
             const text = await (known.get(item.url) ?? known.set(item.url, textBehind(item)).get(item.url)!);
             if (text === null) { unread.push({ name: item.displayName, reason: reasonOf(item) }); continue; }
             parts.push(`Text of ${item.displayName}:\n${text}`);
-            if (source) read.push(source);
+            read.push(source);
         }
         const own = wordsOf(entry) ? entry.text : targets[i].length ? '' : entry.title ?? entry.text;
         out.push({ entry, text: [own, ...parts].filter(Boolean).join('\n\n'), read, unread });

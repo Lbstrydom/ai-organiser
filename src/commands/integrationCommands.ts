@@ -68,15 +68,17 @@ interface Proposal extends Fitted {
     readonly notRead: readonly ReadKept[];
     readonly answer: { readonly kind: 'additions'; readonly additions: readonly Addition[] } | { readonly kind: 'text'; readonly text: string };
 }
-/** Room for the instructions around the texts. */
-const INSTRUCTIONS = 4000;
-
 /** "Work in what I kept" for the note in front. Held before the first wait: what the AI writes belongs to this note, not to the one that is open by then. */
 export async function workInWhatIKept(plugin: AIOrganiserPlugin): Promise<void> {
     const m = plugin.t.messages;
     const into = noteInFront(plugin, plugin.app.workspace.activeEditor);
     if (!into) { new Notice(m.openNote); return; }
     if (!assertWritable(plugin.settings, 'modify', into.file.path).ok) { new Notice(m.protectedNoteNotModified, 6000); return; }
+    await choose(plugin, into);
+}
+
+async function choose(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<void> {
+    const m = plugin.t.messages;
     const now = await readNote(plugin, into);
     if (!now.ok) { new Notice(m.noteUnreadable, 6000); return; }
     const entries = entriesOf(now.value);
@@ -85,17 +87,19 @@ export async function workInWhatIKept(plugin: AIOrganiserPlugin): Promise<void> 
     const ask = (choice: WorkInChoice): void => new WorkInModal(plugin, entries, personas, choice, {
         keep: () => new KeepForLaterModal(plugin, into).open(),
         // What was chosen is still there when it did not work
-        go: (chosen) => { void run(plugin, into, entries, chosen).then((done) => { if (!done) ask(chosen); }); },
+        go: (chosen) => { void run(plugin, into, entries, chosen).then((done) => (done === 'changed' ? choose(plugin, into) : done || ask(chosen))); },
     }).open();
     ask({ off: new Set(), placement: 'add', format: DEFAULT_FORMAT_STRATEGY, detail: DEFAULT_DETAIL_STRATEGY, persona, tags: false });
 }
 
-/** Read, ask and show. False when it did not work and the choices should come back; the reason has been said by then. */
-async function run(plugin: AIOrganiserPlugin, into: NoteTarget, entries: readonly KeptEntry[], choice: WorkInChoice): Promise<boolean> {
+/** Read, ask and show. False when it did not work and the choices should come back, `changed` when the kept things are others by now; the reason has been said by then. */
+async function run(plugin: AIOrganiserPlugin, into: NoteTarget, entries: readonly KeptEntry[], choice: WorkInChoice): Promise<boolean | 'changed'> {
     const chosen = entries.filter((_, i) => !choice.off.has(i));
     if (!chosen.length) return false;
     const now = await readNote(plugin, into);
     if (!now.ok) { new Notice(plugin.t.messages.noteUnreadable, 6000); return false; }
+    const there = new Set(entriesOf(now.value).map((e) => e.raw));
+    if (chosen.some((e) => !there.has(e.raw))) { new Notice(plugin.t.modals.workIn.keptChanged, 6000); return 'changed'; }
     const note = mainContentText(now.value);
     const got = await propose(plugin, into.file, note, chosen, choice);
     if (!got.ok) return got.error === 'cancelled';
@@ -125,7 +129,10 @@ async function propose(plugin: AIOrganiserPlugin, file: TFile, note: string, cho
         resolvePhase: (p) => (typeof p.params?.text === 'string' ? p.params.text : ''),
     }, async (reporter) => {
         if (withNote && placement !== 'add' && !note.trim()) return err(plugin.t.messages.noMainContentToIntegrateInto);
-        const room = getMaxContentChars(getServiceType(pluginContext(plugin)).provider) - INSTRUCTIONS - (withNote ? note.length : 0);
+        const persona = await plugin.configService.getPersonaPrompt(choice.persona.id);
+        const promptOf = (things: { title: string; text: string }[]): string => (placement === 'add' ? buildWorkInPrompt(note, things, { format, detail, persona })
+            : buildIntegrationPrompt(note, things.map((k) => `### ${k.title}\n\n${k.text}`).join('\n\n'), plugin, persona, placement, format, detail));
+        const room = getMaxContentChars(getServiceType(pluginContext(plugin)).provider) - promptOf([]).length;
         // The note alone fills the room: nothing is sent, and nothing is cut
         if (room < 500) return err(t.noteTooLong);
         const read = await readKept(plugin, chosen, file, (name, current, total) => reporter.setPhase({ key: 'reading', params: { text: t.reading.replace('{current}', String(current)).replace('{total}', String(total)).replace('{name}', () => name) } }), signal);
@@ -134,11 +141,7 @@ async function propose(plugin: AIOrganiserPlugin, file: TFile, note: string, cho
         const { sent, tooLong } = fitKept(read.value.filter((r) => r.text), room);
         if (!sent.length) return placement === 'add' ? ok({ sent, tooLong, notRead, answer: { kind: 'additions', additions: [] } }) : err(t.nothingRead);
         reporter.setPhase({ key: 'asking', params: { text: t.asking } });
-        const persona = await plugin.configService.getPersonaPrompt(choice.persona.id);
-        const things = sent.map((s) => ({ title: thingTitle(s.entry), text: s.text }));
-        const prompt = placement === 'add' ? buildWorkInPrompt(note, things, { format, detail, persona })
-            : buildIntegrationPrompt(note, things.map((k) => `### ${k.title}\n\n${k.text}`).join('\n\n'), plugin, persona, placement, format, detail);
-        const response = await summarizeText(pluginContext(plugin), prompt, { signal });
+        const response = await summarizeText(pluginContext(plugin), promptOf(sent.map((s) => ({ title: thingTitle(s.entry), text: s.text }))), { signal });
         // An answer that comes after Cancel is thrown away
         if (signal.aborted) return err('cancelled');
         if (!response.success || !response.content?.trim()) return err(response.error || plugin.t.messages.noResponseFromLlm);

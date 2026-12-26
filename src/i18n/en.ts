@@ -2482,6 +2482,7 @@ export const en: Translations = {
             reading: "Reading {current} of {total}: {name}",
             asking: "Working out what this adds…",
             noteTooLong: "This note is too long to send with what you kept. Open More choices and choose \"At the end, as new parts\": then the note itself is not sent.",
+            keptChanged: "What is kept in this note was changed meanwhile. Choose again.",
             nothingRead: "None of the ticked things could be read, so nothing was sent. Open the links yourself and keep the text you need.",
             reviewTitle: "What this adds to your note",
             reviewIntro: "Nothing is in {note} yet. Clear a tick to leave something out.",
