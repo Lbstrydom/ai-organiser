@@ -1749,6 +1749,10 @@ export function searchExcludedFolders(settings: AIOrganiserSettings): string[] {
     return [...new Set([...(own || []), ...getPluginManagedFolders(settings)])];
 }
 
+/** Whole folder names: "0 Inbox" keeps out what is in it, not "0 Inbox archive". */
+export const isKeptOutOfSearch = (settings: AIOrganiserSettings, path: string): boolean =>
+    searchExcludedFolders(settings).some((folder) => folder !== '' && isInsideOrEqual(path, folder));
+
 /**
  * Get all plugin-managed folders that should be auto-excluded from tagging.
  * When output root equals plugin folder, just exclude pluginFolder (current behavior).

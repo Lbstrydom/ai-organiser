@@ -8,7 +8,8 @@ import { IVectorStore, VectorDocument, SearchResult, FileChangeTracker, INDEX_SC
 import { IndexFiles } from './indexFiles';
 import { SimpleVectorStore } from './simpleVectorStore';
 import { VISUAL_INDEX_PATH } from '../visualEmbedding/visualIndexRepository';
-import { AIOrganiserSettings, searchExcludedFolders } from '../../core/settings';
+import { AIOrganiserSettings, isKeptOutOfSearch, searchExcludedFolders } from '../../core/settings';
+import { isInsideOrEqual } from '../../core/protectedPaths';
 import { createContentHash } from './hashUtils';
 import type { IEmbeddingService } from '../embeddings/types';
 import type { EmbeddingQueue, ChunkTask } from './embeddingQueue';
@@ -257,6 +258,8 @@ export class VectorStoreService implements AttachmentConsumer {
             }
         }
 
+        // From the first search on, also by readers that ask the store itself.
+        await this.dropKeptOut();
         return this.vectorStore;
     }
 
@@ -365,7 +368,7 @@ export class VectorStoreService implements AttachmentConsumer {
                 for (const item of det.items) {
                     if ((item.type !== 'document' && item.type !== 'pdf') || item.isExternal) continue;
                     const f = item.resolvedFile;
-                    if (!(f instanceof TFile) || seen.has(f.path)) continue;
+                    if (!(f instanceof TFile) || seen.has(f.path) || isKeptOutOfSearch(this.settings, f.path)) continue;
                     seen.add(f.path);
                     refs.push({ name: f.basename, path: f.path, isPdf: item.type === 'pdf', size: f.stat?.size ?? 0 });
                 }
@@ -410,6 +413,13 @@ export class VectorStoreService implements AttachmentConsumer {
             }
 
             if (!notPeopleFile(file)) return true; // never indexed, whoever asks
+
+            // Kept out of search: also when it just moved there.
+            if (isKeptOutOfSearch(this.settings, file.path)) {
+                this.embeddingQueue?.removePath(file.path);
+                await this.vectorStore?.removeFile(file.path);
+                return true;
+            }
 
             if (!this.vectorStore) {
                 logger.warn('Search', 'Vector store not initialized');
@@ -728,8 +738,7 @@ export class VectorStoreService implements AttachmentConsumer {
 
     /** The notes that a whole index holds, and so what a rebuild sends. */
     notesToIndex(): TFile[] {
-        const excluded = this.getEffectiveExcludedFolders();
-        return this.app.vault.getMarkdownFiles().filter(notPeopleFile).filter((file) => !excluded.some((folder: string) => file.path.startsWith(folder)));
+        return this.app.vault.getMarkdownFiles().filter(notPeopleFile).filter((file) => !isKeptOutOfSearch(this.settings, file.path));
     }
 
     /**
@@ -1049,15 +1058,6 @@ export class VectorStoreService implements AttachmentConsumer {
         }
     }
 
-    /**
-     * Get effective excluded folders based on settings.
-     * Always merges user exclusions with plugin-managed folders so that
-     * chat logs, canvas files, etc. are never indexed.
-     */
-    private getEffectiveExcludedFolders(): string[] {
-        return searchExcludedFolders(this.settings);
-    }
-
     private getChangeTracker(): FileChangeTracker | null {
         return this.vectorStore?.getFileChangeTracker?.() || null;
     }
@@ -1082,6 +1082,37 @@ export class VectorStoreService implements AttachmentConsumer {
 
         await this.checkIndexVersion();
         await this.dropPeopleFiles();
+        await this.dropKeptOut();
+    }
+
+    /** The list of kept-out folders that the index was last cleared for. */
+    private keptOutApplied: string | null = null;
+
+    /** After the settings changed: what is newly kept out leaves the index now. */
+    public async applyKeptOut(): Promise<void> {
+        await this.ensureIndexLoaded();
+    }
+
+    private async dropKeptOut(): Promise<void> {
+        const store = this.vectorStore;
+        if (!(store instanceof SimpleVectorStore)) return;
+        store.keptOut = (path) => isKeptOutOfSearch(this.settings, path);
+        if (this.loadPromise) return; // still loading: cleared once it is there
+        const folders = searchExcludedFolders(this.settings);
+        const now = JSON.stringify(folders);
+        if (now === this.keptOutApplied) return;
+        const before = this.keptOutApplied === null ? [] : JSON.parse(this.keptOutApplied) as string[];
+        this.keptOutApplied = now;
+        this.searchCache.clear();
+        const removed = await store.removeKeptOut();
+        if (removed > 0) {
+            logger.debug('Search', `Notes taken out of the index because their folder is kept out of search: ${removed}`);
+            this.saveLater();
+        }
+        // Allowed again: taken in at once where notes are indexed as they change, else by the next update.
+        const allowed = this.fileEventRefs.length === 0 ? [] : this.notesToIndex()
+            .filter((file) => before.some((folder) => folder !== '' && isInsideOrEqual(file.path, folder)));
+        for (const file of allowed) void this.indexNote(file);
     }
 
     /** Once per session: people files an older version indexed leave the index. Until that works, search results leave them out (the stores do). */
