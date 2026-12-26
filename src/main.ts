@@ -1359,9 +1359,10 @@ export default class AIOrganiserPlugin extends Plugin {
 
         // Migrate persona config files if schema version has been bumped
         if ((this.settings.personaSchemaVersion ?? 0) < CURRENT_PERSONA_SCHEMA_VERSION) {
-            await this.configService.migratePersonaConfigFiles(this.settings.personaSchemaVersion ?? 0);
-            this.settings.personaSchemaVersion = CURRENT_PERSONA_SCHEMA_VERSION;
-            await this.saveSettings();
+            if (await this.configService.migratePersonaConfigFiles(this.settings.personaSchemaVersion ?? 0)) {
+                this.settings.personaSchemaVersion = CURRENT_PERSONA_SCHEMA_VERSION;
+                await this.saveSettings();
+            }
         }
 
         // Initialize busy indicator status bar (desktop only)

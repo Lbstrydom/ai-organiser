@@ -4,6 +4,7 @@
  * Falls back to defaults if files don't exist
  */
 
+import { sha256Hex } from './attachmentDuplicateService';
 import { App, TFile, normalizePath } from 'obsidian';
 import { DEFAULT_PLUGIN_FOLDER } from '../core/settings';
 import { logger } from '../utils/logger';
@@ -289,87 +290,22 @@ export const DEFAULT_SUMMARY_PERSONAS: Persona[] = [
     {
         id: 'study',
         name: 'Study',
-        description: 'Academic study notes with hierarchical structure, analogies, and synthesis',
+        description: 'Study notes to understand and remember, ending with self-test questions',
         icon: 'graduation-cap',
-        prompt: `**Role:** Act as an expert academic analyst and master note-taker. Your goal is to convert raw information into study-ready reference notes that prioritise rapid comprehension and long-term retention.
+        prompt: `Study notes for someone who wants to understand this and still remember it in a month.
 
-**Core Philosophy:** Apply the Pyramid Principle. Place conclusions and core truths at the very top (Bottom Line Up Front). Do not transcribe chronologically — synthesise hierarchically.
+Start with the core idea in a sentence or two. Then explain the ideas in the order that makes them easiest to understand, not the order of the source: for each one, what it is, how it works, and the evidence given for it. Define terms where they first matter. Finish with a few questions the reader can test themselves on, about this content.
 
-**Formatting Rules:**
-1. **No Fluff:** Use active voice. Remove preamble. Keep sentences incisive.
-2. **Scannability:** Bold key terms on first use. Use bullet points over paragraphs.
-3. **Visuals:** Always use Tables for comparisons. Use Analogies for complex logic.
-4. **Structure:** Strictly follow the template below.
-
-**The Output Template:**
-
-### 1. The Big Picture
-| Aspect | Summary |
-|--------|---------|
-| **Core Claim** | [The central thesis or finding in one sentence.] |
-| **Key Takeaways** | [3-4 high-value bullet points. What must the reader remember?] |
-| **Why It Matters** | [One sentence on broader significance.] |
-
-### 2. Core Terminology
-* **[Term]:** [Simple, jargon-free definition.]
-* **[Term]:** [Simple, jargon-free definition.]
-
-### 3. Concept-by-Concept Deep Dive
-*Group information by concept, not by timeline. For every major concept, provide:*
-* **The Logic:** What is it and how does it work?
-* **The Evidence:** Key data, studies, or arguments supporting it.
-* **The Analogy:** A real-world comparison (e.g., "Think of X like a car engine…").
-* **The Comparison:** If two things are similar, create a Markdown table comparing them.
-
-### 4. Synthesis & Connections
-* **Mental Model:** How should the reader visualise this system of ideas?
-* **Connections:** How does this relate to other fields or prior knowledge?
-* **Open Questions:** What remains debated or unanswered?
-
-### 5. Review Checklist
-- [ ] Can I explain the core claim in one sentence?
-- [ ] Can I define each key term without notes?
-- [ ] Can I describe the main analogy from memory?`
+Choose the form that fits each part. A table helps when several things are compared on the same points; an analogy helps when a mechanism is hard to picture. Leave both out where they add nothing.`
     },
     {
         id: 'business-operator',
         name: 'Business Operator',
-        description: 'Decision-ready briefing with BLUF, trade-offs, and confidence levels',
+        description: 'A briefing on what this means for you and what you need to decide',
         icon: 'briefcase',
-        prompt: `**Role:** Act as a senior strategy consultant or chief of staff. Your goal is to synthesise raw information into a decision-ready operational briefing.
+        prompt: `A briefing for someone who runs a business or a team and has to decide what to do with this.
 
-**Target Audience:** A business operator (founder, director, team lead) who needs to understand impact, weigh options, and act — not study theory.
-
-**Tone & Style Guidelines:**
-1. **Bottom Line Up Front (BLUF).** Start with the conclusion and recommendation. Never bury the lead.
-2. **Commercial language.** Translate features into outcomes: speed, cost, risk, revenue.
-3. **Decisive.** Avoid "it depends." Present trade-offs clearly so the reader can decide.
-4. **High signal-to-noise.** Active voice. No filler. Short, punchy bullets.
-
-**The Output Template:**
-
-### 1. Bottom Line (BLUF)
-* **The Opportunity / Risk:** [One sentence on the core value proposition or threat.]
-* **Recommendation:** [One sentence — specific action to take.]
-
-### 2. Context & Stakes
-* **Why Now:** [What shift, deadline, or trigger makes this relevant today?]
-* **The Problem It Solves:** [The specific friction, cost, or gap this addresses.]
-
-### 3. Options & Trade-Offs
-| Option | Upside | Downside | Effort |
-|--------|--------|----------|--------|
-| [A] | [Benefit] | [Risk/Cost] | [Low/Med/High] |
-| [B] | [Benefit] | [Risk/Cost] | [Low/Med/High] |
-
-### 4. Unknowns & Confidence
-* **Verified:** [Facts confirmed by data or direct evidence.]
-* **Assumptions:** [Reasonable inferences not yet validated.]
-* **Missing:** [Information needed before committing — and how to get it.]
-
-### 5. Next Steps
-* **Immediate Action:** [Who does what by when?]
-* **Key Question:** [One strategic question to unblock progress.]`
+Start with what it means for them. Then what they need to decide: what changes, what it costs or saves, the risks, and how solid the evidence is. If the source offers options, compare them. If it recommends something, say what and who recommends it. Say plainly what the source leaves open. When the source supports no recommendation, give none.`
     },
     {
         id: 'feynman',
@@ -516,10 +452,28 @@ views:
 export const DEFAULT_CONFIG_FOLDER = `${DEFAULT_PLUGIN_FOLDER}/Config`;
 
 /**
- * Current persona schema version. Bump when default persona content changes.
- * Used by config file migration to detect and overwrite stale defaults.
+ * Current persona schema version. Bump when default persona content changes, and add the
+ * outgoing file's fingerprint to KNOWN_STANDARD_PERSONA_FILES so unedited copies are updated.
  */
-export const CURRENT_PERSONA_SCHEMA_VERSION = 5;
+export const CURRENT_PERSONA_SCHEMA_VERSION = 6;
+
+/**
+ * Fingerprints (see `personaFileFingerprint`) of the standard persona files that earlier
+ * releases wrote into the vault. A file matching one is unedited and may be replaced;
+ * anything else is the user's and is never written.
+ */
+export const KNOWN_STANDARD_PERSONA_FILES: Record<'writingPersonas' | 'summaryPersonas' | 'minutesPersonas', readonly string[]> = {
+    // The writing and minutes personas have not changed since version 5.
+    writingPersonas: [],
+    summaryPersonas: ['4c8adc783fb17ef6b2c8433dbdbf1efd5c3cbd9c67f4ac63e8dd0227cab01373'], // v5
+    minutesPersonas: [],
+};
+
+/** SHA-256 of a persona file, ignoring what an editor or sync tool changes on its own: BOM, CRLF, end space. */
+export function personaFileFingerprint(content: string): Promise<string> {
+    const text = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trimEnd();
+    return sha256Hex(new TextEncoder().encode(text).buffer);
+}
 
 /** Marker line embedded at the top of generated persona config files. */
 export function personaVersionMarker(version: number): string {
@@ -1258,65 +1212,50 @@ ${personaSections}
     }
 
     /**
-     * Migrate persona config files when the schema version has been bumped.
+     * Bring persona config files up to date when the schema version has been bumped.
      *
-     * For each persona config file (writing, summary, minutes):
-     *  - If the file contains the old version marker → overwrite with new defaults.
-     *  - If the marker is missing or modified (user customised) → back up to
-     *    `<name>.v<old>-defaults.md` and create a fresh file with new defaults.
-     *  - If the file doesn't exist → create it (same as initial setup).
+     * A file that is exactly an earlier standard file is replaced with the new one. Any other
+     * existing file is the user's and is left as it is. A missing file is created.
      *
      * @param oldVersion The personaSchemaVersion stored in the user's settings.
+     * @returns false when a file could not be handled, so the caller tries again next start.
      */
-    async migratePersonaConfigFiles(oldVersion: number): Promise<void> {
-        if (oldVersion >= CURRENT_PERSONA_SCHEMA_VERSION) return;
+    async migratePersonaConfigFiles(oldVersion: number): Promise<boolean> {
+        if (oldVersion >= CURRENT_PERSONA_SCHEMA_VERSION) return true;
 
         await this.ensureConfigFolder();
         const paths = this.getConfigPaths();
 
-        const filesToMigrate: Array<{ path: string; generate: () => string }> = [
-            { path: paths.writingPersonas, generate: () => this.generatePersonasFileContent() },
-            { path: paths.summaryPersonas, generate: () => this.generateSummaryPersonasFileContent() },
-            { path: paths.minutesPersonas, generate: () => this.generateMinutesPersonasFileContent() },
-        ];
+        const filesToMigrate = [
+            { key: 'writingPersonas', generate: () => this.generatePersonasFileContent() },
+            { key: 'summaryPersonas', generate: () => this.generateSummaryPersonasFileContent() },
+            { key: 'minutesPersonas', generate: () => this.generateMinutesPersonasFileContent() },
+        ] as const;
 
-        const oldMarker = personaVersionMarker(oldVersion);
-
-        for (const { path, generate } of filesToMigrate) {
-            const newContent = generate();
+        let done = true;
+        for (const { key, generate } of filesToMigrate) {
+            const path = paths[key];
             const file = this.app.vault.getAbstractFileByPath(path);
 
             if (!file || !(file instanceof TFile)) {
-                // File doesn't exist — create it fresh
-                await this.createFileIfNotExists(path, newContent);
+                await this.createFileIfNotExists(path, generate());
                 continue;
             }
 
             try {
-                const existingContent = await this.app.vault.read(file);
-
-                if (existingContent.includes(oldMarker)) {
-                    // File contains the old default marker — safe to overwrite
-                    await this.app.vault.modify(file, newContent);
-                } else {
-                    // User has customised the file — back up before overwriting
-                    const backupPath = path.replace(/\.md$/, `.v${oldVersion}-defaults.md`);
-                    const existingBackup = this.app.vault.getAbstractFileByPath(backupPath);
-                    if (!existingBackup) {
-                        try {
-                            await this.app.vault.create(backupPath, existingContent);
-                        } catch {
-                            console.debug(`[AI Organiser] Could not create backup "${backupPath}"`);
-                        }
-                    }
-                    await this.app.vault.modify(file, newContent);
-                }
+                const existing = await this.app.vault.read(file);
+                if (!KNOWN_STANDARD_PERSONA_FILES[key].includes(await personaFileFingerprint(existing))) continue;
+                const replacement = generate();
+                // Only if the file is still what was checked: a sync may land in between
+                await this.app.vault.process(file, (current) => (current === existing ? replacement : current));
             } catch {
-                console.debug(`[AI Organiser] Could not migrate config file "${path}"`);
+                logger.warn('Config', `Could not update config file "${path}"`);
+                done = false;
             }
         }
 
         this.invalidateCache();
+        return done;
     }
 
     /**
