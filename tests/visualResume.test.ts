@@ -40,13 +40,16 @@ describe('reading after a restart', () => {
     it('waits for the layout, and looks again when the links are resolved', async () => {
         const { app, state, service } = vault({ 'a.md': ['one.pdf'] });
         const backfill = vi.spyOn(service, 'backfillVault');
+        const looked = vi.spyOn(service, 'indexHostNote').mockResolvedValue({ ok: true, value: undefined });
         backfillWhenLinked(app as never, service, () => {}, () => true);
         expect(backfill).not.toHaveBeenCalled();
         state.ready = true;
         state.onReady.forEach((f) => f());
+        expect(looked).not.toHaveBeenCalled(); // nothing is known yet, so the first look finds nothing
         state.linked = true;
         state.onResolved.forEach((f) => f());
         expect(backfill).toHaveBeenCalledTimes(2);
+        await vi.waitFor(() => expect(looked).toHaveBeenCalledWith('a.md'));
         expect(state.onResolved).toHaveLength(0);
     });
 
