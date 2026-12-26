@@ -1495,6 +1495,7 @@ export interface Translations {
         summaryInserted: string;
         summaryInsertedIn: string;
         insertUndone: string;
+        undo: string;
         goesAtCursor: string;
         goesAtEnd: string;
         summaryHeading: string;

@@ -1560,6 +1560,7 @@ export const en: Translations = {
         summaryHeading: "Summary",
         summaryInsertedIn: "Summary added to {note}",
         insertUndone: "Taken out of the note again.",
+        undo: "Undo",
         goesAtCursor: "Goes into “{note}” at the cursor, never above the title.",
         goesAtEnd: "Goes at the end of “{note}”.",
         readingFile: "Reading {name}…",

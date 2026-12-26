@@ -69,7 +69,7 @@ import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { aiFailureText, type AiFailure } from '../services/aiFailure';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
-import { showResultOrInsert as showResult } from '../ui/resultWindow';
+import { offerUndo, showResultOrInsert as showResult, textOf } from '../ui/resultWindow';
 import { inSummaryRun, summaryBusy, summaryProgress, summaryReady, summarySignal, summaryStopped } from '../services/summaryRun';
 import { deriveCleanupTargets, addSourceReferences } from '../services/multiSource/sourceMetadataWriter';
 import type { ResolvedSource } from '../services/multiSource/multiSourceTypes';
@@ -115,6 +115,30 @@ export async function summarizeNote(plugin: AIOrganiserPlugin, file: TFile, run:
     return handleTextSummarization(plugin, null, content, personaPrompt, undefined, { ...run, into: file });
 }
 
+/** Notes a summary command is writing into: the note as it was before the write, for Undo once all of it is done. */
+const flows = new WeakMap<NoteTarget, { before?: string }>();
+
+/** Keep the note as it is just before the summary goes in. */
+async function beforeWrite(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<void> {
+    const flow = flows.get(into);
+    if (flow) flow.before = await textOf(plugin, into);
+}
+
+/** One summary command from its first request to its last write; then what it did is said once, with Undo. */
+async function withUndo(plugin: AIOrganiserPlugin, into: NoteTarget, work: () => Promise<void>): Promise<void> {
+    const flow: { before?: string } = {};
+    flows.set(into, flow);
+    try {
+        await work();
+    } finally {
+        flows.delete(into);
+        if (flow.before !== undefined) {
+            const said = plugin.app.workspace.getActiveFile() === into.file ? plugin.t.messages.summaryInserted : plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename);
+            await offerUndo(plugin, into, flow.before, said);
+        }
+    }
+}
+
 /** Put a summary at its place in the held note, with its source under References. */
 function insertSummary(
     plugin: AIOrganiserPlugin,
@@ -124,14 +148,17 @@ function insertSummary(
     showPreview: boolean,
     noticeMessage?: string
 ): Promise<SummaryResultAction | undefined> {
+    const said = plugin.app.workspace.getActiveFile() !== into.file ? plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename) : noticeMessage;
     return showResultOrInsert(plugin, output, async () => {
+        await beforeWrite(plugin, into);
         const snap = into.snapshot();
         const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
         if (source) mutation.addReference(source);
         const recompute = mutation.tidyHeadings().build();
         return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: snap.baseline, recompute }, { review: false })).ok;
         // Another note is in front by now: say where the summary went
-    }, showPreview, plugin.app.workspace.getActiveFile() !== into.file ? plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename) : noticeMessage);
+        // In a command, the message with Undo says it when everything is written
+    }, showPreview, flows.has(into) ? null : said, undefined, undefined, plugin.t.messages.goesAtCursor.replace('{note}', () => into.file.basename));
 }
 
 /**
@@ -330,7 +357,7 @@ function openMultiSourceModal(
         noteContent,
         (result: MultiSourceModalResult) => { void (async () => {
             try {
-                await inSummaryRun(plugin, into.file.basename, () => handleMultiSourceResult(plugin, pdfService, into, result));
+                await inSummaryRun(plugin, into.file.basename, () => withUndo(plugin, into, () => handleMultiSourceResult(plugin, pdfService, into, result)));
             } catch (e) {
                 logger.error('Summary', 'Error in handleMultiSourceResult:', e);
                 new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -531,6 +558,7 @@ async function handleMultiSourceResult(
             const { urlsToRemove, vaultFilePaths } = deriveCleanupTargets(outcomes, result.sources);
 
             const failureAction = await showResultOrInsert(plugin, failureOutput, async () => {
+                await beforeWrite(plugin, into);
                 // Append the failure checklist to the existing body (never wipe it — H7),
                 // via the additive composite write seam (SummaryResultModal is the gate).
                 const target = {
@@ -544,7 +572,7 @@ async function handleMultiSourceResult(
                 };
                 const r = await applyNoteEdit(plugin, target, { review: false });
                 return r.ok;
-            }, true, plugin.t.messages.noContentCouldBeSummarized);
+            }, true, null, undefined, undefined, plugin.t.messages.goesAtEnd.replace('{note}', () => into.file.basename));
             if (failureAction === 'discard') {
                 new Notice(plugin.t.messages.noContentCouldBeSummarized);
             }
@@ -572,6 +600,7 @@ async function handleMultiSourceResult(
     const vaultFilePathsSet = new Set<string>(vaultFilePaths);
 
     await showResultOrInsert(plugin, combinedOutput, async () => {
+        await beforeWrite(plugin, into);
         // ADDITIVE (plan D2): strip processed source links, APPEND the summary section
         // (preserving the body), add references, ensure structure — one composite edit
         // with NO baseline gate (a benign concurrent keystroke never discards it — G2).
@@ -587,7 +616,7 @@ async function handleMultiSourceResult(
             { review: false },
         );
         return r.ok;
-    }, true, `Summarized ${successes.length} source(s)`);
+    }, true, null, undefined, undefined, plugin.t.messages.goesAtEnd.replace('{note}', () => into.file.basename));
 }
 
 /**
