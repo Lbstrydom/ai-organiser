@@ -183,9 +183,19 @@ function extractJsonStringValue(text: string, key: string): string | null {
     return null; // Unterminated string
 }
 
+/** An answer wrapped whole in a markdown fence, without the wrapper. A fence that closes a block inside the note stays. */
+function withoutOuterFence(text: string): string {
+    const opening = /^```(?:markdown|md)?[ \t]*\r?\n(?=\**HOOK:)/.exec(text);
+    if (!opening) return text;
+    const inner = text.slice(opening[0].length);
+    // An odd number of fence lines: the last one has no partner inside, so it closes the wrapper
+    const fences = inner.match(/^```/gm)?.length ?? 0;
+    return fences % 2 === 1 ? inner.replace(/\r?\n```[ \t]*$/, '') : inner;
+}
+
 /** The answer asked for: a "HOOK: ..." line, then the note as Markdown. */
 function parseHookAnswer(response: string): StructuredSummaryResponse | null {
-    const text = response.trim().replace(/^```(?:markdown|md)?[ \t]*\r?\n(?=\**HOOK:)([\s\S]*?)(?:\r?\n```)?$/, '$1');
+    const text = withoutOuterFence(response.trim());
     const match = /^\**HOOK:\**[ \t]*([^\r\n]+)\r?\n([\s\S]*)$/.exec(text);
     const body = match ? sanitizeBodyContent(match[2]) : '';
     if (!match || !body) return null;

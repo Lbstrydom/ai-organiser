@@ -530,6 +530,10 @@ describe('Web summary answer', () => {
         expect(r?.summary_hook).toBe('About code.');
         expect(r?.body_content).toBe('```js\nx();\n```');
     });
+    it('keeps the closing fence of a code block when the outer fence was never closed', () => {
+        const r = parseStructuredResponse('```markdown\nHOOK: About code.\n\n```js\nx();\n```');
+        expect(r?.body_content).toBe('```js\nx();\n```');
+    });
     it('still reads the old answer form', () => {
         const r = parseStructuredResponse('{"summary_hook":"Old hook","body_content":"Old body"}');
         expect(r).toMatchObject({ summary_hook: 'Old hook', body_content: 'Old body' });
