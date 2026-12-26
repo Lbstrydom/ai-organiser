@@ -6655,7 +6655,7 @@ export const en: Translations = {
         nameSpeakersName: "Name the speakers",
         namesWaiting: "{count} meeting[s] waiting for names",
         namesOpen: "Name the speakers",
-        bottomLineEdited: "You edited the Bottom line, so Your move was not updated.",
+        bottomLineEdited: "The Bottom line was changed after it was written, so Your move was not updated.",
         bottomLineUnchecked: "The Bottom line could not be checked, so Your move was not updated.",
         knownPeopleName: "People you meet",
         knownPeopleDesc: "Names of people who are often in your meetings, separated by commas. They help put names on the speakers and help the transcription spell them. A name the meeting notes give a speaker is added here; remove any you do not want kept.",
