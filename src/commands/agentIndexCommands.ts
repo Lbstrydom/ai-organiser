@@ -215,7 +215,7 @@ export function registerAgentIndexCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'check-agent-index',
         name: actionName(t, 'check-agent-index'),
-        icon: 'list-checks',
+        icon: 'file-check',
         callback: () => { void runCheck(plugin); },
     });
     plugin.addCommand({

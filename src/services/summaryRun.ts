@@ -16,6 +16,7 @@ export async function inSummaryRun(plugin: AIOrganiserPlugin, name: string, work
     }
     const abort = new AbortController();
     const reporter = new ProgressReporter<'summary'>({
+        job: 'summarize',
         plugin,
         initialPhase: { key: 'summary', params: { text: plugin.t.messages.summarizingName.replace('{name}', () => name) } },
         resolvePhase: (p) => String(p.params?.text ?? ''),

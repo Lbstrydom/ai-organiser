@@ -9,6 +9,7 @@
  * - Common Fate: Selected items share visual state
  */
 
+import { markJob } from '../components/jobNotice';
 import { shownStyleName } from '../../utils/styleNames';
 import { App, Modal, Setting, setIcon } from 'obsidian';
 import { keepFieldsNamed } from '../utils/domUtils';
@@ -259,12 +260,13 @@ export class MultiSourceModal extends Modal {
         }
 
         // Title
-        contentEl.createEl('h2', {
+        const heading = contentEl.createEl('h2', {
             text: this.config.mode === 'translate'
                 ? (t?.translateTitle || 'Translate Sources')
                 : (t?.title || 'Summarize Sources'),
             cls: 'ai-organiser-multi-source-title'
         });
+        if (this.config.mode !== 'translate') markJob(heading, 'summarize');
 
         // Description
         contentEl.createEl('p', {

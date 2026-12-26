@@ -15,6 +15,8 @@
  */
 
 import { Notice } from 'obsidian';
+import type { Job } from '../../core/jobIcons';
+import { markJob } from '../../ui/components/jobNotice';
 import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
 import type { LongRunningOpController } from '../longRunningOp/progressController';
@@ -58,6 +60,7 @@ export class ProgressReporter<TKey extends string> {
     private readonly abortController: AbortController | undefined;
     private readonly budget: LongRunningOpController | undefined;
     private readonly showStatusBar: boolean;
+    private readonly job: Job | undefined;
 
     private currentPhaseValue: ProgressPhase<TKey>;
     private currentProgress = 0;
@@ -81,6 +84,7 @@ export class ProgressReporter<TKey extends string> {
         this.resolvePhase = options.resolvePhase;
         this.total = options.total;
         this.host = options.host;
+        this.job = options.job;
         this.abortController = options.abortController;
         this.budget = options.budget;
         this.showStatusBar = options.showStatusBar !== false;
@@ -256,6 +260,7 @@ export class ProgressReporter<TKey extends string> {
         container.addClass('ai-organiser-progress-inline');
 
         const phaseEl = container.createSpan({ cls: 'ai-organiser-progress-phase-text', text: this.resolveText() });
+        if (this.job) markJob(phaseEl.parentElement ?? undefined, this.job);
         phaseEl.setAttr('role', 'status');
         phaseEl.setAttr('aria-live', 'polite');
 
@@ -307,6 +312,7 @@ export class ProgressReporter<TKey extends string> {
         messageEl.addClass('ai-organiser-progress-notice');
 
         const phaseEl = messageEl.createSpan({ cls: 'ai-organiser-progress-phase-text', text: this.resolveText() });
+        if (this.job) markJob(phaseEl.parentElement ?? undefined, this.job);
         phaseEl.setAttr('role', 'status');
         phaseEl.setAttr('aria-live', 'polite');
 

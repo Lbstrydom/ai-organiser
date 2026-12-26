@@ -1,3 +1,4 @@
+import { markJob } from '../components/jobNotice';
 import { App, Modal, Notice, TFile, setIcon } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -112,6 +113,7 @@ export class FileNoteModal extends Modal {
         const file = this.app.vault.getAbstractFileByPath(this.path);
         const t = this.plugin.t.filing;
         this.titleEl.setText(t.windowTitle);
+        markJob(this.titleEl, 'fileNote');
         if (!(file instanceof TFile)) { this.contentEl.createDiv({ text: formatGuidance(describeError(this.plugin.t, 'filing-gone')) }); return; }
         this.input = planInputFor(this.plugin, file);
         this.planBeside();
@@ -804,7 +806,7 @@ export class FileNoteModal extends Modal {
                 else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
                 refreshProcessViews(this.app);
             };
-            doneNotice(added ? t.filedLinked.replace('{folder}', () => folder).replace('{note}', () => added.target.basename) : t.filedIn.replace('{folder}', folder), undo, t.undo, this.nextIfAny(), t.next);
+            doneNotice(added ? t.filedLinked.replace('{folder}', () => folder).replace('{note}', () => added.target.basename) : t.filedIn.replace('{folder}', folder), undo, t.undo, this.nextIfAny(), t.next, 'fileNote');
         });
     }
 
@@ -822,7 +824,7 @@ export class FileNoteModal extends Modal {
                 refreshProcessViews(this.app);
             };
             const date = describeShortDay(day, Date.now());
-            doneNotice(receipt.parkRefused ? `${t.filedLaterStayed.replace('{date}', date)} ${describeError(this.plugin.t, receipt.parkRefused).message}` : t.filedLater.replace('{date}', date), undo, t.undo, this.nextIfAny(), t.next);
+            doneNotice(receipt.parkRefused ? `${t.filedLaterStayed.replace('{date}', date)} ${describeError(this.plugin.t, receipt.parkRefused).message}` : t.filedLater.replace('{date}', date), undo, t.undo, this.nextIfAny(), t.next, 'fileNote');
         });
     }
 
@@ -854,7 +856,7 @@ export class FileNoteModal extends Modal {
                 this.added = null;
                 if (added && !added.had) void undoAdd(this.plugin, added).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 12000); });
                 this.finish();
-                doneNotice(t.trashed, null, '', this.nextIfAny(), t.next);
+                doneNotice(t.trashed, null, '', this.nextIfAny(), t.next, 'fileNote');
             });
         }, 'mod-warning');
         const cancel = this.button(row, t.cancel, () => this.draw(file));

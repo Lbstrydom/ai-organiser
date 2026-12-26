@@ -11091,3 +11091,9 @@ button.ai-organiser-choice-row[hidden] {
     display: inline-flex;
     margin-right: var(--size-2-2);
 }
+
+.ai-organiser-job-icon {
+    display: inline-flex;
+    margin-right: var(--size-4-2);
+    vertical-align: middle;
+}
