@@ -9,6 +9,7 @@
  * - Common Fate: Selected items share visual state
  */
 
+import { shownStyleName } from '../../utils/styleNames';
 import { App, Modal, Setting, setIcon } from 'obsidian';
 import { keepFieldsNamed } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
@@ -579,7 +580,7 @@ export class MultiSourceModal extends Modal {
                 .setDesc(t?.personaDesc || 'Choose how the summary should be written')
                 .addDropdown(dropdown => {
                     for (const persona of this.personas) {
-                        dropdown.addOption(persona.id, persona.name);
+                        dropdown.addOption(persona.id, shownStyleName(persona.name));
                     }
                     dropdown.setValue(this.selectedPersonaId);
                     dropdown.onChange(value => {

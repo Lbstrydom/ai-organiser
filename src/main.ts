@@ -2823,7 +2823,8 @@ export default class AIOrganiserPlugin extends Plugin {
             this.app.workspace.trigger('layout-change');
             if (!silent) { new Notice(result.message, 3000); }
         } else {
-            if (!silent) { new Notice(`Failed to update tags: ${result.message || 'Unknown error'}`, 4000); }
+            // That no tag fitted is not a failure: the sentence says what to do
+            if (!silent) { new Notice(result.message === this.t.messages.noFittingTag ? result.message : `Failed to update tags: ${result.message || 'Unknown error'}`, 6000); }
         }
     }
 
@@ -3088,7 +3089,7 @@ export default class AIOrganiserPlugin extends Plugin {
             logger.debug('Core', 'Suggested folder:', suggestedFolder);
 
             if (tags.length === 0) {
-                return { success: false, message: 'No valid tags were generated' };
+                return { success: false, message: this.t.messages.noFittingTag };
             }
 
             // The provider calls above cannot be recalled; their answer is dropped if the user has cancelled since.

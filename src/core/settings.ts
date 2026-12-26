@@ -162,6 +162,8 @@ export interface AIOrganiserSettings {
     exportMinFontTable: number;          // Universal min-font floor (pt) for table text on export
     // Flashcard Settings
     flashcardFolder: string;             // Subfolder for flashcard exports (under pluginFolder)
+    flashcardFormat: 'anki' | 'brainscape';   // The choice made last time
+    flashcardStyle: 'standard' | 'multiple-choice';
     // Plugin Folder Settings (unified structure)
     pluginFolder: string;                // Main plugin folder (contains Config, Transcripts, Flashcards)
     outputRootFolder: string;            // Root folder for generated output (empty = use pluginFolder)
@@ -1019,6 +1021,8 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     exportMinFontCaption: 10,
     exportMinFontTable: 11,
     flashcardFolder: 'Flashcards',
+    flashcardFormat: 'anki',
+    flashcardStyle: 'standard',
     pluginFolder: DEFAULT_PLUGIN_FOLDER,
     outputRootFolder: '',                                  // Empty = use pluginFolder (backward compatible)
     configFolderPath: 'Config',
