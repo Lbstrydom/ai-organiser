@@ -55,10 +55,13 @@ export function aiErrorText(error: unknown, failure = failureIn(error), t: Trans
     if (failure) return aiFailureText(t, failure);
     const status = /(?:HTTP(?: error)?|API error:?) (\d{3})/i.exec(message);
     if (status) return aiFailureText(t, aiFailureOf(Number(status[1]), message));
-    if (/net::|ENOTFOUND|ECONNREFUSED|ECONNRESET|failed to fetch|network error/i.test(message)) return aiFailureText(t, 'no-connection');
+    if (/net::|ENOTFOUND|ECONNREFUSED|ECONNRESET|failed to fetch|network ?error/i.test(message)) return aiFailureText(t, 'no-connection');
     if (/rate limit|queue-full/i.test(message)) return aiFailureText(t, 'busy');
     // What is left is mostly the plugin's own sentence (what to set up); only an empty one says nothing.
-    return message || aiFailureText(t, 'no-answer');
+    // A program's own complaint (a broken answer, a fault in the code) is not a sentence for a person.
+    const technical = error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError
+        || /unknown error|unexpected (token|end)|in JSON|is not a function|cannot read/i.test(message);
+    return message && !technical ? message : aiFailureText(t, 'no-answer');
 }
 
 /** Why a test says nothing about the job: the reasons for a "?". */

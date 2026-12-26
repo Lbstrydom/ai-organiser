@@ -15,6 +15,9 @@ describe('aiErrorText', () => {
         ['a failed request', new AiRequestError('raw provider words', 'key-refused'), 'did not accept the key'],
         ['nothing at all', '', 'try'],
         ['no reason', undefined, 'try'],
+        ['the words of no reason', new Error('Unknown error'), 'try'],
+        ['a broken answer', new SyntaxError('Unexpected token < in JSON at position 0'), 'try'],
+        ['a browser network fault', new Error('NetworkError when attempting to fetch resource.'), 'connection'],
     ])('%s', (_name, given, words) => {
         const said = aiErrorText(given);
         expect(said.toLowerCase()).toContain(words.toLowerCase());

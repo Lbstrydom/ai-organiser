@@ -147,7 +147,6 @@ export async function sendMultimodal(
     try {
         return await context.llmService.sendMultimodal(parts, options);
     } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return { success: false, error: errorMessage };
+        return { success: false, error: aiErrorText(error) };
     }
 }
