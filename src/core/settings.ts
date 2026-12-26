@@ -253,6 +253,12 @@ export interface AIOrganiserSettings {
     maxAttachmentCharsPerNote: number;
 
     // Visual search (azure-capability-completion-v2 Phases 5–7) — the Cohere v4 page-image lane.
+    /** The company the person pressed Start for. No page picture goes to any other; empty: to none. */
+    visualSearchConsent: '' | 'cohere' | 'azure';
+    /** The company the person answered "Not now" for, so that a start of Obsidian does not ask again. */
+    visualSearchDeclined: '' | 'cohere' | 'azure';
+    /** The person stopped the reading of PDFs; what is read stays searchable. */
+    visualSearchPaused: boolean;
     /** Cached image-capability probe result (C3/DP-2). `needs-retry` results are NEVER persisted (CA2). */
     azureVisualImageProbe: VisualProbeResult | null;
     /** Visual index output dimension — PINNED at index creation (D2); changing it = visual rebuild. */
@@ -1077,6 +1083,9 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     indexAttachmentText: false,                         // Opt-in (azure-capability-completion-v2 Phase 1)
     maxAttachmentCharsPerNote: 1_000_000,
     azureVisualImageProbe: null,                        // Probe cache (C3) — null until first probe
+    visualSearchConsent: '',
+    visualSearchDeclined: '',
+    visualSearchPaused: false,
     visualEmbeddingDim: 1536,                           // Cohere v4 default output dimension (D2)
     allowVisualSynthesisImages: false,                  // C5 — separate synthesis-image consent
     allowVisualPageTextInRag: true,                     // C18 — named in the enable consent
@@ -1733,6 +1742,12 @@ export const OUTPUT_ROOT_SETTING_KEYS = [
     'newsletterOutputFolder', 'notebooklmExportFolder', 'sketchOutputFolder', 'researchOutputFolder',
     'audioNarrationOutputFolder', 'aiWorkspacePackFolder', 'feedsFolder',
 ] as const;
+
+/** Folders that search never reads: the person's own list and the plugin's output, for the text index and picture search alike. */
+export function searchExcludedFolders(settings: AIOrganiserSettings): string[] {
+    const own = settings.useSharedExcludedFolders ? settings.excludedFolders : settings.indexExcludedFolders;
+    return [...new Set([...(own || []), ...getPluginManagedFolders(settings)])];
+}
 
 /**
  * Get all plugin-managed folders that should be auto-excluded from tagging.

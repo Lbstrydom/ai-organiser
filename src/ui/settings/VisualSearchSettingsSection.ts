@@ -6,83 +6,133 @@
  * privacy copy and click Enable BEFORE the feature is on. Only indexing workers,
  * retrieval, and destructive teardown gate on `isFeatureEnabled('visual-search')`.
  *
- * The pre-enable copy names ALL THREE vault-exit flows (C18): page images → embedding
- * backend; matching page text → active LLM (default on, named); rendered page images →
- * active vision LLM (default off, C5). BYO key entry is allowed pre-enable, but indexing
- * does not start until Enable is confirmed (C15).
+ * The page reads: what does the job now, the key, Start, then the options. The pre-start copy names ALL THREE
+ * vault-exit flows (C18): page images → embedding backend; matching page text → active LLM (default on, named);
+ * rendered page images → active vision LLM (default off, C5). No page leaves before Start (`visualStart.ts`).
  */
 import { Notice, Setting } from 'obsidian';
 import { BaseSettingSection } from './BaseSettingSection';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
-import { isFeatureEnabled, resolveEnable, resolveDisable } from '../../services/featureService';
-import { selectVisualBackend, fnv1a64Hex, shouldAutoEnableVisualSearch, type VisualBackendSelection } from '../../services/visualEmbedding/visualBackendResolver';
+import { getCohereVisualApiKey } from '../../services/apiKeyHelpers';
+import { toldText } from '../../services/aiFailure';
+import { capabilityChoice } from '../../services/azure/resolveAzureCapability';
+import { pagePictureUse } from '../../services/visualEmbedding/cohereV4VisualEmbeddingService';
+import { chooseCohereForNewKey, chooseVisualCompany, companyOf, hasVisualConsent, offerVisualStart, testPagePictures, visualWorkload } from '../../services/visualEmbedding/visualStart';
+import { isFeatureEnabled, resolveDisable } from '../../services/featureService';
+import { selectVisualBackend, fnv1a64Hex, type VisualBackendSelection } from '../../services/visualEmbedding/visualBackendResolver';
 import { probeAzureCohereV4Image } from '../../services/visualEmbedding/azureCohereV4ImageProbe';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { logger } from '../../utils/logger';
 
 export class VisualSearchSettingsSection extends BaseSettingSection {
-    private probeRunning = false;
+    private busy = false;
+    private timer: number | null = null;
 
     async display(): Promise<void> {
         const t = this.plugin.t.settings.visualSearch;
         const container = this.containerEl;
         const enabled = isFeatureEnabled(this.plugin.settings, 'visual-search');
         const selection = await selectVisualBackend(this.plugin);
+        const hasKey = !!await getCohereVisualApiKey(this.plugin);
+        const azure = isAzureMode(this.plugin.settings);
+        const byo = !azure || capabilityChoice(this.plugin, 'visual-embeddings').mode === 'byo';
+        const ready = selection.kind === 'ready' ? selection.cfg : null;
+        const started = !!ready && enabled && hasVisualConsent(this.plugin.settings, ready);
+        const name = ready ? (companyOf(ready) === 'azure' ? 'Azure' : 'Cohere') : byo || hasKey ? 'Cohere' : 'Azure';
 
         container.createEl('p', { text: t.description, cls: 'setting-item-description' });
 
-        // ── Consent copy: the three named transmissions (C18) — ALWAYS visible ──
-        const consent = container.createDiv({ cls: 'ai-organiser-visual-consent' });
-        consent.createEl('strong', { text: t.consentHeading });
-        const list = consent.createEl('ul');
-        const backendName = this.backendDisplayName(selection);
-        list.createEl('li', { text: t.consentIndexing.replace('{backend}', backendName) });
-        list.createEl('li', { text: t.consentPageText });
-        list.createEl('li', { text: t.consentSynthesisImages });
+        // ── One state: what does the job, whether it was tested, and how far it is ──
+        const status = container.createEl('p', { cls: 'setting-item-description ai-organiser-visual-status' });
+        const tested = ready ? await this.testedText(ready) : '';
+        const draw = (): void => status.setText([this.stateLine(enabled, selection, started, hasKey), tested].filter(Boolean).join(' '));
+        draw();
+        this.watch(status, draw, started);
+        if (name === 'Cohere' && ready) {
+            const note = container.createEl('p', { text: `${t.trialNote} `, cls: 'setting-item-description' });
+            note.createEl('a', { text: t.trialLink, href: 'https://docs.cohere.com/docs/rate-limits' });
+        }
 
-        // ── Status line (one state machine — C17) ──
-        const statusText = this.statusLine(enabled, selection);
-        const status = container.createEl('p', { text: statusText, cls: 'setting-item-description' });
-        status.addClass('ai-organiser-visual-status');
-
-        // ── Probe action (azure path, unverified config) ──
         if (selection.kind === 'probe-needed') {
             new Setting(container)
                 .setName(t.probeButton)
                 .setDesc(t.statusProbeNeeded)
-                .addButton((btn) => btn
-                    .setButtonText(t.probeButton)
-                    .setCta()
-                    .onClick(() => { void this.runProbe(selection); }));
+                .addButton((btn) => btn.setButtonText(t.probeButton).setCta().onClick(() => { void this.runProbe(selection); }));
+        }
+        // With both at hand, say which one is used and let it be changed.
+        if (azure && hasKey) {
+            const other = byo ? 'azure' : 'cohere';
+            new Setting(container)
+                .setName(byo ? t.useAzure : t.useCohere)
+                .setDesc(byo ? t.useAzureDesc : t.useCohereDesc)
+                .addButton((btn) => btn.setButtonText(byo ? t.useAzure : t.useCohere).onClick(() => {
+                    void this.after(async () => {
+                        await chooseVisualCompany(this.plugin, other);
+                        await this.plugin.restartVisualLane();
+                        await testPagePictures(this.plugin);
+                    });
+                }));
         }
 
-        // ── BYO Cohere key — dedicated secret (C22). Saving a key AUTO-ENABLES the
-        // feature (the key is entered HERE, beneath the named-transmissions copy —
-        // that IS the consent act; an explicit prior disable is respected). ──
+        // ── BYO Cohere key — dedicated secret (C22) ──
         this.renderApiKeyField({
             name: t.byoKeyName,
-            desc: t.byoKeyDesc,
+            desc: byo ? t.byoKeyDesc : t.byoKeyUnused,
             secretId: PLUGIN_SECRET_IDS.COHERE_VISUAL,
-            onChange: () => { void this.autoEnableIfReady(); },
+            onChange: () => {
+                void this.after(async () => {
+                    if (!await getCohereVisualApiKey(this.plugin)) return;
+                    await chooseCohereForNewKey(this.plugin);
+                    await testPagePictures(this.plugin);
+                });
+            },
         });
 
-        // ── Enable / disable (the consent action — C15) ──
-        new Setting(container)
-            .setName(enabled ? t.disableButton : t.enableButton)
-            .addButton((btn) => {
-                btn.setButtonText(enabled ? t.disableButton : t.enableButton);
-                if (!enabled) btn.setCta(); else btn.setWarning();
-                btn.onClick(() => {
-                    if (enabled) {
-                        const { flags } = resolveDisable(this.plugin.settings, 'visual-search');
-                        void this.plugin.applyFeatureFlags(flags);
-                    } else {
-                        const { flags } = resolveEnable(this.plugin.settings.featureFlags, 'visual-search');
-                        void this.plugin.applyFeatureFlags(flags);
-                    }
-                });
-            });
+        // ── What leaves, then Start ──
+        const consent = container.createDiv({ cls: 'ai-organiser-visual-consent' });
+        consent.createEl('strong', { text: t.consentHeading });
+        const list = consent.createEl('ul');
+        list.createEl('li', { text: t.consentIndexing.replace('{backend}', name) });
+        list.createEl('li', { text: t.consentPageText });
+        list.createEl('li', { text: t.consentSynthesisImages });
+        this.renderStart(enabled, !!ready, started);
+        this.renderOptions();
+    }
+
+    private renderStart(enabled: boolean, ready: boolean, started: boolean): void {
+        const t = this.plugin.t.settings.visualSearch;
+        const paused = this.plugin.settings.visualSearchPaused;
+        if (ready && !started) {
+            new Setting(this.containerEl)
+                .setName(t.startButton)
+                .addButton((btn) => btn.setButtonText(t.startButton).setCta().onClick(() => { void offerVisualStart(this.plugin, true); }));
+        }
+        if (started) {
+            new Setting(this.containerEl)
+                .setName(paused ? t.resumeButton : t.stopButton)
+                .setDesc(paused ? '' : t.stopDesc)
+                .addButton((btn) => btn.setButtonText(paused ? t.resumeButton : t.stopButton).onClick(() => {
+                    void this.after(async () => {
+                        this.plugin.settings.visualSearchPaused = !paused;
+                        await this.plugin.saveSettings();
+                        await this.plugin.restartVisualLane();
+                    });
+                }));
+        }
+        if (!enabled) return;
+        new Setting(this.containerEl)
+            .setName(t.disableButton)
+            .setDesc(t.disableDesc)
+            .addButton((btn) => btn.setButtonText(t.disableButton).onClick(() => {
+                const { flags } = resolveDisable(this.plugin.settings, 'visual-search');
+                void this.plugin.applyFeatureFlags(flags);
+            }));
+    }
+
+    private renderOptions(): void {
+        const t = this.plugin.t.settings.visualSearch;
+        const container = this.containerEl;
 
         // ── Per-flow consent toggles (C18 #2 / C5 #3) ──
         new Setting(container)
@@ -120,28 +170,27 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         container.createEl('p', { text: t.pptGuidance, cls: 'setting-item-description' });
     }
 
-    private backendDisplayName(selection: VisualBackendSelection): string {
-        if (selection.kind === 'unavailable') {
-            return isAzureMode(this.plugin.settings) ? 'Azure / Cohere' : 'Cohere';
-        }
-        return selection.cfg.backend === 'azure-cohere-v4'
-            ? `Azure "${selection.cfg.modelId}"`
-            : 'Cohere';
-    }
-
-    private statusLine(enabled: boolean, selection: VisualBackendSelection): string {
+    private stateLine(enabled: boolean, selection: VisualBackendSelection, started: boolean, hasKey: boolean): string {
         const t = this.plugin.t.settings.visualSearch;
-        if (this.probeRunning) return t.statusProbeRunning;
-        if (!enabled) return t.statusDisabled;
-        if (this.plugin.visualIndexNeedsRebuild) return t.statusNeedsRebuild;
+        if (this.busy) return t.statusTesting;
         switch (selection.kind) {
-            case 'ready':
-                return selection.cfg.backend === 'azure-cohere-v4'
-                    ? t.statusEnabledAzure.replace('{deployment}', selection.cfg.modelId)
-                    : t.statusEnabledNative;
+            case 'ready': {
+                const name = companyOf(selection.cfg) === 'azure' ? `Azure "${selection.cfg.modelId}"` : 'Cohere';
+                const unused = companyOf(selection.cfg) === 'azure' && hasKey ? ` ${t.keyNotUsed}` : '';
+                if (!started) return t.statusNotStarted.replace('{company}', name) + unused;
+                const progress = this.plugin.visualService?.progress() ?? { done: 0, total: 0 };
+                const key = this.plugin.visualCooldown?.isCoolingDown() ? t.statusLimit
+                    : this.plugin.settings.visualSearchPaused ? t.statusPaused : t.statusReading;
+                const out = visualWorkload(this.plugin);
+                const left = out.keptOut ? ` ${t.keptOut.replace('{pdfs}', String(out.keptOut)).replace('{folders}', out.folders.join(', '))}` : '';
+                return key.replace('{company}', name).replace('{done}', String(progress.done)).replace('{total}', String(progress.total)) + unused + left;
+            }
             case 'probe-needed':
                 return t.statusProbeNeeded;
             case 'unavailable':
+                // A saved key that the Azure choice leaves unused is the thing to say, not that Azure has no name.
+                if (hasKey && selection.reason === 'no-deployment') return t.statusKeyNotChosen;
+                if (!enabled && selection.reason === 'missing-key') return t.statusDisabled;
                 switch (selection.reason) {
                     case 'off': return t.statusOff;
                     case 'missing-key': return t.statusMissingKey;
@@ -154,10 +203,45 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         }
     }
 
+    private async testedText(cfg: NonNullable<Extract<VisualBackendSelection, { kind: 'ready' }>['cfg']>): Promise<string> {
+        const t = this.plugin.t.settings.visualSearch;
+        const use = pagePictureUse(cfg);
+        const unclear = await this.plugin.aiHeard.unclearOf(use);
+        if (unclear) return `✗ ${toldText(this.plugin.t, unclear)}`;
+        const heard = await this.plugin.aiHeard.of(use);
+        if (!heard) return t.notTested;
+        return heard.failure ? `✗ ${toldText(this.plugin.t, heard.failure)}` : t.testedOk.replace('{date}', new Date(heard.at).toLocaleDateString());
+    }
+
+    /** While the page is shown, keep the count of PDFs read up to date. */
+    private watch(el: HTMLElement, draw: () => void, started: boolean): void {
+        if (this.timer !== null) window.clearInterval(this.timer);
+        this.timer = null;
+        if (!started) return;
+        this.timer = window.setInterval(() => {
+            if (el.isConnected) draw();
+            else if (this.timer !== null) { window.clearInterval(this.timer); this.timer = null; }
+        }, 5000);
+    }
+
+    /** One change at a time, then draw the page again and ask to start if that is now possible. */
+    private async after(change: () => Promise<void>): Promise<void> {
+        if (this.busy) return;
+        this.busy = true;
+        this.containerEl.querySelector('.ai-organiser-visual-status')?.setText(this.plugin.t.settings.visualSearch.statusTesting);
+        try {
+            await change();
+        } finally {
+            this.busy = false;
+        }
+        await this.rerender();
+        if (this.plugin.settings.featureFlags?.['visual-search'] !== false) await offerVisualStart(this.plugin);
+    }
+
     /** Run the DP-2 probe; persist ONLY definitive results (CA2 — never `needs-retry`). */
     private async runProbe(selection: Extract<VisualBackendSelection, { kind: 'probe-needed' }>): Promise<void> {
-        if (this.probeRunning) return;
-        this.probeRunning = true;
+        if (this.busy) return;
+        this.busy = true;
         const t = this.plugin.t.settings.visualSearch;
         const notice = new Notice(t.statusProbeRunning, 0);
         try {
@@ -176,33 +260,10 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
             logger.error('Search', `Visual probe failed unexpectedly: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
             notice.hide();
-            this.probeRunning = false;
-            // Probe green = a verified, deliberately-configured backend → auto-enable
-            // (the probe is run from THIS consent panel). Also rerenders.
-            await this.autoEnableIfReady();
+            this.busy = false;
+            await this.rerender();
+            await offerVisualStart(this.plugin, true);
         }
-    }
-
-    /**
-     * Auto-enable (2026-06-10): a READY backend switches the feature on — providing the
-     * key / verifying the deployment happens in this panel, beneath the consent copy, so
-     * it IS the consent act. An explicit prior disable (`flag === false`) is respected;
-     * re-enable then goes through the Enable button. Always re-renders.
-     */
-    private async autoEnableIfReady(): Promise<void> {
-        const settings = this.plugin.settings;
-        if (!isFeatureEnabled(settings, 'visual-search')
-            && shouldAutoEnableVisualSearch(settings.featureFlags)
-            && isFeatureEnabled(settings, 'semantic-search')) {
-            const selection = await selectVisualBackend(this.plugin);
-            if (selection.kind === 'ready') {
-                new Notice(this.plugin.t.settings.visualSearch.autoEnabled);
-                const { flags } = resolveEnable(settings.featureFlags, 'visual-search');
-                await this.plugin.applyFeatureFlags(flags); // inits the lane + backfill + re-renders
-                return;
-            }
-        }
-        await this.rerender();
     }
 
     private async rerender(): Promise<void> {

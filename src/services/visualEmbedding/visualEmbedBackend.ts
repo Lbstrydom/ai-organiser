@@ -22,7 +22,7 @@ import type { PdfHandlePool } from '../pdf/pdfHandlePool';
 import { withAzureLease, buildAzureClaudeDeploymentKey, AzureRequestPacer } from '../azure/azureRequestPacer';
 import { CohereV4VisualEmbeddingService } from './cohereV4VisualEmbeddingService';
 import type { IVisualEmbeddingService, VisualPageTask } from './types';
-import { VISUAL_EMBED_BATCH_SIZE } from './types';
+import { hasVisualConsent } from './visualStart';
 import { selectVisualBackend } from './visualBackendResolver';
 import { logger } from '../../utils/logger';
 import type AIOrganiserPlugin from '../../main';
@@ -44,7 +44,8 @@ export function createVisualEmbedderProvider(plugin: AIOrganiserPlugin): VisualE
     return {
         getEmbedder: async () => {
             const sel = await selectVisualBackend(plugin);
-            if (sel.kind !== 'ready') return null;
+            // The one gate every page picture passes: nothing goes to a company the person has not pressed Start for.
+            if (sel.kind !== 'ready' || !hasVisualConsent(plugin.settings, sel.cfg)) return null;
             const cfg = { ...sel.cfg };
             if (cfg.backend === 'azure-cohere-v4' && cfg.endpoint) {
                 const key = buildAzureClaudeDeploymentKey(cfg.endpoint, cfg.modelId);
@@ -87,7 +88,8 @@ export interface VisualEmbedBackendDeps {
  */
 export function createVisualEmbedBackend(deps: VisualEmbedBackendDeps): EmbeddingBackend<VisualPageTask> {
     return {
-        maxBatchSize: VISUAL_EMBED_BATCH_SIZE,
+        // One page a request: a trial key allows a few pictures a minute, so a group of them would never pass.
+        maxBatchSize: 1,
         embedBatch: async (tasks: VisualPageTask[]): Promise<BatchEmbeddingResult> => {
             const embedder = await deps.provider.getEmbedder();
             if (!embedder) {
@@ -136,6 +138,7 @@ export function createVisualEmbedBackend(deps: VisualEmbedBackendDeps): Embeddin
                 return { success: false, reason: 'error', error: result.error };
             }
 
+            deps.visualCooldown.reset();
             // Row-align: [] for unrendered pages (filtered at persist).
             const embeddings: number[][] = tasks.map(() => []);
             renderedIdx.forEach((taskIdx, j) => { embeddings[taskIdx] = result.value.vectors[j] ?? []; });

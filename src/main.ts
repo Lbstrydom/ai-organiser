@@ -139,6 +139,7 @@ import { createVisualEmbedderProvider, createVisualEmbedBackend, type VisualEmbe
 import { VisualRetrievalService } from './services/visualEmbedding/visualRetrievalService';
 import { selectVisualBackend, shouldAutoEnableVisualSearch } from './services/visualEmbedding/visualBackendResolver';
 import type { VisualPageTask } from './services/visualEmbedding/types';
+import { hasVisualConsent, isKeptOutOfSearch, offerVisualStart } from './services/visualEmbedding/visualStart';
 import { VisualLaneGuard, type LaneFlight } from './services/visualEmbedding/visualLaneGuard';
 import { setAzurePacerPolicy, setDeploymentRpm, disposeAzurePacers } from './services/azure/azureRequestPacer';
 import { disposeStreamLifecycles } from './services/llm/streamLifecycle';
@@ -228,7 +229,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public visualRetrieval: VisualRetrievalService | null = null;
     private visualQueue: GenericEmbeddingQueue<VisualPageTask> | null = null;
     private visualPool: PdfHandlePool | null = null;
-    private visualCooldown: EmbeddingCooldown | null = null;
+    public visualCooldown: EmbeddingCooldown | null = null;
     private visualEmbedderProvider: VisualEmbedderProvider | null = null;
     private readonly visualLaneGuard = new VisualLaneGuard({
         start: (flight) => this.startVisualLane(flight),
@@ -630,7 +631,10 @@ export default class AIOrganiserPlugin extends Plugin {
             // consent panel's Enable action.
             const visualTurnedOn = !isFeatureEnabled({ featureFlags: prev }, 'visual-search')
                 && isFeatureEnabled({ featureFlags: newFlags }, 'visual-search');
-            if (visualTurnedOn) void this.initVisualLane();
+            if (visualTurnedOn) {
+                this.settings.visualSearchDeclined = ''; // turned on by hand: ask again
+                void this.initVisualLane();
+            }
 
             // The re-render shows the one "reload" banner: no notice per switch.
             this.featureReloadPending = true;
@@ -869,13 +873,18 @@ export default class AIOrganiserPlugin extends Plugin {
         // An EXPLICIT disable (flag === false) is respected; only an untouched flag
         // (undefined) auto-adopts. Persisted via saveData (no service-reinit cascade
         // mid-onload).
-        if (!isFeatureEnabled(this.settings, 'visual-search')) {
-            if (!shouldAutoEnableVisualSearch(this.settings.featureFlags)) return;
-            const adopt = await selectVisualBackend(this);
-            if (!flight.isCurrent() || adopt.kind !== 'ready') return;
+        // Nothing is read before the person presses Start for the company that would do it.
+        const found = await selectVisualBackend(this);
+        if (!flight.isCurrent() || found.kind !== 'ready') return;
+        const on = isFeatureEnabled(this.settings, 'visual-search');
+        if (!on && !shouldAutoEnableVisualSearch(this.settings.featureFlags)) return;
+        if (!hasVisualConsent(this.settings, found.cfg)) {
+            this.app.workspace.onLayoutReady(() => { void offerVisualStart(this); });
+            return;
+        }
+        if (!on) {
             this.settings.featureFlags['visual-search'] = true;
             await saveSettingsData(this, this.settings);
-            logger.debug('Search', 'Visual search auto-enabled: a configured backend was detected');
         }
         const live = (): boolean => flight.isCurrent() && isFeatureEnabled(this.settings, 'visual-search');
         const sel = await selectVisualBackend(this);
@@ -930,6 +939,8 @@ export default class AIOrganiserPlugin extends Plugin {
             isEnabled: () => isFeatureEnabled(this.settings, 'visual-search'),
             getIdentity: () => identity,
             getMaxPagesPerAttachment: () => this.settings.maxVisualPagesPerAttachment,
+            isKeptOut: (path) => isKeptOutOfSearch(this.settings, path),
+            isPaused: () => this.settings.visualSearchPaused,
         });
         // Phase 7: the query side — RAG construction sites read `plugin.visualRetrieval`.
         const retrieval = new VisualRetrievalService({
@@ -958,7 +969,12 @@ export default class AIOrganiserPlugin extends Plugin {
         // C23 backfill: make pre-existing linked PDFs retrievable without an edit
         // event. Cheap on re-runs (the C9 cache skips unchanged PDFs); paced by the
         // cap-1 queue, which yields to foreground work.
-        if (!this.visualIndexNeedsRebuild) void service.backfillVault();
+        // An index of another company or size cannot be used; the person has just said yes to reading with this one.
+        if (this.visualIndexNeedsRebuild) {
+            const rebuilt = await repository.confirmRebuild(identity);
+            if (rebuilt.ok) this.visualIndexNeedsRebuild = false;
+        }
+        if (!this.visualIndexNeedsRebuild && !this.settings.visualSearchPaused) void service.backfillVault();
         logger.debug('Search', `Visual search lane initialized (${identity.backend}/${identity.modelId}/${identity.dim})`);
     }
 
@@ -968,6 +984,17 @@ export default class AIOrganiserPlugin extends Plugin {
      * consumer is unregistered from the coordinator BEFORE anything is disposed, so
      * post-teardown vault events can't dispatch into a dead service.
      */
+    /** Stop the running lane, keep what it has read, and start it again as things are set now. */
+    public async restartVisualLane(): Promise<void> {
+        this.visualLaneGuard.teardown();
+        const owned = this.unpublishVisualLane();
+        owned.queue?.dispose();
+        owned.pool?.disposeAll();
+        owned.provider?.dispose();
+        await owned.repo?.dispose();
+        if (isFeatureEnabled(this.settings, 'visual-search')) await this.initVisualLane();
+    }
+
     private teardownVisualLane(purge: boolean): void {
         // Unload is terminal; a feature disable only invalidates the running flight.
         if (purge) this.visualLaneGuard.teardown(); else this.visualLaneGuard.stop();
