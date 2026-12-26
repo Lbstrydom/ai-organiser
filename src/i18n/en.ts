@@ -4305,6 +4305,7 @@ export const en: Translations = {
         "workspace-block-conflict": { message: "The section about AI apps in this note has a damaged marker, so it was left alone.", nextStep: "Delete the two <!-- aio:workspace --> lines (or fix them so there is one start and one end), then try again." },
         "set-up-step-failed": { message: "This step could not be opened.", nextStep: "Try again. If it fails again, open Settings, AI Organiser, and type the name of the feature in the search box." },
         "guide-block-conflict": { message: "The guide part of this note has a damaged marker, so the note was left alone.", nextStep: "Delete the two <!-- aio:guide --> lines (or delete the note), then run the command again." },
+        "workspace-chat-url-missing": { message: "A chat has a name but no address.", nextStep: "Paste the address of the project from your browser, or clear the name to leave the row out." },
         "workspace-chat-url-invalid": { message: "That link is not a Claude or ChatGPT project address.", nextStep: "Copy the address of the project from your browser. Claude projects look like https://claude.ai/project/..." },
         "operation-store-unreadable": { message: "The list of unfinished operations could not be read.", nextStep: "Nothing was lost. Reload Obsidian and try again." },
         "operation-store-unwritable": { message: "The list of unfinished operations could not be saved.", nextStep: "Check that the plugin folder is writable, then try again." },

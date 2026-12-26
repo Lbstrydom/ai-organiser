@@ -165,6 +165,7 @@ export class AiWorkspaceModal extends Modal {
         for (const chat of this.chats) {
             // An empty row is a row the person never filled in; a filled one with a wrong address is an error to say out loud.
             if (chat.url.trim() === '' && chat.name.trim() === '') continue;
+            if (chat.url.trim() === '') { this.problem?.setText(formatGuidance(describeError(this.plugin.t, 'workspace-chat-url-missing'))); return; }
             const url = validateChatUrl(chat.app, chat.url);
             if (!url) { this.problem?.setText(formatGuidance(describeError(this.plugin.t, 'workspace-chat-url-invalid'))); return; }
             chats.push({ id: chat.id, app: chat.app, name: chat.name.trim(), url });

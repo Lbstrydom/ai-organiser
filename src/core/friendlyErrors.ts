@@ -110,6 +110,7 @@ export const GUIDANCE_CODES = [
     'guide-block-conflict',
     'set-up-step-failed',
     'workspace-chat-url-invalid',
+    'workspace-chat-url-missing',
     'operation-store-unreadable',
     'operation-store-unwritable',
     'operation-not-owner',

@@ -46,7 +46,7 @@ describe('renderReport', () => {
 		const text = renderReport(summary(), proposals, 0);
 		expect(text.split('\n')[0]).toBe(REPORT_SIGNATURE);
 		expect(text).toContain('Run at 2026-10-22T08:00:00.000Z (finished).');
-		expect(text).toContain('The agent index is out of date (1 added, 0 removed, 2 changed).');
+		expect(text).toContain('The list of notes for AI tools is out of date (1 added, 0 removed, 2 changed).');
 		expect(text).toContain('` F/garden.pdf ` may belong with ` N/Garden plan.md `');
 		expect(text).not.toMatch(/old\nname/); // a newline in a path cannot start a new line of the report
 	});

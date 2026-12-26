@@ -17,6 +17,8 @@ import {
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
 import { notPeopleFile } from '../core/peopleFiles';
+import { getPluginManagedFolders } from '../core/settings';
+import { isInsideOrEqual } from '../core/protectedPaths';
 
 export interface MigrationOptions {
     /** Whether to overwrite existing AI Organiser metadata properties */
@@ -76,7 +78,7 @@ export class MigrationService {
     public analyzeMigrationScope(folder?: TFolder): MigrationScope {
         const files = folder 
             ? this.getMarkdownFilesInFolder(folder)
-            : this.app.vault.getMarkdownFiles().filter(notPeopleFile);
+            : this.wholeVault();
         
         let needsMigration = 0;
         let alreadyMigrated = 0;
@@ -190,7 +192,7 @@ export class MigrationService {
         options: MigrationOptions,
         progressCallback?: (current: number, total: number, fileName: string) => void
     ): Promise<MigrationResult> {
-        const files = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
+        const files = this.wholeVault();
         
         // Filter out excluded folders
         const filteredFiles = files.filter(file => {
@@ -324,6 +326,13 @@ export class MigrationService {
         return 'note';
     }
     
+    /** The person's notes: not the plugin's own files, and not the instruction files of AI coding tools. */
+    private wholeVault(): TFile[] {
+        const managed = getPluginManagedFolders(this.plugin.settings);
+        return this.app.vault.getMarkdownFiles().filter((file) =>
+            notPeopleFile(file) && !/(^|\/)(AGENTS|CLAUDE)\.md$/i.test(file.path) && !managed.some((folder) => isInsideOrEqual(file.path, folder)));
+    }
+
     /**
      * Get all markdown files in a folder (recursive)
      */
