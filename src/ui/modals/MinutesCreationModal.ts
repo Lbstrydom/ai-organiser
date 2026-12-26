@@ -246,7 +246,7 @@ export class MinutesCreationModal extends Modal {
             date: this.getTodayDate(),
             startTime: '',
             endTime: '',
-            location: 'Microsoft Teams',
+            location: '',
             minutesStyle: plugin.settings.minutesStyle || 'standard',
             meetingContext: 'internal',
             agenda: '',
