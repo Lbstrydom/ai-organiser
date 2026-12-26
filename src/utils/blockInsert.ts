@@ -16,6 +16,13 @@ export interface StandaloneBlock {
     blockStart: number;
 }
 
+/** The first place a block may be put: below the properties and the note's title, never above them. */
+export function belowTitle(content: string): number {
+    const head = /^(?:---[ \t]*\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$))?/.exec(content)?.[0].length ?? 0;
+    const title = /^(?:[ \t]*\r?\n)*# [^\n]*(?:\n|$)/.exec(content.slice(head))?.[0].length ?? 0;
+    return head + title;
+}
+
 function countNewlines(text: string): number {
     return text.split('\n').length - 1;
 }
@@ -34,6 +41,8 @@ export function standaloneBlock(content: string, from: number, to: number, block
     const body = block.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
     if (body === '') return null;
 
+    // A cursor that was never placed is at the very top, above the title: an insert moves below it
+    if (from === to) from = to = Math.max(from, belowTitle(content));
     let start = from;
     let end = to;
     const lineStart = content.slice(0, from).lastIndexOf('\n') + 1;
