@@ -9,6 +9,14 @@ import { installObsidianDomShims } from './helpers/obsidianDom';
 vi.mock('obsidian', async (orig) => (await import('./helpers/domObsidian')).domObsidian(await orig() as object));
 installObsidianDomShims();
 
+const picked: { folder: string | null } = { folder: null };
+vi.mock('../src/ui/modals/FolderScopePickerModal', () => ({
+    FolderScopePickerModal: class {
+        constructor(_app: unknown, _plugin: unknown, private readonly options: { onSelect(folder: string | null): void }) {}
+        open(): void { this.options.onSelect(picked.folder); }
+    },
+}));
+
 const asked: Array<string | undefined> = [];
 function open(found = 5) {
     asked.length = 0;
@@ -22,7 +30,7 @@ function open(found = 5) {
     const panel = document.createElement('div');
     document.body.appendChild(panel);
     handler.renderContextPanel(panel, ctx as never);
-    const choose = (folder: string | null) => { (handler as unknown as { folderScope: string | null }).folderScope = folder; };
+    const choose = (folder: string | null) => { picked.folder = folder; panel.querySelector<HTMLButtonElement>('.ai-organiser-chat-scope-btn')!.click(); };
     const button = () => Array.from(panel.querySelectorAll('button')).find((b) => b.textContent === en.modals.unifiedChat.searchEntireVaultButton);
     return { handler, panel, ctx, choose, button, ask: () => handler.buildPrompt('which?', '', ctx as never) };
 }
