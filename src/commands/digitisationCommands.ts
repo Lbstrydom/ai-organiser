@@ -23,7 +23,7 @@ export function registerDigitisationCommands(plugin: AIOrganiserPlugin) {
     plugin.addCommand({
         id: 'digitise-image',
         name: actionName(plugin.t, 'digitise-image'),
-        icon: 'sparkles',
+        icon: 'scan',
         editorCallback: async (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
             const view = ctx instanceof MarkdownView ? ctx : null;
             if (!view) return;

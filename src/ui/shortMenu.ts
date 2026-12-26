@@ -23,6 +23,7 @@ export type MoreKey = 'note' | 'meeting' | 'pdf' | 'picture' | 'sound' | 'folder
 
 export interface ShortMenuText {
     readonly onComputer: string;
+    readonly nextStep: string;
     readonly turnOn: string;
     readonly setUp: string;
     readonly more: Readonly<Record<MoreKey, string>>;
@@ -54,7 +55,7 @@ export function shortRows(plan: MenuPlan, input: ShortMenuInput): MenuRow[] {
     return [
         ...plan.elsewhere.map(({ id, title }): MenuRow => ({ kind: 'computer', id, title: filled(text.onComputer, lowerFirst(title)), icon: 'monitor', run: () => input.tellComputer(title) })),
         ...(plan.offer ? [{ kind: 'offer' as const, id: plan.offer.id, title: filled(plan.offer.missing === 'off' ? text.turnOn : text.setUp, plan.offer.title), icon: 'power', run: openOffer(plan.offer, input) }] : []),
-        ...plan.top.map((a) => plan.next.includes(a.id) ? plain(a, 'next', 'circle-dot') : plain(a, 'action')),
+        ...plan.top.map((a) => plan.next.includes(a.id) ? { ...plain(a, 'next'), title: filled(text.nextStep, lowerFirst(a.title)) } : plain(a, 'action')),
     ];
 }
 

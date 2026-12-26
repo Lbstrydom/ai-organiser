@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** When the first window closes: the list of ticks comes once, with what was ticked in "Help me choose". */
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 type Seen = (summarised: boolean, wanted: ReadonlySet<string>) => void;
 const actions = vi.hoisted(() => ({ seen: (() => undefined) as Seen }));
 vi.mock('../src/ui/modals/FirstTimeModal', () => ({
@@ -9,6 +9,9 @@ vi.mock('../src/ui/modals/FirstTimeModal', () => ({
 import AIOrganiserPlugin from '../src/main';
 
 const plugin = { app: {}, settings: { welcomeSeen: false, wantListSeen: false }, saveData: vi.fn(async () => undefined), openWantList: vi.fn(), openCommandPicker: vi.fn() };
+// A failed settings write queues a timer: run it while there is still a window.
+afterAll(() => new Promise<void>((done) => { setTimeout(done, 10); }));
+
 beforeEach(() => {
     vi.clearAllMocks();
     plugin.settings = { welcomeSeen: false, wantListSeen: false };

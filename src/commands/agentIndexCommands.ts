@@ -6,6 +6,7 @@
  *
  * The index is deterministic and holds structure only; see `services/agentIndex`.
  */
+import { JOB_ICONS } from '../core/jobIcons';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Setting, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -247,7 +248,7 @@ export function registerAgentIndexCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'setup-agent-index',
         name: actionName(t, 'setup-agent-index'),
-        icon: 'sparkles',
+        icon: JOB_ICONS.setup,
         callback: () => openAgentIndexSetup(plugin),
     });
     registerAutoRebuild(plugin);

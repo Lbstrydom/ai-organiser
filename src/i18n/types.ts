@@ -2554,6 +2554,7 @@ export interface Translations {
             export: string;
             insertLastAnswer: string;
             insertSummary: string;
+            setUpBrand: string;
             insertSummaryDesc: string;
             exportTitle: string;
             exportTitleVault: string;
@@ -6550,6 +6551,7 @@ export interface Translations {
         more: Record<MoreKey, string>;
         allActions: string;
         onComputer: string;
+        nextStepRow: string;
         turnOnRow: string;
         setUpRow: string;
         waiting: string;

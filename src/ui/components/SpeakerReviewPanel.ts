@@ -16,6 +16,7 @@
  * AudioAttachHelper boundary (R1 M3 / R3 M1).
  */
 
+import { JOB_ICONS } from '../../core/jobIcons';
 import { setIcon, setTooltip } from 'obsidian';
 import { listen } from '../utils/domUtils';
 import { playSample, renderSampleButton, sampleUrl } from './playSample';
@@ -137,7 +138,7 @@ function renderInto(
     // ---- Header ----
     const header = root.createDiv({ cls: 'ai-organiser-speaker-review-header' });
     const headerIcon = header.createSpan({ cls: 'ai-organiser-speaker-review-icon' });
-    setIcon(headerIcon, 'users');
+    setIcon(headerIcon, JOB_ICONS.nameSpeakers);
     header.createSpan({
         cls: 'ai-organiser-speaker-review-title',
         text: tMin.speakerReviewHeading || 'Confirm speakers',

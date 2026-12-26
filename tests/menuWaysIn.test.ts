@@ -404,12 +404,14 @@ describe('a file that is no note', () => {
 describe('the approved menu', () => {
     const ALL: Note[] = [...NOTES, { path: 'Meetings/Done.md', fm: { ...MEETING, 'aio-actions': 'done' }, text: 'Notes' }, { path: 'Video.md', text: VIDEO },
         { path: 'Projects/Handed.md', fm: { 'aio-role': 'project' }, text: 'x', headings: ['Handoff'] }, ...APPROVED.filter((a) => a.path.startsWith('Files/')).map((a) => ({ path: a.path, text: 'x' }))];
-    const drawn = (m: FakeMenu) => m.titles().filter((t) => t !== en.pluginMenu.opensNote);
+    // The next step says so in front of its name; the approved rows are the names
+    const asNamed = (t: string) => t.replace(/^Next step: (.)/, (_, c: string) => c.toUpperCase());
+    const drawn = (m: FakeMenu) => m.titles().filter((t) => t !== en.pluginMenu.opensNote).map(asNamed);
     it.each(APPROVED)('$path on a computer', ({ path, computer, last }) => {
         const w = world(ALL, path);
         expect(drawn(w.menu(path))).toEqual([...computer, ...(computer.length > 0 ? ['—'] : []), last]);
         // The full window starts with the same rows
-        expect(titles(w.searchAll(path)).slice(0, computer.length)).toEqual(computer);
+        expect(titles(w.searchAll(path)).slice(0, computer.length).map(asNamed)).toEqual(computer);
     });
     it.each(APPROVED)('$path on a phone: under its name, with what waits in all notes', ({ path, computer, touch, last }) => {
         mobile.isMobile = true;
@@ -418,14 +420,14 @@ describe('the approved menu', () => {
         const menu = w.menu(path);
         expect(drawn(menu)).toEqual([path.split('/').pop()!.replace(/\.md$/, ''), ...rows, ...(rows.length > 0 ? ['—'] : []), last, "What's waiting, in all notes (5)"]);
         expect(menu.items[0]).toMatchObject({ label: true });
-        expect(titles(w.phone(path)).slice(0, rows.length)).toEqual(rows);
+        expect(titles(w.phone(path)).slice(0, rows.length).map(asNamed)).toEqual(rows);
     });
-    it('the next step has the dot, on a phone too', () => {
+    it('the next step keeps its job icon and says it is the next step, on a phone too', () => {
         const w = world(ALL, 'Note.md');
-        expect(w.menu('Meetings/Team.md').item('Review the actions').icon).toBe('circle-dot');
-        expect(w.menu('Meetings/Team.md').item('Share this meeting').icon).not.toBe('circle-dot');
+        expect(w.menu('Meetings/Team.md').item('Next step: review the actions').icon).toBe('list-checks');
+        expect(w.menu('Meetings/Team.md').item('Share this meeting').icon).not.toBe('list-checks');
         mobile.isMobile = true;
-        expect(world(ALL, 'Note.md').menu('Meetings/Team.md').item('Review the actions').icon).toBe('circle-dot');
+        expect(world(ALL, 'Note.md').menu('Meetings/Team.md').item('Next step: review the actions').icon).toBe('list-checks');
     });
     it('own stars: at most two that work on this note and are not there yet, none by default', async () => {
         const w = world(ALL, 'Note.md');

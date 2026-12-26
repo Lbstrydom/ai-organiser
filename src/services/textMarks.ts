@@ -12,6 +12,8 @@ import { isStorylineNote } from './chat/storylineNote';
 
 export interface NoteTextMarks {
     readonly webLinks: boolean;
+    /** A web address, or a linked file that can be read: something for a quick look. */
+    readonly sources: boolean;
     readonly storyline: boolean;
     /** At least one web address, and little text beside it. */
     readonly mostlyLink: boolean;
@@ -37,6 +39,8 @@ const URL = /https?:\/\/[^\s<>)\]"']+/g;
 export const textBesideLinks = (text: string): number => besideLinks(text.replace(FRONTMATTER, ''));
 
 /** The same for a text whose properties are already off: taking them off twice would take a part between two rules for properties. */
+const LINKED_SOURCE = /(\[\[|\]\()[^\]\n)]*\.(pdf|docx?|pptx?|xlsx?|rtf|txt|mp3|m4a|wav|ogg|webm)\b/i;
+
 function besideLinks(body: string): number {
     return body.replace(URL, '')
         .replace(/^#{1,6}[ \t].*$/gm, '')
@@ -57,7 +61,8 @@ export function readTextMarks(text: string): NoteTextMarks {
     const body = text.replace(FRONTMATTER, '');
     const webLinks = /https?:\/\//.test(text);
     const mostlyLink = /https?:\/\//.test(body) && isSmall(text) && besideLinks(body) <= LINK_NOTE_MAX_TEXT;
-    return { webLinks, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink, video: mostlyLink && isOneVideo(body) };
+    const sources = webLinks || LINKED_SOURCE.test(text);
+    return { webLinks, sources, storyline: text.includes('aio-slide') && isStorylineNote(text), mostlyLink, video: mostlyLink && isOneVideo(body) };
 }
 
 export class TextMarks {

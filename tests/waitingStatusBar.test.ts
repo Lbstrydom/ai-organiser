@@ -47,7 +47,7 @@ describe('the one "N waiting" item', () => {
 
 describe('the status item follows the store', () => {
     function mountBar(initial: WaitingRead) {
-        const el = { hidden: true, text: '', addClass: vi.fn(), hide() { el.hidden = true; }, show() { el.hidden = false; }, setAttribute: vi.fn(), addEventListener: vi.fn(), remove: vi.fn(), setText(x: string) { el.text = x; } };
+        const el = { hidden: true, text: '', addClass: vi.fn(), hide() { el.hidden = true; }, show() { el.hidden = false; }, setAttribute: vi.fn(), addEventListener: vi.fn(), remove: vi.fn(), empty() { el.text = ''; }, createSpan(o?: { text?: string }) { el.text += o?.text ?? ''; return {}; } };
         let reading = initial;
         let tick = 0;
         const store = new WaitingStore({ read: () => Promise.resolve(reading), timers: { set: (fn) => { fn(); return ++tick; }, clear: () => undefined } });

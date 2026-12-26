@@ -103,6 +103,7 @@ import type { ProjectConfig } from '../../services/chat/projectService';
 import { registerPresentationTarget, unregisterPresentationTarget } from './presentation/presentationCommandRegistry';
 import { PresentationThemeResolver } from './presentation/presentationThemeResolver';
 import { PresentationExporter } from './presentation/presentationExporter';
+import { openSettingsSection } from '../../utils/noticeUtils';
 import { brandFileStamp, brandGuidelinesPath } from '../../services/export/brand/brandAssets';
 import { resolveBrandRenderContext, type ResolvedBrandAssets, listDeckBrandIconNames, resolveDeckBrandIcons } from '../../services/export/brand/brandRenderContext';
 import { collectDeckIconPlacements } from '../../services/presentationIr/deckIconConcepts';
@@ -2790,7 +2791,8 @@ export class PresentationModeHandler implements ChatModeHandler {
             label.createEl('span', { text: ' On-brand' });
 
             const hint = toggle.createEl('div', { cls: 'ai-organiser-pres-brand-hint' });
-            hint.textContent = `Create ${brandGuidelinesPath(ctx.plugin.settings)} to enable`;
+            const link = hint.createEl('a', { text: ctx.plugin.t.modals.unifiedChat.setUpBrand, href: '#' });
+            link.addEventListener('click', (e) => { e.preventDefault(); openSettingsSection(ctx.plugin as unknown as import('../../main').default, 'sub-brand'); });
         }
     }
 

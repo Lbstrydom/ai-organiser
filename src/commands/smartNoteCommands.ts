@@ -3,6 +3,7 @@
  * Commands for generating and improving notes from embedded multimedia content
  */
 
+import { JOB_ICONS } from '../core/jobIcons';
 import { toModelText } from '../utils/excalidrawContent';
 import { actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice } from 'obsidian';
@@ -43,7 +44,7 @@ export function registerSmartNoteCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'enhance-note',
         name: actionName(plugin.t, 'enhance-note'),
-        icon: 'sparkles',
+        icon: JOB_ICONS.improve,
         callback: () => openEnhanceModal(plugin)
     });
 }

@@ -1,3 +1,4 @@
+import { JOB_ICONS } from '../../core/jobIcons';
 import { App, ItemView, Notice, TFile, WorkspaceLeaf } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance, isGuidanceCode } from '../../core/friendlyErrors';
@@ -75,7 +76,7 @@ export class ProcessView extends ItemView {
 
     getViewType(): string { return PROCESS_VIEW_TYPE; }
     getDisplayText(): string { return this.plugin.t.process.title; }
-    getIcon(): string { return 'list-todo'; }
+    getIcon(): string { return JOB_ICONS.waiting; }
 
     onOpen(): Promise<void> {
         this.contentEl.addClass('ai-organiser-process');

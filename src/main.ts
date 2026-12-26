@@ -2565,7 +2565,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const m = this.t.pluginMenu;
         return {
             touch: Platform.isMobile,
-            text: { onComputer: m.onComputer, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting },
+            text: { onComputer: m.onComputer, nextStep: m.nextStepRow, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting },
             stars: favouriteIds(this.settings),
             waiting: this.waitingRow(),
             openAll,
