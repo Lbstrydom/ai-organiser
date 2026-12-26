@@ -170,7 +170,7 @@ export class PeopleChips {
             remove.disabled = this.working;
             setIcon(remove, 'trash-2');
             remove.addEventListener('click', () => {
-                const ids = Array.from(this.peopleEl?.querySelectorAll<HTMLElement>('.ai-organiser-names-edit-row') ?? []).map((r) => r.getAttribute('data-control')?.slice('edit-row-'.length) ?? '');
+                const ids = Array.from(this.peopleEl?.querySelectorAll<HTMLElement>('.ai-organiser-names-edit-row[data-control]') ?? []).map((r) => r.getAttribute('data-control')?.slice('edit-row-'.length) ?? '');
                 const at = ids.indexOf(id);
                 void this.run(this.edit!.remove(id), id, ids[at + 1] ?? ids[at - 1] ?? null);
             });
