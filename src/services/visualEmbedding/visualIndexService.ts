@@ -45,6 +45,24 @@ export interface VisualIndexServiceDeps {
     getIdentity: () => VisualIndexIdentity;
     /** G3 page cap per attachment (live from settings). */
     getMaxPagesPerAttachment: () => number;
+    /** A folder that the person keeps out of search. Read live. */
+    isKeptOut?: (path: string) => boolean;
+    /** The person stopped the reading; nothing new is read until Start is pressed again. */
+    isPaused?: () => boolean;
+}
+
+/** EMBEDDED .pdf targets of a note. EMBEDS ONLY (audit H3): `![[deck.pdf]]` is the consent surface named in C18/C24 —
+ *  a plain `[[deck.pdf]]` mention must NOT transmit that PDF's page images. */
+export function embeddedPdfPaths(app: App, hostPath: string): string[] {
+    const hostFile = app.vault.getAbstractFileByPath(hostPath);
+    if (!(hostFile instanceof ObsidianTFile)) return [];
+    const out = new Set<string>();
+    for (const e of app.metadataCache.getFileCache(hostFile)?.embeds ?? []) {
+        const linkpath = e.link.split('#')[0]; // strip subpath/page fragments
+        const target = app.metadataCache.getFirstLinkpathDest(linkpath, hostPath);
+        if (target && target.path.toLowerCase().endsWith('.pdf')) out.add(target.path);
+    }
+    return [...out];
 }
 
 /** Queue key for one (host, pdf) batch — supersede granularity. */
@@ -138,6 +156,7 @@ export class VisualIndexService implements AttachmentConsumer {
                 }
             }
 
+            if (this.deps.isPaused?.()) return ok(undefined);
             for (const pdfPath of linkedPdfs) {
                 const pdfFile = app.vault.getAbstractFileByPath(pdfPath);
                 if (!(pdfFile instanceof ObsidianTFile)) continue;
@@ -163,7 +182,7 @@ export class VisualIndexService implements AttachmentConsumer {
             let notes = 0;
             for (const f of files) {
                 if (this.backfillCancelled || !this.deps.isEnabled()) break;
-                if (this.linkedPdfPathsOf(f.path).length === 0) continue;
+                if (this.linkedPdfPathsOf(f.path).length === 0 && this.deps.repository.indexedPdfsOf(f.path).length === 0) continue;
                 await this.indexHostNote(f.path);
                 notes++;
             }
@@ -185,22 +204,23 @@ export class VisualIndexService implements AttachmentConsumer {
 
     // ── Internals ────────────────────────────────────────────────────────────
 
-    /** EMBEDDED .pdf targets of a host note. EMBEDS ONLY (audit H3): `![[deck.pdf]]` is
-     *  the consent surface named in C18/C24 — a plain `[[deck.pdf]]` mention must NOT
-     *  transmit that PDF's page images to the embedding backend. Resolved via the
-     *  metadata cache (an unresolved embed has no file to render). */
+    /** The PDFs of a note that may be read: none of a note in a folder kept out of search, nor a PDF kept in one. */
     private linkedPdfPathsOf(hostPath: string): string[] {
-        const { app } = this.deps;
-        const hostFile = app.vault.getAbstractFileByPath(hostPath);
-        if (!(hostFile instanceof ObsidianTFile)) return [];
-        const embeds = app.metadataCache.getFileCache(hostFile)?.embeds ?? [];
-        const out = new Set<string>();
-        for (const e of embeds) {
-            const linkpath = e.link.split('#')[0]; // strip subpath/page fragments
-            const target = app.metadataCache.getFirstLinkpathDest(linkpath, hostPath);
-            if (target && target.path.toLowerCase().endsWith('.pdf')) out.add(target.path);
+        const keptOut = this.deps.isKeptOut ?? (() => false);
+        return keptOut(hostPath) ? [] : embeddedPdfPaths(this.deps.app, hostPath).filter((pdf) => !keptOut(pdf));
+    }
+
+    /** How far the reading is: PDFs read, of all that would be read. */
+    progress(): { done: number; total: number } {
+        let done = 0;
+        let total = 0;
+        for (const note of this.deps.app.vault.getMarkdownFiles().filter(notPeopleFile)) {
+            for (const pdf of this.linkedPdfPathsOf(note.path)) {
+                total++;
+                if (this.deps.repository.getCacheEntry(note.path, pdf)) done++;
+            }
         }
-        return [...out];
+        return { done, total };
     }
 
     /** Fingerprint-gate one (host, pdf), then detect figure pages + enqueue pointer tasks. */
