@@ -1,5 +1,6 @@
-import { ButtonComponent, Modal, Setting } from 'obsidian';
+import { ButtonComponent, type DropdownComponent, Modal, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { DEFAULT_DETAIL_STRATEGY } from '../../core/constants';
 import type { DetailStrategy, FormatStrategy, PlacementStrategy } from '../../core/constants';
 import { mainAiName } from '../../services/aiJobs';
 import type { Persona } from '../../services/configurationService';
@@ -14,10 +15,14 @@ export interface WorkInChoice {
     readonly off: Set<number>;
     placement: WorkPlacement;
     format: FormatStrategy;
-    detail: DetailStrategy;
+    /** Null until the person chooses one: the standard length depends on the place. */
+    detail: DetailStrategy | null;
     persona: Persona;
     tags: boolean;
 }
+
+/** Beside the person's own sentences only the key points; a text for a whole place is as before. */
+export const detailOf = (choice: Pick<WorkInChoice, 'detail' | 'placement'>): DetailStrategy => choice.detail ?? (choice.placement === 'add' ? 'concise' : DEFAULT_DETAIL_STRATEGY);
 
 /** "Work in what I kept", before anything is sent: which things, and folded away how. */
 export class WorkInModal extends Modal {
@@ -86,16 +91,19 @@ export class WorkInModal extends Modal {
         const { choice } = this;
         const box = parent.createEl('details', { cls: 'ai-organiser-work-in-more' });
         box.createEl('summary', { text: t.more });
-        const pick = <T extends string>(name: string, options: readonly (readonly [T, string])[], now: T, set: (value: T) => void): void => {
+        const pick = <T extends string>(name: string, options: readonly (readonly [T, string])[], now: T, set: (value: T) => void): DropdownComponent => {
+            let list!: DropdownComponent;
             new Setting(box).setName(name).addDropdown((d) => {
+                list = d;
                 for (const [value, label] of options) d.addOption(value, label);
                 d.selectEl.setAttribute('aria-label', name);
                 d.setValue(now).onChange((value) => { set(value as T); this.draw(); });
             });
+            return list;
         };
-        pick<WorkPlacement>(t.where, [['add', t.whereAdd], ['append', t.whereAppend], ['cursor', t.whereCursor], ['callout', t.whereCallout], ['merge', t.whereMerge]], choice.placement, (v) => { choice.placement = v; });
+        pick<WorkPlacement>(t.where, [['add', t.whereAdd], ['append', t.whereAppend], ['cursor', t.whereCursor], ['callout', t.whereCallout], ['merge', t.whereMerge]], choice.placement, (v) => { choice.placement = v; length.setValue(detailOf(choice)); });
         pick<FormatStrategy>(t.form, [['prose', t.formProse], ['bullets', t.formBullets], ['tasks', t.formTasks], ['table', t.formTable]], choice.format, (v) => { choice.format = v; });
-        pick<DetailStrategy>(t.length, [['full', t.lengthFull], ['concise', t.lengthConcise], ['summary', t.lengthSummary]], choice.detail, (v) => { choice.detail = v; });
+        const length = pick<DetailStrategy>(t.length, [['full', t.lengthFull], ['concise', t.lengthConcise], ['summary', t.lengthSummary]], detailOf(choice), (v) => { choice.detail = v; });
         if (this.personas.length > 1) pick(t.style, this.personas.map((p) => [p.id, p.name] as const), choice.persona.id, (id) => { choice.persona = this.personas.find((p) => p.id === id) ?? choice.persona; });
         const label = box.createEl('label', { cls: 'ai-organiser-keep-tick' });
         const tick = label.createEl('input', { type: 'checkbox' });

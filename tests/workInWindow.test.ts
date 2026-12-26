@@ -2,11 +2,11 @@
 /** "Work in what I kept" from the command to the note: choose, read, ask, look, write. Invented notes; the AI and the web are played. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const at = vi.hoisted(() => ({ notices: [] as string[], prompts: [] as string[], cut: false, answer: '' as string | (() => Promise<string>), dead: [] as string[], opened: [] as string[], room: 100000, progress: [] as { abortController: AbortController }[], marked: vi.fn(async () => true) }));
+const at = vi.hoisted(() => ({ notices: [] as string[], prompts: [] as string[], cut: false, drawn: [] as object[], answer: '' as string | (() => Promise<string>), dead: [] as string[], opened: [] as string[], room: 100000, progress: [] as { abortController: AbortController }[], marked: vi.fn(async () => true) }));
 vi.mock('obsidian', async () => {
     const real = await import('./mocks/obsidian');
     const { domObsidian, DomSetting } = await import('./helpers/domObsidian');
-    return { ...domObsidian(real), Setting: DomSetting, Notice: class { constructor(t: string) { at.notices.push(t); } } };
+    return { ...domObsidian(real), Setting: DomSetting, MarkdownRenderer: { render: async (_a: unknown, text: string, el: HTMLElement, _p: string, c: object) => { at.drawn.push(c); el.innerHTML = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); } }, Notice: class { constructor(t: string) { at.notices.push(t); } } };
 });
 vi.mock('../src/services/llmFacade', async (real) => ({ ...(await real<object>()), summarizeText: async (_c: unknown, prompt: string) => { at.prompts.push(prompt); const content = typeof at.answer === 'string' ? at.answer : await at.answer(); return content ? { success: true, content, truncated: at.cut } : { success: false, error: 'The AI did not answer' }; } }));
 vi.mock('../src/services/progress', () => ({ withProgressResult: async (o: { abortController: AbortController }, work: (r: unknown) => Promise<{ ok: boolean; error?: string }>) => { at.progress.push(o); const r = await work({ setPhase: () => undefined }); if (!r.ok && r.error !== 'cancelled') at.notices.push(r.error!); return r; } }));
@@ -17,12 +17,12 @@ vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: at.marked 
 vi.mock('../src/services/tokenLimits', async (real) => ({ ...(await real<object>()), getMaxContentChars: () => at.room }));
 vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fetchArticle: async (url: string) => { at.opened.push(url); return at.dead.includes(url) ? { success: false, error: 'HTTP 404' } : { success: true, content: { content: `PAGE ${url}` } }; } }));
 
-import { Platform } from 'obsidian';
+import { Component, Platform } from 'obsidian';
 import { registerIntegrationCommands } from '../src/commands/integrationCommands';
 import { en } from '../src/i18n/en';
 import { entriesOf } from '../src/utils/keptSection';
 import { buildWorkInPrompt } from '../src/services/prompts/integrationPrompts';
-import { DEFAULT_DETAIL_STRATEGY, DEFAULT_FORMAT_STRATEGY } from '../src/core/constants';
+import { DEFAULT_FORMAT_STRATEGY } from '../src/core/constants';
 import { openWindows } from './helpers/domObsidian';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { oneTab } from './helpers/oneTab';
@@ -65,7 +65,7 @@ const add = (item: number, after: string, words: string, contradicts = false) =>
 const THREE = JSON.stringify({ additions: [add(1, 'Paint comes later', 'Oak needs oil.'), add(2, 'wood is best', 'Steel lasts longer.', true), add(3, '', 'Three sails.')] });
 
 /** The length of the instructions around the texts. */
-const around = () => buildWorkInPrompt('', [], { format: DEFAULT_FORMAT_STRATEGY, detail: DEFAULT_DETAIL_STRATEGY, persona: 'Be plain.' }).length;
+const around = () => buildWorkInPrompt('', [], { format: DEFAULT_FORMAT_STRATEGY, detail: 'concise', persona: 'Be plain.' }).length;
 
 async function desk(note = NOTE) {
     const d = oneTab(note, '# Other\n', async () => ({ success: true }));
@@ -76,7 +76,7 @@ async function desk(note = NOTE) {
     await settle();
     return { ...d, note: () => d.disk.get('asked.md')! };
 }
-beforeEach(() => { document.body.replaceChildren(); Object.assign(at, { notices: [], prompts: [], cut: false, answer: THREE, dead: [], opened: [], room: 100000, progress: [] }); at.marked.mockClear(); });
+beforeEach(() => { document.body.replaceChildren(); Object.assign(at, { notices: [], prompts: [], cut: false, drawn: [], answer: THREE, dead: [], opened: [], room: 100000, progress: [] }); at.marked.mockClear(); });
 
 describe('before anything is sent', () => {
     it('shows every kept thing with its own tick and its whole text, and says to whom it goes', async () => {
@@ -349,6 +349,44 @@ describe('meanwhile', () => {
         expect(at.notices).toEqual(['The AI did not answer']);
         expect(ticks().map((b) => b.checked)).toEqual([false, true, true]);
         expect(d.note()).toBe(NOTE);
+    });
+});
+
+describe('how much', () => {
+    const lengthList = () => Array.from(document.querySelectorAll('select')).find((s) => s.getAttribute('aria-label') === t.length)!;
+    it('beside the own sentences the standard is the key points; for a whole place all of it, as before', async () => {
+        await desk();
+        expect(lengthList().value).toBe('concise');
+        place('append');
+        expect(lengthList().value).toBe('full');
+        await press(t.start);
+        expect(at.prompts[0]).toContain('Include all relevant new information, details, and examples.');
+    });
+    it('what the person chose stays when the place changes', async () => {
+        await desk();
+        lengthList().value = 'full'; lengthList().dispatchEvent(new Event('change'));
+        place('append'); place('add');
+        expect(lengthList().value).toBe('full');
+        await press(t.start);
+        expect(at.prompts[0]).toContain('Include all relevant new information, details and examples.');
+    });
+});
+
+describe('the preview', () => {
+    it('is drawn; Copy gives the Markdown; what was drawn goes with the window', async () => {
+        at.answer = JSON.stringify({ additions: [add(1, '', '**Oil** it.')] });
+        const copied: string[] = [];
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s: string) => { copied.push(s); } } });
+        const unload = vi.spyOn(Component.prototype, 'unload');
+        await desk();
+        await press(t.start);
+        expect(part('Oak').querySelector('strong')?.textContent).toBe('Oil');
+        await press(t.copy);
+        expect(copied).toEqual(['**Oil** it.']);
+        expect(unload).not.toHaveBeenCalled();
+        await press(en.modals.cancel);
+        expect(unload.mock.contexts).toEqual([at.drawn[0]]);
+        unload.mockRestore();
     });
 });
 

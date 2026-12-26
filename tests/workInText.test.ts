@@ -100,6 +100,14 @@ describe('what is sent', () => {
             expect(prompt).not.toContain('at most');
         }
     });
+    it('key points: in proportion to the note, what matters to it first, and no style that brings its own length', () => {
+        const ask = (detail: 'full' | 'concise', persona?: string) => buildWorkInPrompt('Mine', [{ title: 'A', text: 'x' }], { format: 'prose', detail, persona });
+        expect(ask('concise')).toContain('in proportion to the note');
+        expect(ask('full')).not.toContain('in proportion to the note');
+        for (const detail of ['full', 'concise'] as const) expect(ask(detail)).toContain('What matters most to what this note is about comes first.');
+        expect(ask('concise', 'Be plain.')).toContain('Take only the tone and the wording from the persona above');
+        expect(ask('concise')).not.toContain('persona');
+    });
     it('a thing without a title is called by its first words', () => {
         expect(thingTitle({ raw: '', title: null, text: '- **Ask** Anna\nabout it', link: null, date: null })).toBe('**Ask** Anna about it');
         expect(thingTitle({ raw: '', title: null, text: 'word '.repeat(50), link: null, date: null })).toHaveLength(80);

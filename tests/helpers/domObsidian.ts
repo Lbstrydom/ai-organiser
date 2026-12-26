@@ -27,6 +27,7 @@ export function domObsidian(real: object): object {
     }
     class Component {
         private ends: (() => void)[] = [];
+        load(): void { /* nothing to load */ }
         register(fn: () => void): void { this.ends.push(fn); }
         unload(): void { for (const fn of this.ends.splice(0)) fn(); }
     }

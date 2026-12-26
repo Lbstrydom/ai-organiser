@@ -7,7 +7,7 @@ import { notPeopleFile } from '../core/peopleFiles';
 import { assertWritable } from '../core/protectedPaths';
 import { err, ok, type Result } from '../core/result';
 import { KeepForLaterModal } from '../ui/modals/KeepForLaterModal';
-import { WorkInModal, type WorkInChoice } from '../ui/modals/WorkInModal';
+import { detailOf, WorkInModal, type WorkInChoice } from '../ui/modals/WorkInModal';
 import { WorkInReviewModal } from '../ui/modals/WorkInReviewModal';
 import { Editor, Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -94,7 +94,7 @@ async function choose(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<void
         // What was chosen is still there when it did not work
         go: (chosen) => { void run(plugin, into, entries, chosen).then((done) => (done === 'changed' ? choose(plugin, into) : done || ask(chosen))).catch(failed(plugin)); },
     }).open();
-    ask({ off: new Set(), placement: 'add', format: DEFAULT_FORMAT_STRATEGY, detail: DEFAULT_DETAIL_STRATEGY, persona, tags: false });
+    ask({ off: new Set(), placement: 'add', format: DEFAULT_FORMAT_STRATEGY, detail: null, persona, tags: false });
 }
 
 /** Read, ask and show. False when it did not work and the choices should come back, `changed` when the kept things are others by now; the reason has been said by then. */
@@ -124,7 +124,8 @@ async function run(plugin: AIOrganiserPlugin, into: NoteTarget, entries: readonl
 
 async function propose(plugin: AIOrganiserPlugin, file: TFile, note: string, chosen: readonly KeptEntry[], choice: WorkInChoice): Promise<Result<Proposal>> {
     const t = plugin.t.modals.workIn;
-    const { placement, format, detail } = choice;
+    const { placement, format } = choice;
+    const detail = detailOf(choice);
     const withNote = placement === 'add' || placement === 'callout' || placement === 'merge';
     const abortController = new AbortController();
     const { signal } = abortController;

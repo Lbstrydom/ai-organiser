@@ -1,4 +1,4 @@
-import { ButtonComponent, Modal, Notice, Setting } from 'obsidian';
+import { ButtonComponent, Component, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { NoteTarget } from '../../services/noteEdit/applyNoteEdit';
 import { additionText, isWhole, settle, thingTitle, type Addition, type Answer, type ReadKept, type SentKept } from '../../services/keptForLater/workInText';
@@ -8,6 +8,7 @@ import { oneLine } from '../../utils/smallHelpers';
 import { plural } from '../../utils/plural';
 import { copyText, textOf, writeSteps } from '../resultWindow';
 import { listen, mainFirstOnPhone } from '../utils/domUtils';
+import { drawDraft } from '../components/draftPreview';
 import { confirmWithModal } from './ConfirmationModal';
 
 export interface WorkInProposal {
@@ -26,6 +27,8 @@ export class WorkInReviewModal extends Modal {
     private addLoose = true;
     private additions: readonly Addition[];
     private problem!: HTMLElement;
+    /** What was drawn from Markdown; it goes with the window, and with each new drawing. */
+    private drawn: Component | null = null;
     private write!: ButtonComponent;
     private busy = false;
     private asking = false;
@@ -48,7 +51,14 @@ export class WorkInReviewModal extends Modal {
     private clear(): void {
         for (const done of this.cleanups) done();
         this.cleanups = [];
+        this.drawn?.unload();
+        this.drawn = null;
         this.contentEl.empty();
+    }
+
+    private preview(parent: HTMLElement, text: string): void {
+        if (!this.drawn) { this.drawn = new Component(); this.drawn.load(); }
+        drawDraft(this.app, this.drawn, parent.createDiv({ cls: 'ai-organiser-work-in-text' }), text, this.into.file.path);
     }
 
     private tick(parent: HTMLElement, text: string, on: boolean, set: (on: boolean) => void): void {
@@ -68,7 +78,7 @@ export class WorkInReviewModal extends Modal {
             const box = contentEl.createEl('section', { cls: 'ai-organiser-work-in-thing' });
             box.createEl('p', { text: t.loose });
             this.tick(box, t.addThis, this.addLoose, (on) => { this.addLoose = on; });
-            box.createDiv({ cls: 'ai-organiser-work-in-text', text: proposal.loose });
+            this.preview(box, proposal.loose);
         }
         proposal.things.forEach((thing, i) => this.thing(contentEl, thing, i));
         if (proposal.tooLong.length) {
@@ -97,7 +107,7 @@ export class WorkInReviewModal extends Modal {
             this.tick(box, t.addThis, answer.add, (on) => { answer.add = on; });
             for (const a of own) {
                 box.createEl('p', { cls: 'ai-organiser-keep-old', text: a.after === null ? [a.contradicts ? t.saysOtherThanYou : '', t.atEnd].filter(Boolean).join(' ') : (a.contradicts ? t.against : t.below).replace('{words}', () => oneLine(a.after ?? '')) });
-                box.createDiv({ cls: 'ai-organiser-work-in-text', text: a.text });
+                this.preview(box, a.text);
             }
         } else if (thing.text && this.proposal.loose === null) box.createEl('p', { text: t.nothingNew });
         for (const { name, reason } of thing.unread) box.createEl('p', { cls: 'ai-organiser-keep-old', text: t.unread[reason].replace('{name}', () => name) });

@@ -274,8 +274,8 @@ A note keeps research beside the person's own thinking: links, files and texts s
 **Work in what I kept** (`integrate-pending-content`, `src/commands/integrationCommands.ts`):
 1. `WorkInModal`: a tick per kept thing before anything is read or sent, to whom it goes, and the other places, form, length and style folded away.
 2. `readKept` (`services/keptForLater/workInReading.ts`): consent per company, then each link by itself, with a reason for each that could not be read. A note that is only named in a text is not sent.
-3. `buildWorkInPrompt`: the AI answers with separate additions, each with the words of the note it belongs to. **It never returns the note**, so the person's sentences cannot change.
-4. `WorkInReviewModal`: nothing is in the note before "Add to my note". Each addition has a tick and its place; a contradiction is written as a box below the sentence it speaks against, which stays.
+3. `buildWorkInPrompt`: the AI answers with separate additions, each with the words of the note it belongs to. **It never returns the note**, so the person's sentences cannot change. The standard length is the key points, in proportion to the note (`detailOf`); the other places keep "everything".
+4. `WorkInReviewModal`: nothing is in the note before "Add to my note". Each addition has a tick and its place; a contradiction is written as a box below the sentence it speaks against, which stays. The texts are drawn by `drawDraft` (`ui/components/draftPreview.ts`): they may come from a web page, so nothing in them is fetched, run or hidden while they are only a preview; Copy gives the Markdown.
 5. `addBelow` puts the texts between whole blocks (never inside a paragraph, list, table, quote or code block). When a place is gone it refuses, and the window shows the new places.
 6. `settle` decides what leaves the section: only a thing that was read and sent whole and whose addition was accepted, or one the person takes out. A question stays as an entry of its own.
 

@@ -11110,6 +11110,10 @@ button.ai-organiser-match-open:hover { text-decoration: underline; }
 .ai-organiser-work-in-list > li { margin: 0; }
 .ai-organiser-keep-tick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ai-organiser-work-in-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--size-4-2) var(--size-4-3); border-left: 2px solid var(--background-modifier-border); max-height: 40vh; overflow-y: auto; }
+/* A drawn text brings its own line breaks */
+.ai-organiser-work-in-text.ai-organiser-draft { white-space: normal; }
+.ai-organiser-draft > :first-child { margin-top: 0; }
+.ai-organiser-draft > :last-child { margin-bottom: 0; }
 .ai-organiser-work-in-more { margin-top: var(--size-4-3); }
 .ai-organiser-work-in-thing { padding: var(--size-4-3) 0; border-top: 1px solid var(--background-modifier-border); }
 .ai-organiser-work-in-thing h3 { margin: 0; font-size: var(--font-ui-medium); overflow-wrap: anywhere; }
