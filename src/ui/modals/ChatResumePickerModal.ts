@@ -36,6 +36,8 @@ export class ChatResumePickerModal extends Modal {
         private readonly t: Translations['modals']['unifiedChat'],
         /** Show only saved presentations (opened from the slides create panel). */
         private readonly presentationsOnly = false,
+        /** Over an open chat window: only what was there before, nothing that starts a new one. */
+        private readonly earlierOnly = false,
     ) {
         super(app);
     }
@@ -56,6 +58,10 @@ export class ChatResumePickerModal extends Modal {
         ]);
 
         if (projects.length === 0 && conversations.length === 0) {
+            if (this.earlierOnly) {
+                contentEl.createEl('p', { cls: 'setting-item-description', text: this.t.earlierChatsNone });
+                return;
+            }
             // Nothing to show — resolve immediately with new
             this.resolve({ action: 'new' });
             this.close();
@@ -65,21 +71,23 @@ export class ChatResumePickerModal extends Modal {
         // 1. Action rows at the TOP (user feedback 2026-04-20 — mirrors the
         //    Claude / ChatGPT web pattern: "start something new" is the
         //    primary affordance, history is the reference shelf below).
-        createChoiceRow(contentEl, {
-            icon: 'message-square-plus',
-            title: this.t.resumeNewConversation,
-            onChoose: () => { this.resolve({ action: 'new' }); this.close(); },
-        });
-        createChoiceRow(contentEl, {
-            icon: 'presentation',
-            title: this.t.resumeNewPresentation,
-            onChoose: () => { this.resolve({ action: 'new', initialMode: 'presentation' }); this.close(); },
-        });
-        createChoiceRow(contentEl, {
-            icon: 'folder-plus',
-            title: this.t.resumeNewProject,
-            onChoose: () => { void this.handleCreateProject(); },
-        });
+        if (!this.earlierOnly) {
+            createChoiceRow(contentEl, {
+                icon: 'message-square-plus',
+                title: this.t.resumeNewConversation,
+                onChoose: () => { this.resolve({ action: 'new' }); this.close(); },
+            });
+            createChoiceRow(contentEl, {
+                icon: 'presentation',
+                title: this.t.resumeNewPresentation,
+                onChoose: () => { this.resolve({ action: 'new', initialMode: 'presentation' }); this.close(); },
+            });
+            createChoiceRow(contentEl, {
+                icon: 'folder-plus',
+                title: this.t.resumeNewProject,
+                onChoose: () => { void this.handleCreateProject(); },
+            });
+        }
 
         // 2. Projects — collapsible <details>, collapsed by default so history
         //    doesn't compete visually with the new-action buttons above.

@@ -1,4 +1,5 @@
 import { LLMServiceConfig, LLMResponse, ConnectionTestResult, ConnectionTestError, GenerateTagsResponse, GenerateTagsOptions, LanguageCode } from './types';
+import { aiErrorText } from './aiFailure';
 import { buildTagPrompt } from './prompts/tagPrompts';
 import { TaggingMode } from './prompts/types';
 import { SYSTEM_PROMPT } from '../utils/constants';
@@ -702,13 +703,9 @@ export abstract class BaseLLMService {
      * @throws Error with consistent format
      */
     protected handleError(error: unknown, operation: string): never {
-        if (error instanceof Error) {
-            if (error.name === 'AbortError') {
-                throw new Error(`Operation timed out: ${operation}`);
-            }
-            throw new Error(`${operation} failed: ${error.message}`);
-        }
-        throw new Error(`${operation} failed with unknown error`);
+        this.debugLog(`${operation} failed:`, error);
+        // Callers show this as it is, so it says what to do.
+        throw new Error(aiErrorText(error instanceof Error && error.name === 'AbortError' && !/cancel/i.test(error.message) ? new Error('Request timed out') : error));
     }
 
     /**
@@ -787,10 +784,6 @@ export abstract class BaseLLMService {
             // Parse response
             return this.parseResponse(response, mode, maxTags);
         } catch (error) {
-            // Avoid double error handling
-            if (error instanceof Error && error.message.startsWith('Tag analysis failed:')) {
-                throw error;
-            }
             this.handleError(error, 'Tag analysis');
         }
     }
@@ -836,7 +829,7 @@ export abstract class BaseLLMService {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             this.debugLog('Error generating tags:', errorMessage);
-            return { success: false, error: errorMessage };
+            return { success: false, error: aiErrorText(error) };
         }
     }
 

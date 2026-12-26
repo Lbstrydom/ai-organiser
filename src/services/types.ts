@@ -210,6 +210,8 @@ export interface MultimodalResult {
     outputBudget?: number;
     /** The kind of a failure, only for a test. */
     failure?: AiFailure;
+    /** The request ran out of time. Callers decide on this, never on the words of `error`. */
+    timedOut?: boolean;
 }
 
 /**

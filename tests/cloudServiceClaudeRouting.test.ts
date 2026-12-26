@@ -397,7 +397,7 @@ describe('summarizeText — fidelity', () => {
         (svc as unknown as { pacedRequestUrl: unknown }).pacedRequestUrl = async () => ({ status: 400, text: '{"error":{"message":"bad"}}', headers: {} });
         const r = await svc.summarizeText('hi');
         expect(r.success).toBe(false);
-        expect(r.error).toBe('bad');
+        expect(r.error).toContain('could not take the request');
         expect(r).not.toHaveProperty('fidelity');
     });
 

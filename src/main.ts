@@ -141,7 +141,7 @@ import { createVisualEmbedderProvider, createVisualEmbedBackend, type VisualEmbe
 import { VisualRetrievalService } from './services/visualEmbedding/visualRetrievalService';
 import { selectVisualBackend, shouldAutoEnableVisualSearch } from './services/visualEmbedding/visualBackendResolver';
 import type { VisualPageTask } from './services/visualEmbedding/types';
-import { hasVisualConsent, isKeptOutOfSearch, offerVisualStart } from './services/visualEmbedding/visualStart';
+import { hasVisualConsent, isKeptOutOfSearch, offerVisualStart, backfillWhenLinked } from './services/visualEmbedding/visualStart';
 import { VisualLaneGuard, type LaneFlight } from './services/visualEmbedding/visualLaneGuard';
 import { setAzurePacerPolicy, setDeploymentRpm, disposeAzurePacers } from './services/azure/azureRequestPacer';
 import { disposeStreamLifecycles } from './services/llm/streamLifecycle';
@@ -994,7 +994,11 @@ export default class AIOrganiserPlugin extends Plugin {
             if (!live()) return;
             if (rebuilt.ok) this.visualIndexNeedsRebuild = false;
         }
-        if (!this.visualIndexNeedsRebuild && !this.settings.visualSearchPaused) void service.backfillVault();
+        // Not at once: during the start of Obsidian the files and links are not known yet, and nothing would be found.
+        if (!this.visualIndexNeedsRebuild && !this.settings.visualSearchPaused) {
+            backfillWhenLinked(this.app, service, (ref) => this.registerEvent(ref),
+                () => this.visualService === service && !this.settings.visualSearchPaused);
+        }
         logger.debug('Search', `Visual search lane initialized (${identity.backend}/${identity.modelId}/${identity.dim})`);
     }
 
@@ -1042,7 +1046,9 @@ export default class AIOrganiserPlugin extends Plugin {
             this.attachmentCoordinator.unregister(this.visualService);
         }
         this.visualService?.cancelBackfill();
-        for (const ref of this.visualNoteEventRefs) this.app.vault.offref(ref);
+        const [changed, ...fileRefs] = this.visualNoteEventRefs;
+        if (changed) this.app.metadataCache.offref(changed);
+        for (const ref of fileRefs) this.app.vault.offref(ref);
         this.visualNoteEventRefs = [];
         for (const timer of this.visualNoteModifyTimers.values()) window.clearTimeout(timer);
         this.visualNoteModifyTimers.clear();
@@ -1072,7 +1078,8 @@ export default class AIOrganiserPlugin extends Plugin {
     private registerVisualNoteEventHandlers(): void {
         const isNote = (f: unknown): f is TFile => f instanceof TFile && f.extension === 'md';
 
-        const modifyRef = this.app.vault.on('modify', (file) => {
+        // Told after the note is read, for a new note (one that sync brings) as for a changed one.
+        const modifyRef = this.app.metadataCache.on('changed', (file) => {
             if (!isNote(file)) return;
             const path = file.path;
             const prev = this.visualNoteModifyTimers.get(path);

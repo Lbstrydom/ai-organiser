@@ -3,9 +3,9 @@ import { LLMResponse, LLMServiceConfig, ConnectionTestResult, ConnectionTestErro
 import { isTruncatedResponse, TruncatedOutputError } from './adapters/truncation';
 import { getOptionCapabilities, type OptionName, type DropReason, type AdjustReason } from './llm/optionCapabilities';
 import { requestedModelName, withModelGuidance } from './modelNames/modelNotFound';
-import { AiRequestError, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
+import { AiRequestError, aiErrorText, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
 import type { AiJobId } from './aiJobs';
-import { BaseLLMService } from './baseService';
+import { BaseLLMService, REQUEST_TIMEOUT_ERROR } from './baseService';
 import { AdapterType, createAdapter, BaseAdapter } from './adapters';
 import { ContentPart } from './adapters/types';
 import { PROVIDER_DEFAULT_MODEL } from './adapters/providerRegistry';
@@ -604,10 +604,9 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             if (!options?.modelOverride) this.tell('text', null);
             return { success: true, content, fidelity, ...(truncated ? { truncated } : {}) };
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             const failure = failureIn(error);
             if (!options?.modelOverride) this.tell('text', failure);
-            return { success: false, error: errorMessage, ...(failure ? { failure } : {}), ...(error instanceof TruncatedOutputError ? { truncated: true } : {}) };
+            return { success: false, error: aiErrorText(error, failure), ...(failure ? { failure } : {}), ...(error instanceof TruncatedOutputError ? { truncated: true } : {}) };
         }
     }
 
@@ -1080,7 +1079,10 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             if (error instanceof AzureRateLimitError) failure = 'busy';
-            return { success: false, error: errorMessage, ...kind() };
+            logger.debug('LLM', 'The multimodal call failed:', errorMessage);
+            const said = failureIn(error) ?? (failure === 'no-answer' ? undefined : failure);
+            const timedOut = errorMessage === REQUEST_TIMEOUT_ERROR || errorMessage === 'Request timed out';
+            return { success: false, error: aiErrorText(error, said), ...(timedOut ? { timedOut } : {}), ...kind() };
         }
     }
 
@@ -1221,7 +1223,9 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             }
 
             if (!response.ok) {
-                return { success: false, error: await this.streamHttpError(response, body, !options?.modelOverride), fidelity: fidelity() };
+                const said = await this.streamHttpError(response, body, !options?.modelOverride);
+                // A missing model is already explained; only a bare status needs words.
+                return { success: false, error: /^HTTP \d{3}$/.test(said) ? aiErrorText(said) : said, fidelity: fidelity() };
             }
 
             const streamed = await consumeSseResponse({

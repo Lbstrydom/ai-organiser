@@ -427,6 +427,9 @@ export interface Translations {
             statusNotStarted: string;
             statusTestFailed: string;
             statusReading: string;
+            pace: string;
+            statusPartly: string;
+            retryButton: string;
             statusPaused: string;
             statusLimit: string;
             statusKeyNotChosen: string;
@@ -1509,6 +1512,9 @@ export interface Translations {
         protectedNoteNotModified: string;
         insertionPointMovedAppended: string;
         summarizingChunk: string;
+        summarizingName: string;
+        summaryAlreadyRunning: string;
+        summaryStillStopping: string;
         summaryCutOff: string;
         combiningChunks: string;
         urlValidationError: string;
@@ -2669,6 +2675,9 @@ export interface Translations {
             // === Plan 1: Chat Persistence ===
             // Resume Picker
             resumeTitle: string;
+            earlierChats: string;
+            earlierChatsFailed: string;
+            earlierChatsNone: string;
             resumeProjects: string;
             resumePresentations: string;
             resumeRecent: string;
