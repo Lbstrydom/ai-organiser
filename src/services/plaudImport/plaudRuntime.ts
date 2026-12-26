@@ -431,6 +431,10 @@ export class PlaudRuntime {
             if (this.plugin.settings.plaudImportDeviceId === mine) this.plugin.settings.plaudImportDeviceId = before;
             return err('plaud-import-failed');
         }
+        // As at start on the importing computer: without this, nothing imported here can become a note until a reload.
+        if (!this.stopped && plaudImportActive(this.plugin.settings) && (await this.ensureLoaded()).ok) {
+            await this.startPipeline().catch((e: unknown) => logger.warn('PlaudImport', 'The import could not be started', e));
+        }
         this.syncScheduler();
         this.syncInbox();
         this.emit();

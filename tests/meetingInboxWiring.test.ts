@@ -296,3 +296,18 @@ describe('meeting inbox: the timer', () => {
         expect(rt.processing.isStarted()).toBe(true);
     });
 });
+
+describe('Import on this computer instead', () => {
+    it('starts what an imported transcript needs to become a note, without a reload', async () => {
+        const f = fakePlugin({ plaudImportDeviceId: 'another00000' });
+        const runtime = new PlaudRuntime(f.plugin);
+        const processing = (runtime as unknown as { processing: ProcessingRuntime }).processing;
+        vi.spyOn(processing, 'pump').mockImplementation(() => undefined);
+        runtime.start();
+        await vi.waitFor(() => expect(runtime.ownership()).toBe('other'));
+        expect(processing.isStarted()).toBe(false);
+        expect((await runtime.claim()).ok).toBe(true);
+        expect(processing.isStarted()).toBe(true);
+        runtime.stop();
+    });
+});
