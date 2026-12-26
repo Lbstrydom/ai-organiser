@@ -1896,6 +1896,11 @@ async function showContentSizeModal(
     });
 }
 
+/** The person reads the preview next: an answer that stops in the middle looks finished. */
+function tellIfCutOff(plugin: AIOrganiserPlugin, response: { truncated?: boolean }): void {
+    if (response.truncated) new Notice(plugin.t.messages.summaryCutOff, 10000);
+}
+
 /**
  * Summarize content and insert into editor
  */
@@ -1939,7 +1944,7 @@ async function summarizeAndInsert(
             const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt));
 
             if (response.success && response.content) {
-                // Parse structured response
+                tellIfCutOff(plugin, response);
                 const structured = parseStructuredResponse(response.content);
 
                 if (structured && !looksLikeRawJson(structured.body_content)) {
@@ -1987,6 +1992,7 @@ async function summarizeAndInsert(
             const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt));
 
             if (response.success && response.content) {
+                tellIfCutOff(plugin, response);
                 const action = await insertWebSummary(into, response.content, webContent, plugin, true);
                 return { success: action === 'cursor' };
             } else {
@@ -2153,7 +2159,7 @@ async function summarizeTextWithLLM(
     prompt: string,
     useRAG: boolean = false,
     signal?: AbortSignal
-): Promise<{ success: boolean; content?: string; error?: string; failure?: AiFailure }> {
+): Promise<{ success: boolean; content?: string; error?: string; failure?: AiFailure; truncated?: boolean }> {
     try {
         // Add RAG context if enabled
         let finalPrompt = prompt;
