@@ -13,6 +13,8 @@ import { FIXED } from '../core/fixedValues';
 
 /** Room for the full text of a picture, thinking included. */
 const DIGITISE_OUTPUT_TOKENS = 16_000;
+/** And time to write it: a dense page at this room can pass the usual limit for a summary. */
+const DIGITISE_TIMEOUT_MS = 5 * 60_000;
 
 export type DigitiseMode = 'auto' | 'handwriting' | 'diagram' | 'whiteboard' | 'mixed';
 
@@ -87,7 +89,7 @@ export class VisionService {
         const result = await sendMultimodal(
             { llmService: this.plugin.llmService, settings: this.plugin.settings },
             parts,
-            { maxTokens: DIGITISE_OUTPUT_TOKENS }
+            { maxTokens: DIGITISE_OUTPUT_TOKENS, timeoutMs: DIGITISE_TIMEOUT_MS }
         );
 
         if (!result.success || !result.content) {
@@ -120,7 +122,7 @@ export class VisionService {
 
         const llmResult = await sendMultimodal(
             { llmService: this.plugin.llmService, settings: this.plugin.settings },
-            parts, { maxTokens: DIGITISE_OUTPUT_TOKENS }
+            parts, { maxTokens: DIGITISE_OUTPUT_TOKENS, timeoutMs: DIGITISE_TIMEOUT_MS }
         );
 
         if (!llmResult.success || !llmResult.content) {

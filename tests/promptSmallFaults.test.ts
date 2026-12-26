@@ -2,6 +2,13 @@
 import { vi } from 'vitest';
 
 const sent: Array<Record<string, unknown>> = [];
+const asked: unknown[] = [];
+vi.mock('../src/services/pdfTranslationService', () => ({
+    pdfServiceFor: async () => ({
+        sendMultimodal: async (_p: unknown, options: unknown) => { asked.push(options); return { success: true, content: 'text' }; },
+        dispose: () => undefined,
+    }),
+}));
 vi.mock('obsidian', async () => ({
     ...(await vi.importActual<Record<string, unknown>>('./mocks/obsidian')),
     requestUrl: (o: { body: string }) => {
@@ -13,6 +20,7 @@ vi.mock('obsidian', async () => ({
 
 import { App } from 'obsidian';
 import { CloudLLMService } from '../src/services/cloudService';
+import { ContentExtractionService } from '../src/services/contentExtractionService';
 import { buildNoteChatPrompt, noteChatLimit } from '../src/services/prompts/chatPrompts';
 
 describe('chat about a note', () => {
@@ -37,5 +45,15 @@ describe('the room asked for a picture or PDF answer', () => {
         await service.sendMultimodal([{ type: 'text', text: 'read it' }], { maxTokens: 32_000 });
         const body = sent.at(-1)!;
         expect(body.max_tokens ?? body.max_completion_tokens).toBe(16_384);
+    });
+});
+
+describe('the text of a PDF', () => {
+    it('is given ten minutes, because a long one takes longer than a summary may', async () => {
+        const service = new ContentExtractionService({} as App, {} as never, {} as never) as unknown as Record<string, any>;
+        service.pdfExtractionConfig = { language: '' };
+        service.pdfService = { readPdfAsBase64: async () => ({ success: true, content: { base64Data: '', fileName: 'a.pdf' } }) };
+        await service.extractPdfWithMultimodal({ isExternal: false, url: 'a.pdf', displayName: 'a.pdf', resolvedFile: {} });
+        expect(asked).toEqual([{ maxTokens: 32_000, timeoutMs: 600_000 }]);
     });
 });
