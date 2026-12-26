@@ -94,6 +94,12 @@ describe('straight to what you chose', () => {
         expect(w.activeMode).toBe('research');
     });
 
+    it('leaves the open talk its own name when the chosen one cannot be read', async () => {
+        const w = window_({ customTitle: 'My name for it', resumeConversation: vi.fn(async () => null) });
+        await proto.openEarlierChats.call(w);
+        expect((w as Fake).customTitle).toBe('My name for it');
+    });
+
     it('lets nothing be sent or switched while one talk is put in another’s place', async () => {
         let saved = () => { };
         const w = window_({ persistenceService: { saveNow: vi.fn(() => new Promise<void>((r) => { saved = r; })) } });

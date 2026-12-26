@@ -497,6 +497,7 @@ export class UnifiedChatModal extends Modal {
         // Asked again: a send may have started while the list was open
         if ((result?.action !== 'resume' && result?.action !== 'new-in-project') || this.isProcessing || this.changingTalk) return;
         this.changingTalk = true;
+        const title = this.customTitle;
         try {
             if (this.getActiveHistory().some(msg => msg.role === 'user')) {
                 await this.persistenceService.saveNow(this.buildConversationState());
@@ -516,6 +517,8 @@ export class UnifiedChatModal extends Modal {
                 this.activeMode = mode;
             }
         } catch (e) {
+            // The talk that is still open keeps the name the person gave it
+            this.customTitle = title;
             logger.warn('Chat', 'Could not open an earlier chat', e);
             this.notify(this.plugin.t.modals.unifiedChat.earlierChatsFailed);
             return;
