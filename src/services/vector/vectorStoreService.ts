@@ -1087,6 +1087,7 @@ export class VectorStoreService implements AttachmentConsumer {
 
     /** The list of kept-out folders that the index was last cleared for. */
     private keptOutApplied: string | null = null;
+    private readonly takenOut = new Set<string>();
 
     /** After the settings changed: what is newly kept out leaves the index now. */
     public async applyKeptOut(): Promise<void> {
@@ -1105,13 +1106,16 @@ export class VectorStoreService implements AttachmentConsumer {
         this.keptOutApplied = now;
         this.searchCache.clear();
         const removed = await store.removeKeptOut();
-        if (removed > 0) {
-            logger.debug('Search', `Notes taken out of the index because their folder is kept out of search: ${removed}`);
+        for (const path of removed) this.takenOut.add(path);
+        if (removed.length > 0) {
+            logger.debug('Search', `Notes taken out of the index because their folder is kept out of search: ${removed.length}`);
             this.saveLater();
         }
         // Allowed again: taken in at once where notes are indexed as they change, else by the next update.
-        const allowed = this.fileEventRefs.length === 0 ? [] : this.notesToIndex()
-            .filter((file) => before.some((folder) => folder !== '' && isInsideOrEqual(file.path, folder)));
+        // A note outside such a folder can have lost the text of an attachment in it, so what was taken out counts too.
+        const shrunk = before.some((folder) => !folders.includes(folder));
+        const allowed = !shrunk || this.fileEventRefs.length === 0 ? [] : this.notesToIndex()
+            .filter((file) => this.takenOut.has(file.path) || before.some((folder) => folder !== '' && isInsideOrEqual(file.path, folder)));
         for (const file of allowed) void this.indexNote(file);
     }
 

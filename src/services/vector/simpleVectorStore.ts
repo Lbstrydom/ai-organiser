@@ -95,16 +95,16 @@ export class SimpleVectorStore implements IVectorStore {
         return !!this.keptOut && (this.keptOut(document.filePath) || (!!attachment && this.keptOut(attachment)));
     }
 
-    /** Take what is in kept-out folders out of the index; answers how many notes it touched. No AI is asked. */
-    async removeKeptOut(): Promise<number> {
-        let touched = 0;
+    /** Take what is in kept-out folders out of the index; answers which notes it touched. No AI is asked. */
+    async removeKeptOut(): Promise<string[]> {
+        const touched: string[] = [];
         for (const [path, docs] of [...this.notes]) {
             const ids = [...docs.values()].filter((d) => this.isKeptOut(d)).map((d) => d.id);
             if (ids.length === 0) continue;
             // The hash goes too, so the note is taken in again once its folder or its attachment is allowed.
             this.fileChangeTracker.removeHash(path);
             await this.remove(ids);
-            touched++;
+            touched.push(path);
         }
         return touched;
     }

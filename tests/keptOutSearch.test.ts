@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { SimpleVectorStore } from '../src/services/vector/simpleVectorStore';
 import { VectorStoreService } from '../src/services/vector/vectorStoreService';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
@@ -10,7 +10,7 @@ const doc = (filePath: string, over: Partial<VectorDocument['metadata']> = {}, i
     id: `${filePath}-${i}`, filePath, chunkIndex: i, content: `words of ${filePath} ${i}`, embedding: new Float32Array([1, 0]),
     metadata: { title: 't', ...over } as VectorDocument['metadata'],
 });
-const embedding = { generateEmbedding: async () => ({ success: true, embedding: [1, 0] }), getModelInfo: () => ({ provider: 'openai', model: 'm', dimensions: 2 }), getModelName: () => 'm', getModelDimensions: () => 2 };
+const embedding = { generateEmbedding: vi.fn(async () => ({ success: true, embedding: [1, 0] })), getModelInfo: () => ({ provider: 'openai', model: 'm', dimensions: 2 }), getModelName: () => 'm', getModelDimensions: () => 2 };
 
 async function world(excluded: string[] = []) {
     const settings = { ...structuredClone(DEFAULT_SETTINGS), excludedFolders: excluded };
@@ -38,7 +38,9 @@ describe('a folder kept out after it was indexed', () => {
     it('leaves the index without asking an AI', async () => {
         const { settings, service, store } = await world();
         settings.excludedFolders = ['0 Inbox'];
+        embedding.generateEmbedding.mockClear();
         await service.applyKeptOut();
+        expect(embedding.generateEmbedding).not.toHaveBeenCalled();
         expect((await store.getDocumentsByFile('0 Inbox/a.md')).length).toBe(0);
         expect((await store.getDocumentsByFile('Notes/c.md')).map((d) => d.id)).toEqual(['Notes/c.md-0']);
     });
@@ -55,7 +57,19 @@ describe('a folder kept out after it was indexed', () => {
         expect((await store.getDocumentsByFile('0 Inbox/a.md')).length).toBe(0);
     });
 
-    it('is indexed by the next whole run once taken off the list', async () => {
+    it('is taken in again when taken off the list, the note that lost its PDF text too', async () => {
+        const { settings, service } = await world();
+        (service as unknown as { fileEventRefs: unknown[] }).fileEventRefs = [{}]; // notes are indexed as they change
+        const taken = vi.spyOn(service, 'indexNote').mockResolvedValue(true);
+        settings.excludedFolders = ['0 Inbox'];
+        await service.applyKeptOut();
+        expect(taken).not.toHaveBeenCalled();
+        settings.excludedFolders = [];
+        await service.applyKeptOut();
+        expect(taken.mock.calls.map(([f]) => f.path).sort()).toEqual(['0 Inbox/a.md', 'Notes/c.md']);
+    });
+
+    it('is part of the next whole run once taken off the list', async () => {
         const { settings, service } = await world(['0 Inbox']);
         expect(service.notesToIndex().map((f) => f.path)).toEqual(['0 Inbox archive/b.md', 'Notes/c.md']);
         settings.excludedFolders = [];
