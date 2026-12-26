@@ -48,8 +48,8 @@ describe('only people at the meeting take on its actions', () => {
         expect(s.ownerOpen).toEqual(['A5']);
     });
     it('leaves a team or several people, and changes nothing when nobody said who was there', () => {
-        const all = [action('A1', 'G&D team', 'Research segments.'), action('A2', 'Chris and Thorsten', 'Agree terms.'), action('A3', 'Chris', 'Add the link.')];
-        expect(owners(presentOwners(settled(all), PRESENT, []))).toEqual(['G&D team', 'Chris and Thorsten']);
+        const all = [action('A1', 'G&D team', 'Research segments.'), action('A2', 'Chris and Torben', 'Agree terms.'), action('A3', 'Chris', 'Add the link.')];
+        expect(owners(presentOwners(settled(all), PRESENT, []))).toEqual(['G&D team', 'Chris and Torben']);
         const none = settled(all);
         expect(presentOwners(none, [], [])).toBe(none);
     });

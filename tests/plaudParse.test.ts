@@ -12,7 +12,7 @@ Transcript: 12-04 Work Coordination: 2027 Presentation and Project Setbacks
 
 [00:01 - 00:13] Owen: Yeah, Monday. You're pretty optimistic.
 [00:13 - 00:16] Owen: So I don't know where you think we're going to find time on Monday.
-[00:18 - 00:21] Thorsten: I don't. I don't want to run.
+[00:18 - 00:21] Torben: I don't. I don't want to run.
 `;
 
 describe('parseRecent', () => {
@@ -56,7 +56,7 @@ describe('parseTranscript', () => {
     it('rejects the whole transcript when any line is not a segment', () => {
         const bad = TRANSCRIPT.replace('[00:13 - 00:16] Owen:', '[00:13 - 00:16]Owen:');
         expect(parseTranscript(bad)).toEqual({ ok: false, error: 'plaud-output-unreadable' });
-        const continuation = TRANSCRIPT.replace("[00:18 - 00:21] Thorsten: I don't.", "[00:18 - 00:21] Thorsten: I don't.\nand then she carried on");
+        const continuation = TRANSCRIPT.replace("[00:18 - 00:21] Torben: I don't.", "[00:18 - 00:21] Torben: I don't.\nand then she carried on");
         expect(parseTranscript(continuation).ok).toBe(false);
         expect(parseTranscript(TRANSCRIPT + '- Fetching transcript...\n').ok).toBe(false);
     });

@@ -253,8 +253,8 @@ describe('speaker naming after reuse', () => {
     });
     it('names only the generic labels', async () => {
         const sent: string[][] = [];
-        const out = await nameSpeakersInLines(PLAUD, ports([{ label: 'Speaker 2', name: 'Thorsten' }, { label: 'Owen', name: 'Bob' }], sent) as never);
-        expect(out.map((l) => l.speaker)).toEqual(['Owen', 'Thorsten (Speaker 2)']);
+        const out = await nameSpeakersInLines(PLAUD, ports([{ label: 'Speaker 2', name: 'Torben' }, { label: 'Owen', name: 'Bob' }], sent) as never);
+        expect(out.map((l) => l.speaker)).toEqual(['Owen', 'Torben (Speaker 2)']);
         expect(sent).toHaveLength(1);
     });
 });

@@ -31,7 +31,8 @@ import { plural } from '../utils/plural';
 const REBUILD_DEBOUNCE_MS = 10_000;
 
 /** Build with a "building" notice while it runs and a notice that says what happened. */
-export async function runBuild(plugin: AIOrganiserPlugin): Promise<void> {
+/** Whether the list was built and is up to date. */
+export async function runBuild(plugin: AIOrganiserPlugin): Promise<boolean> {
     const t = plugin.t.agentIndex;
     const working = new Notice(t.building, 0);
     let res: Awaited<ReturnType<typeof buildAgentIndex>>;
@@ -42,7 +43,7 @@ export async function runBuild(plugin: AIOrganiserPlugin): Promise<void> {
     }
     if (!res.ok) {
         new Notice(formatGuidance(describeError(plugin.t, res.error)), 8000);
-        return;
+        return false;
     }
     new Notice(
         res.value.stale
@@ -50,6 +51,7 @@ export async function runBuild(plugin: AIOrganiserPlugin): Promise<void> {
             : plural(t.buildDone, res.value.notes, 'notes').replace('{excluded}', String(res.value.excluded)),
         6000,
     );
+    return !res.value.stale;
 }
 
 export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {

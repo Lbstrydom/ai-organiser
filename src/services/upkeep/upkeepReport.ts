@@ -38,10 +38,14 @@ export function literal(text: string): string {
     return `${fence} ${flat} ${fence}`;
 }
 
+const TASK_NAMES: Record<string, string> = { agentIndex: 'List of notes for AI tools', inventories: 'Lists of Drive folders', attachments: 'Attachments' };
+const TASK_WORDS: Record<string, string> = { ok: 'done', skipped: 'skipped', failed: 'failed', cancelled: 'stopped before it finished' };
+const RUN_WORDS: Record<string, string> = { ok: 'finished', partial: 'finished with problems', failed: 'could not run' };
+
 const describe = (p: Proposal): string => {
     switch (p.kind) {
-        case 'agent-index-stale': return `The agent index is out of date (${p.added} added, ${p.removed} removed, ${p.changed} changed${p.unreadable ? `, ${p.unreadable} unreadable` : ''}).`;
-        case 'agent-index-refreshed': return `The agent index was refreshed (${literal(p.path)}).`;
+        case 'agent-index-stale': return `The list of notes for AI tools is out of date (${p.added} added, ${p.removed} removed, ${p.changed} changed${p.unreadable ? `, ${p.unreadable} unreadable` : ''}).`;
+        case 'agent-index-refreshed': return `The list of notes for AI tools was made again (${literal(p.path)}).`;
         case 'inventory-differs': return `The Drive inventory differs: ${literal(p.hubPath)}`;
         case 'attachment-unreferenced': return `Nothing links to ${literal(p.path)}.`;
         case 'attachment-large': return `${literal(p.path)} is large (${p.referenceCount} references).`;
@@ -51,9 +55,12 @@ const describe = (p: Proposal): string => {
 };
 
 /** Render the report text. Plain Markdown, no links, so it can never create or change a link by itself. */
-export function renderReport(summary: RunSummary, proposals: readonly Proposal[], omitted: number): string {
-    const lines = [REPORT_SIGNATURE, '# Vault upkeep report', '', `Run at ${summary.startedAt} (${summary.status}).`, ''];
-    for (const outcome of summary.outcomes) lines.push(`- ${outcome.task}: ${outcome.status}${outcome.reason ? ` (${outcome.reason.replace(/[\r\n`]+/g, ' ')})` : ''}`);
+export function renderReport(summary: RunSummary, proposals: readonly Proposal[], omitted: number, reasonText: (code: string) => string = () => ''): string {
+    const lines = [REPORT_SIGNATURE, '# Vault upkeep report', '', `Run at ${summary.startedAt} (${RUN_WORDS[summary.status] ?? summary.status}).`, ''];
+    for (const outcome of summary.outcomes) {
+        const reason = outcome.reason ? reasonText(outcome.reason).replace(/[\r\n`]+/g, ' ') : '';
+        lines.push(`- ${TASK_NAMES[outcome.task] ?? outcome.task}: ${TASK_WORDS[outcome.status] ?? outcome.status}${reason ? ` (${reason})` : ''}`);
+    }
     lines.push('');
     if (proposals.length === 0) lines.push(summary.status === 'ok' ? 'Nothing to review.' : 'The run did not finish, so this list may be incomplete.');
     for (const p of proposals) lines.push(`- ${describe(p).replace(/[\r\n]+/g, ' ')}`);

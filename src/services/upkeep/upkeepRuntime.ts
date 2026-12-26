@@ -5,6 +5,7 @@
  * Nothing here writes a user note. The one automatic write is the opt-in rebuild of the agent-index
  * file, done by the existing signed publication. Everything else is a proposal.
  */
+import { plural } from '../../utils/plural';
 import { Notice, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
@@ -25,7 +26,7 @@ import {
     proposalFingerprint,
     reviewCount,
     shouldNotify,
-    toStored,
+    toStored, withoutProposal,
     type ExecutedRun,
     type ExecutionPolicy,
     type UpkeepConfigSnapshot,
@@ -287,12 +288,24 @@ export class UpkeepController {
         return result;
     }
 
+    /** A finding was dealt with from the review: take it out of the kept result. */
+    async settle(done: Proposal): Promise<void> {
+        if (this.last) this.last = withoutProposal(this.last, done);
+        const s = this.plugin.settings;
+        if (s.upkeepLastRun && s.upkeepLastProposals) {
+            const next = withoutProposal({ summary: s.upkeepLastRun, proposals: s.upkeepLastProposals.items }, done);
+            s.upkeepLastRun = { ...s.upkeepLastRun, totals: next.summary.totals };
+            s.upkeepLastProposals = { ...s.upkeepLastProposals, items: [...next.proposals] };
+            await this.plugin.saveSettings();
+        }
+    }
+
     private announce(kind: 'proposals' | 'failure' | 'none', count: number): void {
         const t = this.plugin.t.vaultUpkeep;
         if (kind === 'none') return;
         const notice = new Notice('', 12000);
         notice.messageEl.empty();
-        notice.messageEl.createSpan({ text: kind === 'failure' ? t.failedNotice : t.foundNotice.replace('{count}', String(count)) });
+        notice.messageEl.createSpan({ text: kind === 'failure' ? t.failedNotice : plural(t.foundNotice, count) });
         const open = notice.messageEl.createEl('button', { text: t.openReview });
         open.addEventListener('click', () => {
             notice.hide();

@@ -4366,6 +4366,8 @@ export interface Translations {
         mobileDesc: string;
         advancedTitle: string;
         lastRunLine: string;
+        triggerManual: string;
+        triggerScheduled: string;
         neverRun: string;
         nextRunLine: string;
         nextRunOff: string;

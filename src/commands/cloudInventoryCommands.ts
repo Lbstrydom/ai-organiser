@@ -114,12 +114,13 @@ async function buildDeps(plugin: AIOrganiserPlugin): Promise<Result<RefreshDeps>
 }
 
 /** Refresh the pairs in `only` when given; otherwise the hub note being viewed, or every pair. */
-export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly string[]): Promise<void> {
+export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly string[]): Promise<boolean> {
     const c = plugin.t.cloudInventory;
     const pairs = plugin.settings.cloudInventoryPairs;
-    if (pairs.length === 0) { new Notice(c.noPairsNotice, 6000); return; }
+    if (pairs.length === 0) { new Notice(c.noPairsNotice, 6000); return false; }
     const deps = await buildDeps(plugin);
-    if (!deps.ok) { new Notice(formatGuidance(describeError(plugin.t, deps.error)), 8000); return; }
+    if (!deps.ok) { new Notice(formatGuidance(describeError(plugin.t, deps.error)), 8000); return false; }
+    let settled = true;
     // From inside a hub note, refresh just that note's pair; otherwise refresh all.
     const active = plugin.app.workspace.getActiveFile()?.path;
     const here = !only && active ? pairs.filter((p) => { const h = hubNotePath(p, plugin.settings.protectedFolders); return h.ok && h.value === active; }) : [];
@@ -134,6 +135,7 @@ export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly stri
             seen.add(pair.driveFolderId + pair.id);
             const res = await refreshPair(plugin, pair, deps.value);
             if (!res.ok) {
+                settled = false;
                 new Notice(
                     res.error === 'marker-conflict'
                         ? c.conflictNotice.replace('{path}', (() => { const h = hubNotePath(pair, plugin.settings.protectedFolders); return h.ok ? h.value : pair.vaultFolder; })())
@@ -142,6 +144,7 @@ export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly stri
                 );
                 continue;
             }
+            if (res.value.state === 'declined') settled = false;
             if (res.value.state === 'declined') new Notice(c.declinedNotice.replace('{path}', res.value.path), 5000);
             else counts[res.value.state]++;
             plugin.settings.cloudInventoryLastChecked[pair.id] = new Date().toISOString();
@@ -151,6 +154,7 @@ export async function runRefresh(plugin: AIOrganiserPlugin, only?: readonly stri
     }
     await plugin.saveSettings();
     new Notice(c.refreshDone.replace('{created}', String(counts.created)).replace('{updated}', String(counts.updated)).replace('{unchanged}', String(counts.unchanged)), 6000);
+    return settled;
 }
 
 export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {
@@ -325,7 +329,7 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
             onDone?.();
             if (draft.createNow) {
                 const mine = s.cloudInventoryPairs.find((p) => p.driveFolderId === pair.driveFolderId && p.vaultFolder === pair.vaultFolder);
-                if (mine) detach(plugin, () => runRefresh(plugin, [mine.id]));
+                if (mine) detach(plugin, async () => { await runRefresh(plugin, [mine.id]); });
             }
             return ok(undefined);
         },
@@ -334,7 +338,7 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
 
 export function registerCloudInventoryCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
-    plugin.addCommand({ id: 'refresh-cloud-inventories', name: actionName(t, 'refresh-cloud-inventories'), icon: 'refresh-cw', callback: () => { detach(plugin, () => runRefresh(plugin)); } });
+    plugin.addCommand({ id: 'refresh-cloud-inventories', name: actionName(t, 'refresh-cloud-inventories'), icon: 'refresh-cw', callback: () => { detach(plugin, async () => { await runRefresh(plugin); }); } });
     plugin.addCommand({ id: 'check-cloud-inventories', name: actionName(t, 'check-cloud-inventories'), icon: 'list-checks', callback: () => { detach(plugin, () => runCheck(plugin)); } });
     plugin.addCommand({ id: 'setup-cloud-inventory', name: actionName(t, 'setup-cloud-inventory'), icon: 'cloud', callback: () => openCloudInventorySetup(plugin) });
 }
