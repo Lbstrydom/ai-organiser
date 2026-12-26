@@ -4,6 +4,7 @@
  * Defaults to current folder scope with pin/unpin for manual override
  */
 
+import { isKeptOutOfSearch } from '../../core/settings';
 import { ItemView, TFile, TFolder, WorkspaceLeaf, Menu, Notice } from 'obsidian';
 import { toModelText } from '../../utils/excalidrawContent';
 import { logger } from '../../utils/logger';
@@ -517,7 +518,8 @@ export class RelatedNotesView extends ItemView {
         const t = this.plugin.t?.modals?.relatedNotes;
 
         if (this.state.results.length === 0) {
-            this.renderEmptyState(t?.noResults || 'No related notes found');
+            const path = this.state.currentFilePath;
+            this.renderEmptyState(path && isKeptOutOfSearch(this.plugin.settings, path) ? this.plugin.t.messages.relatedKeptOut : t?.noResults || 'No related notes found');
             return;
         }
 

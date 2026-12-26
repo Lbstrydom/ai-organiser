@@ -1600,6 +1600,7 @@ export interface Translations {
         indexingFile: string;
         findingRelatedNotes: string;
         noRelatedNotes: string;
+        relatedKeptOut: string;
         relatedNotesFailed: string;
         searchingVault: string;
         noSearchResults: string;

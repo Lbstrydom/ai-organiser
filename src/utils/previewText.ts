@@ -21,5 +21,7 @@ export function previewText(note: string, piece: string = note): string {
         out += note.slice(at, Math.max(at, a)) + ' ';
         at = b;
     }
-    return (out + note.slice(at, Math.max(at, to))).replace(/\s+/g, ' ').trim();
+    const shown = (out + note.slice(at, Math.max(at, to))).replace(/\s+/g, ' ').trim();
+    // A piece that is hidden from end to end would leave an empty line: the start of the note says more.
+    return shown === '' && piece !== note ? previewText(note) : shown;
 }

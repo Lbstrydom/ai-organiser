@@ -1664,6 +1664,7 @@ export const en: Translations = {
         indexingFile: "Indexing",
         findingRelatedNotes: "Finding related...",
         noRelatedNotes: "No related notes",
+        relatedKeptOut: "This note is in a folder you keep out of search.",
         relatedNotesFailed: "Search failed",
         searchingVault: "Searching...",
         noSearchResults: "No results",
