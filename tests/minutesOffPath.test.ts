@@ -42,7 +42,7 @@ function input(transcript: string, over: Partial<MinutesGenerationInput> = {}): 
     };
 }
 
-async function record(run: (s: MinutesService) => Promise<unknown>): Promise<unknown> {
+async function record(run: (s: MinutesService) => Promise<unknown>, answer: string = ANSWER): Promise<unknown> {
     const calls: unknown[] = [];
     const files: string[] = [];
     const app = new App() as any;
@@ -58,7 +58,7 @@ async function record(run: (s: MinutesService) => Promise<unknown>): Promise<unk
             summarizeText: async (prompt: string, options: Record<string, unknown> = {}) => {
                 const { stablePrefix, ...rest } = options;
                 calls.push({ prompt: hash(prompt), chars: prompt.length, prefix: hash(String(stablePrefix ?? '')), options: rest });
-                return { success: true, content: ANSWER };
+                return { success: true, content: answer };
             },
         },
     } as any;
@@ -92,5 +92,14 @@ describe('minutes without whole reading', () => {
     it('a long meeting is really read in parts, so the golden file covers that path', async () => {
         const r = await record((s) => s.generateMinutesContent(input(talk(2400)), { notify: () => undefined })) as { calls: unknown[] };
         expect(r.calls.length).toBeGreaterThan(2);
+    });
+});
+
+describe('a minutes answer without its details block', () => {
+    it('takes them from the window instead of failing', async () => {
+        const bare = JSON.stringify({ ...JSON.parse(ANSWER), metadata: undefined });
+        let title: unknown;
+        await record(async (s) => { const r = await s.generateMinutes(input(talk(6))); title = r.json.metadata.title; return r; }, bare);
+        expect(title).toBe('Garden plan');
     });
 });
