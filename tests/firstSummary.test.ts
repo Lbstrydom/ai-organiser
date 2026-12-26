@@ -35,7 +35,8 @@ function world(text: string, answer: (prompt: string, options?: SummarizeOptions
             },
             workspace: { getLeavesOfType: () => [], getActiveViewOfType: () => null },
         },
-        settings: makeFullSettings({ cloudServiceType: 'claude', includeSummaryMetadata: false }),
+        // A long note is split only where it cannot be read whole; these cases are about the split
+        settings: makeFullSettings({ cloudServiceType: text === LONG ? 'openrouter' : 'claude', includeSummaryMetadata: false }),
         t: en,
         llmService: { summarizeText },
         configService: { getSummaryPersonaPrompt: async () => 'Be short.' },

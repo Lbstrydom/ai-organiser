@@ -12,7 +12,7 @@ import { logger } from '../utils/logger';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { getPath } from '../utils/desktopRequire';
 import { fetchArticle, openInBrowser, WebContent } from '../services/webContentService';
-import { assessContent } from '../services/contentSizePolicy';
+import { assessContent, isLongSource } from '../services/contentSizePolicy';
 import { orchestrateChunked } from '../services/chunkingOrchestrator';
 import { PdfService, PdfContent, PdfServiceResult, isPdfPageLimitError } from '../services/pdfService';
 import { buildSummaryPrompt, buildSummaryPromptParts, buildChunkCombinePrompt, insertContentIntoPrompt, insertSectionsIntoPrompt, SummaryPromptOptions } from '../services/prompts/summaryPrompts';
@@ -646,6 +646,7 @@ async function callSummarizeService(
             length: plugin.settings.summaryLength,
             language,
             personaPrompt,
+            longSource: isLongSource(content),
             userContext: focusContext,
         };
         const prompt = buildSummaryPrompt(promptOptions);
@@ -1512,6 +1513,7 @@ async function summarizeAudioAndInsert(
         length: plugin.settings.summaryLength,
         language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
         personaPrompt: actualPersonaPrompt,
+        longSource: isLongSource(transcript),
     };
 
     const promptTemplate = buildSummaryPrompt(promptOptions);
@@ -1896,6 +1898,11 @@ async function showContentSizeModal(
     });
 }
 
+/** The person reads the preview next: an answer that stops in the middle looks finished. */
+function tellIfCutOff(plugin: AIOrganiserPlugin, response: { truncated?: boolean }): void {
+    if (response.truncated) new Notice(plugin.t.messages.summaryCutOff, 10000);
+}
+
 /**
  * Summarize content and insert into editor
  */
@@ -1922,6 +1929,7 @@ async function summarizeAndInsert(
             length: plugin.settings.summaryLength,
             language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
             personaPrompt: personaPrompt,
+            longSource: isLongSource(content),
             userContext: userContext,
         };
 
@@ -1939,7 +1947,7 @@ async function summarizeAndInsert(
             const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt));
 
             if (response.success && response.content) {
-                // Parse structured response
+                tellIfCutOff(plugin, response);
                 const structured = parseStructuredResponse(response.content);
 
                 if (structured && !looksLikeRawJson(structured.body_content)) {
@@ -1977,6 +1985,7 @@ async function summarizeAndInsert(
             length: plugin.settings.summaryLength,
             language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
             personaPrompt: personaPrompt,
+            longSource: isLongSource(content),
             userContext: userContext,
         };
 
@@ -1987,6 +1996,7 @@ async function summarizeAndInsert(
             const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt));
 
             if (response.success && response.content) {
+                tellIfCutOff(plugin, response);
                 const action = await insertWebSummary(into, response.content, webContent, plugin, true);
                 return { success: action === 'cursor' };
             } else {
@@ -2039,6 +2049,7 @@ async function summarizePlainTextAndInsert(
         length: plugin.settings.summaryLength,
         language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
         personaPrompt: personaPrompt,
+        longSource: isLongSource(content),
         userContext: userContext,
     };
 
@@ -2153,7 +2164,7 @@ async function summarizeTextWithLLM(
     prompt: string,
     useRAG: boolean = false,
     signal?: AbortSignal
-): Promise<{ success: boolean; content?: string; error?: string; failure?: AiFailure }> {
+): Promise<{ success: boolean; content?: string; error?: string; failure?: AiFailure; truncated?: boolean }> {
     try {
         // Add RAG context if enabled
         let finalPrompt = prompt;
