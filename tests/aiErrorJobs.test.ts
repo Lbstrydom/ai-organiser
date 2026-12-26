@@ -36,7 +36,7 @@ describe('a failed AI job', () => {
             net.answer = answer;
             stubFetch(answer);
             // Tagging throws; the other jobs answer. Both reach the person.
-            const result: { success: boolean; error?: string } = await run(makeService('claude', 'claude-x'))
+            const result = await (run(makeService('claude', 'claude-x')) as Promise<{ success: boolean; error?: string }>)
                 .catch((e: Error) => ({ success: false, error: e.message }));
             expect(result.success, job).toBe(false);
             expect(result.error, job).not.toMatch(/unknown error|HTTP|Failed to fetch|x-api-key|rate_limit/i);

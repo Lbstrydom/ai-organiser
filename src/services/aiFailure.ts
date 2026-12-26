@@ -60,7 +60,7 @@ export function aiErrorText(error: unknown, failure = failureIn(error), t: Trans
     // What is left is mostly the plugin's own sentence (what to set up); only an empty one says nothing.
     // A program's own complaint (a broken answer, a fault in the code) is not a sentence for a person.
     const technical = error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError
-        || /unknown error|unexpected (token|end)|in JSON|is not a function|cannot read/i.test(message);
+        || /unknown error|invalid response format|unexpected (token|end)|in JSON|is not a function|cannot read/i.test(message);
     return message && !technical ? message : aiFailureText(t, 'no-answer');
 }
 
