@@ -208,25 +208,6 @@ export function ownSearchAddress(settings: AIOrganiserSettings, provider: Embedd
 }
 
 /**
- * The search address beside an address the person set for OpenAI or OpenRouter (a proxy, a company gateway), else
- * undefined. Note text must not go past that address to the company's default one.
- */
-export function ownSearchAddress(settings: AIOrganiserSettings, provider: EmbeddingProvider): string | undefined {
-    if ((provider !== 'openai' && provider !== 'openrouter') || settings.cloudServiceType !== provider) return undefined;
-    const set = reconcileCloudEndpoint(provider, settings.cloudEndpoint?.trim() ?? '');
-    if (set === PROVIDER_ENDPOINT[provider]) return undefined;
-    const beside = (path: string): string => `${path.replace(/(\/(chat\/completions|completions|responses|embeddings))?\/*$/, '')}/embeddings`;
-    try {
-        // Only the path changes: a query that a gateway needs stays.
-        const url = new URL(set);
-        url.pathname = beside(url.pathname);
-        return url.toString();
-    } catch {
-        return beside(set); // not a whole address: it fails as it is, and reaches nobody else
-    }
-}
-
-/**
  * Create an embedding service from plugin settings
  * Handles API key inheritance and defaults
  *
