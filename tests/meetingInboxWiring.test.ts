@@ -17,7 +17,7 @@ const T0 = Date.parse('2026-12-15T10:00:00Z');
 const DEVICE = 'abcdef012345';
 const REC = 'Meeting inbox/Recording_20261214_093000.mp3';
 const TRANSCRIPT = 'Meeting inbox/Weekly sync.vtt';
-const VTT = 'WEBVTT\n\na/1-0\n00:00:03.000 --> 00:00:05.000\n<v Louis Strydom>Morning.</v>\n';
+const VTT = 'WEBVTT\n\na/1-0\n00:00:03.000 --> 00:00:05.000\n<v Owen Strand>Morning.</v>\n';
 const WHO = { provider: 'p', host: 'h', deployment: 'd' };
 const CONSENT = { at: '2026-12-01T00:00:00Z', recipients: { transcription: WHO, diarization: null, llm: WHO } };
 

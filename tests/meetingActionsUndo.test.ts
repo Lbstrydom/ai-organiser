@@ -10,8 +10,8 @@ import { appendRevision, decodeLedger, replayLog, rowStatus, currentRevision } f
 import { err, ok } from '../src/core/result';
 
 const MEETING = '123e4567-e89b-42d3-a456-426614174000';
-const MY = ['Louis Strydom'];
-const NOTE = ['---', `aio-meeting-id: ${MEETING}`, '---', '# Board', '', '## Actions', '', '### Louis Strydom', '- [ ] Draft the plan ^aio-aaaaaa', '', '### Unassigned', '- [ ] Check the budget ^aio-dddddd', ''].join('\n');
+const MY = ['Owen Strand'];
+const NOTE = ['---', `aio-meeting-id: ${MEETING}`, '---', '# Board', '', '## Actions', '', '### Owen Strand', '- [ ] Draft the plan ^aio-aaaaaa', '', '### Unassigned', '- [ ] Check the budget ^aio-dddddd', ''].join('\n');
 const scan = (text = NOTE): ScannedMeeting[] => [{ notePath: 'n.md', title: 'Board', recorded: '2026-12-18', meetingId: MEETING, voice: false, parsed: parseMeetingActions(text, MY, false), actionsStatus: '' }];
 
 function world(reviewer: 'this' | 'other' = 'this') {

@@ -12,7 +12,7 @@ export const MEETING_PATH = '0 Inbox/Pilot review.md';
 export const PROJECT_PATH = '1 Projects/Pilot programme/Pilot programme.md';
 
 export const meetingText = (): string => [
-    '---', `aio-meeting-id: ${MEETING_ID}`, 'aio-note-type: meeting', '---', '# Pilot review', '', '## Actions', '', '### Louis',
+    '---', `aio-meeting-id: ${MEETING_ID}`, 'aio-note-type: meeting', '---', '# Pilot review', '', '## Actions', '', '### Owen',
     '- [ ] Run an analysis across the three pilots ^aio-aaaaaa',
     '- [ ] Book the room [due:: 2027-02-01] ^aio-bbbbbb',
     '', '### Anna', '- [ ] Send the deck ^aio-cccccc', '',
@@ -59,7 +59,7 @@ export class ChoiceWorld extends World {
             ...structuredClone(DEFAULT_SETTINGS),
             featureFlags: { 'google-tasks-export': true, 'inbox-sweep': true },
             sweepInboxFolders: ['0 Inbox'], sweepNothingToExclude: true,
-            meetingMyNames: ['Louis'], meetingActionsDeviceId: DEVICE,
+            meetingMyNames: ['Owen'], meetingActionsDeviceId: DEVICE,
             tasksListId: 'LA', tasksLists: [{ id: 'LA', title: 'Inbox', needsDate: false }, { id: 'LB', title: 'Some day', needsDate: false }],
             tasksRoutingRules: [{ kind: 'someday_maybe', destination: { type: 'list', listId: 'LB' } }],
             paraRoots: [{ kind: 'projects', path: '1 Projects' }],

@@ -111,7 +111,7 @@ describe('scanning a linked note', () => {
     it('is a different capture when the transcript file changes', async () => {
         const w = linkedWorld();
         const before = (await w.scan()).captures[0].fingerprint;
-        w.sidecar(SIDECAR, importedText(REC_A, [...SEGMENTS, '[00:20 - 00:21] Louis: more']));
+        w.sidecar(SIDECAR, importedText(REC_A, [...SEGMENTS, '[00:20 - 00:21] Owen: more']));
         expect((await w.scan()).captures[0].fingerprint).not.toBe(before);
     });
 
@@ -190,7 +190,7 @@ describe('processing a linked note', () => {
         const w = linkedWorld();
         const scan = await w.scan();
         await syncEntries(w.deps, scan);
-        w.sidecar(SIDECAR, importedText(REC_A, ['[00:01 - 00:02] Louis: swapped']));
+        w.sidecar(SIDECAR, importedText(REC_A, ['[00:01 - 00:02] Owen: swapped']));
         const stale = await w.scan();
         stale.captures[0].attachments[0].digest = scan.captures[0].attachments[0].digest;
         await runJobs(w.deps, { ...stale }, { cancelled: () => false }, 10);

@@ -6704,7 +6704,7 @@ export const en: Translations = {
         execLayoutInactive: "This has no effect yet. It needs: {needs}.",
         execLayoutNeedsStyle: "Minutes style set to Standard",
         readWholeDesc: "Writes the minutes and actions from the whole transcript in one go, and looks up the words behind each action. Small tasks of other people are listed apart, and so are open questions. A meeting that is too long for your model is read in parts, as before.",
-        nameSpeakersDesc: "Before the minutes are written, put names on the speaker labels from what people say (\"I'm Kenneth\", \"thanks, Priya\"). A name is used only when the transcript backs it up. It uses the same AI provider you approved for the meeting notes.",
+        nameSpeakersDesc: "Before the minutes are written, put names on the speaker labels from what people say (\"I'm Marek\", \"thanks, Priya\"). A name is used only when the transcript backs it up. It uses the same AI provider you approved for the meeting notes.",
         setupOpen: "Set up Plaud",
         setupOpenDesc: "Check Node.js, install the Plaud tool, sign in and test, with a button for each step.",
         setupOpenButton: "Open setup",

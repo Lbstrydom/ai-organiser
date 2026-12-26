@@ -50,11 +50,11 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const front = (kind: 'meeting' | 'voice', recorded = '2026-12-10'): string => `---\naio-meeting-id: ${ID}\naio-note-type: ${kind}\nsource: plaud\nrecorded: ${recorded}\n---\n`;
 let n = 0;
 const note = (c: NoteContent, over: { above?: string; end?: string } = {}): string => `${front(c.kind)}\n# Budget review\n\n${over.above ?? ''}![[Recordings/x.mp3]]\n\n${renderNoteBody(c, {
-    writeId: 'w1', myNames: ['Louis Strydom'], newId: () => `a${String(n++).padStart(5, '0')}`, transcriptPath: 'AI Organiser/Transcripts/x.md',
+    writeId: 'w1', myNames: ['Owen Strand'], newId: () => `a${String(n++).padStart(5, '0')}`, transcriptPath: 'AI Organiser/Transcripts/x.md',
 })}${over.end ?? ''}`;
 
 const ACTIONS = [
-    { text: 'Send the revised numbers', owner: 'Louis', due: '2026-12-15', at: '02:10' },
+    { text: 'Send the revised numbers', owner: 'Owen', due: '2026-12-15', at: '02:10' },
     { text: 'Check the tariff', owner: 'Anna' },
     { text: 'Book a room', owner: '' },
 ];
@@ -75,7 +75,7 @@ const CARDS: NoteContent = {
 const VOICE: NoteContent = { kind: 'voice', summary: 'Thoughts on the pilot', ideas: ['Try it in Vaasa'], actions: [{ text: 'Call Bob', owner: '' }] };
 
 const read = (text: string, kind: 'meeting' | 'voice' = 'meeting'): MeetingDocument => {
-    const r = parseMeetingDocument(text, { kind, basename: '2026-12-10 Budget review', myNames: ['Louis Strydom'] });
+    const r = parseMeetingDocument(text, { kind, basename: '2026-12-10 Budget review', myNames: ['Owen Strand'] });
     if (!r.ok) throw new Error(r.error);
     return r.value;
 };
@@ -99,7 +99,7 @@ const MARKUP = [/\^aio-/, /\[due::/, /\[at::/, /\[!/, /<!--/, /\[\[/, /\*\*/, /\
 describe('what is in the file', () => {
     it('a classic meeting note: every section, no markup, no recording times', async () => {
         const seen = visible(await xmlOf(note(CLASSIC)));
-        for (const s of ['Budget review', '<2026-12-10>', 'At a glance', 'Purpose', 'Agree the budget', 'Costs rose by 5%', 'Decide on Friday', 'Actions', 'Send the revised numbers', 'Louis Strydom', 'Anna', 'Needs an owner', '(due <2026-12-15>)', 'Detailed minutes', 'Discussion', 'Nested point', 'Pump | valve', 'Risk']) expect(seen).toContain(s);
+        for (const s of ['Budget review', '<2026-12-10>', 'At a glance', 'Purpose', 'Agree the budget', 'Costs rose by 5%', 'Decide on Friday', 'Actions', 'Send the revised numbers', 'Owen Strand', 'Anna', 'Needs an owner', '(due <2026-12-15>)', 'Detailed minutes', 'Discussion', 'Nested point', 'Pump | valve', 'Risk']) expect(seen).toContain(s);
         for (const m of MARKUP) expect(seen).not.toMatch(m);
         expect(seen).not.toContain('(01:20)');
         // A time of day in the minutes is the meeting's, not the recording's.
@@ -128,7 +128,7 @@ describe('what is in the file', () => {
         const edited = plain.replace('- [ ] Check the tariff', '- [x] Check the new tariff').replace('### Anna', '### Bob');
         const doc = read(edited);
         const actions = doc.sections.find((s) => s.id === 'actions');
-        expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs), a.done])).toEqual([['Louis Strydom', 'Send the revised numbers', false], ['Bob', 'Check the new tariff', true], ['Unassigned', 'Book a room', false]]);
+        expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs), a.done])).toEqual([['Owen Strand', 'Send the revised numbers', false], ['Bob', 'Check the new tariff', true], ['Unassigned', 'Book a room', false]]);
         const seen = visible(await xmlOf(edited));
         expect(seen).toContain('Bob\nCheck the new tariff (done)');
     });
@@ -192,7 +192,7 @@ describe('how it looks', () => {
 
     it('columns follow their text and always fill the page width', () => {
         const row = (...cells: string[]) => cells.map((text) => [{ text }]);
-        const w = columnWidths([row('ID', 'Decision', 'Owner'), row('D1', 'Team members volunteer for the packages on a voluntary basis and say so', 'Louis')], 9638, 110);
+        const w = columnWidths([row('ID', 'Decision', 'Owner'), row('D1', 'Team members volunteer for the packages on a voluntary basis and say so', 'Owen')], 9638, 110);
         expect(w.reduce((a, b) => a + b, 0)).toBe(9638);
         expect(w[0]).toBeLessThan(900);
         expect(w[1]).toBeGreaterThan(6000);
@@ -365,7 +365,7 @@ function world(text: string, over: { editor?: string; mode?: 'source' | 'preview
     view.file = file;
     view.editor = { getValue: () => over.editor ?? text };
     view.getMode = () => over.mode ?? 'source';
-    const settings = { ...structuredClone(DEFAULT_SETTINGS), meetingMyNames: ['Louis Strydom'] };
+    const settings = { ...structuredClone(DEFAULT_SETTINGS), meetingMyNames: ['Owen Strand'] };
     settings.featureFlags = { ...settings.featureFlags, 'plaud-import': over.on ?? true };
     w.plugin = {
         t: en, settings, addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => { w.commands.set(c.id, c); },
@@ -577,18 +577,18 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
         { id: 'N2', kind: 'inform-point', text: 'The site visit was good', at: '13:00' },
         { id: 'W1', kind: 'next', text: 'Next meeting on 12 Jan' },
         { id: 'S1', kind: 'small', text: 'Book the room', owner: 'Ben', at: '20:00' },
-        { id: 'A1', kind: 'action', text: 'Send the revised numbers', owner: 'Louis' },
+        { id: 'A1', kind: 'action', text: 'Send the revised numbers', owner: 'Owen' },
     ];
     const input: BriefInput = {
         rows, later: [{ text: 'The board agreed too', day: '2026-12-18', about: 'D1' }, { text: 'Started on it', day: '2026-12-18', about: 'A1' }, { text: 'Call the vendor', day: '2026-12-18' }],
-        agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Louis Strydom', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis Strydom'],
+        agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Owen Strand', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Owen Strand'],
     };
     /** The note as the writer makes it. Made inside the tests, so a fault in it fails a test and not the loading of this file. */
     const briefNote = (): string => {
         const made = buildBrief(input, { bullets: [{ kind: 'upshot', text: 'The pilot ships in March', ids: ['D1'] }], worth: ['N1'], figures: [{ label: 'Output', value: '22 MW', at: '12:00' }], options: [], dropped: 0 });
         if (!made.ok) throw new Error(made.error);
         const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: made.value.brief, actions: ACTIONS };
-        const plan = planWrite(`${front('meeting')}\n# Budget review\n\n![[Recordings/x.mp3]]\n`, { meetingId: ID, kind: 'meeting' }, content, { writeId: 'w1', myNames: ['Louis Strydom'] });
+        const plan = planWrite(`${front('meeting')}\n# Budget review\n\n![[Recordings/x.mp3]]\n`, { meetingId: ID, kind: 'meeting' }, content, { writeId: 'w1', myNames: ['Owen Strand'] });
         if (plan.kind !== 'write') throw new Error(JSON.stringify(plan));
         return plan.text;
     };
@@ -600,7 +600,7 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
         expect(doc.sections.map((s) => s.id)).toEqual(['bottom', 'decided', 'open', 'actions', 'agenda', 'worth', 'added', 'minutes']);
         expect(doc.leftOut).toEqual([]);
         const actions = doc.sections.find((s) => s.id === 'actions');
-        expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs)])).toEqual([['Louis Strydom', 'Send the revised numbers'], ['Anna', 'Check the tariff'], ['Unassigned', 'Book a room']]);
+        expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs)])).toEqual([['Owen Strand', 'Send the revised numbers'], ['Anna', 'Check the tariff'], ['Unassigned', 'Book a room']]);
         const seen = visible(await xmlOf(brief));
         for (const s of [
             'Bottom line', 'The pilot ships in March', 'Send the revised numbers', 'Decided', 'Ship the pilot in March', 'Added 18 Dec: The board agreed too',

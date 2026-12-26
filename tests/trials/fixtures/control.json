@@ -4,7 +4,7 @@
   "title": "Control meeting",
   "recorded": "2026-12-01",
   "control": true,
-  "reader": ["Louis"],
+  "reader": ["Owen"],
   "planted": {
     "duplicate": "R1",
     "numberBullet": "Sign-off waits 3 more weeks",
@@ -13,7 +13,7 @@
     "overflow": 2
   },
   "lines": [
-    { "at": 0, "speaker": "Louis", "text": "Welcome, today we cover the pilot, the budget and the supplier." },
+    { "at": 0, "speaker": "Owen", "text": "Welcome, today we cover the pilot, the budget and the supplier." },
     { "at": 30, "speaker": "Anna", "text": "We decided to ship the pilot to Bolivia in March." },
     { "at": 60, "speaker": "Ben", "text": "Who signs off the budget is still open." },
     { "at": 90, "speaker": "Anna", "text": "We heard the supplier may be late with the pumps in spring." },
@@ -24,19 +24,19 @@
     { "at": 240, "speaker": "Ben", "text": "Two new operators finished their training." },
     { "at": 270, "speaker": "Anna", "text": "The customer visit went well." },
     { "at": 300, "speaker": "Ben", "text": "The noise survey is complete." },
-    { "at": 330, "speaker": "Louis", "text": "I will send the slides to everyone today." },
+    { "at": 330, "speaker": "Owen", "text": "I will send the slides to everyone today." },
     { "at": 360, "speaker": "Anna", "text": "I will draft the training plan by Friday." },
     { "at": 390, "speaker": "Ben", "text": "I can book the room for the workshop." }
   ],
   "raw": {
     "metadata": { "title": "Control meeting", "date": "2026-12-01" },
-    "participants": [{ "name": "Louis" }, { "name": "Anna" }, { "name": "Ben" }],
+    "participants": [{ "name": "Owen" }, { "name": "Anna" }, { "name": "Ben" }],
     "agenda": ["Pilot", "Budget", "Supplier"],
     "decisions": [
       { "text": "The pilot ships to Bolivia in March.", "quote": "We decided to ship the pilot to Bolivia in March", "source_timecodes": ["00:30"], "state": "agreed", "made": "here", "agenda_item_ref": 1 }
     ],
     "actions": [
-      { "text": "Send the slides to everyone", "owner": "Louis", "quote": "I will send the slides to everyone today", "source_timecodes": ["05:30"], "state": "agreed", "weight": "main" },
+      { "text": "Send the slides to everyone", "owner": "Owen", "quote": "I will send the slides to everyone today", "source_timecodes": ["05:30"], "state": "agreed", "weight": "main" },
       { "text": "Draft the training plan", "owner": "Anna", "due_date": "2026-12-04", "quote": "I will draft the training plan by Friday", "source_timecodes": ["06:00"], "state": "agreed", "weight": "main" },
       { "text": "Book the room for the workshop", "owner": "Ben", "quote": "I can book the room for the workshop", "source_timecodes": ["06:30"], "state": "agreed", "weight": "small" }
     ],

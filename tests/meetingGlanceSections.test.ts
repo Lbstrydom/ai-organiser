@@ -14,13 +14,13 @@ import { buildMeetingGlancePrompt, buildMeetingSectionsPrompt } from '../src/ser
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 
 const lines: TranscriptLine[] = [
-    { at: 10, speaker: 'Louis (Speaker 1)', text: 'Welcome, this is the Bolivia delivery review.' },
+    { at: 10, speaker: 'Owen (Speaker 1)', text: 'Welcome, this is the Bolivia delivery review.' },
     { at: 190, speaker: 'Speaker 2', text: 'The committed window was 2028-2029 but the best indication is now 2030.' },
     { at: 340, speaker: 'Randa (Speaker 3)', text: 'The total requirement is 140 MW and fuel costs 70 EUR per unit.' },
     { at: 400, speaker: 'Randa (Speaker 3)', text: 'The sponsors believe they can find financial solutions, but could no longer deliver the plant physically on the schedule promised.' },
     { at: 500, speaker: 'Speaker 2', text: 'We could use interim 9L32 engines, available earlier, but they cannot convert to gas.' },
-    { at: 520, speaker: 'Louis (Speaker 1)', text: 'Or phase it: 30-40 MW early. First credit committee approval, then sponsor equity.' },
-    { at: 600, speaker: 'Louis (Speaker 1)', text: 'Agreed: we ask the lenders for a bridge facility.' },
+    { at: 520, speaker: 'Owen (Speaker 1)', text: 'Or phase it: 30-40 MW early. First credit committee approval, then sponsor equity.' },
+    { at: 600, speaker: 'Owen (Speaker 1)', text: 'Agreed: we ask the lenders for a bridge facility.' },
 ];
 
 const reply = (o: unknown): string => JSON.stringify(o);
@@ -334,9 +334,9 @@ describe('stored content', () => {
 describe('rendering', () => {
     const content = (): MeetingContent => ({
         kind: 'meeting', glance: parse(full).glance, minutes: '## Notes\n\n- point',
-        actions: [{ text: 'Check 9L32 capacity', owner: 'Louis' }, { text: 'Update the group', owner: 'Trevor' }],
+        actions: [{ text: 'Check 9L32 capacity', owner: 'Owen' }, { text: 'Update the group', owner: 'Trevor' }],
     });
-    const body = (): string => renderNoteBody(content(), { writeId: 'w', myNames: ['Louis'], newId: (() => { let i = 0; return () => `id${String(i++).padStart(4, '0')}`; })() });
+    const body = (): string => renderNoteBody(content(), { writeId: 'w', myNames: ['Owen'], newId: (() => { let i = 0; return () => `id${String(i++).padStart(4, '0')}`; })() });
     it('renders the subtitle, then each section as a titled callout with a visible tag', () => {
         const md = renderGlance(parse(full).glance, 'w');
         expect(md).toBe([
@@ -360,7 +360,7 @@ describe('rendering', () => {
     it('the whole note lints clean, and the actions parser sees only the Actions section', () => {
         const md = body();
         expect(lintMeetingNote(md)).toEqual([]);
-        const parsed = parseMeetingActions(md, ['Louis'], false);
+        const parsed = parseMeetingActions(md, ['Owen'], false);
         expect(parsed.lines.map((l) => l.text)).toEqual(['Check 9L32 capacity', 'Update the group']);
     });
 });

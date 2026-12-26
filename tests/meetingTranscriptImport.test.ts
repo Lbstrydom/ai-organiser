@@ -18,11 +18,11 @@ const TEAMS_VTT = `WEBVTT
 
 a/1-0
 00:00:03.000 --> 00:00:05.000
-<v Louis Strydom>Morning. First the budget.</v>
+<v Owen Strand>Morning. First the budget.</v>
 
 a/2-0
 00:00:09.000 --> 00:00:14.000
-<v Kenneth O'Brien>I'll send the revised numbers by Friday.</v>
+<v Marek O'Brien>I'll send the revised numbers by Friday.</v>
 `;
 
 const sha = (b: Uint8Array): Promise<string> => Promise.resolve(createHash('sha256').update(b).digest('hex'));
@@ -97,7 +97,7 @@ describe('importMeetingTranscript', () => {
         if (!r.ok) return;
         expect(r.value.notePath).toBe('0 Inbox/2024-12-10 Weekly sync.md');
         expect(r.value.platform).toBe('teams');
-        expect(r.value.speakers).toEqual(['Louis Strydom', "Kenneth O'Brien"]);
+        expect(r.value.speakers).toEqual(['Owen Strand', "Marek O'Brien"]);
         // Transcript first, then the note.
         expect(w.created).toEqual(['AI Organiser/Transcripts/Plaud/2024-12-10 Weekly sync (transcript).md', '0 Inbox/2024-12-10 Weekly sync.md']);
 
@@ -113,7 +113,7 @@ describe('importMeetingTranscript', () => {
         expect(e.transcriptIntent).toBeUndefined();
         const parsed = parseTranscriptFile(w.files.get(e.transcriptPath!) as string);
         expect(parsed?.meetingId).toBe(e.meetingId);
-        expect(parsed?.lines.map((l) => l.speaker)).toEqual(['Louis Strydom', "Kenneth O'Brien"]);
+        expect(parsed?.lines.map((l) => l.speaker)).toEqual(['Owen Strand', "Marek O'Brien"]);
         // The stored record reads back as written.
         const decoded = decodeJournal(JSON.parse(JSON.stringify(w.journal.current)));
         expect(decoded.status === 'ok' && decoded.journal.entries[key]).toEqual(e);
@@ -131,7 +131,7 @@ describe('importMeetingTranscript', () => {
         const content: NoteContent = {
             kind: 'meeting', title: 'Budget review', minutes: 'The budget was discussed.',
             glance: { purpose: 'Review the budget', coreIssue: 'Q3 numbers', keyFacts: [], options: [], nextSteps: [] },
-            actions: [{ text: 'Send the revised numbers', owner: "Kenneth O'Brien", due: '2024-12-13' }],
+            actions: [{ text: 'Send the revised numbers', owner: "Marek O'Brien", due: '2024-12-13' }],
         };
         let written = '';
         const queuePorts: QueuePorts = {
@@ -148,7 +148,7 @@ describe('importMeetingTranscript', () => {
             readTranscript: async (e) => { const t = await w.ports.readText(e.transcriptPath!); const p = t.ok && t.value ? parseTranscriptFile(t.value) : null; return p ? ok(p.lines) : err('x'); },
             write: async (e, c) => {
                 const text = (await w.ports.readText(e.notePath));
-                const plan = planWrite(text.ok ? text.value! : '', e, c, { writeId: 'w1', myNames: ['Louis Strydom'], transcriptPath: e.transcriptPath, importedHeadings: [e.source!.title], newId: () => 'abc123' });
+                const plan = planWrite(text.ok ? text.value! : '', e, c, { writeId: 'w1', myNames: ['Owen Strand'], transcriptPath: e.transcriptPath, importedHeadings: [e.source!.title], newId: () => 'abc123' });
                 if (plan.kind !== 'write') return err('refused');
                 written = plan.text;
                 return ok({ ...e, stage: 'written' as const });
@@ -161,11 +161,11 @@ describe('importMeetingTranscript', () => {
         q.pump();
         await q.whenIdle();
         expect(calls).toEqual(['egress-llm', 'generate']);
-        expect(seen.map((l) => l.speaker)).toEqual(['Louis Strydom', "Kenneth O'Brien"]);
+        expect(seen.map((l) => l.speaker)).toEqual(['Owen Strand', "Marek O'Brien"]);
         expect(Object.values(w.journal.current.entries)[0].stage).toBe('written');
         expect(written).toContain('# Budget review');
         expect(written).toContain('## Actions');
-        expect(written).toContain("Kenneth O'Brien");
+        expect(written).toContain("Marek O'Brien");
         expect(written).toContain('Send the revised numbers');
     });
 
@@ -256,7 +256,7 @@ describe('importMeetingTranscript', () => {
     });
 
     it('the keep-out guard reads speaker names too', async () => {
-        const w = world({ textAllowed: (_p, text) => !text.includes('Kenneth') });
+        const w = world({ textAllowed: (_p, text) => !text.includes('Marek') });
         w.files.set(SOURCE.path, TEAMS_VTT);
         expect(await importMeetingTranscript(SOURCE, w.ports)).toEqual({ ok: false, error: 'plaud-process-kept-out' });
         expect(w.created).toEqual([]);
@@ -422,9 +422,9 @@ describe('a real Word transcript', () => {
             new Paragraph('Weekly sync-20241210_100000-Meeting Recording'),
             new Paragraph('December 10, 2024, 10:00AM'),
             new Paragraph('45m 12s'),
-            new Paragraph({ children: [new TextRun('Louis Strydom'), new TextRun('\t0:03')] }),
+            new Paragraph({ children: [new TextRun('Owen Strand'), new TextRun('\t0:03')] }),
             new Paragraph('Morning everyone.'),
-            new Paragraph({ children: [new TextRun("Kenneth O'Brien"), new TextRun('   1:02')] }),
+            new Paragraph({ children: [new TextRun("Marek O'Brien"), new TextRun('   1:02')] }),
             new Paragraph("I'll send the numbers by Friday."),
         ] }] });
         const bytes = new Uint8Array(await Packer.toBuffer(doc));
@@ -433,8 +433,8 @@ describe('a real Word transcript', () => {
         if (!text.ok) return;
         const parsed = parseMeetingTranscript(text.value, 'docx');
         expect(parsed.ok && parsed.value.lines).toEqual([
-            { at: 3, speaker: 'Louis Strydom', text: 'Morning everyone.' },
-            { at: 62, speaker: "Kenneth O'Brien", text: "I'll send the numbers by Friday." },
+            { at: 3, speaker: 'Owen Strand', text: 'Morning everyone.' },
+            { at: 62, speaker: "Marek O'Brien", text: "I'll send the numbers by Friday." },
         ]);
     });
 

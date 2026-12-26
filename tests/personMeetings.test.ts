@@ -102,7 +102,7 @@ describe('the index and the earlier meetings', () => {
     const fmOf = (path: string, n: number, attendees: string[] | null) => ({ frontmatter: { 'aio-meeting-id': ID(n), 'aio-note-type': 'meeting', recorded: `2026-12-1${n}`, ...(attendees ? { 'aio-attendees': attendees } : {}) } });
     const caches = new Map<string, unknown>();
     function plug(present: Record<string, string[]>, over: Record<string, unknown> = {}) {
-        const p = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Louis Strydom'], ...over }) as never as { app: Record<string, any>; [k: string]: unknown };
+        const p = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, meetingMyNames: ['Owen Strand'], ...over }) as never as { app: Record<string, any>; [k: string]: unknown };
         p.app.metadataCache = {
             getFileCache: (f: { path: string }) => caches.get(f.path) ?? null,
             getFirstLinkpathDest: (link: string) => w.files.get(`${link}.md`) ?? null,
@@ -138,7 +138,7 @@ describe('the index and the earlier meetings', () => {
         expect(meetingsOf(plug({}), '5 People/Anna Berg.md')).toHaveLength(1);
     });
     it('earlier meetings: only confirmed attendees with one note and no link yet; ticked only for a two-word name that is the note\'s own', () => {
-        const p = plug({ [ID(1)]: ['Anna Berg'], [ID(2)]: ['Anna Berg', 'Ben', 'Louis Strydom', 'Dan Smith'], [ID(3)]: ['Ben Olsen'] });
+        const p = plug({ [ID(1)]: ['Anna Berg'], [ID(2)]: ['Anna Berg', 'Ben', 'Owen Strand', 'Dan Smith'], [ID(3)]: ['Ben Olsen'] });
         const rows = earlierMeetingRows(p);
         expect(rows.ok).toBe(true);
         const got = (rows as { value: Array<{ path: string; person: { name: string }; ticked: boolean }> }).value;
@@ -170,7 +170,7 @@ describe('the index and the earlier meetings', () => {
         const done = await linkEarlierMeetings(p, rows);
         expect(done).toEqual({ linked: 1, failed: [] });
         expect(w.disk.get('0 Inbox/Two.md')).toContain('"[[5 People/Cara Dale]]"');
-        const mine = { ...rows[0], person: { path: '5 People/Louis Strydom.md', name: 'Louis Strydom', aliases: [], folder: '5 People' } };
+        const mine = { ...rows[0], person: { path: '5 People/Owen Strand.md', name: 'Owen Strand', aliases: [], folder: '5 People' } };
         const again = await linkEarlierMeetings(p, [mine]);
         expect(again.linked).toBe(0);
         expect(again.failed).toHaveLength(1);

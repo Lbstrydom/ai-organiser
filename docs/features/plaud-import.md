@@ -24,7 +24,7 @@ recorded: <YYYY-MM-DD>
 
 # <title without its MM-DD prefix>
 
-[00:01 - 00:13] Louis: …raw lines exactly as the tool prints them…
+[00:01 - 00:13] Owen: …raw lines exactly as the tool prints them…
 ```
 
 No Plaud summary, no polished block. The CLI text is accepted only whole: a header, then only `[mm:ss - mm:ss] text` lines (the tool prints no hours, so the minutes of a long recording go past 99). Any other line rejects the transcript (`plaud-output-unreadable`) so a half transcript never looks complete. Two exact sentences of the tool are answers of their own: no transcript was made (`plaud-transcript-none`, as on an account without a paid plan) and not ready (`plaud-transcript-empty`). **Import as** "Plaud transcript, or audio when it has none" fetches the audio on both, and on nothing else. A line holding an owned-block marker, a Templater tag or inline script syntax is refused too, and the title (a heading) loses backticks, angle brackets and square brackets.
@@ -57,7 +57,7 @@ Insertion only: removing the block and the property gives the note back. Refused
 
 ### How the capture inbox reads it (the audio-attach pattern)
 
-With the feature on, `scanInbox` gets `transcriptRoots` (`[]` when off: the scan takes no new branch). A note whose well-formed block links to a file inside a root has that file as a `transcript` attachment: digest, size and exclusion judged like an audio file, and the capture waits while the file has not arrived. `processOne` reads the file's bytes (checked against the digest), refuses anything but segment lines, and uses the lines as machine text **with no provider call**. The entry records `segmented: true`; only then does `spokenTasks` look past the time span and speaker (`remind me to…` after `Louis:` is a task), and only then does `usableText` take the Plaud block out of the word count and the tagging prompt. The note stays held out of the sweep until Accept (`sweepRunPolicy`); Accept writes the found tasks once into the note; the sweep reads the note after that. **Exactly once.**
+With the feature on, `scanInbox` gets `transcriptRoots` (`[]` when off: the scan takes no new branch). A note whose well-formed block links to a file inside a root has that file as a `transcript` attachment: digest, size and exclusion judged like an audio file, and the capture waits while the file has not arrived. `processOne` reads the file's bytes (checked against the digest), refuses anything but segment lines, and uses the lines as machine text **with no provider call**. The entry records `segmented: true`; only then does `spokenTasks` look past the time span and speaker (`remind me to…` after `Owen:` is a task), and only then does `usableText` take the Plaud block out of the word count and the tagging prompt. The note stays held out of the sweep until Accept (`sweepRunPolicy`); Accept writes the found tasks once into the note; the sweep reads the note after that. **Exactly once.**
 
 Turning the feature off with transcript-backed captures in flight: review and Accept refuse (`capture-plaud-off`), the next scan (no transcript root) gives a different fingerprint, and the note is read again without the transcript. Turning it back on reverses it the same way.
 

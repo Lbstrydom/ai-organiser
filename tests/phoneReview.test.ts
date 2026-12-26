@@ -182,7 +182,7 @@ describe('one task for one action', () => {
 
     it('two times "Give it an id" at the same moment on the same words: two ids', async () => {
         const { pc } = await pair();
-        pc.put(MEETING_PATH, `${meetingText()}\n### Louis\n- [ ] Call back\n- [ ] Call back\n`);
+        pc.put(MEETING_PATH, `${meetingText()}\n### Owen\n- [ ] Call back\n- [ ] Call back\n`);
         await Promise.all([pc.service.giveId(MEETING_PATH, 'Call back'), pc.service.giveId(MEETING_PATH, 'Call back')]);
         const ids = [...pc.disk.get(MEETING_PATH)!.matchAll(/Call back \^(\S+)/g)].map((m) => m[1]);
         expect(new Set(ids).size).toBe(2);

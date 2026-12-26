@@ -17,9 +17,9 @@ describe('the notes file format', () => {
     });
 
     it('reads back what it writes, entry for entry', () => {
-        const entries = ['The board wants numbers before Christmas.', 'Kenneth said · the plan is fine'].map((t) => makeEntry('2026-12-18', t)!);
+        const entries = ['The board wants numbers before Christmas.', 'Marek said · the plan is fine'].map((t) => makeEntry('2026-12-18', t)!);
         const text = renderMyNotes({ meetingId: ID, entries });
-        expect(text).toBe(`---\naio-notes-of: ${ID}\n---\n\n- 2026-12-18 · The board wants numbers before Christmas. ^${entries[0].id}\n- 2026-12-18 · Kenneth said · the plan is fine ^${entries[1].id}\n`);
+        expect(text).toBe(`---\naio-notes-of: ${ID}\n---\n\n- 2026-12-18 · The board wants numbers before Christmas. ^${entries[0].id}\n- 2026-12-18 · Marek said · the plan is fine ^${entries[1].id}\n`);
         expect(parseMyNotes(text)).toEqual({ meetingId: ID, entries });
     });
 

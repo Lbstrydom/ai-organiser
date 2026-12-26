@@ -18,7 +18,7 @@ const glance: Glance = {
 };
 const content: NoteContent = {
     kind: 'meeting', glance,
-    actions: [{ text: 'Check 9L32 capacity', owner: 'Louis', due: '2026-12-20', at: '07:00' }, { text: 'Update the group', owner: 'Trevor' }],
+    actions: [{ text: 'Check 9L32 capacity', owner: 'Owen', due: '2026-12-20', at: '07:00' }, { text: 'Update the group', owner: 'Trevor' }],
     minutes: '## Discussion\n\n- [ ] item\n- point', title: 'Bolivia power review',
 };
 const ids = (): (() => string) => { let i = 0; return () => `id${String(i++).padStart(4, '0')}`; };
@@ -32,7 +32,7 @@ describe('classic meeting summary (frozen)', () => {
         expect(renderGlance({ keyFacts: [], options: [], nextSteps: [] }, 'w2')).toBe(golden.empty);
     });
     it('a whole classic note body renders exactly as before', () => {
-        expect(renderNoteBody(content, { writeId: 'w3', myNames: ['Louis'], newId: ids(), transcriptPath: 'Inbox/x transcript.md' })).toBe(golden.body);
+        expect(renderNoteBody(content, { writeId: 'w3', myNames: ['Owen'], newId: ids(), transcriptPath: 'Inbox/x transcript.md' })).toBe(golden.body);
     });
     it('classic is the default, and anything but an explicit sections choice migrates to classic', () => {
         expect(DEFAULT_SETTINGS.meetingSummaryStyle).toBe('classic');

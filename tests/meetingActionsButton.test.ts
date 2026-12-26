@@ -10,7 +10,7 @@ import { en } from '../src/i18n/en';
 import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, reviewButtonLine, type ActionsButtonDeps } from '../src/ui/meetingActionsButton';
 
 const FM = '---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\naio-actions: pending\n---\n';
-const NOTE = `${FM}Intro\n\n## Actions\n\n### Louis\n- [ ] Call the bank ^aio-abc123\n`;
+const NOTE = `${FM}Intro\n\n## Actions\n\n### Owen\n- [ ] Call the bank ^aio-abc123\n`;
 const CLS = '.ai-organiser-meeting-review-button';
 const deps = (active = true) => ({ active: () => active, label: () => 'Review actions', open: vi.fn<(notePath: string) => void>() });
 

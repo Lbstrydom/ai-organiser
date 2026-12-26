@@ -10,7 +10,7 @@
  *  - Stage A, rehearsal (the control and four invented meetings, no vault; EXEC_TRIAL_SET=control for the control alone):
  *      EXEC_TRIAL=1 EXEC_TRIAL_ROOT="C:/tmp/exec-layout-trial" npx vitest run tests/trials/execLayoutTrial.test.ts
  *  - Stage A, the vault notes listed in <root>/notes.json (vault-relative paths), the control first:
- *      EXEC_TRIAL=1 EXEC_TRIAL_VAULT="C:/obsidian/Second Brain" EXEC_TRIAL_ROOT="C:/tmp/exec-layout-trial" EXEC_TRIAL_MY_NAMES="Louis Strydom,Louis" npx vitest run tests/trials/execLayoutTrial.test.ts
+ *      EXEC_TRIAL=1 EXEC_TRIAL_VAULT="C:/obsidian/Second Brain" EXEC_TRIAL_ROOT="C:/tmp/exec-layout-trial" EXEC_TRIAL_MY_NAMES="Owen Strand,Owen" npx vitest run tests/trials/execLayoutTrial.test.ts
  *  - Stage B (model calls through the running Obsidian's own provider, over CDP; only after the owner's approval in chat): the Stage A
  *    vault command plus EXEC_TRIAL_STAGE_B=1 EXEC_TRIAL_APPROVED=5 EXEC_TRIAL_CDP_PORT=9222 (and, after an interrupted attempt the owner
  *    approved again, EXEC_TRIAL_REDISPATCH=<meeting id>). At most 5 dispatched attempts per epoch, retries included.
@@ -69,7 +69,7 @@ function rehearsal(fs: TrialFs, over: Partial<RunOptions> & { files?: string[]; 
     return {
         reader, fs, mode: 'rehearsal', budget: BUDGET, now: clock(),
         writer: new OutputWriter(fs, ROOT, { sources: () => reader.sources() }),
-        meetings: () => names.map((n) => fixtureMeeting(reader, fixture(n), n === 'control.json' ? fixture(over.reply ?? 'control-reply.json') : null, ['Louis'])),
+        meetings: () => names.map((n) => fixtureMeeting(reader, fixture(n), n === 'control.json' ? fixture(over.reply ?? 'control-reply.json') : null, ['Owen'])),
         ...over,
     };
 }
@@ -171,13 +171,13 @@ describe('where the trial may read and write', () => {
         fs.writeText(P.join(plugin, 'plaud-processing', `${legal.id}.json`), JSON.stringify(legal.sidecar));
         fs.writeText(P.join(plugin, 'data.json'), '{"secret":1}');
         const reader = new SourceReader(fs, [vault]);
-        const m = vaultMeeting(reader, vault, plugin, 'Meetings/Legal.md', ['Louis']);
+        const m = vaultMeeting(reader, vault, plugin, 'Meetings/Legal.md', ['Owen']);
         expect(m.source).toBe('legacy');
         expect(m.approximate).toBe(true);
         expect(m.input.rows.map((r) => r.kind)).toEqual(['action', 'action', 'action', 'action', 'action', 'decision', 'inform-point']);
         expect(reader.sources().map((s) => P.basename(s)).sort()).toEqual([`${legal.id}.json`, `${legal.id}.record.json`, 'Legal.md'].sort());
         fs.writeText(P.join(vault, 'Meetings/Later.md'), note.replace('2026-11-22', NEVER_RECORDED));
-        expect(() => vaultMeeting(new SourceReader(fs, [vault]), vault, plugin, 'Meetings/Later.md', ['Louis'])).toThrow(/never reads/);
+        expect(() => vaultMeeting(new SourceReader(fs, [vault]), vault, plugin, 'Meetings/Later.md', ['Owen'])).toThrow(/never reads/);
     });
 });
 

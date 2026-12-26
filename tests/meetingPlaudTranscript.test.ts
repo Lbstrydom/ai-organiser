@@ -23,7 +23,7 @@ const entry = (over: Partial<JournalEntry> = {}): JournalEntry => ({
     plaudId: 'f_s_aaaaaaaa', meetingId: ID, kind: 'meeting', kindSource: 'guessed', notePath: 'Inbox/m.md', audioPath: 'a.mp3', audioSha256: 'audio',
     stage: 'queued', attempts: 0, at: '2026-01-01T00:00:00.000Z', ...over,
 });
-const PLAUD: TranscriptLine[] = [{ at: 1, speaker: 'Louis', text: 'Monday then.' }, { at: 13, speaker: 'Speaker 2', text: 'Fine.' }];
+const PLAUD: TranscriptLine[] = [{ at: 1, speaker: 'Owen', text: 'Monday then.' }, { at: 13, speaker: 'Speaker 2', text: 'Fine.' }];
 
 interface World { p: TranscribePorts; calls: string[]; saved: JournalEntry[]; files: Map<string, string>; failSaveAt: number }
 function world(over: Partial<TranscribePorts> = {}): World {
@@ -54,15 +54,15 @@ const run = (w: World, e = entry(), signal = new AbortController().signal) => tr
 
 describe('reading Plaud segments', () => {
     it('keeps the names set in Plaud and its generic labels, with the start time', () => {
-        expect(plaudTranscriptLines(['[00:01 - 00:13] Louis: Yeah, Monday: really.', '[00:13 - 00:16] Speaker 2: No.', '[100:05 - 100:09] Jan van der Berg: Bye.'])).toEqual([
-            { at: 1, speaker: 'Louis', text: 'Yeah, Monday: really.' },
+        expect(plaudTranscriptLines(['[00:01 - 00:13] Owen: Yeah, Monday: really.', '[00:13 - 00:16] Speaker 2: No.', '[100:05 - 100:09] Jan van der Berg: Bye.'])).toEqual([
+            { at: 1, speaker: 'Owen', text: 'Yeah, Monday: really.' },
             { at: 13, speaker: 'Speaker 2', text: 'No.' },
             { at: 6005, speaker: 'Jan van der Berg', text: 'Bye.' },
         ]);
     });
     it('keeps a lower-case name that is used more than once, and leaves one-off speech as text', () => {
-        const out = plaudTranscriptLines(['[00:01 - 00:02] louis: one', '[00:03 - 00:04] louis: two', '[00:05 - 00:06] so the plan is: wait']);
-        expect(out).toEqual([{ at: 1, speaker: 'louis', text: 'one' }, { at: 3, speaker: 'louis', text: 'two' }, { at: 5, text: 'so the plan is: wait' }]);
+        const out = plaudTranscriptLines(['[00:01 - 00:02] owen: one', '[00:03 - 00:04] owen: two', '[00:05 - 00:06] so the plan is: wait']);
+        expect(out).toEqual([{ at: 1, speaker: 'owen', text: 'one' }, { at: 3, speaker: 'owen', text: 'two' }, { at: 5, text: 'so the plan is: wait' }]);
     });
     it('reads a transcript without speakers as plain text', () => {
         expect(plaudTranscriptLines(['[00:01 - 00:02] hello', '[00:03 - 00:04] Reminder: call Bob', '[00:05 - 00:06] at 10:30 then'])).toEqual([
@@ -73,8 +73,8 @@ describe('reading Plaud segments', () => {
     });
     it('gives null when nothing was said or a line is not a segment', () => {
         expect(plaudTranscriptLines([])).toBeNull();
-        expect(plaudTranscriptLines(['[00:01 - 00:02] Louis: '])).toBeNull();
-        expect(plaudTranscriptLines(['[00:01 - 00:02] Louis: hi', 'and more'])).toBeNull();
+        expect(plaudTranscriptLines(['[00:01 - 00:02] Owen: '])).toBeNull();
+        expect(plaudTranscriptLines(['[00:01 - 00:02] Owen: hi', 'and more'])).toBeNull();
     });
     it('shows markup as text, and the file reads back as the same lines', () => {
         const lines = plaudTranscriptLines(['[00:01 - 00:02] Ann (Guest): see <img src=x> ![[secret]]', '[61:01 - 61:02] **Bob: odd', '[61:03 - 61:04] plain']);
@@ -82,19 +82,19 @@ describe('reading Plaud segments', () => {
         expect(parseTranscriptFile(renderTranscriptFile(ID, 'op', lines ?? []))?.lines).toEqual(lines);
     });
     it('a time no recording can have is refused, never a number that cannot be written back', () => {
-        const huge = `[00:01 - 00:02] Louis: hi\n[${'9'.repeat(309)}:00 - ${'9'.repeat(309)}:05] Louis: bye`;
+        const huge = `[00:01 - 00:02] Owen: hi\n[${'9'.repeat(309)}:00 - ${'9'.repeat(309)}:05] Owen: bye`;
         expect(plaudTranscriptLines(huge.split('\n'))).toBeNull();
         expect(parseTranscript(`Transcript: T\n\n${huge}\n`).ok).toBe(false);
-        const longest = plaudTranscriptLines(['[9999:58 - 9999:59] Louis: bye']) ?? [];
+        const longest = plaudTranscriptLines(['[9999:58 - 9999:59] Owen: bye']) ?? [];
         expect(parseTranscriptFile(renderTranscriptFile(ID, 'op', longest))?.lines).toEqual(longest);
     });
-    it.each(['[00:99 - 01:99] Louis: hi', '[00:01 - 99:60] Louis: hi', '[01:60:00 - 01:60:05] Louis: hi', '[00:09 - 00:01] Louis: hi'])('%s is not a time range, so nothing is used', (line) => {
-        expect(plaudTranscriptLines(['[00:01 - 00:02] Louis: hi', line])).toBeNull();
+    it.each(['[00:99 - 01:99] Owen: hi', '[00:01 - 99:60] Owen: hi', '[01:60:00 - 01:60:05] Owen: hi', '[00:09 - 00:01] Owen: hi'])('%s is not a time range, so nothing is used', (line) => {
+        expect(plaudTranscriptLines(['[00:01 - 00:02] Owen: hi', line])).toBeNull();
     });
     it('the whole grammar accepts minutes past 99, as the tool prints a long recording', () => {
         const r = parseTranscript('Transcript: T\n\n[99:58 - 100:05] A: x\n[1000:05 - 1000:09] A: remind me to call Bob\n');
         expect(r.ok && r.value.lines).toHaveLength(2);
-        expect(spokenTasks('[1000:05 - 1000:09] Louis: remind me to call Bob', { segmentPrefix: true }).map((t) => t.text)).toEqual(spokenTasks('[10:05 - 10:09] Louis: remind me to call Bob', { segmentPrefix: true }).map((t) => t.text));
+        expect(spokenTasks('[1000:05 - 1000:09] Owen: remind me to call Bob', { segmentPrefix: true }).map((t) => t.text)).toEqual(spokenTasks('[10:05 - 10:09] Owen: remind me to call Bob', { segmentPrefix: true }).map((t) => t.text));
     });
 });
 
@@ -107,7 +107,7 @@ describe('the Plaud transcript source', () => {
         expect(log.join()).toContain(code);
     });
     it('one that stops well before the end of the recording is not used, as Plaud may still be at work on it', async () => {
-        const segments = ['[00:01 - 10:00] Louis: hi'];
+        const segments = ['[00:01 - 10:00] Owen: hi'];
         expect(coversRecording(segments, 600)).toBe(true);
         expect(coversRecording(segments, 720)).toBe(true);
         expect(coversRecording(segments, 750)).toBe(true);
@@ -117,21 +117,21 @@ describe('the Plaud transcript source', () => {
         expect(await source(entry(), never)).toEqual({ ok: false, error: 'plaud-transcript-incomplete' });
     });
     it('one that ends well after the recording does is not used either', async () => {
-        expect(coversRecording(['[00:00 - 9999:59] Louis: hi'], 3600)).toBe(false);
-        expect(coversRecording(['[00:00 - 60:30] Louis: hi'], 3600)).toBe(true);
-        const source = plaudTranscriptSource({ durationSec: () => 3600, fetch: () => Promise.resolve(ok(['[00:00 - 9999:59] Louis: hi'])), log: () => undefined });
+        expect(coversRecording(['[00:00 - 9999:59] Owen: hi'], 3600)).toBe(false);
+        expect(coversRecording(['[00:00 - 60:30] Owen: hi'], 3600)).toBe(true);
+        const source = plaudTranscriptSource({ durationSec: () => 3600, fetch: () => Promise.resolve(ok(['[00:00 - 9999:59] Owen: hi'])), log: () => undefined });
         expect(await source(entry(), never)).toEqual({ ok: false, error: 'plaud-transcript-incomplete' });
     });
     it('a throw is an error; a failure to remember the names does not lose the transcript', async () => {
         expect(await plaudTranscriptSource({ durationSec: () => null, fetch: () => Promise.reject(new Error('boom')), log: () => undefined })(entry(), never)).toEqual({ ok: false, error: 'plaud-cli-failed' });
-        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => Promise.resolve(ok(['[00:01 - 00:02] Louis: hi'])), remember: () => Promise.reject(new Error('disk')), log: () => undefined });
-        expect(await source(entry(), never)).toEqual(ok([{ at: 1, speaker: 'Louis', text: 'hi' }]));
+        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => Promise.resolve(ok(['[00:01 - 00:02] Owen: hi'])), remember: () => Promise.reject(new Error('disk')), log: () => undefined });
+        expect(await source(entry(), never)).toEqual(ok([{ at: 1, speaker: 'Owen', text: 'hi' }]));
     });
     it('asks for one recording at a time, and not at all once cancelled', async () => {
         let live = 0; let most = 0; let asked = 0;
         const source = plaudTranscriptSource({
             durationSec: () => null,
-            fetch: async () => { asked++; live++; most = Math.max(most, live); await new Promise((r) => setTimeout(r, 5)); live--; return ok(['[00:01 - 00:02] Louis: hi']); },
+            fetch: async () => { asked++; live++; most = Math.max(most, live); await new Promise((r) => setTimeout(r, 5)); live--; return ok(['[00:01 - 00:02] Owen: hi']); },
             log: () => undefined,
         });
         const gone = new AbortController();
@@ -145,13 +145,13 @@ describe('the Plaud transcript source', () => {
     it('a cancel during the fetch remembers nobody', async () => {
         const ctl = new AbortController();
         let remembered = 0;
-        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => { ctl.abort(); return Promise.resolve(ok(['[00:01 - 00:02] Louis: hi'])); }, remember: () => { remembered++; return Promise.resolve(); }, log: () => undefined });
+        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => { ctl.abort(); return Promise.resolve(ok(['[00:01 - 00:02] Owen: hi'])); }, remember: () => { remembered++; return Promise.resolve(); }, log: () => undefined });
         expect(await source(entry(), ctl.signal)).toEqual({ ok: false, error: 'plaud-cancelled' });
         expect(remembered).toBe(0);
     });
     it('a failed fetch does not block the next one', async () => {
         let n = 0;
-        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => (++n === 1 ? Promise.reject(new Error('boom')) : Promise.resolve(ok(['[00:01 - 00:02] Louis: hi']))), log: () => undefined });
+        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => (++n === 1 ? Promise.reject(new Error('boom')) : Promise.resolve(ok(['[00:01 - 00:02] Owen: hi']))), log: () => undefined });
         const [first, second] = await Promise.all([source(entry(), never), source(entry(), never)]);
         expect([first.ok, second.ok]).toEqual([false, true]);
     });
@@ -253,8 +253,8 @@ describe('speaker naming after reuse', () => {
     });
     it('names only the generic labels', async () => {
         const sent: string[][] = [];
-        const out = await nameSpeakersInLines(PLAUD, ports([{ label: 'Speaker 2', name: 'Thorsten' }, { label: 'Louis', name: 'Bob' }], sent) as never);
-        expect(out.map((l) => l.speaker)).toEqual(['Louis', 'Thorsten (Speaker 2)']);
+        const out = await nameSpeakersInLines(PLAUD, ports([{ label: 'Speaker 2', name: 'Thorsten' }, { label: 'Owen', name: 'Bob' }], sent) as never);
+        expect(out.map((l) => l.speaker)).toEqual(['Owen', 'Thorsten (Speaker 2)']);
         expect(sent).toHaveLength(1);
     });
 });

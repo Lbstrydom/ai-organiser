@@ -37,10 +37,10 @@ import { installObsidianDomShims } from './helpers/obsidianDom';
 
 const t = en.noteChanges;
 const MEETING = '11111111-2222-4333-8444-555555555555';
-const MY = ['Louis Strydom'];
+const MY = ['Owen Strand'];
 const NOTE = [
     '---', `aio-meeting-id: ${MEETING}`, 'aio-note-type: meeting', '---', '', '## Actions', '',
-    '### Louis Strydom', '- [ ] Draft the bonus proposal ^aio-aaaaaa', '',
+    '### Owen Strand', '- [ ] Draft the bonus proposal ^aio-aaaaaa', '',
     '### Unassigned', '- [ ] Send the deck ^aio-cccccc', '',
 ].join('\n');
 
@@ -55,7 +55,7 @@ function world(reply: object, sent: string[] = []): World {
         llmAllowed: async () => ok(undefined),
         ask: async () => { w.asked++; return w.readError ? { ok: false, error: w.readError } : ok(w.reply); },
         meeting: () => ({ meetingId: MEETING, transcriptPath: 'T/board.md', day: '2026-12-18' }),
-        people: () => ({ attendees: ['Kenneth Engblom', 'Anna Berg', 'Anna Smit'], known: [] }),
+        people: () => ({ attendees: ['Marek Dahl', 'Anna Berg', 'Anna Smit'], known: [] }),
         myNames: () => MY,
         statuses: async () => ok(new Map(w.statuses)),
         guarded: async (_m, _checks, body) => body(async (items) => (w.decideError ? { ok: false, error: w.decideError } : ok(items.map((i) => ({ blockId: i.blockId, rev: 1, fingerprint: 'f' }))))),
@@ -108,19 +108,19 @@ describe('the window', () => {
     });
 
     it('Ctrl+Enter reads, an accepted owner change moves the action, and nothing else is offered for it', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
-        await open(w, 'Kenneth owns the bonus proposal not me');
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
+        await open(w, 'Marek owns the bonus proposal not me');
         expect(w.asked).toBe(1);
         const [card] = cards(t.changesGroup);
         expect(card.textContent).toMatch(/bonus/i);
-        expect(card.textContent).toMatch(/Kenneth/);
+        expect(card.textContent).toMatch(/Marek/);
         // Undecided: Save says so, and is off while nothing is accepted.
         expect(button('Save (1 not decided)').disabled).toBe(true);
         button(t.accept, card).click();
         expect(button(t.save).disabled).toBe(false);
         button(t.save).click();
         await flush();
-        expect(parseMeetingActions(w.note, MY, false).lines.find((l) => l.blockId === 'aio-aaaaaa')?.heading).toBe('Kenneth Engblom');
+        expect(parseMeetingActions(w.note, MY, false).lines.find((l) => l.blockId === 'aio-aaaaaa')?.heading).toBe('Marek Dahl');
         expect(text()).toContain('Saved 1 change to the note.');
         expect(button(t.close)).toBeTruthy();
     });
@@ -183,13 +183,13 @@ describe('the window', () => {
         const fin = finalizeBrief(NOTE.replace('aio-note-type: meeting\n', 'aio-note-type: meeting\naio-layout: brief\n')
             .replace('## Actions\n', '<!-- aio:meeting-glance layout=brief write=w1 -->\n## Bottom line\n\n- x\n\n## Decided\n\n- The bonus is paid\n<!-- /aio:meeting-glance -->\n\n## Next steps\n'), made.value, MY);
         if (!fin.ok) throw new Error(fin.error);
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: ['Kenneth said yes'] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: ['Marek said yes'] });
         w.note = fin.value.replace(/^(- Your move: .*)$/m, '$1\n- My own line');
         expect(w.note).toContain('- My own line');
         w.store = ok(withStoredBrief(null, MEETING, 'w1', made.value));
         w.notesError = 'meeting-notes-write-failed';
         const save = vi.spyOn(w.service, 'save');
-        await open(w, 'Kenneth owns the bonus proposal, not me');
+        await open(w, 'Marek owns the bonus proposal, not me');
         button(t.accept, cards(t.changesGroup)[0]).click();
         button(t.accept, cards(t.notesGroup)[0]).click();
         button(t.save).click();
@@ -220,9 +220,9 @@ describe('the window', () => {
     it('a failed read keeps the text, says what to do and gives the box the focus again', async () => {
         const w = world({});
         w.readError = 'meeting-changes-read-failed';
-        await open(w, 'Kenneth owns it');
+        await open(w, 'Marek owns it');
         expect(document.querySelector('[role=alert]')?.textContent).toContain(en.guidance['meeting-changes-read-failed'].message);
-        expect(box().value).toBe('Kenneth owns it');
+        expect(box().value).toBe('Marek owns it');
         expect(document.activeElement).toBe(box());
     });
 
@@ -244,17 +244,17 @@ describe('the window', () => {
 
 describe('a save that wrote part of its operation (M8, M14, L1)', () => {
     it('holds that one operation: the cards and a new reading are locked, and only Try again or Close is offered', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: ['A memory'] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: ['A memory'] });
         const prepare = vi.spyOn(w.service, 'prepare');
         const save = vi.spyOn(w.service, 'save');
-        await open(w, 'Kenneth owns the bonus proposal');
+        await open(w, 'Marek owns the bonus proposal');
         button(t.accept, cards(t.changesGroup)[0]).click();
         button(t.accept, cards(t.notesGroup)[0]).click();
         w.notesError = 'meeting-notes-write-failed';
         button(t.save).click();
         await flush();
         // The note was edited; the notes file was not.
-        expect(parseMeetingActions(w.note, MY, false).lines.find((l) => l.blockId === 'aio-aaaaaa')?.heading).toBe('Kenneth Engblom');
+        expect(parseMeetingActions(w.note, MY, false).lines.find((l) => l.blockId === 'aio-aaaaaa')?.heading).toBe('Marek Dahl');
         expect(text()).toContain(t.partly);
         const footer = buttons(dialog()).filter((b) => b.textContent === t.retry || b.textContent === t.closePartly || b.textContent === t.save);
         expect(footer.map((b) => b.textContent)).toEqual([t.retry, t.closePartly]);
@@ -303,8 +303,8 @@ describe('a save that wrote part of its operation (M8, M14, L1)', () => {
     });
 
     it('a refusal before anything was written leaves the cards free to change', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
-        await open(w, 'Kenneth owns the bonus proposal');
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
+        await open(w, 'Marek owns the bonus proposal');
         button(t.accept, cards(t.changesGroup)[0]).click();
         w.note = NOTE.replace('Draft the bonus proposal', 'Draft the bonus plan');
         button(t.save).click();
@@ -438,7 +438,7 @@ describe('Update this meeting note: the remake in the same window', () => {
         const main = button(t.remakeFromRecording);
         expect(main.disabled).toBe(false);
         expect(hidden(button(t.remakeSummary))).toBe(true);
-        type('Kenneth owns the deck');
+        type('Marek owns the deck');
         expect(main.textContent).toBe(t.read);
         type('  ');
         expect(main.textContent).toBe(t.remakeFromRecording);

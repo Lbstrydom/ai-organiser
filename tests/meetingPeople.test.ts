@@ -48,7 +48,7 @@ describe('file format', () => {
 
     it('is recognised by its name, conflict copies of every service included, and nothing else is', () => {
         const base = 'aio-people-0123456789ab';
-        const yes = ['.md', ' (Conflicted copy PC 202612151200).md', '-DESKTOP-1.md', ' 2.md', " (Louis's conflicted copy 2026-12-15).md", ' (1).md', '.sync-conflict-20261215-120000-ABCDEFG.md'];
+        const yes = ['.md', ' (Conflicted copy PC 202612151200).md', '-DESKTOP-1.md', ' 2.md', " (Owen's conflicted copy 2026-12-15).md", ' (1).md', '.sync-conflict-20261215-120000-ABCDEFG.md'];
         for (const y of yes) { expect(isPeopleFile(`Any/Folder/${base}${y}`)).toBe(true); expect(peopleFileId(`${base}${y}`)).toBe('0123456789ab'); }
         expect(isPeopleFile(`${base.toUpperCase()}.MD`)).toBe(true);
         for (const n of ['aio-people-0123456789abc.md', 'aio-people-012345.md', 'my aio-people-0123456789ab.md', `${base}.txt`, 'aio-people-0123456789ab/Note.md', 'People.md']) expect(isPeopleFile(n)).toBe(false);

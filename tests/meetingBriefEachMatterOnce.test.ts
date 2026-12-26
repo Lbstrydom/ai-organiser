@@ -98,7 +98,7 @@ describe('a bullet that tells one Worth knowing row moves that row to Also discu
         expect(idsOf(b).sort()).toEqual(['D1', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7']);
         expect(new Set(idsOf(b)).size).toBe(8);
         expect(isStoredExecBrief(JSON.parse(JSON.stringify(b)))).toBe(true);
-        expect(renderBriefBody({ kind: 'meeting', layout: 'brief', brief: b, actions: [] }, { writeId: 'w1', myNames: ['Louis'] }).includes(ORDER_ROW)).toBe(true);
+        expect(renderBriefBody({ kind: 'meeting', layout: 'brief', brief: b, actions: [] }, { writeId: 'w1', myNames: ['Owen'] }).includes(ORDER_ROW)).toBe(true);
     });
     it('with room left the row still moves and the figures use the place', () => {
         const rows = base.slice(0, 3);
@@ -146,7 +146,7 @@ describe('a brief already stored', () => {
     it('with its bullet on a Worth knowing row is still valid and renders as before', () => {
         const b = stored();
         expect(isStoredExecBrief(JSON.parse(JSON.stringify(b)))).toBe(true);
-        const out = renderBriefBody({ kind: 'meeting', layout: 'brief', brief: b, actions: [] }, { writeId: 'w1', myNames: ['Louis'] });
+        const out = renderBriefBody({ kind: 'meeting', layout: 'brief', brief: b, actions: [] }, { writeId: 'w1', myNames: ['Owen'] });
         expect(out).toContain(ORDER_ROW);
         expect(out.indexOf('## Worth knowing')).toBeGreaterThan(out.indexOf('## Bottom line'));
     });

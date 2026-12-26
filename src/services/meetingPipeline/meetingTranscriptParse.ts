@@ -3,7 +3,7 @@
  * does not recognise is `meeting-transcript-unreadable` and an export with no spoken line is `meeting-transcript-empty`, never a half
  * transcript that looks complete. Nothing in the file is executed or followed; it is text to show.
  *
- *  - WebVTT (`.vtt`): Teams names the speaker in a voice tag (`<v Louis Strydom>Hello</v>`), Zoom as a `Name: ` prefix on the cue text.
+ *  - WebVTT (`.vtt`): Teams names the speaker in a voice tag (`<v Owen Strand>Hello</v>`), Zoom as a `Name: ` prefix on the cue text.
  *  - Plain text (a Teams or Meet `.docx` read to text, or a `.txt`): Teams writes `Name   0:03` above each turn; Meet writes `Name: text`
  *    lines under `00:05:00` stamp lines.
  *
