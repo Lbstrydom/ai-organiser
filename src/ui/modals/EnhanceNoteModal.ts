@@ -1,7 +1,8 @@
-import { App, Modal, Notice, Setting, setIcon } from 'obsidian';
+import { App, Modal, Notice, Setting } from 'obsidian';
 import { logger } from '../../utils/logger';
 import type AIOrganiserPlugin from '../../main';
 import type { FeatureGatedAction } from '../utils/featureActions';
+import { createChoiceRow } from '../components/ChoiceRow';
 
 export interface EnhanceAction extends FeatureGatedAction {
     id: string;
@@ -29,34 +30,30 @@ export class EnhanceNoteModal extends Modal {
 
         contentEl.createEl('h2', { text: this.plugin.t.modals.enhance.title });
 
-        const actionsContainer = contentEl.createDiv({ cls: 'ai-organiser-enhance-actions' });
+        const actionsContainer = contentEl.createDiv({ cls: 'ai-organiser-choice-list' });
 
-        for (const action of this.actions) {
-            const actionEl = actionsContainer.createDiv({ cls: 'ai-organiser-enhance-action' });
-            const iconEl = actionEl.createEl('span', { cls: 'ai-organiser-enhance-icon' });
-            if (action.icon) {
-                setIcon(iconEl, action.icon);
-            }
-
-            const textEl = actionEl.createDiv({ cls: 'ai-organiser-enhance-text' });
-            textEl.createEl('div', { text: action.label, cls: 'ai-organiser-enhance-label' });
-            textEl.createEl('div', { text: action.description, cls: 'ai-organiser-enhance-desc' });
-
-            actionEl.addEventListener('click', () => { void (async () => {
-                this.close();
-                try {
-                    await action.onClick();
-                } catch (error) {
-                    logger.error('UI', 'Enhance action error:', error);
-                    new Notice(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
-                }
-            })(); });
-        }
+        const rows = this.actions.map(action => createChoiceRow(actionsContainer, {
+            icon: action.icon,
+            title: action.label,
+            description: action.description,
+            onChoose: () => { void this.run(action); },
+        }));
+        window.setTimeout(() => rows[0]?.focus(), 50);
 
         new Setting(contentEl)
             .addButton(btn => btn
                 .setButtonText(this.plugin.t.modals.cancel)
                 .onClick(() => this.close()));
+    }
+
+    private async run(action: EnhanceAction): Promise<void> {
+        this.close();
+        try {
+            await action.onClick();
+        } catch (error) {
+            logger.error('UI', 'Enhance action error:', error);
+            new Notice(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        }
     }
 
     onClose(): void {

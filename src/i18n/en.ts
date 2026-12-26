@@ -2754,6 +2754,7 @@ export const en: Translations = {
             resumeProjectCreate: 'Create',
             resumeProjectCancel: 'Cancel',
             resumeRename: 'Rename',
+            resumeRenameFailed: 'The conversation was not renamed. Try again.',
             resumeRenamePlaceholder: 'Conversation name',
             resumeRenameSave: 'Save',
             resumeRenameCancel: 'Cancel',

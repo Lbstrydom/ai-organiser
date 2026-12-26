@@ -1,5 +1,6 @@
-import { App, Modal, Setting, setIcon, TFolder, TFile } from 'obsidian';
+import { App, Modal, Setting, TFolder, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { createChoiceRow } from '../components/ChoiceRow';
 import { notPeopleFile } from '../../core/peopleFiles';
 
 export type TagScope = 'note' | 'folder' | 'vault';
@@ -13,7 +14,6 @@ interface ScopeOption {
 
 export class TagScopeModal extends Modal {
     private plugin: AIOrganiserPlugin;
-    private selectedScope: TagScope = 'note';
     private onConfirm: (scope: TagScope) => void;
 
     constructor(
@@ -92,12 +92,15 @@ export class TagScopeModal extends Modal {
 
         const optionsContainer = contentEl.createDiv({ cls: 'ai-organiser-scope-options' });
 
+        const rows: HTMLButtonElement[] = [];
         for (const option of options) {
             const disabled =
                 (option.value === 'folder' && !parentFolder) ||
                 (option.value === 'note' && !activeFile);
-            this.renderOptionCard(optionsContainer, option, disabled);
+            rows.push(this.renderOptionCard(optionsContainer, option, disabled));
         }
+        // The keyboard starts on the first choice that can be taken
+        window.setTimeout(() => rows.find(row => !row.disabled)?.focus(), 50);
 
         // Cancel button only (options execute directly on click)
         const buttonContainer = contentEl.createDiv({ cls: 'ai-organiser-scope-buttons' });
@@ -107,29 +110,17 @@ export class TagScopeModal extends Modal {
                 .onClick(() => this.close()));
     }
 
-    private renderOptionCard(container: HTMLElement, option: ScopeOption, disabled = false): void {
-        const selectedCls = option.value === this.selectedScope ? 'selected' : '';
-        const disabledCls = disabled ? 'is-disabled' : '';
-        const card = container.createDiv({
-            cls: `ai-organiser-scope-card ${selectedCls} ${disabledCls}`.trim()
-        });
-        card.dataset.value = option.value;
-
-        // Icon
-        const iconEl = card.createDiv({ cls: 'ai-organiser-scope-card-icon' });
-        setIcon(iconEl, option.icon);
-
-        // Content
-        const contentEl = card.createDiv({ cls: 'ai-organiser-scope-card-content' });
-        contentEl.createDiv({ cls: 'ai-organiser-scope-card-label', text: option.label });
-        contentEl.createDiv({ cls: 'ai-organiser-scope-card-desc', text: option.description });
-
-        if (disabled) return;
-
-        // Click handler - execute immediately (direct manipulation UX)
-        card.addEventListener('click', () => {
-            this.close();
-            this.onConfirm(option.value);
+    private renderOptionCard(container: HTMLElement, option: ScopeOption, disabled = false): HTMLButtonElement {
+        return createChoiceRow(container, {
+            icon: option.icon,
+            title: option.label,
+            description: option.description,
+            disabled,
+            // A choice acts at once
+            onChoose: () => {
+                this.close();
+                this.onConfirm(option.value);
+            },
         });
     }
 
