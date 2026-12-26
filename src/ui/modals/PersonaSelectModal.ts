@@ -3,6 +3,7 @@
  * Allows users to select an AI persona before running AI commands
  */
 
+import { shownStyleName } from '../../utils/styleNames';
 import { App, Modal, Setting, setIcon } from 'obsidian';
 import { Persona } from '../../services/configurationService';
 import { Translations } from '../../i18n/types';
@@ -47,7 +48,7 @@ export class PersonaSelectModal extends Modal {
             });
 
             const headerEl = itemEl.createDiv({ cls: 'ai-organiser-persona-header' });
-            headerEl.createSpan({ text: persona.name, cls: 'ai-organiser-persona-name' });
+            headerEl.createSpan({ text: shownStyleName(persona.name), cls: 'ai-organiser-persona-name' });
 
             if (persona.isDefault) {
                 headerEl.createSpan({ text: 'default', cls: 'ai-organiser-persona-badge' });

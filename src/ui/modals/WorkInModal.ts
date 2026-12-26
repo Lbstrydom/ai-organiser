@@ -1,3 +1,4 @@
+import { shownStyleName } from '../../utils/styleNames';
 import { ButtonComponent, type DropdownComponent, Modal, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { DEFAULT_DETAIL_STRATEGY } from '../../core/constants';
@@ -104,7 +105,7 @@ export class WorkInModal extends Modal {
         pick<WorkPlacement>(t.where, [['add', t.whereAdd], ['append', t.whereAppend], ['cursor', t.whereCursor], ['callout', t.whereCallout], ['merge', t.whereMerge]], choice.placement, (v) => { choice.placement = v; length.setValue(detailOf(choice)); });
         pick<FormatStrategy>(t.form, [['prose', t.formProse], ['bullets', t.formBullets], ['tasks', t.formTasks], ['table', t.formTable]], choice.format, (v) => { choice.format = v; });
         const length = pick<DetailStrategy>(t.length, [['full', t.lengthFull], ['concise', t.lengthConcise], ['summary', t.lengthSummary]], detailOf(choice), (v) => { choice.detail = v; });
-        if (this.personas.length > 1) pick(t.style, this.personas.map((p) => [p.id, p.name] as const), choice.persona.id, (id) => { choice.persona = this.personas.find((p) => p.id === id) ?? choice.persona; });
+        if (this.personas.length > 1) pick(t.style, this.personas.map((p) => [p.id, shownStyleName(p.name)] as const), choice.persona.id, (id) => { choice.persona = this.personas.find((p) => p.id === id) ?? choice.persona; });
         const label = box.createEl('label', { cls: 'ai-organiser-keep-tick' });
         const tick = label.createEl('input', { type: 'checkbox' });
         tick.checked = choice.tags;

@@ -58,6 +58,10 @@ export function exportFlashcards(plugin: AIOrganiserPlugin): void {
         plugin.t,
         visionSupported,
         async (result: FlashcardExportResult) => {
+            // Remembered for the next time; a screenshot sets the style itself
+            plugin.settings.flashcardFormat = result.format.id === 'brainscape' ? 'brainscape' : 'anki';
+            if (result.source !== 'screenshot') plugin.settings.flashcardStyle = result.style;
+            await plugin.saveSettings();
             switch (result.source) {
                 case 'current-note':
                     await handleCurrentNoteSource(plugin, note, result);
@@ -69,7 +73,8 @@ export function exportFlashcards(plugin: AIOrganiserPlugin): void {
                     await handleScreenshotSource(plugin, result);
                     break;
             }
-        }
+        },
+        { format: plugin.settings.flashcardFormat, style: plugin.settings.flashcardStyle }
     ).open();
 }
 

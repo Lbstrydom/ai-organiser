@@ -2,6 +2,7 @@
  * Summarization Settings Section
  */
 
+import { shownStyleName } from '../../utils/styleNames';
 import { Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { BaseSettingSection } from './BaseSettingSection';
@@ -53,7 +54,7 @@ export class SummarizationSettingsSection extends BaseSettingSection {
       .setDesc(t.defaultPersonaDesc || 'Choose the default note-taking style for summaries. You can override this when summarizing.')
       .addDropdown(dropdown => {
         for (const persona of this.personas) {
-          dropdown.addOption(persona.id, `${persona.name} - ${persona.description}`);
+          dropdown.addOption(persona.id, `${shownStyleName(persona.name)} - ${persona.description}`);
         }
         dropdown.setValue(plugin.settings.defaultSummaryPersona || 'student');
         dropdown.onChange(value => {

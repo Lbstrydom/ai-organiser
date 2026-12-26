@@ -6,6 +6,8 @@
  *
  * Offered from the file menu, the editor menu and the command picker, only while Google Tasks export is on.
  */
+import { doneNotice } from '../ui/components/doneNotice';
+import { openTasksSetup } from './inboxSweepCommands';
 import { actionName } from '../core/actionRegistry';
 import { Notice, TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
@@ -48,6 +50,11 @@ export async function runQuickTask(plugin: AIOrganiserPlugin, file: TFile, selec
     const notice = (code: string): void => { new Notice(formatGuidance(describeError(plugin.t, code)), 9000); };
     if (open) return;
     const blocker = quickTaskBlocker(plugin);
+    if (blocker === 'tasks-no-list') {
+        // The one thing that helps is a button away
+        doneNotice(formatGuidance(describeError(plugin.t, blocker)), null, '', () => openTasksSetup(plugin), plugin.t.messages.chooseList);
+        return;
+    }
     if (blocker) { notice(blocker); return; }
     open = true;
     try {

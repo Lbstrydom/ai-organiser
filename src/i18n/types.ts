@@ -1462,6 +1462,8 @@ export interface Translations {
         noMarkdownFilesFound: string;
         noContentToAnalyze: string;
         failedToGenerateTags: string;
+        noFittingTag: string;
+        chooseList: string;
         generateTagsForFolderConfirm: string;
         generateTagsForVaultConfirm: string;
         generateTagsForSelectedConfirm: string;
@@ -2209,7 +2211,6 @@ export interface Translations {
             styleLabel: string;
             styleDesc: string;
             formatLabel: string;
-            formatDesc: string;
             destinationLabel: string;
             destinationDesc: string;
             destinationFile: string;
@@ -3258,6 +3259,8 @@ export interface Translations {
             placeholderNew: string;
             sendButton: string;
             applyButton: string;
+            replaceButton: string;
+            replaced: string;
             copyButton: string;
             discardButton: string;
             noBlockFound: string;
