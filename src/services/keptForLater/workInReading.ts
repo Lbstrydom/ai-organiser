@@ -41,6 +41,11 @@ function reasonOf({ type, isExternal, resolvedFile }: DetectedContent): UnreadRe
     return 'file';
 }
 
+/** A key that cannot be reached is like no key: the captions, the words in the document or the reason do, and the rest is read. */
+const orNone = async <T>(key: Promise<T | null>): Promise<T | null> => {
+    try { return await key; } catch (e) { logger.warn('KeptForLater', 'A key could not be read', e); return null; }
+};
+
 type OnProgress = (name: string, current: number, total: number) => void;
 
 /** Read every link of these things. `cancelled` when the person stopped it or said no to sending; any other error is a text for the person. */
@@ -56,7 +61,7 @@ export async function readKept(plugin: AIOrganiserPlugin, entries: readonly Kept
 async function readAll(plugin: AIOrganiserPlugin, entries: readonly KeptEntry[], file: TFile, onProgress: OnProgress, signal?: AbortSignal): Promise<Result<ReadKept[]>> {
     const targets = entries.map((e) => targetsOf(plugin, e, file));
     const has = (type: DetectedContent['type']): boolean => targets.some((of) => of.some((t) => t.item.type === type));
-    const [videoKey, audio, pdf] = [has('youtube') ? await getYouTubeGeminiApiKey(plugin) : null, has('audio') ? await getAudioTranscriptionApiKey(plugin) : null, has('pdf') ? await getPdfProviderConfig(plugin) : null];
+    const [videoKey, audio, pdf] = [has('youtube') ? await orNone(getYouTubeGeminiApiKey(plugin)) : null, has('audio') ? await orNone(getAudioTranscriptionApiKey(plugin)) : null, has('pdf') ? await orNone(getPdfProviderConfig(plugin)) : null];
     const { provider } = getServiceType(pluginContext(plugin));
     for (const company of new Set([...(provider === 'local' ? [] : [provider]), ...(videoKey ? ['gemini'] : []), ...(audio ? [audio.provider] : []), ...(pdf ? [pdf.provider] : [])])) {
         if (!await ensurePrivacyConsent(plugin, company)) return err('cancelled');

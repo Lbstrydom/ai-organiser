@@ -56,16 +56,15 @@ export interface Addition {
     /** It says something else than the note does at that place. */
     readonly contradicts: boolean;
 }
-const MOST_ADDITIONS = 40;
 
-/** The additions in an answer, only for things that were sent, each with a place that is there. Null when the answer is not in the agreed form. */
+/** The additions in an answer, only for things that were sent, each with a place that is there. None is left out in silence:
+ *  a thing leaves "Kept for later" because of them. Null when the answer is not in the agreed form. */
 export function parseAdditions(answer: string, sent: number, note: string): Addition[] | null {
     const json = tryExtractJson(answer);
     const list = Array.isArray(json) ? json : isRecord(json) ? json.additions : null;
     if (!Array.isArray(list)) return null;
     const out: Addition[] = [];
     for (const a of list as unknown[]) {
-        if (out.length === MOST_ADDITIONS) break;
         if (!isRecord(a) || typeof a.text !== 'string' || !a.text.trim()) continue;
         const item = Number(a.item) - 1;
         if (!Number.isInteger(item) || item < 0 || item >= sent) continue;

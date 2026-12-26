@@ -79,9 +79,15 @@ describe('when something breaks', () => {
         expect(thing.unread.map((u) => u.reason)).toEqual(['page']);
         expect(thing.text).toContain('words of https://b.example/z');
     });
-    it('the keys cannot be reached: a reason in words, not a crash', async () => {
-        m.video.mockRejectedValue(new Error('locked'));
-        await expect(read(plugin(), kept('https://youtu.be/dQw4w9WgXcQ'))).rejects.toThrow(en.modals.workIn.nothingRead);
+    it('the keys cannot be reached: the same as without keys, and the rest is read', async () => {
+        for (const key of [m.video, m.audio, m.pdf]) key.mockRejectedValue(new Error('locked'));
+        const [thing] = await read(plugin(), kept('Mine. https://youtu.be/dQw4w9WgXcQ ![[talk.wav]] ![[report.pdf]] https://a.example/x'));
+        expect(thing.unread.map((u) => u.reason)).toEqual(['audio-key']);
+        expect(thing.read).toHaveLength(3);
+    });
+    it('the question about sending breaks: a reason in words, and nothing is opened', async () => {
+        m.consent.mockRejectedValue(new Error('closed'));
+        await expect(read(plugin())).rejects.toThrow(en.modals.workIn.nothingRead);
         expect(extract).not.toHaveBeenCalled();
     });
 });

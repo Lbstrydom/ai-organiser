@@ -110,10 +110,10 @@ describe('the answer', () => {
         const [a] = parseAdditions(answer({ item: 1, text: '## Kept for later\n\n```\nopen' }), 1, NOTE)!;
         expect(a.text).toBe('#### Kept for later\n\n```\nopen\n```');
     });
-    it('is null in any other form; nothing new is an empty list; at most 40', () => {
+    it('is null in any other form; nothing new is an empty list; none of many is dropped', () => {
         for (const text of ['Here is your note.', '{"note": "x"}', '{"additions": "x"}', '']) expect(parseAdditions(text, 1, NOTE)).toBeNull();
         expect(parseAdditions('{"additions": []}', 1, NOTE)).toEqual([]);
-        expect(parseAdditions(answer(...Array.from({ length: 60 }, () => ({ item: 1, text: 'x' }))), 1, NOTE)).toHaveLength(40);
+        expect(parseAdditions(answer(...Array.from({ length: 60 }, () => ({ item: 1, text: 'x' }))), 1, NOTE)).toHaveLength(60);
     });
     it('a contradiction is a box that names the source', () => {
         expect(additionText({ item: 0, after: null, text: 'Steel.\n\nSays he.', contradicts: true }, entry('The Yard'), '{source} says something else')).toBe('> [!warning] The Yard says something else\n> Steel.\n>\n> Says he.');
