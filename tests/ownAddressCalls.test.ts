@@ -34,6 +34,7 @@ describe('the address a person set is the one that is called', () => {
         ['speech, Gemini', 'gemini', `${GATE}/models/m:generateContent?key=k`, () => new GeminiTtsEngine('k', 'm').synthesizeChunk('hello', 'Charon')],
         ['video, Gemini', 'gemini', `${GATE}/models/gemini-flash-latest:generateContent?key=k`, () => processYouTubeWithGemini({ url: 'https://youtu.be/abcdefghijk', apiKey: 'k', model: 'gemini-flash-latest' }, { mode: 'transcript', prompt: 'p' } as never)],
         ['search, Gemini', 'gemini', `${GATE}/models/m:embedContent?key=k`, () => new GeminiEmbeddingService({ apiKey: 'k', model: 'm' }).generateEmbedding('text')],
+        ['search, Gemini, many at once', 'gemini', `${GATE}/models/m:batchEmbedContents?key=k`, () => new GeminiEmbeddingService({ apiKey: 'k', model: 'm' }).batchGenerateEmbeddings(['a', 'b'])],
         ['narration, Claude', 'claude', `${GATE}/messages`, () => getLlmEnhancementProvider('haiku').enhance({} as never, 'text', 'k', { noteTitle: 'n', chunkIndex: 1, chunkTotal: 1, prevSectionTitle: '', nextSectionTitle: '' } as never)],
         ['narration, Gemini', 'gemini', `${GATE}/models/gemini-flash-latest:generateContent`, () => getLlmEnhancementProvider('gemini').enhance({} as never, 'text', 'k', { noteTitle: 'n', chunkIndex: 1, chunkTotal: 1, prevSectionTitle: '', nextSectionTitle: '' } as never)],
         ['model list, OpenAI', 'openai', `${GATE}/models`, () => fetchLiveModels('openai', 'k')],

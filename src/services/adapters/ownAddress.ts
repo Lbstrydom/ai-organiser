@@ -39,6 +39,7 @@ export function ownAddress(company: OwnAddressCompany, path: string, settings = 
         // Only the path changes: a query that a gateway needs stays.
         const url = new URL(set);
         url.pathname = beside(url.pathname);
+        url.hash = '';
         return url.toString();
     } catch {
         return beside(set); // not a whole address: the call fails as it is, and reaches nobody else

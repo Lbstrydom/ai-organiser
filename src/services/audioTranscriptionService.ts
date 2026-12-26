@@ -324,7 +324,8 @@ function transcriptionApiError(
         : response.text;
     const ownOpenAi = (options.provider === 'openai' || options.provider === 'openai-gpt-audio')
         && ownAddress('openai', '/audio/transcriptions') !== undefined;
-    if (ownOpenAi && [404, 405, 501].includes(response.status)) {
+    // A 404 can also be about the model: that answer speaks for itself.
+    if (ownOpenAi && [404, 405, 501].includes(response.status) && !isModelNotFound(response.status, errorText)) {
         const errorCode = 'ai-address-no-recordings';
         return { success: false, errorCode, error: formatGuidance(getTranslations().guidance[errorCode]) };
     }

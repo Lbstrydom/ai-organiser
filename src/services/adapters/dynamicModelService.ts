@@ -41,7 +41,13 @@ interface CacheEntry {
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-const cache = new Map<AdapterType, CacheEntry>();
+const cache = new Map<string, CacheEntry>();
+
+/** A list belongs to the address it came from. */
+function keyOf(provider: AdapterType): string {
+    const own = provider === 'openai' || provider === 'claude' || provider === 'gemini' ? ownAddress(provider, '') : undefined;
+    return own ? `${provider} ${own}` : provider;
+}
 
 /** Test-only: reset the in-memory cache. */
 export function __resetDynamicModelCache(): void {
@@ -50,7 +56,7 @@ export function __resetDynamicModelCache(): void {
 
 /** Return cached entry (fresh or stale) without fetching. */
 export function getCachedModels(provider: AdapterType): LiveModelInfo[] | null {
-    return cache.get(provider)?.models ?? null;
+    return cache.get(keyOf(provider))?.models ?? null;
 }
 
 /**
@@ -63,7 +69,7 @@ export async function fetchLiveModels(provider: AdapterType, apiKey: string): Pr
         throw new Error(`No live-model fetcher registered for provider: ${provider}`);
     }
     const models = await fetcher(apiKey);
-    cache.set(provider, { models, fetchedAt: Date.now(), source: 'fresh' });
+    cache.set(keyOf(provider), { models, fetchedAt: Date.now(), source: 'fresh' });
     logger.debug('DynamicModels', `Fetched ${models.length} live models for ${provider}`);
     return models;
 }
@@ -81,7 +87,7 @@ export async function getLiveModels(
     apiKey: string,
     options?: { forceRefresh?: boolean },
 ): Promise<LiveModelInfo[]> {
-    const existing = cache.get(provider);
+    const existing = cache.get(keyOf(provider));
     const isFresh = existing && (Date.now() - existing.fetchedAt) < CACHE_TTL_MS;
 
     if (existing && isFresh && !options?.forceRefresh) {
