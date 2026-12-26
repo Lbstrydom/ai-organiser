@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
 import { inAnyFolder } from '../core/protectedPaths';
 import { noteFilingOn } from '../services/filing/filingGate';
+import { recoverAdds } from '../services/filing/addToNote';
 import { addMenuProvider } from '../ui/pluginMenu';
 import { FileNoteModal } from '../ui/modals/FileNoteModal';
 
@@ -19,6 +20,7 @@ export function openFileNote(plugin: AIOrganiserPlugin, path: string, next?: () 
 
 /** Registered only while filing is on at load (a load-time snapshot, like every feature): off adds nothing to the palette. */
 export function registerFilingCommands(plugin: AIOrganiserPlugin): void {
+    plugin.app.workspace.onLayoutReady(() => { void recoverAdds(plugin); });
     plugin.addCommand({
         id: 'file-note',
         name: actionName(plugin.t, 'file-note'),

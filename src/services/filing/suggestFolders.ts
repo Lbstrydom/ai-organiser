@@ -5,7 +5,7 @@
  */
 import { isInsideOrEqual } from '../../core/protectedPaths';
 
-export type SuggestionReason = 'project' | 'earlier' | 'title' | 'similar';
+export type SuggestionReason = 'beside' | 'project' | 'earlier' | 'title' | 'similar';
 
 export interface Suggestion { folder: string; reason: SuggestionReason; /** How many similar notes are there (reason 'similar') */ count?: number }
 
@@ -17,6 +17,8 @@ export function mergeSuggestions(rules: readonly Suggestion[], similar: Readonly
 }
 
 export interface SuggestInput {
+    /** The folder of the note that this one was just added to: the person's own choice, so it comes first */
+    beside?: string;
     title: string;
     /** The folder of the project this note belongs to, when it has one */
     projectFolder: string | null;
@@ -52,6 +54,7 @@ export function suggestFolders(input: SuggestInput): Suggestion[] {
     const add = (folder: string, reason: SuggestionReason): void => {
         if (out.length < 3 && allowed.has(folder) && !out.some((s) => s.folder === folder)) out.push({ folder, reason });
     };
+    if (input.beside) out.push({ folder: input.beside, reason: 'beside' });
     if (input.projectFolder) add(input.projectFolder, 'project');
     const mine = new Set(meaningfulWords(input.title));
     const earlier = [...input.earlier].sort((a, b) => b.mtime - a.mtime);

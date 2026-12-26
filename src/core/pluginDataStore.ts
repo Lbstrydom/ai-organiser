@@ -54,6 +54,7 @@ export const DATA_ONLY_KEYS = [
     'plaud-processing',
     'meeting-actions',
     'meeting-actions-backup',
+    'add-to-note',
 ] as const;
 
 export type DataOnlyKey = (typeof DATA_ONLY_KEYS)[number];

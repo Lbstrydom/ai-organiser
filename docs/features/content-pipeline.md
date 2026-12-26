@@ -271,6 +271,8 @@ A note keeps research beside the person's own thinking: links, files and texts s
 
 **Keep for later** (`add-to-pending-integration`, `KeepForLaterModal`): one window for a text, an address, a file or the marked words, for this note or another one. "This is my next step" writes one `Next: ...` line at the top instead, and replaces the old one only when it is still the one that was shown. The former command ids (`REPLACED_IDS` in `actionRegistry.ts`) still work for a hotkey and are not offered in the palette.
 
+**Add to a note**, in the filing window and the capture review, puts a short capture here too, or a link to a longer one -> [inbox-sweep](inbox-sweep.md).
+
 **Work in what I kept** (`integrate-pending-content`, `src/commands/integrationCommands.ts`):
 1. `WorkInModal`: a tick per kept thing before anything is read or sent, to whom it goes, and the other places, form, length and style folded away.
 2. `readKept` (`services/keptForLater/workInReading.ts`): consent per company, then each link by itself, with a reason for each that could not be read. A note that is only named in a text is not sent.

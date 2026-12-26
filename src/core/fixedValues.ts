@@ -19,6 +19,8 @@ export const FIXED = {
     /** Characters of one note that the inbox sweep reads at once, and the length from which it holds a note back. */
     sweepChars: 12_000,
     sweepHoldChars: 20_000,
+    /** The longest text that "Add to a note" puts into the other note itself; a longer one stays a note and is linked. */
+    shortCaptureChars: 600,
     /** A capture with fewer words is not complete yet. */
     captureWords: 3,
     /** Quiet time after a change before a live pack is written again. */

@@ -34,6 +34,8 @@ describe('planFiling: what the window offers', () => {
         expect(p.archiveFirst).toBe(true);
         expect(p.waitedSince).toBe('2026-11-27');
         expect(planFiling(input({ created: NOW - 20 * DAY })).archiveFirst).toBe(false);
+        // Just added to a note: the folder of that note comes first
+        expect(planFiling(input({ created: NOW - 20 * DAY, later: '2026-12-01', beside: '1 Projects/Boats' })).archiveFirst).toBe(false);
         expect(planFiling(input({ created: NOW - 5 * DAY, later: '2026-12-10' })).archiveFirst).toBe(false);
     });
 

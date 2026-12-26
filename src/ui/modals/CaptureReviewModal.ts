@@ -8,13 +8,17 @@
  * recognition errors are seen first. A note with no audio and no image has nothing to check: Create note is
  * offered at once and writes nothing into it. There is no task extraction here; the sweep owns tasks.
  */
-import { App, ButtonComponent, Modal, Notice } from 'obsidian';
+import { App, ButtonComponent, Modal, Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { CaptureController } from '../../services/captureInbox/captureController';
 import { getEntry, isPlainCapture, suggestionOf } from '../../services/captureInbox/captureJournal';
 import { spokenTasks } from '../../services/captureInbox/spokenTasks';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { listen } from '../utils/domUtils';
+import { addedNotice, chooseNote } from '../addToNoteFlow';
+import { addRefusal, addToNote } from '../../services/filing/addToNote';
+import { noteFilingOn } from '../../services/filing/filingGate';
+import { FileNoteModal } from './FileNoteModal';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
@@ -54,6 +58,8 @@ export class CaptureReviewModal extends Modal {
     }
 
     private draw(): void {
+        // Closed by the work it started
+        if (!this.unsubscribe) return;
         for (const cleanup of this.cleanups) cleanup();
         this.cleanups = [];
         const { contentEl } = this;
@@ -196,6 +202,13 @@ export class CaptureReviewModal extends Modal {
             this.button(contentEl, t.openNewNote, () => this.ctl.openNote(createdPath));
         }
 
+        // Or into a note there is
+        const file = this.app.vault.getAbstractFileByPath(entry.id);
+        if (!needsAccept && file instanceof TFile && addRefusal(this.plugin, file) === null) {
+            this.button(contentEl, this.plugin.t.filing.addButton, () => { if (!this.busy) chooseNote(this.plugin, file, (target) => this.addTo(file, target)); });
+            contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: this.plugin.t.filing.addExplain });
+        }
+
         // 3. Tasks (the existing inbox sweep)
         contentEl.createEl('h3', { text: t.reviewHeadingTasks });
         contentEl.createEl('p', { text: t.sweepExplain });
@@ -232,6 +245,18 @@ export class CaptureReviewModal extends Modal {
         }
 
         this.footer(contentEl, !accepted);
+    }
+
+    private addTo(file: TFile, target: TFile): void {
+        if (!this.unsubscribe) return;
+        this.run(async () => {
+            const r = await addToNote(this.plugin, file, target);
+            if (!r.ok) { new Notice(guidanceMessage(this.plugin, r.error), 10000); return; }
+            this.close();
+            // A long note stays a note: now where it goes
+            if (r.value.kind === 'link' && noteFilingOn(this.plugin.settings)) new FileNoteModal(this.app, this.plugin, file.path, { added: r.value }).open();
+            else addedNotice(this.plugin, r.value);
+        });
     }
 
     /** The tasks found in the machine text as it reads now, with the person's changes. */

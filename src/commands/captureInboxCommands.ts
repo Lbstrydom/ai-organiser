@@ -41,6 +41,7 @@ import { CaptureReviewModal } from '../ui/modals/CaptureReviewModal';
 import { CaptureRunConfirmModal, type RunConfirmResult, type RunEstimate } from '../ui/modals/CaptureRunConfirmModal';
 import { openCaptureInboxSetup } from '../ui/modals/CaptureInboxSetupModal';
 import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
+import { recoverAdds } from '../services/filing/addToNote';
 import { openInboxSweepSetup, runInboxSweep, sweepBlocker } from './inboxSweepCommands';
 
 const corruptStores = new WeakMap<Plugin, CaptureJournalStore>();
@@ -336,6 +337,7 @@ async function start(plugin: AIOrganiserPlugin): Promise<void> {
         ready = true;
         void (async () => {
             await runtime.recoverOnStart();
+            await recoverAdds(plugin);
             if (!captureSetupConfirmed(plugin.settings)) return;
             await runtime.refresh();
             await runtime.runOnce({ trigger: 'auto' });

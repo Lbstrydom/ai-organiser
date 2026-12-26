@@ -108,6 +108,12 @@ describe('scanInbox', () => {
     expect(r.captures[0].missingAttachments).toEqual(['later.m4a']);
   });
 
+  it('leaves a note alone that is marked as processed, also when all existing notes are asked for', async () => {
+    const { p } = port([f('Inbox/a.md'), f('Inbox/b.md')], { 'Inbox/a.md': '---\ncapture-status: processed\n---\nhello world', 'Inbox/b.md': 'capture-status: processed is only text here' });
+    const r = await scanOk(p, deps({ includeExisting: true }));
+    expect([r.captures.map((c) => c.id), r.skipped]).toEqual([['Inbox/b.md'], [{ id: 'Inbox/a.md', reason: 'already-captured' }]]);
+  });
+
   it('skips an already-swept note', async () => {
     const { p } = port([f('Inbox/s.md')], { 'Inbox/s.md': 'swept words here' });
     const r = await scanOk(p, deps({ isSwept: async () => true }));

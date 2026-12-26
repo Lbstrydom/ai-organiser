@@ -51,7 +51,7 @@ function open(entry: CaptureEntry, reach: string | null = null) {
 		organise: vi.fn(async () => 'Areas/Idea.md'),
 		accept: vi.fn(async () => true), openNote: vi.fn(), taskReach: vi.fn(async () => reach),
 	};
-	const modal = new CaptureReviewModal({} as never, plugin, ctl as never, entry.id);
+	const modal = new CaptureReviewModal({ vault: { getAbstractFileByPath: () => null } } as never, plugin, ctl as never, entry.id);
 	modal.open();
 	const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
 	const button = (text: string) => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === text);

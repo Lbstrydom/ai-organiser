@@ -176,8 +176,8 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
         const held = getEntry(snapshot, skip.id);
         if (held) {
             // A kept-out rule that now covers a held capture drops its text at once: nothing excluded stays in data.json.
-            // So does a capture that turned out to be an AI hand-back: it leaves the queue for its own review.
-            if ((skip.reason === 'excluded' || skip.reason === 'handback') && !['processing', 'accept_pending_write', 'accepted', 'organised'].includes(held.state)) {
+            // So does a capture that turned out to be an AI hand-back: it leaves the queue for its own review; and one that was handled elsewhere.
+            if ((skip.reason === 'excluded' || skip.reason === 'handback' || skip.reason === 'already-captured') && !['processing', 'accept_pending_write', 'accepted', 'organised'].includes(held.state)) {
                 hard.push((j) => {
                     const live = getEntry(j, skip.id);
                     if (!live || ['processing', 'accept_pending_write', 'accepted', 'organised'].includes(live.state)) return j;

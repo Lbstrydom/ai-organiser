@@ -10,6 +10,7 @@ import type { ProcessItem } from '../process/processProjection';
 import { startsWithDate } from '../../utils/dateInTitle';
 import { LATER_KEY, isDue, isSetAside, nextDueAt, writtenDay } from './laterDate';
 import type { DueNote } from '../rhythm/backToday';
+import { isHandled } from './handledNote';
 
 /** A note carrying one of these belongs to a meeting or a recording: it is filed with its meeting, never as a plain note. */
 export const COMPANION_KEYS: readonly string[] = ['aio-meeting-id', 'aio-transcript-of', 'aio-added-transcript-of', 'aio-notes-of', 'plaud-id'];
@@ -54,9 +55,9 @@ export interface ScanOptions {
     excluded: (path: string) => boolean;
 }
 
-/** A plain note waiting in the inbox: not a people file, not in a left-out folder, no hand-back, nothing another owner already lists, no meeting or recording companion key. */
+/** A plain note waiting in the inbox: not a people file, not in a left-out folder, no hand-back, not marked as handled, nothing another owner already lists, no meeting or recording companion key. */
 export function isPlainInboxNote(f: ScanFile, inInbox: (path: string) => boolean, o: Pick<ScanOptions, 'claimed' | 'excluded'>): boolean {
-    if (isPeopleFile(f.path) || o.excluded(f.path) || !inInbox(f.path) || f.hasHandoff || o.claimed.has(f.path)) return false;
+    if (isPeopleFile(f.path) || o.excluded(f.path) || !inInbox(f.path) || f.hasHandoff || o.claimed.has(f.path) || isHandled(f.frontmatter)) return false;
     return !COMPANION_KEYS.some((k) => f.frontmatter?.[k] !== undefined);
 }
 

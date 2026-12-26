@@ -15,7 +15,8 @@ import { computeFingerprint } from './enrichmentBlock';
 import { classifyByExtension, extensionOf, isKnownUnsupportedMedia, type AttachmentKind } from './mediaSignature';
 import { linkTargetPath, readPlaudBlock } from '../plaudImport/plaudBlock';
 import { pathExclusion } from './capturePolicy';
-import type { CaptureConfig, CaptureJournal, SkipReason } from './captureTypes';
+import { CAPTURE_STATUS_PROCESSED, type CaptureConfig, type CaptureJournal, type SkipReason } from './captureTypes';
+import { readCaptureStatus } from './frontmatterKey';
 import { hasMeetingClaim } from '../meetingPipeline/meetingClaim';
 
 /** The file is not in the vault (any more). Distinct from a read that failed: a gone file is a settled fact, a failed read may pass. */
@@ -192,6 +193,11 @@ async function scan(port: CaptureVaultPort, deps: ScanDeps): Promise<ScanOutcome
         for (const path of refs.resolved) referenced.add(path);
         if (exclusionReason(id, text, policy)) {
             skip(id, 'excluded');
+            continue;
+        }
+        // Handled already, here or on another computer: it is not a new capture.
+        if (readCaptureStatus(text) === CAPTURE_STATUS_PROCESSED) {
+            skip(id, 'already-captured');
             continue;
         }
         // Accepting a hand-back as a capture would change its text, and so its hand-back id and item ids: a later review
