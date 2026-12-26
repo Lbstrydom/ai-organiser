@@ -20,11 +20,10 @@ export type NoteSteps = (note: NoteMutation, snap: EditSnapshot) => NoteMutation
 export const withTextBelow = (t: Translations, before: string, said: string): string => (mainEnd(before)?.after ? `${said}. ${t.messages.textBelowKept}` : said);
 
 /**
- * Say where the text went, with Undo: the note goes back to `before`, unless it was changed since (then nothing is
- * touched, and the write seam says so).
+ * Say where the text went, with Undo: the note goes back to `before`. Changed since `after`, it is not touched, and
+ * the write seam says so.
  */
-export async function offerUndo(plugin: AIOrganiserPlugin, into: NoteTarget, before: string, said: string): Promise<void> {
-    const after = await textOf(plugin, into);
+export function offerUndo(plugin: AIOrganiserPlugin, into: NoteTarget, before: string, after: string, said: string): void {
     if (after === before) { new Notice(said, 3000); return; }
     doneNotice(said, async () => {
         const done = await applyNoteEdit(plugin, { kind: 'full-replace', filePath: into.file.path, baseline: after, nextContent: before }, { review: false });

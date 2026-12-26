@@ -14,6 +14,10 @@ describe('where inserted text lands', () => {
         expect(put(note, at)).toBe('---\ntags: [a]\n---\n# Title\n\nNEW\n\nFirst.\n');
     });
 
+    it('knows empty properties', () => {
+        expect(put('---\n---\n# Title\n\nFirst.\n', 0)).toBe('---\n---\n# Title\n\nNEW\n\nFirst.\n');
+    });
+
     it('keeps a placed cursor', () => {
         expect(put(note, note.length)).toBe('---\ntags: [a]\n---\n# Title\n\nFirst.\n\nNEW\n');
     });
