@@ -186,7 +186,7 @@ export class FlashcardExportModal extends Modal {
             });
 
         // Buttons
-        new Setting(contentEl)
+        const buttons = new Setting(contentEl)
             .addButton(btn => btn
                 .setButtonText(this.t.modals.cancel || 'Cancel')
                 .onClick(() => this.close())
@@ -196,6 +196,7 @@ export class FlashcardExportModal extends Modal {
                 .setCta()
                 .onClick(() => this.submit())
             );
+        buttons.settingEl?.addClass('ai-organiser-flashcard-buttons');
     }
 
     private renderSourceSection(contentEl: HTMLElement): void {
