@@ -1120,7 +1120,7 @@ export class VectorStoreService implements AttachmentConsumer {
         for (const file of this.notesToIndex()) {
             if (isFreed(file.path)) void this.indexNote(file);
             // Its own text did not change, but an attachment in it may be read again.
-            else if (this.settings.indexAttachmentText && Object.keys(this.app.metadataCache?.resolvedLinks[file.path] ?? {}).some(isFreed)) void this.forceReindexNote(file);
+            else if (this.settings.indexAttachmentText && Object.keys(this.app.metadataCache?.resolvedLinks[file.path] ?? {}).some((target) => !target.endsWith('.md') && isFreed(target))) void this.forceReindexNote(file);
         }
     }
 
