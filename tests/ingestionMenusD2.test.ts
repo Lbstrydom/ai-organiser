@@ -36,7 +36,7 @@ proto.addClass = function (this: HTMLElement, c: string) { this.classList.add(c)
 
 const on = (extra: Record<string, unknown> = {}) => ({ ...DEFAULT_SETTINGS, noteFiling: true, sweepInboxFolders: ['Inbox'], featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'capture-inbox': true }, ...extra });
 const filingPlugin = (settings: Record<string, unknown>) => {
-    const plugin = { t: en, settings, addCommand: () => {}, app: {} };
+    const plugin = { t: en, settings, addCommand: () => {}, app: { workspace: { onLayoutReady: () => undefined } } };
     registerFilingCommands(plugin as never);
     return plugin;
 };

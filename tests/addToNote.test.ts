@@ -233,6 +233,12 @@ describe('Obsidian stops', () => {
         await settle();
         expect([d.waits, d.records]).toEqual([false, []]);
     });
+    it('renamed, and not read by Obsidian yet: still found', async () => {
+        await half(); d.text.set('Ships.md', d.text.get(TO)!); d.text.delete(TO); d.writes = Infinity;
+        const c = d.start(); (c.plugin as { app: { metadataCache: { getFileCache: unknown } } }).app.metadataCache.getFileCache = () => null;
+        await recoverAdds(c.plugin);
+        expect([d.waits, d.records]).toEqual([false, []]);
+    });
     it('two notes with the entry, a deleted note, or a changed inbox note: it goes on waiting', async () => {
         await half(); const disk = d.text.get(TO)!;
         d.text.set('A.md', disk); d.text.set('B.md', disk); d.text.delete(TO); await settle();
@@ -266,13 +272,13 @@ describe('Obsidian stops', () => {
     });
     it('added again while an Undo could not be finished: the new one counts', async () => {
         const c = d.start(); const a = await added(c);
-        d.data[ADD_TO_NOTE_DATA_KEY] = [{ v: 1, kind: 'undo', id: 'old', device: d.device, startedAt: 1, capture: IN, target: TO, source: a.receipt.source, had: false, before: await hash(WORDS), after: await hash(d.text.get(IN)!), captureBefore: WORDS, journalBefore: {} }, { v: 9 }];
+        d.data[ADD_TO_NOTE_DATA_KEY] = [{ v: 1, kind: 'undo', id: 'old', device: d.device, startedAt: 1, capture: IN, target: TO, source: a.receipt.source, had: false, before: await hash(WORDS), after: await hash(d.text.get(IN)!), captureBefore: WORDS, journalBefore: {} }, { v: 9, device: d.device, capture: IN }];
         const other = d.start({ noteFiling: false, featureFlags: { 'capture-inbox': false } });
         // Off: the open record stays as it is
         expect((await addToNote(other.plugin, other.file(IN), other.file(TO))).ok).toBe(false);
         expect([d.records.length, d.waits]).toEqual([2, false]);
         const next = d.start(); await added(next); await settle();
-        expect([d.kept, d.waits, d.records]).toEqual([[WORDS], false, [{ v: 9 }]]);
+        expect([d.kept, d.waits, d.records]).toEqual([[WORDS], false, [{ v: 9, device: d.device, capture: IN }]]);
     });
     it('something else under its name in the data file is left alone, and nothing is written', async () => {
         d.data[ADD_TO_NOTE_DATA_KEY] = 'x';
@@ -302,6 +308,11 @@ describe('a long one', () => {
         expect((await undoAdd(c.plugin, a)).ok).toBe(true);
         expect(entriesOf(d.text.get(TO)!)).toEqual([]);
         expect(d.text.get(TO)).toContain('We build a boat.');
+    });
+    it('the link goes also when the note itself is in the trash', async () => {
+        d.text.set(IN, LONG);
+        const c = d.start(); const a = await added(c); c.remove(IN);
+        expect([(await undoAdd(c.plugin, a)).ok, d.text.get(TO)]).toEqual([true, NOTE]);
     });
     it('Undo refuses when words were typed under the link', async () => {
         d.text.set(IN, LONG);

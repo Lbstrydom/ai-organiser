@@ -799,6 +799,8 @@ export class FileNoteModal extends Modal {
                 // A step that can work in a moment (the note is busy, its date could not be written) is offered again; a name that is taken is not.
                 if (!u.ok && u.error !== 'filing-undo-unavailable') doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), undo, t.undo, undefined, t.next);
                 else if (u.ok && added && !added.had) await takeBack(this.plugin, added, t.undone);
+                // The note stays where it is; its link can still go
+                else if (!u.ok && added && !added.had) doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), () => takeBack(this.plugin, added, t.addUndone), t.addRemoveLink, undefined, t.next);
                 else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
                 refreshProcessViews(this.app);
             };
@@ -850,7 +852,7 @@ export class FileNoteModal extends Modal {
                 // A link to a note in the trash leads nowhere
                 const { added } = this;
                 this.added = null;
-                if (added && !added.had) void undoAdd(this.plugin, added);
+                if (added && !added.had) void undoAdd(this.plugin, added).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 12000); });
                 this.finish();
                 doneNotice(t.trashed, null, '', this.nextIfAny(), t.next);
             });

@@ -4781,6 +4781,7 @@ export interface Translations {
         addedLink: string;
         addedLinkAlready: string;
         addUndone: string;
+        addRemoveLink: string;
         filedLinked: string;
         reasonProject: string;
         reasonEarlier: string;

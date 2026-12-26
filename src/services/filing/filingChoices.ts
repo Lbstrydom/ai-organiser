@@ -43,7 +43,7 @@ export interface FilingPlan {
 export function planFiling(i: PlanInput): FilingPlan {
     const cameBack = i.later !== undefined && !isSetAside(i.later, i.now);
     const old = i.now - i.created > STALE_DAYS * DAY_MS;
-    const archiveFirst = cameBack && old && i.archive !== null;
+    const archiveFirst = cameBack && old && i.archive !== null && !i.beside;
     const d = new Date(i.created);
     const waitedSince = archiveFirst ? isoDay(d) : null;
     return {

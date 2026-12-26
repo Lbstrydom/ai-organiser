@@ -232,7 +232,7 @@ export function undoAdd(plugin: AIOrganiserPlugin, added: Added): Promise<Result
     });
 }
 
-/** The note that holds the entry: where it was, else the one note with its heading that has it (it was renamed). Only notes with that very heading, date included, are opened. */
+/** The note that holds the entry: where it was, else the one note with its heading that has it (it was renamed). Only notes with that very heading, date included, are opened, and those Obsidian has not read yet. */
 async function holder(plugin: AIOrganiserPlugin, rec: AddRecord): Promise<TFile | null> {
     const has = async (f: TFile): Promise<boolean> => findEntry(await readLive(plugin, f), rec.source, () => false) !== null;
     const there = fileAt(plugin, rec.target);
@@ -240,7 +240,9 @@ async function holder(plugin: AIOrganiserPlugin, rec: AddRecord): Promise<TFile 
     const heading = headingOf(rec.source);
     const found: TFile[] = [];
     for (const f of plugin.app.vault.getMarkdownFiles()) {
-        if (isPeopleFile(f.path) || f.path === rec.capture || !plugin.app.metadataCache.getFileCache(f)?.headings?.some((h) => h.heading.trim() === heading)) continue;
+        if (isPeopleFile(f.path) || f.path === rec.capture) continue;
+        const cache = plugin.app.metadataCache.getFileCache(f);
+        if (cache && !cache.headings?.some((h) => h.heading.trim() === heading)) continue;
         if (await has(f)) found.push(f);
     }
     return found.length === 1 ? found[0] : null;

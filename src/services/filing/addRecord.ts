@@ -44,14 +44,15 @@ const others = (list: readonly unknown[], id: string): unknown[] => list.filter(
 export async function readRecords(plugin: AIOrganiserPlugin): Promise<AddRecord[]> {
     const data: unknown = await plugin.loadData();
     if (!isRecord(data)) return [];
-    const mine = deviceId(plugin);
-    return listOf(data).map(decode).filter((r): r is AddRecord => r !== null && r.device === mine);
+    const mine = deviceId(plugin), all = listOf(data).map(decode);
+    if (all.includes(null)) logger.warn('Filing', 'A record of an added note could not be read and is left alone');
+    return all.filter((r): r is AddRecord => r !== null && r.device === mine);
 }
 
 /** False when it could not be saved. It takes the place of an older one of the same note: what the person does last counts, not what was left open before. */
 export async function saveRecord(plugin: AIOrganiserPlugin, record: AddRecord): Promise<boolean> {
     try {
-        await updatePluginData(plugin, (data) => { data[ADD_TO_NOTE_DATA_KEY] = [...listOf(data).filter((r) => !isRecord(r) || r.device !== record.device || r.capture !== record.capture), record]; return { changed: true }; });
+        await updatePluginData(plugin, (data) => { data[ADD_TO_NOTE_DATA_KEY] = [...listOf(data).filter((raw) => { const r = decode(raw); return r === null || r.device !== record.device || r.capture !== record.capture; }), record]; return { changed: true }; });
         return true;
     } catch (e) {
         logger.error('Filing', 'The record of an added note could not be saved', e);

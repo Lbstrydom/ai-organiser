@@ -113,6 +113,16 @@ describe('in the filing window', () => {
         expect(words()).toBe('Put back.');
         expect([unfile.mock.calls.length, undo.mock.calls.length]).toEqual([1, 1]);
     });
+    it('filed, and the note cannot go back: the link can still be removed', async () => {
+        add.mockResolvedValue(result('link')); unfile.mockResolvedValue({ ok: false, error: 'filing-undo-unavailable' });
+        file.mockResolvedValue({ ok: true, value: { kind: 'moved', receipt: { file: inbox, from: 'a', to: 'b', later: null } } });
+        filing(); await choose();
+        pageButton('File here').click(); await flush(3);
+        inNotice('Undo').click(); await flush(3);
+        expect([words().includes(describeError(T, 'filing-undo-unavailable').message), undo.mock.calls.length]).toEqual([true, 0]);
+        inNotice('Remove the link').click(); await flush(3);
+        expect([undo.mock.calls.length, words()]).toEqual([1, 'Taken back.']);
+    });
     it('a save that failed offers Undo again', async () => {
         add.mockResolvedValue(result('text')); undo.mockResolvedValueOnce({ ok: false, error: 'add-failed' });
         filing(); await choose();
@@ -130,6 +140,15 @@ describe('in the filing window', () => {
         pageButton(T.filing.trashConfirm).click();
         await vi.waitFor(() => expect(openWindows).toHaveLength(0));
         expect([file.mock.calls.length, undo.mock.calls.length, openWindows.length]).toEqual([1, 1, 0]);
+    });
+    it('put in the trash, and the link could not go: that is said', async () => {
+        add.mockResolvedValue(result('link')); undo.mockResolvedValue({ ok: false, error: 'add-undo-target-changed' });
+        file.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+        filing(); await choose();
+        pageButton('Trash').click();
+        await vi.waitFor(() => expect(has(T.filing.cancel)).toBe(true));
+        pageButton(T.filing.trashConfirm).click();
+        await vi.waitFor(() => expect(h.notices.some((n) => typeof n === 'string' && n.includes(describeError(T, 'add-undo-target-changed').message))).toBe(true));
     });
     it('a refusal is said in the window, which stays usable', async () => {
         add.mockResolvedValue({ ok: false, error: 'add-busy' });
