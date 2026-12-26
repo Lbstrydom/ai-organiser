@@ -21,6 +21,7 @@ describe('where search sends text', () => {
         ['openai', 'https://proxy.example.test/v1/', 'https://proxy.example.test/v1/embeddings'],
         ['openai', 'http://127.0.0.1:8080/v1/responses', 'http://127.0.0.1:8080/v1/embeddings'],
         ['openrouter', 'https://proxy.example.test/api/v1/chat/completions', 'https://proxy.example.test/api/v1/embeddings'],
+        ['openai', 'https://proxy.example.test/v1/chat/completions?tenant=a', 'https://proxy.example.test/v1/embeddings?tenant=a'],
     ] as const)('%s set to %s', async (company, set, used) => {
         expect(await addressUsed({ cloudServiceType: company, embeddingProvider: company, cloudEndpoint: set })).toBe(used);
     });

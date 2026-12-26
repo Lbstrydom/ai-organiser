@@ -210,7 +210,15 @@ function ownSearchAddress(settings: AIOrganiserSettings, provider: EmbeddingProv
     if ((provider !== 'openai' && provider !== 'openrouter') || settings.cloudServiceType !== provider) return undefined;
     const set = reconcileCloudEndpoint(provider, settings.cloudEndpoint?.trim() ?? '');
     if (set === PROVIDER_ENDPOINT[provider]) return undefined;
-    return `${set.replace(/(\/(chat\/completions|completions|responses|embeddings))?\/*$/, '')}/embeddings`;
+    const beside = (path: string): string => `${path.replace(/(\/(chat\/completions|completions|responses|embeddings))?\/*$/, '')}/embeddings`;
+    try {
+        // Only the path changes: a query that a gateway needs stays.
+        const url = new URL(set);
+        url.pathname = beside(url.pathname);
+        return url.toString();
+    } catch {
+        return beside(set); // not a whole address: it fails as it is, and reaches nobody else
+    }
 }
 
 /**
