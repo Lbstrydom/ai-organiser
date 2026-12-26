@@ -2564,6 +2564,7 @@ export interface Translations {
             searchingContext: string;
             foundChunks: string;
             noContextFallback: string;
+            pageSentAsText: string;
             embeddingMissing: string;
             errorOccurred: string;
             responseFailed: string;

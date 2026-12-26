@@ -230,7 +230,7 @@ export default class AIOrganiserPlugin extends Plugin {
      *  RAG construction sites; null whenever the lane is down. */
     public visualRetrieval: VisualRetrievalService | null = null;
     private visualQueue: GenericEmbeddingQueue<VisualPageTask> | null = null;
-    private visualPool: PdfHandlePool | null = null;
+    visualPool: PdfHandlePool | null = null;
     public visualCooldown: EmbeddingCooldown | null = null;
     private visualEmbedderProvider: VisualEmbedderProvider | null = null;
     private readonly visualLaneGuard = new VisualLaneGuard({

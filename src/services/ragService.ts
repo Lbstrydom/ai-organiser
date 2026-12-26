@@ -8,6 +8,7 @@ import { IVectorStore, SearchResult, VectorDocument } from './vector/types';
 import { IEmbeddingService } from './embeddings/types';
 import { AIOrganiserSettings } from '../core/settings';
 import { isFeatureEnabled } from './featureService';
+import { isKeptOutOfSearch } from './visualEmbedding/visualStart';
 import { logger } from '../utils/logger';
 import type { VisualRetrievalService } from './visualEmbedding/visualRetrievalService';
 import type { VisualHit } from './visualEmbedding/types';
@@ -133,7 +134,8 @@ export class RAGService {
                     folderScope: (folderScope && folderScope !== '/' ? folderScope : undefined) || undefined,
                     currentFile: excludeCurrentFile ? currentFile?.path : undefined,
                 }, Math.min(4, maxChunks));
-                if (vr.ok) visualHits = vr.value;
+                // A folder can be kept out after its PDFs were read: nothing of them is used from then on.
+                if (vr.ok) visualHits = vr.value.filter((h) => !isKeptOutOfSearch(this.settings, h.hostNotePath) && !isKeptOutOfSearch(this.settings, h.pdfPath));
             }
             // C4/C20: prompt evidence merges by EVIDENCE identity (never host-filePath
             // dedup). The model id is constant within one retrieval pass, so '' suffices.

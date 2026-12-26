@@ -8,7 +8,7 @@ import { renderProviderBadge } from '../components/providerBadge';
 import { formatConversationHistory, formatExportMarkdown } from '../../utils/chatExportUtils';
 import { getChatExportFullPath, resolveOutputPath } from '../../core/settings';
 import { ensureFolderExists, getAvailableFilePath } from '../../utils/minutesUtils';
-import { summarizeText, pluginContext } from '../../services/llmFacade';
+import { summarizeText, sendMultimodal, pluginContext } from '../../services/llmFacade';
 import { buildProgressIndicator, type ProgressIndicatorHandle } from '../../services/progress/progressIndicatorDom';
 import { buildInsertSummaryPrompt, HighlightChatMessage } from '../../services/prompts/highlightChatPrompts';
 import { buildChatFileNamePrompt } from '../../services/prompts/chatPrompts';
@@ -1081,11 +1081,13 @@ export class UnifiedChatModal extends Modal {
                 });
             }
 
-            const response = await summarizeText(
-                pluginContext(this.plugin),
-                result.prompt,
-                result.stablePrefix ? { stablePrefix: result.stablePrefix } : undefined,
-            );
+            const response = result.pictures?.length
+                ? await sendMultimodal(pluginContext(this.plugin), [{ type: 'text', text: result.prompt }, ...result.pictures])
+                : await summarizeText(
+                    pluginContext(this.plugin),
+                    result.prompt,
+                    result.stablePrefix ? { stablePrefix: result.stablePrefix } : undefined,
+                );
 
             if (isStaleGeneration(gen, this.requestGeneration)) return;
 

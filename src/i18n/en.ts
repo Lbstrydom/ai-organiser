@@ -2638,6 +2638,7 @@ export const en: Translations = {
             searchingContext: "Searching vault context...",
             foundChunks: "Found {count} chunks from {sources} sources",
             noContextFallback: "No matching vault content found. Answering from general knowledge.",
+            pageSentAsText: "A page with a drawing was found, and only its text went to the AI. To send the picture too, turn on \"Send page images to the AI provider\" in the settings for searching inside pictures.",
             embeddingMissing: "The search index does not work now, so your notes are not searched. See Search and chat in the settings.",
             errorOccurred: "Sorry, an error occurred: {error}",
             responseFailed: "The AI gave no answer. Try again, or choose another model under AI provider in the settings.",

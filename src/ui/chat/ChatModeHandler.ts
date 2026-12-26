@@ -138,6 +138,8 @@ export interface SendResult {
     sources?: string[];
     systemNotice?: string;
     directResponse?: string;
+    /** Pictures that go with the prompt, to an AI that reads them. */
+    pictures?: import('../../services/adapters/types').ContentPart[];
     /** If set, modal creates a placeholder message then calls start() for progressive updates. */
     streamingSetup?: {
         start: (callbacks: StreamingCallbacks) => Promise<StreamingResult>;
