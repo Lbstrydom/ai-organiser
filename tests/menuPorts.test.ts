@@ -80,7 +80,7 @@ describe('menuFactsOf', () => {
     it('what needs the text comes from what is remembered, never from the note itself', () => {
         const at = (marks: ReturnType<typeof readTextMarks> | null) => [...menuFactsOf(app({ open: note, text: 'https://example.com/a' }).a, DEFAULT_SETTINGS, note, [], { marks, namesWaiting: true })];
         expect(at(null)).toEqual(['note', 'adoptable']);
-        expect(at(readTextMarks('see https://example.com/a'))).toEqual(['note', 'adoptable', 'web-links', 'mostly-link']);
+        expect(at(readTextMarks('see https://example.com/a'))).toEqual(['note', 'adoptable', 'web-links', 'sources', 'mostly-link']);
     });
     it('what waits is a fact of a meeting note only', () => {
         const fm = { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555', 'aio-note-type': 'meeting', 'aio-actions': 'pending' };

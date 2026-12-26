@@ -31,7 +31,7 @@ describe('readTextMarks', () => {
         expect(readTextMarks(at(Math.floor(room) + 1)).mostlyLink).toBe(false);
     });
     it('a long article with a video at its end is not', () => {
-        expect(readTextMarks(`${'word '.repeat(4000)}\n${VIDEO}`)).toEqual({ webLinks: true, storyline: false, mostlyLink: false, video: false });
+        expect(readTextMarks(`${'word '.repeat(4000)}\n${VIDEO}`)).toEqual({ webLinks: true, sources: true, storyline: false, mostlyLink: false, video: false });
     });
     it('no address, or one in the properties only, is not', () => {
         expect(readTextMarks('Short note').mostlyLink).toBe(false);
@@ -115,7 +115,7 @@ describe('TextMarks', () => {
         await vi.waitFor(() => expect(marks.of(open)?.mostlyLink).toBe(true));
         const changed = on.changed as unknown as (f: TFile, t: string) => void;
         changed(open, 'text');
-        expect(marks.of(open)).toEqual({ webLinks: false, storyline: false, mostlyLink: false, video: false });
+        expect(marks.of(open)).toEqual({ webLinks: false, sources: false, storyline: false, mostlyLink: false, video: false });
         // A sync or a first index reports every note with its text: a small one is remembered for free, a large one that nobody opened is left alone
         changed(other, 'x'.repeat(LINK_NOTE_MAX_SIZE) + VIDEO);
         expect(marks.of(other)).toBeNull();

@@ -3,6 +3,7 @@
  * Lives under Capture & Input umbrella between Audio & Recording and Smart Digitisation.
  */
 
+import { JOB_ICONS } from '../../core/jobIcons';
 import { Setting, Notice, type ButtonComponent } from 'obsidian';
 import { BaseSettingSection } from './BaseSettingSection';
 import { drawQuestion } from './combinedQuestion';
@@ -19,7 +20,7 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
     display(): void {
         const t = this.plugin.t.settings.audioNarration;
         const newsletterT = this.plugin.t.settings.newsletter;
-        this.createSectionHeader(this.plugin.t.features['audio-narration'].label, 'audio-lines', 2);
+        this.createSectionHeader(this.plugin.t.features['audio-narration'].label, JOB_ICONS.listen, 2);
 
         // Azure-mode honesty: narration routes via the tts capability (Azure AI
         // Speech / Azure OpenAI / BYO Gemini) — the provider dropdown below is

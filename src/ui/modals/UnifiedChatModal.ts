@@ -460,6 +460,9 @@ export class UnifiedChatModal extends Modal {
             }
         }
 
+        // A grey tab says why in words: a title is not shown on a phone
+        const why = modes.flatMap(({ mode, label }) => { const h = this.handlers.get(mode); return h && !h.isAvailable(this.ctx) ? [`${label}: ${h.unavailableReason(this.plugin.t)}`] : []; });
+
         // Search button
         const searchBtn = this.modeBarEl.createEl('button', {
             cls: 'ai-organiser-chat-mode-tab',
@@ -480,6 +483,7 @@ export class UnifiedChatModal extends Modal {
         // Provider trust badge (UX §3) — derived from the resolved profile.
         const fullPlugin = this.plugin as unknown as import('../../main').default;
         renderProviderBadge(this.modeBarEl, fullPlugin.providerProfile, this.plugin.t);
+        if (why.length) this.modeBarEl.createDiv({ cls: 'ai-organiser-chat-mode-why', text: why.join(' · ') });
     }
 
     /**

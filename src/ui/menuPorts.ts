@@ -130,6 +130,7 @@ export function menuFactsOf(app: App, settings: AIOrganiserSettings, file: TFile
     if (raiseAvailable(settings) && !isPeopleFile(file.path) && inAnyFolder(file.path, [settings.peopleNotesFolder])) facts.add('person');
     if (isEmptyNote(file, cache)) facts.add('empty');
     if (known.marks?.webLinks) facts.add('web-links');
+    if (known.marks?.sources) facts.add('sources');
     if (known.marks?.storyline) facts.add('storyline');
     if (known.marks?.mostlyLink) facts.add('mostly-link');
     if (known.marks?.video) facts.add('video');

@@ -1,3 +1,4 @@
+import { JOB_ICONS } from '../core/jobIcons';
 import { actionName } from '../core/actionRegistry';
 /**
  * Research Commands
@@ -13,7 +14,7 @@ export function registerResearchCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'research-web',
         name: actionName(plugin.t, 'research-web'),
-        icon: 'telescope',
+        icon: JOB_ICONS.research,
         callback: () => {
             const activeEditor = plugin.app.workspace.activeEditor?.editor;
             const activeFile = plugin.app.workspace.getActiveFile();

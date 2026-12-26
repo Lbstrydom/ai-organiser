@@ -31,7 +31,7 @@ export const MENU_TOP_MAX = 5;
  */
 export const MENU_FACTS = [
     'meeting', 'minutes', 'storyline', 'brief', 'episode', 'handback', 'project',
-    'mp3', 'audio', 'picture', 'pdf', 'canvas', 'web-links', 'adoptable', 'note',
+    'mp3', 'audio', 'picture', 'pdf', 'canvas', 'web-links', 'sources', 'adoptable', 'note',
     // Marks: what waits on a meeting note, what the note is for, where it stands, what is in it
     'names-waiting', 'actions-pending', 'coming-meeting', 'person', 'inbox', 'empty', 'mostly-link', 'video',
 ] as const;

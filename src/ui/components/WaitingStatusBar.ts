@@ -2,7 +2,8 @@
  * The one "N waiting for you" status item. It draws the waiting store's snapshot and nothing else, so its number is the page's number.
  * Desktop only (a phone has no status bar: the page is in the ribbon menu and the picker). It opens the page.
  */
-import { Platform } from 'obsidian';
+import { JOB_ICONS } from '../../core/jobIcons';
+import { Platform, setIcon } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { Translations } from '../../i18n/types';
 import { plural } from '../../utils/plural';
@@ -53,7 +54,9 @@ export class WaitingStatusBar {
         if (!el) return;
         const out = waitingStatus(s, this.plugin.t.process);
         if (!out) { el.hide(); return; }
-        el.setText(out.text);
+        el.empty();
+        setIcon(el.createSpan({ cls: 'ai-organiser-waiting-status-icon' }), JOB_ICONS.waiting);
+        el.createSpan({ text: out.text });
         el.setAttribute('aria-label', out.tip);
         el.show();
     }

@@ -3,6 +3,7 @@
  * `UpkeepController` (`services/upkeep/upkeepRuntime.ts`); everything here only starts, shows or
  * configures it.
  */
+import { JOB_ICONS } from '../core/jobIcons';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -123,6 +124,6 @@ export function openUpkeepSetup(plugin: AIOrganiserPlugin, onDone?: () => void):
 export function registerUpkeepCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
     plugin.addCommand({ id: 'run-vault-upkeep', name: actionName(t, 'run-vault-upkeep'), icon: 'brush', callback: () => { void runUpkeepNow(plugin); } });
-    plugin.addCommand({ id: 'setup-vault-upkeep', name: actionName(t, 'setup-vault-upkeep'), icon: 'sparkles', callback: () => openUpkeepSetup(plugin) });
+    plugin.addCommand({ id: 'setup-vault-upkeep', name: actionName(t, 'setup-vault-upkeep'), icon: JOB_ICONS.setup, callback: () => openUpkeepSetup(plugin) });
     plugin.addCommand({ id: 'open-upkeep-review', name: actionName(t, 'open-upkeep-review'), icon: 'clipboard-list', callback: () => openUpkeepReview(plugin) });
 }
