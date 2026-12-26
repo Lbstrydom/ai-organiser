@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { SimpleVectorStore } from '../src/services/vector/simpleVectorStore';
 import { VectorStoreService } from '../src/services/vector/vectorStoreService';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { RAGService } from '../src/services/ragService';
 import type { VectorDocument } from '../src/services/vector/types';
 import { TFile } from 'obsidian';
 
@@ -66,10 +67,37 @@ describe('a folder kept out after it was indexed', () => {
         settings.excludedFolders = ['0 Inbox'];
         await service.applyKeptOut();
         expect(taken).not.toHaveBeenCalled();
+        vi.useFakeTimers();
         settings.excludedFolders = [];
         await service.applyKeptOut();
+        await vi.advanceTimersByTimeAsync(30_000);
+        vi.useRealTimers();
         expect(taken.mock.calls.map(([f]) => f.path)).toEqual(['0 Inbox/a.md']);
         expect(again.mock.calls.map(([f]) => f.path)).toEqual(['Notes/c.md']);
+    });
+
+    it('sends nothing while the list is still being typed', async () => {
+        vi.useFakeTimers();
+        const { settings, service } = await world(['0 Inbox']);
+        (service as unknown as { fileEventRefs: unknown[] }).fileEventRefs = [{}];
+        const taken = vi.spyOn(service, 'indexNote').mockResolvedValue(true);
+        await service.applyKeptOut();
+        for (const typed of ['0 Inboxx', '0 Inbox']) {
+            settings.excludedFolders = [typed];
+            await service.applyKeptOut();
+            await vi.advanceTimersByTimeAsync(1_000);
+        }
+        await vi.advanceTimersByTimeAsync(60_000);
+        vi.useRealTimers();
+        expect(taken).not.toHaveBeenCalled();
+    });
+
+    it('has no related notes of its own: its words are not sent as the question', async () => {
+        const { service, store } = await world(['0 Inbox']);
+        const asked = vi.spyOn(store, 'searchByContent');
+        const rag = new RAGService(store, (service as unknown as { settings: never }).settings, embedding as never);
+        expect(await rag.getRelatedNotes(Object.assign(new TFile(), { path: '0 Inbox/a.md', basename: 'a' }), 'secret words')).toEqual([]);
+        expect(asked).not.toHaveBeenCalled();
     });
 
     it('is part of the next whole run once taken off the list', async () => {

@@ -288,6 +288,8 @@ export class RAGService {
         maxResults: number = 5,
         options?: { folderScope?: string | null }
     ): Promise<SearchResult[]> {
+        // The note's own words are the question, so a kept-out note has no related notes.
+        if (isKeptOutOfSearch(this.settings, file.path)) return [];
         try {
             // Clamp a possibly-garbage caller/setting value (audit H8): a negative / zero /
             // non-integer / huge maxResults would corrupt the fetch+slice math below.

@@ -1048,6 +1048,7 @@ export class VectorStoreService implements AttachmentConsumer {
         // disposed ONLY from the plugin's onunload, never here (this dispose
         // runs on settings re-init and would permanently kill the queue).
         this.unregisterFileEventHandlers();
+        if (this.freedTimer !== null) window.clearTimeout(this.freedTimer);
         this.searchCache.clear();
         this.indexEpoch++;
         if (this.vectorStore) {
@@ -1113,9 +1114,22 @@ export class VectorStoreService implements AttachmentConsumer {
             logger.debug('Search', `Notes taken out of the index because their folder is kept out of search: ${removed}`);
             this.saveLater();
         }
-        // Allowed again: taken in at once where notes are indexed as they change, else by the next update.
-        const freed = before.filter((folder) => folder !== '' && !folders.includes(folder));
-        if (freed.length === 0 || this.fileEventRefs.length === 0) return;
+        // Allowed again: taken in where notes are indexed as they change, else by the next update. Not at once: the list is saved
+        // while it is typed, and a half-typed folder name would send everything in the folder.
+        for (const folder of before) if (folder !== '' && !folders.includes(folder)) this.freed.add(folder);
+        if (this.freedTimer !== null) window.clearTimeout(this.freedTimer);
+        this.freedTimer = this.freed.size === 0 ? null : window.setTimeout(() => this.indexFreed(), VectorStoreService.FREED_WAIT_MS);
+    }
+
+    private static readonly FREED_WAIT_MS = 30_000;
+    private readonly freed = new Set<string>();
+    private freedTimer: number | null = null;
+
+    private indexFreed(): void {
+        const freed = [...this.freed];
+        this.freed.clear();
+        this.freedTimer = null;
+        if (this.fileEventRefs.length === 0) return;
         const isFreed = (path: string): boolean => freed.some((folder) => isInsideOrEqual(path, folder));
         for (const file of this.notesToIndex()) {
             if (isFreed(file.path)) void this.indexNote(file);
