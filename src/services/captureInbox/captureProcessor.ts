@@ -125,6 +125,9 @@ async function assertSameBytes(att: { digest?: string }, bytes: Uint8Array): Pro
     if ((await sha256Hex(copy)) !== att.digest) throw new Cancelled();
 }
 
+/** Why a scan takes a capture it already holds out of the queue. */
+const LEAVES_THE_QUEUE: ReadonlySet<SkipReason> = new Set(['excluded', 'handback', 'already-captured', 'for-meeting', 'meeting-pipeline']);
+
 /** A stage failure that retrying cannot fix does not consume attempts. */
 class NonRetriable extends Error {}
 class Cancelled extends Error {}
@@ -176,12 +179,15 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
         const held = getEntry(snapshot, skip.id);
         if (held) {
             // A kept-out rule that now covers a held capture drops its text at once: nothing excluded stays in data.json.
-            // So does a capture that turned out to be an AI hand-back: it leaves the queue for its own review; and one that was handled elsewhere.
-            if ((skip.reason === 'excluded' || skip.reason === 'handback' || skip.reason === 'already-captured') && !['processing', 'accept_pending_write', 'accepted', 'organised'].includes(held.state)) {
+            // So does a capture that turned out to be an AI hand-back: it leaves the queue for its own review; one that was handled elsewhere;
+            // and one a meeting now holds, which would otherwise wait as "Ready to process" for ever.
+            if (LEAVES_THE_QUEUE.has(skip.reason) && !['processing', 'accept_pending_write', 'accepted', 'organised'].includes(held.state)) {
                 hard.push((j) => {
                     const live = getEntry(j, skip.id);
                     if (!live || ['processing', 'accept_pending_write', 'accepted', 'organised'].includes(live.state)) return j;
-                    return finish(bumpBucket(upsertEntry(j, { ...live, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined }), 'skipped', skip.reason), skip.id, 'skipped', now, revision, skip.reason);
+                    // A meeting can let the note go again unchanged: without its fingerprint the skip does not count as handled then.
+                    const fingerprint = skip.reason === 'for-meeting' || skip.reason === 'meeting-pipeline' ? '' : live.fingerprint;
+                    return finish(bumpBucket(upsertEntry(j, { ...live, fingerprint, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined }), 'skipped', skip.reason), skip.id, 'skipped', now, revision, skip.reason);
                 });
             }
             continue;
