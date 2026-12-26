@@ -10,6 +10,7 @@ import { NoteMutation } from '../services/noteEdit/noteMutation';
 import type { Translations } from '../i18n/types';
 import { mainEnd } from '../utils/keptSection';
 import { logger } from '../utils/logger';
+import { doneNotice } from './components/doneNotice';
 import { SummaryResultModal, type SummaryResultAction } from './modals/SummaryResultModal';
 
 /** What to do with the note, in order. The place is the one in `snap`: as it is now, or as it was when another note is open there. */
@@ -17,6 +18,18 @@ export type NoteSteps = (note: NoteMutation, snap: EditSnapshot) => NoteMutation
 
 /** A message about a text that was rewritten, with a sentence about the person's text below "Kept for later" when there is some: that stays as it is. */
 export const withTextBelow = (t: Translations, before: string, said: string): string => (mainEnd(before)?.after ? `${said}. ${t.messages.textBelowKept}` : said);
+
+/**
+ * Say where the text went, with Undo: the note goes back to `before`. Changed since `after`, it is not touched, and
+ * the write seam says so.
+ */
+export function offerUndo(plugin: AIOrganiserPlugin, into: NoteTarget, before: string, after: string, said: string): void {
+    if (after === before) { new Notice(said, 3000); return; }
+    doneNotice(said, async () => {
+        const done = await applyNoteEdit(plugin, { kind: 'full-replace', filePath: into.file.path, baseline: after, nextContent: before }, { review: false });
+        if (done.ok) new Notice(plugin.t.messages.insertUndone, 3000);
+    }, plugin.t.messages.undo, undefined, '');
+}
 
 /** True when the text was copied, false when the clipboard refused it. Says which. */
 export async function copyText(plugin: AIOrganiserPlugin, text: string): Promise<boolean> {
@@ -44,14 +57,16 @@ export async function showResultOrInsert(
     noticeMessage?: string | (() => string) | null,
     title?: string,
     /** What the main button says, when the text does not go to the cursor. */
-    insertLabel?: string
+    insertLabel?: string,
+    /** Where the text will go, in a sentence. */
+    where?: string
 ): Promise<SummaryResultAction | undefined> {
     if (!showPreview) {
         if (await doInsert() || await copyText(plugin, output)) return undefined;
         title = plugin.t.modals.summaryResult.unwritten;
     }
     for (;;) {
-        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve, title, insertLabel).open());
+        const action = await new Promise<SummaryResultAction>((resolve) => new SummaryResultModal(plugin.app, plugin, output, resolve, title, insertLabel, where).open());
         if (action === 'discard') return action;
         // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
         if (action === 'cursor' && await doInsert()) {

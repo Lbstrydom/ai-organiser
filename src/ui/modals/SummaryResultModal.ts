@@ -23,7 +23,9 @@ export class SummaryResultModal extends Modal {
         onAction: (action: SummaryResultAction) => void,
         private readonly title?: string,
         /** What the main button says, when the summary does not go to the cursor. */
-        private readonly insertLabel?: string
+        private readonly insertLabel?: string,
+        /** Where the main button puts the text. */
+        private readonly where?: string
     ) {
         super(app);
         this.plugin = plugin;
@@ -51,6 +53,8 @@ export class SummaryResultModal extends Modal {
             '',
             this.component
         ).then(() => this.wireInternalLinks(previewEl));
+
+        if (this.where) contentEl.createEl('p', { cls: 'setting-item-description', text: this.where });
 
         // Action buttons
         let discard!: HTMLElement;

@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0, page: 'Words.', pdf: null as unknown, cut: false, cancel: () => { /* nothing runs */ }, fetchFails: false, transcribed: 0, size: 'truncate' }));
+const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0, page: 'Words.', pdf: null as unknown, cut: false, undo: null as null | (() => Promise<void>), cancel: () => { /* nothing runs */ }, fetchFails: false, transcribed: 0, size: 'truncate' }));
 // A running summary shows a notice with a ticking time: not drawn here
 vi.mock('../src/services/progress/progressReporter', () => ({ ProgressReporter: class { constructor(o: { abortController: AbortController }) { at.cancel = () => o.abortController.abort(); } setPhase(): void { /* not drawn */ } succeed(): void { /* not drawn */ } } }));
 vi.mock('../src/ui/modals/MultiSourceModal', () => ({ MultiSourceModal: class { constructor(_a: unknown, _p: unknown, _c: unknown, done: (r: unknown) => void) { at.choose = done; } open() { /* the test chooses */ } } }));
@@ -16,6 +16,7 @@ vi.mock('../src/services/apiKeyHelpers', () => ({ checkMainProviderConfigured: a
 vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fetchArticle: async (url: string) => at.fetchFails ? (at.wait(), { success: false, requiresPdfFallback: true }) : ({ success: true, content: { title: 'Page', url, content: at.page, textContent: at.page, links: [], fetchedAt: new Date(0) } }) }));
 vi.mock('../src/services/youtubeService', async (real) => ({ ...(await real<object>()), transcribeYouTubeWithGemini: async () => { at.transcribed++; return { success: false }; }, summarizeYouTubeWithGemini: async () => { at.wait(); return at.answer ? { success: true, content: at.answer, videoInfo: { title: 'Video', channelName: 'C' } } : { success: false, error: 'busy' }; } }));
 vi.mock('../src/ui/modals/ContentSizeModal', () => ({ ContentSizeModal: class { constructor(_a: unknown, _t: unknown, _l: unknown, _m: unknown, private readonly done: (c: string) => void) {} open() { this.done(at.size); } } }));
+vi.mock('../src/ui/components/doneNotice', () => ({ doneNotice: (_t: string, undo: () => Promise<void>) => { at.undo = undo; } }));
 vi.mock('../src/services/pdfTranslationService', () => ({ getPdfProviderConfig: async () => ({ provider: 'claude' }), pdfUsesMainService: () => true }));
 vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { downloadPdfToVault = async () => at.pdf; readPdfAsBase64 = async () => ({ success: true, content: { fileName: 'a.pdf', filePath: 'a.pdf', base64Data: '' } }); } }));
 vi.mock('../src/services/documentExtractionService', () => ({ DocumentExtractionService: class { extractText = async () => ({ success: true, text: 'Words.' }); } }));
@@ -61,7 +62,7 @@ async function summarize(d: ReturnType<typeof desk>, what: object, before = () =
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0, page: 'Words.', cut: false, cancel: () => undefined, fetchFails: false, transcribed: 0 }); vi.mocked(Notice as any).mockClear?.(); });
+beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0, page: 'Words.', cut: false, cancel: () => undefined, undo: null, fetchFails: false, transcribed: 0 }); vi.mocked(Notice as any).mockClear?.(); });
 
 describe('the summary of one source', () => {
     it.each(SOURCES)('of %s goes into the note it was asked in, also when that tab shows another note by then', async (_n, what, marks) => {
@@ -132,6 +133,29 @@ describe('the summary of one source', () => {
         Object.assign(at, { action: 'cursor', answer: '' });
         await summarize(failed, what);
         expect(failed.disk.get('asked.md')).toBe(ASKED);
+    });
+});
+
+describe('Undo of a summary', () => {
+    it.each(SOURCES)('of %s puts the note back as it was', async (_n, what) => {
+        const d = desk();
+        await summarize(d, what);
+        await at.undo!();
+        expect(d.disk.get('asked.md')).toBe(ASKED);
+    });
+    it('takes nothing away that was typed after the summary went in', async () => {
+        const d = desk();
+        await summarize(d, SOURCES[0][1]);
+        d.type('\nTyped after.\n');
+        await at.undo!();
+        expect(d.disk.get('asked.md')).toContain('Typed after.');
+        expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
+    });
+    it('is not offered when nothing went in', async () => {
+        const d = desk();
+        at.action = 'discard';
+        await summarize(d, SOURCES[0][1]);
+        expect(at.undo).toBeNull();
     });
 });
 
