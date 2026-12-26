@@ -1,5 +1,7 @@
-import { App, Modal, setIcon } from 'obsidian';
+import { App, Modal, Notice, setIcon } from 'obsidian';
+import { logger } from '../../utils/logger';
 import { makeActivatable } from '../utils/activatable';
+import { createChoiceRow } from '../components/ChoiceRow';
 import type { AIOrganiserSettings } from '../../core/settings';
 import type { ConversationSummary } from '../../utils/chatExportUtils';
 import type { ConversationPersistenceService } from '../../services/chat/conversationPersistenceService';
@@ -63,26 +65,21 @@ export class ChatResumePickerModal extends Modal {
         // 1. Action rows at the TOP (user feedback 2026-04-20 — mirrors the
         //    Claude / ChatGPT web pattern: "start something new" is the
         //    primary affordance, history is the reference shelf below).
-        const newBtn = contentEl.createDiv({ cls: 'ai-organiser-resume-action-row' });
-        setIcon(newBtn.createSpan({ cls: 'ai-organiser-resume-row-icon' }), 'message-square-plus');
-        newBtn.createSpan({ text: this.t.resumeNewConversation });
-        newBtn.addEventListener('click', () => {
-            this.resolve({ action: 'new' });
-            this.close();
+        createChoiceRow(contentEl, {
+            icon: 'message-square-plus',
+            title: this.t.resumeNewConversation,
+            onChoose: () => { this.resolve({ action: 'new' }); this.close(); },
         });
-
-        const newPresBtn = contentEl.createDiv({ cls: 'ai-organiser-resume-action-row' });
-        setIcon(newPresBtn.createSpan({ cls: 'ai-organiser-resume-row-icon' }), 'presentation');
-        newPresBtn.createSpan({ text: this.t.resumeNewPresentation });
-        newPresBtn.addEventListener('click', () => {
-            this.resolve({ action: 'new', initialMode: 'presentation' });
-            this.close();
+        createChoiceRow(contentEl, {
+            icon: 'presentation',
+            title: this.t.resumeNewPresentation,
+            onChoose: () => { this.resolve({ action: 'new', initialMode: 'presentation' }); this.close(); },
         });
-
-        const newProjectBtn = contentEl.createDiv({ cls: 'ai-organiser-resume-action-row' });
-        setIcon(newProjectBtn.createSpan({ cls: 'ai-organiser-resume-row-icon' }), 'folder-plus');
-        newProjectBtn.createSpan({ text: this.t.resumeNewProject });
-        newProjectBtn.addEventListener('click', () => { void this.handleCreateProject(); });
+        createChoiceRow(contentEl, {
+            icon: 'folder-plus',
+            title: this.t.resumeNewProject,
+            onChoose: () => { void this.handleCreateProject(); },
+        });
 
         // 2. Projects — collapsible <details>, collapsed by default so history
         //    doesn't compete visually with the new-action buttons above.
@@ -162,94 +159,93 @@ export class ChatResumePickerModal extends Modal {
 
     private async renderProjectRow(container: HTMLElement, project: ProjectConfig): Promise<void> {
         const count = await this.projectService.countConversations(project.id);
-        const row = container.createDiv({ cls: 'ai-organiser-resume-project-row' });
-
-        const iconEl = row.createSpan({ cls: 'ai-organiser-resume-row-icon' });
-        setIcon(iconEl, 'folder');
-        row.createSpan({ cls: 'ai-organiser-resume-row-title', text: project.name });
-        row.createSpan({
-            cls: 'ai-organiser-resume-row-meta',
-            text: this.t.resumeProjectChats.replace('{count}', String(count)),
-        });
-
-        row.addEventListener('click', () => {
-            this.resolve({ action: 'new-in-project', projectId: project.id });
-            this.close();
+        createChoiceRow(container, {
+            icon: 'folder',
+            title: project.name,
+            description: this.t.resumeProjectChats.replace('{count}', String(count)),
+            onChoose: () => { this.resolve({ action: 'new-in-project', projectId: project.id }); this.close(); },
         });
     }
 
+    /** A choice and its rename pencil side by side: a button cannot hold another control. */
     private renderConversationRow(container: HTMLElement, conv: ConversationSummary): void {
         const row = container.createDiv({ cls: 'ai-organiser-resume-conv-row' });
-
-        const iconEl = row.createSpan({ cls: 'ai-organiser-resume-row-icon' });
-        setIcon(iconEl, conv.mode === 'presentation' ? 'layout-template' : 'message-square');
-        row.createSpan({ cls: 'ai-organiser-resume-row-title', text: conv.title });
 
         const meta = this.formatTimeAgo(conv.updatedAt ?? conv.lastActiveAt ?? new Date().toISOString());
         const slidePart = conv.slideCount
             ? `${this.t.resumeSlides.replace('{count}', String(conv.slideCount))} · `
             : '';
-        row.createSpan({
-            cls: 'ai-organiser-resume-row-meta',
-            text: `${slidePart}${this.t.resumeMessages.replace('{count}', String(conv.messageCount))} · ${meta}`,
+        createChoiceRow(row, {
+            icon: conv.mode === 'presentation' ? 'layout-template' : 'message-square',
+            title: conv.title,
+            description: `${slidePart}${this.t.resumeMessages.replace('{count}', String(conv.messageCount))} · ${meta}`,
+            onChoose: () => { this.resolve({ action: 'resume', filePath: conv.filePath, projectId: conv.projectId }); this.close(); },
         });
 
-        // Rename button — pencil icon, stops row click from firing
+        // Rename button — pencil icon beside the choice
         const renameBtn = row.createSpan({ cls: 'ai-organiser-resume-row-rename', attr: { 'aria-label': this.t.resumeRename } });
         setIcon(renameBtn, 'pencil');
         makeActivatable(renameBtn, () => this.handleInlineRename(conv, row));
-
-        row.addEventListener('click', () => {
-            this.resolve({ action: 'resume', filePath: conv.filePath, projectId: conv.projectId });
-            this.close();
-        });
     }
 
     private handleInlineRename(conv: ConversationSummary, row: HTMLElement): void {
-        // Looked up each time: an earlier rename replaced the span this row started with. None = already editing.
-        const titleSpan = row.querySelector<HTMLElement>('.ai-organiser-resume-row-title');
-        if (!titleSpan) return;
-        // Replace title span with an inline input
+        // None hidden = not already editing
+        const choice = row.querySelector<HTMLButtonElement>('.ai-organiser-choice-row');
+        if (!choice || choice.hidden) return;
         const input = document.createElement('input');
         input.type = 'text';
         input.value = conv.title;
         input.className = 'ai-organiser-resume-rename-input';
-        titleSpan.replaceWith(input);
+        input.setAttribute('aria-label', this.t.resumeRename);
+        choice.hidden = true;
+        row.insertBefore(input, choice);
         input.focus();
         input.select();
 
-        const commit = async () => {
-            const newTitle = input.value.trim();
-            if (newTitle && newTitle !== conv.title) {
-                await this.persistenceService.renameConversation(conv.filePath, newTitle);
-                conv.title = newTitle;
-            }
-            const restored = document.createElement('span');
-            restored.className = 'ai-organiser-resume-row-title';
-            restored.textContent = conv.title;
-            input.replaceWith(restored);
+        let finished = false;
+        /** `refocus`: the person ended the edit with a key, so the keyboard goes back to the choice. */
+        const restore = (refocus = false) => {
+            finished = true;
+            const title = choice.querySelector('.ai-organiser-choice-title');
+            if (title) title.textContent = conv.title;
+            choice.hidden = false;
+            input.remove();
+            if (refocus) choice.focus();
         };
 
-        const cancel = () => {
-            const restored = document.createElement('span');
-            restored.className = 'ai-organiser-resume-row-title';
-            restored.textContent = conv.title;
-            input.replaceWith(restored);
+        const commit = async (refocus = false) => {
+            // Enter is followed by a blur while the write runs: one write only
+            if (finished) return;
+            finished = true;
+            const newTitle = input.value.trim();
+            if (newTitle && newTitle !== conv.title) {
+                try {
+                    await this.persistenceService.renameConversation(conv.filePath, newTitle);
+                    conv.title = newTitle;
+                } catch (error) {
+                    // The old title stays on the row, which says the rename did not happen
+                    logger.error('Chat', 'Rename failed:', error);
+                    new Notice(this.t.resumeRenameFailed);
+                }
+            }
+            restore(refocus);
         };
 
         input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); void commit(); }
-            if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+            if (e.key === 'Enter') { e.preventDefault(); void commit(true); }
+            // While the write runs, Escape cannot take back what is already being saved
+            if (e.key === 'Escape') { e.preventDefault(); if (!finished) restore(true); }
             e.stopPropagation(); // prevent row keyboard nav from intercepting
         });
         input.addEventListener('blur', () => { void commit(); });
-        // Stop click inside input from triggering the row resume
-        input.addEventListener('click', (e) => e.stopPropagation());
     }
 
     private async handleCreateProject(): Promise<void> {
+        // One name field at a time; leaving it puts the keyboard back where it was
+        if (this.contentEl.querySelector('.ai-organiser-resume-project-name-row')) return;
+        const opener = document.activeElement as HTMLElement | null;
         const name = await this.promptProjectName();
-        if (!name) return;
+        if (!name) { opener?.focus(); return; }
         this.resolve({ action: 'create-project', name });
         this.close();
     }
@@ -298,28 +294,18 @@ export class ChatResumePickerModal extends Modal {
         return this.t.resumeTimeAgo.replace('{time}', time);
     }
 
+    /** The arrows move between the choices; Enter and Space are the buttons' own. */
     private setupKeyboardNav(container: HTMLElement): void {
-        const rows = () => Array.from(container.querySelectorAll<HTMLElement>(
-            '.ai-organiser-resume-project-row, .ai-organiser-resume-conv-row, .ai-organiser-resume-action-row'
-        ));
-
+        // The keyboard starts on the first choice
+        window.setTimeout(() => container.querySelector<HTMLElement>('.ai-organiser-choice-row')?.focus(), 50);
         container.addEventListener('keydown', (e) => {
-            const all = rows();
-            const focused = document.activeElement as HTMLElement;
-            const idx = all.indexOf(focused);
-
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                all[Math.min(idx + 1, all.length - 1)]?.focus();
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                all[Math.max(idx - 1, 0)]?.focus();
-            } else if (e.key === 'Enter' && idx >= 0) {
-                e.preventDefault();
-                all[idx].click();
-            }
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            // Only choices that can be seen: not in a closed section, not the one being renamed
+            const all = Array.from(container.querySelectorAll<HTMLElement>('.ai-organiser-choice-row'))
+                .filter(row => !row.hidden && !row.closest('details:not([open])'));
+            const idx = all.indexOf(document.activeElement as HTMLElement);
+            e.preventDefault();
+            all[e.key === 'ArrowDown' ? Math.min(idx + 1, all.length - 1) : Math.max(idx - 1, 0)]?.focus();
         });
-
-        rows().forEach(row => row.setAttribute('tabindex', '0'));
     }
 }

@@ -1418,6 +1418,7 @@ export const en: Translations = {
 
     sketch: {
         title: "Write by hand",
+        colourNames: { '#000000': 'Black', '#2563eb': 'Blue', '#dc2626': 'Red', '#16a34a': 'Green', '#ca8a04': 'Yellow', '#9333ea': 'Purple' },
         undo: "Undo",
         redo: "Redo",
         pen: "Pen",
@@ -1991,6 +1992,8 @@ export const en: Translations = {
             continueButton: "Continue"
         },
         multiSource: {
+            addButton: "Add",
+            removeButton: "Remove",
             title: "Summarize",
             description: "Select sources to summarize. The AI will synthesize content from all selected sources.",
             currentNote: "Current note",
@@ -2757,6 +2760,7 @@ export const en: Translations = {
             resumeProjectCreate: 'Create',
             resumeProjectCancel: 'Cancel',
             resumeRename: 'Rename',
+            resumeRenameFailed: 'The conversation was not renamed. Try again.',
             resumeRenamePlaceholder: 'Conversation name',
             resumeRenameSave: 'Save',
             resumeRenameCancel: 'Cancel',
