@@ -21,25 +21,31 @@ export function harmless(text: string): string {
         .replace(/(`+|~{3,})([ \t]*)(?=[^\s`~])/g, `$1$2${STOP}`)
         .replace(/(`\s+)(?=\$?=)/g, `$1${STOP}`)
         // Definitions of links and footnotes are not drawn; a folded box is open
-        .replace(/^([ >\t]*\[[^\]\n]*\]):/gm, `$1${STOP}:`)
-        .replace(/^([ >\t]*>[ \t]*\[![^\]\n]+\])-/gm, '$1+');
+        .replace(/\]:/g, `]${STOP}:`)
+        .replace(/^((?:[ \t>*+-]|\d+[.)]|\[[ xX]\])*>[ \t]*\[![^\]\n]+\])-/gm, '$1+');
     // At the very beginning --- would open properties
     return shown.startsWith('---') ? `\n${shown}` : shown;
 }
 
+const isWeb = (link: Element): boolean => /^https?:\/\//i.test(link.getAttribute('href') ?? '');
+
 /** Draw `text` in `el`; it goes away with `component`. A link to a web page can be opened, anything else in it does nothing. */
 export function drawDraft(app: App, component: Component, el: HTMLElement, text: string, path: string): void {
     el.addClass('ai-organiser-draft', 'markdown-rendered');
-    component.register(listen(el, 'click', (e) => {
+    // The middle button makes an event of its own
+    for (const kind of ['click', 'auxclick'] as const) component.register(listen(el, kind, (e) => {
         const link = (e.target as HTMLElement | null)?.closest?.('a');
-        if (!link || /^https?:\/\//i.test(link.getAttribute('href') ?? '')) return;
+        if (!link || isWeb(link)) return;
         e.preventDefault();
         e.stopPropagation();
     }, { capture: true }));
     void MarkdownRenderer.render(app, harmless(text), el, path, component).then(() => {
         for (const box of Array.from(el.querySelectorAll('input'))) box.disabled = true;
         // Where a link goes, before it is opened
-        for (const link of Array.from(el.querySelectorAll('a[href^="http"]'))) link.setAttribute('title', link.getAttribute('href') ?? '');
+        for (const link of Array.from(el.querySelectorAll('a'))) {
+            if (isWeb(link)) link.setAttribute('title', link.getAttribute('href') ?? '');
+            else link.removeAttribute('href');
+        }
     }).catch((e: unknown) => {
         logger.warn('Integration', 'A preview could not be drawn', e);
         el.empty();

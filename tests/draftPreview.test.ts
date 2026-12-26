@@ -30,6 +30,9 @@ describe('harmless', () => {
         ['[a]: https://t.example', '[a]|: https://t.example'],
         ['> [^1]: hidden', '> [^1]|: hidden'],
         ['> [!note]- Folded\n> x', '> [!note]+ Folded\n> x'],
+        ['- [Deadline]: Friday\n1. [a]: https://t.example', '- [Deadline]|: Friday\n1. [a]|: https://t.example'],
+        ['- > [!note]- Folded\n1) - [ ] > [!tip]- Also', '- > [!note]+ Folded\n1) - [ ] > [!tip]+ Also'],
+        ['see [!x]- here', 'see [!x]- here'],
         ['---\na: b\n---\nx', '\n---\na: b\n---\nx'],
     ])('%j', (text, drawn) => { expect(seen(harmless(text))).toBe(drawn); });
     it('changes nothing that is read', () => {
@@ -47,10 +50,12 @@ describe('drawDraft', () => {
         await new Promise((r) => setTimeout(r));
         return { el, component };
     };
-    const stopped = (el: HTMLElement, sel: string): boolean => { const e = new MouseEvent('click', { bubbles: true, cancelable: true }); el.querySelector(sel)!.dispatchEvent(e); return e.defaultPrevented; };
+    const stopped = (el: HTMLElement, sel: string, kind = 'click'): boolean => { const e = new MouseEvent(kind, { bubbles: true, cancelable: true }); el.querySelector(sel)!.dispatchEvent(e); return e.defaultPrevented; };
     it('only a link to a web page can be followed, and it says where it goes; a box cannot be ticked', async () => {
         const { el, component } = await draw('<a class="w" href="https://a.example">x</a><a class="o" href="obsidian://run?x"><b>y</b></a><a class="n" href="Note">z</a><input type="checkbox">');
         expect([stopped(el, '.w'), stopped(el, '.o b'), stopped(el, '.n')]).toEqual([false, true, true]);
+        expect([stopped(el, '.w', 'auxclick'), stopped(el, '.o b', 'auxclick')]).toEqual([false, true]);
+        expect(['.w', '.o', '.n'].map((s) => el.querySelector(s)!.getAttribute('href'))).toEqual(['https://a.example', null, null]);
         expect(el.querySelector('.w')!.getAttribute('title')).toBe('https://a.example');
         expect(el.querySelector('input')!.disabled).toBe(true);
         component.unload();
