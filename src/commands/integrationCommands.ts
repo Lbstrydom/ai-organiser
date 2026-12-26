@@ -63,7 +63,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
         id: 'integrate-pending-content',
         name: actionName(plugin.t, 'integrate-pending-content'),
         icon: 'git-merge',
-        callback: () => { void workInWhatIKept(plugin); }
+        callback: () => { workInWhatIKept(plugin).catch(failed(plugin)); }
     });
 }
 

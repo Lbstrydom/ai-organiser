@@ -365,7 +365,8 @@ function getFileName(path: string): string {
 function removeDuplicates(items: DetectedContent[]): DetectedContent[] {
     const seen = new Set<string>();
     return items.filter(item => {
-        const key = `${item.type}:${item.url}`;
+        // Two pages of one document are that document
+        const key = `${item.type}:${item.type === 'internal-link' ? item.url : item.resolvedFile?.path ?? item.url}`;
         if (seen.has(key)) {
             return false;
         }

@@ -113,6 +113,14 @@ describe('before anything is sent', () => {
         await press(t.keepSomething);
         expect(document.querySelector('textarea')).not.toBeNull();
     });
+    it('when it cannot even start, it says so', async () => {
+        const d = oneTab(NOTE, '', async () => ({}));
+        Object.assign(d.plugin.configService, { getPersonas: async () => { throw new Error('gone'); } });
+        registerIntegrationCommands(d.plugin);
+        d.commands.get('integrate-pending-content').callback();
+        await settle();
+        expect(at.notices).toEqual([en.oneDriveLink.unexpectedErrorNotice]);
+    });
     it('a protected note is refused before anything is read or sent', async () => {
         const d = oneTab(NOTE, '', async () => ({}));
         d.files.asked.path = 'Safe/asked.md';

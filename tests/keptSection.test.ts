@@ -1,7 +1,7 @@
 /** The sections the plugin keeps at the end of a note: found, filled, emptied and left out, with every other byte as it was. */
 import { describe, expect, it } from 'vitest';
 import { asEntryBody, balanced, dropEmptyOwn, entriesOf, mainEnd, nextStepOf, putInto, sectionText, sectionsOf, takeOut, withNextStep, withoutKept } from '../src/utils/keptSection';
-import { extractSourcesFromPending, formatPendingContent, stripTrailingSections } from '../src/utils/noteStructure';
+import { extractSourcesFromPending, formatPendingContent, sourcesOfEntry, stripTrailingSections } from '../src/utils/noteStructure';
 import { addPendingText, addReferenceText, mainContentText, NoteMutation, replaceMainContentText } from '../src/services/noteEdit/noteMutation';
 
 const crlf = (t: string) => t.replace(/\n/g, '\r\n');
@@ -228,4 +228,9 @@ describe('underlines', () => {
         expect(asEntryBody('**Bold**\n---\nx')).toBe('#### **Bold**\nx');
         expect(asEntryBody('Title\n===\nPara\n---\nx')).toBe('#### Title\n##### Para\nx');
     });
+});
+
+it('a shortened address in the title of a kept link is no second source', () => {
+    const [entry] = entriesOf('## Kept for later\n\n### Source: https://example.com/repo... (2026-01-01)\n> From: https://example.com/report-2026\n');
+    expect(sourcesOfEntry(entry).map((s) => s.link)).toEqual(['https://example.com/report-2026']);
 });
