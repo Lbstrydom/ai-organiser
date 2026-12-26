@@ -184,3 +184,33 @@ it('puts a reference in the section, above what is kept', () => {
     expect(putInto('A\n\n---\n\n## Kept for later\n\nk\n', 'references', '> r')).toBe('A\n\n---\n\n## References\n> r\n\n---\n\n## Kept for later\n\nk\n');
     expect(putInto('## References', 'references', '> r')).toBe('## References\n> r\n');
 });
+
+describe('an underlined heading', () => {
+    const NOTE = (line: string) => `Mine.\n\n---\n\n## Kept for later\n\n### Source: A (2026-01-01)\n\nTheirs.\n\nMy own\nview\n${line}\n\nWood is best.\n`;
+    it.each(['===', '----'])('%s ends the kept section, so the text under it stays the person\'s', (line) => {
+        for (const [, x] of both(NOTE(line))) {
+            const own = x.slice(x.indexOf('My own'));
+            expect(withoutKept(x)).toBe(`${x.slice(0, x.indexOf('---'))}${own}`);
+            expect(entriesOf(x)).toMatchObject([{ title: 'A', text: 'Theirs.' }]);
+            expect(takeOut(x, entriesOf(x).map((e) => e.raw)).text).toBe(`${x.slice(0, x.indexOf('---'))}${own}`);
+        }
+    });
+    it('is not a divider right below a text, a list or a table', () => {
+        const above = '## Kept for later\n\nTheirs.\n---\n\n## References\n> r\n';
+        expect(entriesOf(above)).toMatchObject([{ text: 'Theirs.' }]);
+        for (const own of ['- one\n---', '> said\n---', '| a |\n---']) expect(sectionsOf(`## Kept for later\n\n${own}\n\nMore.\n`)[0].to).toBe(6);
+    });
+    it('is a title too: the next step goes below it, and in a kept text it becomes a small one', () => {
+        expect(withNextStep('Boats\n=====\n\nMine.\n', 'Go', null)).toEqual({ ok: true, value: 'Boats\n=====\n\nNext: Go\n\nMine.\n' });
+        expect(asEntryBody('Long\ntitle\n===\n\nx')).toBe('#### Long title\n\nx');
+    });
+});
+
+it('a reference of more lines takes the line ends of the note, also where the section is there already', () => {
+    for (const t of ['A\r\n', 'A\r\n\r\n---\r\n\r\n## References\r\n> old\r\n']) expect(putInto(t, 'references', '> r\n> s')).not.toMatch(/[^\r]\n/);
+});
+it('two addresses that differ in capitals after the first slash are two sources; the host can be written either way', () => {
+    const links = (kept: string) => extractSourcesFromPending(kept).map((s) => s.link);
+    expect(links('https://a.example/Report and https://a.example/report and https://A.example/report')).toEqual(['https://a.example/Report', 'https://a.example/report']);
+    expect(links('![[Plan.pdf]] ![[plan.pdf]]')).toEqual(['Plan.pdf']);
+});

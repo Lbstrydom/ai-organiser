@@ -96,13 +96,16 @@ function trimAddress(url: string): string {
 
 const isAddress = (link: string): boolean => /^https?:\/\//i.test(link);
 
+/** What makes two links the same source. In an address only the part up to the first slash can be written in capitals or not; a link to a file finds it either way. */
+export const sourceKey = (link: string): string => (isAddress(link) ? link.replace(/^[^/]+\/\/[^/?#]+/, (host) => host.toLowerCase()) : link.toLowerCase());
+
 /** The sources a kept thing names: where it is from, and every address and file link in it, each once. */
 export function sourcesOfEntry(entry: KeptEntry): SourceReference[] {
     const sources: SourceReference[] = [];
     const seen = new Set<string>();
     const add = (link: string, title: string, isInternal: boolean, date?: string): void => {
-        if (!link || seen.has(link.toLowerCase())) return;
-        seen.add(link.toLowerCase());
+        if (!link || seen.has(sourceKey(link))) return;
+        seen.add(sourceKey(link));
         sources.push({ type: detectSourceTypeFromLink(link), title, link, isInternal, ...(date ? { date } : {}) });
     };
     // Written before with and without brackets around a file: what is no address is a file
@@ -110,10 +113,10 @@ export function sourcesOfEntry(entry: KeptEntry): SourceReference[] {
     const words = entry.text;
     // The person's words for a link are its title
     const titled = new Map<string, string>();
-    for (const m of words.matchAll(/\[([^\]\n]*)\]\(<?(https?:\/\/[^\s<>]+)/g)) titled.set(trimAddress(m[2]).toLowerCase(), m[1].trim());
+    for (const m of words.matchAll(/\[([^\]\n]*)\]\(<?(https?:\/\/[^\s<>]+)/g)) titled.set(sourceKey(trimAddress(m[2])), m[1].trim());
     for (const m of words.matchAll(ADDRESS)) {
         const url = trimAddress(m[0]);
-        add(url, titled.get(url.toLowerCase()) || extractTitleFromUrl(url), false);
+        add(url, titled.get(sourceKey(url)) || extractTitleFromUrl(url), false);
     }
     for (const m of words.matchAll(/(!?)\[\[([^\]\n]+)\]\]/g)) {
         const target = m[2].split('|')[0].split('#')[0].trim();
@@ -126,7 +129,7 @@ export function sourcesOfEntry(entry: KeptEntry): SourceReference[] {
 /** Every source named in kept text, each once. */
 export function extractSourcesFromPending(kept: string): SourceReference[] {
     const seen = new Set<string>();
-    return entriesOf(`## Kept for later\n${kept}`).flatMap(sourcesOfEntry).filter((s) => !seen.has(s.link.toLowerCase()) && !!seen.add(s.link.toLowerCase()));
+    return entriesOf(`## Kept for later\n${kept}`).flatMap(sourcesOfEntry).filter((s) => !seen.has(sourceKey(s.link)) && !!seen.add(sourceKey(s.link)));
 }
 
 /**

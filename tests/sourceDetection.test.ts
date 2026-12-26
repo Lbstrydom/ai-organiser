@@ -329,6 +329,12 @@ https://example.com/link`;
 
             expect(sources.urls[0].context).toContain('Line');
         });
+
+        it('names the kept section for what stands under the headings of its entries, and not for a heading in a code block', () => {
+            const at = (text: string) => detectSourcesFromContent(text).urls[0].context;
+            expect(at('A\n\n---\n\n## Kept for later\n\n### Source: Page (2026-01-01)\n> From: https://a.example/x\n')).toBe('Kept for later');
+            expect(at('```\n## Kept for later\n```\n\nhttps://a.example/x\n')).toContain('Line');
+        });
     });
 
     describe('Line Number Tracking', () => {

@@ -20,7 +20,8 @@ const NAMES: readonly (readonly [OwnKind, RegExp])[] = [
 /** The headings exactly as the plugin writes or wrote them. */
 const WRITTEN: readonly string[] = [REFERENCES_HEADER, KEPT_HEADER, FORMER_KEPT_HEADER];
 
-interface Line { readonly text: string; readonly start: number; /** Where the next line starts */ readonly end: number; readonly code: boolean }
+interface Line { readonly text: string; readonly start: number; /** Where the next line starts */ readonly end: number; readonly code: boolean; /** 1 to 6 for a heading, else 0 */ readonly level: number; /** How many lines the heading takes: an underlined one has at least two */ readonly span: number }
+type RawLine = Omit<Line, 'level' | 'span'>;
 interface Scan { readonly lines: readonly Line[]; /** The first line after the properties */ readonly body: number; /** The line that opens a fence which never closes; -1 without one */ readonly openFence: number }
 
 export interface OwnSection {
@@ -42,12 +43,31 @@ export const isKeptHeading = (words: string): boolean => NAMES[1][1].test(`## ${
 
 const blank = (l: Line | undefined): boolean => l === undefined || l.text.trim() === '';
 const isDivider = (l: Line | undefined): boolean => l !== undefined && !l.code && l.text.trim() === '---';
-const levelOf = (l: Line): number => (l.code ? 0 : /^ {0,3}(#{1,6})(?:\s|$)/.exec(l.text)?.[1].length ?? 0);
-const kindOf = (l: Line): OwnKind | undefined => (l.code || !/^ {0,3}##/.test(l.text) ? undefined : NAMES.find(([, name]) => name.test(l.text.trim()))?.[0]);
+const levelOf = (l: Line): number => l.level;
+const hashes = (l: RawLine): number => (l.code ? 0 : /^ {0,3}(#{1,6})(?:\s|$)/.exec(l.text)?.[1].length ?? 0);
+const kindOf = (l: RawLine): OwnKind | undefined => (l.code || !/^ {0,3}##/.test(l.text) ? undefined : NAMES.find(([, name]) => name.test(l.text.trim()))?.[0]);
 const endsSection = (l: Line): boolean => [1, 2].includes(levelOf(l)) || kindOf(l) !== undefined;
 
+/** The headings: with # in front, or underlined with = or -. A line --- right above one of the plugin's headings is a divider, also below a text. */
+function withLevels(lines: readonly RawLine[]): Line[] {
+    const out: Line[] = lines.map((l) => ({ ...l, level: hashes(l), span: 1 }));
+    out.forEach((l, i) => {
+        const under = l.code ? undefined : /^ {0,3}(?:(=+)|-{2,})\s*$/.exec(l.text);
+        if (!under) return;
+        let first = i;
+        while (first > 0 && !blank(out[first - 1]) && !out[first - 1].code && out[first - 1].level === 0 && !isDivider(out[first - 1])) first--;
+        if (first === i || /^\s*(?:[-*+>|]|\d{1,9}[.)]\s)|^ {4}/.test(out[first].text)) return;
+        if (!under[1]) {
+            const next = out.slice(i + 1).find((n) => !blank(n));
+            if (next && kindOf(next)) return;
+        }
+        out[first] = { ...out[first], level: under[1] ? 1 : 2, span: i - first + 1 };
+    });
+    return out;
+}
+
 function scan(text: string): Scan {
-    const raw: Omit<Line, 'code'>[] = [];
+    const raw: Omit<RawLine, 'code'>[] = [];
     for (let start = 0; ;) {
         const nl = text.indexOf('\n', start);
         const end = nl === -1 ? text.length : nl + 1;
@@ -62,12 +82,12 @@ function scan(text: string): Scan {
     }
     const fences = new FenceTracker();
     let openFence = -1;
-    const lines = raw.map((l, i): Line => {
+    const lines = withLevels(raw.map((l, i): RawLine => {
         if (i < body) return { ...l, code: true };
         const code = fences.next(l.text);
         if (fences.justOpened) openFence = i;
         return { ...l, code };
-    });
+    }));
     return { lines, body, openFence: fences.isOpen ? openFence : -1 };
 }
 
@@ -251,7 +271,7 @@ export function putInto(text: string, kind: OwnKind, block: string): string {
     if (there && kind === 'references') {
         const at = offset(lines, there.from, text), eol = eolOf(text);
         // The heading can be the last line, without a line end
-        return `${text.slice(0, at)}${at > 0 && text[at - 1] !== '\n' ? eol : ''}${block}${eol}${text.slice(at)}`;
+        return `${text.slice(0, at)}${at > 0 && text[at - 1] !== '\n' ? eol : ''}${block.replace(/\r?\n/g, eol)}${eol}${text.slice(at)}`;
     }
     if (there) {
         // Above the first entry, below loose text: that has no heading of its own and would become part of this one
@@ -275,16 +295,13 @@ export function putInto(text: string, kind: OwnKind, block: string): string {
 export function asEntryBody(text: string): string {
     const { lines, openFence } = scan(`\n${text.trim()}`);
     const own = lines.slice(1);
-    const setext = (i: number): boolean => i + 1 < own.length && !own[i].code && !own[i + 1].code && /^ {0,3}(?:=+|-{2,})\s*$/.test(own[i + 1].text)
-        && own[i].text.trim() !== '' && !/^\s*(?:[-*+>|#]|\d{1,9}[.)]\s)/.test(own[i].text) && !/^ {4}/.test(own[i].text);
-    const levels = own.flatMap((l, i) => (levelOf(l) || (setext(i) ? (own[i + 1].text.trim().startsWith('=') ? 1 : 2) : 0)) || []);
-    const shift = Math.max(0, 4 - Math.min(4, ...levels));
+    const shift = Math.max(0, 4 - Math.min(4, ...own.flatMap((l) => l.level || [])));
     const out: string[] = [];
-    for (let i = 0; i < own.length; i++) {
-        const level = levelOf(own[i]);
-        if (level) out.push('#'.repeat(Math.min(6, level + shift)) + own[i].text.trimStart().slice(level));
-        else if (setext(i)) { out.push(`${'#'.repeat(Math.min(6, (own[i + 1].text.trim().startsWith('=') ? 1 : 2) + shift))} ${own[i].text.trim()}`); i++; }
-        else out.push(own[i].text);
+    for (let i = 0; i < own.length; i += own[i].span) {
+        const { level, span, text: words } = own[i];
+        const marks = '#'.repeat(Math.min(6, level + shift));
+        if (span > 1) out.push(`${marks} ${own.slice(i, i + span - 1).map((l) => l.text.trim()).join(' ')}`);
+        else out.push(level ? marks + words.trimStart().slice(level) : words);
     }
     return closed(out.join('\n'), openFence === -1 ? undefined : lines[openFence].text);
 }
@@ -307,7 +324,7 @@ function nextAt({ lines, body }: Scan): { at: number; titled: boolean; words: st
     const skip = (): void => { while (i < lines.length && blank(lines[i])) i++; };
     skip();
     const titled = i < lines.length && levelOf(lines[i]) === 1;
-    if (titled) { i++; skip(); }
+    if (titled) { i += lines[i].span; skip(); }
     const words = i < lines.length && !lines[i].code && blank(lines[i + 1]) ? /^Next: (\S.*)$/.exec(lines[i].text)?.[1].trimEnd() ?? null : null;
     return { at: i, titled, words };
 }

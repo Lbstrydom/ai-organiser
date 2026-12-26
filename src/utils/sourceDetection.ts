@@ -61,6 +61,7 @@ const VAULT_IMAGE_PATTERN = new RegExp(String.raw`!?\[\[([^\]|]+\.(${imageExts})
  */
 export function detectSourcesFromContent(content: string, _app?: App): DetectedSources {
     const lines = content.split('\n');
+    const kept = sectionsOf(content).filter((s) => s.kind === 'kept');
     const sources: DetectedSources = {
         urls: [],
         youtube: [],
@@ -73,7 +74,7 @@ export function detectSourcesFromContent(content: string, _app?: App): DetectedS
     // Track seen values to avoid duplicates
     const seen = new Set<string>();
 
-    // Check if we're in a "Kept for later" section
+    // Check if we're under a heading for things to look at later; the plugin's own section is found by `sectionsOf`
     let inPendingSection = false;
     let pendingSectionName = '';
 
@@ -85,14 +86,15 @@ export function detectSourcesFromContent(content: string, _app?: App): DetectedS
         const headerMatch = line.match(/^#{1,3}\s+(.+)/);
         if (headerMatch) {
             const headerText = headerMatch[1].toLowerCase();
-            inPendingSection = headerText.includes('pending') || headerText.trim() === 'kept for later' ||
+            inPendingSection = headerText.includes('pending') ||
                                headerText.includes('to process') ||
                                headerText.includes('to summarize') ||
                                headerText.includes('inbox');
             pendingSectionName = inPendingSection ? headerMatch[1] : '';
         }
 
-        const context = inPendingSection ? pendingSectionName : `Line ${lineNumber}`;
+        const own = kept.find((s) => i > s.header && i < s.to);
+        const context = own ? lines[own.header].replace(/^\s*##\s*/, '').trim() : inPendingSection ? pendingSectionName : `Line ${lineNumber}`;
 
         // Detect YouTube URLs first (before general URLs)
         const youtubeMatches = line.matchAll(new RegExp(YOUTUBE_PATTERN.source, 'gi'));
