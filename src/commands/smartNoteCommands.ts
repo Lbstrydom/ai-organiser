@@ -72,7 +72,7 @@ function openEnhanceModal(plugin: AIOrganiserPlugin): void {
     const actions: EnhanceAction[] = [
         {
             id: 'improve',
-            icon: 'wand-2',
+            icon: JOB_ICONS.improve,
             label: plugin.t.modals.enhance.improve,
             description: plugin.t.modals.enhance.improveDesc,
             onClick: () => executeImproveNote(plugin)
@@ -95,7 +95,7 @@ function openEnhanceModal(plugin: AIOrganiserPlugin): void {
         },
         {
             id: 'flashcards',
-            icon: 'layers',
+            icon: JOB_ICONS.flashcards,
             label: plugin.t.modals.enhance.flashcards,
             description: plugin.t.modals.enhance.flashcardsDesc,
             feature: 'flashcards',
