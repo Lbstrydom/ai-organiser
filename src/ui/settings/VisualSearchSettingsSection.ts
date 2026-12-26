@@ -45,8 +45,8 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
 
         // ── One state: what does the job, whether it was tested, and how far it is ──
         const status = container.createEl('p', { cls: 'setting-item-description ai-organiser-visual-status' });
-        const tested = ready ? await this.testedText(ready) : '';
-        const draw = (): void => status.setText([this.stateLine(enabled, selection, started, hasKey), tested].filter(Boolean).join(' '));
+        const tested = ready ? await this.testedText(ready) : { text: '', failed: false };
+        const draw = (): void => status.setText([this.stateLine(enabled, selection, started, hasKey, tested.failed), tested.text].filter(Boolean).join(' '));
         draw();
         this.watch(status, draw, started);
         if (name === 'Cohere' && ready) {
@@ -78,7 +78,7 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         // ── BYO Cohere key — dedicated secret (C22) ──
         this.renderApiKeyField({
             name: t.byoKeyName,
-            desc: byo ? t.byoKeyDesc : t.byoKeyUnused,
+            desc: byo || !hasKey ? t.byoKeyDesc : t.byoKeyUnused,
             secretId: PLUGIN_SECRET_IDS.COHERE_VISUAL,
             onChange: () => {
                 void this.after(async () => {
@@ -98,7 +98,7 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         list.createEl('li', { text: t.consentIndexing.replace('{backend}', name) });
         list.createEl('li', { text: t.consentPageText });
         list.createEl('li', { text: t.consentSynthesisImages });
-        this.renderStart(enabled, !!ready, started);
+        this.renderStart(enabled, !!ready && !tested.failed, started);
         this.renderOptions();
     }
 
@@ -172,18 +172,19 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         container.createEl('p', { text: t.pptGuidance, cls: 'setting-item-description' });
     }
 
-    private stateLine(enabled: boolean, selection: VisualBackendSelection, started: boolean, hasKey: boolean): string {
+    private stateLine(enabled: boolean, selection: VisualBackendSelection, started: boolean, hasKey: boolean, failed: boolean): string {
         const t = this.plugin.t.settings.visualSearch;
         if (this.busy) return t.statusTesting;
         switch (selection.kind) {
             case 'ready': {
                 const name = companyOf(selection.cfg) === 'azure' ? `Azure "${selection.cfg.modelId}"` : 'Cohere';
                 const unused = companyOf(selection.cfg) === 'azure' && hasKey ? ` ${t.keyNotUsed}` : '';
-                if (!started) return t.statusNotStarted.replace('{company}', name) + unused;
-                const progress = this.plugin.visualService?.progress() ?? { done: 0, total: 0 };
+                if (!started) return (failed ? t.statusTestFailed : t.statusNotStarted).replace('{company}', name) + unused;
+                const out = visualWorkload(this.plugin);
+                // While the reading is still being set up there is no count yet.
+                const progress = this.plugin.visualService?.progress() ?? { done: 0, total: out.pdfs };
                 const key = this.plugin.visualCooldown?.isCoolingDown() ? t.statusLimit
                     : this.plugin.settings.visualSearchPaused ? t.statusPaused : t.statusReading;
-                const out = visualWorkload(this.plugin);
                 const left = out.keptOut ? ` ${t.keptOut.replace('{pdfs}', String(out.keptOut)).replace('{folders}', out.folders.join(', '))}` : '';
                 return key.replace('{company}', name).replace('{done}', String(progress.done)).replace('{total}', String(progress.total)) + unused + left;
             }
@@ -205,14 +206,16 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         }
     }
 
-    private async testedText(cfg: NonNullable<Extract<VisualBackendSelection, { kind: 'ready' }>['cfg']>): Promise<string> {
+    private async testedText(cfg: NonNullable<Extract<VisualBackendSelection, { kind: 'ready' }>['cfg']>): Promise<{ text: string; failed: boolean }> {
         const t = this.plugin.t.settings.visualSearch;
         const use = pagePictureUse(cfg);
         const unclear = await this.plugin.aiHeard.unclearOf(use);
-        if (unclear) return `✗ ${toldText(this.plugin.t, unclear)}`;
+        if (unclear) return { text: `✗ ${toldText(this.plugin.t, unclear)}`, failed: false };
         const heard = await this.plugin.aiHeard.of(use);
-        if (!heard) return t.notTested;
-        return heard.failure ? `✗ ${toldText(this.plugin.t, heard.failure)}` : t.testedOk.replace('{date}', new Date(heard.at).toLocaleDateString());
+        if (!heard) return { text: t.notTested, failed: false };
+        return heard.failure
+            ? { text: `✗ ${toldText(this.plugin.t, heard.failure)}`, failed: heard.failure === 'key-refused' }
+            : { text: t.testedOk.replace('{date}', new Date(heard.at).toLocaleDateString()), failed: false };
     }
 
     /** While the page is shown, keep the count of PDFs read up to date. */

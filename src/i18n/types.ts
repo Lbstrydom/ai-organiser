@@ -425,6 +425,7 @@ export interface Translations {
             probeRetry: string;
             statusTesting: string;
             statusNotStarted: string;
+            statusTestFailed: string;
             statusReading: string;
             statusPaused: string;
             statusLimit: string;
