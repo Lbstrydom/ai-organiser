@@ -90,21 +90,29 @@ export class SimpleVectorStore implements IVectorStore {
     /** Folders the person keeps out of search. Nothing in them is ever a result, also while it is still in the index. */
     keptOut?: (path: string) => boolean;
 
-    private isKeptOut(document: VectorDocument): boolean {
+    private isKeptOut(document: VectorDocument, keptOut = this.keptOut): boolean {
         const attachment = document.metadata.sourceAttachment?.path;
-        return !!this.keptOut && (this.keptOut(document.filePath) || (!!attachment && this.keptOut(attachment)));
+        return !!keptOut && (keptOut(document.filePath) || (!!attachment && keptOut(attachment)));
     }
 
-    /** Take what is in kept-out folders out of the index; answers which notes it touched. No AI is asked. */
-    async removeKeptOut(): Promise<string[]> {
-        const touched: string[] = [];
+    /** The same answer, asked once per path: a search looks at every piece of every note. */
+    private keptOutOnce(): ((path: string) => boolean) | undefined {
+        const ask = this.keptOut;
+        if (!ask) return undefined;
+        const known = new Map<string, boolean>();
+        return (path) => known.get(path) ?? known.set(path, ask(path)).get(path)!;
+    }
+
+    /** Take what is in kept-out folders out of the index; answers how many notes it touched. No AI is asked. */
+    async removeKeptOut(): Promise<number> {
+        let touched = 0;
         for (const [path, docs] of [...this.notes]) {
             const ids = [...docs.values()].filter((d) => this.isKeptOut(d)).map((d) => d.id);
             if (ids.length === 0) continue;
             // The hash goes too, so the note is taken in again once its folder or its attachment is allowed.
             this.fileChangeTracker.removeHash(path);
             await this.remove(ids);
-            touched.push(path);
+            touched++;
         }
         return touched;
     }
@@ -118,6 +126,7 @@ export class SimpleVectorStore implements IVectorStore {
         let floor = 0;
         const best = (): typeof found => [...found].sort((a, b) => b.score - a.score).slice(0, keep);
         let since = performance.now();
+        const keptOut = this.keptOutOnce();
         for (const [path, docs] of [...this.notes]) {
             // Also when an older build indexed it: the people named in meetings are never a search result.
             if (isPeopleFile(path)) continue;
@@ -126,7 +135,7 @@ export class SimpleVectorStore implements IVectorStore {
                     await new Promise((resolve) => window.setTimeout(resolve, 0));
                     since = performance.now();
                 }
-                if (!document.embedding || this.isKeptOut(document) || (filter && !filter(document))) continue;
+                if (!document.embedding || this.isKeptOut(document, keptOut) || (filter && !filter(document))) continue;
                 if (document.embedding.length !== query.length) continue;
                 const score = dotProduct(query, document.embedding) / (length * (this.lengths.get(document.id) ?? 0));
                 if (score <= floor || !Number.isFinite(score)) continue;

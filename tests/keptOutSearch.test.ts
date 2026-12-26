@@ -16,7 +16,7 @@ async function world(excluded: string[] = []) {
     const settings = { ...structuredClone(DEFAULT_SETTINGS), excludedFolders: excluded };
     const file = (path: string) => Object.assign(new TFile(), { path, basename: path, extension: 'md', stat: { mtime: 1, size: 1 } });
     const files = ['0 Inbox/a.md', '0 Inbox archive/b.md', 'Notes/c.md'].map(file);
-    const app = { vault: { getMarkdownFiles: () => files, getAbstractFileByPath: () => null, getFileByPath: () => null, read: async () => 'body' } };
+    const app = { metadataCache: { resolvedLinks: { 'Notes/c.md': { '0 Inbox/s.pdf': 1 } } }, vault: { getMarkdownFiles: () => files, getAbstractFileByPath: () => null, getFileByPath: () => null, read: async () => 'body' } };
     const service = new VectorStoreService(app as never, settings, embedding as never);
     const store = new SimpleVectorStore();
     (service as unknown as { vectorStore: SimpleVectorStore }).vectorStore = store;
@@ -61,12 +61,15 @@ describe('a folder kept out after it was indexed', () => {
         const { settings, service } = await world();
         (service as unknown as { fileEventRefs: unknown[] }).fileEventRefs = [{}]; // notes are indexed as they change
         const taken = vi.spyOn(service, 'indexNote').mockResolvedValue(true);
+        const again = vi.spyOn(service, 'forceReindexNote').mockResolvedValue(true);
+        settings.indexAttachmentText = true;
         settings.excludedFolders = ['0 Inbox'];
         await service.applyKeptOut();
         expect(taken).not.toHaveBeenCalled();
         settings.excludedFolders = [];
         await service.applyKeptOut();
-        expect(taken.mock.calls.map(([f]) => f.path).sort()).toEqual(['0 Inbox/a.md', 'Notes/c.md']);
+        expect(taken.mock.calls.map(([f]) => f.path)).toEqual(['0 Inbox/a.md']);
+        expect(again.mock.calls.map(([f]) => f.path)).toEqual(['Notes/c.md']);
     });
 
     it('is part of the next whole run once taken off the list', async () => {
