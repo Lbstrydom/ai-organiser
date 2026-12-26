@@ -44,7 +44,7 @@ export class ChatResumePickerModal extends Modal {
 
     async onOpen(): Promise<void> {
         const { contentEl, titleEl } = this;
-        titleEl.setText(this.presentationsOnly ? this.t.slideCreateSavedPresentations : this.t.resumeTitle);
+        titleEl.setText(this.presentationsOnly ? this.t.slideCreateSavedPresentations : this.earlierOnly ? this.t.earlierChats : this.t.resumeTitle);
         contentEl.addClass('ai-organiser-resume-picker-modal');
         contentEl.empty();
         if (this.presentationsOnly) {
@@ -125,8 +125,11 @@ export class ChatResumePickerModal extends Modal {
             }
         }
 
+        let firstChat: HTMLElement | null = null;
         if (chats.length > 0) {
             const details = contentEl.createEl('details', { cls: 'ai-organiser-resume-collapsible' });
+            // Opened to see earlier chats: they are shown, not folded away
+            details.open = this.earlierOnly;
             const summary = details.createEl('summary', { cls: 'ai-organiser-resume-section-header' });
             summary.createSpan({ text: this.t.resumeRecent });
             summary.createSpan({
@@ -136,10 +139,11 @@ export class ChatResumePickerModal extends Modal {
             for (const conv of chats) {
                 this.renderConversationRow(details, conv);
             }
+            if (this.earlierOnly) firstChat = details.querySelector<HTMLElement>('.ai-organiser-choice-row');
         }
 
         // Keyboard navigation
-        this.setupKeyboardNav(contentEl);
+        this.setupKeyboardNav(contentEl, firstChat);
     }
 
     /** The saved presentations alone, open; choosing one resumes it, Escape keeps the current chat. */
@@ -303,9 +307,9 @@ export class ChatResumePickerModal extends Modal {
     }
 
     /** The arrows move between the choices; Enter and Space are the buttons' own. */
-    private setupKeyboardNav(container: HTMLElement): void {
-        // The keyboard starts on the first choice
-        window.setTimeout(() => container.querySelector<HTMLElement>('.ai-organiser-choice-row')?.focus(), 50);
+    private setupKeyboardNav(container: HTMLElement, first?: HTMLElement | null): void {
+        // The keyboard starts on the first choice, or on the one asked for
+        window.setTimeout(() => (first ?? container.querySelector<HTMLElement>('.ai-organiser-choice-row'))?.focus(), 50);
         container.addEventListener('keydown', (e) => {
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
             // Only choices that can be seen: not in a closed section, not the one being renamed

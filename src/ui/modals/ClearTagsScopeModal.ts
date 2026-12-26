@@ -1,6 +1,7 @@
 import { App, Modal, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { createChoiceRow } from '../components/ChoiceRow';
+import { keepTabInside } from '../utils/domUtils';
 
 export type ClearTagsScope = 'note' | 'folder' | 'vault';
 
@@ -27,6 +28,7 @@ export class ClearTagsScopeModal extends Modal {
 
     onOpen(): void {
         const { contentEl } = this;
+        keepTabInside(this.modalEl);
         contentEl.empty();
         contentEl.addClass('ai-organiser-scope-modal');
 

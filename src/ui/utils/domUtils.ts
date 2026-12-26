@@ -77,3 +77,18 @@ export function mainFirstOnPhone(discard: HTMLElement | undefined): void {
     // What setWarning() adds, on this Obsidian and on older ones
     for (const cls of ['mod-warning', 'mod-destructive', 'mod-cta']) discard.removeClass(cls);
 }
+
+/** Tab goes round inside the window: from its last control it would otherwise leave for the app behind it. */
+export function keepTabInside(modalEl: HTMLElement): void {
+    modalEl.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab') return;
+        const all = Array.from(modalEl.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]'))
+            .filter(el => !el.hidden && !el.hasAttribute('disabled') && el.getAttribute('tabindex') !== '-1');
+        if (all.length === 0) return;
+        const last = all.length - 1;
+        const at = all.indexOf(modalEl.ownerDocument.activeElement as HTMLElement);
+        if (e.shiftKey ? at !== 0 : at !== last) return;
+        e.preventDefault();
+        all[e.shiftKey ? last : 0].focus();
+    });
+}
