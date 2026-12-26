@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 const sent = vi.hoisted(() => vi.fn(async () => ({ status: 200, text: '', headers: {}, json: { data: [{ index: 0, embedding: [1] }] } })));
 vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), requestUrl: sent }));
 
+import AIOrganiserPlugin from '../src/main';
 import { createEmbeddingServiceFromSettings } from '../src/services/embeddings/embeddingServiceFactory';
 import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
 
@@ -31,5 +32,17 @@ describe('where search sends text', () => {
         expect(await addressUsed({ cloudServiceType: 'openai', cloudEndpoint: 'https://api.openai.com/v1/chat/completions' })).toBe(openai);
         expect(await addressUsed({ cloudServiceType: 'openai', cloudEndpoint: '' })).toBe(openai);
         expect(await addressUsed({ cloudServiceType: 'claude', cloudEndpoint: 'https://proxy.example.test/v1/messages' })).toBe(openai);
+    });
+});
+
+describe('a changed address', () => {
+    it('counts as a change, so the search service is built again', () => {
+        const mark = (cloudEndpoint: string, cloudServiceType = 'openai') =>
+            (AIOrganiserPlugin.prototype as unknown as { embeddingCredentialOf(k: string, s: unknown): string })
+                .embeddingCredentialOf('k', { ...structuredClone(DEFAULT_SETTINGS), cloudServiceType, cloudEndpoint });
+        const standard = mark('');
+        expect(mark('https://proxy.example.test/v1')).not.toBe(standard);
+        expect(mark('https://api.openai.com/v1/chat/completions')).toBe(standard);
+        expect(mark('https://proxy.example.test/v1', 'claude')).toBe(standard);
     });
 });

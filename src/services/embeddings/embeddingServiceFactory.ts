@@ -206,7 +206,7 @@ export interface EmbeddingServiceResolution {
  * The search address beside an address the person set for OpenAI or OpenRouter (a proxy, a company gateway), else
  * undefined. Note text must not go past that address to the company's default one.
  */
-function ownSearchAddress(settings: AIOrganiserSettings, provider: EmbeddingProvider): string | undefined {
+export function ownSearchAddress(settings: AIOrganiserSettings, provider: EmbeddingProvider): string | undefined {
     if ((provider !== 'openai' && provider !== 'openrouter') || settings.cloudServiceType !== provider) return undefined;
     const set = reconcileCloudEndpoint(provider, settings.cloudEndpoint?.trim() ?? '');
     if (set === PROVIDER_ENDPOINT[provider]) return undefined;
