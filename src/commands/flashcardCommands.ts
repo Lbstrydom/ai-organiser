@@ -164,6 +164,8 @@ async function generateAndExportFlashcards(
     const t = plugin.t.messages;
     const tp = plugin.t.progress;
 
+    if (!(await ensurePrivacyConsent(plugin, getServiceType(pluginContext(plugin)).provider))) return;
+
     type Phase = 'generating' | 'validating' | 'saving';
 
     type FlashcardResult = { csv: string; cardCount: number; validationFailed?: {

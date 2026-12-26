@@ -60,6 +60,8 @@ export interface SpeakerReviewOptions {
      * name. Absent / empty ⇒ the panel renders exactly as before.
      */
     speakerHints?: Record<string, SpeakerHint>;
+    /** The host's own record of typed, unconfirmed names: read when the panel is drawn anew, written as the person types. */
+    draft?: SpeakerMapping;
 }
 
 export interface SpeakerReviewHandle {
@@ -81,7 +83,7 @@ export function renderSpeakerReview(
     // Mapping captured per render — survives across button clicks WITHIN a
     // render, reset on rerender(). For the `confirmed` state we seed from
     // the existing mapping so the user sees their previous answers.
-    let workingMapping: SpeakerMapping = seedMapping(options.state);
+    let workingMapping: SpeakerMapping = { ...seedMapping(options.state), ...options.draft };
 
     let currentOptions = options;
 
@@ -95,6 +97,7 @@ export function renderSpeakerReview(
         renderInto(root, currentOptions, () => workingMapping, cleanups, (name) => {
             return (value: string): void => {
                 workingMapping = { ...workingMapping, [name]: value };
+                if (currentOptions.draft) currentOptions.draft[name] = value;
             };
         });
     };
@@ -104,7 +107,7 @@ export function renderSpeakerReview(
     return {
         rerender(state: SpeakerReviewState, preview: AudioPreviewHandle | null) {
             currentOptions = { ...currentOptions, state, preview };
-            workingMapping = seedMapping(state);
+            workingMapping = { ...seedMapping(state), ...currentOptions.draft };
             draw();
             return this;
         },

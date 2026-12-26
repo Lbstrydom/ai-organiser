@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findLines, goneLines, matchesQuery, type SearchEntry } from '../src/ui/settings/settingsSearch';
+import { FIRST_LINES, findLines, goneLines, matchesQuery, type SearchEntry } from '../src/ui/settings/settingsSearch';
 import { sectionTexts } from '../src/ui/settings/sectionTexts';
 import { FEATURE_BY_ID, SECTION_FEATURE } from '../src/core/features';
 import { en } from '../src/i18n/en';
@@ -70,4 +70,16 @@ describe('settings search: what is not on the page', () => {
         expect(goneLines(gone, 'chunk size', true)).toEqual([]);
         expect(goneLines(gone, 'ch', false)).toEqual([]);
     });
+
+    it('the best name is on top: the same, then the start, then a whole word, then the rest', () => {
+        const entries = [entry('Longminutes kept'), entry('Keep the minutes'), entry('Minutes folder'), entry('Minutes')];
+        expect(names(entries, 'minutes')).toEqual(['Minutes', 'Minutes folder', 'Keep the minutes', 'Longminutes kept']);
+    });
+
+    it('a page or a feature comes before one of its rows, when their names are as close', () => {
+        const entries = [{ ...entry('Minutes folder'), row: 'Minutes folder' }, entry('Minutes of meetings')];
+        expect(names(entries, 'minutes')).toEqual(['Minutes of meetings', 'Minutes folder']);
+    });
+
+    it('shows the ten best first', () => expect(FIRST_LINES).toBe(10));
 });

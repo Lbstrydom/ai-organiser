@@ -168,6 +168,10 @@ export class MinutesCreationModal extends Modal {
      * concatenated with the textarea content at build time.
      */
     private transcriptItems: TranscriptItem[] = [];
+    /** The person wrote or cleared the transcript: nothing that fills it by itself may write over that. */
+    private transcriptEdited = false;
+    /** Speaker names typed and not yet confirmed; the review panel is drawn anew with them. */
+    private speakerDraft: SpeakerMapping = {};
     private state: MinutesModalState;
     private transcriptTextArea: HTMLTextAreaElement | null = null;
     private agendaTextArea: HTMLTextAreaElement | null = null;
@@ -481,6 +485,7 @@ export class MinutesCreationModal extends Modal {
                     .setValue(this.state.title)
                     .onChange(value => this.state.title = value.trim());
                 this.titleInputEl = text.inputEl;
+                text.inputEl.dataset.field = 'title';
             });
 
         const row = topSection.createDiv({ cls: 'ai-organiser-minutes-row' });
@@ -494,6 +499,7 @@ export class MinutesCreationModal extends Modal {
                 text.inputEl.type = 'date';
                 text.setValue(this.state.date).onChange(value => this.state.date = value);
                 this.dateInputEl = text.inputEl;
+                text.inputEl.dataset.field = 'date';
             });
 
         new Setting(startCol)
@@ -502,6 +508,7 @@ export class MinutesCreationModal extends Modal {
                 text.inputEl.type = 'time';
                 text.setValue(this.state.startTime).onChange(value => this.state.startTime = value);
                 this.startTimeInputEl = text.inputEl;
+                text.inputEl.dataset.field = 'start';
             });
 
         new Setting(endCol)
@@ -510,6 +517,7 @@ export class MinutesCreationModal extends Modal {
                 text.inputEl.type = 'time';
                 text.setValue(this.state.endTime).onChange(value => this.state.endTime = value);
                 this.endTimeInputEl = text.inputEl;
+                text.inputEl.dataset.field = 'end';
             });
 
         new Setting(topSection)
@@ -519,6 +527,7 @@ export class MinutesCreationModal extends Modal {
                     .setValue(this.state.location)
                     .onChange(value => this.state.location = value.trim());
                 this.locationInputEl = text.inputEl;
+                text.inputEl.dataset.field = 'location';
             });
 
         const st = this.plugin.t.settings?.minutes;
@@ -588,6 +597,7 @@ export class MinutesCreationModal extends Modal {
                 text.onChange(value => this.state.agenda = value);
                 text.inputEl.addClass('ai-organiser-minutes-textarea');
                 this.agendaTextArea = text.inputEl;
+                text.inputEl.dataset.field = 'agenda';
             });
 
         const transcriptSetting = new Setting(topSection)
@@ -628,6 +638,7 @@ export class MinutesCreationModal extends Modal {
                 text.inputEl.spellcheck = true;
                 text.setValue(sanitizeTranscriptPaste(this.state.transcript));
                 text.onChange(value => {
+                    this.transcriptEdited = true;
                     this.state.transcript = sanitizeTranscriptPaste(value);
                     // Re-evaluate the "Create Minutes" CTA gate: typing/pasting a
                     // transcript (no audio) must enable it. Without this the button
@@ -652,10 +663,12 @@ export class MinutesCreationModal extends Modal {
                     const end = el.selectionEnd ?? el.value.length;
                     el.value = el.value.slice(0, start) + cleaned + el.value.slice(end);
                     el.selectionStart = el.selectionEnd = start + cleaned.length;
+                    this.transcriptEdited = true;
                     this.state.transcript = el.value;
                     this.refreshSubmitButtonGate(); // enable the CTA on paste (live-caught)
                 });
                 this.transcriptTextArea = text.inputEl;
+                text.inputEl.dataset.field = 'transcript';
             });
 
         // Transcript chips — shows count of loaded transcripts. Renders below
@@ -768,6 +781,7 @@ export class MinutesCreationModal extends Modal {
         textarea.rows = 6;
         textarea.spellcheck = true;
         textarea.value = this.state.participants;
+        textarea.dataset.field = 'participants';
         this.cleanups.push(listen(textarea, 'input', () => {
             this.state.participants = textarea.value;
         }));
@@ -801,6 +815,7 @@ export class MinutesCreationModal extends Modal {
                 text.inputEl.rows = 4;
                 text.inputEl.spellcheck = true;
                 text.setValue(this.state.customInstructions);
+                text.inputEl.dataset.field = 'instructions';
                 text.onChange(value => this.state.customInstructions = value);
                 text.inputEl.addClass('ai-organiser-minutes-textarea');
                 enableAutoExpand(text.inputEl);
@@ -859,6 +874,7 @@ export class MinutesCreationModal extends Modal {
             text.inputEl.spellcheck = false;
             text.setPlaceholder(t?.fieldStyleReferencePlaceholder || 'Paste previous minutes here, or use the button to load from vault...');
             text.setValue(this.state.styleReference);
+            text.inputEl.dataset.field = 'style-reference';
             text.onChange(value => {
                 this.state.styleReference = value;
                 this.updateStyleForReference();
@@ -1267,7 +1283,23 @@ export class MinutesCreationModal extends Modal {
         return this.withOpenNote ? this.app.workspace.getActiveFile() : null;
     }
 
+    /** Whether a transcript may still be filled in by itself. */
+    private transcriptIsFree(): boolean {
+        return !this.transcriptEdited && !this.state.transcript.trim();
+    }
+
+    /** Fill in a transcript that was read from the vault. Asked again here: the person can have typed while it was read. */
+    private fillTranscript(content: string, path: string): boolean {
+        if (!this.transcriptIsFree()) return false;
+        this.state.transcript = content;
+        this.state.savedTranscriptPath = path;
+        if (this.transcriptTextArea) this.transcriptTextArea.value = content;
+        this.refreshSubmitButtonGate();
+        return true;
+    }
+
     private async autoFillTranscriptFromActiveFile(): Promise<void> {
+        if (!this.transcriptIsFree()) return;
         const activeFile = this.openNote();
         if (!activeFile || !(activeFile instanceof TFile)) {
             return;
@@ -1282,12 +1314,7 @@ export class MinutesCreationModal extends Modal {
 
         if (isInTranscriptFolder || isTranscriptInMeetings) {
             try {
-                const content = await this.app.vault.read(activeFile);
-                this.state.transcript = content;
-                this.state.savedTranscriptPath = activeFile.path;
-                if (this.transcriptTextArea) {
-                    this.transcriptTextArea.value = content;
-                }
+                this.fillTranscript(await this.app.vault.read(activeFile), activeFile.path);
                 return;
             } catch {
                 // Fall through to Strategy 2
@@ -1305,12 +1332,7 @@ export class MinutesCreationModal extends Modal {
                 const resolved = this.app.metadataCache.getFirstLinkpathDest(linkTarget, activeFile.path);
                 if (resolved && resolved instanceof TFile) {
                     try {
-                        const content = await this.app.vault.read(resolved);
-                        this.state.transcript = content;
-                        this.state.savedTranscriptPath = resolved.path;
-                        if (this.transcriptTextArea) {
-                            this.transcriptTextArea.value = content;
-                        }
+                        if (!this.fillTranscript(await this.app.vault.read(resolved), resolved.path)) return;
                         // Also auto-fill the title from the minutes frontmatter
                         const meetingTitle = cache?.frontmatter?.meeting_title;
                         if (meetingTitle && typeof meetingTitle === 'string' && !this.state.title.trim()) {
@@ -1339,7 +1361,7 @@ export class MinutesCreationModal extends Modal {
      * If found, loads the transcript content and stores the path for persistent linking.
      */
     private async autoLoadExistingTranscript(): Promise<void> {
-        if (this.state.transcript.trim()) return; // Already has content
+        if (!this.transcriptIsFree()) return;
         if (this.state.detectedAudioFiles.length === 0) return;
 
         // Search TWO locations: the meetings output folder (primary) and the legacy transcript folder
@@ -1463,11 +1485,7 @@ export class MinutesCreationModal extends Modal {
                 content = result.text;
             }
 
-            this.state.transcript = content;
-            this.state.savedTranscriptPath = file.path;
-            if (this.transcriptTextArea) {
-                this.transcriptTextArea.value = content;
-            }
+            if (!this.fillTranscript(content, file.path)) return false;
             const t = this.plugin.t.minutes;
             new Notice(
                 (t?.transcriptAutoLoaded || 'Loaded existing transcript: {name}')
@@ -1605,6 +1623,7 @@ export class MinutesCreationModal extends Modal {
                     if (this.transcriptTextArea) {
                         this.transcriptTextArea.value = this.state.transcript;
                     }
+                    this.refreshSubmitButtonGate();
                 }
             }
         }).open();
@@ -1769,14 +1788,34 @@ export class MinutesCreationModal extends Modal {
     }
 
     /**
-     * Re-render the modal contents. Cheaper than reopening — preserves field
-     * focus where the editor allows it. Used after async picker/import flows
-     * mutate state.
+     * Draw the window again after a topic, file or document was added. Typed text is in `state`;
+     * where the person was (field, caret, scroll, open sections) is remembered here.
      */
     private rerenderModal(): void {
-        // Re-run the body render. onOpen is the canonical builder; calling it
-        // again rebuilds the DOM with the current state.
-        void this.onOpen();
+        const restore = this.rememberPlace();
+        // onOpen is the canonical builder; calling it again rebuilds the DOM with the current state.
+        void this.onOpen().then(restore);
+    }
+
+    private rememberPlace(): () => void {
+        const root = this.contentEl;
+        if (!root.ownerDocument) return () => undefined; // nothing drawn
+        const active = root.ownerDocument.activeElement as HTMLInputElement | null;
+        const key = active && root.contains(active) ? active.dataset.field || active.id : '';
+        const caret = key && active && typeof active.selectionStart === 'number'
+            ? [active.selectionStart, active.selectionEnd ?? active.selectionStart] as const : null;
+        const scroll = root.scrollTop;
+        const open = Array.from(root.querySelectorAll('details[open] > summary'), (s) => s.textContent);
+        return () => {
+            if (!this.modalIsOpen) return;
+            for (const summary of Array.from(root.querySelectorAll('details > summary'))) {
+                if (open.includes(summary.textContent)) (summary.parentElement as HTMLDetailsElement).open = true;
+            }
+            const field = key ? Array.from(root.querySelectorAll<HTMLInputElement>('input, textarea')).find((el) => (el.dataset.field || el.id) === key) : undefined;
+            field?.focus({ preventScroll: true });
+            if (field && caret) field.setSelectionRange(caret[0], caret[1]);
+            root.scrollTop = scroll;
+        };
     }
 
     // ============================================================================
@@ -1820,6 +1859,7 @@ export class MinutesCreationModal extends Modal {
             timestampsAvailable,
             t: this.plugin.t,
             onConfirm: (mapping) => this.handleSpeakerConfirm(mapping),
+            draft: this.speakerDraft,
             onSkip: () => this.handleSpeakerSkip('user-skip'),
             onEditAfterConfirm: () => this.handleSpeakerEdit(),
             speakerHints: this.speakerHints,
@@ -1843,6 +1883,7 @@ export class MinutesCreationModal extends Modal {
         // downstream MinutesService consumers can read the same structure.
         try {
             this.speakerHints = {};
+            this.speakerDraft = {};
             const participants = this.parseParticipantsForReview();
             const labelled = await labelSpeakersTimed(this.plugin, timed, participants);
             this.state.labelledTranscript = labelled;
@@ -2263,6 +2304,7 @@ export class MinutesCreationModal extends Modal {
                 return;
             }
             this.lastDiarizationResult = result.value;
+            this.speakerDraft = {};
             this.state.transcript = result.value.transcriptText;
             if (this.transcriptTextArea) {
                 this.transcriptTextArea.value = result.value.transcriptText;
@@ -4266,6 +4308,8 @@ export class MinutesCreationModal extends Modal {
         // Reset per-section state so the next modal open starts clean.
         this.audioSectionAssignments.clear();
         this.transcriptItems = [];
+        this.transcriptEdited = false;
+        this.speakerDraft = {};
 
         for (const cleanup of this.cleanups) cleanup();
         this.cleanups = [];

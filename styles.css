@@ -9584,6 +9584,11 @@
     flex: 1 1 20em;
 }
 
+/* A phone stacks a row: there the 20em above would be a height. */
+.is-phone .ai-organiser-your-ai .setting-item-info {
+    flex-basis: auto;
+}
+
 /* The field and its buttons under the text: beside it, the text has no room. */
 .ai-organiser-your-ai-key {
     flex-wrap: wrap;

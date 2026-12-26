@@ -38,11 +38,19 @@ export const newYourAiMemory = (): YourAiMemory => ({ run: null, openJob: null, 
 
 const SOUND: ReadonlySet<AiJobId> = new Set<AiJobId>(['recordings', 'speakers', 'read-aloud', 'podcast']);
 
+/** Whose key a job used: one company's key is another one than the same text at another company. Never logged. */
+function keyOwner(line: AiLine | undefined): string | undefined {
+    const use = line?.ask?.use;
+    return use?.key ? `${use.company}\n${use.key}` : undefined;
+}
+
 export class YourAiSection extends BaseSettingSection {
     private readonly t: AIOrganiserPlugin['t']['yourAi'];
     private facts: AiFacts | null = null;
     private lines: AiLine[] = [];
     private rows = new Map<AiJobId, HTMLElement>();
+    /** The grouping that the top was last drawn with. */
+    private shown = '';
     private readonly asking = new Set<AiJobId>();
     /** Gives back the fields of the way that is being asked. */
     private release: (() => void) | null = null;
@@ -124,6 +132,53 @@ export class YourAiSection extends BaseSettingSection {
         this.status.toggleClass('is-bad', kind === 'bad');
     }
 
+    // ── One key, many jobs ───────────────────────────────────────────────────
+
+    /** Jobs that failed because one and the same key was refused: two or more, so that it is said once. */
+    private refusedKeys(): AiLine[][] {
+        const byKey = new Map<string | undefined, AiLine[]>();
+        for (const line of this.lines) {
+            const key = keyOwner(line);
+            if (!key || line.state !== 'failed' || line.result?.failure !== 'key-refused' || this.isAsked(line.job)) continue;
+            if (this.only && !this.only.includes(line.job)) continue;
+            byKey.set(key, [...(byKey.get(key) ?? []), line]);
+        }
+        return [...byKey.values()].filter((group) => group.length > 1);
+    }
+
+    private saidAbove(job: AiJobId): boolean {
+        return this.refusedKeys().some((group) => group.some((line) => line.job === job));
+    }
+
+    /** Which jobs the top speaks for now: when this changes, the top and the lines are drawn again. */
+    private grouping(): string {
+        return this.refusedKeys().map((group) => group.map((line) => line.job).join()).join(';');
+    }
+
+    private drawRefusedKeys(): void {
+        const { t } = this;
+        for (const group of this.refusedKeys()) {
+            const now = group[0].answer.now;
+            const said = now === 'azure' || !now ? t.oneKeyAzure : t.oneKey.replace('{company}', companyName(now.company, true));
+            const jobs = group.map((line) => this.plugin.t.aiJobs.names[line.job]).join(', ');
+            const row = new Setting(this.head).setName(said).setDesc(`${this.plugin.t.guidance['ai-key-refused'].nextStep} ${t.oneKeyJobs.replace('{jobs}', jobs)}`);
+            row.addButton((b) => b.setButtonText(t.fixKey).setCta().onClick(() => this.fixKey(group)));
+            row.settingEl.addClass('ai-organiser-your-ai-one-key');
+        }
+    }
+
+    /** The main AI's key is entered in its own window; another one in the field of the first job it stopped. */
+    private fixKey(group: readonly AiLine[]): void {
+        if (keyOwner(group[0]) === keyOwner(this.lines.find((line) => line.job === 'text'))) {
+            this.plugin.openWelcome();
+            return;
+        }
+        const { job } = group[0];
+        if (this.memory.openJob !== job) this.toggle(job);
+        const row = this.rows.get(job);
+        (row?.querySelector<HTMLElement>('input') ?? row?.querySelector<HTMLElement>('.ai-organiser-your-ai-ways button'))?.focus();
+    }
+
     // ── Reading ──────────────────────────────────────────────────────────────
 
     /** False when a newer look took its place. */
@@ -171,7 +226,8 @@ export class YourAiSection extends BaseSettingSection {
         const { facts } = this;
         if (!facts) return;
         this.head.empty();
-        if (this.only) { this.head.createDiv({ cls: 'ai-organiser-your-ai-request' }); return; }
+        this.shown = this.grouping();
+        if (this.only) { this.drawRefusedKeys(); this.head.createDiv({ cls: 'ai-organiser-your-ai-request' }); return; }
         const running = this.lines.some(({ job }) => this.isAsked(job));
         const asked = this.lines.filter((line) => line.ask).map(({ job }) => job);
         const row = new Setting(this.head).setName(this.introText(facts));
@@ -192,6 +248,7 @@ export class YourAiSection extends BaseSettingSection {
             });
         }
         row.settingEl.addClass('ai-organiser-your-ai-head');
+        this.drawRefusedKeys();
         this.head.createDiv({ cls: 'ai-organiser-your-ai-request' });
     }
 
@@ -260,7 +317,12 @@ export class YourAiSection extends BaseSettingSection {
         const line = await lineOf(this.plugin, job, facts).then((l) => this.withFound(l), () => this.lines[at]);
         if (facts !== this.facts) return;
         this.lines[at] = line;
-        if (draw) this.drawLine(line);
+        if (this.grouping() !== this.shown) {
+            const held = this.head.contains(this.head.ownerDocument.activeElement) ? this.head.ownerDocument.activeElement?.textContent : null;
+            this.drawHead();
+            if (held) Array.from(this.head.querySelectorAll('button')).find((b) => b.textContent === held)?.focus();
+            for (const other of this.lines) this.drawLine(other);
+        } else if (draw) this.drawLine(line);
     }
 
     // ── A line ───────────────────────────────────────────────────────────────
@@ -275,7 +337,7 @@ export class YourAiSection extends BaseSettingSection {
         const setting = new Setting(row).setName(this.plugin.t.aiJobs.names[job]);
         setting.nameEl.id = `ai-organiser-your-ai-${job}`;
         setting.descEl.createSpan({ text: asking ? '' : SIGN[state], cls: 'ai-organiser-your-ai-sign', attr: { 'aria-hidden': 'true' } });
-        setting.descEl.createSpan({ text: asking ? t.checking : lineText(this.plugin.t, line, !!facts.azure) });
+        setting.descEl.createSpan({ text: asking ? t.checking : lineText(this.plugin.t, line, !!facts.azure, this.saidAbove(job)) });
         setting.settingEl.addClass(`is-${asking ? 'asking' : state}`);
         const ways = asking ? [] : waysOn(line, facts, this.lines);
         if (line.ask && !asking && (state === 'no-answer' || state === 'failed' || line.unclear)) {
