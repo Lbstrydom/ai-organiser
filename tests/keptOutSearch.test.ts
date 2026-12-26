@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { SimpleVectorStore } from '../src/services/vector/simpleVectorStore';
 import { VectorStoreService } from '../src/services/vector/vectorStoreService';
-import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { DEFAULT_SETTINGS, isKeptOutOfSearch } from '../src/core/settings';
 import { RAGService } from '../src/services/ragService';
 import type { VectorDocument } from '../src/services/vector/types';
 import { TFile } from 'obsidian';
@@ -34,6 +34,18 @@ describe('a folder kept out after it was indexed', () => {
         expect(await found()).toEqual(ALL);
         settings.excludedFolders = ['0 Inbox/'];
         expect(await found()).toEqual(LEFT);
+    });
+
+    it('is left out of a search that was running when it was put on the list', async () => {
+        const { settings, store } = await world();
+        store.keptOut = (path) => isKeptOutOfSearch(settings, path);
+        await store.upsert(Array.from({ length: 2000 }, (_, i) => doc('Notes/c.md', {}, i + 2)));
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => (now += 100)); // the search pauses between notes
+        const running = store.search([1, 0], 3000);
+        settings.excludedFolders = ['0 Inbox'];
+        expect((await running).filter((r) => r.document.filePath.startsWith('0 Inbox/'))).toEqual([]);
+        vi.restoreAllMocks();
     });
 
     it('leaves the index without asking an AI', async () => {

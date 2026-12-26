@@ -145,8 +145,8 @@ export class SimpleVectorStore implements IVectorStore {
                 floor = found[keep - 1].score;
             }
         }
-        // Not what changed or left the index during a pause.
-        const there = best().filter(({ document: d }) => this.notes.get(d.filePath)?.get(d.id) === d);
+        // Not what changed, left the index or was kept out during a pause.
+        const there = best().filter(({ document: d }) => this.notes.get(d.filePath)?.get(d.id) === d && !this.isKeptOut(d));
         return there.slice(0, topK).map((r) => ({ ...r, highlightedText: `${r.document.content.substring(0, 200)}...` }));
     }
 
