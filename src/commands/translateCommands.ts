@@ -331,6 +331,11 @@ async function translateSelection(
                 const selection = snapshot.selection;
                 if (!selection) return;
                 const aside = setAsideDataBlocks(selection.selected);
+                if (!aside.text.trim()) {
+                    reporter.dispose();
+                    new Notice(plugin.t.messages.noContent);
+                    return;
+                }
                 const answer = await translateSourceContent(plugin, aside.text, targetLanguage, serviceType, undefined, undefined, reporter.signal);
                 const translated = answer && aside.back(answer);
                 if (reporter.signal.aborted) return;
