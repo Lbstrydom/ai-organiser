@@ -8,7 +8,7 @@ import { IVectorStore, VectorDocument, SearchResult, FileChangeTracker, INDEX_SC
 import { IndexFiles } from './indexFiles';
 import { SimpleVectorStore } from './simpleVectorStore';
 import { VISUAL_INDEX_PATH } from '../visualEmbedding/visualIndexRepository';
-import { AIOrganiserSettings, getPluginManagedFolders } from '../../core/settings';
+import { AIOrganiserSettings, searchExcludedFolders } from '../../core/settings';
 import { createContentHash } from './hashUtils';
 import type { IEmbeddingService } from '../embeddings/types';
 import type { EmbeddingQueue, ChunkTask } from './embeddingQueue';
@@ -1055,11 +1055,7 @@ export class VectorStoreService implements AttachmentConsumer {
      * chat logs, canvas files, etc. are never indexed.
      */
     private getEffectiveExcludedFolders(): string[] {
-        const base = this.settings.useSharedExcludedFolders
-            ? (this.settings.excludedFolders || [])
-            : (this.settings.indexExcludedFolders || []);
-        const managed = getPluginManagedFolders(this.settings);
-        return [...new Set([...base, ...managed])];
+        return searchExcludedFolders(this.settings);
     }
 
     private getChangeTracker(): FileChangeTracker | null {
