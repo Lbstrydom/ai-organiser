@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, it, expect } from 'vitest';
 import { updateAIOMetadata } from '../src/utils/frontmatterUtils';
 
@@ -11,5 +12,17 @@ describe('writing the properties of an open note', () => {
         };
         await updateAIOMetadata(app as never, file as never, { status: 'processed' });
         expect(order).toEqual(['save', 'write']);
+    });
+
+    it('returns only when the open view holds what was written, so a later edit does not collide with it', async () => {
+        const file = { path: 'Notes/a.md' };
+        let shown = 'old';
+        const app = {
+            workspace: { getLeavesOfType: () => [{ view: { file, save: async () => {}, getViewData: () => shown } }] },
+            fileManager: { processFrontMatter: async () => { setTimeout(() => { shown = 'new'; }, 50); } },
+            vault: { read: async () => 'new' },
+        };
+        await updateAIOMetadata(app as never, file as never, { status: 'processed' });
+        expect(shown).toBe('new');
     });
 });

@@ -54,6 +54,7 @@ export async function updateAIOMetadata(
                 }
             }
         });
+        await untilViewsShow(app, file);
         return true;
     } catch (error) {
         logger.error('Core', 'Error updating AIO metadata', error);
@@ -65,6 +66,17 @@ async function saveOpenViews(app: App, file: TFile): Promise<void> {
     for (const leaf of app.workspace?.getLeavesOfType?.('markdown') ?? []) {
         const view = leaf.view as unknown as { file?: TFile | null; save?: () => Promise<void> };
         if (view.file === file && view.save) await view.save();
+    }
+}
+
+/** An edit made while an open view has not yet read what was written counts as an outside change; waits about a second at most. */
+async function untilViewsShow(app: App, file: TFile): Promise<void> {
+    for (const leaf of app.workspace?.getLeavesOfType?.('markdown') ?? []) {
+        const view = leaf.view as unknown as { file?: TFile | null; getViewData?: () => string };
+        if (view.file !== file || !view.getViewData) continue;
+        for (let i = 0; i < 50 && view.getViewData() !== await app.vault.read(file); i++) {
+            await new Promise((resolve) => window.setTimeout(resolve, 20));
+        }
     }
 }
 
