@@ -84,6 +84,8 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
                 void this.after(async () => {
                     if (!await getCohereVisualApiKey(this.plugin)) return;
                     await chooseCohereForNewKey(this.plugin);
+                    // With a yes given before, the key may be all that was missing: start the reading now.
+                    await this.plugin.restartVisualLane();
                     await testPagePictures(this.plugin);
                 });
             },

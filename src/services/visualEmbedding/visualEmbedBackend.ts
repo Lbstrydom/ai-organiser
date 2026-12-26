@@ -128,9 +128,8 @@ export function createVisualEmbedBackend(deps: VisualEmbedBackendDeps): Embeddin
             }
 
             const renderedIdx = dataUrls.map((u, i) => (u ? i : -1)).filter((i) => i >= 0);
-            if (renderedIdx.length === 0) {
-                return { success: false, reason: 'error', error: 'no pages rendered' };
-            }
+            // A page that cannot be drawn gets an empty row: failing here would drop the other pages of its PDF with it.
+            if (renderedIdx.length === 0) return { success: true, embeddings: tasks.map(() => []) };
 
             // Asked for only now, and asked again: the choice, the yes and the folders may have changed while the pages were drawn.
             const embedder = await deps.provider.getEmbedder(() => !stopped());

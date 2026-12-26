@@ -62,6 +62,17 @@ describe('a page that is waiting', () => {
     });
 });
 
+describe('a page that cannot be drawn', () => {
+    it('does not fail the other pages of its PDF', async () => {
+        const app = { vault: { getAbstractFileByPath: () => createTFile('a.pdf') } } as never;
+        const pool = { lease: async () => ({ ok: true, value: { release: () => {}, handle: { renderPageImage: async () => ({ ok: false, error: 'bad page' }) } } }) } as never;
+        const provider = { getEmbedder: async () => null, dispose: () => {} } as never;
+        const backend = createVisualEmbedBackend({ app, pool, provider, visualCooldown: new EmbeddingCooldown() });
+        const made = await backend.embedBatch([{ hostNotePath: 'a.md', pdfPath: 'a.pdf', pageNumber: 1, contentHash: 'h' }]);
+        expect(made).toEqual({ success: true, embeddings: [[]] });
+    });
+});
+
 describe('a key entered in the panel', () => {
     const azure = { cloudServiceType: 'azure-openai' };
 
