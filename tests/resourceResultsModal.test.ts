@@ -49,7 +49,7 @@ function open(path = '0 Inbox/TestRun/Tides.md') {
     const file = createTFile(path);
     const plugin = {
         t: getTranslations('en'),
-        settings: { protectedFolders, enableReviewedEdits: false, autoEnsureNoteStructure: false },
+        settings: { protectedFolders, enableReviewedEdits: false },
         app: {
             vault: { getAbstractFileByPath: (p: string) => (p === file.path ? file : null), read: async () => noteText, modify },
             workspace: { getLeavesOfType: () => [] },

@@ -7,11 +7,14 @@
  * comment fences. Anything that feeds a note's raw text to a model or an index would embed
  * that blob.
  *
- * Pure (its one import is the property cutter of `frontmatterBlock.ts`). Apply ONLY where the text is consumed and discarded (a model
+ * Also the one place that leaves out of every other note what is not the person's own text: what is kept for later (`keptSection.ts`).
+ *
+ * Pure. Apply ONLY where the text is consumed and discarded (a model
  * prompt, an embedding request): never to a string that is later written back to the note.
  * A note that is not a recognised drawing is returned as the SAME string.
  */
 import { removePropertyText } from './frontmatterBlock';
+import { withoutKept } from './keptSection';
 
 /**
  * Upper bound on how far into the file the frontmatter block may extend. The plugin writes a
@@ -162,12 +165,12 @@ const ATTENDEES_PROPERTY = 'aio-attendees';
 
 /**
  * The text a model or an index should see for a note: the drawing's words for a recognised
- * drawing, the unchanged input (same string) for everything else.
+ * drawing, the text without what is kept for later for everything else (the same string when nothing is).
  */
 export function toModelText(text: string, path?: string): string {
     const parts = excalidrawIndexParts(text, path);
-    if (parts !== null) return parts.text;
+    if (parts !== null) return withoutKept(parts.text);
     // The names of the notes about the people at a meeting stay out of what a model or an index reads: the property is removed from the opening
     // properties only, and a note without it comes back as the same string.
-    return text.includes(ATTENDEES_PROPERTY) ? removePropertyText(text, ATTENDEES_PROPERTY) : text;
+    return withoutKept(text.includes(ATTENDEES_PROPERTY) ? removePropertyText(text, ATTENDEES_PROPERTY) : text);
 }

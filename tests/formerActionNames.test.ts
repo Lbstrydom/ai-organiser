@@ -2,13 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import former from './fixtures/former-action-names.json';
 import { en } from '../src/i18n/en';
-import { ACTIONS, ACTION_BY_ID, actionName } from '../src/core/actionRegistry';
+import { ACTIONS, ACTION_BY_ID, REPLACED_IDS, actionName } from '../src/core/actionRegistry';
 import { foundAs, prepareActionSearch, searchActions } from '../src/ui/modals/commandPickerViewModel';
 import type { WindowModel } from '../src/ui/fullWindow/windowModel';
 import { stringLeaves } from '../src/utils/smallHelpers';
 import { ALL_OWN, windowOf } from './helpers/windowFixtures';
 
-const names = Object.entries(former as Record<string, string>);
+/** An id that was replaced is looked for as the one that does its work now. */
+const names = Object.entries(former as Record<string, string>).map(([id, name]) => [REPLACED_IDS[id] ?? id, name] as const);
 
 function lost(m: WindowModel): unknown[] {
     const search = prepareActionSearch(m);
@@ -22,7 +23,7 @@ function lost(m: WindowModel): unknown[] {
 
 describe('the names of before', () => {
     it('are all of them, and every action is still there', () => {
-        expect(names).toHaveLength(116);
+        expect(names).toHaveLength(115);
         expect(names.filter(([id]) => !ACTION_BY_ID.has(id))).toEqual([]);
     });
     it('find their action among the first three', () => {

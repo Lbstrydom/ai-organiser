@@ -3,6 +3,7 @@
  * Single unified chat command + related notes insertion
  */
 
+import { toModelText } from '../utils/excalidrawContent';
 import { actionName } from '../core/actionRegistry';
 import { Editor, Notice, TFile } from 'obsidian';
 import AIOrganiserPlugin from '../main';
@@ -218,7 +219,7 @@ export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): vo
                 );
 
                 const statusNotice = new Notice(plugin.t.messages.findingRelatedNotesDetailed, 0);
-                const related = await ragService.getRelatedNotes(file, content, plugin.settings.relatedNotesCount || 15)
+                const related = await ragService.getRelatedNotes(file, toModelText(content, file.path), plugin.settings.relatedNotesCount || 15)
                     .finally(() => statusNotice.hide());
 
                 if (related.length === 0) {
@@ -241,7 +242,7 @@ export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): vo
                     baseline: snap.baseline,
                     recompute: new NoteMutation()
                         .insertBlockAtAnchor(snap.cursorAnchor, relatedSection)
-                        .ensureStructure(plugin.settings.autoEnsureNoteStructure)
+                        .tidyHeadings()
                         .build(),
                 }, { review: false });
                 if (written.ok) {

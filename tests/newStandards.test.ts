@@ -9,7 +9,6 @@ const load = (stored: Record<string, unknown>): Record<string, unknown> => ({ ..
 
 describe('standards that changed', () => {
     it.each([
-        ['autoEnsureNoteStructure', false, true],
         ['maxAttachmentCharsPerNote', 1_000_000, 50_000],
     ] as const)('%s: %s for a new install, %s for a file without it', (field, fresh, before) => {
         expect(DEFAULT_SETTINGS[field]).toBe(fresh);
@@ -18,7 +17,12 @@ describe('standards that changed', () => {
         expect(load({ ...DEFAULT_SETTINGS })[field]).toBe(fresh);
     });
 
+    it('the switch for empty headings leaves the settings, whatever it was', () => {
+        for (const autoEnsureNoteStructure of [true, false]) expect(load({ autoEnsureNoteStructure })).not.toHaveProperty('autoEnsureNoteStructure');
+        expect(load({})).not.toHaveProperty('autoEnsureNoteStructure');
+    });
+
     it('a chosen value stays', () => {
-        expect(load({ autoEnsureNoteStructure: false, maxAttachmentCharsPerNote: 7000 })).toMatchObject({ autoEnsureNoteStructure: false, maxAttachmentCharsPerNote: 7000 });
+        expect(load({ maxAttachmentCharsPerNote: 7000 })).toMatchObject({ maxAttachmentCharsPerNote: 7000 });
     });
 });

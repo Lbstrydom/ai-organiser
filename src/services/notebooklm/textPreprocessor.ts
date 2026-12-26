@@ -14,7 +14,7 @@
  */
 
 /** Increment whenever preprocessing behaviour changes — triggers full re-export for incremental packs */
-export const PREPROCESSOR_VERSION = 1;
+export const PREPROCESSOR_VERSION = 2;
 
 export interface PreprocessorOptions {
     includeFrontmatter: boolean;

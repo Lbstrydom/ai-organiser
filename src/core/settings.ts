@@ -121,7 +121,6 @@ export interface AIOrganiserSettings {
     enableTaxonomyGuardrail: boolean;    // Validate theme/discipline against taxonomy after LLM response
     autoAddNovelDisciplines: boolean;    // Auto-add novel disciplines to taxonomy.md
     maxTags: number;                     // Maximum number of tags to generate
-    autoEnsureNoteStructure: boolean;    // Ensure References/Pending Integration sections after commands
     debugMode: boolean;
     // Web Summarization Settings
     enableWebSummarization: boolean;
@@ -980,7 +979,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     enableTaxonomyGuardrail: true,
     autoAddNovelDisciplines: true,
     maxTags: 5,
-    autoEnsureNoteStructure: false,
     debugMode: false,
     enableWebSummarization: true,
     summaryLength: 'standard',
@@ -2039,8 +2037,8 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
             : 50_000;
     }
 
-    // The standard of a file from before 2026-12, which a new install no longer has: the empty sections below a note.
-    if (typeof oldSettings.autoEnsureNoteStructure !== 'boolean') oldSettings.autoEnsureNoteStructure = true;
+    // Until 2026-12 a switch put empty References and Pending headings into notes; a heading now comes with its first entry
+    delete oldSettings.autoEnsureNoteStructure;
 
     migrateVisualSearchSettings(oldSettings);
     migrateProtectedAndAttachmentSettings(oldSettings);

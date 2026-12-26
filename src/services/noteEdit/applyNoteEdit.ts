@@ -192,6 +192,11 @@ export function holdNote(app: App, view: { file: TFile | null; editor?: Editor }
     };
 }
 
+/** A note by its file, open or not: nothing is known of a cursor in it. */
+export function noteOfFile(file: TFile): NoteTarget {
+    return { file, snapshot: () => ({ filePath: file.path, baseline: '', cursorOffset: 0, cursorAnchor: '', selection: null }), openText: () => undefined, after: () => undefined };
+}
+
 /** Hold the note this editor shows now. */
 export function holdEditorNote(app: App, editor: Editor): NoteTarget | null {
     return holdNote(app, viewOfEditor(app, editor));

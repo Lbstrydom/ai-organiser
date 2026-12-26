@@ -2,15 +2,21 @@
  * What an AI wrote for a note: put in that note, wherever the person is by now, and never lost when it cannot be written.
  */
 import { Notice } from 'obsidian';
+import { err, ok, type Result } from '../core/result';
 import type AIOrganiserPlugin from '../main';
 import { applyNoteEdit, type EditSnapshot, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
 import { findEditorForFile } from '../services/noteEdit/noteWritePort';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
+import type { Translations } from '../i18n/types';
+import { mainEnd } from '../utils/keptSection';
 import { logger } from '../utils/logger';
 import { SummaryResultModal, type SummaryResultAction } from './modals/SummaryResultModal';
 
 /** What to do with the note, in order. The place is the one in `snap`: as it is now, or as it was when another note is open there. */
 export type NoteSteps = (note: NoteMutation, snap: EditSnapshot) => NoteMutation;
+
+/** A message about a text that was rewritten, with a sentence about the person's text below "Kept for later" when there is some: that stays as it is. */
+export const withTextBelow = (t: Translations, before: string, said: string): string => (mainEnd(before)?.after ? `${said}. ${t.messages.textBelowKept}` : said);
 
 /** True when the text was copied, false when the clipboard refused it. Says which. */
 export async function copyText(plugin: AIOrganiserPlugin, text: string): Promise<boolean> {
@@ -61,22 +67,31 @@ export function writtenIn(plugin: AIOrganiserPlugin, into: NoteTarget, said: str
     return plugin.app.workspace.getActiveFile() === into.file ? said : plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename);
 }
 
-/** The held note's text as it is now, wherever it is open. As it was at the start when it can no longer be read. */
-export async function textOf(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<string> {
+/** The held note's text as it is now, wherever it is open. */
+export async function readNote(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<Result<string>> {
     try {
-        return into.openText() ?? findEditorForFile(plugin.app, into.file)?.getValue() ?? await plugin.app.vault.read(into.file);
+        return ok(into.openText() ?? findEditorForFile(plugin.app, into.file)?.getValue() ?? await plugin.app.vault.read(into.file));
     } catch (e) {
-        logger.warn('NoteEdit', 'Could not read the note, its text at the start is used', e);
-        return into.snapshot().baseline;
+        logger.warn('NoteEdit', 'Could not read the note', e);
+        return err('note-unreadable');
     }
 }
 
+/** The same; as it was at the start when it can no longer be read. */
+export async function textOf(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<string> {
+    const now = await readNote(plugin, into);
+    return now.ok ? now.value : into.snapshot().baseline;
+}
+
 /** Change the held note. A write that did not happen has been explained by then. */
-export async function writeInto(plugin: AIOrganiserPlugin, into: NoteTarget, steps: NoteSteps): Promise<boolean> {
+export const writeInto = async (plugin: AIOrganiserPlugin, into: NoteTarget, steps: NoteSteps): Promise<boolean> => (await writeSteps(plugin, into, steps)).ok;
+
+/** The same, with the reason. A step of the caller that refused is explained by the caller. */
+export async function writeSteps(plugin: AIOrganiserPlugin, into: NoteTarget, steps: NoteSteps): Promise<Result<void>> {
     const snap = into.snapshot();
     const recompute = steps(new NoteMutation(), snap).build();
     // Tried on the text of now: the note can have been changed between the start and the moment its tab was given another note
-    return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: await textOf(plugin, into), recompute }, { review: false })).ok;
+    return applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: await textOf(plugin, into), recompute }, { review: false });
 }
 
 /** Write `text` in the held note, and say so with `said` (null: only when another note is in front by now). When that cannot be done the text is copied, and when that fails too it stays in a window. */

@@ -28,6 +28,13 @@ describe('embeddedContentDetector (production)', () => {
         expect(result.items[0].isEmbedded).toBe(true);
     });
 
+    it('two pages of one document are one document; two parts of a note stay two links', () => {
+        const files = { 'Report.pdf': createTFile('Report.pdf'), Plan: createTFile('Plan.md') };
+        createResolver(app, files);
+        const { items } = detectEmbeddedContent(app, '![[Report.pdf#page=3]]\n![[Report.pdf#page=9]]\n[[Plan#A]]\n[[Plan#B]]');
+        expect(items.map((i) => [i.type, i.resolvedFile?.path])).toEqual([['pdf', 'Report.pdf'], ['internal-link', 'Plan.md'], ['internal-link', 'Plan.md']]);
+    });
+
     it('detects external YouTube links', () => {
         const content = '![Video](https://www.youtube.com/watch?v=dQw4w9WgXcQ)';
         const result = detectEmbeddedContent(app, content);

@@ -44,7 +44,7 @@ function makePlugin(file: TFile | null, editorContent: string) {
             },
             workspace: { getLeavesOfType: () => (file ? [{ view }] : []) },
         },
-        settings: { enableReviewedEdits: false, autoEnsureNoteStructure: false },
+        settings: { enableReviewedEdits: false },
         t: { messages: MESSAGES },
     };
     return { plugin, replaceRange };

@@ -56,9 +56,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 - `detectLinkedDocuments()`: Find linked documents in selected notes
 - Display in export preview modal
 
-**Pending Integration** (`src/commands/integrationCommands.ts`):
-- "Work in what I kept: first take the text out of its files" command extracts text from embedded docs
-- Replaces embed syntax with extracted content for review
+**Kept for later**: "Work in what I kept" reads linked documents the same way -> [Kept for later](#kept-for-later).
 
 ### SOLID/DRY Patterns
 
@@ -261,29 +259,27 @@ Translate note content and external sources (URLs, YouTube, PDFs, documents, aud
 
 **Cut-off replies** (a `max_tokens` / `length` stop reason, `services/adapters/truncation.ts`; both services report `truncated`): a partial translation is never written. A text chunk is halved and retried (up to 3 levels). A multimodal PDF is asked for again with the model's full output limit (`getModelOutputLimit`, 10-minute timeout); if that does not finish, the extracted text is translated in parts, and with no text the source fails with `translation-truncated`.
 
-## Enhanced Pending Integration
+## Kept for later
 
-**Status**: ✅ Implemented (February 2026)
+A note keeps research beside the person's own thinking: links, files and texts stand under `## Kept for later` at its end until the person works them in. Both actions belong to the feature `smart-note`.
 
-Auto-resolves all embedded content (web articles, YouTube, audio, PDFs, documents) before integration. 3 strategy dropdowns (placement/format/detail) + auto-tag toggle.
+**The section** (`src/utils/keptSection.ts`, the only reader of these headings):
+- `## Kept for later` is written; `## Pending Integration`, the former name, is still read, and a note that has it goes on using it.
+- One scanner reads headings (`#` and underlined), code blocks, dividers and line ends, so a heading in a code block is text and CRLF stays CRLF. No heading is written without something under it, and the last kept thing takes its heading along.
+- **What is kept is not the person's own view.** `withoutKept` cuts it out of what an AI or an index is given; it is the last step of `toModelText`. A new reader of note text goes through that function (`tests/noteTextSeams.test.ts`).
+- `## References` written by the person is kept; sources go below its heading, each once.
 
-**Auto-Resolve Pipeline** (`resolveAllPendingContent()` in `integrationCommands.ts`):
-1. Detects embedded content via `detectEmbeddedContent()` (web, YouTube, audio, PDF, documents)
-2. Per-provider privacy consent (Gemini/OpenAI/Groq independent of main LLM)
-3. Extracts content via `ContentExtractionService` — text-only or multimodal PDF
-4. Positional line-based replacement (bottom-up by `lineNumber`)
-5. Truncates to fit provider limits (main content + overhead budget)
+**Keep for later** (`add-to-pending-integration`, `KeepForLaterModal`): one window for a text, an address, a file or the marked words, for this note or another one. "This is my next step" writes one `Next: ...` line at the top instead, and replaces the old one only when it is still the one that was shown. The former command ids (`REPLACED_IDS` in `actionRegistry.ts`) still work for a hotkey and are not offered in the palette.
 
-**Key behaviors**: YouTube falls back to caption scraping without Gemini key; audio skipped without API key; PDF uses multimodal when available, else officeparser text.
+**Work in what I kept** (`integrate-pending-content`, `src/commands/integrationCommands.ts`):
+1. `WorkInModal`: a tick per kept thing before anything is read or sent, to whom it goes, and the other places, form, length and style folded away.
+2. `readKept` (`services/keptForLater/workInReading.ts`): consent per company, then each link by itself, with a reason for each that could not be read. A note that is only named in a text is not sent.
+3. `buildWorkInPrompt`: the AI answers with separate additions, each with the words of the note it belongs to. **It never returns the note**, so the person's sentences cannot change.
+4. `WorkInReviewModal`: nothing is in the note before "Add to my note". Each addition has a tick and its place; a contradiction is written as a box below the sentence it speaks against, which stays.
+5. `addBelow` puts the texts between whole blocks (never inside a paragraph, list, table, quote or code block). When a place is gone it refuses, and the window shows the new places.
+6. `settle` decides what leaves the section: only a thing that was read and sent whole and whose addition was accepted, or one the person takes out. A question stays as an entry of its own.
 
-**Key Files**:
-- `src/commands/integrationCommands.ts`: Command handler, `resolveAllPendingContent()`, `buildEnrichedContent()`, `IntegrationConfirmModal`, `buildIntegrationPrompt()`
-- `src/services/contentExtractionService.ts`: Audio support, `extractPdfAsText()`, `extractPdfWithMultimodal()`, `textOnly` flag
-- `src/services/prompts/integrationPrompts.ts`: Strategy-specific prompt helpers, `buildPdfExtractionPrompt()`
-- `src/ui/resultWindow.ts`: `writeResult()` puts the integrated text in the note that was asked; `src/services/noteEdit/noteMutation.ts`: `replaceMain`, `settlePending`
-- `src/core/constants.ts`: `PlacementStrategy`, `FormatStrategy`, `DetailStrategy` types + defaults
-
-**Patterns**: Per-provider privacy consent (session-scoped), positional line-based replacement, truncation budget (main content for callout/merge + 2000 overhead), guard branching, editor buffer for auto-tag.
+An answer that is not in the agreed form is offered as one text for the end, and takes nothing out. The places "at the end", "at the cursor", "in boxes" and "written anew" work as before on the ticked things only; the last two still go through the reviewed edits.
 
 ## Summary Result Preview Modal
 

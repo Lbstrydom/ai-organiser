@@ -80,6 +80,7 @@ const READERS: Record<string, Reader> = {
     'src/ui/modals/ExportModal.ts': { count: 1, guarded: true },
     'src/ui/modals/FlashcardExportModal.ts': { count: 2, guarded: true, other: 'lists documents and images only' },
     'src/ui/modals/GuidedJobModal.ts': { count: 1, why: AUDIO },
+    'src/ui/modals/KeepTargetPicker.ts': { count: 1, guarded: true },
     'src/ui/modals/KindleSyncModal.ts': { count: 1, why: AUDIO },
     'src/ui/modals/MeetingTranscriptChooserModal.ts': { count: 1, why: 'lists transcript exports by extension, and .md is not one' },
     'src/ui/modals/MermaidChatModal.ts': { count: 1, why: AUDIO },

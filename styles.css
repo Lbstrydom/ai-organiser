@@ -11095,3 +11095,24 @@ button.ai-organiser-match-open:hover { text-decoration: underline; }
 .ai-organiser-left-out-what { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 .ai-organiser-left-out-buttons { display: flex; gap: var(--size-4-2); align-items: flex-start; }
 .ai-organiser-meeting-changes-as-decision { display: flex; align-items: center; gap: var(--size-4-1); }
+
+/* Keep for later, and Work in what I kept */
+.ai-organiser-keep-text { width: 100%; min-height: 8em; resize: vertical; }
+.ai-organiser-keep .setting-item { border-top: none; padding: var(--size-4-2) 0 0; }
+.ai-organiser-keep-tick { display: flex; align-items: center; gap: var(--size-4-2); min-height: 32px; margin-top: var(--size-4-2); }
+.ai-organiser-keep-old { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.ai-organiser-keep-where { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--size-4-2); margin-top: var(--size-4-3); }
+.ai-organiser-keep-where > span { flex: 1 1 12em; overflow-wrap: anywhere; }
+.ai-organiser-keep-problem { margin: var(--size-4-2) 0 0; color: var(--text-error); }
+.ai-organiser-keep-old:empty, .ai-organiser-keep-problem:empty { display: none; }
+.is-mobile .ai-organiser-keep-tick { min-height: 44px; }
+.ai-organiser-work-in-list { list-style: none; margin: 0; padding: 0; }
+.ai-organiser-work-in-list > li { margin: 0; }
+.ai-organiser-keep-tick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-work-in-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--size-4-2) var(--size-4-3); border-left: 2px solid var(--background-modifier-border); max-height: 40vh; overflow-y: auto; }
+.ai-organiser-work-in-more { margin-top: var(--size-4-3); }
+.ai-organiser-work-in-thing { padding: var(--size-4-3) 0; border-top: 1px solid var(--background-modifier-border); }
+.ai-organiser-work-in-thing h3 { margin: 0; font-size: var(--font-ui-medium); overflow-wrap: anywhere; }
+.ai-organiser-work-in-question { width: 100%; margin-top: var(--size-4-2); }
+.ai-organiser-keep details > summary { cursor: pointer; color: var(--text-muted); }
+.is-mobile .ai-organiser-keep details > summary { min-height: 44px; line-height: 44px; }

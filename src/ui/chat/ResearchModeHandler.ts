@@ -9,7 +9,7 @@
  * multi-perspective, vault pre-check, Zotero/save-findings actions.
  */
 
-import { Platform, ButtonComponent, TFile, setTooltip } from 'obsidian';
+import { Platform, ButtonComponent, Notice, TFile, setTooltip } from 'obsidian';
 import type { ChatModeHandler, ModalContext, SendResult, ActionDescriptor, ActionCallbacks } from './ChatModeHandler';
 import type { Translations } from '../../i18n/types';
 import { ResearchOrchestrator, buildResearchSynthesisOptions, researchDeepThinkingAvailable, type EscalationConsentFn } from '../../services/research/researchOrchestrator';
@@ -32,7 +32,7 @@ import { ensureFolderExists } from '../../utils/minutesUtils';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
 import type AIOrganiserPlugin from '../../main';
 
-import { addUrlsToPendingSection } from '../../utils/pendingSection';
+import { addAddresses } from '../../services/noteEdit/noteMutation';
 import type { EditSnapshot } from '../../services/noteEdit/applyNoteEdit';
 import type { NoteMutation } from '../../services/noteEdit/noteMutation';
 import { textOf, writeResult } from '../resultWindow';
@@ -776,8 +776,7 @@ export class ResearchModeHandler implements ChatModeHandler {
         const into = cb.getNote();
         const text = this.lastSynthesis;
         if (!into || !text) return;
-        const structure = ctx.fullPlugin.settings.autoEnsureNoteStructure;
-        if (!await writeResult(ctx.fullPlugin, into, text, (m, snap) => place(m, snap, text).ensureStructure(structure), said)) return;
+        if (!await writeResult(ctx.fullPlugin, into, text, (m, snap) => place(m, snap, text).tidyHeadings(), said)) return;
         this.sessionCleared = true;
         await this.orchestrator.clearSession();
     }
@@ -789,8 +788,8 @@ export class ResearchModeHandler implements ChatModeHandler {
         const urls = this.selectedUrls;
         const doc = await textOf(ctx.fullPlugin, into);
         // Nothing to add: write nothing and do not report success.
-        if (addUrlsToPendingSection(doc, urls) === doc) return;
-        await writeResult(ctx.fullPlugin, into, urls.join('\n'), (m) => m.transform((c) => addUrlsToPendingSection(c, urls)), t.savedToPending || 'Source URLs saved to Pending section');
+        if (addAddresses(doc, urls) === doc) { if (urls.length) new Notice(t.alreadyKept, 4000); return; }
+        await writeResult(ctx.fullPlugin, into, urls.join('\n'), (m) => m.transform((c) => addAddresses(c, urls)), t.savedToPending);
     }
 
     // Phase 3: Save extracted findings as a separate research note (with folder picker)

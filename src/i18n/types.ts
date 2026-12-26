@@ -229,10 +229,6 @@ export interface Translations {
             maxTagsDesc: string;
             outputLanguage: string;
             outputLanguageDesc: string;
-            autoEnsureNoteStructure: {
-                name: string;
-                description: string;
-            };
             fileExclusion: string;
             excludedFiles: string;
             excludedFilesDesc: string;
@@ -1151,11 +1147,6 @@ export interface Translations {
         transcribeAudio: string;
         addToPendingIntegration: string;
         integratePendingContent: string;
-        resolvePendingEmbeds: string;
-        ensureNoteStructure: string;
-        quickAddTextPending: string;
-        quickAddUrlPending: string;
-        dropSelectionPending: string;
         recordAudio: string;
         buildInvestigationCanvas: string;
         buildContextCanvas: string;
@@ -1617,26 +1608,15 @@ export interface Translations {
         findingRelatedNotesDetailed: string;
         insertedRelatedNotes: string;
         // Integration messages
-        contentAddedToPending: string;
-        noPendingContentToIntegrate: string;
+        noteUnreadable: string;
         noMainContentToIntegrateInto: string;
+        textBelowKept: string;
         integratingContent: string;
-        integratingContentFailed: string;
-        contentIntegratedSuccessfully: string;
-        integrationResolvingContent: string;
-        integrationResolvingProgress: string;
-        integrationResolutionComplete: string;
-        integrationAudioKeyMissing: string;
-        integrationContentTruncated: string;
         integrationValidationWarnings: string;
         minutesValidationWarnings: string;
         auditFlaggedIntegration: string;
         auditSkipped: string;
-        noteStructureAdded: string;
-        urlAddedToPending: string;
         selectTextFirst: string;
-        selectionAddedToPending: string;
-        contentRequired: string;
         noResponseFromLlm: string;
         addedTimestamp: string;
         // Related notes view messages
@@ -2396,68 +2376,76 @@ export interface Translations {
             updatePackButton: string;
             openFolderButton: string;
         };
-        addContent: {
+        keepForLater: Record<'title' | 'text' | 'placeholder' | 'chooseFile' | 'findFile' | 'nextStep' | 'oldStep' | 'goesTo' | 'goesToTop' | 'noNote' | 'anotherNote' | 'findNote' | 'keep' | 'saved' | 'savedTop' | 'empty' | 'chooseFirst' | 'oneLine' | 'stepChanged' | 'notSaved' | 'leaveTitle' | 'leaveText', string>;
+        workIn: {
             title: string;
-            sourceType: string;
-            sourceTitle: string;
-            sourceTitleDesc: string;
-            sourceTitlePlaceholder: string;
-            sourceLink: string;
-            sourceLinkDesc: string;
-            sourceLinkPlaceholder: string;
-            content: string;
-            contentDesc: string;
-            contentPlaceholder: string;
-            defaultTitle: string;
-            types: {
-                manual: string;
-                web: string;
-                youtube: string;
-                audio: string;
-                pdf: string;
-                image: string;
-                note: string;
-                video: string;
-                transcript: string;
-            };
+            leaveTitle: string;
+            leaveText: string;
+            nothingKept: string;
+            keepSomething: string;
+            sentAll: string;
+            sentThings: string;
+            sentRewrite: string;
+            show: string;
+            showOf: string;
+            tickOne: string;
+            more: string;
+            where: string;
+            whereAdd: string;
+            whereAppend: string;
+            whereCursor: string;
+            whereCallout: string;
+            whereMerge: string;
+            form: string;
+            formProse: string;
+            formBullets: string;
+            formTasks: string;
+            formTable: string;
+            length: string;
+            lengthFull: string;
+            lengthConcise: string;
+            lengthSummary: string;
+            style: string;
+            tags: string;
+            start: string;
+            readingStart: string;
+            reading: string;
+            asking: string;
+            noteTooLong: string;
+            keptChanged: string;
+            answerCut: string;
+            nothingRead: string;
+            reviewTitle: string;
+            reviewIntro: string;
+            addThis: string;
+            below: string;
+            against: string;
+            saysOtherThanYou: string;
+            atEnd: string;
+            nothingNew: string;
+            cut: string;
+            takeOut: string;
+            question: string;
+            questionOf: string;
+            questionAbout: string;
+            tooLong: string;
+            loose: string;
+            saysOther: string;
+            copy: string;
             add: string;
-        };
-        integrationConfirm: {
-            title: string;
-            description: string;
-            personaLabel: string;
-            confirmButton: string;
-            placementLabel: string;
-            placementDesc: string;
-            placementCursor: string;
-            placementAppend: string;
-            placementCallout: string;
-            placementMerge: string;
-            placementMergeWarn: string;
-            formatLabel: string;
-            formatDesc: string;
-            formatProse: string;
-            formatBullets: string;
-            formatTasks: string;
-            formatTable: string;
-            detailLabel: string;
-            detailDesc: string;
-            detailFull: string;
-            detailConcise: string;
-            detailSummary: string;
-            autoTagLabel: string;
-            autoTagDesc: string;
-        };
-        quickAddText: {
-            title: string;
-            description: string;
-            placeholder: string;
-        };
-        quickAddUrl: {
-            title: string;
-            description: string;
-            urlLabel: string;
-            urlPlaceholder: string;
+            nothingChosen: string;
+            moved: string;
+            notWritten: string;
+            done: string;
+            stay: string;
+            unread: {
+                page: string;
+                file: string;
+                missing: string;
+                picture: string;
+                'audio-key': string;
+                video: string;
+            };
         };
         summaryResult: {
             saveAsNote: string;
@@ -2574,6 +2562,7 @@ export interface Translations {
             synthesizing: string;
             insertedResearch: string;
             savedToPending: string;
+            alreadyKept: string;
             addedAsSection: string;
             readSelected: string;
             readSelectedTooltip: string;
@@ -2942,6 +2931,7 @@ export interface Translations {
             errorByCode: Record<RefineErrorCode, string>;
         };
         exportNote: {
+            keptLeftOut: string;
             title: string;
             format: string;
             formatPdf: string;
@@ -3051,14 +3041,9 @@ export interface Translations {
                 reviewAiHandback: string;
                 refreshTaskStatus: string;
                 copyCombinedGoogleScript: string;
-                quickAddTextPending: string;
-                quickAddUrlPending: string;
-                dropSelectionPending: string;
                 manageIndex: string;
-                ensureNoteStructure: string;
                 addToPending: string;
                 integratePending: string;
-                resolveEmbeds: string;
                 exportNote: string;
                 exportFlashcards: string;
                 exportMinutesDocx: string;
@@ -3648,12 +3633,6 @@ export interface Translations {
         hardCapped: string;             // "Tagging exceeded {budgetMinutes}-min budget; stopped after {done} of {total}"
         complete: string;               // "Tagging complete — {successful} of {total} tagged"
         failedReason: string;           // added to `complete` when notes failed: {failed}, {reason}
-    };
-    integration: {
-        embedsFound: string;
-        resolveConfirm: string;
-        resolveSuccess: string;
-        noEmbedsToResolve: string;
     };
     notebooklm: {
         linkedDocumentsDetected: string;
@@ -6737,12 +6716,6 @@ export interface ProgressStrings {
         fetching: string;
         translating: string;
         finalizing: string;
-    };
-    integration: {
-        resolving: string;
-        merging: string;
-        validating: string;
-        applying: string;
     };
     smartNote: {
         diagramming: string;

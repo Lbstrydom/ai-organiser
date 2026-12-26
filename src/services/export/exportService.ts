@@ -19,6 +19,7 @@ function defaultTheme(): ExportTheme {
 }
 import { MarkdownPdfGenerator } from '../notebooklm/pdf/MarkdownPdfGenerator';
 import { DEFAULT_PDF_CONFIG } from '../notebooklm/types';
+import { holdsKept, withoutKept } from '../../utils/keptSection';
 import { preprocessMarkdown } from '../../utils/markdownParser';
 import { ensureFolderExists, getAvailableFilePath, sanitizeFileName } from '../../utils/minutesUtils';
 
@@ -47,6 +48,8 @@ export interface ExportResult {
     filePath: string;
     format: ExportFormat;
     noteCount: number;
+    /** Something was kept for later in a note, and is not in the file. */
+    keptLeftOut: boolean;
 }
 
 export class ExportService {
@@ -61,9 +64,11 @@ export class ExportService {
 
         // Read and prepare content
         const contents: { title: string; content: string }[] = [];
+        let keptLeftOut = false;
         for (const note of notes) {
             const raw = await this.vault.cachedRead(note);
-            const stripped = this.stripFrontmatter(raw);
+            keptLeftOut ||= holdsKept(raw);
+            const stripped = this.stripFrontmatter(withoutKept(raw));
             const cleaned = preprocessMarkdown(stripped);
             contents.push({ title: note.basename, content: cleaned });
         }
@@ -156,6 +161,7 @@ export class ExportService {
             filePath: targetPath,
             format,
             noteCount: notes.length,
+            keptLeftOut,
         };
     }
 

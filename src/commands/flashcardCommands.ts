@@ -30,6 +30,7 @@ import { VisionService } from '../services/visionService';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
 import { notPeopleFile } from '../core/peopleFiles';
 import { FIXED } from '../core/fixedValues';
+import { toModelText } from '../utils/excalidrawContent';
 
 /**
  * Register flashcard-related commands
@@ -88,7 +89,7 @@ async function handleCurrentNoteSource(
         return;
     }
 
-    const content = await getEditorContent(plugin, activeFile);
+    const content = toModelText(await getEditorContent(plugin, activeFile));
     if (!content.trim()) {
         new Notice(plugin.t.messages.noContentToAnalyze || 'Note has no content to analyze');
         return;
@@ -456,7 +457,7 @@ export async function assembleMultiNoteContent(
     let wasTruncated = false;
 
     for (const note of notes) {
-        let content = await plugin.app.vault.read(note);
+        let content = toModelText(await plugin.app.vault.read(note));
         if (content.length > perNoteBudget) {
             content = content.slice(0, perNoteBudget) + '\n\n[...truncated]';
             wasTruncated = true;

@@ -24,6 +24,7 @@ import {
     resolveBlockByFingerprint,
     buildBlockFingerprint,
 } from '../../utils/mermaidUtils';
+import { toModelText } from '../../utils/excalidrawContent';
 import { checkMermaidSyntax, describeMermaidCheck } from '../../utils/mermaidParseCheck';
 import {
     buildMermaidChatSystemPrompt,
@@ -427,7 +428,7 @@ export class MermaidChatModal extends Modal {
 
             const promptOptions: MermaidChatPromptOptions = {
                 currentDiagram: this.currentDiagram,
-                noteContent: this.plugin.settings.mermaidChatIncludeNoteContext ? this.noteText() : '',
+                noteContent: this.plugin.settings.mermaidChatIncludeNoteContext ? toModelText(this.noteText()) : '',
                 userMessage: userInput,
                 conversationHistory: historyText,
                 outputLanguage: this.plugin.settings.summaryLanguage || 'en',

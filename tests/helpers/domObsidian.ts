@@ -1,6 +1,9 @@
 /** The Obsidian mock with windows and buttons that are drawn. It imports nothing of the plugin, so a `vi.mock` factory can use it. */
 import { vi } from 'vitest';
 
+/** The windows that are open, the one in front last. */
+export const openWindows: object[] = [];
+
 export function domObsidian(real: object): object {
     class DomModal {
         contentEl = document.createElement('div');
@@ -11,8 +14,8 @@ export function domObsidian(real: object): object {
         setTitle(t: string): void { this.modalEl.setAttribute('data-title', t); }
         onOpen(): void { /* the window's own */ }
         onClose(): void { /* the window's own */ }
-        open(): void { document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
-        close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); this.onClose(); }
+        open(): void { openWindows.push(this); document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
+        close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); openWindows.splice(openWindows.indexOf(this), 1); this.onClose(); }
     }
     class ButtonComponent {
         buttonEl = document.createElement('button');
@@ -47,6 +50,7 @@ export class DomSetting {
             setButtonText: (t: string) => { buttonEl.textContent = t; return button; },
             onClick: (fn: () => void) => { buttonEl.addEventListener('click', fn); return button; },
             setCta: () => { buttonEl.classList.add('mod-cta'); return button; },
+            setDisabled: (d: boolean) => { buttonEl.disabled = d; return button; },
         };
         cb(button);
         return this;

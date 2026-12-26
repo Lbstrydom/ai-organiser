@@ -320,7 +320,7 @@ Commands are registered per feature in `src/commands/` (one registrar per file, 
 | `summarizeCommands.ts` | URL, PDF, YouTube and audio summarization + audio recording |
 | `translateCommands.ts` | Note, selection and multi-source translation |
 | `smartNoteCommands.ts` | Improve note, find resources, diagrams, mermaid chat |
-| `integrationCommands.ts` | Pending-content integration (placement / format / detail strategies) |
+| `integrationCommands.ts` | Keep for later, and working in what was kept |
 | `minutesCommands.ts` / `transcribeCommands.ts` | Meeting minutes + Word export; transcribe-only |
 | `canvasCommands.ts` | Investigation, context and cluster boards |
 | `chatCommands.ts` | Highlight chat, presentation commands |
@@ -517,7 +517,8 @@ Repo-wide rules that bind *every* subsystem are in
 | Document extraction | Office / PDF / RTF / TXT extraction from vault files and URLs | Adding a source format |
 | Large-content ingestion | Quality-aware chunking and hierarchical map-reduce | Changing chunk thresholds or the orchestrator |
 | Smart digitisation | Multimodal image -> markdown, sketch pad, media compression | Changing the multimodal pipeline |
-| Multi-source translate / integrate | Multi-source orchestration and pending-content resolution | Changing either flow |
+| Multi-source translate | Multi-source orchestration | Changing the flow |
+| Kept for later | `keptSection.ts` is the only reader of `## Kept for later` (and the older `## Pending Integration`); no AI or index is given it as the person's own text (`toModelText`); working it in adds beside the person's sentences and never changes them | Touching the kept or References headings, a reader of note text, or either window |
 | Document export | PDF / DOCX / PPTX behind the shared export theme | Changing export output |
 | Note-edit write seam | `applyNoteEdit` — **the only way a command mutates a note** | Any command that writes to a note |
 | Reviewed edits | Inline diff review before a write lands | Changing the review modal |

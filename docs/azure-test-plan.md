@@ -58,7 +58,7 @@ Each row exercises a real **paced egress path** and asserts completion + Azure r
 | # | Feature | Command | Egress | Material | Expected | Pass criteria |
 |---|---|---|---|---|---|---|
 | 15 | Improve note | `improve` | T | a note | improved draft (diff review) | Reviewed-Edits modal + sensible diff |
-| 16 | Integrate pending | resolve-pending | T+M | note with embeds | embeds resolved inline | content replaces embed syntax |
+| 16 | Work in what I kept | integrate-pending-content | T+M | note with kept links and files | links read, additions shown first | additions land beside the note's own text |
 | 17 | Digitise image | `digitise-image` | **M** | `Vison test.md` → png (**resized**) | extracted text + mermaid | accurate; **note: real path resizes via ImageProcessorService** |
 | 18 | Per-slide polish | presentation polish | T | an existing deck | refined slides | content preserved (no deletion — #2) |
 

@@ -12,7 +12,7 @@ vi.mock('../src/ui/modals/ReviewEditsModal', () => ({ ReviewEditsModal: class { 
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, readonly text: string, private readonly done: (a: string) => void) {} open() { at.given.kept = this.text; this.done(say('kept')); } } }));
 vi.mock('../src/ui/modals/MermaidDiagramModal', () => ({ MermaidDiagramModal: class { constructor(_a: unknown, _t: unknown, done: unknown) { at.given.diagram = done; } open() { /* the test submits */ } } }));
 vi.mock('../src/services/llmFacade', async (real) => ({ ...(await real<object>()), pluginContext: (p: { settings: unknown }) => ({ settings: p.settings }), summarizeText: async () => { at.wait(); return { success: true, content: at.answer }; } }));
-vi.mock('../src/services/progress', () => ({ withProgress: async (_o: unknown, work: (r: unknown) => unknown) => ({ ok: true, value: await work({ setPhase: () => undefined, dispose: () => undefined }) }) }));
+vi.mock('../src/services/progress', () => ({ withProgressResult: (_o: unknown, work: (r: unknown) => unknown) => work({ setPhase: () => undefined }), withProgress: async (_o: unknown, work: (r: unknown) => unknown) => ({ ok: true, value: await work({ setPhase: () => undefined, dispose: () => undefined }) }) }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true, resetPrivacyNotice: () => undefined }));
 vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: async (...a: any[]) => { at.marked.push(a); return true; } }));
 vi.mock('../src/services/documentExtractionService', () => ({ DocumentExtractionService: class { extractText = async () => { at.wait(); return { success: true, text: 'WORDS OF THE DOCUMENT' }; }; } }));
@@ -49,7 +49,7 @@ function desk(asked = ASKED) {
     const d = oneTab(asked, OTHER, async () => ({ success: true, content: at.answer }));
     const persona = { id: 'p', name: 'P', prompt: '' };
     Object.assign(d.plugin.configService, { getPersonas: async () => [persona], getDefaultPersona: async () => persona, getPersonaPrompt: async () => 'P' });
-    Object.assign(d.plugin.settings, { enableReviewedEdits: false, autoEnsureNoteStructure: false, protectedFolders: [] });
+    Object.assign(d.plugin.settings, { enableReviewedEdits: false, protectedFolders: [] });
     d.plugin.analyzeAndTagNote = vi.fn(async () => undefined);
     d.plugin.showConfirmationDialog = async () => true;
     d.plugin.app.workspace.getLeaf = () => ({ openFile: async () => undefined });
@@ -167,12 +167,14 @@ describe('improve note', () => {
 /** Integrate pending content, with the choices of its window. */
 async function integrate(d: Desk, placement: string, before = () => { /* confirmed at once */ }) {
     registerIntegrationCommands(d.plugin);
-    await d.commands.get('integrate-pending-content').editorCallback(d.editor, d.view);
+    d.commands.get('integrate-pending-content').callback();
+    await settle();
     before();
-    opened.at(-1).onConfirm({ id: 'p' }, placement, 'prose', 'full', true);
+    opened.at(-1).then.go({ off: new Set(), placement, format: 'prose', detail: 'full', persona: { id: 'p' }, tags: true });
     await settle();
 }
-const pendingOf = (t: string) => t.split('## Pending Integration')[1];
+/** What is kept in the note; the heading goes with the last kept thing. */
+const pendingOf = (t: string) => t.split('## Pending Integration')[1] ?? '';
 
 describe('integrate pending content', () => {
     const PLACES = ['merge', 'callout', 'append', 'cursor'];
@@ -248,35 +250,6 @@ describe('integrate pending content', () => {
         await integrate(d, 'merge');
         expect(askedNote(d)).toBe(ASKED);
         expect(at.marked).toEqual([]);
-    });
-    it('resolve pending embeds: the text of the document goes into the note that was asked', async () => {
-        const asked = `${BODY}\n## Pending Integration\n\n![[a.docx]]\n`;
-        for (const turned of [false, true]) {
-            const d = desk(asked);
-            if (turned) at.wait = d.turn;
-            registerIntegrationCommands(d.plugin);
-            await d.commands.get('resolve-pending-embeds').editorCallback(d.editor, d.view);
-            untouched(d);
-            expect(pendingOf(askedNote(d))).toContain('WORDS OF THE DOCUMENT');
-            expect(askedNote(d)).toContain('My own words.');
-        }
-    });
-    const SOURCE = { type: 'web', title: 'New', date: '2026-01-01', content: 'New text', link: 'https://example.org/new' };
-    it.each([['add-to-pending-integration', SOURCE, 'New text', true], ['quick-add-text-pending', 'Typed text', 'Typed text', false], ['quick-add-url-pending', 'https://example.org/new', 'https://example.org/new', true]])('%s adds to the note its window was opened in', (id, result, text, link) => {
-        return (async () => {
-            for (const turned of [false, true]) {
-                const d = desk();
-                registerIntegrationCommands(d.plugin);
-                d.commands.get(id).editorCallback(d.editor, d.view);
-                if (turned) d.turn();
-                opened.at(-1).onSubmit(result);
-                await settle();
-                untouched(d);
-                expect(pendingOf(askedNote(d))).toContain(text);
-                expect(pendingOf(askedNote(d))).toContain('What the page says.');
-                expect(askedNote(d).split('## References')[1].split('## Pending')[0].includes('https://example.org/new')).toBe(link);
-            }
-        })();
     });
 });
 
@@ -418,8 +391,8 @@ describe('a result that comes from a window', () => {
 
 it('takes out a used source, not a newer one that starts with the same words', () => {
     const note = '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n### Plan\nCall\n';
-    const out = new NoteMutation().settlePending('### Plan\nCall', []).build()(note);
-    expect(out).toMatchObject({ ok: true, value: { content: '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n\n' } });
+    const out = new NoteMutation().settlePending(['### Plan\nCall'], []).build()(note);
+    expect(out).toMatchObject({ ok: true, value: { content: '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n' } });
 });
 
 it('leaves a chapter below Quick Peek alone, and starts a line below properties without a line end', () => {

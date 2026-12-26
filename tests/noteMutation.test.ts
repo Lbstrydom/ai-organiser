@@ -5,7 +5,6 @@
 import {
     NoteMutation,
     cleanupSourcesText,
-    ensureStructureText,
     addReferenceText,
     replaceMainContentText,
     insertBeforeTrailingSectionsText,
@@ -36,24 +35,6 @@ describe('addReferenceText', () => {
         expect((out.match(/## References/g) || []).length).toBe(1);
         expect(out).toContain('[Example](https://example.com/article)');
         expect(out).toContain('[[existing]]');
-    });
-});
-
-describe('ensureStructureText', () => {
-    it('is a no-op when disabled', () => {
-        expect(ensureStructureText('Body', false)).toBe('Body');
-    });
-
-    it('adds both References and Pending Integration when enabled and missing', () => {
-        const out = ensureStructureText('Body', true);
-        expect(out).toContain('## References');
-        expect(out).toContain('## Pending Integration');
-    });
-
-    it('is idempotent (does not add a second copy)', () => {
-        const once = ensureStructureText('Body', true);
-        const twice = ensureStructureText(once, true);
-        expect(twice).toBe(once);
     });
 });
 
@@ -144,7 +125,7 @@ describe('NoteMutation builder', () => {
     it('composes steps in order and carries the last advisory info', () => {
         const recompute = new NoteMutation()
             .insertBlockAtAnchor('NONEXISTENT', 'Appended')
-            .ensureStructure(false)
+            .tidyHeadings()
             .build();
         const r = recompute('Body');
         expect(r.ok).toBe(true);

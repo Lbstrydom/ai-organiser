@@ -35,7 +35,7 @@ function world(text: string, answer: (prompt: string, options?: SummarizeOptions
             },
             workspace: { getLeavesOfType: () => [], getActiveViewOfType: () => null },
         },
-        settings: makeFullSettings({ cloudServiceType: 'claude', autoEnsureNoteStructure: false, includeSummaryMetadata: false }),
+        settings: makeFullSettings({ cloudServiceType: 'claude', includeSummaryMetadata: false }),
         t: en,
         llmService: { summarizeText },
         configService: { getSummaryPersonaPrompt: async () => 'Be short.' },
@@ -61,8 +61,8 @@ describe('summarizeNote', () => {
     });
     it('a new install: headed "Summary", and no empty sections below it', async () => {
         const w = world('Words.', async () => ({ success: true, content: 'A short summary.' }));
-        const { autoEnsureNoteStructure, includeSummaryMetadata } = DEFAULT_SETTINGS;
-        Object.assign(w.plugin.settings, { autoEnsureNoteStructure, includeSummaryMetadata });
+        const { includeSummaryMetadata } = DEFAULT_SETTINGS;
+        Object.assign(w.plugin.settings, { includeSummaryMetadata });
         await summarizeNote(w.plugin, w.note, {});
         expect(w.content().match(/^#+ .*$/gm)).toEqual(['## Summary']);
     });

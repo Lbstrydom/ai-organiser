@@ -79,6 +79,9 @@ export function detectEmbeddedContent(app: App, content: string, currentFile?: T
     };
 }
 
+/** One link that is known already: an address, or the path of a file. */
+export const detectLink = (app: App, link: string, title: string, currentFile?: TFile): DetectedContent => createContentItem(app, link, title, link, 1, false, currentFile);
+
 /**
  * Detect embedded content with ![alt](url) or ![[file]] syntax
  */
@@ -296,8 +299,10 @@ function classifyInternalFile(
     currentFile?: TFile
 ): DetectedContent {
     // Try to resolve the file
-    const resolvedFile = app.metadataCache.getFirstLinkpathDest(filePath, currentFile?.path || '');
-    const lowerPath = filePath.toLowerCase();
+    // "Report.pdf#page=3" is that file
+    const path = filePath.split('#')[0].trim() || filePath;
+    const resolvedFile = app.metadataCache.getFirstLinkpathDest(path, currentFile?.path || '');
+    const lowerPath = path.toLowerCase();
 
     // Determine type based on extension
     let type: EmbeddedContentType = 'internal-link';
@@ -360,7 +365,8 @@ function getFileName(path: string): string {
 function removeDuplicates(items: DetectedContent[]): DetectedContent[] {
     const seen = new Set<string>();
     return items.filter(item => {
-        const key = `${item.type}:${item.url}`;
+        // Two pages of one document are that document
+        const key = `${item.type}:${item.type === 'internal-link' ? item.url : item.resolvedFile?.path ?? item.url}`;
         if (seen.has(key)) {
             return false;
         }

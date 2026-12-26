@@ -45,6 +45,7 @@ import { rowsForWindow, targetLabel, type MenuDeps, type MenuTarget } from './ui
 import type { MenuOfferRow, MenuRow, ShortMenuInput } from './ui/shortMenu';
 import { MenuOfferModal } from './ui/modals/MenuOfferModal';
 import { rowNameKey } from './core/menuNames';
+import { favouriteIds } from './core/favourites';
 import { aiJobAlways, aiJobFor, aiJobOfMain } from './core/actionAi';
 import type { MenuFact } from './core/menuGroups';
 import { AiFactsSnapshot } from './services/aiFactsSnapshot';
@@ -2512,7 +2513,7 @@ export default class AIOrganiserPlugin extends Plugin {
         return {
             touch: Platform.isMobile,
             text: { onComputer: m.onComputer, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting },
-            stars: this.settings.pickerPinnedCommandIds ?? [],
+            stars: favouriteIds(this.settings),
             waiting: this.waitingRow(),
             openAll,
             tellComputer: (title) => { new Notice(m.computerStep.replace('{action}', () => title), 10000); },
@@ -2920,7 +2921,8 @@ export default class AIOrganiserPlugin extends Plugin {
             let suggestedTitle: string | undefined;
             let suggestedFolder: string | undefined;
 
-            const content = rawContent.trim();
+            // What is kept for later is not what the note is about
+            const content = toModelText(rawContent, file.path).trim();
             if (!content) {
                 return { success: false, message: 'Cannot analyze empty note' };
             }

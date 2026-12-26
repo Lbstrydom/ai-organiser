@@ -1,6 +1,7 @@
 import { Editor } from 'obsidian';
 
 import { standaloneBlock } from './blockInsert';
+import { mainEnd } from './keptSection';
 import { guardActiveNote } from './protectedGuard';
 
 /**
@@ -44,15 +45,10 @@ export function replaceSelectionWithBlock(editor: Editor, content: string): bool
 }
 
 /**
- * Pure SSOT for the append-as-new-sections insert point: the character offset
- * immediately before the earliest References / Pending Integration section, or the
- * end of the document when neither exists. Shared so the insert position is decided
- * in exactly one place (R3-M3).
+ * Pure SSOT for the append-as-new-sections insert point: the offset of the line break before the note's own sections at the end, their divider included
+ * (References, "Kept for later"), or the end of the document when there are none. Which sections those are: `mainEnd`.
  */
 export function findAppendSectionOffset(fullText: string): number {
-    const refMatch = fullText.match(/(?:^|\n)## References\b/);
-    const pendMatch = fullText.match(/(?:^|\n)## Pending Integration\b/);
-    const positions = [refMatch?.index, pendMatch?.index].filter((i): i is number => i != null);
-    return positions.length > 0 ? Math.min(...positions) : fullText.length;
+    const end = mainEnd(fullText);
+    return end ? end.at - (/\r?\n$/.exec(fullText.slice(0, end.at))?.[0].length ?? 0) : fullText.length;
 }
-

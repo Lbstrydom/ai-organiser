@@ -17,6 +17,7 @@ import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { assertWritable, isInsideOrEqual, normalisePath, resolveProtectedFolders, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
+import { withoutKept } from '../../utils/keptSection';
 import { nonBodyLines } from '../../utils/markdownRegions';
 import { sha256Hex } from '../attachmentDuplicateService';
 import {
@@ -117,7 +118,7 @@ export function parseNote(text: string, wantedKeys: readonly string[]): ParsedNo
     for (const t of asStringList(fm.tags)) tags.add(t.replace(/^#/, ''));
     const aliases = [...asStringList(fm.aliases), ...asStringList(fm.alias)];
 
-    const lines = text.split('\n');
+    const lines = withoutKept(text).split('\n');
     const skip = nonBodyLines(lines);
     const headings: string[] = [];
     const linkTexts: string[] = [];

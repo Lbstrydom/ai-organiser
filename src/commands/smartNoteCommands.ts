@@ -3,6 +3,7 @@
  * Commands for generating and improving notes from embedded multimedia content
  */
 
+import { toModelText } from '../utils/excalidrawContent';
 import { actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -14,10 +15,10 @@ import { ImprovePreviewModal, ImprovePreviewAction } from '../ui/modals/ImproveP
 import { showReviewOrApply } from '../utils/reviewEditsHelper';
 import { FindResourcesModal } from '../ui/modals/FindResourcesModal';
 import { searchResources } from '../services/resourceSearchService';
-import { ensureNoteStructureIfEnabled, stripTrailingSections } from '../utils/noteStructure';
+import { stripTrailingSections } from '../utils/noteStructure';
 import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
 import { frontmatterText } from '../services/noteEdit/noteMutation';
-import { copyText, keepText, textOf, writeResult } from '../ui/resultWindow';
+import { copyText, keepText, textOf, withTextBelow, writeResult } from '../ui/resultWindow';
 import { getAvailableFilePath } from '../utils/minutesUtils';
 import { MermaidDiagramModal, MermaidDiagramResult } from '../ui/modals/MermaidDiagramModal';
 import { MermaidChatModal } from '../ui/modals/MermaidChatModal';
@@ -153,7 +154,7 @@ async function executeFindResources(plugin: AIOrganiserPlugin): Promise<void> {
     }
 
     const { file } = view;
-    const content = await plugin.app.vault.read(file);
+    const content = toModelText(await plugin.app.vault.read(file), file.path);
     if (!content.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
@@ -171,8 +172,6 @@ async function executeFindResources(plugin: AIOrganiserPlugin): Promise<void> {
         }
     );
     modal.open();
-    // The tab can have been given another note while this one was read
-    if (view.file === file) ensureNoteStructureIfEnabled(view.editor, plugin.settings);
 }
 
 async function executeGenerateMermaidDiagram(plugin: AIOrganiserPlugin): Promise<void> {
@@ -184,7 +183,7 @@ async function executeGenerateMermaidDiagram(plugin: AIOrganiserPlugin): Promise
 
     // Held before any wait: the diagram lands where the command was run
     const into = holdNote(plugin.app, view);
-    const content = await plugin.app.vault.read(view.file);
+    const content = toModelText(await plugin.app.vault.read(view.file), view.file.path);
     if (!into || !content.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
@@ -283,7 +282,7 @@ async function generateMermaidDiagram(
 
     const cleanedDiagram = cleanMermaidOutput(r.value!);
     const wrappedDiagram = wrapInCodeFence(cleanedDiagram);
-    await writeResult(plugin, into, wrappedDiagram, (m, snap) => m.insertBlock(snap, wrappedDiagram).ensureStructure(plugin.settings.autoEnsureNoteStructure), t.messages.diagramGenerated);
+    await writeResult(plugin, into, wrappedDiagram, (m, snap) => m.insertBlock(snap, wrappedDiagram).tidyHeadings(), t.messages.diagramGenerated);
 }
 
 /**
@@ -358,12 +357,11 @@ async function applyImprovement(
     askedBody: string,
     placement: ImproveNotePlacement
 ): Promise<void> {
-    const structure = plugin.settings.autoEnsureNoteStructure;
     const said = plugin.t.messages.noteImproved;
     if (placement === 'replace') {
-        await writeResult(plugin, into, content, (m) => m.replaceBody(askedBody, content).ensureStructure(structure), said);
+        await writeResult(plugin, into, content, (m) => m.replaceBody(askedBody, content).tidyHeadings(), withTextBelow(plugin.t, into.snapshot().baseline, said));
     } else if (placement === 'cursor') {
-        await writeResult(plugin, into, content, (m, snap) => m.insertBlock(snap, content).ensureStructure(structure), said);
+        await writeResult(plugin, into, content, (m, snap) => m.insertBlock(snap, content).tidyHeadings(), said);
     } else {
         const create = () => createImprovedNote(plugin, into, frontmatter + content);
         if (await create()) new Notice(said, 3000);
@@ -439,7 +437,7 @@ ${returnInstruction}${fullNoteInstructions}
 - Format your response in markdown
 - ${languageInstruction}
 - Do NOT include any frontmatter (---) in your response
-- Do NOT include References or Pending Integration sections in your response
+- Do NOT include References or Kept for later sections in your response
 - Do NOT add explanations before or after the note - just output the improved note content
 </instructions>`;
 }

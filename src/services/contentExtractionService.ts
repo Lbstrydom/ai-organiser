@@ -25,6 +25,8 @@ export interface ExtractedContent {
     mimeType?: string;
     success: boolean;
     error?: string;
+    /** The AI that read it stopped halfway: `content` is only the start. */
+    truncated?: boolean;
 }
 
 export interface ExtractionResult {
@@ -265,7 +267,8 @@ export class ContentExtractionService {
             return {
                 source: item,
                 content,
-                success: true
+                success: true,
+                ...(result.truncated ? { truncated: true } : {})
             };
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
@@ -463,7 +466,8 @@ export class ContentExtractionService {
                 return {
                     source: item,
                     content: response.content,
-                    success: true
+                    success: true,
+                    ...(response.truncated ? { truncated: true } : {})
                 };
             } finally {
                 // Dispose the temp service (clears any in-flight timeout) — H13/M5.

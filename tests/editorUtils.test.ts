@@ -49,6 +49,8 @@ describe('Editor Utils', () => {
             ['before Pending Integration when that comes first', 'Main\n\n## Pending Integration\nStuff\n\n## References\n- S', '\n## Pending Integration'],
             ['before References when that comes first', 'Main\n\n## References\n- S\n\n## Pending Integration\nStuff', '\n## References'],
             ['at the start when the note opens with References', '## References\n- Source 1', '## References'],
+            ['before the divider above them', 'Main\n\n---\n\n## References\n- S', '\n---'],
+            ['the same with Windows line ends', 'Main\r\n\r\n---\r\n\r\n## Kept for later\r\nx', '\r\n---'],
         ])('is %s', (_name, content, at) => {
             expect(findAppendSectionOffset(content)).toBe(content.indexOf(at));
         });
