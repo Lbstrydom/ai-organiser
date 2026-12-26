@@ -4,8 +4,9 @@
  * Follows TagScopeModal pattern with accessibility improvements.
  */
 
-import { App, Modal, setIcon } from 'obsidian';
+import { App, Modal } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { createChoiceRow } from '../components/ChoiceRow';
 import { getCanvasFilesInFolder, getMarkdownFilesInFolder } from '../../services/embedScanService';
 import { listAllReferrerFiles } from '../../services/referrerSet';
 import { nameContainer } from '../utils/domUtils';
@@ -132,42 +133,16 @@ export class EmbedScanScopeModal extends Modal {
         window.setTimeout(() => cards[0]?.focus(), 50);
     }
 
-    private renderOptionCard(container: HTMLElement, option: ScopeOption): HTMLElement {
-        const card = container.createDiv({
-            cls: 'ai-organiser-scope-card',
-            attr: {
-                tabindex: '0',
-                role: 'button',
-                'aria-label': `${option.label}: ${option.description}`,
-            }
-        });
-        card.dataset.value = option.value;
-
-        // Icon
-        const iconEl = card.createDiv({ cls: 'ai-organiser-scope-card-icon' });
-        setIcon(iconEl, option.icon);
-
-        // Content
-        const contentEl = card.createDiv({ cls: 'ai-organiser-scope-card-content' });
-        contentEl.createDiv({ cls: 'ai-organiser-scope-card-label', text: option.label });
-        contentEl.createDiv({ cls: 'ai-organiser-scope-card-desc', text: option.description });
-
-        // Click handler
-        card.addEventListener('click', () => {
-            this.onConfirm(option.value);
-            this.close();
-        });
-
-        // Keyboard handler (Enter/Space)
-        card.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
+    private renderOptionCard(container: HTMLElement, option: ScopeOption): HTMLButtonElement {
+        return createChoiceRow(container, {
+            icon: option.icon,
+            title: option.label,
+            description: option.description,
+            onChoose: () => {
                 this.onConfirm(option.value);
                 this.close();
-            }
+            },
         });
-
-        return card;
     }
 
     onClose(): void {

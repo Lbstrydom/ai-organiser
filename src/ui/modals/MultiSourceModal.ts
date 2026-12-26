@@ -10,6 +10,7 @@
  */
 
 import { App, Modal, Setting, setIcon } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
 import type { Persona } from '../../services/configurationService';
 import { DEFAULT_SUMMARY_PERSONA_ID } from '../../core/settings';
@@ -236,6 +237,7 @@ export class MultiSourceModal extends Modal {
     }
 
     onOpen(): void {
+        keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
         contentEl.empty();
         contentEl.addClass('ai-organiser-multi-source-modal');
@@ -362,6 +364,7 @@ export class MultiSourceModal extends Modal {
             cls: 'ai-organiser-multi-source-checkbox'
         });
         checkbox.checked = this.summarizeNote;
+        checkbox.setAttribute('aria-label', this.config.mode === 'translate' ? (t?.translateNoteLabel || 'Translate note content') : (t?.includeNoteContent || 'Include note content'));
         checkbox.addEventListener('change', () => {
             this.summarizeNote = checkbox.checked;
             this.updateCtaButton();
@@ -443,7 +446,8 @@ export class MultiSourceModal extends Modal {
         });
 
         const addButton = addRow.createEl('button', {
-            cls: 'ai-organiser-multi-source-add-button'
+            cls: 'ai-organiser-multi-source-add-button',
+            attr: { 'aria-label': this.plugin.t.modals.multiSource.addButton }
         });
         setIcon(addButton, 'plus');
 
@@ -477,6 +481,7 @@ export class MultiSourceModal extends Modal {
             cls: 'ai-organiser-multi-source-checkbox'
         });
         checkbox.checked = this.isSelected(type, source.value);
+        checkbox.setAttribute('aria-label', source.displayName);
         checkbox.addEventListener('change', () => {
             this.selectSource(type, source.value, checkbox.checked);
             this.updateCtaButton();
@@ -516,6 +521,7 @@ export class MultiSourceModal extends Modal {
             cls: 'ai-organiser-multi-source-checkbox'
         });
         checkbox.checked = this.isSelected(type, value);
+        checkbox.setAttribute('aria-label', value);
         checkbox.addEventListener('change', () => {
             this.selectSource(type, value, checkbox.checked);
             this.updateCtaButton();
@@ -529,7 +535,8 @@ export class MultiSourceModal extends Modal {
 
         // Remove button
         const removeBtn = itemEl.createEl('button', {
-            cls: 'ai-organiser-multi-source-remove-button'
+            cls: 'ai-organiser-multi-source-remove-button',
+            attr: { 'aria-label': this.plugin.t.modals.multiSource.removeButton }
         });
         setIcon(removeBtn, 'x');
         removeBtn.addEventListener('click', (e) => {
@@ -730,7 +737,8 @@ export class MultiSourceModal extends Modal {
         });
 
         const addButton = addRow.createEl('button', {
-            cls: 'ai-organiser-multi-source-add-button'
+            cls: 'ai-organiser-multi-source-add-button',
+            attr: { 'aria-label': this.plugin.t.modals.multiSource.addButton }
         });
         setIcon(addButton, 'plus');
 

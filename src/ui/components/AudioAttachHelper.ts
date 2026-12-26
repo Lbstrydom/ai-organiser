@@ -368,7 +368,7 @@ function renderItemControls(
     // Abort surfaces ONLY for the currently-transcribing item.
     if (item.itemState === 'transcribing' && isActive) {
         const btn = container.createEl('button', {
-            cls: 'ai-organiser-audio-attach-item-btn ai-organiser-audio-attach-abort mod-warning',
+            cls: 'ai-organiser-audio-attach-item-btn ai-organiser-audio-attach-abort',
             text: t.audioAbort || 'Stop',
         });
         cleanups.push(listen(btn, 'click', options.onAbortIntent));

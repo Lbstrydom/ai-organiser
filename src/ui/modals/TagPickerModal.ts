@@ -1,4 +1,5 @@
 import { App, FuzzySuggestModal, Notice } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import type { Translations } from '../../i18n/types';
 
 export class TagPickerModal extends FuzzySuggestModal<string> {
@@ -11,6 +12,7 @@ export class TagPickerModal extends FuzzySuggestModal<string> {
         this.tags = this.getTags(app);
 
         this.setPlaceholder(t.modals.tagPicker?.placeholder ?? 'Select a tag...');
+        keepFieldsNamed(this.modalEl);
         this.setTitle(t.modals.tagPicker?.title ?? 'Select tag');
 
         if (this.tags.length === 0) {

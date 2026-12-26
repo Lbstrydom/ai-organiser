@@ -146,16 +146,17 @@ export class ReviewEditsModal extends Modal {
             .addButton(btn => {
                 reject = btn.buttonEl;
                 btn.setButtonText(this.result ? t.resultKeep : t.reject).onClick(() => this.fireAction('reject'));
-                // Keeping the old note loses nothing
-                if (!this.result) btn.setWarning();
             })
             .addButton(btn => btn
                 .setButtonText(t.copy)
                 .onClick(() => this.fireAction('copy')))
-            .addButton(btn => btn
-                .setButtonText(this.result ? t.resultAccept : t.accept)
-                .setCta()
-                .onClick(() => this.fireAction('accept')));
+            .addButton(btn => {
+                btn.setButtonText(this.result ? t.resultAccept : t.accept)
+                    .setCta()
+                    .onClick(() => this.fireAction('accept'));
+                // Enter keeps the new text: it never throws it away. A result window starts at its title instead (see onOpen)
+                if (!this.result) window.setTimeout(() => btn.buttonEl?.focus({ preventScroll: true }), 50);
+            });
         mainFirstOnPhone(reject);
     }
 

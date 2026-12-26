@@ -51,7 +51,6 @@ describe('windows stay readable on a phone', () => {
     });
 
     it.each([
-        '.ai-organiser-scope-card.selected',
         '.ai-organiser-pres-create-pill.is-active',
     ])('%s shows the choice with a frame, not white text on the accent colour', (selector) => {
         expect(declared(selector, 'color')).not.toBe('var(--text-on-accent)');

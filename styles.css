@@ -581,9 +581,6 @@
     margin-bottom: 16px;
 }
 
-
-
-
 .ai-organiser-path-dropdown-container {
     position: absolute;
     top: 100%;
@@ -1841,11 +1838,11 @@
     display: flex;
     align-items: center;
     gap: var(--size-4-2);
-    padding: var(--size-4-2) var(--size-4-3);
-    border-radius: var(--radius-s);
-    cursor: pointer;
 }
-.ai-organiser-resume-conv-row:hover { background: var(--background-modifier-hover); }
+.ai-organiser-resume-collapsible > summary:focus-visible {
+    box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
 .ai-organiser-resume-row-rename {
     display: inline-flex;
     opacity: 0;
@@ -4082,89 +4079,12 @@
     margin-bottom: 20px;
 }
 
-.ai-organiser-scope-card {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    background: var(--background-primary);
-}
-
-.ai-organiser-scope-card:hover {
-    background: var(--background-modifier-hover);
-    border-color: var(--background-modifier-border-hover);
-}
-
-.ai-organiser-scope-card.selected {
-    background: var(--background-modifier-hover);
-    border-color: var(--interactive-accent);
-    box-shadow: inset 0 0 0 1px var(--interactive-accent);
-}
-
-
-.ai-organiser-scope-card.is-disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.ai-organiser-scope-card.is-disabled:hover {
-    background: var(--background-primary);
-    border-color: var(--background-modifier-border);
-}
-
-.ai-organiser-scope-card-icon {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 8px;
-    background: var(--background-secondary);
-}
-
-.ai-organiser-scope-card-icon svg {
-    width: 20px;
-    height: 20px;
-}
-
-.ai-organiser-scope-card-content {
-    flex: 1;
-    min-width: 0;
-}
-
-.ai-organiser-scope-card-label {
-    font-weight: 500;
-    font-size: 14px;
-    margin-bottom: 2px;
-}
-
-.ai-organiser-scope-card-desc {
-    font-size: 12px;
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-
-.ai-organiser-scope-radio-hidden {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-}
-
 .ai-organiser-detected-badge {
     font-size: max(12px, var(--font-ui-smaller));
     color: var(--text-muted);
     font-weight: normal;
     margin-left: 4px;
 }
-
 
 .ai-organiser-scope-buttons {
     border-top: 1px solid var(--background-modifier-border);
@@ -6293,8 +6213,6 @@
     justify-content: flex-end;
     gap: 8px;
 }
-
-
 
 /* ─── Mermaid Chat Modal ─────────────────────────────────────────────────── */
 
@@ -11105,6 +11023,77 @@ button.ai-organiser-match-open:hover { text-decoration: underline; }
 .ai-organiser-work-in-question { width: 100%; margin-top: var(--size-4-2); }
 .ai-organiser-keep details > summary { cursor: pointer; color: var(--text-muted); }
 .is-mobile .ai-organiser-keep details > summary { min-height: 44px; line-height: 44px; }
+
+/* One choice in a window: a button with an icon, a title and one line */
+.ai-organiser-choice-list {
+    display: flex;
+    flex-direction: column;
+}
+
+button.ai-organiser-choice-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--size-4-3);
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    flex-shrink: 0;
+    margin-block: var(--size-2-2);
+    padding: var(--size-4-2) var(--size-4-3);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    background: var(--background-primary);
+    box-shadow: none;
+    color: var(--text-normal);
+    text-align: start;
+    white-space: normal;
+    cursor: pointer;
+}
+
+button.ai-organiser-choice-row:hover {
+    background: var(--background-modifier-hover);
+}
+
+button.ai-organiser-choice-row:focus-visible {
+    border-color: var(--interactive-accent);
+    box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+button.ai-organiser-choice-row:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+button.ai-organiser-choice-row[hidden] {
+    display: none;
+}
+
+.ai-organiser-choice-icon {
+    display: flex;
+    flex-shrink: 0;
+}
+
+.ai-organiser-choice-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ai-organiser-choice-title {
+    font-weight: var(--font-semibold);
+}
+
+.ai-organiser-choice-desc {
+    font-size: max(12px, var(--font-ui-smaller));
+    color: var(--text-muted);
+}
+
+.ai-organiser-resume-conv-row > button.ai-organiser-choice-row {
+    flex: 1;
+    min-width: 0;
+}
 
 /* An explaining sentence never shrinks: on a phone a window taller than the screen squeezed it to nothing. */
 :where([class*='ai-organiser-']) > .setting-item-description {
