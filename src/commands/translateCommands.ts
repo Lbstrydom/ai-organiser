@@ -3,6 +3,7 @@
  * Commands for translating note content and multi-source content
  */
 
+import { setAsideDataBlocks } from '../utils/hiddenBlocks';
 import { aiErrorText } from '../services/aiFailure';
 import { actionName } from '../core/actionRegistry';
 import { Editor, MarkdownView, Notice, TFile } from 'obsidian';
@@ -248,7 +249,9 @@ async function translateNote(
         },
         async (reporter) => {
             try {
-                const translated = await translateSourceContent(plugin, content, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                const aside = setAsideDataBlocks(content);
+                const answer = await translateSourceContent(plugin, aside.text, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                const translated = answer && aside.back(answer);
                 if (reporter.signal.aborted) return;
 
                 if (!translated) {
@@ -488,7 +491,9 @@ async function handleMultiSourceTranslate(
                     // Strip References/Pending sections to prevent duplication via the main-content replace
                     const noteContent = stripTrailingSections(snapshot.baseline);
                     new Notice(plugin.t.messages.translatingFullNote || 'Translating note...', 5000);
-                    const translated = await translateSourceContent(plugin, noteContent, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                    const aside = setAsideDataBlocks(noteContent);
+                    const answer = await translateSourceContent(plugin, aside.text, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                    const translated = answer && aside.back(answer);
                     allSources.push({
                         type: 'note',
                         title: view.file.basename,

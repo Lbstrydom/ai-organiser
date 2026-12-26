@@ -3,6 +3,7 @@
  * Commands for generating and improving notes from embedded multimedia content
  */
 
+import { setAsideDataBlocks } from '../utils/hiddenBlocks';
 import { jobNotice } from '../ui/components/jobNotice';
 import { JOB_ICONS } from '../core/jobIcons';
 import { toModelText } from '../utils/excalidrawContent';
@@ -313,7 +314,8 @@ async function improveNoteWithQuery(
     // Strip References/Pending sections before sending to LLM to prevent duplication
     const strippedBody = stripTrailingSections(bodyContent);
 
-    const prompt = buildImprovePrompt(strippedBody, query, plugin.settings.summaryLanguage, personaPrompt, placement);
+    const aside = setAsideDataBlocks(strippedBody);
+    const prompt = buildImprovePrompt(aside.text, query, plugin.settings.summaryLanguage, personaPrompt, placement);
 
     type ImprovePhase = 'improving' | 'validating';
     const t = plugin.t;
@@ -334,7 +336,8 @@ async function improveNoteWithQuery(
     );
     if (!r.ok) return; // reporter showed the toast
 
-    const content = r.value;
+    // Put back where the whole body is replaced; an addition elsewhere must not carry a second copy of them.
+    const content = placement === 'replace' ? aside.back(r.value) : r.value;
 
     const apply = () => applyImprovement(plugin, into, content, frontmatter, strippedBody, placement);
 

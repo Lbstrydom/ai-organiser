@@ -1,8 +1,9 @@
+import { dataBlockRanges } from './hiddenBlocks';
 import { bodyOf } from './frontmatterBlock';
 
 /** The stretches of a note a person does not see in reading view: its properties and its comments. */
 function hidden(note: string): Array<[number, number]> {
-    const ranges: Array<[number, number]> = [[0, note.length - bodyOf(note).length]];
+    const ranges: Array<[number, number]> = [[0, note.length - bodyOf(note).length], ...dataBlockRanges(note)];
     for (const m of note.matchAll(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g)) ranges.push([m.index, m.index + m[0].length]);
     return ranges;
 }

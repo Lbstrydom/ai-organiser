@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { digitise } = vi.hoisted(() => ({ digitise: vi.fn() }));
 vi.mock('../src/services/visionService', () => ({ VisionService: class { canDigitise() { return { supported: true }; } digitiseWithImage = digitise; findNearestImage() { return null; } } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true }));
-vi.mock('../src/services/progress', () => ({ get withStoppableProgress() { return this.withProgress; }, withProgress: async (_o: unknown, run: (r: unknown) => Promise<unknown>) => { await run({ signal: new AbortController().signal, setCancellable: () => undefined, setPhase: () => undefined }); return { ok: false }; } }));
+vi.mock('../src/services/progress', () => ({ get withStoppableProgress(): unknown { return (this as { withProgress?: unknown }).withProgress; }, withProgress: async (_o: unknown, run: (r: unknown) => Promise<unknown>) => { await run({ signal: new AbortController().signal, setCancellable: () => undefined, setPhase: () => undefined }); return { ok: false }; } }));
 
 import { MarkdownView } from 'obsidian';
 import { createTFile } from './mocks/obsidian';

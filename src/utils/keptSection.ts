@@ -5,6 +5,7 @@
  * Pure text in, text out. One scanner finds the headings: outside code fences and outside the opening properties. A section ends at the next
  * heading of level 1 or 2. Everything that is not the plugin's own keeps its bytes, line ends included.
  */
+import { withoutDataBlocks } from './hiddenBlocks';
 import { Result, ok, err } from '../core/result';
 import { FenceTracker } from './markdownFences';
 import { eolOf, oneLine } from './smallHelpers';
@@ -156,7 +157,9 @@ const offset = (lines: readonly Line[], line: number, text: string): number => (
  * The note without what was kept for later: that is not the person's own view. Every reader that gives a note to an AI or to a search takes
  * this text (through `toModelText`). A note without such a section comes back as the same string.
  */
-export function withoutKept(text: string): string {
+export function withoutKept(noted: string): string {
+    // The plugin's own blocks are no part of what a model or an index reads either.
+    const text = withoutDataBlocks(noted);
     if (!mayHold(text)) return text;
     const { lines, ...rest } = scan(text);
     return ownSections({ lines, ...rest }).filter((s) => s.kind === 'kept').reverse()
