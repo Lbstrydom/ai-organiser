@@ -132,15 +132,16 @@ Anki supports HTML rendering. You may use:
 2. Questions should be specific and unambiguous
 3. Answers should be concise but complete
 4. Avoid yes/no questions — prefer "what", "how", "why", "when"
-5. For definitions: Ask for the term given the definition, AND the definition given the term
+5. Ask each thing once — not again the other way round
 6. For processes: Break into sequential steps, each step a separate card
 7. For comparisons: Create cards for similarities AND differences
 8. Include context clues if the term is ambiguous
 </card_quality_rules>
 
 <output_requirements>
-- Generate 5-20 cards depending on content density
-- Quality over quantity — skip trivial facts
+- Someone will review these cards for weeks, so choose what is worth that: usually 15 to 40 cards for an article, fewer for a thin text
+- Cover the whole source — beginning, middle and end — and skip trivial facts
+- Use only what the source says
 - Ensure mathematical expressions are properly formatted with MathJax
 - Wrap ALL fields in double quotes for reliable CSV import
 </output_requirements>
@@ -197,15 +198,16 @@ DO NOT use:
 2. Questions should be specific and unambiguous
 3. Answers should be concise but complete
 4. Avoid yes/no questions — prefer "what", "how", "why", "when"
-5. For definitions: Ask for the term given the definition, AND the definition given the term
+5. Ask each thing once — not again the other way round
 6. For processes: Break into sequential steps, each step a separate card
 7. For comparisons: Create cards for similarities AND differences
 8. Include context clues if the term is ambiguous
 </card_quality_rules>
 
 <output_requirements>
-- Generate 5-20 cards depending on content density
-- Quality over quantity — skip trivial facts
+- Someone will review these cards for weeks, so choose what is worth that: usually 15 to 40 cards for an article, fewer for a thin text
+- Cover the whole source — beginning, middle and end — and skip trivial facts
+- Use only what the source says
 - Use Unicode math symbols (²³√π∞Σ) — NEVER LaTeX
 - Wrap ALL fields in double quotes for reliable CSV import
 </output_requirements>

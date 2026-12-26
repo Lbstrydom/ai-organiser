@@ -366,3 +366,11 @@ describe('cardsToCSV', () => {
         expect(parsed.cards[0].answer).toBe('"A" and "B"');
     });
 });
+
+describe('how many cards', () => {
+    it.each(['anki', 'brainscape'])('%s: a guide by content, no cap of 20, each thing once', (id) => {
+        const prompt = getFlashcardFormat(id)!.prompt;
+        expect(prompt).toContain('usually 15 to 40 cards for an article');
+        expect(prompt).not.toMatch(/5-20 cards|AND the definition given the term/);
+    });
+});
