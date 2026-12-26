@@ -550,4 +550,12 @@ describe('Web summary answer', () => {
         const r = parseStructuredResponse('```markdown\nHOOK: About code.\n\n```js\nx();\n```');
         expect(r?.body_content).toBe('```js\nx();\n```');
     });
+    it('is not misled by a line inside a block that only looks like a fence', () => {
+        const r = parseStructuredResponse('```markdown\nHOOK: About code.\n\n```text\n```literal\n```');
+        expect(r?.body_content).toBe('```text\n```literal\n```');
+    });
+    it('takes off a wrapper around a note that holds a code block', () => {
+        const r = parseStructuredResponse('```markdown\nHOOK: About code.\n\n```js\nx();\n```\n```');
+        expect(r?.body_content).toBe('```js\nx();\n```');
+    });
 });
