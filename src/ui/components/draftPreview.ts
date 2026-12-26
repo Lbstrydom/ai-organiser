@@ -1,4 +1,7 @@
-/** Draws a text that is not in a note yet, so that it can be judged. Nothing in it is fetched, run or hidden: it may come from a web page. */
+/**
+ * Draws a text that is not in a note yet, so that it can be judged. It may come from a web page: nothing it asks for is fetched, run or hidden.
+ * It is drawn by Obsidian itself, so what other installed plugins do with the words of any note they do here too, as they will once it is added.
+ */
 import { MarkdownRenderer, type App, type Component } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { listen } from '../utils/domUtils';
