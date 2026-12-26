@@ -2664,6 +2664,8 @@ export const en: Translations = {
             scopeFolder: "Searching in: {folder}/",
             changeScopeButton: "Change",
             scopeToFolderButton: "Scope to folder",
+            searchEntireVaultButton: "Search entire vault",
+            littleInFolder: "Little was found in {folder}/. Select Search entire vault above, then ask again.",
             // Research mode
             modeResearch: "Research",
             introResearch: "What would you like to research? I'll search the web and help you find relevant sources.",
