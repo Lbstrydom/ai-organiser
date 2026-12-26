@@ -105,7 +105,7 @@ async function digitiseImages(plugin: AIOrganiserPlugin, visionService: VisionSe
         const progressMsg = imageFiles.length > 1
             ? `Digitising ${i + 1}/${imageFiles.length}: ${imageFiles[i].basename}...`
             : (plugin.t.digitisation?.digitising || 'Digitising image...');
-        await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, into);
+        if (!await digitiseSingleImage(plugin, visionService, imageFiles[i], progressMsg, into)) return; // stopped: no next picture
     }
 }
 
@@ -118,7 +118,7 @@ async function digitiseSingleImage(
     imageFile: TFile,
     progressMsg: string,
     into: NoteTarget | null | 'new'
-): Promise<void> {
+): Promise<boolean> {
     type Phase = 'processing' | 'extracting' | 'raw';
     const tp = plugin.t.progress;
 
@@ -145,10 +145,10 @@ async function digitiseSingleImage(
             // Single-image path — use the legacy progressMsg as the initial
             // phase text so callers that pass contextual info keep it.
             if (progressMsg) reporter.setPhase({ key: 'raw', params: { text: progressMsg } });
-            return visionService.digitiseWithImage(imageFile);
+            return visionService.digitiseWithImage(imageFile, { signal: reporter.signal });
         },
     );
-    if (!r.ok) return;
+    if (!r.ok) return r.error !== 'cancelled';
 
     const { result, processedImage } = r.value;
     const imageDataUrl = await loadImageDataUrl(plugin.app, imageFile);
@@ -166,6 +166,7 @@ async function digitiseSingleImage(
     if (action !== 'discard' && shouldOfferCompression(plugin, imageFile, processedImage)) {
         await offerImageCompression(plugin, imageFile, processedImage);
     }
+    return true;
 }
 
 /**

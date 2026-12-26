@@ -330,7 +330,9 @@ async function translateSelection(
                 // snapshot.selection is non-null here (guarded above).
                 const selection = snapshot.selection;
                 if (!selection) return;
-                const translated = await translateSourceContent(plugin, selection.selected, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                const aside = setAsideDataBlocks(selection.selected);
+                const answer = await translateSourceContent(plugin, aside.text, targetLanguage, serviceType, undefined, undefined, reporter.signal);
+                const translated = answer && aside.back(answer);
                 if (reporter.signal.aborted) return;
 
                 if (!translated) {

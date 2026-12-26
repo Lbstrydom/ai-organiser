@@ -45,7 +45,7 @@ describe('Digitise on a right-clicked picture', () => {
         const [item] = s.offered(TWO);
         expect(item).toMatchObject({ id: 'digitise-image' });
         await item.run();
-        expect(digitise.mock.calls).toEqual([[TWO]]);
+        expect(digitise.mock.calls).toEqual([[TWO, expect.anything()]]);
         // The result goes to the cursor: after the picture that was clicked.
         expect(s.at).toEqual({ line: 4, ch: '![[img/two.png]]'.length });
     });

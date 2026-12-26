@@ -140,7 +140,7 @@ export async function buildInvestigationBoard(
         edges: canvasEdges
     };
 
-    options.signal?.throwIfAborted();
+    if (options.signal?.aborted) return { success: false, errorCode: 'creation-failed' };
     options.onProgress?.(progressStrings.building);
     const result = await writeCanvasFile(
         app,

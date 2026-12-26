@@ -16,6 +16,8 @@ export interface ClusterBoardOptions {
     openAfterCreate: boolean;
     useLLMClustering: boolean;
     language: string;
+    /** Cancel: once stopped, no board is written. */
+    signal?: AbortSignal;
 }
 
 const CLUSTER_COLORS = ['1', '2', '3', '4', '5', '6'];
@@ -81,7 +83,7 @@ async function createClusterBoard(
         );
 
         const prompt = buildClusterPrompt(options.tag, notes, options.language);
-        const response = await summarizeText(llmContext, prompt);
+        const response = await summarizeText(llmContext, prompt, options.signal ? { signal: options.signal } : undefined);
         if (response.success && response.content) {
             clusters = parseClusterResponse(response.content, options.files.length);
         }
@@ -126,6 +128,7 @@ async function createClusterBoard(
         edges: []
     };
 
+    if (options.signal?.aborted) return { success: false, errorCode: 'creation-failed' };
     const result = await writeCanvasFile(
         app,
         options.canvasFolder,

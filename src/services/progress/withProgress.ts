@@ -58,7 +58,10 @@ export async function withStoppableProgress<T, TKey extends string>(
     const stopped = new Promise<never>((_resolve, reject) => {
         abortController.signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
     });
-    return withProgress<T, TKey>({ ...options, abortController }, (reporter) => Promise.race([operation(reporter), stopped]));
+    return withProgress<T, TKey>({ ...options, abortController }, (reporter) => {
+        abortController.signal.throwIfAborted(); // a Cancel that came first is not announced again
+        return Promise.race([operation(reporter), stopped]);
+    });
 }
 
 /** Use when the operation already returns Result<T> (service-boundary style).

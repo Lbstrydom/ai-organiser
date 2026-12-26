@@ -200,6 +200,7 @@ async function generateAndExportFlashcards(
                 style,
             );
 
+            reporter.signal.throwIfAborted();
             const response = await callLLMForFlashcards(plugin, prompt);
             if (!response.success || !response.content) {
                 throw new Error(response.error || 'Empty response from LLM');
@@ -291,6 +292,7 @@ async function generateFlashcardsWithImages(
                 }
             }
 
+            reporter.signal.throwIfAborted();
             const response = await sendMultimodalForFlashcards(plugin, parts, { maxTokens: 8192 });
             if (!response.success || !response.content) {
                 throw new Error(response.error || 'Empty response from vision LLM');
@@ -364,6 +366,7 @@ async function generateFlashcardsFromScreenshot(
                 { type: 'image', data: processed.base64, mediaType: processed.mediaType },
             ];
 
+            reporter.signal.throwIfAborted();
             const response = await sendMultimodalForFlashcards(plugin, parts, { maxTokens: 4000 });
             if (!response.success || !response.content) {
                 throw new Error(response.error || 'Empty response from vision LLM');

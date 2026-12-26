@@ -234,6 +234,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
                                     openAfterCreate: plugin.settings.canvasOpenAfterCreate,
                                     useLLMClustering: plugin.settings.canvasUseLLMClustering,
                                     language: resolveCanvasLanguage(plugin),
+                                    signal: reporter.signal,
                                 });
                             },
                         );
