@@ -1020,9 +1020,14 @@ describe('the people list: order and edit', () => {
         expect(row(w, 'Stay Here').querySelector('[data-control="rename"]')).toBeNull();
         // Another computer's settings arrive with the name still in them.
         c.settings.meetingKnownPeople = ['Tove Gone', 'Stay Here'];
+        // The last one gone, the edit mode can still be left.
+        row(w, 'Stay Here').querySelector<HTMLButtonElement>('[data-control="remove"]')!.click();
+        await settle(r);
+        expect(w.contentEl.querySelector('[data-control="edit-people"]')).not.toBeNull();
+        c.settings.meetingKnownPeople = ['Tove Gone', 'Fresh Face'];
         r.stop();
         const later = await go(c);
-        expect(later.names.seenBefore()).toEqual(['Stay Here']);
+        expect(later.names.seenBefore()).toEqual(['Fresh Face']);
     });
 
     it('is A to Z by the name as shown, ignoring case and accents, and a click does not move anybody', async () => {

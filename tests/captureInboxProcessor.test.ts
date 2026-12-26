@@ -257,6 +257,21 @@ describe('a capture held for a meeting after it was ready', () => {
   });
 });
 
+describe('a note a meeting takes between the scan and its job', () => {
+  it('is offered again when released unchanged', async () => {
+    const w = world();
+    w.addNote('Inbox/a.md', 'Call the plumber about the leak today');
+    await w.go({ limit: 0 });
+    const scan = await scanOk(w.deps.vault, { config: w.set.config, policy: w.set.policy, journal: w.journal(), isSwept: w.deps.isSwept });
+    w.deps.forMeeting = () => true;
+    await runJobs(w.deps, scan, { cancelled: () => false }, 10);
+    expect(w.journal().tombstones['Inbox/a.md']).toMatchObject({ reason: 'for-meeting' });
+    w.deps.forMeeting = () => false;
+    await w.go({ limit: 0, passes: 3 });
+    expect(getEntry(w.journal(), 'Inbox/a.md')!.state).toBe('ready');
+  });
+});
+
 describe('one at a time, cancel, failure and backpressure', () => {
   it('runs jobs strictly one at a time', async () => {
     const w = world();

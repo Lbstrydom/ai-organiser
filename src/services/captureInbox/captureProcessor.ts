@@ -128,6 +128,9 @@ async function assertSameBytes(att: { digest?: string }, bytes: Uint8Array): Pro
 /** Why a scan takes a capture it already holds out of the queue. */
 const LEAVES_THE_QUEUE: ReadonlySet<SkipReason> = new Set(['excluded', 'handback', 'already-captured', 'for-meeting', 'meeting-pipeline']);
 
+/** A meeting can let a note go again unchanged: without its fingerprint the skip does not count as handled then. */
+const skippedFingerprint = (reason: SkipReason, fingerprint: string): string => (reason === 'for-meeting' || reason === 'meeting-pipeline' ? '' : fingerprint);
+
 /** A stage failure that retrying cannot fix does not consume attempts. */
 class NonRetriable extends Error {}
 class Cancelled extends Error {}
@@ -185,8 +188,7 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
                 hard.push((j) => {
                     const live = getEntry(j, skip.id);
                     if (!live || ['processing', 'accept_pending_write', 'accepted', 'organised'].includes(live.state)) return j;
-                    // A meeting can let the note go again unchanged: without its fingerprint the skip does not count as handled then.
-                    const fingerprint = skip.reason === 'for-meeting' || skip.reason === 'meeting-pipeline' ? '' : live.fingerprint;
+                    const fingerprint = skippedFingerprint(skip.reason, live.fingerprint);
                     return finish(bumpBucket(upsertEntry(j, { ...live, fingerprint, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined }), 'skipped', skip.reason), skip.id, 'skipped', now, revision, skip.reason);
                 });
             }
@@ -583,7 +585,7 @@ async function handleFailure(deps: CaptureDeps, id: string, error: unknown): Pro
             const e = getEntry(j, id);
             if (!e) return j;
             // Nothing is persisted for a skipped capture: not the text, not a proposal.
-            return finish(bumpBucket(upsertEntry(j, { ...e, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined, skipReason: error.reason }), 'skipped', error.reason), id, 'skipped', now, revision, error.reason);
+            return finish(bumpBucket(upsertEntry(j, { ...e, fingerprint: skippedFingerprint(error.reason, e.fingerprint), text: undefined, noteText: undefined, proposal: undefined, tasks: undefined, skipReason: error.reason }), 'skipped', error.reason), id, 'skipped', now, revision, error.reason);
         });
         return 'skipped';
     }

@@ -116,7 +116,7 @@ export class PeopleChips {
     }
     private drawToggle(el: HTMLElement, parts: Array<() => void>): void {
         const t = this.t;
-        if (this.edit?.canEdit() && (this.order.length > 0 || this.names.seenBefore().length > 0)) {
+        if (this.edit?.canEdit() && (this.editing || this.order.length > 0 || this.names.seenBefore().length > 0)) {
             const toggle = el.createEl('button', { cls: 'ai-organiser-names-edit-toggle', attr: { type: 'button', 'data-control': 'edit-people', 'aria-pressed': String(this.editing) } });
             setIcon(toggle, 'pencil');
             this.toggleEl = toggle;
@@ -189,7 +189,8 @@ export class PeopleChips {
             const remove = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'data-control': 'remove', 'aria-label': t.removeFor.replace('{name}', () => c.name), title: t.remove } });
             remove.disabled = this.working;
             setIcon(remove, 'trash-2');
-            remove.addEventListener('click', () => void this.run(this.edit!.removeSeen(c.name), null));
+            // No row to go on with is named: the focus goes back to the toggle.
+            remove.addEventListener('click', () => void this.run(this.edit!.removeSeen(c.name), c.key));
         }
     }
     private async run(work: Promise<string | null>, focusAfter: string | null, next: string | null = null): Promise<void> {

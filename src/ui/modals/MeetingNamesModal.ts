@@ -243,6 +243,7 @@ export class MeetingNamesModal extends Modal {
                 if (!r.ok) return this.say(r.error);
                 this.ticked.delete(typed(name).key);
                 for (const [l, c] of [...this.slots]) if (c.key === typed(name).key) this.slots.delete(l);
+                this.people.sort(this.folder, this.present());
                 this.live.setText(this.t.removedLive.replace('{name}', () => name));
                 this.render();
                 return null;
