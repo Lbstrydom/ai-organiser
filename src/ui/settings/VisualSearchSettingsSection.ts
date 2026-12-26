@@ -263,8 +263,11 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         } finally {
             notice.hide();
             this.busy = false;
+            // Start again with what is known now; a stopped reading stays stopped, and only a company without a yes is asked about.
+            this.plugin.settings.visualSearchDeclined = '';
+            await this.plugin.restartVisualLane();
             await this.rerender();
-            await offerVisualStart(this.plugin, true);
+            await offerVisualStart(this.plugin);
         }
     }
 

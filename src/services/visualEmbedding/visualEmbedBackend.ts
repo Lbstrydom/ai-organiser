@@ -113,8 +113,9 @@ export function createVisualEmbedBackend(deps: VisualEmbedBackendDeps): Embeddin
                 if (!(file instanceof ObsidianTFile)) continue; // deleted since enqueue → [] rows
                 const lease = await deps.pool.lease(file);
                 if (!lease.ok) {
+                    // Not the page's fault and it may pass: fail, so the PDF is not noted as read and is tried again.
                     logger.warn('Search', `Visual embed: cannot open ${pdfPath}: ${lease.error}`);
-                    continue;
+                    return { success: false, reason: 'error', error: 'pdf cannot be opened' };
                 }
                 try {
                     for (const i of idxs) {
