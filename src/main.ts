@@ -568,6 +568,8 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     private async applyEmbeddingSettings(changed: boolean): Promise<void> {
+        // A folder newly kept out leaves the index now, not at the next search.
+        await this.vectorStoreService?.applyKeptOut?.();
         if (changed) {
             if (!await this.initializeEmbeddingService()) throw new Error('The search index service could not be built');
 
