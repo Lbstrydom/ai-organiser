@@ -58,7 +58,7 @@ import { FolderScopePickerModal } from './FolderScopePickerModal';
 import { enableAutoExpand } from '../../utils/uiUtils';
 import { validateTranscriptCompleteness } from '../../services/transcriptQualityService';
 import { sanitizeTranscriptPaste } from '../../utils/transcriptSanitizer';
-import { listen } from '../utils/domUtils';
+import { listen, keepFieldsNamed } from '../utils/domUtils';
 import { transcriptionUnavailableMessage } from '../../services/azure/resolveAzureCapability';
 import { notPeopleFile } from '../../core/peopleFiles';
 import { documentChars } from '../../core/fixedValues';
@@ -300,6 +300,7 @@ export class MinutesCreationModal extends Modal {
     }
 
     async onOpen(): Promise<void> {
+        keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
         contentEl.empty();
         contentEl.addClass('ai-organiser-minutes-modal');
@@ -778,6 +779,7 @@ export class MinutesCreationModal extends Modal {
         const textarea = section.createEl('textarea', {
             cls: 'ai-organiser-minutes-participants-textarea'
         });
+        textarea.setAttribute('aria-label', t?.fieldParticipants || 'Participants');
         textarea.rows = 6;
         textarea.spellcheck = true;
         textarea.value = this.state.participants;
@@ -1176,8 +1178,7 @@ export class MinutesCreationModal extends Modal {
             btnRow.createEl('button', { text: t?.['cancelLabel'] || 'Cancel' })
                 .addEventListener('click', () => modal.close());
             const proceedBtn = btnRow.createEl('button', {
-                text: t?.['proceedAnyway'] || 'Proceed anyway',
-                cls: 'mod-warning'
+                text: t?.['proceedAnyway'] || 'Proceed anyway'
             });
             // The answer first: closing answers no.
             proceedBtn.addEventListener('click', () => { resolve(true); modal.close(); });
@@ -1258,7 +1259,7 @@ export class MinutesCreationModal extends Modal {
 
         if (abortController) {
             const cancelBtn = overlay.createEl('button', {
-                cls: 'ai-organiser-minutes-generating-cancel mod-warning',
+                cls: 'ai-organiser-minutes-generating-cancel',
                 text: t?.cancelButton || 'Cancel',
             });
             cancelBtn.addEventListener('click', () => {
@@ -2059,6 +2060,7 @@ export class MinutesCreationModal extends Modal {
         const langRow = this.audioSectionEl.createDiv({ cls: 'ai-organiser-minutes-audio-language-row' });
         langRow.createSpan({ text: t?.transcriptionLanguage || 'Audio language:', cls: 'ai-organiser-minutes-audio-language-label' });
         const langSelect = langRow.createEl('select', { cls: 'ai-organiser-minutes-audio-language-select' });
+        langSelect.setAttribute('aria-label', t?.transcriptionLanguage || 'Audio language:');
 
         for (const lang of COMMON_LANGUAGES) {
             const opt = langSelect.createEl('option', { value: lang.code });

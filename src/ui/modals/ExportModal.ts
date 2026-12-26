@@ -1,4 +1,5 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile, normalizePath } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
 import { ExportService } from '../../services/export/exportService';
 import type { ExportFormat } from '../../services/export/exportService';
@@ -31,6 +32,7 @@ export class ExportModal extends Modal {
     }
 
     onOpen(): void {
+        keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
         const t = this.plugin.t;
 
