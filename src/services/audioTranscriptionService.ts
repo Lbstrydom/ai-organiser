@@ -3,6 +3,7 @@
  * Handles transcription of audio files using Whisper API (OpenAI or Groq)
  */
 
+import { ownAddress } from './adapters/ownAddress';
 import { App, TFile, Platform, requestUrl } from 'obsidian';
 import { getFs, getPath } from '../utils/desktopRequire';
 import { withAzureLease, buildAzureOpenAIDeploymentKey, buildAzureSpeechKey, isAzureHost } from './azure/azureRequestPacer';
@@ -282,7 +283,8 @@ async function postTranscription(
 /** Exactly what writes a recording out. A short clip that goes to another model of OpenAI counts as the same. */
 export function recordingUse(options: Pick<TranscriptionOptions, 'provider' | 'apiKey' | 'azureEndpoint'>, job: 'recordings' | 'speakers' = 'recordings'): AiUse {
     const company = options.provider === 'openai-gpt-audio' ? 'openai' : options.provider;
-    return { job, company, address: options.azureEndpoint ?? '', model: '', key: options.apiKey };
+    const own = company === 'openai' ? ownAddress('openai', '/audio/transcriptions') : undefined;
+    return { job, company, address: options.azureEndpoint ?? own ?? '', model: '', key: options.apiKey };
 }
 
 /** Pass on what a sound service answered. A refusal of the sound itself says nothing about the service. */
@@ -320,6 +322,13 @@ function transcriptionApiError(
     const errorText = typeof response.json === 'object'
         ? JSON.stringify(response.json)
         : response.text;
+    const ownOpenAi = (options.provider === 'openai' || options.provider === 'openai-gpt-audio')
+        && ownAddress('openai', '/audio/transcriptions') !== undefined;
+    // A 404 can also be about the model: that answer speaks for itself.
+    if (ownOpenAi && [404, 405, 501].includes(response.status) && !isModelNotFound(response.status, errorText)) {
+        const errorCode = 'ai-address-no-recordings';
+        return { success: false, errorCode, error: formatGuidance(getTranslations().guidance[errorCode]) };
+    }
     if (options.provider === 'azure' && isModelNotFound(response.status, errorText)) {
         const t = getTranslations();
         const errorCode = 'azure-transcription-deployment-missing';
@@ -580,7 +589,7 @@ async function transcribeWithGptAudio(
 
     // Endpoint from the provider registry (R2-M5) — never a literal URL here.
     const response = await requestUrl({
-        url: PROVIDER_ENDPOINT.openai,
+        url: ownAddress('openai', '/chat/completions') ?? PROVIDER_ENDPOINT.openai,
         method: 'POST',
         headers: {
             Authorization: `Bearer ${options.apiKey}`,
@@ -679,8 +688,9 @@ function getWhisperEndpoint(options: TranscriptionOptions): string {
     }
     // gpt-audio never reaches the Whisper path either (routed earlier; the
     // fallback leg rewrites provider to 'openai') — guard for completeness.
-    if (options.provider === 'openai-gpt-audio') return WHISPER_ENDPOINT.openai;
-    return WHISPER_ENDPOINT[options.provider] || WHISPER_ENDPOINT.openai;
+    const openai = ownAddress('openai', '/audio/transcriptions') ?? WHISPER_ENDPOINT.openai;
+    if (options.provider === 'openai-gpt-audio') return openai;
+    return options.provider === 'groq' ? WHISPER_ENDPOINT.groq : openai;
 }
 
 const WHISPER_MAX_RETRIES = 3;

@@ -9,6 +9,7 @@
  * AD-2: Dual-mode response parsing — returns both SearchResult[] and synthesis text.
  */
 
+import { ownAddress } from '../../adapters/ownAddress';
 import { requestUrl } from 'obsidian';
 import { AiRequestError, aiFailureOf, failureIn, type AiFailure } from '../../aiFailure';
 import { heard, type AiUse } from '../../aiHeard';
@@ -136,7 +137,7 @@ export class ClaudeWebSearchAdapter implements SearchProvider {
         if (this.options.azureEndpointBase) {
             return `${this.options.azureEndpointBase}/anthropic/v1/messages`;
         }
-        return `${CLAUDE_API_BASE}/v1/messages`;
+        return ownAddress('claude', '/v1/messages') ?? `${CLAUDE_API_BASE}/v1/messages`;
     }
 
     /** Whether this adapter is configured to route through Azure. */

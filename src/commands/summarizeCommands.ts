@@ -69,7 +69,7 @@ import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { aiFailureText, type AiFailure } from '../services/aiFailure';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
-import { showResultOrInsert as showResult } from '../ui/resultWindow';
+import { offerUndo, showResultOrInsert as showResult, textOf } from '../ui/resultWindow';
 import { inSummaryRun, summaryBusy, summaryProgress, summaryReady, summarySignal, summaryStopped } from '../services/summaryRun';
 import { deriveCleanupTargets, addSourceReferences } from '../services/multiSource/sourceMetadataWriter';
 import type { ResolvedSource } from '../services/multiSource/multiSourceTypes';
@@ -120,6 +120,41 @@ export async function summarizeNote(plugin: AIOrganiserPlugin, file: TFile, run:
     return handleTextSummarization(plugin, null, content, personaPrompt, undefined, { ...run, into: file });
 }
 
+/** What a summary command has written in its note. `theirs`: the person changed the note between two of the writes. */
+interface Flow { before?: string; after?: string; theirs?: boolean }
+const flows = new WeakMap<NoteTarget, Flow>();
+
+/** One write of a summary command, with the note as it was just before and just after it. A write that failed leaves no trace. */
+async function tracked<T>(plugin: AIOrganiserPlugin, into: NoteTarget, write: () => Promise<T>, landed: (r: T) => boolean = Boolean): Promise<T> {
+    const flow = flows.get(into);
+    if (!flow) return write();
+    const before = await textOf(plugin, into);
+    const result = await write();
+    if (landed(result)) {
+        if (flow.after !== undefined && flow.after !== before) flow.theirs = true;
+        flow.before ??= before;
+        flow.after = await textOf(plugin, into);
+    }
+    return result;
+}
+
+/** One summary command from its first request to its last write; then what it did is said once, with Undo. */
+async function withUndo(plugin: AIOrganiserPlugin, into: NoteTarget, work: () => Promise<void>): Promise<void> {
+    const flow: Flow = {};
+    flows.set(into, flow);
+    try {
+        await work();
+    } finally {
+        flows.delete(into);
+        if (flow.before !== undefined && flow.after !== undefined) {
+            const said = plugin.app.workspace.getActiveFile() === into.file ? plugin.t.messages.summaryInserted : plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename);
+            // Undo would take what the person wrote in between with it, so it is not offered then
+            if (flow.theirs) new Notice(said, 3000);
+            else offerUndo(plugin, into, flow.before, flow.after, said);
+        }
+    }
+}
+
 /** Put a summary at its place in the held note, with its source under References. */
 function insertSummary(
     plugin: AIOrganiserPlugin,
@@ -129,14 +164,16 @@ function insertSummary(
     showPreview: boolean,
     noticeMessage?: string
 ): Promise<SummaryResultAction | undefined> {
-    return showResultOrInsert(plugin, output, async () => {
+    const said = plugin.app.workspace.getActiveFile() !== into.file ? plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename) : noticeMessage;
+    return showResultOrInsert(plugin, output, () => tracked(plugin, into, async () => {
         const snap = into.snapshot();
         const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
         if (source) mutation.addReference(source);
         const recompute = mutation.tidyHeadings().build();
         return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: snap.baseline, recompute }, { review: false })).ok;
         // Another note is in front by now: say where the summary went
-    }, showPreview, plugin.app.workspace.getActiveFile() !== into.file ? plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename) : noticeMessage);
+        // In a command, the message with Undo says it when everything is written
+    }), showPreview, flows.has(into) ? null : said, undefined, undefined, plugin.t.messages.goesAtCursor.replace('{note}', () => into.file.basename));
 }
 
 /**
@@ -335,7 +372,7 @@ function openMultiSourceModal(
         noteContent,
         (result: MultiSourceModalResult) => { void (async () => {
             try {
-                await inSummaryRun(plugin, into.file.basename, () => handleMultiSourceResult(plugin, pdfService, into, result));
+                await inSummaryRun(plugin, into.file.basename, () => withUndo(plugin, into, () => handleMultiSourceResult(plugin, pdfService, into, result)));
             } catch (e) {
                 logger.error('Summary', 'Error in handleMultiSourceResult:', e);
                 new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -535,7 +572,7 @@ async function handleMultiSourceResult(
             const failureOutput = buildFailureChecklist(outcomes);
             const { urlsToRemove, vaultFilePaths } = deriveCleanupTargets(outcomes, result.sources);
 
-            const failureAction = await showResultOrInsert(plugin, failureOutput, async () => {
+            const failureAction = await showResultOrInsert(plugin, failureOutput, () => tracked(plugin, into, async () => {
                 // Append the failure checklist to the existing body (never wipe it — H7),
                 // via the additive composite write seam (SummaryResultModal is the gate).
                 const target = {
@@ -549,7 +586,7 @@ async function handleMultiSourceResult(
                 };
                 const r = await applyNoteEdit(plugin, target, { review: false });
                 return r.ok;
-            }, true, plugin.t.messages.noContentCouldBeSummarized);
+            }), true, null, undefined, undefined, plugin.t.messages.goesAtEnd.replace('{note}', () => into.file.basename));
             if (failureAction === 'discard') {
                 say(plugin.t.messages.noContentCouldBeSummarized);
             }
@@ -576,7 +613,7 @@ async function handleMultiSourceResult(
     const { urlsToRemove, vaultFilePaths } = deriveCleanupTargets(outcomes, result.sources);
     const vaultFilePathsSet = new Set<string>(vaultFilePaths);
 
-    await showResultOrInsert(plugin, combinedOutput, async () => {
+    await showResultOrInsert(plugin, combinedOutput, () => tracked(plugin, into, async () => {
         // ADDITIVE (plan D2): strip processed source links, APPEND the summary section
         // (preserving the body), add references, ensure structure — one composite edit
         // with NO baseline gate (a benign concurrent keystroke never discards it — G2).
@@ -592,7 +629,7 @@ async function handleMultiSourceResult(
             { review: false },
         );
         return r.ok;
-    }, true, `Summarized ${successes.length} source(s)`);
+    }), true, null, undefined, undefined, plugin.t.messages.goesAtEnd.replace('{note}', () => into.file.basename));
 }
 
 /**
@@ -608,7 +645,7 @@ async function removeSourceFromEditor(plugin: AIOrganiserPlugin, into: NoteTarge
         baseline: snapshot.baseline,
         recompute: new NoteMutation().cleanupSources([url]).build(),
     };
-    const done = await applyNoteEdit(plugin, target, { review: false });
+    const done = await tracked(plugin, into, () => applyNoteEdit(plugin, target, { review: false }), (r) => r.ok);
     // Best effort (the source was processed already), but a write that did not land is not silent.
     if (!done.ok) logger.warn('Summarize', `Could not remove the processed source from the note (${done.error})`);
 }
@@ -1191,10 +1228,10 @@ async function handlePdfSummarization(
 
     // The words are counted in the editor: what was just inserted may not be saved yet
     if (personaId) {
-        await markNoteProcessed(plugin, into.file, {
+        await tracked(plugin, into, () => markNoteProcessed(plugin, into.file, {
             summary: createSummaryHook(result.summary),
             source_url: result.pdfContent.filePath,
-        }, { contentForWordCount: into.openText() });
+        }, { contentForWordCount: into.openText() }));
     }
     return true;
 }
@@ -1822,10 +1859,10 @@ async function handleYouTubeSummarization(
 
         // The words are counted in the editor: what was just inserted may not be saved yet
         if (personaId && videoInfo) {
-            await markNoteProcessed(plugin, into.file, {
+            await tracked(plugin, into, () => markNoteProcessed(plugin, into.file, {
                 summary: createSummaryHook(summary),
                 source_url: url,
-            }, { contentForWordCount: into.openText() });
+            }, { contentForWordCount: into.openText() }));
         }
 
         say(`YouTube video summarized: ${videoInfo?.title?.substring(0, 40) || 'video'}...`);
@@ -1955,10 +1992,10 @@ async function summarizeAndInsert(
                     if (action !== 'cursor') return { success: false };
 
                     // The words are counted in the editor: what was just inserted may not be saved yet
-                    await markNoteProcessed(plugin, into.file, {
+                    await tracked(plugin, into, () => markNoteProcessed(plugin, into.file, {
                         summary: structured.summary_hook,
                         source_url: webContent.url,
-                    }, { contentForWordCount: into.openText() });
+                    }, { contentForWordCount: into.openText() }));
                     return { success: true };
                 } else {
                     // Structured parsing failed or returned raw JSON as body_content.

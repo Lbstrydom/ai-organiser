@@ -10,6 +10,7 @@
  * into Mp3Writer. Engine never holds multiple chunks' PCM in memory.
  */
 
+import { ownAddress, withQuery } from '../adapters/ownAddress';
 import type AIOrganiserPlugin from '../../main';
 import { abortableRequestUrl } from '../../utils/abortableRequestUrl';
 import { logger } from '../../utils/logger';
@@ -75,7 +76,9 @@ export class GeminiTtsEngine implements CheckableTtsEngine {
         if (signal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');
         }
-        const url = `${GEMINI_TTS_ENDPOINT_BASE}/${encodeURIComponent(this.modelId)}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+        const base = ownAddress('gemini', '/models') ?? GEMINI_TTS_ENDPOINT_BASE;
+        const [path, query] = base.split('?');
+        const url = withQuery(`${path}/${encodeURIComponent(this.modelId)}:generateContent${query ? `?${query}` : ''}`, `key=${encodeURIComponent(this.apiKey)}`);
         const body = {
             contents: [{ parts: [{ text }] }],
             generationConfig: {

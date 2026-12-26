@@ -1559,6 +1559,10 @@ export const en: Translations = {
         summaryInserted: "Summary added",
         summaryHeading: "Summary",
         summaryInsertedIn: "Summary added to {note}",
+        insertUndone: "Taken out of the note again.",
+        undo: "Undo",
+        goesAtCursor: "Goes into “{note}” at the cursor, never above the title.",
+        goesAtEnd: "Goes at the end of “{note}”.",
         readingFile: "Reading {name}…",
         savedAsNewNote: "Saved as a new note: {note}",
         summaryNoteName: "{name} (summary)",
@@ -4209,6 +4213,7 @@ export const en: Translations = {
         }
     },
     guidance: {
+        "ai-address-no-recordings": { message: "The address set for your AI does not offer writing out recordings. The recording was not sent anywhere else.", nextStep: "Choose another service for recordings in settings, or set an address that offers it." },
         "azure-transcription-deployment-missing": { message: "Azure could not find the transcription deployment this request named. It may have been deleted, or its model retired.", nextStep: "Set up Azure AI Speech (Speech endpoint and Speech key) for Fast Transcription, or name a gpt-4o-transcribe or gpt-4o-mini-transcribe deployment under Transcription in AI provider settings." },
         "azure-transcription-not-set-up": { message: "Azure transcription is not set up, because no transcription deployment is named.", nextStep: "Set up Azure AI Speech (Speech endpoint and Speech key) for Fast Transcription, or name a transcription deployment under Transcription in AI provider settings." },
         "azure-foundry-key-missing": { message: "Searching inside pictures calls your Azure AI Foundry resource directly, and no Foundry key is saved.", nextStep: "Paste that resource's key into the Azure API key field under AI provider in settings. An API gateway key does not work there." },

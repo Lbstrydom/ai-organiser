@@ -11,7 +11,7 @@ import type AIOrganiserPlugin from '../main';
 import type { AIOrganiserSettings } from '../core/settings';
 import { err, ok, type Result } from '../core/result';
 import { logger } from '../utils/logger';
-import { PROVIDER_ENDPOINT } from './adapters/providerRegistry';
+import { PROVIDER_ENDPOINT, reconcileCloudEndpoint } from './adapters/providerRegistry';
 import { aiFailureOf, failureIn, isUnclear, type AiFailure, type Unclear } from './aiFailure';
 import type { AiUse } from './aiHeard';
 import { readAiFacts } from './aiJobFacts';
@@ -119,7 +119,9 @@ async function videoTest(plugin: AIOrganiserPlugin, key: string, signal: AbortSi
     if (seen.success) return holds(seen.content, TEST_VIDEO.word) ? null : 'wrong-answer';
     const failure = seen.failure ?? 'no-answer';
     if (signal.aborted || !['no-answer', 'not-there', 'no-access'].includes(failure)) return failure;
-    const service = new CloudLLMService({ type: 'gemini', endpoint: PROVIDER_ENDPOINT.gemini, apiKey: key, modelName: FIXED.youtubeModel }, plugin.app);
+    const { cloudServiceType, cloudEndpoint } = plugin.settings;
+    const endpoint = cloudServiceType === 'gemini' ? reconcileCloudEndpoint('gemini', cloudEndpoint) : PROVIDER_ENDPOINT.gemini;
+    const service = new CloudLLMService({ type: 'gemini', endpoint, apiKey: key, modelName: FIXED.youtubeModel }, plugin.app);
     try {
         return await ping(service, signal) ?? 'no-video';
     } finally {
