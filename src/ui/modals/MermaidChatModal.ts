@@ -342,8 +342,8 @@ export class MermaidChatModal extends Modal {
 
         this.applyBtn = bar.createEl('button', {
             cls: 'mod-cta ai-organiser-mermaid-apply',
-            text: t.applyButton,
         });
+        this.nameApplyButton();
         this.applyBtn.disabled = !this.currentDiagram;
         this.applyBtn.onclick = () => { void this.applyToNote(); };
 
@@ -672,6 +672,21 @@ export class MermaidChatModal extends Modal {
         return this.note ? this.note.snapshot().baseline : this.editor.getValue();
     }
 
+    /** Whether applying puts the diagram in the place of one in the note, or adds it. */
+    private replaces(): boolean {
+        if (!this.blockFingerprint) return false;
+        const text = this.note ? this.note.openText() : this.editor.getValue();
+        // Another note is in front: the block is looked for again when it is written
+        return text === undefined || !!resolveBlockByFingerprint(text, this.blockFingerprint, this.originalStartLine);
+    }
+
+    /** The button says what it will do. */
+    private nameApplyButton(): void {
+        if (!this.applyBtn) return; // the window is not drawn
+        const t = this.plugin.t.modals.mermaidChat;
+        this.applyBtn.textContent = this.replaces() ? t.replaceButton : t.applyButton;
+    }
+
     private async applyToNote(): Promise<void> {
         if (!this.currentDiagram) return;
 
@@ -682,7 +697,8 @@ export class MermaidChatModal extends Modal {
 
         // The tab shows another note by now: the diagram goes into its own note, and the lines counted below are not of this one
         if (this.note?.openText() === undefined && this.note) {
-            await this.applyToClosedNote(this.note, newFenceContent, t.applied);
+            await this.applyToClosedNote(this.note, newFenceContent, this.replaces() ? t.replaced : t.applied);
+            this.nameApplyButton();
             return;
         }
 
@@ -695,12 +711,13 @@ export class MermaidChatModal extends Modal {
             this.editor.replaceRange(newFenceContent, this.lastApplyFrom, this.lastApplyTo);
             this.trackApplyRange(this.lastApplyFrom.line, newFenceContent, now);
             this.changeDetector.captureSnapshot(this.blockFingerprint, this.editor.getValue());
-            new Notice(t.applied, 2500);
+            new Notice(t.replaced, 2500);
             return;
         }
 
         // Fingerprint-based re-resolution
         if (this.blockFingerprint && this.tryResolveAndReplace(newFenceContent, now, t)) {
+            this.nameApplyButton();
             return;
         }
 
@@ -711,6 +728,7 @@ export class MermaidChatModal extends Modal {
         this.insertAtCursor();
         this.changeDetector.captureSnapshot(this.blockFingerprint, this.editor.getValue());
         new Notice(t.applied, 2500);
+        this.nameApplyButton();
     }
 
     private async applyToClosedNote(note: NoteTarget, fence: string, said: string): Promise<void> {
@@ -745,7 +763,7 @@ export class MermaidChatModal extends Modal {
         this.blockFingerprint = this.currentDiagram.slice(0, 80);
         this.trackApplyRange(resolved.startLine, newFenceContent, now);
         this.changeDetector.captureSnapshot(this.blockFingerprint, this.editor.getValue());
-        new Notice(t.applied, 2500);
+        new Notice(t.replaced, 2500);
         return true;
     }
 

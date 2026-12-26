@@ -9,8 +9,13 @@ describe('shown names', () => {
             .toEqual(['Business: for a decision', 'Simple words: three levels', 'Mine', 'constructor']);
     });
 
+    it('does not say "add" on the research button, which replaces selected text', () => {
+        expect(en.modals.unifiedChat.insertResearch).not.toMatch(/add/i);
+        expect(en.modals.unifiedChat.insertResearchTooltip).toMatch(/replaced/);
+    });
+
     it('says "Add to my note" wherever text goes in', () => {
-        const names = [en.modals.summaryResult.insertAtCursor, en.modals.mermaidChat.applyButton, en.modals.unifiedChat.insertResearch, en.modals.improveNote.previewInsert];
+        const names = [en.modals.summaryResult.insertAtCursor, en.modals.mermaidChat.applyButton, en.modals.improveNote.previewInsert];
         expect(new Set(names)).toEqual(new Set(['Add to my note']));
     });
 });

@@ -3259,6 +3259,8 @@ export interface Translations {
             placeholderNew: string;
             sendButton: string;
             applyButton: string;
+            replaceButton: string;
+            replaced: string;
             copyButton: string;
             discardButton: string;
             noBlockFound: string;
