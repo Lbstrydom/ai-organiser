@@ -56,7 +56,7 @@ export function buildStructuredSummaryPrompt(options: StructuredSummaryOptions =
         lengthRequirement,
         "Use only what the source says. Keep its figures, names and reservations. If you add an explanation or comparison of your own, make it recognisable as yours.",
         'Say each thing once.',
-        'Let the length follow the content: a long or rich source needs a long note, a thin one a short note.',
+        'Let the length follow the content: an article usually needs 400 to 700 words, a thin text much less.',
         'Keep links that a reader would want to follow, as [text](url). Do not start with a link to the source: its address is stored separately.',
         `Write in ${language ?? 'the language of the source'}, in Markdown.`,
     ].filter(Boolean);
