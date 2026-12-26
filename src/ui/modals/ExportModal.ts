@@ -197,7 +197,7 @@ export class ExportModal extends Modal {
 
             const successMsg = (t.modals.exportNote?.success || 'Exported to {path}')
                 .replace('{path}', result.filePath);
-            new Notice(successMsg, 5000);
+            new Notice(result.keptLeftOut ? `${successMsg}. ${t.modals.exportNote.keptLeftOut}` : successMsg, result.keptLeftOut ? 8000 : 5000);
             this.close();
         } catch (error) {
             const errorMsg = (t.modals.exportNote?.error || 'Export failed: {error}')

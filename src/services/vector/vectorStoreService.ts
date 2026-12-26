@@ -25,6 +25,7 @@ import {
 } from '../attachmentLifecycleCoordinator';
 import { detectEmbeddedContent } from '../../utils/embeddedContentDetector';
 import { DocumentExtractionService } from '../documentExtractionService';
+import { withoutKept } from '../../utils/keptSection';
 import { chunkPlainTextAsync } from '../../utils/textChunker';
 import { getTranslations } from '../../i18n';
 import { logger } from '../../utils/logger';
@@ -428,14 +429,14 @@ export class VectorStoreService implements AttachmentConsumer {
             // An Excalidraw drawing is indexed by its words only (the compressed blob is noise). Its
             // change identity covers every input the index is built from: the words, the embedded-files
             // list when attachment indexing is on (that list is also all the attachment collector sees),
-            // and the tags (they feed the metadata prefix). Every other note: `indexable === content`,
-            // hashed as before.
+            // and the tags (they feed the metadata prefix). Every other note: its text without what is kept for
+            // later, which is `content` itself, hashed as before, when nothing is.
             const tags = this.getFileTags(file);
             const drawing = excalidrawIndexParts(content, file.path);
-            const indexable = drawing ? drawing.text : content;
+            const indexable = withoutKept(drawing ? drawing.text : content);
             const drawingEmbeds = drawing && this.settings.indexAttachmentText ? drawing.embeds : '';
             const contentHash = await createContentHash(
-                drawing ? [indexable, drawingEmbeds, tags.join(',')].join('\u0001') : content
+                drawing ? [indexable, drawingEmbeds, tags.join(',')].join('\u0001') : indexable
             );
             const changeTracker = this.getChangeTracker();
             const hasChanged = changeTracker ? changeTracker.hasChanged(file.path, contentHash) : true;
@@ -492,7 +493,7 @@ export class VectorStoreService implements AttachmentConsumer {
                 // what the change identity covers (and never the multi-megabyte blob).
                 const attRes = await collectAttachmentChunks(
                     file.path,
-                    drawing ? `${indexable}\n${drawingEmbeds}` : content,
+                    drawing ? `${indexable}\n${drawingEmbeds}` : indexable,
                     this.settings.maxAttachmentCharsPerNote || 50_000,
                     this.buildAttachmentDeps(file),
                 );
@@ -675,7 +676,7 @@ export class VectorStoreService implements AttachmentConsumer {
             if (!file || (stored.pieces === 1 && (file.stat?.size ?? Infinity) <= stored.chars)) continue;
             // A note that cannot be read now counts as cut off, so a later update tries it again.
             const content = await this.app.vault.cachedRead(file).catch(() => null);
-            const text = content === null ? null : excalidrawIndexParts(content, path)?.text ?? content;
+            const text = content === null ? null : withoutKept(excalidrawIndexParts(content, path)?.text ?? content);
             // Complete when the last piece is the end of the note. When the same text also stands earlier in the note, that proves nothing.
             if (text === null || text.indexOf(stored.last) !== text.length - stored.last.length) cut.push(file);
         }

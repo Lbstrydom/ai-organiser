@@ -43,7 +43,6 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/aiStatusMove.ts': { count: 1, cls: 'guarded', reason: 'the reviewed move of AI marks calls assertWritableActive before vault.process; protected folders are never scanned' },
 	'src/services/guide/guideNote.ts': { count: 2, cls: 'guarded', reason: 'the guide note is made only after assertWritable on its path; a note that is there goes through applyNoteEdit' },
 	'src/utils/editorUtils.ts': { count: 2, cls: 'guarded', reason: 'editor helpers call guardActiveNote' },
-	'src/utils/noteStructure.ts': { count: 5, cls: 'guarded', reason: 'editor helpers call guardActiveNote' },
 	'src/commands/generateCommands.ts': { count: 1, cls: 'guarded', reason: 'editor write calls guardActiveNote' },
 	'src/commands/highlightCommands.ts': { count: 1, cls: 'guarded', reason: 'selection edits call guardActiveNote' },
 	'src/commands/smartNoteCommands.ts': { count: 1, cls: 'guarded', reason: 'new-note create is guarded; editor inserts go through editorUtils' },

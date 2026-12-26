@@ -7,6 +7,7 @@
  * is not in the note drops the item. The response schema degrades instead of failing: over-long text
  * is truncated, unknown contexts become empty, malformed items are dropped and counted.
  */
+import { withoutKept } from '../../utils/keptSection';
 import { DEFAULT_SWEEP_CONTEXTS } from '../inboxSweep/sweepContexts';
 import type { GuardedSnapshot } from '../inboxSweep/sweepGuard';
 
@@ -28,9 +29,10 @@ export const MAX_ITEMS_PER_NOTE = 25;
 const MAX_TEXT = 300;
 const MAX_EVIDENCE = 400;
 
-/** The note text as it will be sent: the guarded text, capped. */
+/** The note text as it will be sent: the guarded text without what is kept for later, capped. */
 export function promptText(note: GuardedSnapshot, maxChars: number): { text: string; truncated: boolean } {
-    return note.text.length > maxChars ? { text: note.text.slice(0, maxChars), truncated: true } : { text: note.text, truncated: false };
+    const text = withoutKept(note.text);
+    return text.length > maxChars ? { text: text.slice(0, maxChars), truncated: true } : { text, truncated: false };
 }
 
 /** The note text with any closing tag of the box it sits in neutralised, so it cannot end the box early. */

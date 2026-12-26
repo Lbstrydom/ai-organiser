@@ -7,51 +7,17 @@
  * write. Keeping the composition pure makes it trivially testable (no editor mocks)
  * and is the SSOT for "what the note becomes" (D3).
  *
- * The lower-level text helpers reuse the EXISTING pure exports from
- * `noteStructure.ts` (`formatSourceReference`, `findSectionInText`, the header
- * constants) and `sourceDetection.ts` (`removeProcessedSources`) so behaviour stays
- * in lock-step with the editor-based helpers. They intentionally mirror the offset
- * math of the editor helpers (`addToReferencesSection`, `ensureStandardStructure`,
- * `replaceMainContent`) so a migrated write produces the same bytes as before
- * (parity is locked by the Cluster C golden tests).
- *
- * NOTE: the editor-based helpers in `noteStructure.ts` are NOT changed by this
- * cluster (out of scope). A future consolidation can reimplement them over these
- * pure cores; for now they coexist and the parity tests keep them aligned.
+ * Where the note's own sections are is decided in `keptSection.ts` only; how a source is written there in `noteStructure.ts`.
  */
 
 import { Result, ok, err } from '../../core/result';
 import { standaloneBlock } from '../../utils/blockInsert';
-import {
-    REFERENCES_HEADER,
-    PENDING_INTEGRATION_HEADER,
-    SECTION_DIVIDER,
-    findSectionInText,
-    formatPendingContent,
-    formatSourceReference,
-    stripTrailingSections,
-    trailingHeaderLine,
-    type PendingSource,
-    type SourceReference,
-} from '../../utils/noteStructure';
+import { addressSource, formatPendingContent, formatSourceReference, sourcesOfEntry, stripTrailingSections, type PendingSource, type SourceReference } from '../../utils/noteStructure';
+import { dropEmptyOwn, entriesOf, mainEnd, putInto, sectionText, takeOut, withNextStep } from '../../utils/keptSection';
 import { findAppendSectionOffset } from '../../utils/editorUtils';
 import { removeProcessedSources } from '../../utils/sourceDetection';
 import type { ApplyOutcome } from './noteWritePort';
 import type { EditSnapshot } from './applyNoteEdit';
-
-/** Character offset of the start of line `line` (0-based) in `content`. */
-function lineStartOffset(content: string, line: number): number {
-    if (line <= 0) return 0;
-    let offset = 0;
-    let seen = 0;
-    for (let i = 0; i < content.length && seen < line; i++) {
-        if (content.charCodeAt(i) === 10 /* \n */) {
-            seen++;
-            offset = i + 1;
-        }
-    }
-    return offset;
-}
 
 /**
  * Remove processed source URLs / vault paths from the body. Pure delegate to the
@@ -62,94 +28,26 @@ export function cleanupSourcesText(content: string, urls: string[], vaultPaths: 
     return removeProcessedSources(content, urls, vaultPaths);
 }
 
-/**
- * Ensure the Pending Integration section exists (idempotent). Mirrors
- * `ensurePendingIntegrationExists` — appends the section block at end of doc when
- * absent.
- */
-function ensurePendingText(content: string): string {
-    if (findSectionInText(content, PENDING_INTEGRATION_HEADER).found) return content;
-    return content + `${SECTION_DIVIDER}\n${PENDING_INTEGRATION_HEADER}\n\n`;
-}
+/** Insert a formatted source reference at the top of the References section, made when it is not there. */
+export const addReferenceText = (content: string, ref: SourceReference): string => putInto(content, 'references', formatSourceReference(ref));
 
-/**
- * Ensure the References section exists (idempotent), placed BEFORE Pending
- * Integration when that section is present. Mirrors `ensureReferencesExists`.
- */
-function ensureReferencesText(content: string): string {
-    if (findSectionInText(content, REFERENCES_HEADER).found) return content;
-
-    const pending = findSectionInText(content, PENDING_INTEGRATION_HEADER);
-    const block = `${SECTION_DIVIDER}\n${REFERENCES_HEADER}\n\n`;
-
-    if (pending.found) {
-        const lines = content.split('\n');
-        let insertLine = pending.headerLine;
-        while (insertLine > 0 && lines[insertLine - 1].trim() === '---') {
-            insertLine--;
-        }
-        const offset = lineStartOffset(content, insertLine);
-        return content.slice(0, offset) + block + content.slice(offset);
-    }
-
-    // No pending section — append at end of document.
-    return content + block;
-}
-
-/**
- * Ensure standard structure (References + Pending Integration) when enabled.
- * Order matches `ensureStandardStructure`: pending first, then references-before-pending.
- */
-export function ensureStructureText(content: string, enabled: boolean): string {
-    if (!enabled) return content;
-    return ensureReferencesText(ensurePendingText(content));
-}
-
-/**
- * Insert a formatted source reference at the top of the References section,
- * creating the section if needed. Mirrors `addToReferencesSection`.
- */
-export function addReferenceText(content: string, ref: SourceReference): string {
-    const ensured = ensureReferencesText(content);
-    const refs = findSectionInText(ensured, REFERENCES_HEADER);
-    const lines = ensured.split('\n');
-    lines.splice(refs.startLine, 0, formatSourceReference(ref));
-    return lines.join('\n');
-}
-
-/** The first line of the References and Pending sections, with the dividers above them; -1 when there is neither. */
-function trailingStartLine(content: string): number {
-    let start = trailingHeaderLine(content);
-    if (start === -1) return -1;
-    const lines = content.split('\n');
-    // The last line of the properties looks like a divider too
-    const top = frontmatterText(content).split('\n').length - 1;
-    while (start > top && lines[start - 1].trim() === '---') start--;
-    return start;
-}
-
-/** Replace the main content while preserving the trailing References / Pending sections, in whichever order they stand. */
+/** Replace the main content while preserving the trailing References / kept sections, in whichever order they stand. */
 export function replaceMainContentText(content: string, newMain: string): string {
-    const start = trailingStartLine(content);
-    if (start === -1) return newMain;
-    const kept = content.split('\n').slice(start);
+    const end = mainEnd(content);
+    if (!end) return newMain;
+    const kept = content.slice(end.at);
     // Text right above a divider is a heading in Markdown
-    return [newMain.trimEnd(), ...(kept[0].trim() === '---' ? [''] : []), ...kept].join('\n');
+    return `${newMain.trimEnd()}\n${/^\s*---/.test(kept) ? '\n' : ''}${kept}`;
 }
 
-/** The note above its References / Pending sections, without the dividers. */
+/** The note above its References / kept sections, without the dividers. */
 export function mainContentText(content: string): string {
-    const start = trailingStartLine(content);
-    return (start === -1 ? content : content.split('\n').slice(0, start).join('\n')).trim();
+    const end = mainEnd(content);
+    return (end ? content.slice(0, end.at) : content).trim();
 }
 
-/** The text of a section, without its header; '' when there is none. */
-function sectionText(content: string, header: string): string {
-    const at = findSectionInText(content, header);
-    return at.found ? content.split('\n').slice(at.startLine, at.endLine + 1).join('\n').trim() : '';
-}
-
-export const pendingText = (content: string): string => sectionText(content, PENDING_INTEGRATION_HEADER);
+/** What is kept for later in the note, without the heading; '' when there is nothing. */
+export const pendingText = (content: string): string => sectionText(content, 'kept');
 
 /** The frontmatter block with its last line end, or ''. */
 export function frontmatterText(content: string): string {
@@ -162,33 +60,13 @@ function namesLink(text: string, s: SourceReference): boolean {
     return text.split(s.link).slice(1).some((after) => !/^[^\s)\]>"|]/.test(after));
 }
 
-/** Put `next` in the place of `asked`, a part of the Pending section. Null when that part is not there as it was. */
-function swapPendingText(content: string, asked: string, next: string): string | null {
-    const at = findSectionInText(content, PENDING_INTEGRATION_HEADER);
-    if (!at.found || asked === '') return null;
-    const lines = content.split('\n');
-    const count = at.endLine + 1 - at.startLine;
-    const part = lines.slice(at.startLine, at.endLine + 1).join('\n');
-    // Whole lines only: a newer source can start with the same words
-    let i = part.indexOf(asked);
-    while (i !== -1 && ((i > 0 && part[i - 1] !== '\n') || !['\n', '\r', undefined].includes(part[i + asked.length]))) i = part.indexOf(asked, i + 1);
-    if (i === -1) return null;
-    lines.splice(at.startLine, count, part.slice(0, i) + next + part.slice(i + asked.length));
-    return lines.join('\n');
-}
+/** Keep a thing for later, above what is kept already. The section is made when it is not there. */
+export const addPendingText = (content: string, source: PendingSource): string => putInto(content, 'kept', formatPendingContent(source));
 
-/** The Pending section without the sources that were used, one by one: the part was changed meanwhile, and a source that was changed stays. */
-function withoutEntries(content: string, used: string): string {
-    for (const entry of used.split(/\n(?=### )/)) content = swapPendingText(content, entry.trim(), '') ?? content;
-    return content;
-}
-
-/** Add a source at the top of the Pending section, made when it is not there. Mirrors `addToPendingIntegration`. */
-export function addPendingText(content: string, source: PendingSource): string {
-    const ensured = ensurePendingText(content);
-    const lines = ensured.split('\n');
-    lines.splice(findSectionInText(ensured, PENDING_INTEGRATION_HEADER).startLine, 0, formatPendingContent(source));
-    return lines.join('\n');
+/** Keep addresses for later, in their order; one that is kept already is not added again. */
+export function addAddresses(content: string, urls: readonly string[]): string {
+    const kept = new Set(entriesOf(content).flatMap((e) => sourcesOfEntry(e).map((s) => s.link)));
+    return [...new Set(urls)].filter((u) => !kept.has(u)).reverse().reduce((text, url) => addPendingText(text, addressSource(url)), content);
 }
 
 /** See NoteMutation.insertBlock. */
@@ -214,7 +92,7 @@ export function quickPeekText(content: string, section: string): string {
 
 /**
  * Insert `addition` before the earliest trailing structural section (References /
- * Pending Integration), or at end of document. Mirrors the multi-source translate
+ * "Kept for later"), or at end of document. Mirrors the multi-source translate
  * append logic exactly (including the `\n---\n` horizontal-rule lookback).
  */
 export function insertBeforeTrailingSectionsText(content: string, addition: string): string {
@@ -378,25 +256,25 @@ export class NoteMutation {
         return this;
     }
 
-    /** Add a source to the Pending section. */
+    /** Keep a thing for later. */
     addPending(source: PendingSource): this {
         this.steps.push((c) => ok({ content: addPendingText(c, source) }));
         return this;
     }
 
-    /** Change a part of the Pending section; aborts when it is no longer there as it was. */
-    swapPending(asked: string, next: string): this {
-        this.steps.push((c) => { const content = swapPendingText(c, asked, next); return content === null ? err('baseline-changed') : ok({ content }); });
+    /** Take what was used out of the kept things, each found by its own text, and list its sources. What was added or changed there meanwhile stays. */
+    settlePending(used: readonly string[], sources: readonly SourceReference[]): this {
+        this.steps.push((c) => {
+            let content = takeOut(c, used).text;
+            for (const s of sources) if (!namesLink(sectionText(content, 'references'), s)) content = addReferenceText(content, s);
+            return ok({ content });
+        });
         return this;
     }
 
-    /** Take what was used out of the Pending section and list its sources. What was added there meanwhile stays. */
-    settlePending(used: string, sources: SourceReference[]): this {
-        this.steps.push((c) => {
-            let content = swapPendingText(c, used, '') ?? withoutEntries(c, used);
-            for (const s of sources) if (!namesLink(sectionText(content, REFERENCES_HEADER), s)) content = addReferenceText(content, s);
-            return ok({ content });
-        });
+    /** Write the next step at the top. Refused when another one stands there than the one the person was shown. */
+    nextStep(words: string, shown: string | null): this {
+        this.steps.push((c) => { const r = withNextStep(c, words, shown); return r.ok ? ok({ content: r.value }) : r; });
         return this;
     }
 
@@ -412,9 +290,9 @@ export class NoteMutation {
         return this;
     }
 
-    /** Ensure standard note structure when enabled in settings. */
-    ensureStructure(enabled: boolean): this {
-        this.steps.push((c) => ok({ content: ensureStructureText(c, enabled) }));
+    /** Last step of a write: a References or kept heading that the plugin wrote and that has nothing under it goes. */
+    tidyHeadings(): this {
+        this.steps.push((c) => ok({ content: dropEmptyOwn(c) }));
         return this;
     }
 

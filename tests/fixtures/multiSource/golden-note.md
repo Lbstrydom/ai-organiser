@@ -26,9 +26,3 @@ Unified synthesis of all sources.
 > **Document:** [[docs/b.docx]] (2026-01-01)
 > **PDF:** [[docs/a.pdf]] (2026-01-01)
 > **Web:** [Web Article](https://x.test/article) (2026-01-01)
-
-
----
-
-## Pending Integration
-

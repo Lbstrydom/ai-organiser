@@ -78,7 +78,6 @@
  "integrate-pending-content": "Integrate pending content into note",
  "add-to-pending-integration": "Add content to pending integration",
  "resolve-pending-embeds": "Resolve pending embeds",
- "ensure-note-structure": "Add references and pending integration sections",
  "quick-add-text-pending": "Quick add: text to pending integration",
  "quick-add-url-pending": "Quick add: URL to pending integration",
  "drop-selection-pending": "Drop selection to pending integration",

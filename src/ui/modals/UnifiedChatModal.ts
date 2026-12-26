@@ -1,8 +1,8 @@
 import { App, ButtonComponent, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
 import { logger } from '../../utils/logger';
+import { toModelText } from '../../utils/excalidrawContent';
 import { enableAutoExpand } from '../../utils/uiUtils';
 import { renderProviderBadge } from '../components/providerBadge';
-import { ensureNoteStructureIfEnabled } from '../../utils/noteStructure';
 import { formatConversationHistory, formatExportMarkdown } from '../../utils/chatExportUtils';
 import { getChatExportFullPath, resolveOutputPath } from '../../core/settings';
 import { ensureFolderExists, getAvailableFilePath } from '../../utils/minutesUtils';
@@ -349,6 +349,8 @@ export class UnifiedChatModal extends Modal {
             fullPlugin: this.plugin as unknown as import('../../main').default, // Cast to full plugin type
             options: {
                 ...this.options,
+                // The note as the person's own text: without what is kept for later
+                ...(this.options.noteContent ? { noteContent: toModelText(this.options.noteContent) } : {}),
                 noteFile
             },
             vaultDocCount: metadata?.totalDocuments ?? 0,
@@ -1300,7 +1302,6 @@ export class UnifiedChatModal extends Modal {
         }
 
         if (!replaceSelectionWithBlock(editor, lastAnswer.content)) return;
-        ensureNoteStructureIfEnabled(editor, this.plugin.settings);
         this.notify(this.plugin.t.modals.unifiedChat.answerInserted);
     }
 
@@ -1400,7 +1401,7 @@ export class UnifiedChatModal extends Modal {
 
             if (response.success && response.content) {
                 const text = response.content;
-                await writeResult(this.plugin as unknown as import('../../main').default, into, text, (m, snap) => m.insertBlock(snap, text, { overSelection: true }).ensureStructure(this.plugin.settings.autoEnsureNoteStructure), this.plugin.t.modals.unifiedChat.summaryInserted);
+                await writeResult(this.plugin as unknown as import('../../main').default, into, text, (m, snap) => m.insertBlock(snap, text, { overSelection: true }).tidyHeadings(), this.plugin.t.modals.unifiedChat.summaryInserted);
             } else {
                 this.notify(this.plugin.t.modals.unifiedChat.responseFailed);
             }

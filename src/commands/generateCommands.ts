@@ -2,22 +2,11 @@ import { actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice, TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
-import { ensureNoteStructureIfEnabled } from '../utils/noteStructure';
 import { TagScopeModal, TagScope } from '../ui/modals/TagScopeModal';
 import { withProgress } from '../services/progress';
 
 import { guardActiveNote } from '../utils/protectedGuard';
 import { logger } from '../utils/logger';
-/**
- * After a batch, tidy the note open in the editor only when it was one of the notes the
- * batch tagged: the user may have switched to an unrelated note while the batch ran.
- */
-export function ensureStructureIfInBatch(plugin: AIOrganiserPlugin, batch: readonly TFile[]): void {
-    const activeView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    const path = activeView?.file?.path;
-    if (!activeView?.editor || !path || !batch.some((f) => f.path === path)) return;
-    ensureNoteStructureIfEnabled(activeView.editor, plugin.settings);
-}
 
 /** Confirm, then tag the selected notes. */
 async function tagSelected(plugin: AIOrganiserPlugin, markdownFiles: TFile[]): Promise<void> {
@@ -147,10 +136,6 @@ async function tagCurrentNote(plugin: AIOrganiserPlugin): Promise<void> {
     }
     plugin.handleTagUpdateResult(result);
 
-    if (result.success && editorStillOnFile) {
-        ensureNoteStructureIfEnabled(editor, plugin.settings);
-    }
-
     if (result.success && (result.suggestedTitle || result.suggestedFolder)) {
         await plugin.showSuggestionModal(file, result.suggestedTitle, result.suggestedFolder);
     }
@@ -187,7 +172,6 @@ async function tagCurrentFolder(plugin: AIOrganiserPlugin): Promise<void> {
 
     if (plugin.refuseBulkWhilePaused()) return;
     await plugin.analyzeAndTagFiles(filesInFolder);
-    ensureStructureIfInBatch(plugin, filesInFolder);
 }
 
 async function tagVault(plugin: AIOrganiserPlugin): Promise<void> {
@@ -208,5 +192,4 @@ async function tagVault(plugin: AIOrganiserPlugin): Promise<void> {
 
     if (plugin.refuseBulkWhilePaused()) return;
     await plugin.analyzeAndTagFiles(files);
-    ensureStructureIfInBatch(plugin, files);
 }

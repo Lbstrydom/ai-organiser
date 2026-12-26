@@ -5,6 +5,7 @@
 
 import { App } from 'obsidian';
 import { EXTRACTABLE_DOCUMENT_EXTENSIONS, IMAGE_EXTENSIONS } from '../core/constants';
+import { sectionsOf } from './keptSection';
 import { isYouTubeUrl as isYouTubeUrlCanonical } from '../services/youtubeService';
 
 export type DetectedSourceType = 'url' | 'youtube' | 'pdf' | 'audio' | 'document' | 'image';
@@ -17,7 +18,7 @@ export interface DetectedSource {
     value: string;           // URL or file path
     displayName: string;     // Shortened display name
     lineNumber?: number;     // Line where found (1-indexed)
-    context?: string;        // e.g., "Pending Integration", "line 12"
+    context?: string;        // e.g., "Kept for later", "line 12"
     isVaultFile?: boolean;   // True for vault files (PDFs, audio)
 }
 
@@ -72,7 +73,7 @@ export function detectSourcesFromContent(content: string, _app?: App): DetectedS
     // Track seen values to avoid duplicates
     const seen = new Set<string>();
 
-    // Check if we're in a "Pending Integration" section
+    // Check if we're in a "Kept for later" section
     let inPendingSection = false;
     let pendingSectionName = '';
 
@@ -84,7 +85,7 @@ export function detectSourcesFromContent(content: string, _app?: App): DetectedS
         const headerMatch = line.match(/^#{1,3}\s+(.+)/);
         if (headerMatch) {
             const headerText = headerMatch[1].toLowerCase();
-            inPendingSection = headerText.includes('pending') ||
+            inPendingSection = headerText.includes('pending') || headerText.trim() === 'kept for later' ||
                                headerText.includes('to process') ||
                                headerText.includes('to summarize') ||
                                headerText.includes('inbox');
@@ -341,7 +342,7 @@ export function hasAnySources(sources: DetectedSources): boolean {
  * Section handling:
  * - Main content: URLs are removed
  * - ## References: URLs are KEPT (this is where they belong after processing)
- * - ## Pending Integration: URLs are removed (they've been processed)
+ * - ## Kept for later: URLs are removed (they've been processed)
  *
  * @param content - The note content
  * @param urls - URLs to remove
@@ -358,36 +359,11 @@ export function removeProcessedSources(
     const lines = content.split('\n');
     const result: string[] = [];
 
-    // Only track References section - URLs/wikilinks are kept there, removed everywhere else
-    let inReferencesSection = false;
-
-    for (const line of lines) {
-        const trimmedLine = line.trim();
-
-        // Check for section headers
-        if (trimmedLine === '## References' || trimmedLine.startsWith('## References')) {
-            inReferencesSection = true;
-            result.push(line);
-            continue;
-        }
-
-        // Any other ## header ends the References section
-        if (trimmedLine.startsWith('## ')) {
-            inReferencesSection = false;
-        }
-
-        // In References section: keep everything (URLs/wikilinks belong here after processing)
-        if (inReferencesSection) {
-            result.push(line);
-            continue;
-        }
-
-        // In main content or Pending Integration: remove URL and wikilink lines
-        const shouldRemove = shouldRemoveLine(line, urls, vaultFiles);
-        if (!shouldRemove) {
-            result.push(line);
-        }
-    }
+    // A source that was used belongs in References: there it stays, everywhere else it goes
+    const references = sectionsOf(content).filter((s) => s.kind === 'references');
+    lines.forEach((line, i) => {
+        if (references.some((s) => i >= s.header && i < s.end) || !shouldRemoveLine(line, urls, vaultFiles)) result.push(line);
+    });
 
     // Clean up: remove multiple consecutive blank lines
     return result.join('\n').replaceAll(/\n{3,}/g, '\n\n');

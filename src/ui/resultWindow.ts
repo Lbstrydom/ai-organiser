@@ -6,11 +6,16 @@ import type AIOrganiserPlugin from '../main';
 import { applyNoteEdit, type EditSnapshot, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
 import { findEditorForFile } from '../services/noteEdit/noteWritePort';
 import { NoteMutation } from '../services/noteEdit/noteMutation';
+import type { Translations } from '../i18n/types';
+import { mainEnd } from '../utils/keptSection';
 import { logger } from '../utils/logger';
 import { SummaryResultModal, type SummaryResultAction } from './modals/SummaryResultModal';
 
 /** What to do with the note, in order. The place is the one in `snap`: as it is now, or as it was when another note is open there. */
 export type NoteSteps = (note: NoteMutation, snap: EditSnapshot) => NoteMutation;
+
+/** A message about a text that was rewritten, with a sentence about the person's text below "Kept for later" when there is some: that stays as it is. */
+export const withTextBelow = (t: Translations, before: string, said: string): string => (mainEnd(before)?.after ? `${said}. ${t.messages.textBelowKept}` : said);
 
 /** True when the text was copied, false when the clipboard refused it. Says which. */
 export async function copyText(plugin: AIOrganiserPlugin, text: string): Promise<boolean> {

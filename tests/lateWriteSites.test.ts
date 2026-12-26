@@ -10,17 +10,14 @@ import { join, relative } from 'node:path';
 const SITES: Record<string, [count: number, why: string]> = {
     'src/services/noteEdit/noteWritePort.ts': [2, 'the write seam: finds the editor by the note, in the same turn as the write'],
     'src/utils/editorUtils.ts': [2, 'the helpers themselves'],
-    'src/utils/noteStructure.ts': [10, 'the helpers themselves'],
-    'src/commands/integrationCommands.ts': [3, 'the selection goes to Pending, and the structure is added, in the turn of the click'],
     'src/commands/highlightCommands.ts': [1, 'checks that the same words of the same note are still selected'],
-    'src/commands/generateCommands.ts': [3, 'tags: only while the editor still shows the note that was tagged'],
-    'src/commands/smartNoteCommands.ts': [1, 'find resources: only while the tab still shows that note'],
+    'src/commands/generateCommands.ts': [1, 'tags: only while the editor still shows the note that was tagged'],
     'src/services/sketch/sketchExport.ts': [1, 'the page goes into the open note only while it is that note (samePlace), else through applyNoteEdit'],
     'src/ui/modals/MermaidChatModal.ts': [3, 'only while the tab shows the window\'s own note, else writeResult'],
-    'src/ui/modals/UnifiedChatModal.ts': [2, 'insert last answer: the note in front, in the turn of the click'],
+    'src/ui/modals/UnifiedChatModal.ts': [1, 'insert last answer: the note in front, in the turn of the click'],
 };
 
-const HELPERS = 'insertAtCursor|replaceSelectionWithBlock|addToReferencesSection|addToPendingIntegration|ensureStandardStructure|ensureNoteStructureIfEnabled|ensureReferencesExists|ensurePendingIntegrationExists';
+const HELPERS = 'insertAtCursor|replaceSelectionWithBlock';
 const WRITE = new RegExp(`(?<!function |private |\\.)\\b(?:${HELPERS})\\(|\\.replaceRange\\(|(?:ditor|\\bed|\\bcm)\\)?\\??\\.(?:setValue|replaceSelection|setLine|transaction|processLines|undo|redo)\\(`, 'g');
 
 function sources(dir: string): string[] {
@@ -36,7 +33,7 @@ describe('writes into an open editor', () => {
         expect(found).toEqual(Object.fromEntries(Object.entries(SITES).map(([f, [n]]) => [f, n])));
     });
     it('are seen in each way they can be written', () => {
-        for (const line of ['editor.setValue(x)', 'view.editor.replaceRange(x, a, b)', 'this.editor?.replaceSelection(x)', 'insertAtCursor(editor, x)', 'ensureNoteStructureIfEnabled(e, s)', '(view.editor).setLine(1, x)']) expect(count(line), line).toBe(1);
+        for (const line of ['editor.setValue(x)', 'view.editor.replaceRange(x, a, b)', 'this.editor?.replaceSelection(x)', 'insertAtCursor(editor, x)', '(view.editor).setLine(1, x)']) expect(count(line), line).toBe(1);
         for (const line of ['// editor.setValue(x)', 'dropdown.setValue(x)', 'new NoteMutation().replaceSelection(sel, x)', 'export function insertAtCursor(editor: Editor) {']) expect(count(line), line).toBe(0);
     });
 });

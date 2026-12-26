@@ -9,19 +9,16 @@ import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
 import type { Translations } from '../i18n';
 import {
-    addToPendingIntegration,
-    ensureStandardStructure,
     PendingSource,
     NoteSourceType,
     getTodayDate,
-    addToReferencesSection,
-    extractSourcesFromPending,
-    SourceReference
+    extractSourcesFromPending
 } from '../utils/noteStructure';
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, PlacementStrategy, FormatStrategy, DetailStrategy, DEFAULT_PLACEMENT_STRATEGY, DEFAULT_FORMAT_STRATEGY, DEFAULT_DETAIL_STRATEGY } from '../core/constants';
 import { getPlacementInstructions, getFormatInstructions, getDetailInstructions } from '../services/prompts/integrationPrompts';
 import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
 import { frontmatterText, mainContentText, pendingText } from '../services/noteEdit/noteMutation';
+import { entriesOf } from '../utils/keptSection';
 import { textOf, writeResult } from '../ui/resultWindow';
 import { showReviewOrApply } from '../utils/reviewEditsHelper';
 import { markNoteProcessed } from '../services/metadataPostOp';
@@ -42,53 +39,29 @@ import { validateIntegrationOutput } from '../services/validators/integrationVal
 import { auditIntegrationWithLLM } from '../services/validators/integrationAuditor';
 import { FIXED } from '../core/fixedValues';
 
-/**
- * Drop the current editor selection into the Pending Integration section.
- * Called from the right-click context menu. Instant (no modal).
- */
+/** Keep the marked text for later in this note, without a window. */
 export function dropSelectionToPending(plugin: AIOrganiserPlugin, editor: Editor): void {
-    const selection = editor.getSelection();
-
-    if (!selection || !selection.trim()) {
+    const selection = editor.getSelection().trim();
+    if (!selection) {
         new Notice(plugin.t.messages.selectTextFirst);
         return;
     }
-
-    const contentType = detectContentType(selection.trim(), plugin.t);
+    const view = plugin.app.workspace.activeEditor;
+    const contentType = detectContentType(selection, plugin.t);
     const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const defaultTitle = contentType.type === 'manual'
-        ? plugin.t.messages.addedTimestamp.replace('{time}', timestamp)
-        : getDefaultSourceTitle(plugin.t, contentType.type);
-
-    const source: PendingSource = {
+    void addPendingSource(plugin, holdNote(plugin.app, view?.editor === editor ? { file: view.file ?? null, editor } : null), {
         type: contentType.type,
-        title: contentType.title || defaultTitle,
+        title: contentType.title || plugin.t.messages.addedTimestamp.replace('{time}', timestamp),
         date: getTodayDate(),
-        content: selection.trim(),
+        content: selection,
         link: contentType.link
-    };
-
-    addToPendingIntegration(editor, source);
-
-    if (contentType.link) {
-        const sourceRef: SourceReference = {
-            type: contentType.type,
-            title: contentType.title || defaultTitle,
-            link: contentType.link,
-            date: getTodayDate(),
-            isInternal: contentType.isInternal || false
-        };
-        addToReferencesSection(editor, sourceRef);
-    }
-
-    new Notice(plugin.t.messages.selectionAddedToPending);
+    }, plugin.t.messages.selectionAddedToPending);
 }
 
-/** Add a source to the Pending section of the note the window was opened in; with a link, to its References too. */
+/** Keep a thing for later in the note the window was opened in. It gets into References when it was used. */
 async function addPendingSource(plugin: AIOrganiserPlugin, into: NoteTarget | null, source: PendingSource, said: string): Promise<void> {
     if (!into) { new Notice(plugin.t.messages.openNote); return; }
-    const ref: SourceReference | null = source.link ? { type: source.type, title: source.title, link: source.link, date: source.date, isInternal: !source.link.startsWith('http') } : null;
-    await writeResult(plugin, into, source.content, (m) => (ref ? m.addPending(source).addReference(ref) : m.addPending(source)), said);
+    await writeResult(plugin, into, source.content, (m) => m.addPending(source), said);
 }
 
 export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
@@ -270,18 +243,19 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
 
                                 // The sources used go to References, and what was used leaves the Pending section
                                 const sources = extractSourcesFromPending(pendingContent);
+                                const used = entriesOf(asked).map((e) => e.raw);
                                 const said = plugin.t.messages.contentIntegratedSuccessfully;
                                 let written = false;
                                 if (placement === 'cursor') {
-                                    written = await writeResult(plugin, into, contentToInsert, (m, snap) => m.insertBlock(snap, contentToInsert).settlePending(pendingContent, sources), said);
+                                    written = await writeResult(plugin, into, contentToInsert, (m, snap) => m.insertBlock(snap, contentToInsert).settlePending(used, sources), said);
                                 } else if (placement === 'append') {
-                                    written = await writeResult(plugin, into, contentToInsert, (m) => m.appendSection(`\n\n${contentToInsert}\n`).settlePending(pendingContent, sources), said);
+                                    written = await writeResult(plugin, into, contentToInsert, (m) => m.appendSection(`\n\n${contentToInsert}\n`).settlePending(used, sources), said);
                                 } else {
                                     // callout or merge — rewrite main content, with diff review. The note keeps its properties when the AI left them out
                                     const properties = frontmatterText(contentToInsert) ? '' : frontmatterText(mainContent);
                                     const rewritten = properties ? `${properties.trimEnd()}\n${contentToInsert}` : contentToInsert;
                                     await showReviewOrApply(plugin, mainContent, rewritten, async () => {
-                                        written = await writeResult(plugin, into, contentToInsert, (m) => m.replaceMain(mainContent, rewritten).settlePending(pendingContent, sources), said);
+                                        written = await writeResult(plugin, into, contentToInsert, (m) => m.replaceMain(mainContent, rewritten).settlePending(used, sources), said);
                                     });
                                 }
 
@@ -315,17 +289,6 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
         icon: 'scan-text',
         editorCallback: async (editor: Editor, ctx) => {
             await resolvePendingEmbeds(plugin, holdNote(plugin.app, { file: ctx.file, editor }));
-        }
-    });
-
-    // Command: Ensure standard note structure
-    plugin.addCommand({
-        id: 'ensure-note-structure',
-        name: actionName(plugin.t, 'ensure-note-structure'),
-        icon: 'layout-template',
-        editorCallback: (editor: Editor) => {
-            ensureStandardStructure(editor);
-            new Notice(plugin.t.messages.noteStructureAdded);
         }
     });
 
@@ -630,7 +593,7 @@ async function resolvePendingEmbeds(plugin: AIOrganiserPlugin, into: NoteTarget 
 
     const said = t.resolveSuccess.replace('{count}', String(resolvedCount));
     if (resolvedCount === 0) new Notice(said);
-    else await writeResult(plugin, into, updatedContent, (m) => m.swapPending(pendingContent, updatedContent.trim()), said);
+    else await writeResult(plugin, into, updatedContent, (m) => m.transform((c) => c.replace(pendingContent, () => updatedContent.trim())), said);
 }
 
 async function extractPendingEmbedText(
@@ -773,7 +736,7 @@ ${pendingContent}
 <output_format>
 Return ONLY the integrated note content. Do not include:
 - Any introductory text like "Here is the integrated content"
-- The "## References" or "## Pending Integration" sections (these are managed separately)
+- The "## References" or "## Kept for later" sections (these are managed separately)
 - Any markdown code fences around the output
 </output_format>`;
 }

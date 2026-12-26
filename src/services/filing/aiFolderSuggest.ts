@@ -15,6 +15,7 @@ import { normaliseParaRoots, type ParaRoot } from '../projects/paraRoots';
 import { buildSnapshot } from '../inboxSweep/noteSnapshot';
 import { guardSnapshot, keepOutBlocker, policyRevisionOf, stillAllowed, type ExclusionReason, type KeepOutBlock, type SweepPolicy } from '../inboxSweep/sweepGuard';
 import { normaliseTag, parseSnapshotMetadata } from '../inboxSweep/noteSnapshot';
+import { withoutKept } from '../../utils/keptSection';
 import { editDistance, shortenLine } from '../../utils/smallHelpers';
 import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
@@ -284,6 +285,7 @@ export function candidateFolders(i: CandidateInput): string[] {
 
 /** The note as sent: tags, headings (all of them, bounded) and the first FOLDER_EXCERPT_BODY_CHARS of the body, cut at a line end; and whether the body was cut */
 export function noteForPrompt(text: string): { text: string; cut: boolean } {
+    text = withoutKept(text);
     const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
     const tags = parseSnapshotMetadata(text).tags.slice(0, MAX_TAGS).map((t) => t.slice(0, MAX_TAG_CHARS));
     // Stops at the last heading wanted: a very long note is not split into lines

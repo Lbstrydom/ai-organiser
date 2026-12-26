@@ -27,6 +27,7 @@ import { MarkdownPdfGenerator } from './pdf/MarkdownPdfGenerator';
 import { preprocessNoteForNotebookLM, PREPROCESSOR_VERSION } from './textPreprocessor';
 import { formatBytes, resolveOutputName } from './notebooklmUtils';
 import { detectEmbeddedContent } from '../../utils/embeddedContentDetector';
+import { toModelText } from '../../utils/excalidrawContent';
 import { extractTagsFromCache } from '../../utils/tagUtils';
 import { logger } from '../../utils/logger';
 
@@ -506,7 +507,7 @@ export class SourcePackService {
 
             if (this.config.exportFormat === 'text') {
                 // Text export via preprocessor
-                const textResult = this.generateTextFile(file.basename, content);
+                const textResult = this.generateTextFile(file.basename, toModelText(content, file.path));
                 if (!textResult.ok) return err(textResult.error);
 
                 const outputName = resolveOutputName(file.basename, 'txt', used);
@@ -525,7 +526,7 @@ export class SourcePackService {
             } else {
                 // PDF export (legacy path)
                 const pdfBuffer = await this.pdfGenerator.generate(
-                    file.basename, content, this.config.pdf
+                    file.basename, toModelText(content, file.path), this.config.pdf
                 );
                 const outputName = resolveOutputName(file.basename, 'pdf', used);
                 await this.app.vault.createBinary(`${packFolderPath}/${outputName}`, pdfBuffer);

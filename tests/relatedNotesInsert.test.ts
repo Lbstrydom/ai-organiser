@@ -41,7 +41,7 @@ describe('insert-related-notes', () => {
             addCommand: (c: any) => { command = c; },
             vectorStore: {},
             embeddingService: {},
-            settings: { autoEnsureNoteStructure: false, relatedNotesCount: 5 },
+            settings: { relatedNotesCount: 5 },
             app: {
                 vault: { getAbstractFileByPath: () => file },
                 workspace: { getLeavesOfType: () => [{ view }] },

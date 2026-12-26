@@ -49,7 +49,7 @@ function desk(asked = ASKED) {
     const d = oneTab(asked, OTHER, async () => ({ success: true, content: at.answer }));
     const persona = { id: 'p', name: 'P', prompt: '' };
     Object.assign(d.plugin.configService, { getPersonas: async () => [persona], getDefaultPersona: async () => persona, getPersonaPrompt: async () => 'P' });
-    Object.assign(d.plugin.settings, { enableReviewedEdits: false, autoEnsureNoteStructure: false, protectedFolders: [] });
+    Object.assign(d.plugin.settings, { enableReviewedEdits: false, protectedFolders: [] });
     d.plugin.analyzeAndTagNote = vi.fn(async () => undefined);
     d.plugin.showConfirmationDialog = async () => true;
     d.plugin.app.workspace.getLeaf = () => ({ openFile: async () => undefined });
@@ -172,7 +172,8 @@ async function integrate(d: Desk, placement: string, before = () => { /* confirm
     opened.at(-1).onConfirm({ id: 'p' }, placement, 'prose', 'full', true);
     await settle();
 }
-const pendingOf = (t: string) => t.split('## Pending Integration')[1];
+/** What is kept in the note; the heading goes with the last kept thing. */
+const pendingOf = (t: string) => t.split('## Pending Integration')[1] ?? '';
 
 describe('integrate pending content', () => {
     const PLACES = ['merge', 'callout', 'append', 'cursor'];
@@ -262,7 +263,7 @@ describe('integrate pending content', () => {
         }
     });
     const SOURCE = { type: 'web', title: 'New', date: '2026-01-01', content: 'New text', link: 'https://example.org/new' };
-    it.each([['add-to-pending-integration', SOURCE, 'New text', true], ['quick-add-text-pending', 'Typed text', 'Typed text', false], ['quick-add-url-pending', 'https://example.org/new', 'https://example.org/new', true]])('%s adds to the note its window was opened in', (id, result, text, link) => {
+    it.each([['add-to-pending-integration', SOURCE, 'New text'], ['quick-add-text-pending', 'Typed text', 'Typed text'], ['quick-add-url-pending', 'https://example.org/new', 'https://example.org/new']])('%s adds to the note its window was opened in', (id, result, text) => {
         return (async () => {
             for (const turned of [false, true]) {
                 const d = desk();
@@ -274,7 +275,7 @@ describe('integrate pending content', () => {
                 untouched(d);
                 expect(pendingOf(askedNote(d))).toContain(text);
                 expect(pendingOf(askedNote(d))).toContain('What the page says.');
-                expect(askedNote(d).split('## References')[1].split('## Pending')[0].includes('https://example.org/new')).toBe(link);
+                expect(askedNote(d).split('## References')[1].split('## Pending')[0].includes('https://example.org/new')).toBe(false);
             }
         })();
     });
@@ -418,8 +419,8 @@ describe('a result that comes from a window', () => {
 
 it('takes out a used source, not a newer one that starts with the same words', () => {
     const note = '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n### Plan\nCall\n';
-    const out = new NoteMutation().settlePending('### Plan\nCall', []).build()(note);
-    expect(out).toMatchObject({ ok: true, value: { content: '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n\n' } });
+    const out = new NoteMutation().settlePending(['### Plan\nCall'], []).build()(note);
+    expect(out).toMatchObject({ ok: true, value: { content: '# N\n\n## Pending Integration\n\n### Plan\nCallback list\n\n' } });
 });
 
 it('leaves a chapter below Quick Peek alone, and starts a line below properties without a line end', () => {

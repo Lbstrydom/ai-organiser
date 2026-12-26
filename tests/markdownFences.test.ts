@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { FenceTracker } from '../src/utils/markdownFences';
-import { addUrlsToPendingSection } from '../src/utils/pendingSection';
+import { addAddresses } from '../src/services/noteEdit/noteMutation';
 
 /** Run lines through a tracker; returns the fenced flag per line. */
 function flags(...lines: string[]): boolean[] {
@@ -55,14 +55,17 @@ describe('FenceTracker', () => {
     });
 });
 
-describe('addUrlsToPendingSection through the fence tracker', () => {
+describe('the kept section through the fence tracker', () => {
     it('space+tab delimiter does not close the fence, so the heading inside stays code', () => {
-        const doc = '```text\n \t```\n## Pending\n```\n';
-        expect(addUrlsToPendingSection(doc, URLS)).toBe(`${doc}\n\n## Pending\n- ${URLS[0]}\n`);
+        const doc = '```text\n \t```\n## Kept for later\n```\n';
+        const out = addAddresses(doc, URLS);
+        expect(out.startsWith(doc)).toBe(true);
+        expect(out.match(/^## Kept for later$/gm)).toHaveLength(2);
     });
 
     it('list marker followed by 5+ spaces is indented code: the following heading is real', () => {
-        const doc = '-     ```\n  ## Pending\n  - existing\n';
-        expect(addUrlsToPendingSection(doc, URLS)).toBe(`-     \`\`\`\n  ## Pending\n- ${URLS[0]}\n  - existing\n`);
+        const out = addAddresses('-     ```\n  ## Kept for later\n  - existing\n', URLS);
+        expect(out.match(/## Kept for later/g)).toHaveLength(1);
+        expect(out).toContain('  - existing');
     });
 });

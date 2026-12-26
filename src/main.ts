@@ -2920,7 +2920,8 @@ export default class AIOrganiserPlugin extends Plugin {
             let suggestedTitle: string | undefined;
             let suggestedFolder: string | undefined;
 
-            const content = rawContent.trim();
+            // What is kept for later is not what the note is about
+            const content = toModelText(rawContent, file.path).trim();
             if (!content) {
                 return { success: false, message: 'Cannot analyze empty note' };
             }

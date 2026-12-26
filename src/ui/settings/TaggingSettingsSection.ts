@@ -31,17 +31,6 @@ export class TaggingSettingsSection extends BaseSettingSection {
                 return slider;
             });
 
-        // Ensure note structure after commands
-        new Setting(this.containerEl)
-            .setName(this.plugin.t.settings.tagging.autoEnsureNoteStructure.name)
-            .setDesc(this.plugin.t.settings.tagging.autoEnsureNoteStructure.description)
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.autoEnsureNoteStructure)
-                .onChange((value) => {
-                    this.plugin.settings.autoEnsureNoteStructure = value;
-                    void this.plugin.saveSettings();
-                }));
-
         const words = this.plugin.t.settings.tagging;
         drawQuestion(this.containerEl, this.plugin, this.settingTab, 'themes', (box) => {
             switchRow(box, this.plugin, this.settingTab, 'enableTaxonomyGuardrail', words.enableGuardrail, words.enableGuardrailDesc);

@@ -229,10 +229,6 @@ export interface Translations {
             maxTagsDesc: string;
             outputLanguage: string;
             outputLanguageDesc: string;
-            autoEnsureNoteStructure: {
-                name: string;
-                description: string;
-            };
             fileExclusion: string;
             excludedFiles: string;
             excludedFilesDesc: string;
@@ -1152,7 +1148,6 @@ export interface Translations {
         addToPendingIntegration: string;
         integratePendingContent: string;
         resolvePendingEmbeds: string;
-        ensureNoteStructure: string;
         quickAddTextPending: string;
         quickAddUrlPending: string;
         dropSelectionPending: string;
@@ -1620,6 +1615,7 @@ export interface Translations {
         contentAddedToPending: string;
         noPendingContentToIntegrate: string;
         noMainContentToIntegrateInto: string;
+        textBelowKept: string;
         integratingContent: string;
         integratingContentFailed: string;
         contentIntegratedSuccessfully: string;
@@ -1632,7 +1628,6 @@ export interface Translations {
         minutesValidationWarnings: string;
         auditFlaggedIntegration: string;
         auditSkipped: string;
-        noteStructureAdded: string;
         urlAddedToPending: string;
         selectTextFirst: string;
         selectionAddedToPending: string;
@@ -2942,6 +2937,7 @@ export interface Translations {
             errorByCode: Record<RefineErrorCode, string>;
         };
         exportNote: {
+            keptLeftOut: string;
             title: string;
             format: string;
             formatPdf: string;
@@ -3055,7 +3051,6 @@ export interface Translations {
                 quickAddUrlPending: string;
                 dropSelectionPending: string;
                 manageIndex: string;
-                ensureNoteStructure: string;
                 addToPending: string;
                 integratePending: string;
                 resolveEmbeds: string;

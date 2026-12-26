@@ -8,7 +8,7 @@ type Names = (t: Translations) => readonly string[];
 
 export const RARE_ROWS: Readonly<Record<string, Names>> = {
     'summarization': (t) => { const a = t.settings.summarization; return [a.enableCompanion, a.editPersonas, a.includeMetadata, a.multiSourceOversizedBehavior, a.saveTranscripts, a.transcriptFolder, a.timeout]; },
-    'tagging': (t) => { const a = t.settings.tagging; return [a.autoEnsureNoteStructure.name, t.questions.themes.name, a.excludedFiles]; },
+    'tagging': (t) => { const a = t.settings.tagging; return [t.questions.themes.name, a.excludedFiles]; },
     'sub-digitisation': (t) => { const a = t.settings.digitisation; return [a.offerCompression, a.threshold]; },
     'sub-sketch': (t) => { const a = t.settings.sketch; return [a.outputFolder]; },
     'sub-bases': (t) => { const a = t.settings.bases; return [a.autoDetectContentType, a.aiStatusProperty, a.moveMarksAction, a.migrateAction]; },

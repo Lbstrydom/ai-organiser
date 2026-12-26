@@ -123,7 +123,7 @@ async function buildFinalNote(): Promise<string> {
     const vaultFilePathsSet = new Set<string>(vaultFilePaths);
     const mutation = new NoteMutation().cleanupSources(urlsToRemove, vaultFilePaths).appendSection(combinedOutput);
     addSourceReferences(mutation, outcomes, vaultFilePathsSet);
-    mutation.ensureStructure(true);
+    mutation.tidyHeadings();
 
     const res = mutation.build()(BASELINE);
     if (!res.ok) throw new Error(`mutation failed: ${res.error}`);

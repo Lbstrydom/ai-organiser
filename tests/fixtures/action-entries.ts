@@ -6,7 +6,7 @@ export const APPROVED: Readonly<Record<string, { readonly daily: readonly Row[];
     notes: { daily: [
         ...one('smart-summarize', 'enhance-note', 'smart-translate'),
         ['tags', ['smart-tag', 'clear-tags']],
-        ['keep-for-later', ['quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending', 'add-to-pending-integration', 'ensure-note-structure']],
+        ['keep-for-later', ['quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending', 'add-to-pending-integration']],
         ['use-what-i-kept', ['integrate-pending-content', 'resolve-pending-embeds']],
         ...one('digitise-image', 'new-sketch', 'quick-peek', 'export-flashcards'),
         ['note-properties', ['upgrade-metadata', 'upgrade-folder-metadata']],

@@ -3,6 +3,7 @@
  * Commands for URL and PDF summarization
  */
 
+import { toModelText } from '../utils/excalidrawContent';
 import { actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice, Platform, TFile, normalizePath } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -96,7 +97,7 @@ function showSummaryFailure(plugin: AIOrganiserPlugin, run: SummaryRun, response
 
 /** Summarise one note with the usual style, open or not. Undefined: there was no summary to show. */
 export async function summarizeNote(plugin: AIOrganiserPlugin, file: TFile, run: SummaryRun): Promise<SummaryResultAction | undefined> {
-    const content = await plugin.app.vault.read(file);
+    const content = toModelText(await plugin.app.vault.read(file), file.path);
     const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(plugin.settings.defaultSummaryPersona);
     return handleTextSummarization(plugin, null, content, personaPrompt, undefined, { ...run, into: file });
 }
@@ -114,7 +115,7 @@ function insertSummary(
         const snap = into.snapshot();
         const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
         if (source) mutation.addReference(source);
-        const recompute = mutation.ensureStructure(plugin.settings.autoEnsureNoteStructure).build();
+        const recompute = mutation.tidyHeadings().build();
         return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: snap.baseline, recompute }, { review: false })).ok;
         // Another note is in front by now: say where the summary went
     }, showPreview, plugin.app.workspace.getActiveFile() !== into.file ? plugin.t.messages.summaryInsertedIn.replace('{note}', () => into.file.basename) : noticeMessage);
@@ -573,7 +574,7 @@ async function handleMultiSourceResult(
             .cleanupSources(urlsToRemove, vaultFilePaths)
             .appendSection(combinedOutput);
         addSourceReferences(mutation, outcomes, vaultFilePathsSet);
-        mutation.ensureStructure(plugin.settings.autoEnsureNoteStructure);
+        mutation.tidyHeadings();
 
         const r = await applyNoteEdit(
             plugin,
@@ -667,7 +668,7 @@ async function summarizeCurrentNote(
     personaPrompt: string
 ): Promise<void> {
     // As it stands in its editor, with what is not saved yet
-    const content = into.openText() ?? await plugin.app.vault.read(into.file);
+    const content = toModelText(into.openText() ?? await plugin.app.vault.read(into.file), into.file.path);
     if (!content.trim()) {
         new Notice(plugin.t.messages.noContent);
         return;
@@ -2543,7 +2544,7 @@ function insertTextSummary(
     if (end) {
         return showResultOrInsert(plugin, output, async () => {
             if (run.signal?.aborted) return false;
-            const recompute = new NoteMutation().appendSection(output).ensureStructure(plugin.settings.autoEnsureNoteStructure).build();
+            const recompute = new NoteMutation().appendSection(output).tidyHeadings().build();
             const { ok } = await applyNoteEdit(plugin, { kind: 'composite', filePath: end.path, baseline: '', recompute }, { review: false });
             if (ok) run.onInserted?.();
             return ok;

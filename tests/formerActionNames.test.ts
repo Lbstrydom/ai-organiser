@@ -22,7 +22,7 @@ function lost(m: WindowModel): unknown[] {
 
 describe('the names of before', () => {
     it('are all of them, and every action is still there', () => {
-        expect(names).toHaveLength(116);
+        expect(names).toHaveLength(115);
         expect(names.filter(([id]) => !ACTION_BY_ID.has(id))).toEqual([]);
     });
     it('find their action among the first three', () => {

@@ -217,7 +217,7 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
     /** Public commands that were palette-only before Phase 2, plus the AI workspaces settings action (Phase 3), the live pack refresh, the reviewed aio-status move and Import from Claude. */
     const ADDED = [
         'newsletter-regenerate-audio', 'refresh-task-status', 'copy-combined-google-script',
-        'ensure-note-structure', 'quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending',
+        'quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending',
         'manage-index', 'notebooklm-toggle-selection', 'notebooklm-clear-selection', 'notebooklm-open-export-folder',
         'open-ai-workspaces-settings', 'open-welcome', 'open-feature-guide', 'refresh-ai-live-pack', 'move-ai-status-marks',
         'import-from-claude', 'new-meeting-note', 'note-for-meeting', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'open-plaud-import-settings', 'share-meeting', 'add-to-meeting', 'replace-model-name', 'file-note', 'bring-back-on', 'link-earlier-meetings', 'same-meeting-as', 'weekly-review', 'process-inbox', 'ask-all-notes',

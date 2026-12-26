@@ -89,8 +89,9 @@ describe('nothing is lost', () => {
         const names = new Map([...en.settingsSearch.renamed.flatMap(({ now: name, was }) => was.split(', ').map((x) => [x, name] as const)).concat([['Weekly review, return dates and agendas', 'Weekly review']]),
             ['Agent index', en.features['agent-index'].label], ['Drive folder inventory', en.features['cloud-inventory'].label]]);
         const lost = Object.entries(before).flatMap(([id, rows]) => rows.filter((row) => !now[id]?.includes(row) && !now[id]?.includes(names.get(row)!)).map((row) => `${id}: ${row}`));
-        // A line without a control: it only said that the brand has a section of its own. The search still answers to its name.
-        expect(lost).toEqual(['sub-pres-models: Brand guidelines path']);
+        // The headings are made with their first entry now, for everybody. The other is a line without a control: it only said that the brand has a section
+        // of its own. The search still answers to its name.
+        expect(lost).toEqual(['tagging: Add note sections', 'sub-pres-models: Brand guidelines path']);
     }, 60000);
 
     it('every row that is put behind "More options" is drawn under that name', async () => {

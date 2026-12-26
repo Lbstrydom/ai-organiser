@@ -26,11 +26,12 @@ import {
 import {
     NoteMutation,
     replaceMainContentText,
-    ensureStructureText,
     insertBeforeTrailingSectionsText,
     cleanupSourcesText,
     addReferenceText,
 } from '../services/noteEdit/noteMutation';
+import { dropEmptyOwn } from '../utils/keptSection';
+import { withTextBelow } from '../ui/resultWindow';
 import { summarizeText, pluginContext } from '../services/llmFacade';
 import { withProgress } from '../services/progress';
 import { detectSourcesFromContent, hasAnySources } from '../utils/sourceDetection';
@@ -223,6 +224,12 @@ async function translateNote(
     noticeMessage?: string,
     useInsertAtCursor = false
 ): Promise<void> {
+    // The same part that is replaced afterwards. References and what is kept for later stay as they are
+    content = stripTrailingSections(content);
+    if (!content.trim()) {
+        new Notice(plugin.t.messages.noContent);
+        return;
+    }
     const serviceType = plugin.settings.serviceType === 'cloud'
         ? plugin.settings.cloudServiceType
         : 'local';
@@ -248,7 +255,6 @@ async function translateNote(
                     return;
                 }
 
-                const structureEnabled = plugin.settings.autoEnsureNoteStructure;
                 let target: EditTarget;
                 if (useInsertAtCursor) {
                     // Insert at the captured cursor anchor as a standalone block.
@@ -258,7 +264,7 @@ async function translateNote(
                         baseline: snapshot.baseline,
                         recompute: new NoteMutation()
                             .insertBlockAtAnchor(snapshot.cursorAnchor, translated)
-                            .ensureStructure(structureEnabled)
+                            .tidyHeadings()
                             .build(),
                     };
                 } else {
@@ -268,16 +274,13 @@ async function translateNote(
                         kind: 'full-replace',
                         filePath: snapshot.filePath,
                         baseline: snapshot.baseline,
-                        nextContent: ensureStructureText(
-                            replaceMainContentText(snapshot.baseline, translated),
-                            structureEnabled,
-                        ),
+                        nextContent: dropEmptyOwn(replaceMainContentText(snapshot.baseline, translated)),
                     };
                 }
 
                 const r = await applyNoteEdit(plugin, target, { review: true });
                 if (r.ok) {
-                    new Notice(plugin.t.messages.noteTranslatedSuccess, 3000);
+                    new Notice(withTextBelow(plugin.t, snapshot.baseline, plugin.t.messages.noteTranslatedSuccess), 5000);
                 }
             } catch (error) {
                 reporter.dispose();
@@ -336,7 +339,7 @@ async function translateSelection(
                     baseline: snapshot.baseline,
                     recompute: new NoteMutation()
                         .replaceSelection(selection, translated)
-                        .ensureStructure(plugin.settings.autoEnsureNoteStructure)
+                        .tidyHeadings()
                         .build(),
                 };
                 const r = await applyNoteEdit(plugin, target, { review: true });
@@ -398,8 +401,7 @@ async function handleMultiSourceTranslate(
 
     // Single-source optimization: note-only → use existing translateNote()
     if (totalSources === 1 && result.summarizeNote) {
-        const content = stripTrailingSections(snapshot.baseline);
-        await translateNote(plugin, snapshot, content, targetLanguage, plugin.t.messages.translatingFullNote);
+        await translateNote(plugin, snapshot, snapshot.baseline, targetLanguage, plugin.t.messages.translatingFullNote);
         return;
     }
 
@@ -1418,8 +1420,8 @@ async function assembleTranslatedOutput(
         }
     }
 
-    // Step 5: Ensure note structure
-    next = ensureStructureText(next, plugin.settings.autoEnsureNoteStructure);
+    // Step 5: no heading of ours without anything under it
+    next = dropEmptyOwn(next);
 
     // Commit the composed note via the write seam (re-verifies the captured file).
     const writeResult = await applyNoteEdit(

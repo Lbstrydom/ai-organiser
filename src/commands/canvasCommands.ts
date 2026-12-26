@@ -1,3 +1,4 @@
+import { toModelText } from '../utils/excalidrawContent';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Platform } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -49,7 +50,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
                 return;
             }
 
-            const content = await plugin.app.vault.read(file);
+            const content = toModelText(await plugin.app.vault.read(file), file.path);
             if (!content.trim()) {
                 new Notice(plugin.t.canvas.emptyNote);
                 return;
