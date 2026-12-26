@@ -40,8 +40,8 @@ describe('a folder kept out after it was indexed', () => {
         const { settings, store } = await world();
         store.keptOut = (path) => isKeptOutOfSearch(settings, path);
         await store.upsert(Array.from({ length: 2000 }, (_, i) => doc('Notes/c.md', {}, i + 2)));
-        let now = 0;
-        vi.spyOn(performance, 'now').mockImplementation(() => (now += 100)); // the search pauses between notes
+        let looks = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => (++looks < 3 ? 0 : looks * 100)); // it pauses only after the first note
         const running = store.search([1, 0], 3000);
         settings.excludedFolders = ['0 Inbox'];
         expect((await running).filter((r) => r.document.filePath.startsWith('0 Inbox/'))).toEqual([]);
