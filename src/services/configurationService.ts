@@ -463,10 +463,14 @@ export const CURRENT_PERSONA_SCHEMA_VERSION = 6;
  * anything else is the user's and is never written.
  */
 export const KNOWN_STANDARD_PERSONA_FILES: Record<'writingPersonas' | 'summaryPersonas' | 'minutesPersonas', readonly string[]> = {
-    // The writing and minutes personas have not changed since version 5.
-    writingPersonas: [],
-    summaryPersonas: ['4c8adc783fb17ef6b2c8433dbdbf1efd5c3cbd9c67f4ac63e8dd0227cab01373'], // v5
-    minutesPersonas: [],
+    // Version 4 files are listed too: a start-up fault saved version 5 while the files stayed as version 4 wrote them.
+    // The writing and minutes texts are the same in versions 5 and 6, so only their version 4 form is replaced.
+    writingPersonas: ['b1ec1c812a5e7464f3a3dccb45c5e18b1c54231c52df1f55448d54f5c3a693ef'],
+    summaryPersonas: [
+        '62e543f4fc20376f3b3585ad6e5a603322c2eea00ed99d18678eb53235dcc061', // v4
+        '4c8adc783fb17ef6b2c8433dbdbf1efd5c3cbd9c67f4ac63e8dd0227cab01373', // v5
+    ],
+    minutesPersonas: ['ad8b225bf837de76060060475ef8e3f1d993c83eaf6cc1fb19e2454c91a8ba78'],
 };
 
 /** SHA-256 of a persona file, ignoring what an editor or sync tool changes on its own: BOM, CRLF, end space. */

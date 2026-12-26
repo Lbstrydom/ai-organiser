@@ -428,6 +428,29 @@ Be thorough.
             expect(seen).toBe('synced meanwhile');
         });
 
+        // Version 4 wrote the version 5 texts with its own marker and three backticks around each prompt.
+        const asVersion4 = (content: string): string =>
+            content.replace(/AI Organiser Persona Config v\d+/, 'AI Organiser Persona Config v4').replace(/````/g, '```');
+
+        it.each([
+            ['writingPersonas', 'generatePersonasFileContent'],
+            ['summaryPersonas', 'generateSummaryPersonasFileContent'],
+            ['minutesPersonas', 'generateMinutesPersonasFileContent'],
+        ] as const)('updates an unedited version 4 %s file when the saved version is already 5', async (key, generate) => {
+            const generator = service as unknown as Record<string, () => string>;
+            // Writing and minutes texts are as they were; the summary text of version 4 is the version 5 one
+            const old = asVersion4(key === 'summaryPersonas' ? oldStandard : generator[generate]());
+            expect(KNOWN_STANDARD_PERSONA_FILES[key]).toContain(await personaFileFingerprint(old));
+
+            let written = '';
+            app.vault.getAbstractFileByPath = (path: string) => (path === paths[key] ? createTFile(path) : null);
+            app.vault.read = async () => old;
+            app.vault.process = async (_file: any, fn: (data: string) => string) => (written = fn(old));
+            app.vault.create = async (path: string) => createTFile(path);
+            expect(await service.migratePersonaConfigFiles(5)).toBe(true);
+            expect(written).toBe(generator[generate]());
+        });
+
         // Changing a default persona: bump the version, add the old file's fingerprint to
         // KNOWN_STANDARD_PERSONA_FILES, then update the value below.
         it('pins the standard files of the current version', async () => {
