@@ -228,7 +228,9 @@ describe('the prompt', () => {
     it('without evidence it has none of this', () => {
         expect(prompt()).not.toMatch(/WHOLE MEETING|"quote"|"serves"|understanding/);
         expect(prompt({ meaning: true })).toBe(prompt());
-        expect(prompt()).toMatch(/most senior operational person/);
+        expect(prompt()).not.toMatch(/most senior|approximate/);
+        expect(prompt()).toMatch(/Never pick a likely person/);
+        expect(prompt()).toMatch(/Never guess a date/);
         expect(prompt()).toMatch(/Maximum 15 rows/);
     });
 
