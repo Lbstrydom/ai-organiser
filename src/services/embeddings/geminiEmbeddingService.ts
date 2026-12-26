@@ -3,6 +3,7 @@
  * Generates embeddings using Google's Gemini text-embedding models
  */
 
+import { ownAddress, withQuery } from '../adapters/ownAddress';
 import { requestUrl, RequestUrlParam } from 'obsidian';
 import {
     IEmbeddingService,
@@ -62,7 +63,8 @@ export class GeminiEmbeddingService implements IEmbeddingService {
             }
 
             // Gemini embedding endpoint
-            const url = `${this.baseUrl}/models/${this.model}:embedContent?key=${this.apiKey}`;
+            const call = `/models/${this.model}:embedContent`;
+            const url = withQuery(ownAddress('gemini', call) ?? `${this.baseUrl}${call}`, `key=${this.apiKey}`);
 
             const requestParams: RequestUrlParam = {
                 url,

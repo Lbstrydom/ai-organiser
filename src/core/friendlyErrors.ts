@@ -520,6 +520,7 @@ export const GUIDANCE_CODES = [
     'azure-foundry-key-missing',
     // Azure transcription
     'azure-transcription-deployment-missing',
+    'ai-address-no-recordings',
     'azure-transcription-not-set-up',
     // Note filing
     'filing-changed',

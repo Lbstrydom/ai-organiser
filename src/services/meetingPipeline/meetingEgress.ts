@@ -5,6 +5,7 @@
  *
  * Descriptors are canonical and non-secret: provider, host, deployment. Never a key.
  */
+import { ownAddress } from '../adapters/ownAddress';
 import type AIOrganiserPlugin from '../../main';
 import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
 import { AZURE_SPEECH_MAI_MODEL } from '../../core/azureDefaults';
@@ -41,7 +42,7 @@ export const recipientName = (r: Recipient): string => [r.provider, r.deployment
 
 /** Who a plain transcription with this key and endpoint goes to (pure). */
 export function transcriptionRecipient(stt: { provider: string; azureEndpoint?: string } | null): Recipient | null {
-    return stt ? { provider: stt.provider, host: hostOf(stt.azureEndpoint) || FIXED_HOSTS[stt.provider] || '', deployment: '' } : null;
+    return stt ? { provider: stt.provider, host: hostOf(stt.azureEndpoint) || (stt.provider.startsWith('openai') ? hostOf(ownAddress('openai', '')) : '') || FIXED_HOSTS[stt.provider] || '', deployment: '' } : null;
 }
 
 /** Who a speaker transcription with this choice goes to, from the settings as they are now (pure). */

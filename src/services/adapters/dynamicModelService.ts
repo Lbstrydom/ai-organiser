@@ -16,6 +16,7 @@
  * show a "live fetch failed — using cached/static" notice when appropriate.
  */
 
+import { ownAddress, withQuery } from './ownAddress';
 import { requestUrl } from 'obsidian';
 import type { AdapterType } from './index';
 import { logger } from '../../utils/logger';
@@ -106,7 +107,7 @@ type Fetcher = (apiKey: string) => Promise<LiveModelInfo[]>;
 
 const PROVIDER_FETCHERS: Partial<Record<AdapterType, Fetcher>> = {
     claude: fetchAnthropic,
-    openai: fetchOpenAICompat('https://api.openai.com/v1/models'),
+    openai: (apiKey) => fetchOpenAICompat(ownAddress('openai', '/models') ?? 'https://api.openai.com/v1/models')(apiKey),
     gemini: fetchGemini,
     groq: fetchOpenAICompat('https://api.groq.com/openai/v1/models'),
     deepseek: fetchOpenAICompat('https://api.deepseek.com/v1/models'),
@@ -118,7 +119,7 @@ const PROVIDER_FETCHERS: Partial<Record<AdapterType, Fetcher>> = {
 
 async function fetchAnthropic(apiKey: string): Promise<LiveModelInfo[]> {
     const response = await requestUrl({
-        url: 'https://api.anthropic.com/v1/models',
+        url: ownAddress('claude', '/v1/models') ?? 'https://api.anthropic.com/v1/models',
         method: 'GET',
         headers: {
             'x-api-key': apiKey,
@@ -160,7 +161,7 @@ function fetchOpenAICompat(url: string, opts?: { keyOptional?: boolean }): Fetch
 
 async function fetchGemini(apiKey: string): Promise<LiveModelInfo[]> {
     if (!apiKey) throw new Error('Gemini API key required');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const url = withQuery(ownAddress('gemini', '/models') ?? 'https://generativelanguage.googleapis.com/v1beta/models', `key=${encodeURIComponent(apiKey)}`);
     const response = await requestUrl({ url, method: 'GET', throw: false });
     if (response.status !== 200) {
         throw new Error(`Gemini /models returned ${response.status}: ${response.text.slice(0, 200)}`);

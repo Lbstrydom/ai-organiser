@@ -1,3 +1,4 @@
+import { useOwnAddresses } from './services/adapters/ownAddress';
 import { openFeatureGuide } from './commands/guideCommands';
 import { featureGuide, type GuideItemId } from './services/guide/featureGuide';
 import { fitsNotes } from './services/guide/fitsNotes';
@@ -1393,6 +1394,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.consentWatch = createConsentStaleWatch(() => this.settings, () => showGuidance(this, 'plaud-process-consent-stale'));
         // Protected folders apply from the first moment settings exist, before any service starts.
         setActiveProtection(() => this.settings);
+        useOwnAddresses(() => this.settings);
         // Watch the link index from the first moment: destructive and protection-sensitive checks
         // (audio cleanup, Drive offload, protected-referrer guard) only trust an index they have seen complete.
         trackMetadataIndex(this);

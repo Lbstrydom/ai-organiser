@@ -16,6 +16,7 @@
  * the live OpenAI catalog wins; the pinned fallback is only used offline.
  */
 
+import { ownAddress } from '../adapters/ownAddress';
 import type AIOrganiserPlugin from '../../main';
 import { abortableRequestUrl } from '../../utils/abortableRequestUrl';
 import { logger } from '../../utils/logger';
@@ -111,7 +112,7 @@ export class GptAudioTtsEngine implements CheckableTtsEngine {
 
         // Endpoint from the provider registry (R2-M5) — never a literal URL here.
         const response = await abortableRequestUrl({
-            url: PROVIDER_ENDPOINT.openai,
+            url: ownAddress('openai', '/chat/completions') ?? PROVIDER_ENDPOINT.openai,
             method: 'POST',
             headers: {
                 Authorization: `Bearer ${this.apiKey}`,
