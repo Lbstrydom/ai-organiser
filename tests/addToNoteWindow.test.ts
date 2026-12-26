@@ -125,8 +125,10 @@ describe('in the filing window', () => {
         add.mockResolvedValue(result('link'));
         file.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
         filing(); await choose();
-        pageButton('Trash').click(); await flush(1);
-        pageButtons().filter((b) => /trash/i.test(b.textContent ?? '')).at(-1)!.click(); await flush(3);
+        pageButton('Trash').click();
+        await vi.waitFor(() => expect(has(T.filing.cancel)).toBe(true));
+        pageButton(T.filing.trashConfirm).click();
+        await vi.waitFor(() => expect(openWindows).toHaveLength(0));
         expect([file.mock.calls.length, undo.mock.calls.length, openWindows.length]).toEqual([1, 1, 0]);
     });
     it('a refusal is said in the window, which stays usable', async () => {
