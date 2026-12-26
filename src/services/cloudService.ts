@@ -1019,8 +1019,11 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 };
             }
 
-            // Use adapter's formatMultimodalRequest method
-            const requestBody = this.adapter.formatMultimodalRequest(parts, options);
+            // Use adapter's formatMultimodalRequest method. A caller asks for the room its job needs; a model
+            // with a lower ceiling refuses the request unless the ask is clamped to it.
+            const requestBody = this.adapter.formatMultimodalRequest(parts, options?.maxTokens
+                ? { ...options, maxTokens: Math.min(options.maxTokens, getModelOutputLimit(this.adapterType, this.modelName)) }
+                : options);
             const opts = {
                 url: this.adapter.getEndpoint(),
                 method: 'POST' as const,

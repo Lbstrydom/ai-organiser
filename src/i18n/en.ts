@@ -2573,6 +2573,7 @@ export const en: Translations = {
             vaultFallbackNotice: "Vault mode needs Find notes by meaning and a search index. Another mode is used now.",
             highlightFallbackNotice: "No highlights found — falling back to another mode",
             discussingNote: "Discussing: {title}",
+            noteCutShort: "This note is too long to send whole. Only its start is read.",
             indexStatus: "Index: {count} documents (v{version})",
             indexOutdated: "Index outdated — rebuild recommended",
             passagesSummary: "{count} passages selected",

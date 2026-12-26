@@ -2499,6 +2499,7 @@ export interface Translations {
             vaultFallbackNotice: string;
             highlightFallbackNotice: string;
             discussingNote: string;
+            noteCutShort: string;
             indexStatus: string;
             indexOutdated: string;
             passagesSummary: string;
