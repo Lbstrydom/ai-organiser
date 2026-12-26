@@ -63,6 +63,13 @@ describe('the address a person set is the one that is called', () => {
         expect(result.errorCode).toBe('ai-address-no-recordings');
     });
 
+    it('GPT audio speech is checked again when the address changes', () => {
+        set('openai', `${GATE}/chat/completions`);
+        expect(new GptAudioTtsEngine('k', 'm').use('read-aloud', 'alloy').address).toBe(`${GATE}/chat/completions`);
+        useOwnAddresses(() => undefined);
+        expect(new GptAudioTtsEngine('k', 'm').use('read-aloud', 'alloy').address).toBe('');
+    });
+
     it('a meeting recording asks consent for the gateway, not for OpenAI', () => {
         set('openai', `${GATE}/chat/completions`);
         expect(transcriptionRecipient({ provider: 'openai' })?.host).toBe('proxy.example.test');

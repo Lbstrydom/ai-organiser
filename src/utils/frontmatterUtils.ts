@@ -39,6 +39,9 @@ export async function updateAIOMetadata(
     // Protected folders: never write metadata into a protected note (counted as "not updated").
     if (!assertWritableActive('modify', file.path).ok) return false;
     try {
+        // An open note can hold an unsaved change (a summary just inserted). Written under it, Obsidian
+        // reports that the note was "modified externally", so the editor's text is saved first.
+        await saveOpenViews(app, file);
         // Use Obsidian's processFrontMatter API which properly syncs with editor
         // This avoids race conditions with vault.read() missing unsaved editor changes
         await app.fileManager.processFrontMatter(file, (frontmatter) => {
@@ -51,10 +54,29 @@ export async function updateAIOMetadata(
                 }
             }
         });
+        await untilViewsShow(app, file);
         return true;
     } catch (error) {
         logger.error('Core', 'Error updating AIO metadata', error);
         return false;
+    }
+}
+
+async function saveOpenViews(app: App, file: TFile): Promise<void> {
+    for (const leaf of app.workspace?.getLeavesOfType?.('markdown') ?? []) {
+        const view = leaf.view as unknown as { file?: TFile | null; save?: () => Promise<void> };
+        if (view.file === file && view.save) await view.save();
+    }
+}
+
+/** An edit made while an open view has not yet read what was written counts as an outside change; waits about a second at most. */
+async function untilViewsShow(app: App, file: TFile): Promise<void> {
+    for (const leaf of app.workspace?.getLeavesOfType?.('markdown') ?? []) {
+        const view = leaf.view as unknown as { file?: TFile | null; getViewData?: () => string };
+        if (view.file !== file || !view.getViewData) continue;
+        for (let i = 0; i < 50 && view.getViewData() !== await app.vault.read(file); i++) {
+            await new Promise((resolve) => window.setTimeout(resolve, 20));
+        }
     }
 }
 

@@ -30,6 +30,10 @@ describe('the preview of a search result', () => {
         expect(previewText(note, piece)).toBe('seen');
     });
 
+    it('shows the start of the note for a piece that is all hidden', () => {
+        expect(previewText('seen\n%%\nsecret\n%%', '%%\nsecret\n%%')).toBe('seen');
+    });
+
     it('shows the start of the note for a piece it cannot place', () => {
         expect(previewText('%% secret %% seen', 'rewritten piece')).toBe('seen');
     });

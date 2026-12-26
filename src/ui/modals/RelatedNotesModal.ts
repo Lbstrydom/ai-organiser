@@ -1,3 +1,4 @@
+import { isKeptOutOfSearch } from '../../core/settings';
 import { App, Modal, Notice, TFile } from 'obsidian';
 import { toModelText } from '../../utils/excalidrawContent';
 import { logger } from '../../utils/logger';
@@ -171,7 +172,8 @@ export class RelatedNotesModal extends Modal {
             this.results = results;
             if (this.results.length === 0) {
                 // The first search of a session can be what shows that another model made the index.
-                this.statusEl.setText(searchProblem(this.plugin, this.plugin.t.messages.vectorStoreFailed) ?? this.plugin.t.messages.noRelatedNotes);
+                this.statusEl.setText(isKeptOutOfSearch(this.plugin.settings, currentFile.path) ? this.plugin.t.messages.relatedKeptOut
+                    : searchProblem(this.plugin, this.plugin.t.messages.vectorStoreFailed) ?? this.plugin.t.messages.noRelatedNotes);
                 return;
             }
 

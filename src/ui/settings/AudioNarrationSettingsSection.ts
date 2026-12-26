@@ -84,12 +84,12 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
         // narration engine (Azure mode → the capability-resolved Azure surface,
         // incl. Azure AI Speech; private → Gemini / GPT audio). Verifies keys,
         // endpoint, and voice end-to-end from inside the plugin.
-        new Setting(this.containerEl)
+        const testRow = new Setting(this.containerEl)
             .setName(t.testVoice)
-            .setDesc(t.testVoiceDesc)
-            .addButton(btn => btn
-                .setButtonText(t.testVoiceButton)
-                .onClick(() => { void this.runVoiceTest(btn); }));
+            .setDesc(t.testVoiceDesc);
+        testRow.addButton(btn => btn
+            .setButtonText(t.testVoiceButton)
+            .onClick(() => { void this.runVoiceTest(btn, testRow); }));
 
         // Output folder
         new Setting(this.containerEl)
@@ -188,32 +188,37 @@ export class AudioNarrationSettingsSection extends BaseSettingSection {
     }
 
     /** Resolve the active engine exactly like prepareNarration, synth one sample. */
-    private async runVoiceTest(btn: ButtonComponent): Promise<void> {
+    private async runVoiceTest(btn: ButtonComponent, row: Setting): Promise<void> {
         const t = this.plugin.t.settings.audioNarration;
         btn.setDisabled(true);
+        // The settings can be a window of their own, where a notice (shown in the main window) is not seen.
+        const say = (message: string, ms?: number) => {
+            row.setDesc(message);
+            new Notice(message, ms);
+        };
         try {
             const resolved = await resolveNarrationVoice(this.plugin);
             if (!resolved.ok) {
-                new Notice(resolved.error, 9000);
+                say(resolved.error, 9000);
                 return;
             }
             const { provider, voice } = resolved.value;
             const consented = await ensurePrivacyConsent(this.plugin, provider.privacyConsentKey);
             if (!consented) return;
-            new Notice(t.testVoiceRunning);
+            say(t.testVoiceRunning);
             const engine = await provider.factory(this.plugin);
             if (!engine) {
-                new Notice(t.testVoiceFailed.replace('{error}', `${provider.displayName} is not configured`));
+                say(t.testVoiceFailed.replace('{error}', `${provider.displayName} is not configured`));
                 return;
             }
             const pcm = await engine.synthesizeChunk(t.testVoiceSample, voice);
             const kb = Math.max(1, Math.round((pcm.length * 2) / 1024));
-            new Notice(t.testVoiceOk
+            say(t.testVoiceOk
                 .replace('{provider}', provider.displayName)
                 .replace('{kb}', String(kb)));
         } catch (e) {
             const msg = e instanceof Error ? e.message.slice(0, 140) : String(e);
-            new Notice(t.testVoiceFailed.replace('{error}', msg), 8000);
+            say(t.testVoiceFailed.replace('{error}', msg), 8000);
         } finally {
             btn.setDisabled(false);
         }

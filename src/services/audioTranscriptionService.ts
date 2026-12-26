@@ -314,6 +314,12 @@ export async function probeTranscriptionUpload(
     }
 }
 
+/** The reply says that the address set for the AI has no writing out of recordings. A 404 can also be about the model: that one speaks for itself. */
+export function lacksRecordings(provider: TranscriptionOptions['provider'], status: number, body: string): boolean {
+    return (provider === 'openai' || provider === 'openai-gpt-audio') && ownAddress('openai', '/audio/transcriptions') !== undefined
+        && [404, 405, 501].includes(status) && !isModelNotFound(status, body);
+}
+
 /** The failed result for a non-200 transcription response. */
 function transcriptionApiError(
     response: import('obsidian').RequestUrlResponse,
@@ -322,10 +328,7 @@ function transcriptionApiError(
     const errorText = typeof response.json === 'object'
         ? JSON.stringify(response.json)
         : response.text;
-    const ownOpenAi = (options.provider === 'openai' || options.provider === 'openai-gpt-audio')
-        && ownAddress('openai', '/audio/transcriptions') !== undefined;
-    // A 404 can also be about the model: that answer speaks for itself.
-    if (ownOpenAi && [404, 405, 501].includes(response.status) && !isModelNotFound(response.status, errorText)) {
+    if (lacksRecordings(options.provider, response.status, errorText)) {
         const errorCode = 'ai-address-no-recordings';
         return { success: false, errorCode, error: formatGuidance(getTranslations().guidance[errorCode]) };
     }

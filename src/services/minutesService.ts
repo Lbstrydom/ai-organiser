@@ -534,6 +534,14 @@ export class MinutesService {
         logger.debug('Minutes', 'Minutes input', { contextDocuments: input.contextDocuments ? `${input.contextDocuments.length} chars` : 'none', dictionary: input.dictionaryContent ? `${input.dictionaryContent.length} chars` : 'none' });
         logger.debug('Minutes', 'Minutes parsed', { jsonKeys: Object.keys(parsed.json), markdownLength: parsed.markdown.length });
 
+        // An answer can leave the meeting's details out; they are what the person gave in the window.
+        const given = input.metadata;
+        parsed.json.metadata ??= {
+            title: given.title, date: given.date, start_time: given.startTime, end_time: given.endTime, timezone: given.timezone,
+            meeting_context: given.meetingContext, output_audience: given.outputAudience, confidentiality_level: given.confidentialityLevel,
+            chair: given.chair, minute_taker: given.minuteTaker ?? '', location: given.location, quorum_present: null,
+        };
+
         // Deterministic validation (Phase 1) — zero API cost, near-zero latency
         const validation = validateMinutesJSON(parsed.json, {
             useGTD: input.useGTD,

@@ -164,7 +164,7 @@ export class FolderScopePickerModal extends Modal {
                 this.searchInput.value = this.options.defaultFolder;
                 this.searchTermRaw = this.options.defaultFolder;
                 this.searchTerm = this.options.defaultFolder.toLowerCase();
-                this.selectedFolder = null;
+                // It stays the choice: it is made when it is confirmed.
                 this.renderFolderList();
             }
         }
@@ -202,15 +202,27 @@ export class FolderScopePickerModal extends Modal {
         this.selectButton = new ButtonComponent(rightButtons)
             .setButtonText(this.options.confirmButtonText || t?.selectButton || 'Select')
             .setCta()
-            .onClick(() => {
-                this.options.onSelect(this.selectedFolder);
-                this.close();
-            });
+            .onClick(() => { void this.confirm(); });
 
         // Disable select button if no folder selected
         if (!this.selectedFolder) {
             this.selectButton.setDisabled(true);
         }
+    }
+
+    private async confirm(): Promise<void> {
+        const folder = this.selectedFolder;
+        if (folder && this.options.allowNewFolder) {
+            this.selectButton?.setDisabled(true); // one confirmation, also on a double click
+            try {
+                await ensureFolderExists(this.app.vault, folder);
+            } catch {
+                this.selectButton?.setDisabled(false);
+                return; // The window stays, so another folder can be chosen.
+            }
+        }
+        this.options.onSelect(folder);
+        this.close();
     }
 
     private getFilteredFolders(): TFolder[] {

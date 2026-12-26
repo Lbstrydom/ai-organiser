@@ -168,7 +168,7 @@ class SemanticSearchResultsModal extends Modal {
         // Results container
         this.resultsDiv = contentEl.createDiv({ cls: 'ai-organiser-semantic-search-results' });
         this.resultsDiv.createEl('p', {
-            text: t.enterQueryHint || 'Enter a query and press Enter or click Search',
+            text: t.enterQueryHint || 'Type a query, then press Enter or select Search',
             cls: 'search-empty'
         });
         const emptyEl = this.resultsDiv.querySelector('.search-empty') as HTMLElement;

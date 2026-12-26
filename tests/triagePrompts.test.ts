@@ -113,3 +113,9 @@ describe('Triage Prompts - Invariants', () => {
         });
     });
 });
+
+describe('a source that is only an opening', () => {
+    it('asks the summary not to remark on it', () => {
+        expect(buildTriagePrompt({ contentType: 'web' })).toContain('never say that it is cut off');
+    });
+});
