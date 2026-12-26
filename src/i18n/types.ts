@@ -1508,6 +1508,7 @@ export interface Translations {
         protectedNoteNotModified: string;
         insertionPointMovedAppended: string;
         summarizingChunk: string;
+        summaryCutOff: string;
         combiningChunks: string;
         urlValidationError: string;
         contentTruncated: string;

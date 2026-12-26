@@ -12,12 +12,21 @@
  * See docs/plans/large-content-ingestion.md for rationale.
  */
 
-import { getMaxContentChars, getMaxContentCharsForModel } from './tokenLimits';
+import { getMaxContentChars, getMaxContentCharsForModel, knownInputTokens } from './tokenLimits';
 
 /** Auto-chunk at 40K chars (≈ 10-page dense Latin article) for summarization.
  *  Below this, one-shot summaries are comparable to chunked quality. Above,
  *  measurable degradation — the model loses middle-of-content detail. */
 export const QUALITY_CHUNK_THRESHOLD_SUMMARIZATION = 40_000;
+
+/** The longest text read in one call for a summary. Reading whole was measured up to 149K characters. */
+export const WHOLE_READ_MAX_CHARS = 200_000;
+
+/** The companies whose models all have a known large window. Others (a router, a local server) may run a small one. */
+const WHOLE_READ_SURFACES: ReadonlySet<string> = new Set(['claude', 'openai', 'gemini', 'azure-claude', 'azure-openai']);
+
+/** Tokens a summary call needs beside the source: the instructions and the answer. */
+const WHOLE_READ_OVERHEAD_TOKENS = 10_000;
 
 /** Minutes gets a higher threshold — transcripts are looser content and
  *  the minutes pipeline already has structured extraction per chunk. */
@@ -113,6 +122,22 @@ export function estimateCharsPerToken(modelId: string, sampleText?: string): num
 }
 
 /**
+ * True when a long text to summarise can go to the model in one call: the company and its room are known and the text
+ * fits. Its prompt then asks for coverage of the whole text (`isLongSource`), which is what made whole reading better
+ * than the split. Anything unknown is split.
+ */
+export function readsWhole(text: string, provider: string, model?: string): boolean {
+    if (text.length > WHOLE_READ_MAX_CHARS || !WHOLE_READ_SURFACES.has(provider)) return false;
+    const tokens = knownInputTokens(provider, model);
+    return tokens !== null && text.length <= (tokens - WHOLE_READ_OVERHEAD_TOKENS) * estimateCharsPerToken(provider, text);
+}
+
+/** A source long enough that its summary prompt must ask for coverage from beginning to end. */
+export function isLongSource(text: string): boolean {
+    return text.length > QUALITY_CHUNK_THRESHOLD_SUMMARIZATION;
+}
+
+/**
  * Core assessment — decides direct / chunk / hierarchical strategy + whether
  * a fast model can cover the map phase.
  *
@@ -128,6 +153,7 @@ export function assessContent(
     settings: {
         useHaikuForFastTasks?: boolean;
         cloudServiceType?: string;
+        cloudModel?: string;
         qualityChunkThresholdChars?: number;
         azureFastModel?: { openai?: string; claude?: string };
     } = {},
@@ -138,10 +164,12 @@ export function assessContent(
 
     let strategy: ChunkStrategy = 'direct';
     let estimatedChunks = 1;
-    if (text.length > hierarchicalChars) {
+    const whole = contentType === 'summarization' && settings.qualityChunkThresholdChars === undefined
+        && readsWhole(text, provider, settings.cloudModel);
+    if (!whole && text.length > hierarchicalChars) {
         strategy = 'hierarchical';
         estimatedChunks = Math.ceil(text.length / qualityChunkChars);
-    } else if (text.length > qualityChunkChars) {
+    } else if (!whole && text.length > qualityChunkChars) {
         strategy = 'chunk';
         estimatedChunks = Math.ceil(text.length / qualityChunkChars);
     }
