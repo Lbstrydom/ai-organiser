@@ -450,6 +450,19 @@ Be thorough.
             expect(KNOWN_STANDARD_PERSONA_FILES.summaryPersonas).not.toContain(prints[1]);
         });
 
+        it('reports a missing file it could not create, and still handles the other files', async () => {
+            const created: string[] = [];
+            app.vault.getAbstractFileByPath = () => null;
+            app.vault.create = async (path: string) => {
+                if (path === paths.writingPersonas) throw new Error('read-only');
+                created.push(path);
+                return createTFile(path);
+            };
+
+            expect(await service.migratePersonaConfigFiles(5)).toBe(false);
+            expect(created).toEqual([paths.summaryPersonas, paths.minutesPersonas]);
+        });
+
         it('reports a failure, and still handles the other files', async () => {
             const created: string[] = [];
             app.vault.getAbstractFileByPath = (path: string) =>

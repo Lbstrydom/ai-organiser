@@ -1196,9 +1196,9 @@ ${personaSections}
     }
 
     /**
-     * Create a file if it doesn't exist
+     * Create a file if it doesn't exist. False when creating it failed.
      */
-    private async createFileIfNotExists(path: string, content: string): Promise<void> {
+    private async createFileIfNotExists(path: string, content: string): Promise<boolean> {
         const file = this.app.vault.getAbstractFileByPath(path);
 
         if (!file) {
@@ -1207,8 +1207,10 @@ ${personaSections}
             } catch {
                 // File may already exist due to race condition or stale cache - safe to ignore
                 console.debug(`[AI Organiser] Config file "${path}" already exists — skipping creation`);
+                return false;
             }
         }
+        return true;
     }
 
     /**
@@ -1238,7 +1240,7 @@ ${personaSections}
             const file = this.app.vault.getAbstractFileByPath(path);
 
             if (!file || !(file instanceof TFile)) {
-                await this.createFileIfNotExists(path, generate());
+                if (!(await this.createFileIfNotExists(path, generate()))) done = false;
                 continue;
             }
 
