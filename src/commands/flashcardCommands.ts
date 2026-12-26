@@ -503,7 +503,7 @@ async function deliverFlashcards(
         // If user cancelled the dialog, do nothing (no error)
     } else {
         await navigator.clipboard.writeText(csv);
-        new Notice(
+        jobNotice('flashcards', 
             `${cardCount} ${t.flashcardsTo || 'flashcards copied to'} ${t.copiedToClipboard || 'clipboard'}`,
             3000
         );
