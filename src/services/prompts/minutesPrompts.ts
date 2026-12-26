@@ -563,13 +563,13 @@ external
     // Deadline + owner inference
     const inferenceStandard = `<<< DEADLINE INFERENCE >>>
 
-Infer due dates from context: "next meeting" → actual date if known, "two months" → approximate date, "before summer" → approximate month.
-Only use TBC when absolutely no temporal reference exists.
+due_date is YYYY-MM-DD or "TBC". When the talk and the meeting date fix one day ("tomorrow", "next Tuesday", "by Friday", "30 June"), write that date. A looser time ("end of the month", "next week", "before summer") stays "TBC": keep the words used in the action text.
+If no time was said, "TBC". Never guess a date.
 
 <<< OWNER INFERENCE >>>
 
 Assign the person explicitly asked or who volunteered.
-If no individual was named, default to the most senior operational person present and note "(owner not explicitly assigned)" in the action text.`;
+If no individual was named, or the person asked refused, the owner is "TBC". Never pick a likely person.`;
     const inferenceSection = options.evidence ? `${evidenceDeadline(options.levels === true)}${evidenceOwner(options.levels === true)}` : inferenceStandard;
 
     // Terminology dictionary

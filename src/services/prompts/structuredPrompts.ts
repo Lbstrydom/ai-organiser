@@ -1,6 +1,6 @@
 /**
  * Structured Prompts
- * The web summary prompt and the shape its answer is read into
+ * Prompts that request structured JSON responses from LLMs
  */
 
 import { getLanguageNameForPrompt } from '../languages';
@@ -39,41 +39,52 @@ export interface StructuredSummaryOptions {
     longSource?: boolean;
 }
 
-// 'standard' says nothing: the style and the content decide the length.
-const LENGTH_REQUIREMENTS: Record<string, string> = {
-    brief: 'Use Smart Brevity format: ### The Lede (1-2 sentences: the single most important takeaway), ### Why It Matters (2-3 bullets on significance/stakes), ### Go Deeper (key details as bold-topic bullets), ### The Bottom Line (1 sentence conclusion or action). Active voice, no filler, bold key terms.',
-    detailed: 'Cover every significant point in detail, with its explanation or example.',
-};
-
 /**
- * Build the web summary prompt. The answer is a HOOK line and the note as plain Markdown;
- * `parseStructuredResponse` reads it. Everything up to the source stays the same between calls.
+ * Build a structured summary prompt that requests JSON output
  */
 export function buildStructuredSummaryPrompt(options: StructuredSummaryOptions = {}): string {
-    const language = options.language ? getLanguageNameForPrompt(options.language) : undefined;
-    const lengthRequirement = LENGTH_REQUIREMENTS[options.length || 'standard'];
-    const persona = options.personaPrompt;
-
-    const requirements = [
-        lengthRequirement,
-        "Use only what the source says. Keep its figures, names and reservations. If you add an explanation or comparison of your own, make it recognisable as yours.",
-        'Say each thing once.',
-        options.longSource ? COVERAGE_REQUIREMENT : 'Let the length follow the content: an article usually needs 400 to 700 words, a thin text much less.',
-        'Keep links that a reader would want to follow, as [text](url). Do not start with a link to the source: its address is stored separately.',
-        `Write in ${language ?? 'the language of the source'}, in Markdown.`,
-    ].filter(Boolean);
-
+    const length = options.length || 'standard';
+    const language = (options.language && getLanguageNameForPrompt(options.language)) || 'the language of the source';
+    const personaPrompt = options.personaPrompt || '';
+    const userContext = options.userContext || '';
+    
+    // Length-specific instructions
+    const lengthInstructions: Record<string, string> = {
+        brief: 'Use Smart Brevity format. Structure body_content as: ### The Lede (1-2 sentences: the single most important takeaway), ### Why It Matters (2-3 bullets on significance/stakes), ### Go Deeper (key details as bold-topic bullets), ### The Bottom Line (1 sentence conclusion or action). Active voice, no filler, bold key terms.',
+        standard: 'Create a comprehensive summary covering key concepts, arguments, and conclusions (4-6 paragraphs).',
+        detailed: 'Create an extensive summary with detailed explanations, examples, and all significant points (6+ paragraphs).'
+    };
+    
+    const lengthInstruction = lengthInstructions[length];
+    
     return `<task>
-Write a note about the source below${persona ? ', for the reader described in <style>' : ''}.
+You are a professional note-taker creating structured summaries. You must return your response as valid JSON.
 </task>
 
-${persona ? `<style>\n${persona}\n</style>\n\n` : ''}<requirements>
-${requirements.map(r => `- ${r}`).join('\n')}
-</requirements>
-${options.userContext ? `\n<user_context>\n${options.userContext}\n</user_context>\n` : ''}
+${personaPrompt ? `<persona>\n${personaPrompt}\n</persona>\n` : ''}
+${userContext ? `<user_context>\n${userContext}\n</user_context>\n` : ''}
+
+<instructions>
+1. ${lengthInstruction}
+2. Create a 280-character summary hook (concise overview for quick preview)
+3. Write everything in ${language}
+4. Format as markdown with proper headings and structure${options.longSource ? `\n5. ${COVERAGE_REQUIREMENT}` : ''}
+</instructions>
+
 <output_format>
-First line: HOOK: one sentence of at most 280 characters that says what this is about.
-Then an empty line, then the note. Nothing before or after.
+You MUST return valid JSON with this exact structure (no additional text before or after):
+
+{
+  "summary_hook": "A concise 280-character preview...",
+  "body_content": "## Main heading\\n\\nFull formatted summary with markdown..."
+}
+
+CRITICAL:
+- summary_hook must be 280 characters or less
+- body_content should use markdown formatting (headers, lists, emphasis)
+- body_content must NOT start with a link to the source URL - jump straight into the summary content
+- Do NOT include any reference to the source URL in body_content (it's stored separately in metadata)
+- Return ONLY the JSON object, no explanations or wrapper text
 </output_format>
 
 ${CRITICAL_INSTRUCTIONS_DOCUMENT}

@@ -285,7 +285,7 @@ async function generateFlashcardsWithImages(
                 }
             }
 
-            const response = await sendMultimodalForFlashcards(plugin, parts, { maxTokens: 4000 });
+            const response = await sendMultimodalForFlashcards(plugin, parts, { maxTokens: 8192 });
             if (!response.success || !response.content) {
                 throw new Error(response.error || 'Empty response from vision LLM');
             }

@@ -188,9 +188,23 @@ function withoutOuterFence(text: string): string {
     const opening = /^```(?:markdown|md)?[ \t]*\r?\n(?=\**HOOK:)/.exec(text);
     if (!opening) return text;
     const inner = text.slice(opening[0].length);
-    // An odd number of fence lines: the last one has no partner inside, so it closes the wrapper
-    const fences = inner.match(/^```/gm)?.length ?? 0;
-    return fences % 2 === 1 ? inner.replace(/\r?\n```[ \t]*$/, '') : inner;
+    const closing = /\r?\n```[ \t]*$/.exec(inner);
+    if (!closing) return inner;
+    const before = inner.slice(0, closing.index);
+    // With a block still open above it, the last fence closes that block; otherwise it closes the wrapper
+    return hasOpenBlock(before) ? inner : before;
+}
+
+/** Whether a code block is still open at the end. A block closes on a bare fence at least as long as its opening one. */
+function hasOpenBlock(markdown: string): boolean {
+    let open = '';
+    for (const line of markdown.split(/\r?\n/)) {
+        const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (!fence) continue;
+        if (!open) open = fence[1];
+        else if (fence[1].startsWith(open) && !fence[2].trim()) open = '';
+    }
+    return open !== '';
 }
 
 /** The answer asked for: a "HOOK: ..." line, then the note as Markdown. */
