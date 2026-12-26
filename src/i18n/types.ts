@@ -2666,6 +2666,7 @@ export interface Translations {
             // === Plan 1: Chat Persistence ===
             // Resume Picker
             resumeTitle: string;
+            earlierChats: string;
             resumeProjects: string;
             resumePresentations: string;
             resumeRecent: string;

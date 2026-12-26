@@ -110,6 +110,18 @@ export function isStaleGeneration(expected: number, current: number): boolean {
     return expected !== current;
 }
 
+/** What opens the list of earlier chats: nothing that would skip the list, or close the window for want of one kind of talk. */
+export function earlierChatsOptions(options: UnifiedChatOptions): UnifiedChatOptions {
+    return {
+        ...options,
+        startNew: false,
+        only: false,
+        attachFile: undefined,
+        buildStorylineNotePath: undefined,
+        initialMode: options.initialMode === 'presentation' ? undefined : options.initialMode,
+    };
+}
+
 export class UnifiedChatModal extends Modal {
     private readonly plugin: ChatPluginContext;
     private readonly options: UnifiedChatOptions;
@@ -460,9 +472,25 @@ export class UnifiedChatModal extends Modal {
         setIcon(searchBtn, 'search');
         searchBtn.addEventListener('click', () => this.openChatSearch());
 
+        // The window opens on what was chosen; what was said before is one press away
+        if (this.persistenceService && this.projectService) {
+            const earlier = this.modeBarEl.createEl('button', { cls: 'ai-organiser-chat-mode-tab', text: t.earlierChats });
+            earlier.addEventListener('click', () => void this.openEarlierChats());
+        }
+
         // Provider trust badge (UX §3) — derived from the resolved profile.
         const fullPlugin = this.plugin as unknown as import('../../main').default;
         renderProviderBadge(this.modeBarEl, fullPlugin.providerProfile, this.plugin.t);
+    }
+
+    /** This window again, starting at the list of earlier chats and projects. Closing saves the talk that was open. */
+    private async openEarlierChats(): Promise<void> {
+        // Saved before the list is read, so the talk that was open is on it
+        if (this.plugin.settings.enableChatPersistence) await this.persistenceService?.saveNow(this.buildConversationState());
+        // Leaving the list without choosing comes back to the kind of talk that was open
+        const options = earlierChatsOptions({ ...this.options, initialMode: this.activeMode ?? this.options.initialMode });
+        this.close();
+        new UnifiedChatModal(this.app, this.plugin, options).open();
     }
 
     private openChatSearch(): void {

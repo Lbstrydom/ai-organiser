@@ -2740,6 +2740,7 @@ export const en: Translations = {
             researchResultsSummary: '{total} sources found · {selected} selected',
             // === Plan 1: Chat Persistence ===
             resumeTitle: "AI chat",
+            earlierChats: "Earlier chats",
             resumeProjects: 'Projects',
             resumePresentations: 'Saved presentations',
             resumeRecent: "Recent conversations",
