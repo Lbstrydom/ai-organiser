@@ -81,6 +81,11 @@ function showResultOrInsert(...args: Parameters<typeof showResult>): ReturnType<
     return showResult(...args);
 }
 
+/** A message of a summary; silent once the person has cancelled it. */
+function say(text: string, timeout?: number): void {
+    if (!summaryStopped()) new Notice(text, timeout);
+}
+
 /** What a caller can add to the summary of a text. */
 export interface SummaryRun {
     signal?: AbortSignal;
@@ -379,7 +384,7 @@ async function handleMultiSourceResult(
         result.sources.images.length;
 
     if (totalSources === 0) {
-        new Notice(plugin.t.messages.noSourcesSelected);
+        say(plugin.t.messages.noSourcesSelected);
         return;
     }
 
@@ -401,7 +406,7 @@ async function handleMultiSourceResult(
                 }
             } catch (e) {
                 logger.error('Summary', 'Error in handleUrlSummarization:', e);
-                if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                say(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
             }
             return;
         }
@@ -413,7 +418,7 @@ async function handleMultiSourceResult(
                 if (inserted) await removeSourceFromEditor(plugin, into, url);
             } catch (e) {
                 logger.error('Summary', 'Error in handleYouTubeSummarization:', e);
-                if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                say(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
             }
             return;
         }
@@ -437,17 +442,17 @@ async function handleMultiSourceResult(
                         await handlePdfSummarization(plugin, pdfService, into, { path: file.path, isVaultFile: true }, personaPrompt, result.focusContext, personaId);
                     } catch (e) {
                         logger.error('Summary', 'Error in handlePdfSummarization:', e);
-                        if (!summaryStopped()) new Notice(plugin.t.messages.errorProcessingPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                        say(plugin.t.messages.errorProcessingPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
                     }
                 } else {
-                    new Notice(plugin.t.messages.couldNotFindPdfFile.replace('{path}', pdf.path));
+                    say(plugin.t.messages.couldNotFindPdfFile.replace('{path}', pdf.path));
                 }
             } else {
                 try {
                     await handlePdfSummarization(plugin, pdfService, into, { path: pdf.path, isVaultFile: false }, personaPrompt, result.focusContext, personaId);
                 } catch (e) {
                     logger.error('Summary', 'Error in handlePdfSummarization (outside the vault):', e);
-                    if (!summaryStopped()) new Notice(plugin.t.messages.errorProcessingExternalPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                    say(plugin.t.messages.errorProcessingExternalPdf.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
                 }
             }
             return;
@@ -458,7 +463,7 @@ async function handleMultiSourceResult(
                 await handleDocumentSummarization(plugin, into, document, personaPrompt, result.focusContext, personaId);
             } catch (e) {
                 logger.error('Summary', 'Error in handleDocumentSummarization:', e);
-                if (!summaryStopped()) new Notice(plugin.t.messages.errorProcessingDocument.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
+                say(plugin.t.messages.errorProcessingDocument.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
             }
             return;
         }
@@ -487,7 +492,7 @@ async function handleMultiSourceResult(
         summarizeContent: (content, persona, focus, isRaw, signal) => callSummarizeService(plugin, content, persona, focus, isRaw, signal),
         summarizePdf: (path, isVault, options) => summarizePdfWithFullWorkflow(plugin, pdfService, path, isVault, options),
         extractDocument: (document) => extractDocumentTextForMultiSource(plugin, into.file, document),
-        notify: (message, timeoutMs) => { if (!summaryStopped()) new Notice(message, timeoutMs); },
+        notify: (message, timeoutMs) => { say(message, timeoutMs); },
         onAudioCleanup: async (file, transcriptionResult) => {
             const { offerPostTranscriptionCleanup } = await import('../services/audioCleanupService');
             await offerPostTranscriptionCleanup(plugin, { file, transcriptionResult });
@@ -513,7 +518,7 @@ async function handleMultiSourceResult(
     if (summaryStopped()) return;
 
     if (!runResult.ok) {
-        if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', 'Could not process sources'), 8000);
+        say(plugin.t.messages.errorGeneric.replace('{error}', 'Could not process sources'), 8000);
         return;
     }
 
@@ -546,11 +551,11 @@ async function handleMultiSourceResult(
                 return r.ok;
             }, true, plugin.t.messages.noContentCouldBeSummarized);
             if (failureAction === 'discard') {
-                new Notice(plugin.t.messages.noContentCouldBeSummarized);
+                say(plugin.t.messages.noContentCouldBeSummarized);
             }
         } else {
             const error = allSources[0]?.error || 'Unknown error';
-            if (!summaryStopped()) new Notice(plugin.t.messages.errorGeneric.replace('{error}', error), 8000);
+            say(plugin.t.messages.errorGeneric.replace('{error}', error), 8000);
         }
         return;
     }
@@ -676,7 +681,7 @@ async function summarizeCurrentNote(
     // As it stands in its editor, with what is not saved yet
     const content = toModelText(into.openText() ?? await plugin.app.vault.read(into.file), into.file.path);
     if (!content.trim()) {
-        new Notice(plugin.t.messages.noContent);
+        say(plugin.t.messages.noContent);
         return;
     }
 
@@ -712,7 +717,7 @@ async function openPdfSummarizeModal(
     view: MarkdownView
 ): Promise<void> {
     if (!(await canSummarizePdf(plugin))) {
-        new Notice(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
+        say(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
         return;
     }
 
@@ -742,7 +747,7 @@ async function openPdfSummarizeModal(
     }
 
     if (pdfs.length === 0 && embeddedPdfs.length === 0) {
-        new Notice(plugin.t.messages.noPdfsFound);
+        say(plugin.t.messages.noPdfsFound);
         return;
     }
 
@@ -800,7 +805,7 @@ async function openAudioSummarizeModal(
     const transcriptionConfig = await getAudioTranscriptionApiKey(plugin);
 
     if (!transcriptionConfig) {
-        new Notice(await transcriptionUnavailableMessage(
+        say(await transcriptionUnavailableMessage(
             plugin,
             plugin.t.settings.audioTranscription?.noKeyWarning ||
             'Audio transcription requires OpenAI or Groq API key. Configure in Settings > Your AI.'
@@ -970,7 +975,7 @@ async function handleUrlSummarization(
     // brief toast that's easy to miss.
     const configError = await checkMainProviderConfigured(plugin);
     if (configError) {
-        new Notice(configError, 10_000);
+        say(configError, 10_000);
         return { success: false };
     }
 
@@ -986,27 +991,30 @@ async function handleUrlSummarization(
 
     // Check if URL is a direct PDF link
     if (isPdfUrl(url)) {
-        new Notice(plugin.t.messages.savingPdfFromUrl);
+        say(plugin.t.messages.savingPdfFromUrl);
 
         // Try to download and save PDF
         const fileName = extractFilenameFromUrl(url) || `downloaded-${Date.now()}.pdf`;
         const pdfFile = await pdfService.downloadPdfToVault(url, fileName);
+        if (summaryStopped()) return { success: false };
 
         if (pdfFile && await canSummarizePdf(plugin)) {
             return { success: await handlePdfSummarization(plugin, pdfService, into, { path: pdfFile.path, isVaultFile: true }, personaPrompt) };
         } else if (!await canSummarizePdf(plugin)) {
-            new Notice(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
+            say(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
             return { success: false };
         } else {
-            new Notice('Failed to download PDF');
+            say('Failed to download PDF');
             openInBrowser(url);
             return { success: false };
         }
     }
 
-    new Notice(plugin.t.messages.fetchingUrl);
+    say(plugin.t.messages.fetchingUrl);
 
     const result = await fetchArticle(url);
+    // Cancelled while the page was read: no browser is opened and nothing is asked
+    if (summaryStopped()) return { success: false };
 
     logger.debug('Summary', 'URL fetch result:', {
         success: result.success,
@@ -1042,7 +1050,7 @@ async function handleUrlSummarization(
             } else if (choice === 'truncate') {
                 const truncatedContent = truncateContent(content, serviceType);
                 const res = await summarizeAndInsert(plugin, into, truncatedContent, result.content, personaPrompt, userContext, personaId);
-                new Notice(plugin.t.messages.contentTruncated);
+                say(plugin.t.messages.contentTruncated);
                 return res;
             } else if (choice === 'chunk') {
                 return await summarizeInChunks(plugin, into, content, result.content, serviceType, personaPrompt, userContext);
@@ -1061,14 +1069,14 @@ async function handleUrlSummarization(
         return await summarizeAndInsert(plugin, into, content, result.content, personaPrompt, userContext, personaId);
     } else if (result.requiresPdfFallback) {
         // Offer PDF fallback
-        new Notice(plugin.t.messages.fetchFailed + ' ' + plugin.t.messages.openingBrowser);
+        say(plugin.t.messages.fetchFailed + ' ' + plugin.t.messages.openingBrowser);
         openInBrowser(url);
 
         // Show instructions for longer time
-        new Notice(plugin.t.messages.pdfInstructions, 10000);
+        say(plugin.t.messages.pdfInstructions, 10000);
         return { success: false };
     } else {
-        new Notice(`Error: ${result.error}`);
+        say(`Error: ${result.error}`);
         return { success: false };
     }
 }
@@ -1104,7 +1112,7 @@ async function handleTextSummarization(
         } else if (choice === 'truncate') {
             const truncatedContent = truncateContent(text, serviceType);
             const action = await summarizePlainTextAndInsert(plugin, into, truncatedContent, personaPrompt, userContext, run);
-            if (!run.signal?.aborted) new Notice(plugin.t.messages.contentTruncated);
+            if (!run.signal?.aborted) say(plugin.t.messages.contentTruncated);
             return action;
         } else if (choice === 'chunk') {
             return summarizePlainTextInChunks(plugin, into, text, serviceType, personaPrompt, userContext, run);
@@ -1136,11 +1144,11 @@ async function readAndSummarizePdf(
     const reader = (await getPdfProviderConfig(plugin))?.provider ?? mainService(plugin);
     if (!(await ensurePrivacyConsent(plugin, reader))) return null;
 
-    new Notice(plugin.t.messages.readingPdf);
+    say(plugin.t.messages.readingPdf);
     const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(plugin, pdfService, pdf.path, pdf.isVaultFile, { personaPrompt, userContext }));
     if (summaryStopped()) return null;
     if (!result.success || !result.summary || !result.pdfContent) {
-        new Notice(result.error || 'Failed to summarize PDF');
+        say(result.error || 'Failed to summarize PDF');
         return null;
     }
     return { summary: result.summary, pdfContent: result.pdfContent };
@@ -1149,7 +1157,7 @@ async function readAndSummarizePdf(
 /** The PDF that was clicked, summarised. No note is part of this, so the summary goes to a note of its own, once the person says so. */
 export async function summarizePdfFile(plugin: AIOrganiserPlugin, pdf: TFile): Promise<void> {
     if (!(await canSummarizePdf(plugin))) {
-        new Notice(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
+        say(plugin.t.settings.pdf?.noProviderConfigured || plugin.t.messages.pdfNotSupported);
         return;
     }
     const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(plugin.settings.defaultSummaryPersona);
@@ -1204,7 +1212,7 @@ async function handleDocumentSummarization(
 ): Promise<void> {
     const result = await extractDocumentTextForMultiSource(plugin, into.file, document);
     if (!result.success || !result.text) {
-        new Notice(result.error || 'Failed to extract document text');
+        say(result.error || 'Failed to extract document text');
         return;
     }
 
@@ -1258,7 +1266,7 @@ async function extractDocumentTextForMultiSource(
         const message = status.startsWith('Downloading')
             ? (t?.downloadingDocument || status)
             : (t?.extractingText || status);
-        new Notice(message, 2000);
+        say(message, 2000);
     };
     const result = await documentService.extractFromUrl(document.path, progressNotice);
     if (!result.success || !result.text) {
@@ -1323,12 +1331,12 @@ async function handleAudioSummarization(
     // Handle external file (outside vault)
     if (externalPath) {
         if (Platform.isMobile) {
-            new Notice(plugin.t.messages.mobileExternalNotSupported);
+            say(plugin.t.messages.mobileExternalNotSupported);
             return;
         }
         const path = getPath();
         if (!path) {
-            new Notice(plugin.t.messages.mobileExternalNotSupported);
+            say(plugin.t.messages.mobileExternalNotSupported);
             return;
         }
         audioName = path.basename(externalPath, path.extname(externalPath));
@@ -1336,12 +1344,12 @@ async function handleAudioSummarization(
 
         // External files: compression not yet supported, transcribe directly
         if (needsCompression) {
-            new Notice(plugin.t.messages.externalCompressionNotSupported ||
+            say(plugin.t.messages.externalCompressionNotSupported ||
                 'Compression for external files not yet supported. Please use a smaller file or compress it externally.');
             return;
         }
 
-        new Notice(plugin.t.messages.transcribingAudio || 'Transcribing audio...');
+        say(plugin.t.messages.transcribingAudio || 'Transcribing audio...');
 
         transcriptionResult = await transcribeExternalAudio(externalPath, {
             provider,
@@ -1387,23 +1395,23 @@ async function handleAudioSummarization(
                         // Silent - no notice needed
                     } else if (progress.stage === 'compressing') {
                         if (progress.progress % 25 === 0 || progress.progress === 5) {
-                            new Notice(`Compressing: ${progress.progress}%`);
+                            say(`Compressing: ${progress.progress}%`);
                         }
                     } else if (progress.stage === 'chunking') {
-                        new Notice(progress.message);
+                        say(progress.message);
                     } else if (progress.stage === 'transcribing') {
                         if (progress.totalChunks && progress.totalChunks > 1) {
                             // Only show every 3rd chunk or first/last
                             if (progress.currentChunk === 1 ||
                                 progress.currentChunk === progress.totalChunks ||
                                 (progress.currentChunk && progress.currentChunk % 3 === 0)) {
-                                new Notice(`Transcribing chunk ${progress.currentChunk}/${progress.totalChunks} (${progress.progress}%)`);
+                                say(`Transcribing chunk ${progress.currentChunk}/${progress.totalChunks} (${progress.progress}%)`);
                             }
                         } else {
-                            new Notice(plugin.t.messages.transcribingAudio || 'Transcribing audio...');
+                            say(plugin.t.messages.transcribingAudio || 'Transcribing audio...');
                         }
                     } else if (progress.stage === 'error') {
-                        new Notice(progress.message);
+                        say(progress.message);
                     }
                 }
             )
@@ -1411,21 +1419,21 @@ async function handleAudioSummarization(
 
         // Handle transcription failure
         if (!transcriptionResult.success) {
-            new Notice(
+            say(
                 (plugin.t.messages.transcriptionFailed || 'Transcription failed') +
                 `: ${transcriptionResult.error || 'Unknown error'}`
             );
             return;
         }
     } else {
-        new Notice('No audio file selected');
+        say('No audio file selected');
         return;
     }
 
     logger.debug('Summary', 'Transcription result:', transcriptionResult);
 
     if (!transcriptionResult.success || !transcriptionResult.transcript) {
-        new Notice(
+        say(
             (plugin.t.messages.transcriptionFailed || 'Transcription failed') +
             `: ${transcriptionResult.error || 'Unknown error'}`
         );
@@ -1454,14 +1462,14 @@ async function handleAudioSummarization(
 
     // Post-transcription cleanup: offer keep / compress / delete. Not when a transcript that should have been saved was not.
     if (file && !transcriptPath && plugin.settings.saveTranscripts !== 'none') {
-        new Notice(formatGuidance(describeError(plugin.t, 'transcript-not-saved')), 10000);
+        say(formatGuidance(describeError(plugin.t, 'transcript-not-saved')), 10000);
     } else if (file) {
         const { offerPostTranscriptionCleanup } = await import('../services/audioCleanupService');
         await offerPostTranscriptionCleanup(plugin, { file, transcriptionResult });
     }
 
     // Now summarize the transcript
-    new Notice(plugin.t.messages.summarizingTranscript || 'Summarizing transcript...');
+    say(plugin.t.messages.summarizingTranscript || 'Summarizing transcript...');
 
     // Check content size against limits
     const maxChars = getMaxContentChars(serviceType);
@@ -1482,7 +1490,7 @@ async function handleAudioSummarization(
         } else if (choice === 'truncate') {
             const truncatedContent = truncateContent(transcript, serviceType);
             await summarizeAudioAndInsert(plugin, into, truncatedContent, audioFileInfo, transcriptionResult.duration, undefined, transcriptPath);
-            new Notice(plugin.t.messages.contentTruncated);
+            say(plugin.t.messages.contentTruncated);
         } else if (choice === 'chunk') {
             await summarizeAudioInChunks(plugin, into, transcript, audioFileInfo, serviceType, transcriptionResult.duration, transcriptPath);
         }
@@ -1537,12 +1545,12 @@ async function summarizeAudioAndInsert(
         if (response.success && response.content) {
             await insertAudioSummary(into, response.content, file, duration, plugin, transcriptPath, true);
         } else {
-            new Notice(`Summarization failed: ${response.error || 'Unknown error'}`);
+            say(`Summarization failed: ${response.error || 'Unknown error'}`);
             await insertAudioSummary(into, `[Summarization failed: ${response.error || 'No content returned'}]`, file, duration, plugin, transcriptPath);
         }
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        new Notice(`Error summarizing: ${errorMessage}`);
+        say(`Error summarizing: ${errorMessage}`);
         await insertAudioSummary(into, `[Error: ${errorMessage}]`, file, duration, plugin, transcriptPath);
     }
 }
@@ -1579,7 +1587,7 @@ async function summarizeContentInChunks(
 
     if (assessment.warningMessage) {
         // Pre-flight advisory for very large content; non-blocking.
-        new Notice(assessment.warningMessage, 6000);
+        say(assessment.warningMessage, 6000);
     }
 
     const mapLanguage = getLanguageNameForPrompt(plugin.settings.summaryLanguage);
@@ -1637,7 +1645,7 @@ async function summarizeContentInChunks(
             return '';
         }
         // Partial success — show warning but return what we have.
-        new Notice(`Summary may be incomplete — ${result.errors.length} section(s) failed`, 6000);
+        say(`Summary may be incomplete — ${result.errors.length} section(s) failed`, 6000);
     }
 
     return result.summary ?? '';
@@ -1720,14 +1728,14 @@ async function handleYouTubeSummarization(
 ): Promise<boolean> {
     // Validate YouTube URL
     if (!isYouTubeUrl(url)) {
-        new Notice(plugin.t.messages.invalidYouTubeUrl || 'Invalid YouTube URL');
+        say(plugin.t.messages.invalidYouTubeUrl || 'Invalid YouTube URL');
         return false;
     }
 
     // Check for Gemini API key
     const geminiKey = await getYouTubeGeminiApiKey(plugin);
     if (!geminiKey) {
-        new Notice(plugin.t.settings.youtube?.noKeyWarning || 'Configure Gemini API key in Settings > Your AI to enable video processing');
+        say(plugin.t.settings.youtube?.noKeyWarning || 'Configure Gemini API key in Settings > Your AI to enable video processing');
         return false;
     }
 
@@ -1737,12 +1745,8 @@ async function handleYouTubeSummarization(
         if (!proceed) return false;
     }
 
-    // Persistent progress notice — Gemini video processing is a 30s–3min
-    // round-trip per call (and we make up to 2 calls: summary + transcript).
-    // The previous 5-second flash left users staring at an unchanging editor
-    // with no signal the operation was still running.
-    const progress = new Notice('YouTube — Gemini summarizing video…', 0);
-    const updateProgress = (msg: string): void => { progress.setMessage(msg); };
+    // Each of the two calls takes 30 s to 3 min; the run's notice says which one is on
+    summaryProgress('YouTube — Gemini summarizing video…');
 
     // Build prompt for YouTube summarization
     const promptOptions: SummaryPromptOptions = {
@@ -1762,9 +1766,9 @@ async function handleYouTubeSummarization(
             plugin.settings.summarizeTimeoutSeconds * 1000
         );
 
+        if (summaryStopped()) return false;
         if (!result.success || !result.content) {
-            progress.hide();
-            new Notice(result.error || 'Failed to process YouTube video');
+            say(result.error || 'Failed to process YouTube video');
             return false;
         }
 
@@ -1774,7 +1778,7 @@ async function handleYouTubeSummarization(
         // Generate and save transcript using Gemini (more reliable than caption scraping)
         let transcriptPath: string | null = null;
         if (plugin.settings.saveTranscripts !== 'none') {
-            updateProgress('YouTube — gemini transcribing audio…');
+            summaryProgress('YouTube — gemini transcribing audio…');
             try {
                 logger.debug('Summary', 'Generating YouTube transcript with Gemini for:', url);
                 const transcriptResult = await transcribeYouTubeWithGemini(
@@ -1783,6 +1787,7 @@ async function handleYouTubeSummarization(
                     FIXED.youtubeModel,
                     plugin.settings.summarizeTimeoutSeconds * 1000
                 );
+                if (summaryStopped()) return false;
                 if (transcriptResult.success && transcriptResult.transcript) {
                     transcriptPath = await saveTranscriptToFile(
                         plugin,
@@ -1808,10 +1813,6 @@ async function handleYouTubeSummarization(
             }
         }
 
-        // Hide progress before opening the review modal so the toast doesn't
-        // overlap the modal focus target.
-        progress.hide();
-
         // Insert summary into editor with transcript link if available.
         // Only proceed with metadata updates when the user actually inserted
         // the summary — choosing Copy or Discard from the preview modal
@@ -1827,13 +1828,12 @@ async function handleYouTubeSummarization(
             }, { contentForWordCount: into.openText() });
         }
 
-        new Notice(`YouTube video summarized: ${videoInfo?.title?.substring(0, 40) || 'video'}...`);
+        say(`YouTube video summarized: ${videoInfo?.title?.substring(0, 40) || 'video'}...`);
         return true;
 
     } catch (error) {
-        progress.hide();
         logger.error('Summary', 'YouTube Gemini error:', error);
-        new Notice(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        say(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
         return false;
     }
 }
@@ -1898,7 +1898,7 @@ async function showContentSizeModal(
 
 /** The person reads the preview next: an answer that stops in the middle looks finished. */
 function tellIfCutOff(plugin: AIOrganiserPlugin, response: { truncated?: boolean }): void {
-    if (response.truncated) new Notice(plugin.t.messages.summaryCutOff, 10000);
+    if (response.truncated) say(plugin.t.messages.summaryCutOff, 10000);
 }
 
 /**
@@ -1969,12 +1969,12 @@ async function summarizeAndInsert(
                     return { success: action === 'cursor' };
                 }
             } else {
-                new Notice(`Summarization failed: ${response.error || 'Unknown error'}`);
+                say(`Summarization failed: ${response.error || 'Unknown error'}`);
                 return { success: false };
             }
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            new Notice(`Error summarizing content: ${errorMessage}`);
+            say(`Error summarizing content: ${errorMessage}`);
             return { success: false };
         }
     } else {
@@ -1998,12 +1998,12 @@ async function summarizeAndInsert(
                 const action = await insertWebSummary(into, response.content, webContent, plugin, true);
                 return { success: action === 'cursor' };
             } else {
-                new Notice(`Summarization failed: ${response.error || 'Unknown error'}`);
+                say(`Summarization failed: ${response.error || 'Unknown error'}`);
                 return { success: false };
             }
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            new Notice(`Error summarizing content: ${errorMessage}`);
+            say(`Error summarizing content: ${errorMessage}`);
             return { success: false };
         }
     }
@@ -2445,7 +2445,7 @@ export async function summarizePdfWithFullWorkflow(
 
     if (!response.success || !response.content) {
         if (isPdfPageLimitError(response.error)) {
-            new Notice('PDF exceeds multimodal page limit. Falling back to text extraction and chunked summarization.', 5000);
+            say('PDF exceeds multimodal page limit. Falling back to text extraction and chunked summarization.', 5000);
 
             // The words go to the main AI
             if (!(await ensurePrivacyConsent(plugin, mainService(plugin)))) return { success: false, error: plugin.t.messages.operationCancelled };
