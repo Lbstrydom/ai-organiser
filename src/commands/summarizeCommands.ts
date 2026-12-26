@@ -69,9 +69,17 @@ import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { aiFailureText, type AiFailure } from '../services/aiFailure';
 import { MultiSourceOrchestrator } from '../services/multiSource/multiSourceOrchestrator';
 import { SummaryInsertion, buildFailureChecklist } from '../services/multiSource/summaryInsertion';
-import { showResultOrInsert } from '../ui/resultWindow';
+import { showResultOrInsert as showResult } from '../ui/resultWindow';
+import { inSummaryRun, summaryProgress, summaryReady, summarySignal, summaryStopped } from '../services/summaryRun';
 import { deriveCleanupTargets, addSourceReferences } from '../services/multiSource/sourceMetadataWriter';
 import type { ResolvedSource } from '../services/multiSource/multiSourceTypes';
+
+/** The result window, unless the person cancelled while it was being made. Showing it ends the run. */
+function showResultOrInsert(...args: Parameters<typeof showResult>): ReturnType<typeof showResult> {
+    if (summaryStopped()) return Promise.resolve(undefined);
+    summaryReady();
+    return showResult(...args);
+}
 
 /** What a caller can add to the summary of a text. */
 export interface SummaryRun {
@@ -88,7 +96,7 @@ export interface SummaryRun {
 
 /** The summary of a text failed: say why and what to do, unless the person stopped it. */
 function showSummaryFailure(plugin: AIOrganiserPlugin, run: SummaryRun, response: { error?: string; failure?: AiFailure }): void {
-    if (run.signal?.aborted) return;
+    if (run.signal?.aborted || summaryStopped()) return;
     // An error without a kind is a text of our own (cut off, a setting that is wrong), which already says what to do.
     const text = response.failure || !response.error ? aiFailureText(plugin.t, response.failure ?? 'no-answer') : response.error;
     if (run.onFailure) run.onFailure(text);
@@ -317,7 +325,7 @@ function openMultiSourceModal(
         noteContent,
         (result: MultiSourceModalResult) => { void (async () => {
             try {
-                await handleMultiSourceResult(plugin, pdfService, into, result);
+                await inSummaryRun(plugin, into.file.basename, () => handleMultiSourceResult(plugin, pdfService, into, result));
             } catch (e) {
                 logger.error('Summary', 'Error in handleMultiSourceResult:', e);
                 new Notice(plugin.t.messages.errorGeneric.replace('{error}', e instanceof Error ? e.message : 'Unknown error'));
@@ -465,14 +473,6 @@ async function handleMultiSourceResult(
     for (const audio of result.sources.audio) resolved.push({ kind: 'audio', path: audio.path, isVaultFile: audio.isVaultFile });
     for (const image of result.sources.images) resolved.push({ kind: 'image', path: image.path });
 
-    // Persistent progress Notice (replaces the prior flash-notice anti-pattern); the
-    // orchestrator drives it via onProgress. Hidden on every exit path below.
-    const _progressNotice = new Notice(
-        plugin.t.messages.processingXSources.replace('{count}', String(totalSources)),
-        0,
-    );
-    const hideProgress = (): void => { try { _progressNotice.hide(); } catch { /* noop */ } };
-
     // Per-source processing is owned by MultiSourceOrchestrator (Cluster C decomposition).
     // The command adapter keeps the editor/snapshot/write seam; the orchestrator is
     // editor-free and returns an ordered BatchResult the collaborators format + persist.
@@ -496,16 +496,16 @@ async function handleMultiSourceResult(
         currentFilePath: into.file.path,
         today,
         onProgress: (done, total) => {
-            _progressNotice.setMessage(
+            summaryProgress(
                 plugin.t.messages.processingSourceXofY
                     .replace('{current}', String(done + 1))
                     .replace('{total}', String(total)),
             );
         },
+        signal: summarySignal(),
     });
 
-    // Hide the multi-source progress Notice before showing modals or the failure path.
-    hideProgress();
+    if (summaryStopped()) return;
 
     if (!runResult.ok) {
         new Notice(plugin.t.messages.errorGeneric.replace('{error}', 'Could not process sources'), 8000);
@@ -620,7 +620,7 @@ async function callSummarizeService(
         if (isRawPrompt) {
             // D3: hold the foreground gate so background indexing yields.
             // G1: thread the abort signal so an in-flight summarize can be cancelled.
-            const response = await plugin.withForeground(() => withBusyIndicator(plugin, () => summarizeText(pluginContext(plugin), content, { signal })));
+            const response = await plugin.withForeground(() => withBusyIndicator(plugin, () => summarizeText(pluginContext(plugin), content, { signal: signal ?? summarySignal() })));
             return response.success ? response.content || null : null;
         }
 
@@ -652,7 +652,7 @@ async function callSummarizeService(
         const prompt = buildSummaryPrompt(promptOptions);
         const finalPrompt = insertContentIntoPrompt(prompt, content);
 
-        const response = await plugin.withForeground(() => withBusyIndicator(plugin, () => summarizeText(pluginContext(plugin), finalPrompt, { signal })));
+        const response = await plugin.withForeground(() => withBusyIndicator(plugin, () => summarizeText(pluginContext(plugin), finalPrompt, { signal: signal ?? summarySignal() })));
         return response.success ? response.content || null : null;
     } catch (e) {
         logger.error('Summary', 'Failed to summarize content:', e);
@@ -1016,7 +1016,7 @@ async function handleUrlSummarization(
         // Show progress - summarization can take a while for large content
         const contentSize = result.content.textContent?.length || 0;
         const sizeDesc = contentSize > 15000 ? 'large article' : contentSize > 5000 ? 'article' : 'content';
-        new Notice(`Summarizing ${sizeDesc} (${Math.round(contentSize / 1000)}k chars)... This may take a moment.`, 15000);
+        summaryProgress(plugin.t.messages.summarizingName.replace('{name}', () => `${sizeDesc} (${Math.round(contentSize / 1000)}k chars)`));
 
         // Check content size against limits
         const content = result.content.content; // Markdown content
@@ -1133,6 +1133,7 @@ async function readAndSummarizePdf(
 
     new Notice(plugin.t.messages.readingPdf);
     const result = await withBusyIndicator(plugin, () => summarizePdfWithFullWorkflow(plugin, pdfService, pdf.path, pdf.isVaultFile, { personaPrompt, userContext }));
+    if (summaryStopped()) return null;
     if (!result.success || !result.summary || !result.pdfContent) {
         new Notice(result.error || 'Failed to summarize PDF');
         return null;
@@ -1147,9 +1148,11 @@ export async function summarizePdfFile(plugin: AIOrganiserPlugin, pdf: TFile): P
         return;
     }
     const personaPrompt = await plugin.configService.getSummaryPersonaPrompt(plugin.settings.defaultSummaryPersona);
-    const done = await readAndSummarizePdf(plugin, new PdfService(plugin.app), { path: pdf.path, isVaultFile: true }, personaPrompt);
-    if (!done) return;
-    await showResultOrInsert(plugin, done.summary, () => saveResultNote(plugin, pdf, plugin.t.messages.summaryNoteName.replace('{name}', () => pdf.basename), done.summary), true, null, undefined, plugin.t.modals.summaryResult.saveAsNote);
+    await inSummaryRun(plugin, pdf.basename, async () => {
+        const done = await readAndSummarizePdf(plugin, new PdfService(plugin.app), { path: pdf.path, isVaultFile: true }, personaPrompt);
+        if (!done) return;
+        await showResultOrInsert(plugin, done.summary, () => saveResultNote(plugin, pdf, plugin.t.messages.summaryNoteName.replace('{name}', () => pdf.basename), done.summary), true, null, undefined, plugin.t.modals.summaryResult.saveAsNote);
+    });
 }
 
 /**
@@ -1563,14 +1566,11 @@ async function summarizeContentInChunks(
     // behaviour can use `summarizeAsStrictlyTruncated()` (future).
     const assessment = assessContent(content, 'summarization', provider, plugin.settings);
 
-    // Progress notice — persistent, updated per chunk.
-    const _progressNotice = new Notice(
-        plugin.t.messages.summarizingChunk
-            .replace('{current}', '1')
-            .replace('{total}', String(assessment.estimatedChunks)),
-        0,
-    );
-    const hideProgress = (): void => { try { _progressNotice.hide(); } catch { /* noop */ } };
+    const chunkProgress = (done: number): void => summaryProgress(plugin.t.messages.summarizingChunk
+        .replace('{current}', String(done))
+        .replace('{total}', String(assessment.estimatedChunks)));
+    chunkProgress(1);
+    const stop = run.signal ?? summarySignal();
 
     if (assessment.warningMessage) {
         // Pre-flight advisory for very large content; non-blocking.
@@ -1613,22 +1613,15 @@ async function summarizeContentInChunks(
                 const tmpl = buildChunkCombinePrompt(combineOptions);
                 return insertSectionsIntoPrompt(tmpl, parts);
             },
-            mapOptions: assessment.mapModelOverride || run.signal ? { modelOverride: assessment.mapModelOverride, signal: run.signal } : undefined,
-            reduceOptions: run.signal ? { signal: run.signal } : undefined,
-            onProgress: (done, total) => {
-                try {
-                    _progressNotice.setMessage(
-                        plugin.t.messages.summarizingChunk
-                            .replace('{current}', String(done))
-                            .replace('{total}', String(total)),
-                    );
-                } catch { /* noop */ }
-            },
+            mapOptions: assessment.mapModelOverride || stop ? { modelOverride: assessment.mapModelOverride, signal: stop } : undefined,
+            reduceOptions: stop ? { signal: stop } : undefined,
+            onProgress: (done, total) => summaryProgress(
+                plugin.t.messages.summarizingChunk.replace('{current}', String(done)).replace('{total}', String(total)),
+            ),
         },
     ));
 
-    hideProgress();
-    if (run.signal?.aborted) return '';
+    if (stop?.aborted) return '';
 
     if (!result.ok && result.errors && result.errors.length > 0) {
         logger.warn('Summarize', `Chunked summarization: ${result.errors.length} chunk(s) failed`, result.errors);
@@ -2208,7 +2201,8 @@ async function summarizeTextWithLLM(
         }
 
         // D3: hold the foreground gate so background indexing yields.
-        const response = await plugin.withForeground(() => summarizeText(pluginContext(plugin), finalPrompt, signal ? { signal } : undefined));
+        const stop = signal ?? summarySignal();
+        const response = await plugin.withForeground(() => summarizeText(pluginContext(plugin), finalPrompt, stop ? { signal: stop } : undefined));
 
         // Append sources if RAG was used
         if (useRAG && ragSources.length > 0 && response.success && response.content) {
