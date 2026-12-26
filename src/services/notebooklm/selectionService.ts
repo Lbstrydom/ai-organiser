@@ -113,7 +113,7 @@ export class SelectionService {
             // Initialize tags array if needed
             if (!frontmatter.tags) {
                 frontmatter.tags = [];
-            } else if (typeof frontmatter.tags === 'string') {
+            } else if (!Array.isArray(frontmatter.tags)) {
                 // Convert single tag to array
                 frontmatter.tags = [frontmatter.tags];
             }
@@ -150,7 +150,7 @@ export class SelectionService {
             await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
                 if (!assertWritableActive('modify', file.path).ok) throw new Error('protected-path');
                 if (frontmatter.tags) {
-                    if (typeof frontmatter.tags === 'string') {
+                    if (!Array.isArray(frontmatter.tags)) {
                         frontmatter.tags = [frontmatter.tags];
                     }
 
@@ -184,7 +184,7 @@ export class SelectionService {
                 if (!assertWritableActive('modify', file.path).ok) throw new Error('protected-path');
                 // Replace selection tag with archive tag
                 if (frontmatter.tags) {
-                    if (typeof frontmatter.tags === 'string') {
+                    if (!Array.isArray(frontmatter.tags)) {
                         frontmatter.tags = [frontmatter.tags];
                     }
 

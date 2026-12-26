@@ -1,3 +1,4 @@
+import { normaliseFrontmatterTags } from './tagFrontmatter';
 import { TFile, Notice, App, TFolder, TAbstractFile } from 'obsidian';
 import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
 import { TAG_RANGE, TAG_PREDEFINED_RANGE, TAG_GENERATE_RANGE } from './constants';
@@ -100,7 +101,7 @@ export class TagUtils {
         try {
             const tags = Array.isArray(frontmatter.tags) ? 
                 frontmatter.tags : 
-                typeof frontmatter.tags === 'string' ? 
+                typeof frontmatter.tags === 'string' || typeof frontmatter.tags === 'number' ? 
                     [frontmatter.tags] : 
                     [];
 
@@ -626,11 +627,6 @@ export function extractTagsFromCache(cache: { tags?: Array<{ tag: string }>; fro
         return cache.tags.map(entry => entry.tag || (entry as unknown as string));
     }
 
-    if (cache.frontmatter?.tags) {
-        return Array.isArray(cache.frontmatter.tags)
-            ? cache.frontmatter.tags
-            : [cache.frontmatter.tags];
-    }
-
-    return [];
+    // YAML gives numbers and nulls as well as text: `tags: 2026` is a tag like any other.
+    return normaliseFrontmatterTags(cache.frontmatter?.tags);
 }
