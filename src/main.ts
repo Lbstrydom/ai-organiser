@@ -114,6 +114,7 @@ import { VectorStoreService, IVectorStore } from './services/vector';
 import { AttachmentLifecycleCoordinator } from './services/attachmentLifecycleCoordinator';
 import { ALL_DOCUMENT_EXTENSIONS } from './core/constants';
 import { IEmbeddingService, createEmbeddingServiceFromSettings } from './services/embeddings';
+import { ownSearchAddress } from './services/embeddings/embeddingServiceFactory';
 import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
 import { reconcileCloudEndpoint } from './services/adapters/providerRegistry';
@@ -797,7 +798,7 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     private embeddingCredentialOf(apiKey: string | null, settings: AIOrganiserPlugin['settings'] = this.settings): string {
-        let endpoint: unknown = settings.embeddingProvider === 'ollama' ? settings.localEndpoint : '';
+        let endpoint: unknown = settings.embeddingProvider === 'ollama' ? settings.localEndpoint : ownSearchAddress(settings, settings.embeddingProvider) ?? '';
         if (settings.embeddingProvider === 'openai' && isAzureMode(settings)) {
             try {
                 endpoint = getOpenAIEmbeddingsEndpoint(settings);
