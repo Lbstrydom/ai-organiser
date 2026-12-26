@@ -3,6 +3,7 @@
  * Enables searching vault by semantic similarity
  */
 
+import { previewText } from '../utils/previewText';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Modal, App, Platform, ButtonComponent, TFile, Setting } from 'obsidian';
 import AIOrganiserPlugin from '../main';
@@ -424,7 +425,7 @@ class SemanticSearchResultsModal extends Modal {
             pathEl.addClass('ai-organiser-mb-4');
 
             // Preview text
-            const preview = result.highlightedText || result.document.content.substring(0, 200);
+            const preview = previewText(result.document.content);
             const previewEl = contentEl.createEl('p', {
                 text: preview.length > 200 ? preview.substring(0, 200) + '...' : preview,
                 cls: 'ai-organiser-semantic-search-result-preview'

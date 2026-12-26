@@ -4074,7 +4074,8 @@ export const en: Translations = {
             exporting: "Exporting slides…",
             slideRenderFailed: "This slide could not be rendered.",
             templateSlideNumber: "Slide {n}:",
-            templateExported: "Exported to PowerPoint in your template. Check your downloads folder."
+            templateExported: "Exported to PowerPoint in your template. Save the file where you want it.",
+            pptxExported: "Exported to PowerPoint. Save the file where you want it."
         },
         kindle: {
             authenticating: "Authenticating with Amazon…",

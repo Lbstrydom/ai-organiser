@@ -162,6 +162,9 @@ export class VisionService {
         for (let i = 0; i < sections.length; i++) {
             const section = sections[i];
 
+            // A model can say that a section is empty, though it was told to leave it out.
+            if (/^([-•*]\s*)?\[\s*(none|no diagram|n\/a)\b[^\]\n]*\]\.?$/i.test(section.body.trim())) continue;
+
             // Detect diagram section by mermaid code fence
             const mermaidMatch = section.body.match(/```mermaid\s+([\s\S]+?)```/);
             if (mermaidMatch) {

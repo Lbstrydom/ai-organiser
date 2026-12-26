@@ -6813,6 +6813,7 @@ export interface ProgressStrings {
         /** Notice after a deck was exported inside the PowerPoint template. */
         templateSlideNumber: string;
         templateExported: string;
+            pptxExported: string;
     };
     kindle: {
         authenticating: string;
