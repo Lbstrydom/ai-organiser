@@ -2054,6 +2054,7 @@ async function summarizePlainTextAndInsert(
 
     const response = await withBusyIndicator(plugin, () => summarizeTextWithLLM(plugin, prompt, false, run.signal));
     if (run.signal?.aborted) return undefined;
+    tellIfCutOff(plugin, response);
     if (response.success && response.content?.trim()) return insertTextSummary(into, response.content, plugin, title, true, undefined, run);
     showSummaryFailure(plugin, run, response);
     return undefined;
