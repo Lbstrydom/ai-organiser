@@ -264,7 +264,7 @@ Translate note content and external sources (URLs, YouTube, PDFs, documents, aud
 A note keeps research beside the person's own thinking: links, files and texts stand under `## Kept for later` at its end until the person works them in. Both actions belong to the feature `smart-note`.
 
 **The section** (`src/utils/keptSection.ts`, the only reader of these headings):
-- `## Kept for later` is written; `## Pending Integration` and `## Pending` are still read, and a note that has one of them goes on using it.
+- `## Kept for later` is written; `## Pending Integration`, the former name, is still read, and a note that has it goes on using it.
 - One scanner reads headings (`#` and underlined), code blocks, dividers and line ends, so a heading in a code block is text and CRLF stays CRLF. No heading is written without something under it, and the last kept thing takes its heading along.
 - **What is kept is not the person's own view.** `withoutKept` cuts it out of what an AI or an index is given; it is the last step of `toModelText`. A new reader of note text goes through that function (`tests/noteTextSeams.test.ts`).
 - `## References` written by the person is kept; sources go below its heading, each once.
