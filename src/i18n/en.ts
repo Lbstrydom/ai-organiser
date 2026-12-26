@@ -2319,7 +2319,7 @@ export const en: Translations = {
             clickToOpen: "Click to open",
             expandWithAI: "Expand query with AI",
             expandTooltip: "Your AI adds words that mean the same, so that more is found",
-            enterQueryHint: "Enter a query and press enter or click search",
+            enterQueryHint: "Type a query, then press Enter or select Search",
             resultsFound: "Results found",
             aiExpanded: "AI-expanded",
             selectAll: "Select all",

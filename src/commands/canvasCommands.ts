@@ -20,9 +20,10 @@ function resolveCanvasLanguage(plugin: AIOrganiserPlugin): string {
 }
 
 /** Get the folder path of the current note, or fallback to settings default */
-function getCurrentNoteFolder(plugin: AIOrganiserPlugin): string {
+export function getCurrentNoteFolder(plugin: AIOrganiserPlugin): string {
     const file = plugin.app.workspace.getActiveFile();
-    if (file?.parent) {
+    // The vault root is not in the folder list, so it cannot be the one that is chosen beforehand.
+    if (file?.parent && file.parent.path !== '/' && file.parent.path !== '') {
         return file.parent.path;
     }
     return getCanvasOutputFullPath(plugin.settings);

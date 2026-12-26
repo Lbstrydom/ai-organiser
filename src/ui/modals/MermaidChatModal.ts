@@ -567,6 +567,7 @@ export class MermaidChatModal extends Modal {
 
     private renderPreview(mermaidCode: string): void {
         if (!this.previewEl) return;
+        this.previewEl.parentElement?.querySelector('.ai-organiser-mermaid-preview-label')?.remove();
 
         this.previewEl.empty();
 
