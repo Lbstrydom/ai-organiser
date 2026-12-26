@@ -65,6 +65,6 @@ describe('found when the fixes were tried', () => {
         expect(save.disabled).toBe(false);
         save.click();
         await vi.waitFor(() => expect(chosen).toEqual(['AI-Organiser/Canvas']));
-        expect(made.length).toBeGreaterThan(0);
+        expect(made).toContain('AI-Organiser/Canvas');
     });
 });
