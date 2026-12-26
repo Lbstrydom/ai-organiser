@@ -1,3 +1,5 @@
+import { buildSummaryPrompt } from '../src/services/prompts/summaryPrompts';
+import { buildStructuredSummaryPrompt } from '../src/services/prompts/structuredPrompts';
 /**
  * ContentSizePolicy unit tests — assessment, threshold resolution,
  * fast-model gating, char-per-token heuristics.
@@ -5,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-    assessContent,
+    assessContent, isLongSource, WHOLE_READ_MAX_CHARS,
     getQualityChunkThreshold,
     getHierarchicalThreshold,
     estimateCharsPerToken,
@@ -75,12 +77,12 @@ describe('assessContent', () => {
         expect(r.estimatedChunks).toBe(1);
     });
     it('returns chunk strategy above quality threshold, below hierarchical', () => {
-        const r = assessContent(mediumText, 'summarization', 'claude');
+        const r = assessContent(mediumText, 'summarization', 'openrouter');
         expect(r.strategy).toBe('chunk');
         expect(r.estimatedChunks).toBeGreaterThan(1);
     });
     it('returns hierarchical strategy above hierarchical threshold', () => {
-        const r = assessContent(largeText, 'summarization', 'claude');
+        const r = assessContent(largeText, 'summarization', 'openrouter');
         expect(r.strategy).toBe('hierarchical');
         expect(r.estimatedChunks).toBeGreaterThanOrEqual(4);
     });
@@ -184,5 +186,32 @@ describe('resolveAzureFastDeployment', () => {
     it('trims whitespace and treats blank as undefined', () => {
         expect(resolveAzureFastDeployment('azure-openai', { openai: '  nano  ' })).toBe('nano');
         expect(resolveAzureFastDeployment('azure-openai', { openai: '   ' })).toBeUndefined();
+    });
+});
+
+describe('reading a long text whole', () => {
+    const long = 'a'.repeat(150_000);
+    it('reads it in one call when the company and its room are known', () => {
+        for (const provider of ['claude', 'azure-claude', 'openai', 'azure-openai', 'gemini']) {
+            expect(assessContent(long, 'summarization', provider).strategy).toBe('direct');
+        }
+    });
+    it('splits for a local model, a router, or an unknown company', () => {
+        for (const provider of ['local', 'openrouter', 'groq', 'something-new']) {
+            expect(assessContent(long, 'summarization', provider).strategy).not.toBe('direct');
+        }
+    });
+    it('splits above the measured length and for other kinds of content', () => {
+        expect(assessContent('a'.repeat(WHOLE_READ_MAX_CHARS + 1), 'summarization', 'claude').strategy).toBe('hierarchical');
+        expect(assessContent(long, 'document', 'claude').strategy).toBe('hierarchical');
+    });
+    it('asks for coverage in both summary prompts only for a long source', () => {
+        const persona = { length: 'standard' as const, personaPrompt: 'p' };
+        expect(isLongSource(long)).toBe(true);
+        expect(isLongSource('short')).toBe(false);
+        for (const build of [buildSummaryPrompt, buildStructuredSummaryPrompt]) {
+            expect(build({ ...persona, longSource: true })).toContain('beginning, middle and end');
+            expect(build(persona)).not.toContain('beginning, middle and end');
+        }
     });
 });

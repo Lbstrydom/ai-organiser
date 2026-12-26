@@ -5,6 +5,7 @@
 
 import { getLanguageNameForPrompt } from '../languages';
 import { fillTrailingSlot } from './promptParts';
+import { COVERAGE_REQUIREMENT, CRITICAL_INSTRUCTIONS_DOCUMENT } from './summaryPrompts';
 
 /**
  * Structured summary response format
@@ -34,8 +35,8 @@ export interface StructuredSummaryOptions {
     language?: string;
     personaPrompt?: string;
     userContext?: string;
-    /** When true, request a narrative companion section alongside the structured summary */
-    includeCompanion?: boolean;
+    /** The source is long and read in one call: ask for coverage from beginning to end. */
+    longSource?: boolean;
 }
 
 /**
@@ -43,7 +44,7 @@ export interface StructuredSummaryOptions {
  */
 export function buildStructuredSummaryPrompt(options: StructuredSummaryOptions = {}): string {
     const length = options.length || 'standard';
-    const language = options.language ? getLanguageNameForPrompt(options.language) : 'English';
+    const language = (options.language && getLanguageNameForPrompt(options.language)) || 'the language of the source';
     const personaPrompt = options.personaPrompt || '';
     const userContext = options.userContext || '';
     
@@ -56,21 +57,6 @@ export function buildStructuredSummaryPrompt(options: StructuredSummaryOptions =
     
     const lengthInstruction = lengthInstructions[length];
     
-    const includeCompanion = options.includeCompanion === true;
-
-    // Companion JSON field and instructions — only injected when requested (no prompt bloat)
-    const companionJsonField = includeCompanion
-        ? ',\n  "companion_content": "A narrative explanation written as if teaching a friend..."'
-        : '';
-    const companionInstructions = includeCompanion
-        ? `\n- companion_content (optional): a narrative "Explain Like a Friend" companion — restate the material in conversational prose, using analogies and examples. This goes into a separate companion note. Include only when a useful narrative can be added; omit the field entirely otherwise.`
-        : '';
-
-    // Soften "exact structure" when companion is included, since companion_content is optional
-    const structureNote = includeCompanion
-        ? 'You MUST return valid JSON matching this structure (companion_content is optional; no additional text before or after):'
-        : 'You MUST return valid JSON with this exact structure (no additional text before or after):';
-
     return `<task>
 You are a professional note-taker creating structured summaries. You must return your response as valid JSON.
 </task>
@@ -81,21 +67,16 @@ ${userContext ? `<user_context>\n${userContext}\n</user_context>\n` : ''}
 <instructions>
 1. ${lengthInstruction}
 2. Create a 280-character summary hook (concise overview for quick preview)
-3. Identify 3-7 relevant tags for categorization
-4. Classify the content type as one of: note, research, meeting, project, reference
-5. Write everything in ${language}
-6. Format as markdown with proper headings and structure
+3. Write everything in ${language}
+4. Format as markdown with proper headings and structure${options.longSource ? `\n5. ${COVERAGE_REQUIREMENT}` : ''}
 </instructions>
 
 <output_format>
-${structureNote}
+You MUST return valid JSON with this exact structure (no additional text before or after):
 
 {
   "summary_hook": "A concise 280-character preview...",
-  "body_content": "## Main heading\\n\\nFull formatted summary with markdown...",
-  "suggested_tags": ["tag1", "tag2", "tag3"],
-  "content_type": "research",
-  "detected_language": "en"${companionJsonField}
+  "body_content": "## Main heading\\n\\nFull formatted summary with markdown..."
 }
 
 CRITICAL:
@@ -103,10 +84,10 @@ CRITICAL:
 - body_content should use markdown formatting (headers, lists, emphasis)
 - body_content must NOT start with a link to the source URL - jump straight into the summary content
 - Do NOT include any reference to the source URL in body_content (it's stored separately in metadata)
-- suggested_tags: array of 3-7 relevant tags
-- content_type: exactly one of: note, research, meeting, project, reference${companionInstructions}
 - Return ONLY the JSON object, no explanations or wrapper text
 </output_format>
+
+${CRITICAL_INSTRUCTIONS_DOCUMENT}
 
 <content>
 {{CONTENT}}

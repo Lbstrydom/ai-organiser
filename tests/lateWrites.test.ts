@@ -4,11 +4,11 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0, page: 'Words.', pdf: null as unknown }));
+const at = vi.hoisted(() => ({ choose: null as null | ((r: unknown) => void), action: 'cursor', wait: () => { /* the person does nothing meanwhile */ }, answer: 'THE SUMMARY' as string, pick: null as null | ((c: unknown) => void), marked: [] as unknown[][], shown: 0, page: 'Words.', pdf: null as unknown, cut: false }));
 vi.mock('../src/ui/modals/MultiSourceModal', () => ({ MultiSourceModal: class { constructor(_a: unknown, _p: unknown, _c: unknown, done: (r: unknown) => void) { at.choose = done; } open() { /* the test chooses */ } } }));
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, _o: unknown, private readonly done: (a: string) => void) {} open() { at.shown++; this.done(at.action); } } }));
 vi.mock('../src/ui/modals/HighlightColorModal', async (real) => ({ ...(await real<object>()), HighlightColorModal: class { constructor(_a: unknown, _t: unknown, pick: (c: unknown) => void) { at.pick = pick; } open() { /* the test picks */ } } }));
-vi.mock('../src/services/llmFacade', () => ({ pluginContext: () => ({}), summarizeText: async () => { at.wait(); return at.answer ? { success: true, content: at.answer } : { success: false, error: 'busy' }; } }));
+vi.mock('../src/services/llmFacade', () => ({ pluginContext: () => ({}), summarizeText: async () => { at.wait(); return at.answer ? { success: true, content: at.answer, truncated: at.cut } : { success: false, error: 'busy' }; } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true, resetPrivacyNotice: () => undefined }));
 vi.mock('../src/services/apiKeyHelpers', () => ({ checkMainProviderConfigured: async () => null, getYouTubeGeminiApiKey: async () => 'k', getAudioTranscriptionApiKey: async () => null }));
 vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fetchArticle: async (url: string) => ({ success: true, content: { title: 'Page', url, content: at.page, textContent: at.page, links: [], fetchedAt: new Date(0) } }) }));
@@ -22,6 +22,8 @@ import { Notice } from 'obsidian';
 import { oneTab } from './helpers/oneTab';
 import { holdNote } from '../src/services/noteEdit/applyNoteEdit';
 import { openQuickPeekFullSummary } from '../src/commands/summarizeCommands';
+import { en } from '../src/i18n/en';
+import { clearMockNotices, mockNotices } from './mocks/obsidian';
 import { registerHighlightCommands } from '../src/commands/highlightCommands';
 import { editorContributions } from '../src/ui/contextMenu';
 import { HIGHLIGHT_COLORS, NO_HIGHLIGHT } from '../src/ui/modals/HighlightColorModal';
@@ -56,7 +58,7 @@ async function summarize(d: ReturnType<typeof desk>, what: object, before = () =
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0, page: 'Words.' }); vi.mocked(Notice as any).mockClear?.(); });
+beforeEach(() => { Object.assign(at, { action: 'cursor', wait: () => undefined, answer: 'THE SUMMARY', pick: null, marked: [], shown: 0, page: 'Words.', cut: false }); vi.mocked(Notice as any).mockClear?.(); });
 
 describe('the summary of one source', () => {
     it.each(SOURCES)('of %s goes into the note it was asked in, also when that tab shows another note by then', async (_n, what, marks) => {
@@ -83,6 +85,15 @@ describe('the summary of one source', () => {
         expect(at.marked).toEqual([[d.plugin, d.files.asked, { summary: 'In one line.', source_url: LINK }, { contentForWordCount: undefined }]]);
         expect(d.disk.get('asked.md')).toContain('THE SUMMARY');
         expect(d.disk.get('other.md')).toBe(OTHER);
+    });
+    it.each([SOURCES[0], SOURCES[4]])('of %s says when the answer was cut off, and only then', async (_n, what) => {
+        clearMockNotices();
+        const said = (): boolean => mockNotices.includes(en.messages.summaryCutOff);
+        await summarize(desk(), what);
+        expect(said()).toBe(false);
+        at.cut = true;
+        await summarize(desk(), what);
+        expect(said()).toBe(true);
     });
     it('of the note itself reads what is in the editor and not saved yet', async () => {
         const d = desk();

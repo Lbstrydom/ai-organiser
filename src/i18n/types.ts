@@ -1508,6 +1508,7 @@ export interface Translations {
         protectedNoteNotModified: string;
         insertionPointMovedAppended: string;
         summarizingChunk: string;
+        summaryCutOff: string;
         combiningChunks: string;
         urlValidationError: string;
         contentTruncated: string;
@@ -2522,6 +2523,7 @@ export interface Translations {
             vaultFallbackNotice: string;
             highlightFallbackNotice: string;
             discussingNote: string;
+            noteCutShort: string;
             indexStatus: string;
             indexOutdated: string;
             passagesSummary: string;
