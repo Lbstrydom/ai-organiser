@@ -2682,6 +2682,7 @@ export interface Translations {
             resumeProjectCreate: string;
             resumeProjectCancel: string;
             resumeRename: string;
+            resumeRenameFailed: string;
             resumeRenamePlaceholder: string;
             resumeRenameSave: string;
             resumeRenameCancel: string;

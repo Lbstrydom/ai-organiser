@@ -1,5 +1,6 @@
-import { App, Modal, Setting, setIcon } from 'obsidian';
+import { App, Modal, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { createChoiceRow } from '../components/ChoiceRow';
 
 export type ClearTagsScope = 'note' | 'folder' | 'vault';
 
@@ -12,7 +13,6 @@ interface ScopeOption {
 
 export class ClearTagsScopeModal extends Modal {
     private plugin: AIOrganiserPlugin;
-    private selectedScope: ClearTagsScope = 'note';
     private onConfirm: (scope: ClearTagsScope) => void;
 
     constructor(
@@ -74,31 +74,24 @@ export class ClearTagsScopeModal extends Modal {
 
         // Cancel button only (options execute directly on click)
         const buttonContainer = contentEl.createDiv({ cls: 'ai-organiser-scope-buttons' });
+        // This removes something: the keyboard starts on Cancel, never on a choice
         new Setting(buttonContainer)
-            .addButton(btn => btn
-                .setButtonText(this.plugin.t.modals.cancel)
-                .onClick(() => this.close()));
+            .addButton(btn => {
+                btn.setButtonText(this.plugin.t.modals.cancel).onClick(() => this.close());
+                window.setTimeout(() => btn.buttonEl.focus(), 50);
+            });
     }
 
-    private renderOptionCard(container: HTMLElement, option: ScopeOption): void {
-        const card = container.createDiv({
-            cls: `ai-organiser-scope-card ${option.value === this.selectedScope ? 'selected' : ''}`
-        });
-        card.dataset.value = option.value;
-
-        // Icon
-        const iconEl = card.createDiv({ cls: 'ai-organiser-scope-card-icon' });
-        setIcon(iconEl, option.icon);
-
-        // Content
-        const contentEl = card.createDiv({ cls: 'ai-organiser-scope-card-content' });
-        contentEl.createDiv({ cls: 'ai-organiser-scope-card-label', text: option.label });
-        contentEl.createDiv({ cls: 'ai-organiser-scope-card-desc', text: option.description });
-
-        // Click handler - execute immediately (direct manipulation UX)
-        card.addEventListener('click', () => {
-            this.close();
-            this.onConfirm(option.value);
+    private renderOptionCard(container: HTMLElement, option: ScopeOption): HTMLButtonElement {
+        return createChoiceRow(container, {
+            icon: option.icon,
+            title: option.label,
+            description: option.description,
+            // A choice acts at once
+            onChoose: () => {
+                this.close();
+                this.onConfirm(option.value);
+            },
         });
     }
 
