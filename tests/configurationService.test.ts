@@ -372,6 +372,9 @@ Be thorough.
 
         const oldStandard = readFileSync('tests/fixtures/summary-personas.v5.md', 'utf8');
 
+        const newStandard = (): string =>
+            (service as unknown as { generateSummaryPersonasFileContent(): string }).generateSummaryPersonasFileContent();
+
         /** A vault holding only the summary file; returns what was written to it. */
         async function migrateSummaryFile(content: string): Promise<{ written: string | null; created: string[] }> {
             let written: string | null = null;
@@ -392,13 +395,13 @@ Be thorough.
 
         it('replaces a summary file that is exactly the old standard one', async () => {
             const { written } = await migrateSummaryFile(oldStandard);
-            expect(written).toContain(personaVersionMarker(CURRENT_PERSONA_SCHEMA_VERSION));
+            expect(written).toBe(newStandard());
             expect(written).toContain('still remember it in a month');
         });
 
         it('sees through CRLF line ends, a BOM and end space', async () => {
             const { written } = await migrateSummaryFile(`\uFEFF${oldStandard.replace(/\n/g, '\r\n')}\r\n`);
-            expect(written).not.toBeNull();
+            expect(written).toBe(newStandard());
         });
 
         it('never writes an edited file, though it still carries the old version marker', async () => {
@@ -415,13 +418,13 @@ Be thorough.
             expect(written).toBeNull();
         });
 
-        it('keeps the file when it changed between the check and the write', async () => {
+        it('keeps the file when it changed between the check and the write, and tries again later', async () => {
             let seen = '';
             app.vault.getAbstractFileByPath = (path: string) =>
                 path === paths.summaryPersonas ? createTFile(path) : null;
             app.vault.read = async () => oldStandard;
             app.vault.process = async (_file: any, fn: (data: string) => string) => (seen = fn('synced meanwhile'));
-            await service.migratePersonaConfigFiles(5);
+            expect(await service.migratePersonaConfigFiles(5)).toBe(false);
             expect(seen).toBe('synced meanwhile');
         });
 

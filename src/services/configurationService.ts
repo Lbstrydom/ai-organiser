@@ -1246,8 +1246,13 @@ ${personaSections}
                 const existing = await this.app.vault.read(file);
                 if (!KNOWN_STANDARD_PERSONA_FILES[key].includes(await personaFileFingerprint(existing))) continue;
                 const replacement = generate();
-                // Only if the file is still what was checked: a sync may land in between
-                await this.app.vault.process(file, (current) => (current === existing ? replacement : current));
+                // Only if the file is still what was checked: a sync may land in between.
+                // What landed is checked again at the next start.
+                await this.app.vault.process(file, (current) => {
+                    if (current === existing) return replacement;
+                    done = false;
+                    return current;
+                });
             } catch {
                 logger.warn('Config', `Could not update config file "${path}"`);
                 done = false;
