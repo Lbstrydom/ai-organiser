@@ -81,3 +81,22 @@ describe('the count', () => {
         expect(service.progress()).toEqual({ done: 1, total: 2 });
     });
 });
+
+describe('a PDF that is already on its way', () => {
+    it('is not queued a second time', async () => {
+        const { app, state, repository } = vault({ 'a.md': ['one.pdf'] });
+        state.linked = true;
+        const waiting = new Set<string>();
+        const enqueueKeyed = vi.fn((key: string) => { waiting.add(key); return Promise.resolve(); });
+        const handle = { detectFigurePages: async () => ({ pages: [{ page: 1 }], capped: false }), getPageText: async () => '' };
+        const service = new VisualIndexService({
+            app: { ...app, vault: { ...app.vault, readBinary: async () => new ArrayBuffer(1) } }, repository,
+            queue: { enqueueKeyed, has: (k: string) => waiting.has(k), removePath: () => {} },
+            pool: { lease: async () => ({ ok: true, value: { handle, release: () => {} } }) },
+            isEnabled: () => true, getIdentity: () => ({ backend: 'cohere-native', modelId: 'm', dim: 1 }), getMaxPagesPerAttachment: () => 5,
+        } as never);
+        await service.indexHostNote('a.md');
+        await service.indexHostNote('a.md');
+        expect(enqueueKeyed).toHaveBeenCalledTimes(1);
+    });
+});

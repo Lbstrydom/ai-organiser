@@ -74,6 +74,8 @@ export class VisualIndexService implements AttachmentConsumer {
     private backfillRunning = false;
     private backfillCancelled = false;
     private backfillAgain = false;
+    /** What is queued, by batch key: the version of the PDF it was made from. */
+    private readonly queued = new Map<string, string>();
 
     constructor(private readonly deps: VisualIndexServiceDeps) {}
 
@@ -244,6 +246,9 @@ export class VisualIndexService implements AttachmentConsumer {
 
         const cached = repository.getCacheEntry(hostPath, pdfFile.path);
         if (cached?.cacheKey === cacheKey) return; // unchanged (cheap prefilter, C9)
+        // Already on its way: queued again, pages sent once would be thrown away and sent a second time.
+        const key = batchKey(hostPath, pdfFile.path);
+        if (this.queued.get(key) === cacheKey && queue.has(key)) return;
 
         // Changed candidate — lazy content hash (C13): a sync/copy that altered mtime but
         // not bytes refreshes the cache key WITHOUT re-rendering/re-embedding.
@@ -298,7 +303,8 @@ export class VisualIndexService implements AttachmentConsumer {
         }
 
         // Enqueue pointer tasks (C25); the backend renders + embeds lazily per batch.
-        void queue.enqueueKeyed(batchKey(hostPath, pdfFile.path), tasks, async (vectors) => {
+        this.queued.set(key, cacheKey);
+        void queue.enqueueKeyed(key, tasks, async (vectors) => {
             // Liveness re-check (audit H18): the host may have been deleted/renamed or
             // the embed removed while this batch waited in the paced queue — persisting
             // then would resurrect purged vectors under a stale key.

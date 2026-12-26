@@ -180,6 +180,11 @@ export class GenericEmbeddingQueue<TTask> {
         if (superseded) logger.debug('Search', `Embedding queue: superseded pending batch for ${key}`);
     }
 
+    /** This key has a batch that is waiting or on its way. */
+    has(key: string): boolean {
+        return this.batches.has(key);
+    }
+
     /** A batch is waiting or on its way. */
     get busy(): boolean {
         return this.batches.size > 0;
