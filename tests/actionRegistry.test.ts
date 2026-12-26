@@ -12,7 +12,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Platform } from 'obsidian';
 import { inert } from './helpers/inert';
-import { ACTIONS, ACTION_BY_ID, HIDDEN_COMMANDS, actionName, readsOpenNote } from '../src/core/actionRegistry';
+import { ACTIONS, ACTION_BY_ID, HIDDEN_COMMANDS, REPLACED_IDS, actionName, readsOpenNote } from '../src/core/actionRegistry';
 import { REGISTER_BY_FEATURE } from '../src/commands/index';
 import { registerProcessCommands } from '../src/commands/processCommands';
 import { registerFilingCommands } from '../src/commands/filingCommands';
@@ -205,7 +205,7 @@ describe('the right-click menu: every action says where it goes', () => {
         expect(placed.filter((p) => p.menu.scope === 'item' && !p.menu.on?.length).map((p) => p.def.id)).toEqual([]);
     });
     it('the rows of the menu are actions, or items a feature offers for the clicked thing itself', () => {
-        const ofProviders = ['ask-ai-selection', 'translate-selection', 'highlight-selection', 'remove-highlight', 'drop-selection-pending', 'protect-folder', 'change-protection', 'open-sketch-page'];
+        const ofProviders = ['ask-ai-selection', 'translate-selection', 'highlight-selection', 'remove-highlight', 'protect-folder', 'change-protection', 'open-sketch-page'];
         expect(TABLE_IDS.filter((id) => !ACTIONS.some((d) => d.id === id) && !ofProviders.includes(id))).toEqual([]);
     });
 });
@@ -217,7 +217,6 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
     /** Public commands that were palette-only before Phase 2, plus the AI workspaces settings action (Phase 3), the live pack refresh, the reviewed aio-status move and Import from Claude. */
     const ADDED = [
         'newsletter-regenerate-audio', 'refresh-task-status', 'copy-combined-google-script',
-        'quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending',
         'manage-index', 'notebooklm-toggle-selection', 'notebooklm-clear-selection', 'notebooklm-open-export-folder',
         'open-ai-workspaces-settings', 'open-welcome', 'open-feature-guide', 'refresh-ai-live-pack', 'move-ai-status-marks',
         'import-from-claude', 'new-meeting-note', 'note-for-meeting', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'open-plaud-import-settings', 'share-meeting', 'add-to-meeting', 'replace-model-name', 'file-note', 'bring-back-on', 'link-earlier-meetings', 'same-meeting-as', 'weekly-review', 'process-inbox', 'ask-all-notes',
@@ -226,8 +225,9 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
     const CHANGED: Record<string, Partial<LeafRow>> = {
         'open-process': { anyOfFeatures: ['plaud-import', 'capture-inbox', 'inbox-sweep', 'ai-workspaces'] },
         'build-presentation-from-storyline': { requires: 'storyline-note' },
+        'add-to-pending-integration': { requires: 'none' },
     };
-    const phase1Ids = new Set(phase1.filter((r) => r.category !== 'pinned').map((r) => r.id));
+    const phase1Ids = new Set(phase1.filter((r) => r.category !== 'pinned' && !(r.id in REPLACED_IDS)).map((r) => r.id));
 
     it('lists exactly the Phase 1 actions plus the additions, each once', () => {
         expect([...current.keys()].sort()).toEqual([...phase1Ids, ...ADDED].sort());
@@ -237,7 +237,7 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
     it('keeps every Phase 1 action\'s owner, stage, requirement, platform and gates', () => {
         const strip = (r: LeafRow) => ({ ...r, name: undefined, category: undefined, group: undefined });
         for (const old of phase1) {
-            if (old.category === 'pinned') continue;
+            if (old.category === 'pinned' || old.id in REPLACED_IDS) continue;
             expect(strip(current.get(old.id)!), old.id).toEqual({ ...strip(old), ...(CHANGED[old.id] ?? {}) });
         }
     });

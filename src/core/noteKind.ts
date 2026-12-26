@@ -70,7 +70,7 @@ const STEPS: readonly (readonly [NoteKind, MenuFact, string])[] = [
 export const stepsOf = (kind: NoteKind, facts: ReadonlySet<MenuFact>): string[] => STEPS.filter(([k, fact]) => k === kind && facts.has(fact)).map(([, , id]) => id);
 
 const LISTS: Readonly<Record<NoteKind, readonly RowSlot[]>> = Object.freeze({
-    marked: ['ask-ai-selection', 'translate-selection', 'make-google-task', 'highlight-selection', 'remove-highlight', 'drop-selection-pending'],
+    marked: ['ask-ai-selection', 'translate-selection', 'make-google-task', 'highlight-selection', 'remove-highlight', 'add-to-pending-integration'],
     files: ['smart-tag'],
     folder: ['change-protection', 'protect-folder', 'create-bases-dashboard'],
     picture: ['digitise-image', 'open-sketch-page'],

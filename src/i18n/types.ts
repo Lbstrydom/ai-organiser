@@ -1147,10 +1147,6 @@ export interface Translations {
         transcribeAudio: string;
         addToPendingIntegration: string;
         integratePendingContent: string;
-        resolvePendingEmbeds: string;
-        quickAddTextPending: string;
-        quickAddUrlPending: string;
-        dropSelectionPending: string;
         recordAudio: string;
         buildInvestigationCanvas: string;
         buildContextCanvas: string;
@@ -1612,7 +1608,6 @@ export interface Translations {
         findingRelatedNotesDetailed: string;
         insertedRelatedNotes: string;
         // Integration messages
-        contentAddedToPending: string;
         noPendingContentToIntegrate: string;
         noMainContentToIntegrateInto: string;
         textBelowKept: string;
@@ -1628,10 +1623,7 @@ export interface Translations {
         minutesValidationWarnings: string;
         auditFlaggedIntegration: string;
         auditSkipped: string;
-        urlAddedToPending: string;
         selectTextFirst: string;
-        selectionAddedToPending: string;
-        contentRequired: string;
         noResponseFromLlm: string;
         addedTimestamp: string;
         // Related notes view messages
@@ -2391,32 +2383,7 @@ export interface Translations {
             updatePackButton: string;
             openFolderButton: string;
         };
-        addContent: {
-            title: string;
-            sourceType: string;
-            sourceTitle: string;
-            sourceTitleDesc: string;
-            sourceTitlePlaceholder: string;
-            sourceLink: string;
-            sourceLinkDesc: string;
-            sourceLinkPlaceholder: string;
-            content: string;
-            contentDesc: string;
-            contentPlaceholder: string;
-            defaultTitle: string;
-            types: {
-                manual: string;
-                web: string;
-                youtube: string;
-                audio: string;
-                pdf: string;
-                image: string;
-                note: string;
-                video: string;
-                transcript: string;
-            };
-            add: string;
-        };
+        keepForLater: Record<'title' | 'text' | 'placeholder' | 'chooseFile' | 'findFile' | 'nextStep' | 'oldStep' | 'goesTo' | 'goesToTop' | 'noNote' | 'anotherNote' | 'findNote' | 'keep' | 'saved' | 'savedTop' | 'empty' | 'chooseFirst' | 'oneLine' | 'stepChanged' | 'notSaved', string>;
         integrationConfirm: {
             title: string;
             description: string;
@@ -2442,17 +2409,6 @@ export interface Translations {
             detailSummary: string;
             autoTagLabel: string;
             autoTagDesc: string;
-        };
-        quickAddText: {
-            title: string;
-            description: string;
-            placeholder: string;
-        };
-        quickAddUrl: {
-            title: string;
-            description: string;
-            urlLabel: string;
-            urlPlaceholder: string;
         };
         summaryResult: {
             saveAsNote: string;
@@ -3047,13 +3003,9 @@ export interface Translations {
                 reviewAiHandback: string;
                 refreshTaskStatus: string;
                 copyCombinedGoogleScript: string;
-                quickAddTextPending: string;
-                quickAddUrlPending: string;
-                dropSelectionPending: string;
                 manageIndex: string;
                 addToPending: string;
                 integratePending: string;
-                resolveEmbeds: string;
                 exportNote: string;
                 exportFlashcards: string;
                 exportMinutesDocx: string;

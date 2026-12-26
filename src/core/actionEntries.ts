@@ -31,8 +31,7 @@ export const ENTRIES: readonly ActionEntry[] = Object.freeze([
     ...place('notes', [
         one('smart-summarize'), one('enhance-note'), one('smart-translate'),
         many('tags', 'smart-tag', 'clear-tags'),
-        many('keep-for-later', 'quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending', 'add-to-pending-integration'),
-        many('use-what-i-kept', 'integrate-pending-content', 'resolve-pending-embeds'),
+        one('add-to-pending-integration'), one('integrate-pending-content'),
         one('digitise-image'), one('new-sketch'), one('quick-peek'), one('export-flashcards'),
         many('note-properties', 'upgrade-metadata', 'upgrade-folder-metadata'),
         one('create-bases-dashboard'),

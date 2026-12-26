@@ -250,35 +250,6 @@ describe('integrate pending content', () => {
         expect(askedNote(d)).toBe(ASKED);
         expect(at.marked).toEqual([]);
     });
-    it('resolve pending embeds: the text of the document goes into the note that was asked', async () => {
-        const asked = `${BODY}\n## Pending Integration\n\n![[a.docx]]\n`;
-        for (const turned of [false, true]) {
-            const d = desk(asked);
-            if (turned) at.wait = d.turn;
-            registerIntegrationCommands(d.plugin);
-            await d.commands.get('resolve-pending-embeds').editorCallback(d.editor, d.view);
-            untouched(d);
-            expect(pendingOf(askedNote(d))).toContain('WORDS OF THE DOCUMENT');
-            expect(askedNote(d)).toContain('My own words.');
-        }
-    });
-    const SOURCE = { type: 'web', title: 'New', date: '2026-01-01', content: 'New text', link: 'https://example.org/new' };
-    it.each([['add-to-pending-integration', SOURCE, 'New text'], ['quick-add-text-pending', 'Typed text', 'Typed text'], ['quick-add-url-pending', 'https://example.org/new', 'https://example.org/new']])('%s adds to the note its window was opened in', (id, result, text) => {
-        return (async () => {
-            for (const turned of [false, true]) {
-                const d = desk();
-                registerIntegrationCommands(d.plugin);
-                d.commands.get(id).editorCallback(d.editor, d.view);
-                if (turned) d.turn();
-                opened.at(-1).onSubmit(result);
-                await settle();
-                untouched(d);
-                expect(pendingOf(askedNote(d))).toContain(text);
-                expect(pendingOf(askedNote(d))).toContain('What the page says.');
-                expect(askedNote(d).split('## References')[1].split('## Pending')[0].includes('https://example.org/new')).toBe(false);
-            }
-        })();
-    });
 });
 
 /** Windows with an answer in them: run the button's own code on a window that belongs to the asked note. */

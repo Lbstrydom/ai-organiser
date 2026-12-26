@@ -413,9 +413,9 @@ describe('after the last review', () => {
     const starOf = (id: string): HTMLElement => rowEl(id).querySelector<HTMLElement>('.ai-organiser-command-picker-star')!;
     it('a page of choices says of what, and a star there has the whole name of its action', () => {
         openWith({}, { page: 'place:notes' });
-        rowEl('page:entry:keep-for-later').click();
-        expect(document.querySelector('.ai-organiser-picker-part-title')!.textContent).toBe(en.pluginMenu.entries['keep-for-later']);
-        expect(starOf('quick-add-url-pending').getAttribute('aria-label')).toContain(en.commands.quickAddUrlPending);
+        rowEl('page:entry:tags').click();
+        expect(document.querySelector('.ai-organiser-picker-part-title')!.textContent).toBe(en.pluginMenu.entries.tags);
+        expect(starOf('clear-tags').getAttribute('aria-label')).toContain(en.commands.clearTags);
     });
     it('the first star of all leaves the same row active, although its part has another name now', async () => {
         Platform.isPhone = true;

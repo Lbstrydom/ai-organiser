@@ -2,6 +2,7 @@
  * What an AI wrote for a note: put in that note, wherever the person is by now, and never lost when it cannot be written.
  */
 import { Notice } from 'obsidian';
+import type { Result } from '../core/result';
 import type AIOrganiserPlugin from '../main';
 import { applyNoteEdit, type EditSnapshot, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
 import { findEditorForFile } from '../services/noteEdit/noteWritePort';
@@ -77,11 +78,14 @@ export async function textOf(plugin: AIOrganiserPlugin, into: NoteTarget): Promi
 }
 
 /** Change the held note. A write that did not happen has been explained by then. */
-export async function writeInto(plugin: AIOrganiserPlugin, into: NoteTarget, steps: NoteSteps): Promise<boolean> {
+export const writeInto = async (plugin: AIOrganiserPlugin, into: NoteTarget, steps: NoteSteps): Promise<boolean> => (await writeSteps(plugin, into, steps)).ok;
+
+/** The same, with the reason. A step of the caller that refused is explained by the caller. */
+export async function writeSteps(plugin: AIOrganiserPlugin, into: NoteTarget, steps: NoteSteps): Promise<Result<void>> {
     const snap = into.snapshot();
     const recompute = steps(new NoteMutation(), snap).build();
     // Tried on the text of now: the note can have been changed between the start and the moment its tab was given another note
-    return (await applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: await textOf(plugin, into), recompute }, { review: false })).ok;
+    return applyNoteEdit(plugin, { kind: 'composite', filePath: snap.filePath, baseline: await textOf(plugin, into), recompute }, { review: false });
 }
 
 /** Write `text` in the held note, and say so with `said` (null: only when another note is in front by now). When that cannot be done the text is copied, and when that fails too it stays in a window. */

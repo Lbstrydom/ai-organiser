@@ -47,6 +47,7 @@ export class DomSetting {
             setButtonText: (t: string) => { buttonEl.textContent = t; return button; },
             onClick: (fn: () => void) => { buttonEl.addEventListener('click', fn); return button; },
             setCta: () => { buttonEl.classList.add('mod-cta'); return button; },
+            setDisabled: (d: boolean) => { buttonEl.disabled = d; return button; },
         };
         cb(button);
         return this;

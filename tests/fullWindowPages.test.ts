@@ -109,10 +109,10 @@ describe('favourites', () => {
         expect(pageRows('favourites', windowOf()).map((p) => p.title)).toEqual([w.toStartWith]);
     });
     it('their own: all of them, in their order, with the full name, also one that is off or on the computer; an unknown one is not shown', () => {
-        const seven = ['quick-add-url-pending', 'smart-tag', 'gone-in-this-version', 'kindle-sync', 'build-context-canvas', 'enhance-note', 'sweep-inbox', 'narrate-note'];
+        const seven = ['add-to-pending-integration', 'smart-tag', 'gone-in-this-version', 'kindle-sync', 'build-context-canvas', 'enhance-note', 'sweep-inbox', 'narrate-note'];
         const m = windowOf({ settings: { pickerPinnedCommandIds: seven }, isEnabled: without('kindle'), isMobile: true });
         expect(idsOf('favourites', m)).toEqual(seven.filter((id) => id !== 'gone-in-this-version'));
-        expect(namesOf('favourites', m)[0]).toBe(en.commands.quickAddUrlPending);
+        expect(namesOf('favourites', m)[0]).toBe(en.commands.addToPendingIntegration);
         for (const r of rowsOf('favourites', m)) expect(r.star).toBe(r.command.id);
         expect(rowsOf('favourites', m)[2].command.featureOff).toBe(true);
     });

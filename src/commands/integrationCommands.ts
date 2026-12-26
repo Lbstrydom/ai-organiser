@@ -3,7 +3,9 @@
  * Commands for adding content to Pending Integration and integrating it into notes
  */
 
-import { actionName } from '../core/actionRegistry';
+import { REPLACED_IDS, actionName } from '../core/actionRegistry';
+import { notPeopleFile } from '../core/peopleFiles';
+import { KeepForLaterModal } from '../ui/modals/KeepForLaterModal';
 import { Editor, Notice, Modal, App, Setting, TextAreaComponent, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
@@ -16,7 +18,7 @@ import {
 } from '../utils/noteStructure';
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, PlacementStrategy, FormatStrategy, DetailStrategy, DEFAULT_PLACEMENT_STRATEGY, DEFAULT_FORMAT_STRATEGY, DEFAULT_DETAIL_STRATEGY } from '../core/constants';
 import { getPlacementInstructions, getFormatInstructions, getDetailInstructions } from '../services/prompts/integrationPrompts';
-import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
+import { holdNote, noteOfFile } from '../services/noteEdit/applyNoteEdit';
 import { frontmatterText, mainContentText, pendingText } from '../services/noteEdit/noteMutation';
 import { entriesOf } from '../utils/keptSection';
 import { textOf, writeResult } from '../ui/resultWindow';
@@ -39,47 +41,31 @@ import { validateIntegrationOutput } from '../services/validators/integrationVal
 import { auditIntegrationWithLLM } from '../services/validators/integrationAuditor';
 import { FIXED } from '../core/fixedValues';
 
-/** Keep the marked text for later in this note, without a window. */
-export function dropSelectionToPending(plugin: AIOrganiserPlugin, editor: Editor): void {
-    const selection = editor.getSelection().trim();
-    if (!selection) {
-        new Notice(plugin.t.messages.selectTextFirst);
-        return;
-    }
-    const view = plugin.app.workspace.activeEditor;
-    const contentType = detectContentType(selection, plugin.t);
-    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    void addPendingSource(plugin, holdNote(plugin.app, view?.editor === editor ? { file: view.file ?? null, editor } : null), {
-        type: contentType.type,
-        title: contentType.title || plugin.t.messages.addedTimestamp.replace('{time}', timestamp),
-        date: getTodayDate(),
-        content: selection,
-        link: contentType.link
-    }, plugin.t.messages.selectionAddedToPending);
-}
-
-/** Keep a thing for later in the note the window was opened in. It gets into References when it was used. */
-async function addPendingSource(plugin: AIOrganiserPlugin, into: NoteTarget | null, source: PendingSource, said: string): Promise<void> {
-    if (!into) { new Notice(plugin.t.messages.openNote); return; }
-    await writeResult(plugin, into, source.content, (m) => m.addPending(source), said);
+/** The "Keep for later" window for the note in front, or the one that is given, with what is marked in it filled in. */
+export function keepForLater(plugin: AIOrganiserPlugin, view: { file: TFile | null; editor?: Editor } | null = plugin.app.workspace.activeEditor): void {
+    const front = plugin.app.workspace.getActiveFile();
+    const into = holdNote(plugin.app, view) ?? (front?.extension === 'md' && notPeopleFile(front) ? noteOfFile(front) : null);
+    new KeepForLaterModal(plugin, into, view?.editor?.getSelection().trim() ?? '').open();
 }
 
 export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
-    // Command: Add content to Pending Integration
     plugin.addCommand({
         id: 'add-to-pending-integration',
         name: actionName(plugin.t, 'add-to-pending-integration'),
-        icon: 'plus-circle',
-        editorCallback: (editor: Editor, ctx) => {
-            const into = holdNote(plugin.app, { file: ctx.file, editor });
-            const modal = new AddContentModal(plugin.app, plugin.t, (result) => {
-                if (result) {
-                    void addPendingSource(plugin, into, result, plugin.t.messages.contentAddedToPending);
-                }
-            });
-            modal.open();
-        }
+        icon: 'bookmark-plus',
+        callback: () => keepForLater(plugin)
     });
+    // The former ids stay registered, so a hotkey on one still works; they are not offered beside the one that took their place
+    for (const [id, now] of Object.entries(REPLACED_IDS)) {
+        plugin.addCommand({
+            id,
+            name: actionName(plugin.t, now),
+            checkCallback: (checking) => {
+                if (!checking) (plugin.app as unknown as { commands: { executeCommandById(id: string): boolean } }).commands.executeCommandById(`ai-organiser:${now}`);
+                return !checking;
+            }
+        });
+    }
 
     // Command: Integrate pending content
     plugin.addCommand({
@@ -281,74 +267,6 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
             modal.open();
         }
     });
-
-    // Command: Resolve pending embeds
-    plugin.addCommand({
-        id: 'resolve-pending-embeds',
-        name: actionName(plugin.t, 'resolve-pending-embeds'),
-        icon: 'scan-text',
-        editorCallback: async (editor: Editor, ctx) => {
-            await resolvePendingEmbeds(plugin, holdNote(plugin.app, { file: ctx.file, editor }));
-        }
-    });
-
-    // Command: Quick add text to pending
-    plugin.addCommand({
-        id: 'quick-add-text-pending',
-        name: actionName(plugin.t, 'quick-add-text-pending'),
-        icon: 'text',
-        editorCallback: (editor: Editor, ctx) => {
-            const into = holdNote(plugin.app, { file: ctx.file, editor });
-            const modal = new QuickTextModal(plugin.app, plugin.t, (text) => {
-                if (text) {
-                    // Simple format - just number and content
-                    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                    const source: PendingSource = {
-                        type: 'manual',
-                        title: plugin.t.messages.addedTimestamp.replace('{time}', timestamp),
-                        date: getTodayDate(),
-                        content: text
-                    };
-                    void addPendingSource(plugin, into, source, plugin.t.messages.contentAddedToPending);
-                }
-            });
-            modal.open();
-        }
-    });
-
-    // Command: Quick add URL to pending
-    plugin.addCommand({
-        id: 'quick-add-url-pending',
-        name: actionName(plugin.t, 'quick-add-url-pending'),
-        icon: 'link',
-        editorCallback: (editor: Editor, ctx) => {
-            const into = holdNote(plugin.app, { file: ctx.file, editor });
-            const modal = new QuickUrlModal(plugin.app, plugin.t, (url) => {
-                if (url) {
-                    const defaultTitle = getDefaultSourceTitle(plugin.t, 'web');
-                    const source: PendingSource = {
-                        type: 'web',
-                        title: defaultTitle,
-                        date: getTodayDate(),
-                        content: url,  // Just the URL - AI will handle during integration
-                        link: url
-                    };
-                    void addPendingSource(plugin, into, source, plugin.t.messages.urlAddedToPending);
-                }
-            });
-            modal.open();
-        }
-    });
-
-    // Command: Drop selection to pending (no modal, instant)
-    plugin.addCommand({
-        id: 'drop-selection-pending',
-        name: actionName(plugin.t, 'drop-selection-pending'),
-        icon: 'arrow-down-to-line',
-        editorCallback: (editor: Editor) => {
-            dropSelectionToPending(plugin, editor);
-        }
-    });
 }
 
 export interface ContentResolutionResult {
@@ -536,144 +454,6 @@ export function truncatePendingContentForIntegration(
         wasTruncated: false,
         availableForPending
     };
-}
-
-function getDefaultSourceTitle(t: Translations, type: NoteSourceType): string {
-    const typeLabels = t.modals.addContent.types as Record<NoteSourceType, string>;
-    return typeLabels[type] || t.modals.addContent.defaultTitle;
-}
-
-async function resolvePendingEmbeds(plugin: AIOrganiserPlugin, into: NoteTarget | null): Promise<void> {
-    const t = plugin.t.integration;
-    const pendingContent = into ? pendingText(into.snapshot().baseline) : '';
-
-    if (!into || !pendingContent) {
-        new Notice(t.noEmbedsToResolve);
-        return;
-    }
-
-    const detected = detectEmbeddedContent(plugin.app, pendingContent, into.file);
-    const extractable = detected.items.filter(item => item.type === 'document' || item.type === 'pdf');
-
-    if (extractable.length === 0) {
-        new Notice(t.noEmbedsToResolve);
-        return;
-    }
-
-    const typeCounts: Record<string, number> = {};
-    for (const item of extractable) {
-        typeCounts[item.type] = (typeCounts[item.type] || 0) + 1;
-    }
-    const typesSummary = Object.entries(typeCounts)
-        .map(([type, count]) => `${count} ${type}`)
-        .join(', ');
-
-    const foundMessage = t.embedsFound
-        .replace('{count}', String(extractable.length))
-        .replace('{types}', typesSummary);
-    const confirmMessage = t.resolveConfirm;
-
-    const proceed = await plugin.showConfirmationDialog(`${foundMessage}\n\n${confirmMessage}`);
-    if (!proceed) {
-        return;
-    }
-
-    const documentService = new DocumentExtractionService(plugin.app);
-    let updatedContent = pendingContent;
-    let resolvedCount = 0;
-
-    for (const item of extractable) {
-        const result = await extractPendingEmbedText(plugin, documentService, item);
-        if (result.success && result.text) {
-            const replacement = `\n\n### Extracted: ${item.displayName}\n\n${result.text}\n`;
-            updatedContent = updatedContent.split(item.originalText).join(replacement);
-            resolvedCount++;
-        }
-    }
-
-    const said = t.resolveSuccess.replace('{count}', String(resolvedCount));
-    if (resolvedCount === 0) new Notice(said);
-    else await writeResult(plugin, into, updatedContent, (m) => m.transform((c) => c.replace(pendingContent, () => updatedContent.trim())), said);
-}
-
-async function extractPendingEmbedText(
-    plugin: AIOrganiserPlugin,
-    documentService: DocumentExtractionService,
-    item: DetectedContent
-): Promise<{ success: boolean; text?: string; error?: string }> {
-    if (item.isExternal) {
-        if (item.type === 'document') {
-            return await documentService.extractFromUrl(item.url);
-        }
-        return { success: false, error: 'External PDFs are not supported' };
-    }
-
-    let file = item.resolvedFile;
-    if (!file) {
-        const abstractFile = plugin.app.vault.getAbstractFileByPath(item.url);
-        if (abstractFile instanceof TFile) {
-            file = abstractFile;
-        }
-    }
-
-    if (!file) {
-        return { success: false, error: 'File not found' };
-    }
-
-    return await documentService.extractText(file);
-}
-
-/**
- * Detect content type from text
- */
-function detectContentType(text: string, t: Translations): {
-    type: NoteSourceType;
-    title?: string;
-    link?: string;
-    isInternal?: boolean;
-} {
-    const trimmed = text.trim();
-
-    // Check for URL
-    const urlMatch = trimmed.match(/^(https?:\/\/[^\s]+)$/);
-    if (urlMatch) {
-        // Check if it's YouTube
-        if (trimmed.includes('youtube.com') || trimmed.includes('youtu.be')) {
-            return { type: 'youtube', title: getDefaultSourceTitle(t, 'youtube'), link: trimmed, isInternal: false };
-        }
-        return { type: 'web', title: getDefaultSourceTitle(t, 'web'), link: trimmed, isInternal: false };
-    }
-
-    // Check for wikilink [[...]]
-    const wikilinkMatch = trimmed.match(/^\[\[([^\]]+)\]\]$/);
-    if (wikilinkMatch) {
-        return { type: 'note', title: wikilinkMatch[1], link: wikilinkMatch[1], isInternal: true };
-    }
-
-    // Check for embed ![[...]]
-    const embedMatch = trimmed.match(/^!\[\[([^\]]+)\]\]$/);
-    if (embedMatch) {
-        const filename = embedMatch[1];
-        const ext = filename.split('.').pop()?.toLowerCase();
-        const extWithDot = ext ? `.${ext}` : '';
-
-        if (IMAGE_EXTENSIONS.includes(extWithDot)) {
-            return { type: 'image', title: filename, link: filename, isInternal: true };
-        }
-        if (extWithDot === '.pdf') {
-            return { type: 'pdf', title: filename, link: filename, isInternal: true };
-        }
-        if (VIDEO_EXTENSIONS.includes(extWithDot)) {
-            return { type: 'video', title: filename, link: filename, isInternal: true };
-        }
-        if (AUDIO_EXTENSIONS.includes(extWithDot)) {
-            return { type: 'audio', title: filename, link: filename, isInternal: true };
-        }
-        return { type: 'note', title: filename, link: filename, isInternal: true };
-    }
-
-    // Default: plain text/manual notes
-    return { type: 'manual' };
 }
 
 /**
@@ -887,227 +667,6 @@ class IntegrationConfirmModal extends Modal {
                 label.textContent = this.selectedPersona.name;
             }
         }
-    }
-
-    onClose() {
-        this.contentEl.empty();
-    }
-}
-
-/**
- * Modal for adding content to Pending Integration
- */
-class AddContentModal extends Modal {
-    private result: PendingSource | null = null;
-    private onSubmit: (result: PendingSource | null) => void;
-    private t: Translations;
-
-    constructor(app: App, t: Translations, onSubmit: (result: PendingSource | null) => void) {
-        super(app);
-        this.t = t;
-        this.onSubmit = onSubmit;
-    }
-
-    onOpen() {
-        const { contentEl } = this;
-        contentEl.empty();
-
-        contentEl.createEl('h2', { text: this.t.modals.addContent.title });
-
-        let selectedType: NoteSourceType = 'manual';
-        let title = '';
-        let link = '';
-        let content = '';
-
-        // Source type dropdown
-        new Setting(contentEl)
-            .setName(this.t.modals.addContent.sourceType)
-            .addDropdown(dropdown => {
-                dropdown
-                    .addOption('manual', this.t.modals.addContent.types.manual)
-                    .addOption('web', this.t.modals.addContent.types.web)
-                    .addOption('youtube', this.t.modals.addContent.types.youtube)
-                    .addOption('audio', this.t.modals.addContent.types.audio)
-                    .addOption('pdf', this.t.modals.addContent.types.pdf)
-                    .addOption('image', this.t.modals.addContent.types.image)
-                    .addOption('note', this.t.modals.addContent.types.note)
-                    .setValue('manual')
-                    .onChange(value => {
-                        selectedType = value as NoteSourceType;
-                    });
-            });
-
-        // Title
-        new Setting(contentEl)
-            .setName(this.t.modals.addContent.sourceTitle)
-            .setDesc(this.t.modals.addContent.sourceTitleDesc)
-            .addText(text => {
-                text
-                    .setPlaceholder(this.t.modals.addContent.sourceTitlePlaceholder)
-                    .onChange(value => {
-                        title = value;
-                    });
-            });
-
-        // Link (optional)
-        new Setting(contentEl)
-            .setName(this.t.modals.addContent.sourceLink)
-            .setDesc(this.t.modals.addContent.sourceLinkDesc)
-            .addText(text => {
-                text
-                    .setPlaceholder(this.t.modals.addContent.sourceLinkPlaceholder)
-                    .onChange(value => {
-                        link = value;
-                    });
-            });
-
-        // Content
-        const contentSetting = new Setting(contentEl)
-            .setName(this.t.modals.addContent.content)
-            .setDesc(this.t.modals.addContent.contentDesc);
-
-        const textArea = new TextAreaComponent(contentSetting.controlEl);
-        textArea
-            .setPlaceholder(this.t.modals.addContent.contentPlaceholder)
-            .onChange(value => {
-                content = value;
-            });
-        textArea.inputEl.rows = 10;
-        textArea.inputEl.addClass('ai-organiser-w-full');
-
-        // Buttons
-        new Setting(contentEl)
-            .addButton(btn => btn
-                .setButtonText(this.t.modals.cancel)
-                .onClick(() => {
-                    this.close();
-                }))
-            .addButton(btn => btn
-                .setButtonText(this.t.modals.addContent.add)
-                .setCta()
-                .onClick(() => {
-                    if (!content.trim()) {
-                        new Notice(this.t.messages.contentRequired);
-                        return;
-                    }
-
-                    this.result = {
-                        type: selectedType,
-                        title: title || getDefaultSourceTitle(this.t, selectedType),
-                        date: getTodayDate(),
-                        content: content.trim(),
-                        link: link || undefined
-                    };
-                    this.close();
-                }));
-    }
-
-    onClose() {
-        this.onSubmit(this.result);
-        this.contentEl.empty();
-    }
-}
-
-/**
- * Quick modal for adding text - simplified single textarea
- */
-class QuickTextModal extends Modal {
-    private onSubmit: (text: string) => void;
-    private t: Translations;
-
-    constructor(app: App, t: Translations, onSubmit: (text: string) => void) {
-        super(app);
-        this.t = t;
-        this.onSubmit = onSubmit;
-    }
-
-    onOpen() {
-        const { contentEl } = this;
-        contentEl.empty();
-
-        contentEl.createEl('h2', { text: this.t.modals.quickAddText.title });
-        contentEl.createEl('p', {
-            text: this.t.modals.quickAddText.description,
-            cls: 'setting-item-description'
-        });
-
-        let text = '';
-
-        const textArea = new TextAreaComponent(contentEl);
-        textArea
-            .setPlaceholder(this.t.modals.quickAddText.placeholder)
-            .onChange(value => { text = value; });
-        textArea.inputEl.rows = 10;
-        textArea.inputEl.addClass('ai-organiser-w-full');
-        textArea.inputEl.addClass('ai-organiser-mb-1em');
-
-        new Setting(contentEl)
-            .addButton(btn => btn
-                .setButtonText(this.t.modals.cancel)
-                .onClick(() => this.close()))
-            .addButton(btn => btn
-                .setButtonText(this.t.modals.addContent.add)
-                .setCta()
-                .onClick(() => {
-                    if (text.trim()) {
-                        this.onSubmit(text.trim());
-                    }
-                    this.close();
-                }));
-    }
-
-    onClose() {
-        this.contentEl.empty();
-    }
-}
-
-/**
- * Quick modal for adding URL - simplified
- */
-class QuickUrlModal extends Modal {
-    private onSubmit: (url: string) => void;
-    private t: Translations;
-
-    constructor(app: App, t: Translations, onSubmit: (url: string) => void) {
-        super(app);
-        this.t = t;
-        this.onSubmit = onSubmit;
-    }
-
-    onOpen() {
-        const { contentEl } = this;
-        contentEl.empty();
-
-        contentEl.createEl('h2', { text: this.t.modals.quickAddUrl.title });
-        contentEl.createEl('p', {
-            text: this.t.modals.quickAddUrl.description,
-            cls: 'setting-item-description'
-        });
-
-        let url = '';
-
-        new Setting(contentEl)
-            .setName(this.t.modals.quickAddUrl.urlLabel)
-            .addText(input => {
-                input
-                    .setPlaceholder(this.t.modals.quickAddUrl.urlPlaceholder)
-                    .onChange(value => { url = value; });
-                input.inputEl.addClass('ai-organiser-w-full');
-            });
-
-        new Setting(contentEl)
-            .addButton(btn => btn
-                .setButtonText(this.t.modals.cancel)
-                .onClick(() => this.close()))
-            .addButton(btn => btn
-                .setButtonText(this.t.modals.addContent.add)
-                .setCta()
-                .onClick(() => {
-                    if (url.trim()) {
-                        this.onSubmit(url.trim());
-                    }
-                    this.close();
-                }));
     }
 
     onClose() {

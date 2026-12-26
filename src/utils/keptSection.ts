@@ -37,6 +37,9 @@ export interface OwnSection {
     readonly asWritten: boolean;
 }
 
+/** Whether the words of a heading of level 2 are one of the names of the kept section. */
+export const isKeptHeading = (words: string): boolean => NAMES[1][1].test(`## ${words}`);
+
 const blank = (l: Line | undefined): boolean => l === undefined || l.text.trim() === '';
 const isDivider = (l: Line | undefined): boolean => l !== undefined && !l.code && l.text.trim() === '---';
 const levelOf = (l: Line): number => (l.code ? 0 : /^ {0,3}(#{1,6})(?:\s|$)/.exec(l.text)?.[1].length ?? 0);

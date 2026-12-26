@@ -2,7 +2,7 @@
  * Context Menu Handler
  * Centralized right-click context menu registration for all plugin items.
  * Contributes the editor's right-click items to the one AI Organiser section
- * (src/ui/pluginMenu.ts): selection items (Highlight, Ask AI, Translate, Send selection to pending) and
+ * (src/ui/pluginMenu.ts): selection items (Highlight, Ask AI, Translate, Keep for later) and
  * cursor items (Digitise on an image line, Edit diagram in a mermaid fence, Quick peek on a source).
  */
 
@@ -13,7 +13,7 @@ import { HighlightColorModal, NO_HIGHLIGHT } from '../ui/modals/HighlightColorMo
 import { holdSelection, stripExistingHighlight } from '../commands/highlightCommands';
 import { translateSelectionFromMenu } from '../commands/translateCommands';
 import { openChatWithSelection } from '../commands/chatCommands';
-import { dropSelectionToPending } from '../commands/integrationCommands';
+import { keepForLater } from '../commands/integrationCommands';
 import { quickPeekFromSelection } from '../commands/quickPeekCommands';
 import { digitiseClickedImage, linesEmbedding } from '../commands/digitisationCommands';
 import { cursorInsideMermaidFence } from '../utils/mermaidUtils';
@@ -95,7 +95,7 @@ export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, f
             out.push({ id: 'translate-selection', title: t.contextMenu.translate || 'Translate', icon: 'languages', run: () => { translateSelectionFromMenu(plugin, editor); } });
         }
         if (isFeatureEnabled(plugin.settings, 'smart-note')) {
-            out.push({ id: 'drop-selection-pending', title: t.contextMenu.addToPending || 'Send selection to pending', icon: 'inbox', run: () => { dropSelectionToPending(plugin, editor); } });
+            out.push({ id: 'add-to-pending-integration', title: t.contextMenu.addToPending, icon: 'bookmark-plus', run: () => keepForLater(plugin, { file, editor }) });
         }
     }
     if (cursorOnImageEmbed(editor) && isFeatureEnabled(plugin.settings, 'digitisation')) {

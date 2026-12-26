@@ -177,6 +177,18 @@ export interface PendingSource {
 /** An address on its own, as a thing to keep. */
 export const addressSource = (url: string): PendingSource => ({ type: detectSourceTypeFromLink(url), title: extractTitleFromUrl(url), date: getTodayDate(), content: '', link: url });
 
+/** What a person typed, marked or pasted, as a thing to keep. One address, titled link or file on its own is a source with a name; everything else is a text. */
+export function sourceOfTyped(typed: string, title: string): PendingSource {
+    const text = typed.trim();
+    const address = /^<?(https?:\/\/[^\s<>]+)>?$/i.exec(text)?.[1];
+    if (address) return addressSource(address);
+    const named = /^\[([^\]\n]+)\]\(<?(https?:\/\/[^\s<>]+?)>?\)$/i.exec(text);
+    if (named) return { ...addressSource(named[2]), title: named[1].trim() };
+    const file = /^!?\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]$/.exec(text);
+    if (file) return { type: detectSourceTypeFromLink(file[1]), title: (file[2] ?? file[1]).trim(), date: getTodayDate(), content: '', link: file[1].trim() };
+    return { type: 'manual', title, date: getTodayDate(), content: text };
+}
+
 /** The one way a kept thing is written; its own headings go below the entry's. */
 export function formatPendingContent(source: PendingSource): string {
     const dateStr = source.date ? ` (${source.date})` : '';
