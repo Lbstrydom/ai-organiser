@@ -2,7 +2,7 @@
  * What an AI wrote for a note: put in that note, wherever the person is by now, and never lost when it cannot be written.
  */
 import { Notice } from 'obsidian';
-import type { Result } from '../core/result';
+import { err, ok, type Result } from '../core/result';
 import type AIOrganiserPlugin from '../main';
 import { applyNoteEdit, type EditSnapshot, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
 import { findEditorForFile } from '../services/noteEdit/noteWritePort';
@@ -67,14 +67,20 @@ export function writtenIn(plugin: AIOrganiserPlugin, into: NoteTarget, said: str
     return plugin.app.workspace.getActiveFile() === into.file ? said : plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename);
 }
 
-/** The held note's text as it is now, wherever it is open. As it was at the start when it can no longer be read. */
-export async function textOf(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<string> {
+/** The held note's text as it is now, wherever it is open. */
+export async function readNote(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<Result<string>> {
     try {
-        return into.openText() ?? findEditorForFile(plugin.app, into.file)?.getValue() ?? await plugin.app.vault.read(into.file);
+        return ok(into.openText() ?? findEditorForFile(plugin.app, into.file)?.getValue() ?? await plugin.app.vault.read(into.file));
     } catch (e) {
-        logger.warn('NoteEdit', 'Could not read the note, its text at the start is used', e);
-        return into.snapshot().baseline;
+        logger.warn('NoteEdit', 'Could not read the note', e);
+        return err('note-unreadable');
     }
+}
+
+/** The same; as it was at the start when it can no longer be read. */
+export async function textOf(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<string> {
+    const now = await readNote(plugin, into);
+    return now.ok ? now.value : into.snapshot().baseline;
 }
 
 /** Change the held note. A write that did not happen has been explained by then. */

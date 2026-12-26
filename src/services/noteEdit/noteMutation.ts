@@ -13,7 +13,7 @@
 import { Result, ok, err } from '../../core/result';
 import { standaloneBlock } from '../../utils/blockInsert';
 import { addressSource, formatPendingContent, formatSourceReference, sourcesOfEntry, stripTrailingSections, type PendingSource, type SourceReference } from '../../utils/noteStructure';
-import { dropEmptyOwn, entriesOf, mainEnd, putInto, sectionText, takeOut, withNextStep } from '../../utils/keptSection';
+import { addBelow, dropEmptyOwn, entriesOf, mainEnd, putInto, sectionText, takeOut, withNextStep } from '../../utils/keptSection';
 import { findAppendSectionOffset } from '../../utils/editorUtils';
 import { removeProcessedSources } from '../../utils/sourceDetection';
 import type { ApplyOutcome } from './noteWritePort';
@@ -269,6 +269,12 @@ export class NoteMutation {
             for (const s of sources) if (!namesLink(sectionText(content, 'references'), s)) content = addReferenceText(content, s);
             return ok({ content });
         });
+        return this;
+    }
+
+    /** Put texts between the person's blocks, each below the block with its words. Refused when one of the places is not there any more. */
+    addBelow(additions: readonly { readonly after: string | null; readonly text: string }[]): this {
+        this.steps.push((c) => { const r = addBelow(c, additions); return r.ok ? ok({ content: r.value }) : r; });
         return this;
     }
 

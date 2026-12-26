@@ -187,7 +187,7 @@ it('puts a reference in the section, above what is kept', () => {
 
 describe('an underlined heading', () => {
     const NOTE = (line: string) => `Mine.\n\n---\n\n## Kept for later\n\n### Source: A (2026-01-01)\n\nTheirs.\n\nMy own\nview\n${line}\n\nWood is best.\n`;
-    it.each(['===', '----'])('%s ends the kept section, so the text under it stays the person\'s', (line) => {
+    it.each(['===', '----', '-'])('%s ends the kept section, so the text under it stays the person\'s', (line) => {
         for (const [, x] of both(NOTE(line))) {
             const own = x.slice(x.indexOf('My own'));
             expect(withoutKept(x)).toBe(`${x.slice(0, x.indexOf('---'))}${own}`);

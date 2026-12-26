@@ -12,7 +12,7 @@ vi.mock('../src/ui/modals/ReviewEditsModal', () => ({ ReviewEditsModal: class { 
 vi.mock('../src/ui/modals/SummaryResultModal', () => ({ SummaryResultModal: class { constructor(_a: unknown, _p: unknown, readonly text: string, private readonly done: (a: string) => void) {} open() { at.given.kept = this.text; this.done(say('kept')); } } }));
 vi.mock('../src/ui/modals/MermaidDiagramModal', () => ({ MermaidDiagramModal: class { constructor(_a: unknown, _t: unknown, done: unknown) { at.given.diagram = done; } open() { /* the test submits */ } } }));
 vi.mock('../src/services/llmFacade', async (real) => ({ ...(await real<object>()), pluginContext: (p: { settings: unknown }) => ({ settings: p.settings }), summarizeText: async () => { at.wait(); return { success: true, content: at.answer }; } }));
-vi.mock('../src/services/progress', () => ({ withProgress: async (_o: unknown, work: (r: unknown) => unknown) => ({ ok: true, value: await work({ setPhase: () => undefined, dispose: () => undefined }) }) }));
+vi.mock('../src/services/progress', () => ({ withProgressResult: (_o: unknown, work: (r: unknown) => unknown) => work({ setPhase: () => undefined }), withProgress: async (_o: unknown, work: (r: unknown) => unknown) => ({ ok: true, value: await work({ setPhase: () => undefined, dispose: () => undefined }) }) }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true, resetPrivacyNotice: () => undefined }));
 vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: async (...a: any[]) => { at.marked.push(a); return true; } }));
 vi.mock('../src/services/documentExtractionService', () => ({ DocumentExtractionService: class { extractText = async () => { at.wait(); return { success: true, text: 'WORDS OF THE DOCUMENT' }; }; } }));
@@ -167,9 +167,10 @@ describe('improve note', () => {
 /** Integrate pending content, with the choices of its window. */
 async function integrate(d: Desk, placement: string, before = () => { /* confirmed at once */ }) {
     registerIntegrationCommands(d.plugin);
-    await d.commands.get('integrate-pending-content').editorCallback(d.editor, d.view);
+    d.commands.get('integrate-pending-content').callback();
+    await settle();
     before();
-    opened.at(-1).onConfirm({ id: 'p' }, placement, 'prose', 'full', true);
+    opened.at(-1).then.go({ off: new Set(), placement, format: 'prose', detail: 'full', persona: { id: 'p' }, tags: true });
     await settle();
 }
 /** What is kept in the note; the heading goes with the last kept thing. */

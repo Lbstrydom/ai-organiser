@@ -5,7 +5,7 @@ import { nextStepOf } from '../../utils/keptSection';
 import { sourceOfTyped } from '../../utils/noteStructure';
 import { listen } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
-import { textOf, writeSteps } from '../resultWindow';
+import { readNote, writeSteps } from '../resultWindow';
 import { KeepTargetPicker } from './KeepTargetPicker';
 
 /**
@@ -79,10 +79,11 @@ export class KeepForLaterModal extends Modal {
     private async look(): Promise<void> {
         const turn = ++this.looked;
         const { into } = this;
-        const step = into && this.step.checked ? nextStepOf(await textOf(this.plugin, into)) : null;
+        const text = into && this.step.checked ? await readNote(this.plugin, into) : null;
         if (turn !== this.looked) return;
-        this.shown = step;
+        this.shown = text?.ok ? nextStepOf(text.value) : null;
         this.draw();
+        if (text && !text.ok) this.say(this.plugin.t.messages.noteUnreadable);
     }
 
     private choose(file: TFile): void {
@@ -115,7 +116,9 @@ export class KeepForLaterModal extends Modal {
         if (!into) { this.say(t.chooseFirst); return; }
         const asStep = this.step.checked;
         if (asStep && text.includes('\n')) { this.say(t.oneLine); this.field.focus(); return; }
+        // Nothing more can be typed or chosen now: the window closes with what is being written
         this.busy = true;
+        this.contentEl.toggleAttribute('inert', true);
         this.keep.setDisabled(true);
         try {
             const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -128,8 +131,11 @@ export class KeepForLaterModal extends Modal {
             }
             if (done.error === 'next-step-changed') await this.look();
             this.say(done.error === 'next-step-changed' ? t.stepChanged : t.notSaved);
+            this.contentEl.toggleAttribute('inert', false);
+            this.field.focus();
         } finally {
             this.busy = false;
+            this.contentEl.toggleAttribute('inert', false);
             this.keep.setDisabled(false);
         }
     }

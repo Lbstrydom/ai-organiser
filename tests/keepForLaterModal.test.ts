@@ -183,6 +183,27 @@ describe('another note', () => {
     });
 });
 
+it('while it is written nothing more can be typed or chosen, and a note that cannot be read is said to be so', async () => {
+    const d = desk();
+    let go = () => { /* set below */ };
+    d.plugin.app.vault.process.mockImplementation(() => new Promise((_r, no) => { go = () => no(new Error('disk')); }));
+    d.open();
+    button(t.anotherNote).click();
+    seen.pickers[0].onChooseItem(d.files.other);
+    type('Slow.');
+    button(t.keep).click();
+    await settle();
+    const content = document.querySelector('textarea')!.parentElement!;
+    expect(content.hasAttribute('inert')).toBe(true);
+    go();
+    await settle();
+    expect(content.hasAttribute('inert')).toBe(false);
+    expect(field().value).toBe('Slow.');
+    d.plugin.app.vault.read = async () => { throw new Error('gone'); };
+    await setStep();
+    expect(problem()).toBe(en.messages.noteUnreadable);
+});
+
 describe('this is my next step', () => {
     it('writes one line under the title, and nothing else', async () => {
         const d = desk();
@@ -234,19 +255,16 @@ describe('this is my next step', () => {
 });
 
 describe('the former commands', () => {
-    it('are there for a hotkey, run the one that took their place, and are not offered beside it', () => {
-        const d = desk();
-        const run = vi.fn();
-        d.plugin.app.commands = { executeCommandById: run };
+    it.each(Object.entries(REPLACED_IDS))('%s is there for a hotkey, opens the window of %s, and is not offered beside it', async (id, now) => {
+        const d = desk(`${NOTE}\n---\n\n## Kept for later\n\nA thing.\n`);
+        Object.assign(d.plugin.configService, { getPersonas: async () => [], getDefaultPersona: async () => ({ id: 'p', name: 'P' }) });
         registerIntegrationCommands(d.plugin);
-        for (const [id, now] of Object.entries(REPLACED_IDS)) {
-            const c = d.commands.get(id);
-            expect(c.checkCallback(true), id).toBe(false);
-            expect(run).not.toHaveBeenCalled();
-            c.checkCallback(false);
-            expect(run).toHaveBeenLastCalledWith(`ai-organiser:${now}`);
-            run.mockClear();
-        }
+        const c = d.commands.get(id);
+        expect(c.checkCallback(true)).toBe(false);
+        expect(document.body.children).toHaveLength(0);
+        c.checkCallback(false);
+        await settle();
+        expect(document.querySelector('[data-title]')!.getAttribute('data-title')).toBe(now === 'integrate-pending-content' ? en.modals.workIn.title : t.title);
     });
     it('a favourite of one is a favourite of the one that took its place, once', () => {
         expect(favouriteIds({ pickerPinnedCommandIds: ['quick-add-url-pending', 'smart-tag', 'quick-add-text-pending', 'resolve-pending-embeds'] })).toEqual(['add-to-pending-integration', 'smart-tag', 'integrate-pending-content']);

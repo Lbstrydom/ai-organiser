@@ -79,6 +79,9 @@ export function detectEmbeddedContent(app: App, content: string, currentFile?: T
     };
 }
 
+/** One link that is known already: an address, or the path of a file. */
+export const detectLink = (app: App, link: string, title: string, currentFile?: TFile): DetectedContent => createContentItem(app, link, title, link, 1, false, currentFile);
+
 /**
  * Detect embedded content with ![alt](url) or ![[file]] syntax
  */

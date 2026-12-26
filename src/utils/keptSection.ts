@@ -51,14 +51,17 @@ const endsSection = (l: Line): boolean => [1, 2].includes(levelOf(l)) || kindOf(
 /** The headings: with # in front, or underlined with = or -. A line --- right above one of the plugin's headings is a divider, also below a text. */
 function withLevels(lines: readonly RawLine[]): Line[] {
     const out: Line[] = lines.map((l) => ({ ...l, level: hashes(l), span: 1 }));
+    /** For each line the next one that is not blank. */
+    const nextFilled: (Line | undefined)[] = [];
+    for (let i = out.length - 1, next: Line | undefined; i >= 0; i--) { nextFilled[i] = next; if (!blank(out[i])) next = out[i]; }
     out.forEach((l, i) => {
-        const under = l.code ? undefined : /^ {0,3}(?:(=+)|-{2,})\s*$/.exec(l.text);
+        const under = l.code ? undefined : /^ {0,3}(?:(=+)|-+)\s*$/.exec(l.text);
         if (!under) return;
         let first = i;
         while (first > 0 && !blank(out[first - 1]) && !out[first - 1].code && out[first - 1].level === 0 && !isDivider(out[first - 1])) first--;
         if (first === i || /^\s*(?:[-*+>|]|\d{1,9}[.)]\s)|^ {4}/.test(out[first].text)) return;
         if (!under[1]) {
-            const next = out.slice(i + 1).find((n) => !blank(n));
+            const next = nextFilled[i];
             if (next && kindOf(next)) return;
         }
         out[first] = { ...out[first], level: under[1] ? 1 : 2, span: i - first + 1 };
@@ -289,6 +292,69 @@ export function putInto(text: string, kind: OwnKind, block: string): string {
     const section = `---${eol}${eol}${heading}${eol}${kind === 'kept' ? eol : ''}${block}`;
     // On the first line of a note a divider would open properties
     return between(at === 0 || text.slice(0, at).trim() === '' ? eol + text : text, at === 0 || text.slice(0, at).trim() === '' ? at + eol.length : at, section);
+}
+
+// ── Adding between the person's own blocks ───────────────────────────────────────────────────────────────────
+
+const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/;
+
+/** The line below the block (paragraph, heading, whole list, table, quote or code block) that holds these words; null when they do not stand exactly once in the main part. */
+function lineBelow(text: string, { lines, body }: Scan, words: string): number | null {
+    const parts = words.trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return null;
+    const from = offset(lines, body, text), end = mainEnd(text)?.at ?? text.length;
+    const found = [...text.slice(from, Math.max(from, end)).matchAll(new RegExp(parts.map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('\\s+'), 'g'))];
+    if (found.length !== 1) return null;
+    const last = from + found[0].index + found[0][0].length - 1;
+    const at = lines.findIndex((l) => l.end > last);
+    const limit = lines.findIndex((l) => l.start >= end), stop = limit === -1 ? lines.length : limit;
+    for (let h = at; h >= body && h > at - 9; h--) if (lines[h].level > 0 && h + lines[h].span > at) return h + lines[h].span;
+    const filled = (i: number): boolean => i >= body && i < stop && (lines[i].code || !blank(lines[i])) && !isDivider(lines[i]) && lines[i].level === 0;
+    const inside = (i: number): boolean => filled(i) && (LIST_ITEM.test(lines[i].text) || /^(?: {2}|\t)/.test(lines[i].text));
+    const past = (i: number, step: 1 | -1): number => { while (i >= body && i < stop && !lines[i].code && blank(lines[i])) i += step; return i; };
+    let top = at;
+    for (;;) {
+        while (filled(top - 1)) top--;
+        const above = past(top - 1, -1);
+        if (LIST_ITEM.test(lines[top].text) || !inside(top) || !filled(above)) break;
+        top = above;
+    }
+    const list = LIST_ITEM.test(lines[top].text) && !lines[top].code;
+    let bottom = at;
+    for (;;) {
+        while (filled(bottom + 1)) bottom++;
+        const below = past(bottom + 1, 1);
+        if (!list || !inside(below)) return bottom + 1;
+        bottom = below;
+    }
+}
+
+/** Whether these words show one place in the main part of a note. */
+export const hasPlace = (text: string, words: string): boolean => lineBelow(text, scan(text), words) !== null;
+
+/** Put texts between the blocks of a note: each below the block with its words, or at the end of the main part. A place that is not there any more refuses them all. */
+export function addBelow(text: string, additions: readonly { readonly after: string | null; readonly text: string }[]): Result<string> {
+    const now = scan(text);
+    const own = mainEnd(text);
+    const end = own?.at ?? text.length;
+    const places = new Map<number, string[]>();
+    const atEnd: string[] = [];
+    for (const a of additions) {
+        const line = a.after === null ? undefined : lineBelow(text, now, a.after);
+        if (line === null) return err('place-moved');
+        // A code block the note leaves open goes on to the end
+        const at = line === undefined || (now.openFence !== -1 && line > now.openFence) ? end : offset(now.lines, line, text);
+        if (at >= end) atEnd.push(a.text);
+        else places.set(at, [...places.get(at) ?? [], a.text]);
+    }
+    if (atEnd.length) {
+        const closer = own ? '' : closerOf(now.lines[now.openFence]?.text);
+        const eol = eolOf(text);
+        const head = closer ? `${text}${text.endsWith('\n') ? '' : eol}${closer}${eol}` : text;
+        text = between(head, closer ? head.length : end, atEnd.join('\n\n'));
+    }
+    for (const [at, texts] of [...places].sort(([a], [b]) => b - a)) text = between(text, at, texts.join('\n\n'));
+    return ok(text);
 }
 
 /** A kept text, so that it cannot end its entry or its section: its headings go below level 3, and a fence it leaves open is closed. */

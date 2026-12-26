@@ -1608,17 +1608,10 @@ export interface Translations {
         findingRelatedNotesDetailed: string;
         insertedRelatedNotes: string;
         // Integration messages
-        noPendingContentToIntegrate: string;
+        noteUnreadable: string;
         noMainContentToIntegrateInto: string;
         textBelowKept: string;
         integratingContent: string;
-        integratingContentFailed: string;
-        contentIntegratedSuccessfully: string;
-        integrationResolvingContent: string;
-        integrationResolvingProgress: string;
-        integrationResolutionComplete: string;
-        integrationAudioKeyMissing: string;
-        integrationContentTruncated: string;
         integrationValidationWarnings: string;
         minutesValidationWarnings: string;
         auditFlaggedIntegration: string;
@@ -2384,31 +2377,70 @@ export interface Translations {
             openFolderButton: string;
         };
         keepForLater: Record<'title' | 'text' | 'placeholder' | 'chooseFile' | 'findFile' | 'nextStep' | 'oldStep' | 'goesTo' | 'goesToTop' | 'noNote' | 'anotherNote' | 'findNote' | 'keep' | 'saved' | 'savedTop' | 'empty' | 'chooseFirst' | 'oneLine' | 'stepChanged' | 'notSaved', string>;
-        integrationConfirm: {
+        workIn: {
             title: string;
-            description: string;
-            personaLabel: string;
-            confirmButton: string;
-            placementLabel: string;
-            placementDesc: string;
-            placementCursor: string;
-            placementAppend: string;
-            placementCallout: string;
-            placementMerge: string;
-            placementMergeWarn: string;
-            formatLabel: string;
-            formatDesc: string;
-            formatProse: string;
-            formatBullets: string;
-            formatTasks: string;
-            formatTable: string;
-            detailLabel: string;
-            detailDesc: string;
-            detailFull: string;
-            detailConcise: string;
-            detailSummary: string;
-            autoTagLabel: string;
-            autoTagDesc: string;
+            nothingKept: string;
+            keepSomething: string;
+            sentAll: string;
+            sentThings: string;
+            sentRewrite: string;
+            show: string;
+            showOf: string;
+            tickOne: string;
+            more: string;
+            where: string;
+            whereAdd: string;
+            whereAppend: string;
+            whereCursor: string;
+            whereCallout: string;
+            whereMerge: string;
+            form: string;
+            formProse: string;
+            formBullets: string;
+            formTasks: string;
+            formTable: string;
+            length: string;
+            lengthFull: string;
+            lengthConcise: string;
+            lengthSummary: string;
+            style: string;
+            tags: string;
+            start: string;
+            readingStart: string;
+            reading: string;
+            asking: string;
+            noteTooLong: string;
+            nothingRead: string;
+            reviewTitle: string;
+            reviewIntro: string;
+            addThis: string;
+            below: string;
+            against: string;
+            atEnd: string;
+            nothingNew: string;
+            cut: string;
+            takeOut: string;
+            question: string;
+            questionOf: string;
+            questionAbout: string;
+            tooLong: string;
+            loose: string;
+            saysOther: string;
+            copy: string;
+            add: string;
+            nothingChosen: string;
+            moved: string;
+            notWritten: string;
+            done: string;
+            stay: string;
+            unread: {
+                page: string;
+                file: string;
+                missing: string;
+                picture: string;
+                'audio-key': string;
+                video: string;
+            };
         };
         summaryResult: {
             saveAsNote: string;
@@ -3595,12 +3627,6 @@ export interface Translations {
         hardCapped: string;             // "Tagging exceeded {budgetMinutes}-min budget; stopped after {done} of {total}"
         complete: string;               // "Tagging complete — {successful} of {total} tagged"
         failedReason: string;           // added to `complete` when notes failed: {failed}, {reason}
-    };
-    integration: {
-        embedsFound: string;
-        resolveConfirm: string;
-        resolveSuccess: string;
-        noEmbedsToResolve: string;
     };
     notebooklm: {
         linkedDocumentsDetected: string;
@@ -6680,12 +6706,6 @@ export interface ProgressStrings {
         fetching: string;
         translating: string;
         finalizing: string;
-    };
-    integration: {
-        resolving: string;
-        merging: string;
-        validating: string;
-        applying: string;
     };
     smartNote: {
         diagramming: string;
