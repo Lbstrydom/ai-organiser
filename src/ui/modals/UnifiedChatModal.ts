@@ -47,6 +47,8 @@ interface ChatMessage {
     content: string;
     timestamp: number;
     sources?: string[];
+    /** The words say why a try failed: shown, never inserted into a note. */
+    failed?: boolean;
 }
 
 export function createHistoryMap(): Map<ChatMode, ChatMessage[]> {
@@ -1042,6 +1044,7 @@ export class UnifiedChatModal extends Modal {
                 this.addMessage({
                     role: 'assistant',
                     content: response.error || this.plugin.t.modals.unifiedChat.responseFailed,
+                    failed: true,
                     timestamp: Date.now()
                 });
                 this.triggerAutosave();
@@ -1053,6 +1056,7 @@ export class UnifiedChatModal extends Modal {
             this.addMessage({
                 role: 'assistant',
                 content: errorMsg,
+                failed: true,
                 timestamp: Date.now()
             });
             this.triggerAutosave();
@@ -1427,7 +1431,7 @@ export class UnifiedChatModal extends Modal {
     private getLastAssistantMessage(): ChatMessage | null {
         const messages = this.getActiveHistory();
         for (let i = messages.length - 1; i >= 0; i -= 1) {
-            if (messages[i].role === 'assistant') return messages[i];
+            if (messages[i].role === 'assistant' && !messages[i].failed) return messages[i];
         }
         return null;
     }

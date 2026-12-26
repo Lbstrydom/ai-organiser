@@ -80,7 +80,7 @@ describe.each([
 
     it.each([
         ['is cut off again', cut],
-        ['runs out of time', { success: false, error: 'Request timeout' }],
+        ['runs out of time', { success: false, error: 'The AI took too long.', timedOut: true }],
     ])('returns no text when the second reply %s', async (_label, second) => {
         const { plugin: p } = setup(cut, second);
         const result = await translatePdfWithLLM(p, pdf, 'p');
@@ -105,6 +105,21 @@ describe.each([
         const { plugin: p, send } = setup(failure);
         expect(await translatePdfWithLLM(p, pdf, 'p')).toEqual(failure);
         expect(send).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('a second request that runs out of time in the real service', () => {
+    it('is reported as too long, whatever the words are', async () => {
+        vi.useFakeTimers();
+        const real = new CloudLLMService({ type: 'claude', endpoint: 'https://example.test', apiKey: 'k', modelName: 'claude-main' }, {} as never);
+        const { plugin: p } = plugin({}, vi.fn((...args: Parameters<CloudLLMService['sendMultimodal']>) => real.sendMultimodal(...args)));
+        requestUrlMock
+            .mockResolvedValueOnce({ status: 200, text: JSON.stringify({ content: [{ type: 'text', text: 'start' }], stop_reason: 'max_tokens' }), headers: {} })
+            .mockReturnValue(new Promise(() => {}));
+        const made = translatePdfWithLLM(p, pdf, 'p');
+        await vi.advanceTimersByTimeAsync(30 * 60_000);
+        expect(await made).toMatchObject({ success: false, code: 'translation-truncated' });
+        vi.useRealTimers();
     });
 });
 

@@ -9,7 +9,6 @@ import { getAzureApiKey, resolveEndpoint, sharedKeyBox } from './apiKeyHelpers';
 import { azureCapabilityModel, effectiveAzureClaudeDeployment } from './azure/azureModelSync';
 import { getModelOutputLimit } from './tokenLimits';
 import { logger } from '../utils/logger';
-import { REQUEST_TIMEOUT_ERROR } from './baseService';
 import type { CloudLLMService } from './cloudService';
 import type { ContentPart } from './adapters/types';
 import type { MultimodalOptions, MultimodalResult } from './types';
@@ -42,7 +41,7 @@ async function translateInFull(
 
     if (outputLimit > (first.outputBudget ?? FIRST_PASS_TOKENS)) {
         const full = await service.sendMultimodal(parts, { maxTokens: outputLimit, timeoutMs: FULL_LENGTH_TIMEOUT_MS });
-        if (!full.truncated && full.error !== REQUEST_TIMEOUT_ERROR) return full;
+        if (!full.truncated && !full.timedOut) return full;
         logger.warn('LLM', 'PDF translation did not complete at the full output limit:', full.error ?? 'truncated');
     }
     return { success: false, code: 'translation-truncated', error: 'PDF translation was cut off at the model output limit' };

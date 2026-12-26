@@ -5,7 +5,7 @@ import { getOptionCapabilities, type OptionName, type DropReason, type AdjustRea
 import { requestedModelName, withModelGuidance } from './modelNames/modelNotFound';
 import { AiRequestError, aiErrorText, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
 import type { AiJobId } from './aiJobs';
-import { BaseLLMService } from './baseService';
+import { BaseLLMService, REQUEST_TIMEOUT_ERROR } from './baseService';
 import { AdapterType, createAdapter, BaseAdapter } from './adapters';
 import { ContentPart } from './adapters/types';
 import { PROVIDER_DEFAULT_MODEL } from './adapters/providerRegistry';
@@ -1081,7 +1081,8 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             if (error instanceof AzureRateLimitError) failure = 'busy';
             logger.debug('LLM', 'The multimodal call failed:', errorMessage);
             const said = failureIn(error) ?? (failure === 'no-answer' ? undefined : failure);
-            return { success: false, error: aiErrorText(error, said), ...kind() };
+            const timedOut = errorMessage === REQUEST_TIMEOUT_ERROR || errorMessage === 'Request timed out';
+            return { success: false, error: aiErrorText(error, said), ...(timedOut ? { timedOut } : {}), ...kind() };
         }
     }
 

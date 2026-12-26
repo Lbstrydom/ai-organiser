@@ -784,10 +784,6 @@ export abstract class BaseLLMService {
             // Parse response
             return this.parseResponse(response, mode, maxTags);
         } catch (error) {
-            // Avoid double error handling
-            if (error instanceof Error && error.message.startsWith('Tag analysis failed:')) {
-                throw error;
-            }
             this.handleError(error, 'Tag analysis');
         }
     }
