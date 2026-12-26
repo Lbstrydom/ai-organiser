@@ -5,6 +5,7 @@
  */
 
 import { App, Component, Modal, Setting } from 'obsidian';
+import { mainFirstOnPhone } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
 import type { DiffLine, DiffStats } from '../../utils/mermaidDiff';
 import { buildDiffDisplay } from '../../utils/diffDisplay';
@@ -140,8 +141,10 @@ export class ReviewEditsModal extends Modal {
 
     private drawButtons(): void {
         const t = this.plugin.t.modals.reviewEdits;
+        let reject!: HTMLElement;
         new Setting(this.contentEl)
             .addButton(btn => {
+                reject = btn.buttonEl;
                 btn.setButtonText(this.result ? t.resultKeep : t.reject).onClick(() => this.fireAction('reject'));
                 // Keeping the old note loses nothing
                 if (!this.result) btn.setWarning();
@@ -153,6 +156,7 @@ export class ReviewEditsModal extends Modal {
                 .setButtonText(this.result ? t.resultAccept : t.accept)
                 .setCta()
                 .onClick(() => this.fireAction('accept')));
+        mainFirstOnPhone(reject);
     }
 
     private fireAction(action: ReviewAction): void {

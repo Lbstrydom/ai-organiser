@@ -6349,6 +6349,10 @@ export interface Translations {
         by: string;
         byChoice: string;
         byAzure: string;
+        oneKey: string;
+        oneKeyAzure: string;
+        oneKeyJobs: string;
+        fixKey: string;
         byHere: string;
         found: string;
         strictSound: string;

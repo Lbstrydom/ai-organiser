@@ -5,6 +5,7 @@
  */
 
 import { App, Modal, Setting, MarkdownRenderer, Component } from 'obsidian';
+import { mainFirstOnPhone } from '../utils/domUtils';
 import type AIOrganiserPlugin from '../../main';
 import type { ImproveNotePlacement } from './ImproveNoteModal';
 
@@ -58,12 +59,15 @@ export class ImprovePreviewModal extends Modal {
         const isDestructive = this.placement === 'replace';
 
         // Action buttons
+        let discard!: HTMLElement;
         new Setting(contentEl)
-            .addButton(btn => btn
-                .setButtonText(t?.previewDiscard || 'Discard')
-                .onClick(() => {
-                    this.fireAction('discard');
-                }))
+            .addButton(btn => {
+                discard = btn.buttonEl;
+                btn.setButtonText(t?.previewDiscard || 'Discard')
+                    .onClick(() => {
+                        this.fireAction('discard');
+                    });
+            })
             .addButton(btn => btn
                 .setButtonText(t?.previewCopy || 'Copy to clipboard')
                 .onClick(() => {
@@ -80,6 +84,7 @@ export class ImprovePreviewModal extends Modal {
                     btn.setCta();
                 }
             });
+        mainFirstOnPhone(discard);
     }
 
     private getCTAText(t: typeof this.plugin.t.modals.improveNote): string {

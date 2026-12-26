@@ -4,6 +4,7 @@
  * OCR errors can be corrected before insertion (UX-06).
  */
 import { Modal, Notice, MarkdownRenderer, Platform, Component, MarkdownView } from 'obsidian';
+import { mainFirstOnPhone } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import AIOrganiserPlugin from '../../main';
 import type { DigitiseResult } from '../../services/visionService';
@@ -124,6 +125,7 @@ export class VisionPreviewModal extends Modal {
             text: this.saveAsNote ? this.plugin.t.modals.summaryResult.saveAsNote : t.insertBelow || 'Insert Below'
         });
         this.insertButtonEl.onclick = () => void (this.saveAsNote ? this.handleSave(this.saveAsNote) : this.handleInsert());
+        mainFirstOnPhone(discardButton);
         this.refreshInsertButtonState();
     }
 

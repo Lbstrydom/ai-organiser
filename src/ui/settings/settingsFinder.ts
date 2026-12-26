@@ -11,13 +11,11 @@ import { logger } from '../../utils/logger';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { sectionTexts } from './sectionTexts';
 import { drawDoor, drawSection } from './settingsParts';
-import { findLines, goneLines, namesBefore, type SearchEntry } from './settingsSearch';
+import { FIRST_LINES, findLines, goneLines, namesBefore, type SearchEntry } from './settingsSearch';
 import { SETTINGS_SECTIONS } from './settingsSections';
 
 export interface Place { page: SettingsPageId; section?: string; row?: string; feature?: FeatureId }
 type Entry = SearchEntry & Place;
-
-const FIRST_LINES = 12;
 
 /** Every place that a search can lead to. */
 export async function settingsIndex(plugin: AIOrganiserPlugin, tab: AIOrganiserSettingTab, doc: Document): Promise<Entry[]> {

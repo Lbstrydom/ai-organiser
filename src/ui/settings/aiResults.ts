@@ -18,7 +18,8 @@ function byText(t: Translations, now: AiWay | 'azure' | null, inAzure: boolean):
     return (inAzure ? t.yourAi.byChoice : t.yourAi.by).replace('{company}', companyName(now.company, true));
 }
 
-export function lineText(all: Translations, line: AiLine, inAzure: boolean): string {
+/** `short`: why it did not work is said once for several jobs, above them. */
+export function lineText(all: Translations, line: AiLine, inAzure: boolean, short = false): string {
     const t = all.yourAi;
     const { state, result, answer, unclear } = line;
     const day = result ? new Date(result.at) : null;
@@ -28,7 +29,7 @@ export function lineText(all: Translations, line: AiLine, inAzure: boolean): str
     switch (state) {
         // "Stopped" says nothing new about something that worked.
         case 'worked': return `${today ? t.workedToday : t.worked.replace('{date}', date)}. ${by}${unclear && unclear !== 'stopped' ? ` ${t.thisTime} ${toldText(all, unclear)}` : ''}`;
-        case 'failed': return `${today ? t.failedToday : t.failed.replace('{date}', date)}. ${result?.failure ? aiFailureText(all, result.failure) : ''}`;
+        case 'failed': return `${today ? t.failedToday : t.failed.replace('{date}', date)}. ${result?.failure && !short ? aiFailureText(all, result.failure) : ''}`.trim();
         case 'no-answer': return unclear ? `${t.noAnswer} ${toldText(all, unclear)}` : `${t.setUpOnly} ${by}`;
         case 'missing': return `${t.missing}. ${jobNeedText(all, answer)}.`;
         case 'impossible': return `${t.impossible}. ${answer.azure ? t.impossibleAzure : ''}`;

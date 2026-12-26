@@ -96,7 +96,8 @@ describe('what a line says', () => {
         const ui = await open(GEMINI);
         await ui.press(t.check);
         await vi.waitFor(() => expect(ui.state('text')).toContain(`✗${t.failedToday}`));
-        expect(ui.state('text')).toContain(en.guidance['ai-key-refused'].message);
+        await vi.waitFor(() => expect(ui.text()).toContain(t.oneKey.replace('{company}', 'Gemini (Google)')));
+        expect(ui.text()).toContain(en.guidance['ai-key-refused'].nextStep);
         await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
         await ui.press(t.whatNow, ui.row('text'));
         expect(ui.find(t.setUp)).toBeDefined();
@@ -451,5 +452,50 @@ describe('company Azure', () => {
         await ui.press(t.change, ui.row('search'));
         expect(ui.row('search').textContent).toContain(t.wayAzureDesc);
         expect(ui.row('search').textContent!.includes(t.wayAzureKept)).toBe(said);
+    });
+});
+
+describe('one refused key, many jobs', () => {
+    const GONE = en.guidance['ai-key-refused'].message;
+    const TO_DO = en.guidance['ai-key-refused'].nextStep;
+    const times = (text: string, part: string): number => text.split(part).length - 1;
+    const refused = async (who: Person) => {
+        status = 401;
+        const ui = await open(who);
+        await ui.press(t.check);
+        await vi.waitFor(() => expect(ui.text()).toContain(t.checkDone));
+        return ui;
+    };
+
+    it('says it once at the top with one button; each job keeps a short state', async () => {
+        const ui = await refused(GEMINI);
+        expect(times(ui.text(), TO_DO)).toBe(1);
+        expect(times(ui.text(), GONE)).toBe(0);
+        expect(ui.text()).toContain(t.oneKey.replace('{company}', 'Gemini (Google)'));
+        for (const job of ['text', 'pictures', 'pdf', 'youtube', 'search'] as const) expect(ui.state(job)).toBe(`✗${t.failedToday}.`);
+        const open = vi.spyOn(ui.plugin, 'openWelcome').mockImplementation(() => undefined);
+        await ui.press(t.fixKey);
+        expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    it('a job with another key keeps its own sentence', async () => {
+        const ui = await refused({ ...GEMINI, secrets: { ...GEMINI.secrets, ...own(OWN.AUDIO) }, settings: { ...GEMINI.settings, audioTranscriptionProvider: 'openai' } });
+        expect(ui.state('recordings')).toContain(GONE);
+        expect(times(ui.text(), t.fixKey)).toBe(1);
+    });
+
+    it('a shared key that is not the main AI\'s: the button opens the field for it', async () => {
+        const ui = await refused({ ...GEMINI, secrets: { ...GEMINI.secrets, [OWN.AUDIO]: 'OTHER', [OWN.EMBEDDING]: 'OTHER' }, settings: { ...GEMINI.settings, audioTranscriptionProvider: 'openai', embeddingProvider: 'openai' } });
+        const openWelcome = vi.spyOn(ui.plugin, 'openWelcome').mockImplementation(() => undefined);
+        const other = Array.from(document.querySelectorAll<HTMLElement>('.ai-organiser-your-ai-one-key')).find((row) => row.textContent?.includes(names.recordings))!;
+        await ui.press(t.fixKey, other);
+        expect(openWelcome).not.toHaveBeenCalled();
+        expect(ui.row('recordings').contains(document.activeElement)).toBe(true);
+        expect(document.activeElement?.tagName).toBe('INPUT');
+    });
+
+    it('the same text as a key at another company is another key', async () => {
+        const ui = await refused({ ...GEMINI, secrets: { ...GEMINI.secrets, [OWN.AUDIO]: 'KEY-gemini' }, settings: { ...GEMINI.settings, audioTranscriptionProvider: 'openai' } });
+        expect(ui.state('recordings')).toContain(GONE);
     });
 });

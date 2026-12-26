@@ -510,6 +510,7 @@ export const Platform = {
     isDesktop: true,
     isDesktopApp: true,
     isMobileApp: false,
+    isPhone: false,
 };
 
 export class Plugin {
