@@ -22,9 +22,9 @@ import { MinutesCreationModal } from '../src/ui/modals/MinutesCreationModal';
 
 const STUBBED_SECTIONS = [
     'resolveDiarizationAvailabilityAndRefresh', 'detectEmbeddedDocumentsForPreview', 'loadAvailableDictionaries',
-    'loadAvailableParticipantLists', 'renderRecordBanner', 'renderAutoDetectedBanner', 'renderAudioTranscriptionSection',
+    'loadAvailableParticipantLists', 'renderAutoDetectedBanner', 'renderAudioTranscriptionSection',
     'renderSpeakerReviewSection', 'renderContextDocumentsSection', 'renderTopSection', 'renderDictionarySection',
-    'renderRecordButton', 'renderParticipantsSection', 'renderAdvancedSection', 'renderFooter',
+    'renderParticipantsSection', 'renderAdvancedSection', 'renderFooter',
     'autoFillTranscriptFromActiveFile', 'autoLoadExistingTranscript', 'autoFillFromDocuments',
 ];
 

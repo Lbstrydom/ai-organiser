@@ -3421,7 +3421,6 @@ export interface Translations {
     // Minutes generation
     minutes: {
         modalTitle: string;
-        recordBannerLabel: string;
         fieldTitle: string;
         fieldDate: string;
         fieldStartTime: string;
