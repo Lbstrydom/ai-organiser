@@ -19,7 +19,7 @@ export interface StandaloneBlock {
 /** The first place a block may be put: below the properties and the note's title, never above them. */
 export function belowTitle(content: string): number {
     const head = /^(?:---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*(?:\r?\n|$))?/.exec(content)?.[0].length ?? 0;
-    const title = /^(?:[ \t]*\r?\n)*# [^\n]*(?:\n|$)/.exec(content.slice(head))?.[0].length ?? 0;
+    const title = /^(?:[ \t]*\r?\n)* {0,3}#[ \t]+[^\n]*(?:\n|$)/.exec(content.slice(head))?.[0].length ?? 0;
     return head + title;
 }
 

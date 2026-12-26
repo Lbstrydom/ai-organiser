@@ -14,6 +14,10 @@ describe('where inserted text lands', () => {
         expect(put(note, at)).toBe('---\ntags: [a]\n---\n# Title\n\nNEW\n\nFirst.\n');
     });
 
+    it.each(['  # Title', '#\tTitle'])('knows the title written as %j', (title) => {
+        expect(belowTitle(`${title}\nBody.\n`)).toBe(title.length + 1);
+    });
+
     it('knows empty properties', () => {
         expect(put('---\n---\n# Title\n\nFirst.\n', 0)).toBe('---\n---\n# Title\n\nNEW\n\nFirst.\n');
     });
