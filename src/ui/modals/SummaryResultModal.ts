@@ -5,6 +5,7 @@
 
 import { App, Modal, Setting, MarkdownRenderer, Component } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { mainFirstOnPhone } from '../utils/domUtils';
 
 export type SummaryResultAction = 'cursor' | 'copy' | 'discard';
 
@@ -52,13 +53,16 @@ export class SummaryResultModal extends Modal {
         ).then(() => this.wireInternalLinks(previewEl));
 
         // Action buttons
+        let discard!: HTMLElement;
         new Setting(contentEl).setClass('ai-organiser-button-row')
-            .addButton(btn => btn
-                .setButtonText(sr.discard)
-                .setWarning()
-                .onClick(() => {
-                    this.fireAction('discard');
-                }))
+            .addButton(btn => {
+                discard = btn.buttonEl;
+                btn.setButtonText(sr.discard)
+                    .setWarning()
+                    .onClick(() => {
+                        this.fireAction('discard');
+                    });
+            })
             .addButton(btn => btn
                 .setButtonText(sr.copyToClipboard)
                 .onClick(() => {
@@ -70,6 +74,7 @@ export class SummaryResultModal extends Modal {
                 .onClick(() => {
                     this.fireAction('cursor');
                 }));
+        mainFirstOnPhone(discard);
     }
 
     private fireAction(action: SummaryResultAction): void {

@@ -2,6 +2,9 @@
  * Adds an event listener and returns a cleanup function.
  * Usage: this.cleanups.push(listen(el, 'click', handler));
  */
+
+import { Platform } from 'obsidian';
+
 export function listen<K extends keyof HTMLElementEventMap>(
     el: HTMLElement | Document,
     event: K,
@@ -34,4 +37,16 @@ export function nameContainer(container: HTMLElement, text: string): void {
 export function nameByHeading(container: HTMLElement, heading: HTMLElement): void {
     heading.id = `ai-organiser-name-${++nameCounter}`;
     container.setAttribute('aria-labelledby', heading.id);
+}
+
+/**
+ * The buttons under a result are drawn "discard, copy, keep". On a phone the first one is under the thumb and must keep the result:
+ * the row is turned round, and discarding, then last, is not red.
+ */
+export function mainFirstOnPhone(discard: HTMLElement | undefined): void {
+    const row = discard?.parentElement;
+    if (!Platform.isPhone || !discard || !row) return;
+    row.append(...Array.from(row.children).reverse());
+    // What setWarning() adds, on this Obsidian and on older ones
+    for (const cls of ['mod-warning', 'mod-destructive', 'mod-cta']) discard.removeClass(cls);
 }
