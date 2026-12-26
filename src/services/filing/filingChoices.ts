@@ -26,6 +26,8 @@ export interface PlanInput {
     undecidedActions: boolean;
     /** The person has set PARA folders */
     haveRoots: boolean;
+    /** The folder of the note this one was just added to, when it may be offered */
+    beside?: string;
 }
 
 export interface FilingPlan {
@@ -45,7 +47,7 @@ export function planFiling(i: PlanInput): FilingPlan {
     const d = new Date(i.created);
     const waitedSince = archiveFirst ? isoDay(d) : null;
     return {
-        suggestions: suggestFolders({ title: i.title, projectFolder: i.projectFolder, earlier: i.earlier, folders: i.folders, ...(i.archive ? { archive: i.archive } : {}) }),
+        suggestions: suggestFolders({ title: i.title, projectFolder: i.projectFolder, earlier: i.earlier, folders: i.folders, ...(i.beside ? { beside: i.beside } : {}), ...(i.archive ? { archive: i.archive } : {}) }),
         archive: i.archive,
         archiveFirst,
         waitedSince,

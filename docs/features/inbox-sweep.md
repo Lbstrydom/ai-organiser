@@ -102,6 +102,18 @@ sweep or Plaud import on (AI workspaces alone do not offer it). One control, dra
 - **Folder browser** (`folderTree.ts` pure, drawn by `FileNoteModal.drawBrowser`): under Other folder, with the box empty, the window shows a crumb line (Top, then each open folder) and the direct child folders of the open level, each by its own name with an open chevron (only when folders inside are offered) and File here; an open folder's own File in comes first and New folder here (a name only, planned as `<open folder>/<name>` by `planNewFolder`) comes last, not at Top. The tree is built only from `otherFolders`, so a hidden folder is never shown; a folder's parent is its nearest offered ancestor, rows sort naturally. The browser is **folded** behind a Browse folders toggle (`aria-expanded`, chevron) beside the search box, so Other folder is one line; it starts unfolded only when the window offers no suggestion and no Archive, or when Ask AI is on (its button lives there); opening focuses the first row and folding returns focus to the toggle. Typed text hides the browser (folded or not) and lists matches by full path as before; clearing it returns to the level left on.
 - **Undo** puts the note back only when the entry at the new path is that same file object and the old name is free; a note the person renamed or replaced
   since is left alone (`filing-undo-unavailable`). A trashed note has no Undo here: it is in Obsidian's own trash.
+- **Add to a note** (`addToNote.ts`, also in the capture review; needs filing or the capture inbox): what waits goes to a note the person picks. Nothing is
+  chosen beforehand, the captured note's words never change and it is never deleted.
+  - `captureEntry.ts` (pure) decides: one short paragraph (`shortCaptureChars`) or one address becomes an entry under that note's "Kept for later". A list, a
+    task, a picture, a file link, machine text or anything longer stays its own note and gets a link; the filing window then offers "Beside {note}" first and
+    files nothing by itself.
+  - **Handled** (`handledNote.ts`) is one rule: `capture-status: processed`. Such a note is not to file, not counted and not a new capture, whoever marked it.
+    The sweep reads it on purpose, once, so a task in it is not lost; `carrySwept` keeps an already swept note swept after the plugin's own mark.
+  - **Order**: record (`addRecord.ts`, data key `add-to-note`, one device each), other note, mark, capture journal and sweep ledger, record away. `recoverAdds`
+    (at the start, and before the next add) only finishes; it never adds. A link writes one note, so it has no record.
+  - **Undo** goes the other way round and refuses, with the reason, when a note it would write was changed since. `had` (it stood there already) is saved
+    before the first write, so that entry is never taken out.
+  - Refused: meeting notes, hand-backs, notes held for a meeting, anything kept out by a rule; as the other note also protected ones and those being read.
 - **Records that follow a move** (`followMove.ts`): the processing journal's `notePath` and the importer's record (`ProcessingRuntime.followNoteMove`, finished
   entries only) and the sweep approvals' `sourcePath` (`renameApprovals`, idempotent). It runs after every filing and for any rename of a markdown file while
   the import is on (`registerFollowRenames`), so it also holds with the inbox sweep off, and on every computer that sees the rename. The actions ledger is keyed

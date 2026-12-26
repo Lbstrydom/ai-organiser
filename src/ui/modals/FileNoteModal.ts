@@ -14,6 +14,9 @@ import { ok } from '../../core/result';
 import { readLive } from '../../services/filing/liveText';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
+import { addedNotice, addedText, chooseNote } from '../addToNoteFlow';
+import { doneNotice } from '../components/doneNotice';
+import { addRefusal, addToNote, undoAdd, type Added } from '../../services/filing/addToNote';
 import { startsWithDate } from '../../utils/dateInTitle';
 import { listen } from '../utils/domUtils';
 import { renderLaterChoices } from '../components/LaterChoices';
@@ -39,31 +42,12 @@ export interface FileNoteOptions {
     next?: () => void;
     /** Whether there is a note to go on to (the notice offers Next only then). Absent = yes */
     hasNext?: () => boolean;
+    /** A link to this note was just put into another one: its folder is offered first */
+    added?: Added;
 }
 
 const MAX_LISTED = 8;
 const leaf = (folder: string): string => folder.slice(folder.lastIndexOf('/') + 1) || folder;
-
-/** Tell the person what was done, with Undo (and Next on the page). The notice stays long enough to use. */
-function doneNotice(text: string, undo: (() => Promise<void>) | null, undoLabel: string, next: (() => void) | undefined, nextLabel: string): void {
-    const doc = activeDocument;
-    const frag = doc.createDocumentFragment();
-    const line = doc.createElement('div');
-    line.textContent = text;
-    const row = doc.createElement('div');
-    row.className = 'ai-organiser-filing-notice';
-    frag.append(line, row);
-    const notice = new Notice(frag, 12000);
-    const button = (label: string, cls = ''): HTMLButtonElement => { const b = doc.createElement('button'); b.textContent = label; if (cls) b.className = cls; row.appendChild(b); return b; };
-    if (undo) {
-        const b = button(undoLabel);
-        b.addEventListener('click', () => { b.disabled = true; void undo().catch((e: unknown) => logger.error('Filing', 'Undo failed', e)).finally(() => notice.hide()); });
-    }
-    if (next) {
-        const b = button(nextLabel, 'mod-cta');
-        b.addEventListener('click', () => { notice.hide(); next(); });
-    }
-}
 
 /**
  * The filing window for one note: suggested folders with the reason, the archive, Later, Other folder, and Trash (only with no action
@@ -115,10 +99,13 @@ export class FileNoteModal extends Modal {
     /** The request token: a new level, a new request or a closed window moves it, so a slow answer for an old level paints nothing */
     private aiSeq = 0;
     private aiAbort: AbortController | null = null;
+    /** The link this window (or the capture review) put into another note, until the note is filed or it is taken back */
+    private added: Added | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
         this.path = path;
+        this.added = opts.added ?? null;
     }
 
     onOpen(): void {
@@ -127,15 +114,26 @@ export class FileNoteModal extends Modal {
         this.titleEl.setText(t.windowTitle);
         if (!(file instanceof TFile)) { this.contentEl.createDiv({ text: formatGuidance(describeError(this.plugin.t, 'filing-gone')) }); return; }
         this.input = planInputFor(this.plugin, file);
-        this.plan = planFiling(this.input);
+        this.planBeside();
         this.draw(file);
         if (filingAiOn(this.plugin.settings)) void this.loadSimilar(file).catch((e: unknown) => logger.warn('Filing', 'Could not find similar notes', e));
         void this.compareSpellings(file).catch((e: unknown) => logger.warn('Filing', 'Could not compare the spellings', e));
         void standingFor(this.plugin, file).then((s) => { this.standing = s; this.drawStanding(); }, (e: unknown) => { logger.warn('Filing', 'Could not read what the meeting has open', e); this.standing = { undecided: 0, sentTasks: false, unknown: true }; this.drawStanding(); });
     }
 
+    /** The choices, with the folder of the note this one was added to first when it may be offered. */
+    private planBeside(): void {
+        if (!this.input) return;
+        const folder = this.added?.target.parent?.path;
+        const beside = folder && otherFolders(this.plugin).includes(folder) ? folder : undefined;
+        this.input = { ...this.input, beside };
+        this.plan = planFiling(this.input);
+    }
+
     onClose(): void {
         this.closed = true;
+        // Closed without filing: the link stands, and can still be taken back
+        if (this.added && !this.added.receipt.undone) addedNotice(this.plugin, this.added);
         this.aiAbort?.abort();
         void this.settle();
         this.clearBrowser();
@@ -182,6 +180,7 @@ export class FileNoteModal extends Modal {
         this.askButton = null;
         el.createDiv({ text: file.basename, cls: 'ai-organiser-filing-title' });
         this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+        this.drawAdded(file, el);
         this.standingHost = el.createDiv();
         this.drawStanding();
         this.spellingsHost = null;
@@ -211,6 +210,8 @@ export class FileNoteModal extends Modal {
         if (!plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
 
+        this.drawAddTo(file, el);
+
         // Later is not a place for the note but a day it comes back: its own heading and line, between the folder choices and Trash.
         el.createEl('h4', { text: t.notYetHeading });
         renderLaterChoices(el, {
@@ -226,6 +227,51 @@ export class FileNoteModal extends Modal {
         else danger.createDiv({ text: t.trashUndecided, cls: 'setting-item-description' });
     }
 
+    private drawAdded(file: TFile, el: HTMLElement): void {
+        if (!this.added) return;
+        const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        row.createSpan({ text: addedText(this.plugin, this.added) });
+        if (!this.added.had) this.button(row, this.plugin.t.filing.undo, () => { void this.undoAdded(file); });
+    }
+
+    private drawAddTo(file: TFile, el: HTMLElement): void {
+        if (this.added || addRefusal(this.plugin, file) !== null) return;
+        const t = this.plugin.t.filing;
+        el.createEl('h4', { text: t.addHeading });
+        el.createDiv({ text: t.addExplain, cls: 'setting-item-description' });
+        this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.addButton, () => chooseNote(this.plugin, file, (target) => { if (!this.busy && !this.closed) void this.addTo(file, target); }));
+    }
+
+    private async addTo(file: TFile, target: TFile): Promise<void> {
+        await this.run(() => addToNote(this.plugin, file, target), (added) => {
+            if (added.kind === 'text' || this.closed) {
+                this.finish();
+                addedNotice(this.plugin, added, this.nextIfAny());
+                return;
+            }
+            // A long note stays a note: now where it goes, the other note's folder first
+            this.added = added;
+            this.redraw(file);
+        });
+    }
+
+    private async undoAdded(file: TFile): Promise<void> {
+        const { added } = this;
+        if (!added) return;
+        await this.run(() => undoAdd(this.plugin, added), () => {
+            this.added = null;
+            this.redraw(file);
+            this.say(this.plugin.t.filing.addUndone);
+        });
+    }
+
+    private redraw(file: TFile): void {
+        this.busy = false;
+        if (this.closed) return;
+        this.planBeside();
+        this.draw(file);
+    }
+
     /** The suggested folders as one named list, the first one the main button. Nothing when there is none. */
     private suggestionList(file: TFile, host: HTMLElement, suggestions: readonly Suggestion[]): void {
         const t = this.plugin.t.filing;
@@ -234,7 +280,7 @@ export class FileNoteModal extends Modal {
         const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
         nameContainer(list, t.suggestedHeading);
         suggestions.forEach((s, i) => {
-            const why = s.reason === 'project' ? t.reasonProject : s.reason === 'earlier' ? t.reasonEarlier : s.reason === 'similar' ? t.reasonSimilar.replace('{count}', String(s.count ?? 0)) : t.reasonTitle;
+            const why = s.reason === 'beside' ? t.reasonBeside.replace('{note}', () => this.added?.target.basename ?? '') : s.reason === 'project' ? t.reasonProject : s.reason === 'earlier' ? t.reasonEarlier : s.reason === 'similar' ? t.reasonSimilar.replace('{count}', String(s.count ?? 0)) : t.reasonTitle;
             this.suggestionRow(list, leaf(s.folder), `${s.folder} · ${why}`, t.fileHere, t.fileHereIn.replace('{folder}', s.folder), s.folder, () => { void this.moveTo(file, s.folder); }, i === 0 ? 'mod-cta' : '');
         });
     }
@@ -740,6 +786,9 @@ export class FileNoteModal extends Modal {
             return ok(r.value.filed);
         };
         await this.run(() => (this.held ? this.settle().then(file1) : file1()), (filed) => {
+            // From here its Undo takes both back
+            const { added } = this;
+            this.added = null;
             this.finish();
             if (filed.kind !== 'moved') return;
             const receipt: Receipt = filed.receipt;
@@ -749,10 +798,13 @@ export class FileNoteModal extends Modal {
                 if (created.length > 0) this.sayLeft((await removeCreatedFolders(this.plugin, created)).left);
                 // A step that can work in a moment (the note is busy, its date could not be written) is offered again; a name that is taken is not.
                 if (!u.ok && u.error !== 'filing-undo-unavailable') doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), undo, t.undo, undefined, t.next);
-                else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
+                else {
+                    const link = u.ok && added && !added.had ? await undoAdd(this.plugin, added) : u;
+                    new Notice(link.ok ? t.undone : formatGuidance(describeError(this.plugin.t, link.error)), link.ok ? 6000 : 12000);
+                }
                 refreshProcessViews(this.app);
             };
-            doneNotice(t.filedIn.replace('{folder}', folder), undo, t.undo, this.nextIfAny(), t.next);
+            doneNotice(added ? t.filedLinked.replace('{folder}', () => folder).replace('{note}', () => added.target.basename) : t.filedIn.replace('{folder}', folder), undo, t.undo, this.nextIfAny(), t.next);
         });
     }
 

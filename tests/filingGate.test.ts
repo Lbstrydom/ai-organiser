@@ -30,7 +30,7 @@ import { registerCommands } from '../src/commands/index';
 describe('the command exists only while filing is on', () => {
     const run = (settings: typeof DEFAULT_SETTINGS) => {
         const added: string[] = [];
-        const plugin = { settings, t: { commands: {} }, app: { workspace: { on: () => ({}) }, vault: { on: () => ({}) } }, addCommand: (c: { id: string }) => { added.push(c.id); }, registerEvent: () => undefined, register: () => undefined };
+        const plugin = { settings, t: { commands: {} }, app: { workspace: { onLayoutReady: () => undefined, on: () => ({}) }, vault: { on: () => ({}) } }, addCommand: (c: { id: string }) => { added.push(c.id); }, registerEvent: () => undefined, register: () => undefined };
         try { registerCommands(plugin as never); } catch { /* an unrelated registrar needing more of the plugin */ }
         return added;
     };

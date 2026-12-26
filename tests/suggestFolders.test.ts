@@ -23,6 +23,11 @@ describe('suggestFolders', () => {
         expect(suggestFolders(base({ title: 'Lunch with Bob' }))).toEqual([]);
     });
 
+    it('the folder beside the note it was added to comes before everything, once, and needs no rule of its own', () => {
+        expect(suggestFolders(base({ beside: '9 Elsewhere', projectFolder: '1 Projects/Pricing' })).map((s) => s.reason)).toEqual(['beside', 'project', 'title']);
+        expect(suggestFolders(base({ title: 'Lunch', beside: '1 Projects/Pricing', projectFolder: '1 Projects/Pricing' }))).toEqual([{ folder: '1 Projects/Pricing', reason: 'beside' }]);
+    });
+
     it('the project\'s folder comes first, with its reason', () => {
         expect(suggestFolders(base({ projectFolder: '1 Projects/Pricing' }))[0]).toEqual({ folder: '1 Projects/Pricing', reason: 'project' });
     });

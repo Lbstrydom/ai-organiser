@@ -68,7 +68,7 @@ describe('19. the setting works at once', () => {
             addCommand: vi.fn((c: { id: string }) => { commands.add(c.id); }),
             removeCommand: vi.fn((id: string) => { commands.delete(id); }),
             waitingStore: { request: vi.fn() },
-            app: { workspace: { updateOptions: vi.fn(), getLeavesOfType: () => [] } },
+            app: { workspace: { onLayoutReady: vi.fn(), updateOptions: vi.fn(), getLeavesOfType: () => [] } },
             t: getTranslations('en'),
         };
         return { plugin, commands };

@@ -4770,6 +4770,18 @@ export interface Translations {
         working: string;
         whereHeading: string;
         suggestedHeading: string;
+        reasonBeside: string;
+        addHeading: string;
+        addButton: string;
+        addExplain: string;
+        addNoNote: string;
+        addedTo: string;
+        addedAlready: string;
+        addedStillWaits: string;
+        addedLink: string;
+        addedLinkAlready: string;
+        addUndone: string;
+        filedLinked: string;
         reasonProject: string;
         reasonEarlier: string;
         reasonTitle: string;
