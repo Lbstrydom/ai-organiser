@@ -456,7 +456,7 @@ export const en: Translations = {
         visualSearch: {
             description: "Find figures and charts inside linked PDFs by meaning. Pages with pictures or diagrams are read once, so that a search in words finds them.",
             consentHeading: "To search inside pictures, data goes to these services",
-            consentIndexing: "Pictures of the PDF pages go to {backend} to make the search index.",
+            consentIndexing: "Pictures of the PDF pages go to {backend} to make the search index. The words of each search and question go there too, to find the pages.",
             consentPageText: "The text of the pages that were found goes to your main AI in chat and search. You can turn this off below.",
             consentSynthesisImages: "Pictures of these pages go to your main AI only when you turn that on below.",
             disableButton: "Turn off searching inside pictures",
@@ -496,7 +496,7 @@ export const en: Translations = {
             startButton: "Start",
             notNowButton: "Not now",
             startTitle: "Read your PDFs with {company}?",
-            startBody: "PDFs to read: {pdfs}, at most {pages} pages. Pictures of these pages go to {company} to make the search index.",
+            startBody: "PDFs to read: {pdfs}, at most {pages} pages. Pictures of these pages go to {company} to make the search index. From then on, the words of each search and question go there too.",
             keptOut: "PDFs not read, because they are in folders you keep out of search ({folders}): {pdfs}.",
             started: "Reading your PDFs has started.",
             stopButton: "Stop reading",
