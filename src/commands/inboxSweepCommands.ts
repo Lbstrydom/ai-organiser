@@ -10,6 +10,7 @@
  * (a new flow there needs typed phase strings for one short loop); the setup flows are built from the
  * shared GuidedSetupModal inside this file instead of three modal classes.
  */
+import { JOB_ICONS } from '../core/jobIcons';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Setting, TFile, TAbstractFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -701,7 +702,7 @@ function registerRenameTracking(plugin: AIOrganiserPlugin): void {
 export function registerInboxSweepCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
     plugin.addCommand({ id: 'sweep-inbox', name: actionName(t, 'sweep-inbox'), icon: 'inbox', callback: () => { void runInboxSweep(plugin); } });
-    plugin.addCommand({ id: 'setup-inbox-sweep', name: actionName(t, 'setup-inbox-sweep'), icon: 'sparkles', callback: () => openInboxSweepSetup(plugin) });
+    plugin.addCommand({ id: 'setup-inbox-sweep', name: actionName(t, 'setup-inbox-sweep'), icon: JOB_ICONS.setup, callback: () => openInboxSweepSetup(plugin) });
     registerRenameTracking(plugin);
 }
 

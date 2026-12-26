@@ -13,7 +13,7 @@ aio-meeting-id: 123e4567-e89b-42d3-a456-426614174000
 
 Ticks mark done.
 
-### Louis
+### Owen
 - [ ] Book the room [due:: 2026-02-01] [at:: 01:02] ^aio-aaaaaa
 - [x] Done thing ^aio-bbbbbb
 
@@ -30,7 +30,7 @@ Ticks mark done.
 const rev = (over: Partial<Omit<Revision, 'rev'>> = {}): Omit<Revision, 'rev'> => ({ fingerprint: 'fp', text: 't', decision: 'send', state: 'queued', kind: 'next_action', exportId: 'aio-1', at: '2026-01-01T00:00:00Z', ...over });
 
 describe('parseMeetingActions', () => {
-    const p = parseMeetingActions(NOTE, ['Louis'], false);
+    const p = parseMeetingActions(NOTE, ['Owen'], false);
     it('reads only the Actions section, with fields, ticks, ids and owners', () => {
         expect(p.lines.map((l) => l.text)).toEqual(['Book the room', 'Done thing', 'Send the deck', 'Nobody owns this', 'No id here']);
         expect(p.lines[0]).toMatchObject({ blockId: 'aio-aaaaaa', due: '2026-02-01', at: '01:02', ticked: false, ownerKind: 'mine' });
@@ -100,7 +100,7 @@ describe('ledger', () => {
 });
 
 describe('review model', () => {
-    const meeting = (): ScannedMeeting => ({ notePath: 'n.md', title: 'M', recorded: '2026-01-01', meetingId: 'mid', voice: false, parsed: parseMeetingActions(NOTE, ['Louis'], false) });
+    const meeting = (): ScannedMeeting => ({ notePath: 'n.md', title: 'M', recorded: '2026-01-01', meetingId: 'mid', voice: false, parsed: parseMeetingActions(NOTE, ['Owen'], false) });
     it('offers mine unticked, greys others, needs-id for a line without one, hides a final one', async () => {
         let ledger = emptyLedger();
         const m = meeting();
@@ -149,8 +149,8 @@ import { buildTeamCopy, shortDate } from '../src/services/meetingPipeline/teamCo
 
 describe('team copy', () => {
     it('groups by person, escapes markup, drops ids and fields, strikes done lines', () => {
-        const copy = buildTeamCopy(`${NOTE.replace('Send the deck', 'Send <b>the</b> deck')}`, ['Louis'], false);
-        expect(copy.plain).toContain('Louis\n- Book the room (due 1 Feb)');
+        const copy = buildTeamCopy(`${NOTE.replace('Send the deck', 'Send <b>the</b> deck')}`, ['Owen'], false);
+        expect(copy.plain).toContain('Owen\n- Book the room (due 1 Feb)');
         expect(copy.plain).toContain('- Done thing [done]');
         expect(copy.plain).not.toMatch(/\^aio|\[at::/);
         expect(copy.html).toContain('<p><strong>Anna</strong></p><ul><li>Send &lt;b&gt;the&lt;/b&gt; deck</li></ul>');
@@ -172,9 +172,9 @@ import { planWrite } from '../src/services/meetingPipeline/meetingNoteWriter';
 describe('audit round 1 guards', () => {
     it('owner matching is exact, or a one-word heading that is the first word of a full name', () => {
         expect(ownerKindOf('Alice Jones', ['Alice Smith'], false)).toBe('other');
-        expect(ownerKindOf('Louis', ['Louis Strydom'], false)).toBe('mine');
-        expect(ownerKindOf('Louis Smith', ['Louis'], false)).toBe('other');
-        expect(ownerKindOf('Louis', [], false)).toBe('other');
+        expect(ownerKindOf('Owen', ['Owen Strand'], false)).toBe('mine');
+        expect(ownerKindOf('Owen Smith', ['Owen'], false)).toBe('other');
+        expect(ownerKindOf('Owen', [], false)).toBe('other');
     });
     it.each([
         ['Nora and Nina', 'mine'], ['Nina, Ben and Nora', 'mine'], ['Nina & Nora Ekdal', 'mine'], ['Nora / Nina', 'mine'], ['Nora, Nina', 'mine'],

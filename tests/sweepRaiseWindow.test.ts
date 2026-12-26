@@ -38,7 +38,7 @@ let w: World;
 
 function open(over: Record<string, unknown> = {}, quick = false) {
     const results: Array<CommitInput | null> = [];
-    const base = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, sweepReportedItems: {}, meetingMyNames: ['Louis'], ...over }) as Record<string, unknown>;
+    const base = w.plugin({ weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, sweepReportedItems: {}, meetingMyNames: ['Owen'], ...over }) as Record<string, unknown>;
     const plugin = { ...base, settings: { ...(base.settings as object), ...over } };
     const modal = new InboxSweepReviewModal({} as never, plugin as never, [note()], (r) => results.push(r), undefined, null, () => null, quick ? { text: 'Write it', allowSwept: true } : null);
     modal.open();

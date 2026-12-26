@@ -12,15 +12,15 @@ const NOTE = [
     '- [ ] Ask Speaker 10 about the room (Speaker 1, Speaker 10) ^aio-bbbbbb', '',
     '### Speaker 10', '',
     '- [ ] Book the room for Speaker 10 ^aio-cccccc', '',
-    '### Louis', '',
+    '### Owen', '',
     '- [ ] Own task with Speaker 1 in it', '',
 ].join('\n');
 const LABELS = [{ label: 'Speaker 1', name: 'Bo Lund' }, { label: 'Speaker 10', name: 'Speaker 10' }];
-const rows = (t: string): ReturnType<typeof parseMeetingActions>['lines'] => parseMeetingActions(t, ['Louis'], false).lines;
+const rows = (t: string): ReturnType<typeof parseMeetingActions>['lines'] => parseMeetingActions(t, ['Owen'], false).lines;
 
 describe('naming the kept actions', () => {
     it('relabels Speaker 1 only, never Speaker 10, and keeps ticks, ids and fields', () => {
-        const r = nameKeptActions(NOTE, LABELS, ['Louis'], new Set());
+        const r = nameKeptActions(NOTE, LABELS, ['Owen'], new Set());
         expect(r.headings).toBe(1);
         expect(r.text).toContain('### Bo Lund');
         expect(r.text).toContain('### Speaker 10');
@@ -34,9 +34,9 @@ describe('naming the kept actions', () => {
 
     it('leaves a decided action, and the heading it stands under, as it is unless the caller verified its record (it keys on both)', () => {
         const all = new Set(['aio-aaaaaa', 'aio-bbbbbb', 'aio-cccccc']);
-        expect(nameKeptActions(NOTE, LABELS, ['Louis'], all).text).toBe(NOTE);
+        expect(nameKeptActions(NOTE, LABELS, ['Owen'], all).text).toBe(NOTE);
         // One decided action keeps its heading; the open one beside it still gets the name in its words
-        const some = nameKeptActions(NOTE, LABELS, ['Louis'], new Set(['aio-aaaaaa'])).text;
+        const some = nameKeptActions(NOTE, LABELS, ['Owen'], new Set(['aio-aaaaaa'])).text;
         expect(some).toContain('### Speaker 1\n');
         expect(some).toContain('Send the plan to Speaker 1 and Speaker 10 [due:: 2026-12-30]');
         expect(some).toContain('(Bo Lund, Speaker 10)');
@@ -44,33 +44,33 @@ describe('naming the kept actions', () => {
 
     it('relabels a decided action that the caller verified, and says what changed for its record', () => {
         const all = new Set(['aio-aaaaaa', 'aio-bbbbbb', 'aio-cccccc']);
-        const r = nameKeptActions(NOTE, LABELS, ['Louis'], all, new Set(['aio-aaaaaa', 'aio-bbbbbb']));
+        const r = nameKeptActions(NOTE, LABELS, ['Owen'], all, new Set(['aio-aaaaaa', 'aio-bbbbbb']));
         expect(r.text).toContain('### Bo Lund');
         expect(r.renamed.map((x) => [x.blockId, x.before.heading, x.after.heading, x.after.text])).toEqual([
             ['aio-aaaaaa', 'Speaker 1', 'Bo Lund', 'Send the plan to Bo Lund and Speaker 10'],
             ['aio-bbbbbb', 'Speaker 1', 'Bo Lund', 'Ask Speaker 10 about the room (Bo Lund, Speaker 10)'],
         ]);
         // One decided line of the heading that is not verified keeps the whole heading
-        expect(nameKeptActions(NOTE, LABELS, ['Louis'], all, new Set(['aio-aaaaaa'])).text).toContain('### Speaker 1\n');
+        expect(nameKeptActions(NOTE, LABELS, ['Owen'], all, new Set(['aio-aaaaaa'])).text).toContain('### Speaker 1\n');
     });
 
     it('joins an existing heading of that name', () => {
-        const note = NOTE.replace('### Louis', '### Bo Lund\n\n- [ ] Earlier task ^aio-dddddd\n\n### Louis');
-        const r = nameKeptActions(note, LABELS, ['Louis'], new Set());
+        const note = NOTE.replace('### Owen', '### Bo Lund\n\n- [ ] Earlier task ^aio-dddddd\n\n### Owen');
+        const r = nameKeptActions(note, LABELS, ['Owen'], new Set());
         expect(r.text.match(/### Bo Lund/g)).toHaveLength(1);
         expect(rows(r.text).filter((l) => l.heading === 'Bo Lund').map((l) => l.blockId).sort()).toEqual(['aio-aaaaaa', 'aio-bbbbbb', 'aio-dddddd']);
     });
 
     it('is byte-identical with no names, an unnamed label, or a name that is generic', () => {
-        expect(nameKeptActions(NOTE, [], ['Louis'], new Set()).text).toBe(NOTE);
-        expect(nameKeptActions(NOTE, [{ label: 'Speaker 1', name: 'Speaker 1' }], ['Louis'], new Set()).text).toBe(NOTE);
-        expect(nameKeptActions(NOTE, [{ label: 'Speaker 1', name: 'Speaker 2' }], ['Louis'], new Set()).text).toBe(NOTE);
+        expect(nameKeptActions(NOTE, [], ['Owen'], new Set()).text).toBe(NOTE);
+        expect(nameKeptActions(NOTE, [{ label: 'Speaker 1', name: 'Speaker 1' }], ['Owen'], new Set()).text).toBe(NOTE);
+        expect(nameKeptActions(NOTE, [{ label: 'Speaker 1', name: 'Speaker 2' }], ['Owen'], new Set()).text).toBe(NOTE);
     });
 
     it('keeps Windows line ends', () => {
-        const r = nameKeptActions(NOTE.replace(/\n/g, '\r\n'), LABELS, ['Louis'], new Set());
+        const r = nameKeptActions(NOTE.replace(/\n/g, '\r\n'), LABELS, ['Owen'], new Set());
         expect(r.text).toContain('Bo Lund and Speaker 10 [due:: 2026-12-30] ^aio-aaaaaa\r\n');
-        expect(r.text.replace(/\r\n/g, '\n')).toBe(nameKeptActions(NOTE, LABELS, ['Louis'], new Set()).text);
+        expect(r.text.replace(/\r\n/g, '\n')).toBe(nameKeptActions(NOTE, LABELS, ['Owen'], new Set()).text);
     });
 });
 
@@ -78,24 +78,24 @@ describe('headings are planned against the final set', () => {
     const two = ['## Actions', '', '### Speaker 1', '', '- [ ] One ^aio-aaaaaa', '', '### Speaker 2', '', '- [ ] Two ^aio-bbbbbb', ''].join('\n');
     const both = [{ label: 'Speaker 1', name: 'Bo Lund' }, { label: 'Speaker 2', name: 'Bo Lund' }];
     it('two labels confirmed to one name join under one heading', () => {
-        const r = nameKeptActions(two, both, ['Louis'], new Set());
+        const r = nameKeptActions(two, both, ['Owen'], new Set());
         expect(r.text.match(/^### /gm)).toHaveLength(1);
         expect(rows(r.text).map((l) => [l.blockId, l.heading])).toEqual([['aio-aaaaaa', 'Bo Lund'], ['aio-bbbbbb', 'Bo Lund']]);
     });
     it('and under an existing heading of that name', () => {
-        const r = nameKeptActions(two + '\n### Bo Lund\n\n- [ ] Three ^aio-cccccc\n', both, ['Louis'], new Set());
+        const r = nameKeptActions(two + '\n### Bo Lund\n\n- [ ] Three ^aio-cccccc\n', both, ['Owen'], new Set());
         expect(r.text.match(/^### /gm)).toHaveLength(1);
         expect(rows(r.text).every((l) => l.heading === 'Bo Lund')).toBe(true);
     });
     it('and under an existing heading that has no action yet', () => {
         const note = ['## Actions', '', '### Speaker 1', '', '- [ ] One ^aio-aaaaaa', '', '### Bo Lund', ''].join('\n');
-        const r = nameKeptActions(note, [{ label: 'Speaker 1', name: 'Bo Lund' }], ['Louis'], new Set());
+        const r = nameKeptActions(note, [{ label: 'Speaker 1', name: 'Bo Lund' }], ['Owen'], new Set());
         expect(r.text.match(/^### /gm)).toHaveLength(1);
         expect(rows(r.text)[0].heading).toBe('Bo Lund');
     });
     it('all labels of a text are named together', () => {
         const note = ['## Actions', '', '### Speaker 1', '', '- [ ] Speaker 1 will contact Speaker 2 ^aio-aaaaaa', ''].join('\n');
-        expect(nameKeptActions(note, [{ label: 'Speaker 1', name: 'Alice' }, { label: 'Speaker 2', name: 'Bob' }], ['Louis'], new Set()).text).toContain('- [ ] Alice will contact Bob');
+        expect(nameKeptActions(note, [{ label: 'Speaker 1', name: 'Alice' }, { label: 'Speaker 2', name: 'Bob' }], ['Owen'], new Set()).text).toContain('- [ ] Alice will contact Bob');
     });
 });
 

@@ -114,7 +114,7 @@ describe('renderPluginSection', () => {
 /** What the plugin gives besides the plan. */
 const rest = (over: Partial<MenuDeps> = {}): Omit<MenuDeps, 'planFor'> => ({
     openScoped: vi.fn(), openTarget: () => null, labels: () => labels, onError: vi.fn(), nameOf: () => 'Note', openOffer: vi.fn(), stale: vi.fn(),
-    shortInput: (openAll) => ({ touch: false, text: { onComputer: 'PC: {action}', turnOn: '{action} on', setUp: '{action} set', more: en.pluginMenu.more, allActions: 'All', waiting: '{count}' }, stars: [], waiting: null, openAll, tellComputer: vi.fn() }),
+    shortInput: (openAll) => ({ touch: false, text: { onComputer: 'PC: {action}', nextStep: 'Next: {action}', turnOn: '{action} on', setUp: '{action} set', more: en.pluginMenu.more, allActions: 'All', waiting: '{count}' }, stars: [], waiting: null, openAll, tellComputer: vi.fn() }),
     ...over,
 });
 

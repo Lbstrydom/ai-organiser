@@ -5,15 +5,15 @@ const TEAMS_VTT = `﻿WEBVTT
 
 0f2c8b1e-7d3a-4f8e-9a1b-2c3d4e5f6a7b/12-0
 00:00:03.120 --> 00:00:05.480
-<v Louis Strydom>Morning everyone, let's start.</v>
+<v Owen Strand>Morning everyone, let's start.</v>
 
 0f2c8b1e-7d3a-4f8e-9a1b-2c3d4e5f6a7b/12-1
 00:00:05.600 --> 00:00:08.000
-<v Louis Strydom>First item is the Q3 budget.</v>
+<v Owen Strand>First item is the Q3 budget.</v>
 
 0f2c8b1e-7d3a-4f8e-9a1b-2c3d4e5f6a7b/18-0
 00:00:09.000 --> 00:00:14.250
-<v Kenneth O'Brien>I'll send the revised numbers
+<v Marek O'Brien>I'll send the revised numbers
 by Friday &amp; loop in finance.
 
 00:01:02.000 --> 00:01:04.000
@@ -24,46 +24,46 @@ const ZOOM_VTT = `WEBVTT
 
 1
 00:00:01.234 --> 00:00:04.567
-Louis Strydom: Hello, can everyone hear me?
+Owen Strand: Hello, can everyone hear me?
 
 2
 00:00:05.000 --> 00:00:09.100
-Kenneth: Yes. Note: the deck is in the channel.
+Marek: Yes. Note: the deck is in the channel.
 
 3
 00:00:10.000 --> 00:00:12.000
-Kenneth: I'll take the action to update it.
+Marek: I'll take the action to update it.
 `;
 
 const TEAMS_DOCX_TEXT = `Weekly sync-20241210_100000-Meeting Recording
 December 10, 2024, 10:00AM
 45m 12s
 
-Louis Strydom started transcription
+Owen Strand started transcription
 
-Louis Strydom   0:03
+Owen Strand   0:03
 Morning everyone.
 First the budget.
 
-Kenneth O'Brien\t1:02
+Marek O'Brien\t1:02
 I'll send the revised numbers by Friday.
 
-Louis Strydom   1:05:09
+Owen Strand   1:05:09
 Thanks all.
 
-Louis Strydom stopped transcription
+Owen Strand stopped transcription
 `;
 
 const MEET_TEXT = `Project kickoff - Transcript
 Attendees
-Louis Strydom, Kenneth O'Brien
+Owen Strand, Marek O'Brien
 Transcript
 00:00:00
-Louis Strydom: Welcome to the kickoff.
-Kenneth O'Brien: Thanks. I will draft the plan
+Owen Strand: Welcome to the kickoff.
+Marek O'Brien: Thanks. I will draft the plan
 and share it tomorrow.
 00:05:00
-Louis Strydom: Great, let's close.
+Owen Strand: Great, let's close.
 `;
 
 describe('parseVtt', () => {
@@ -73,8 +73,8 @@ describe('parseVtt', () => {
         if (!r.ok) return;
         expect(r.value.platform).toBe('teams');
         expect(r.value.lines).toEqual([
-            { at: 3, speaker: 'Louis Strydom', text: "Morning everyone, let's start. First item is the Q3 budget." },
-            { at: 9, speaker: "Kenneth O'Brien", text: "I'll send the revised numbers by Friday & loop in finance." },
+            { at: 3, speaker: 'Owen Strand', text: "Morning everyone, let's start. First item is the Q3 budget." },
+            { at: 9, speaker: "Marek O'Brien", text: "I'll send the revised numbers by Friday & loop in finance." },
             { at: 62, speaker: 'Anna-Maria Löw', text: 'Agreed.' },
         ]);
     });
@@ -90,8 +90,8 @@ describe('parseVtt', () => {
         if (!r.ok) return;
         expect(r.value.platform).toBe('zoom');
         expect(r.value.lines).toEqual([
-            { at: 1, speaker: 'Louis Strydom', text: 'Hello, can everyone hear me?' },
-            { at: 5, speaker: 'Kenneth', text: "Yes. Note: the deck is in the channel. I'll take the action to update it." },
+            { at: 1, speaker: 'Owen Strand', text: 'Hello, can everyone hear me?' },
+            { at: 5, speaker: 'Marek', text: "Yes. Note: the deck is in the channel. I'll take the action to update it." },
         ]);
     });
 
@@ -115,9 +115,9 @@ describe('parsePlainTranscript', () => {
         if (!r.ok) return;
         expect(r.value.platform).toBe('teams');
         expect(r.value.lines).toEqual([
-            { at: 3, speaker: 'Louis Strydom', text: 'Morning everyone. First the budget.' },
-            { at: 62, speaker: "Kenneth O'Brien", text: "I'll send the revised numbers by Friday." },
-            { at: 3909, speaker: 'Louis Strydom', text: 'Thanks all.' },
+            { at: 3, speaker: 'Owen Strand', text: 'Morning everyone. First the budget.' },
+            { at: 62, speaker: "Marek O'Brien", text: "I'll send the revised numbers by Friday." },
+            { at: 3909, speaker: 'Owen Strand', text: 'Thanks all.' },
         ]);
     });
 
@@ -141,8 +141,8 @@ describe('parsePlainTranscript', () => {
     });
 
     it('a text line ending in a time after one space is speech, not a turn header', () => {
-        const r = parsePlainTranscript('Louis Strydom   0:03\nWe meet again at 3:45\n', 'docx');
-        expect(r.ok && r.value.lines).toEqual([{ at: 3, speaker: 'Louis Strydom', text: 'We meet again at 3:45' }]);
+        const r = parsePlainTranscript('Owen Strand   0:03\nWe meet again at 3:45\n', 'docx');
+        expect(r.ok && r.value.lines).toEqual([{ at: 3, speaker: 'Owen Strand', text: 'We meet again at 3:45' }]);
     });
 
 
@@ -154,8 +154,8 @@ describe('parsePlainTranscript', () => {
         const a = parsePlainTranscript('Weekly sync\n00:00:00\nAlice: Hello.\nThanks\n00:05:00\nBob: Bye.\n', 'text');
         expect(a.ok && a.value.platform).toBe('meet');
         expect(a.ok && a.value.lines).toEqual([{ at: 0, speaker: 'Alice', text: 'Hello. Thanks' }, { at: 300, speaker: 'Bob', text: 'Bye.' }]);
-        const b = parsePlainTranscript('Alice Smith\n00:00:00\nLouis: Hello.\nBob Jones\n00:05:00\nKenneth: Bye.\n', 'text');
-        expect(b.ok && b.value.lines).toEqual([{ at: 0, speaker: 'Louis', text: 'Hello. Bob Jones' }, { at: 300, speaker: 'Kenneth', text: 'Bye.' }]);
+        const b = parsePlainTranscript('Alice Smith\n00:00:00\nOwen: Hello.\nBob Jones\n00:05:00\nMarek: Bye.\n', 'text');
+        expect(b.ok && b.value.lines).toEqual([{ at: 0, speaker: 'Owen', text: 'Hello. Bob Jones' }, { at: 300, speaker: 'Marek', text: 'Bye.' }]);
     });
 
     it('reads Teams display names that start in lower case, end in a dot, carry a tenant tag or run long', () => {
@@ -226,9 +226,9 @@ describe('parsePlainTranscript', () => {
     });
 
     it('a Meet transcript with a short line before a stamp stays a Meet transcript', () => {
-        const r = parsePlainTranscript('Transcript\n00:00:00\nLouis: Hello.\nThanks\n00:05:00\nKenneth: Bye.\nOkay\n00:10:00\nLouis: Done.\n', 'text');
+        const r = parsePlainTranscript('Transcript\n00:00:00\nOwen: Hello.\nThanks\n00:05:00\nMarek: Bye.\nOkay\n00:10:00\nOwen: Done.\n', 'text');
         expect(r.ok && r.value.platform).toBe('meet');
-        expect(r.ok && r.value.lines.map((l) => l.speaker)).toEqual(['Louis', 'Kenneth', 'Louis']);
+        expect(r.ok && r.value.lines.map((l) => l.speaker)).toEqual(['Owen', 'Marek', 'Owen']);
     });
 
 
@@ -238,9 +238,9 @@ describe('parsePlainTranscript', () => {
         if (!r.ok) return;
         expect(r.value.platform).toBe('meet');
         expect(r.value.lines).toEqual([
-            { at: 0, speaker: 'Louis Strydom', text: 'Welcome to the kickoff.' },
-            { at: 0, speaker: "Kenneth O'Brien", text: 'Thanks. I will draft the plan and share it tomorrow.' },
-            { at: 300, speaker: 'Louis Strydom', text: "Great, let's close." },
+            { at: 0, speaker: 'Owen Strand', text: 'Welcome to the kickoff.' },
+            { at: 0, speaker: "Marek O'Brien", text: 'Thanks. I will draft the plan and share it tomorrow.' },
+            { at: 300, speaker: 'Owen Strand', text: "Great, let's close." },
         ]);
     });
 
@@ -248,7 +248,7 @@ describe('parsePlainTranscript', () => {
         expect(parsePlainTranscript('Shopping list\nMilk\nEggs\nBread', 'text')).toEqual({ ok: false, error: 'meeting-transcript-unreadable' });
         expect(parsePlainTranscript('Agenda: budget\nSome long notes that are not speech at all.\nMore notes.\nAnd more notes.', 'text').ok).toBe(false);
         expect(parseMeetingTranscript('  \n\n', 'docx')).toEqual({ ok: false, error: 'meeting-transcript-empty' });
-        expect(parsePlainTranscript('Louis Strydom started transcription\nLouis Strydom   0:03\nLouis Strydom stopped transcription\n', 'docx')).toEqual({ ok: false, error: 'meeting-transcript-empty' });
+        expect(parsePlainTranscript('Owen Strand started transcription\nOwen Strand   0:03\nOwen Strand stopped transcription\n', 'docx')).toEqual({ ok: false, error: 'meeting-transcript-empty' });
     });
 
     it('routes VTT text by its header whatever the extension, and refuses non-VTT text named .vtt', () => {

@@ -26,7 +26,7 @@ describe('who can be raised', () => {
 
 describe('the names to choose from', () => {
     it('the people who were there, without the person\'s own names, each once', () => {
-        expect(presentOthers(['Louis Strydom', 'Anna Berg', 'anna  berg', 'Ben Olsen', ''], ['louis strydom'])).toEqual(['Anna Berg', 'Ben Olsen']);
+        expect(presentOthers(['Owen Strand', 'Anna Berg', 'anna  berg', 'Ben Olsen', ''], ['owen strand'])).toEqual(['Anna Berg', 'Ben Olsen']);
     });
     it('one exact note is acted on; two notes with the alias are asked, with their folders; none is asked, same first name first', () => {
         expect(stepForName(index, 'Anna')).toMatchObject({ kind: 'found', person: { path: '5 People/Anna Berg.md' } });

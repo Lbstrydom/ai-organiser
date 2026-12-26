@@ -17,6 +17,7 @@
  * gymnastics required.
  */
 
+import { JOB_ICONS } from '../../core/jobIcons';
 import { App, Modal, Notice, Platform, TFile, setIcon, normalizePath } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
@@ -106,7 +107,7 @@ export class TranscribeOnlyModal extends Modal {
         // Header
         const header = contentEl.createDiv({ cls: 'ai-organiser-transcribe-only-header' });
         const headerIcon = header.createSpan();
-        setIcon(headerIcon, 'mic');
+        setIcon(headerIcon, JOB_ICONS.transcribe);
         header.createEl('h2', { text: tMin.transcribeOnlyTitle || 'Transcribe audio' });
 
         // Description

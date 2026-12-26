@@ -190,7 +190,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
     let data: Record<string, unknown> = structuredClone(from?.data ?? {});
     const settings = {
         ...structuredClone(DEFAULT_SETTINGS), featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true },
-        plaudAutoCheck: false, plaudAutoProcess: true, plaudAutoProcessConsent: CONSENT, meetingMyNames: ['Louis'], ...over,
+        plaudAutoCheck: false, plaudAutoProcess: true, plaudAutoProcessConsent: CONSENT, meetingMyNames: ['Owen'], ...over,
     } as AIOrganiserSettings;
     const plugin = {
         settings, registerInterval: vi.fn(), registerEvent: vi.fn(), registerDomEvent: vi.fn(), register: vi.fn(), manifest: { dir: '.obsidian/plugins/x' }, secretStorageService: { getSecret: async () => 'S', setSecret: async () => undefined }, foregroundGate: { isActive: () => false },

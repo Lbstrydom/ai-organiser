@@ -43,7 +43,7 @@ import { renderMeetingNoteLayout } from '../src/ui/settings/meetingNoteLayoutSet
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { minutesSection } from './trials/legacyMinutes';
 
-const ME = ['Louis'];
+const ME = ['Owen'];
 const ROWS: Row[] = [
     { id: 'D1', kind: 'decision', text: 'Ship the pilot in March', at: '04:10' },
     { id: 'Q1', kind: 'question', text: 'Who signs the supplier contract', at: '09:30' },
@@ -52,7 +52,7 @@ const ROWS: Row[] = [
 const input = (over: Partial<BriefInput> = {}): BriefInput => ({ rows: ROWS, later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ME, ...over });
 const briefOf = (over: Partial<BriefInput> = {}): ExecBriefV1 => { const b = codeOnlyBrief(input(over)); if (!b.ok) throw new Error(b.error); return b.value; };
 const noteOf = (brief: ExecBriefV1): string => {
-    const plan = planWrite('---\naio-meeting-id: meet-1\n---\n# Meeting\n', { meetingId: 'meet-1', kind: 'meeting' }, { kind: 'meeting', layout: 'brief', brief, actions: [{ text: 'Draft the plan', owner: 'Louis' }] }, { writeId: 'w1', myNames: ME });
+    const plan = planWrite('---\naio-meeting-id: meet-1\n---\n# Meeting\n', { meetingId: 'meet-1', kind: 'meeting' }, { kind: 'meeting', layout: 'brief', brief, actions: [{ text: 'Draft the plan', owner: 'Owen' }] }, { writeId: 'w1', myNames: ME });
     if (plan.kind !== 'write') throw new Error(JSON.stringify(plan));
     return plan.text;
 };
@@ -119,7 +119,7 @@ describe('two Next steps headings (251 C5)', () => {
 
 describe('the heading of a remake (251 C8)', () => {
     it('is found as the actions are: spaces around it do not count', () => {
-        const classic = '# M\n\n## Actions  \n\n### Louis\n- [ ] Draft the plan ^aio-aaaaaa\n';
+        const classic = '# M\n\n## Actions  \n\n### Owen\n- [ ] Draft the plan ^aio-aaaaaa\n';
         expect(planLayout(classic, 'brief')).toMatchObject({ target: 'brief', edit: { firstId: 'aio-aaaaaa' } });
         expect(planLayout(`${classic}\n## Next steps \n`, 'brief')).toMatchObject({ target: 'classic', refused: 'heading-twice' });
     });

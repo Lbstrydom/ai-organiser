@@ -23,7 +23,7 @@ export function plannerBook(rows: unknown[][], headings = ['Task ID', 'Task Name
 
 export const ACTIONS = `## Actions
 
-### Louis
+### Owen
 - [ ] Draft the training plan [due:: 2027-01-20] ^aio-aaaaaa
 - [ ] Ask the printer for a quote ^aio-bbbbbb
 

@@ -11080,3 +11080,14 @@ button.ai-organiser-choice-row[hidden] {
     color: var(--text-normal);
     text-decoration: underline;
 }
+
+.ai-organiser-chat-mode-why {
+    flex-basis: 100%;
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+}
+
+.ai-organiser-waiting-status-icon {
+    display: inline-flex;
+    margin-right: var(--size-2-2);
+}

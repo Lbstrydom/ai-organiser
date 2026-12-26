@@ -5,7 +5,7 @@
 import { Notice, type App, type EventRef } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettings } from '../../core/settings';
-import { searchExcludedFolders } from '../../core/settings';
+import { isKeptOutOfSearch, searchExcludedFolders } from '../../core/settings';
 import { isInsideOrEqual } from '../../core/protectedPaths';
 import { notPeopleFile } from '../../core/peopleFiles';
 import { answerWithModal } from '../../ui/modals/ConfirmationModal';
@@ -28,8 +28,7 @@ export const companyOf = (cfg: Pick<CohereV4Config, 'backend'>): VisualCompany =
 export const hasVisualConsent = (settings: AIOrganiserSettings, cfg: Pick<CohereV4Config, 'backend'>): boolean =>
     settings.visualSearchConsent === companyOf(cfg);
 
-export const isKeptOutOfSearch = (settings: AIOrganiserSettings, path: string): boolean =>
-    searchExcludedFolders(settings).some((folder) => folder !== '' && isInsideOrEqual(path, folder));
+export { isKeptOutOfSearch };
 
 export interface VisualWorkload {
     /** PDFs that would be read, and the most pages of them. */

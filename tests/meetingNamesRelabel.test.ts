@@ -38,8 +38,8 @@ const open = async (r: PlaudRuntime): Promise<NamesView> => { const v = await r.
 const named = (one?: string, two?: string): AnswerValue => ({ present: [], labels: [...(one ? [{ label: 'Speaker 1', person: { name: one } }] : []), ...(two ? [{ label: 'Speaker 2', person: { name: two } }] : [])] });
 const speakers = (one: string, two: string): SpeakerNames => [{ label: 'Speaker 1', name: one }, { label: 'Speaker 2', name: two }];
 /** The actions under a heading, by their words */
-const under = (text: string, heading: string): string[] => parseMeetingActions(text, ['Louis'], false).lines.filter((l) => l.heading === heading).map((l) => l.text);
-const idIn = (text: string, words: string): string => parseMeetingActions(text, ['Louis'], false).lines.find((l) => l.text === words)!.blockId!;
+const under = (text: string, heading: string): string[] => parseMeetingActions(text, ['Owen'], false).lines.filter((l) => l.heading === heading).map((l) => l.text);
+const idIn = (text: string, words: string): string => parseMeetingActions(text, ['Owen'], false).lines.find((l) => l.text === words)!.blockId!;
 const lineOf = (text: string, words: string): string => text.split('\n').find((l) => l.includes(words))!;
 
 /**
@@ -495,8 +495,8 @@ describe('sending and correcting at the same time', () => {
 });
 
 describe('the rules', () => {
-    const NOTE = '# M\n\n## Actions\n\n### Louis\n\n- [ ] Mine ^aio-aaaaa1\n\n### Anna\n\n- [ ] One ^aio-aaaaa2\n    - detail\n- [ ] Two ^aio-aaaaa3\n    - [ ] Inside ^aio-aaaaa4\n\n### Unassigned\n\n- [ ] Free ^aio-aaaaa5\n- [ ] No id\n\n## Minutes\n\n### Anna\n\n- [ ] Not an action ^aio-aaaaa2\n';
-    const parsed = (t = NOTE): ReturnType<typeof parseMeetingActions> => parseMeetingActions(t, ['Louis'], false);
+    const NOTE = '# M\n\n## Actions\n\n### Owen\n\n- [ ] Mine ^aio-aaaaa1\n\n### Anna\n\n- [ ] One ^aio-aaaaa2\n    - detail\n- [ ] Two ^aio-aaaaa3\n    - [ ] Inside ^aio-aaaaa4\n\n### Unassigned\n\n- [ ] Free ^aio-aaaaa5\n- [ ] No id\n\n## Minutes\n\n### Anna\n\n- [ ] Not an action ^aio-aaaaa2\n';
+    const parsed = (t = NOTE): ReturnType<typeof parseMeetingActions> => parseMeetingActions(t, ['Owen'], false);
     const known = (speakersOf: KnownActions['speakersOf'], filed: KnownActions['filed'] = [{ label: 'Speaker 2', names: ['Anna'] }]): KnownActions => ({ speakersOf, filed });
     const none = new Set<string>();
 
@@ -518,7 +518,7 @@ describe('the rules', () => {
         expect(moveActions(NOTE, new Map([['aio-zzzzzz', 'Carl']]))).toBeNull();
         expect(moveActions(NOTE, new Map([['aio-aaaaa3', 'Carl']]))).toBeNull();
         const of = { 'aio-aaaaa2': ['Speaker 2'], 'aio-aaaaa3': ['Speaker 2'], 'aio-aaaaa4': ['Speaker 2'] };
-        const plan = planActions(parsed(), known(of), speakers('Bo', 'Carl'), ['Louis'], new Set(['aio-aaaaa4']));
+        const plan = planActions(parsed(), known(of), speakers('Bo', 'Carl'), ['Owen'], new Set(['aio-aaaaa4']));
         expect(plan.moves.map((m) => m.id)).toEqual(['aio-aaaaa2']);
         expect(plan.kept).toBe(2);
     });
@@ -530,28 +530,28 @@ describe('the rules', () => {
         expect(moveActions(blank, new Map([['aio-aaaaa3', 'Carl'], ['aio-aaaaa4', 'Carl']]))).toContain('### Carl\n- [ ] Two ^aio-aaaaa3\n\n    - [ ] Inside ^aio-aaaaa4\n');
         const bare = NOTE.replace('Inside ^aio-aaaaa4', 'Inside');
         expect(moveActions(bare, new Map([['aio-aaaaa3', 'Carl']]))).toBeNull();
-        expect(planActions(parsed(bare), known({ 'aio-aaaaa3': ['Speaker 2'] }), speakers('Bo', 'Carl'), ['Louis'], none).moves.map((m) => m.id)).toEqual(['aio-aaaaa2']);
+        expect(planActions(parsed(bare), known({ 'aio-aaaaa3': ['Speaker 2'] }), speakers('Bo', 'Carl'), ['Owen'], none).moves.map((m) => m.id)).toEqual(['aio-aaaaa2']);
     });
 
     it('without a record of old headings, a named heading is asked about and Unassigned is not', () => {
         const of = { 'aio-aaaaa2': ['Speaker 2'], 'aio-aaaaa5': ['Speaker 1'] };
-        const plan = planActions(parsed(), known(of, []), speakers('Bo', 'Carl'), ['Louis'], none);
+        const plan = planActions(parsed(), known(of, []), speakers('Bo', 'Carl'), ['Owen'], none);
         expect(plan.moves.map((m) => [m.id, m.to])).toEqual([['aio-aaaaa5', 'Bo']]);
         expect(plan.headings).toEqual([{ heading: 'Anna', count: 3, label: '' }]);
     });
 
     it('never asks about the person\'s own heading, and leaves Unassigned without a known speaker', () => {
-        const plan = planActions(parsed(), known({}, []), speakers('Bo', 'Carl'), ['Louis'], none);
+        const plan = planActions(parsed(), known({}, []), speakers('Bo', 'Carl'), ['Owen'], none);
         expect(plan.headings).toEqual([{ heading: 'Anna', count: 3, label: '' }]);
         expect(plan.moves).toEqual([]);
     });
 
     it('an action of two speakers who now have two names waits for the person', () => {
         const k = known({ 'aio-aaaaa2': ['Speaker 1', 'Speaker 2'] }, [{ label: 'Speaker 1', names: ['Anna'] }, { label: 'Speaker 2', names: ['Anna'] }]);
-        const ask = planActions(parsed(), k, speakers('Anna', 'Carl'), ['Louis'], none);
+        const ask = planActions(parsed(), k, speakers('Anna', 'Carl'), ['Owen'], none);
         expect(ask.unclear).toEqual([{ id: 'aio-aaaaa2', text: 'One', labels: ['Speaker 1', 'Speaker 2'], label: '' }]);
         expect(ask.moves).toEqual([]);
-        const said = planActions(parsed(), k, speakers('Anna', 'Carl'), ['Louis'], none, { headings: new Map(), actions: new Map([['aio-aaaaa2', 'Speaker 2']]) });
+        const said = planActions(parsed(), k, speakers('Anna', 'Carl'), ['Owen'], none, { headings: new Map(), actions: new Map([['aio-aaaaa2', 'Speaker 2']]) });
         expect(said.moves).toEqual([{ id: 'aio-aaaaa2', label: 'Speaker 2', from: 'Anna', to: 'Carl' }]);
         expect(said.learned).toEqual([{ id: 'aio-aaaaa2', label: 'Speaker 2' }]);
     });
@@ -568,22 +568,22 @@ describe('the rules', () => {
 
     it('a guess that is in doubt is not remembered, and a doubt about an action is about the one under it too', () => {
         const k = { ...known({}), said: () => true };
-        const guess = planActions(parsed(), k, speakers('Bo', 'Carl'), ['Louis'], none);
+        const guess = planActions(parsed(), k, speakers('Bo', 'Carl'), ['Owen'], none);
         expect(guess.moves.map((m) => m.doubt)).toEqual(['said', 'said', 'said']);
         expect(guess.learned).toEqual([]);
-        const chosen = planActions(parsed(), k, speakers('Bo', 'Carl'), ['Louis'], none, { headings: new Map([['anna', 'Speaker 2']]), actions: new Map() });
+        const chosen = planActions(parsed(), k, speakers('Bo', 'Carl'), ['Owen'], none, { headings: new Map([['anna', 'Speaker 2']]), actions: new Map() });
         expect(chosen.moves.map((m) => m.doubt)).toEqual([undefined, undefined, undefined]);
         expect(chosen.learned).toHaveLength(3);
-        const two = planActions(parsed(), { ...known({ 'aio-aaaaa3': ['Speaker 2'], 'aio-aaaaa4': ['Speaker 1'] }, [{ label: 'Speaker 1', names: ['Anna'] }, { label: 'Speaker 2', names: ['Anna'] }]), said: (_n: string, label: string) => label === 'Speaker 1' }, speakers('Carl', 'Carl'), ['Louis'], none);
+        const two = planActions(parsed(), { ...known({ 'aio-aaaaa3': ['Speaker 2'], 'aio-aaaaa4': ['Speaker 1'] }, [{ label: 'Speaker 1', names: ['Anna'] }, { label: 'Speaker 2', names: ['Anna'] }]), said: (_n: string, label: string) => label === 'Speaker 1' }, speakers('Carl', 'Carl'), ['Owen'], none);
         expect(two.moves.filter((m) => m.id !== 'aio-aaaaa2').map((m) => m.doubt)).toEqual(['said', 'said']);
     });
 
     it('checks what was shown against the note as it is', () => {
         const request = { moves: [{ id: 'aio-aaaaa2', label: 'Speaker 2', from: 'Anna', to: 'Carl' }], learned: [] };
-        const still = (t: string, decided = none): unknown => movesStillRight(parsed(t), request, speakers('Bo', 'Carl'), ['Louis'], decided);
+        const still = (t: string, decided = none): unknown => movesStillRight(parsed(t), request, speakers('Bo', 'Carl'), ['Owen'], decided);
         expect(still(NOTE)).toHaveLength(1);
         expect(still(NOTE, new Set(['aio-aaaaa2']))).toBeNull();
-        expect(movesStillRight(parsed(), request, [{ label: 'Speaker 1', name: 'Bo' }], ['Louis'], none)).toBeNull();
+        expect(movesStillRight(parsed(), request, [{ label: 'Speaker 1', name: 'Bo' }], ['Owen'], none)).toBeNull();
         expect(still(NOTE.replace('- [ ] One ^aio-aaaaa2\n', ''))).toBeNull();
         expect(still(moveActions(NOTE, new Map([['aio-aaaaa2', 'Dora']]))!)).toBeNull();
         expect(still(moveActions(NOTE, new Map([['aio-aaaaa2', 'Carl']]))!)).toEqual([]);

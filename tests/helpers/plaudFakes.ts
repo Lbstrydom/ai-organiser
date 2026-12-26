@@ -20,7 +20,7 @@ export const REC_A: PlaudRecording = { id: 'f_s_01a241ad9e387fa78d73057941c21841
 export const REC_B: PlaudRecording = { id: 'f_s_bbbbbbbbbbbbbbbbbbbb', title: '12-05 Standup', recorded: '2026-12-05', duration: '5m00s' };
 export const REC_C: PlaudRecording = { id: 'f_s_cccccccccccccccccccc', title: '11-28 Planning', recorded: '2026-11-28', duration: '40m10s' };
 
-export const SEGMENTS = ['[00:01 - 00:13] Louis: Yeah, Monday.', '[00:13 - 00:16] Louis: Remind me to send the deck.'];
+export const SEGMENTS = ['[00:01 - 00:13] Owen: Yeah, Monday.', '[00:13 - 00:16] Owen: Remind me to send the deck.'];
 
 export class FakeVault implements PlaudVaultPort {
     files = new Map<string, string>();

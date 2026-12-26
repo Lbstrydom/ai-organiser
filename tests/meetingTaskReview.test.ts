@@ -47,7 +47,7 @@ function listed(n: number, tool: Tool = 'planner'): string {
     return r.value;
 }
 const modelOf = (note: string, on = true): Promise<ReviewModel> => buildReviewModel([{
-    notePath: 'n.md', title: 'Plan', recorded: '2027-01-12', meetingId: '11111111-2222-4333-8444-555555555555', voice: false, parsed: parseMeetingActions(note, ['Louis'], false), ...(on ? { inLists: inListActions(note) } : {}),
+    notePath: 'n.md', title: 'Plan', recorded: '2027-01-12', meetingId: '11111111-2222-4333-8444-555555555555', voice: false, parsed: parseMeetingActions(note, ['Owen'], false), ...(on ? { inLists: inListActions(note) } : {}),
 }], emptyLedger(), []);
 /** Without what is only shown: the label, and the line numbers that a block above moves. */
 const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x: unknown) => (k === 'inList' || k === 'line' && typeof x === 'number' ? undefined : x)));
@@ -104,7 +104,7 @@ describe('the setting', () => {
         const note = listed(1).replace(/^/, '---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\n---\n');
         const file = { path: 'Meetings/n.md', basename: 'n', stat: { ctime: 0 } };
         const plugin = {
-            settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, meetingDocuments, meetingTaskList, meetingMyNames: ['Louis'] },
+            settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, meetingDocuments, meetingTaskList, meetingMyNames: ['Owen'] },
             app: { vault: { getMarkdownFiles: () => [file], cachedRead: async () => note }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555' } }) } },
         };
         const [scanned] = await new MeetingActionsService(plugin as never).scan();
@@ -116,8 +116,8 @@ describe('the setting', () => {
 
 describe('what leaves the note', () => {
     it('Copy for the team is the same with the block, and Word names it as left out', () => {
-        expect(buildTeamCopy(listed(2), ['Louis'], false)).toEqual(buildTeamCopy(NOTE, ['Louis'], false));
-        const word = (note: string) => { const r = parseMeetingDocument(note, { kind: 'meeting', basename: 'Plan', myNames: ['Louis'] }); if (!r.ok) throw new Error(r.error); return r.value; };
+        expect(buildTeamCopy(listed(2), ['Owen'], false)).toEqual(buildTeamCopy(NOTE, ['Owen'], false));
+        const word = (note: string) => { const r = parseMeetingDocument(note, { kind: 'meeting', basename: 'Plan', myNames: ['Owen'] }); if (!r.ok) throw new Error(r.error); return r.value; };
         expect(word(listed(2)).sections).toEqual(word(NOTE).sections);
         expect(word(listed(2)).leftOut).toContainEqual({ where: 'section', heading: 'Shared task list compared with the meeting' });
     });

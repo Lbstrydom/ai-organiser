@@ -19,7 +19,7 @@ import { briefReply as reply } from './helpers/briefFixtures';
 const rows: Row[] = [
     { id: 'D1', kind: 'decision', text: 'Ship the pilot to Bolivia in March', at: '04:10', agenda: 1 },
     { id: 'Q1', kind: 'question', text: 'Who signs off the budget', at: '09:30', agenda: 2 },
-    { id: 'A1', kind: 'action', text: 'Draft the training plan', owner: 'Louis', agenda: 1 },
+    { id: 'A1', kind: 'action', text: 'Draft the training plan', owner: 'Owen', agenda: 1 },
     { id: 'L1', kind: 'later', text: 'Pricing for phase two', agenda: 3 },
     { id: 'W1', kind: 'next', text: 'Next meeting on 12 Jan' },
     { id: 'T1', kind: 'told', text: 'Send the slides', owner: 'Anna', at: '10:00' },
@@ -28,8 +28,8 @@ const rows: Row[] = [
     { id: 'P1', kind: 'proposed', text: 'Move to a weekly call', twice: true },
 ];
 const input = (over: Partial<BriefInput> = {}): BriefInput => ({
-    rows, later: [], agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Louis', 'Anna'], apologies: [], documents: [] },
-    checks: '', shape: '', reader: ['Louis'], ...over,
+    rows, later: [], agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Owen', 'Anna'], apologies: [], documents: [] },
+    checks: '', shape: '', reader: ['Owen'], ...over,
 });
 
 describe('every item has one home', () => {
@@ -218,7 +218,7 @@ describe('the brief in the generation', () => {
     const lines: TranscriptLine[] = [{ at: 250, text: 'We ship the pilot in March' }];
     const ports = (seen: { calls: number; prompt?: string }, text: string | null, brief: BriefInput | undefined, over: Partial<GenerateMeetingPorts> = {}): GenerateMeetingPorts => ({
         callLlm: async (prompt) => { seen.calls++; seen.prompt = prompt; return text === null ? err('plaud-process-generate-failed') : ok({ text, truncated: false }); },
-        minutes: async () => ok({ actions: [{ text: 'Draft the plan', owner: 'Louis' }], markdown: 'm', ...(brief ? { brief } : {}) }),
+        minutes: async () => ok({ actions: [{ text: 'Draft the plan', owner: 'Owen' }], markdown: 'm', ...(brief ? { brief } : {}) }),
         spokenTasks: () => [], language: 'English', inputBudgetChars: 50_000, log: () => undefined, layout: 'brief', ...over,
     });
     it('makes a brief from one call, with the reply\'s bullets', async () => {
@@ -229,7 +229,7 @@ describe('the brief in the generation', () => {
         if (!made.ok || made.value.layout !== 'brief') return;
         expect(made.value.title).toBe('Pilot review');
         expect(made.value.brief.bottom).toEqual([{ text: 'The pilot ships in March', ids: ['D1'], by: 'model' }]);
-        expect(made.value.actions).toEqual([{ text: 'Draft the plan', owner: 'Louis' }]);
+        expect(made.value.actions).toEqual([{ text: 'Draft the plan', owner: 'Owen' }]);
     });
     it('an unusable reply leaves the brief code makes alone; a failed call fails the making, except on the last try', async () => {
         const by = async (text: string | null, over: Partial<GenerateMeetingPorts> = {}): Promise<unknown> => {

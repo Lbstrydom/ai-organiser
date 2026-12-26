@@ -15,16 +15,16 @@ import { BRIEF_STORE_UNREADABLE, finalizeBrief, withStoredBrief, type ExecBriefS
 import { CHANGES_MAX, CHANGE_CHARS, FIELD_MAX, JSON_CHARS, MIN_BUDGET, NOTES_MAX, NOTE_CHARS, OUTPUT_BUDGET, REPLY_MAX_CHARS, buildChangesPrompt, fitFor, type RawChange } from '../src/services/meetingPipeline/noteChanges/readChanges';
 
 const MEETING = '11111111-2222-4333-8444-555555555555';
-const MY = ['Louis Strydom', 'Louis'];
+const MY = ['Owen Strand', 'Owen'];
 const NOTE = [
     '---', `aio-meeting-id: ${MEETING}`, 'aio-note-type: meeting', '---', '',
     '## Actions', '',
-    '### Louis Strydom',
+    '### Owen Strand',
     '- [ ] Draft the bonus proposal [due:: 2026-12-20] [at:: 12:04] ^aio-aaaaaa',
     '    - [ ] Ask HR for the numbers ^aio-aaaaab',
     '- [x] Book the room ^aio-bbbbbb',
     '',
-    '### Kenneth Engblom',
+    '### Marek Dahl',
     '- [ ] Send the deck [at:: 3:10] ^aio-cccccc',
     '',
     '### Unassigned',
@@ -49,21 +49,21 @@ const section = (text: string): string => text.slice(text.indexOf('## Actions'),
 
 describe('each change', () => {
     it('owner: the line moves with what is indented under it, and nothing else changes', () => {
-        const out = apply([patch('aio-aaaaaa', { owner: 'Kenneth Engblom' })]);
+        const out = apply([patch('aio-aaaaaa', { owner: 'Marek Dahl' })]);
         expect(section(out)).toBe([
-            '## Actions', '', '### Louis Strydom', '- [x] Book the room ^aio-bbbbbb', '', '### Kenneth Engblom', '- [ ] Send the deck [at:: 3:10] ^aio-cccccc',
+            '## Actions', '', '### Owen Strand', '- [x] Book the room ^aio-bbbbbb', '', '### Marek Dahl', '- [ ] Send the deck [at:: 3:10] ^aio-cccccc',
             '- [ ] Draft the bonus proposal [due:: 2026-12-20] [at:: 12:04] ^aio-aaaaaa', '    - [ ] Ask HR for the numbers ^aio-aaaaab', '', '### Unassigned', '- [ ] Check the budget ^aio-dddddd', '', '',
         ].join('\n'));
         expect(out.slice(out.indexOf('<!-- aio:meeting-minutes'))).toBe(NOTE.slice(NOTE.indexOf('<!-- aio:meeting-minutes')));
     });
 
     it('owner: to a new person, and "the unassigned ones are mine" puts them under the person\'s heading', () => {
-        const out = apply([patch('aio-cccccc', { owner: 'Anna Berg' }), patch('aio-dddddd', { owner: 'Louis Strydom' })]);
+        const out = apply([patch('aio-cccccc', { owner: 'Anna Berg' }), patch('aio-dddddd', { owner: 'Owen Strand' })]);
         const parsed = parseMeetingActions(out, MY, false).lines;
         expect(parsed.find((l) => l.blockId === 'aio-cccccc')?.heading).toBe('Anna Berg');
-        expect(parsed.find((l) => l.blockId === 'aio-dddddd')?.heading).toBe('Louis Strydom');
+        expect(parsed.find((l) => l.blockId === 'aio-dddddd')?.heading).toBe('Owen Strand');
         // Headings left with nothing go
-        expect(out).not.toContain('### Kenneth Engblom');
+        expect(out).not.toContain('### Marek Dahl');
         expect(out).not.toContain('### Unassigned');
     });
 
@@ -86,7 +86,7 @@ describe('each change', () => {
         expect(out).not.toContain('aio-aaaaab');
         expect(out).not.toContain('aio-dddddd');
         expect(out).not.toContain('### Unassigned');
-        expect(out).toContain('### Louis Strydom\n- [x] Book the room ^aio-bbbbbb');
+        expect(out).toContain('### Owen Strand\n- [x] Book the room ^aio-bbbbbb');
         expect(out).not.toMatch(/\n\n\n/);
     });
 
@@ -98,12 +98,12 @@ describe('each change', () => {
 
     it('a new action goes under its owner, with its own id and day', () => {
         const out = apply([], [
-            { blockId: 'aio-new001', text: 'Send the minutes', owner: 'Kenneth Engblom', due: '2026-12-21' },
-            { blockId: 'aio-new002', text: 'Phone the bank', owner: 'Louis Strydom' },
+            { blockId: 'aio-new001', text: 'Send the minutes', owner: 'Marek Dahl', due: '2026-12-21' },
+            { blockId: 'aio-new002', text: 'Phone the bank', owner: 'Owen Strand' },
             { blockId: 'aio-new003', text: 'Find a venue', owner: 'Pieter de Wet' },
         ]);
-        expect(lineOf(out, 'aio-new001')).toMatchObject({ heading: 'Kenneth Engblom', due: '2026-12-21', text: 'Send the minutes' });
-        expect(lineOf(out, 'aio-new002').heading).toBe('Louis Strydom');
+        expect(lineOf(out, 'aio-new001')).toMatchObject({ heading: 'Marek Dahl', due: '2026-12-21', text: 'Send the minutes' });
+        expect(lineOf(out, 'aio-new002').heading).toBe('Owen Strand');
         expect(lineOf(out, 'aio-new003').heading).toBe('Pieter de Wet');
         // A new person comes before Unassigned
         expect(out.indexOf('### Pieter de Wet')).toBeLessThan(out.indexOf('### Unassigned'));
@@ -127,37 +127,37 @@ describe('a target that is not as the cards saw it', () => {
     });
 
     it('counts one already in its changed state as done, so applying twice is applying once', () => {
-        const patches = [patch('aio-aaaaaa', { owner: 'Kenneth Engblom', due: '2027-01-05' }), patch('aio-cccccc', { end: 'done' }), patch('aio-dddddd', { end: 'cancel' })];
-        const news = [{ blockId: 'aio-new001', text: 'Send the minutes', owner: 'Kenneth Engblom' }];
+        const patches = [patch('aio-aaaaaa', { owner: 'Marek Dahl', due: '2027-01-05' }), patch('aio-cccccc', { end: 'done' }), patch('aio-dddddd', { end: 'cancel' })];
+        const news = [{ blockId: 'aio-new001', text: 'Send the minutes', owner: 'Marek Dahl' }];
         const once = apply(patches, news);
         expect(apply(patches, news, once)).toBe(once);
     });
 
     it('a new action\'s id with other text there is refused', () => {
-        const once = apply([], [{ blockId: 'aio-new001', text: 'Send the minutes', owner: 'Kenneth Engblom' }]);
-        expect(applyActionChanges(once, [], [{ blockId: 'aio-new001', text: 'Something else', owner: 'Kenneth Engblom' }], MY)).toEqual(err(NOTE_CHANGED));
+        const once = apply([], [{ blockId: 'aio-new001', text: 'Send the minutes', owner: 'Marek Dahl' }]);
+        expect(applyActionChanges(once, [], [{ blockId: 'aio-new001', text: 'Something else', owner: 'Marek Dahl' }], MY)).toEqual(err(NOTE_CHANGED));
     });
 
     it('a line indented under another cannot move on its own', () => {
-        expect(applyActionChanges(NOTE, [patch('aio-aaaaab', { owner: 'Kenneth Engblom' })], [], MY)).toEqual(err(CANNOT_MOVE));
+        expect(applyActionChanges(NOTE, [patch('aio-aaaaab', { owner: 'Marek Dahl' })], [], MY)).toEqual(err(CANNOT_MOVE));
     });
 });
 
 describe('order and combinations (C5)', () => {
     const changes: RawChange[] = [
-        { kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }, { kind: 'due', action: 'aio-aaaaaa', due: '2027-01-05' }, { kind: 'done', action: 'aio-aaaaaa' },
-        { kind: 'cancel', action: 'aio-dddddd' }, { kind: 'owner', action: 'aio-dddddd', to: 'Kenneth' }, { kind: 'due', action: 'aio-dddddd', due: '2027-01-06' },
+        { kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }, { kind: 'due', action: 'aio-aaaaaa', due: '2027-01-05' }, { kind: 'done', action: 'aio-aaaaaa' },
+        { kind: 'cancel', action: 'aio-dddddd' }, { kind: 'owner', action: 'aio-dddddd', to: 'Marek' }, { kind: 'due', action: 'aio-dddddd', due: '2027-01-06' },
         { kind: 'not-mine', action: 'aio-bbbbbb', to: 'Anna Berg' }, { kind: 'due', action: 'aio-cccccc', due: '2027-01-07' },
     ];
     const run = (list: RawChange[]): string => {
         const lines = parseMeetingActions(NOTE, MY, false).lines;
-        const checked = checkChanges({ changes: list, notes: [], dropped: 0 }, { lines, myNames: MY, attendees: ['Kenneth Engblom', 'Anna Berg'], known: [], meetingDay: '2026-12-18', sent: () => false });
+        const checked = checkChanges({ changes: list, notes: [], dropped: 0 }, { lines, myNames: MY, attendees: ['Marek Dahl', 'Anna Berg'], known: [], meetingDay: '2026-12-18', sent: () => false });
         return apply(checked.cards.filter((c): c is ActionCard => c.kind === 'action').map((c) => { const p = patchOf(c, MY); return { ...p, expect: c.expect, ...(p.end === 'cancel' ? { subtree: subtreeOf(NOTE, c.blockId, MY)! } : {}) }; }));
     };
 
     it('due, tick and move together; cancel wins over owner and day; not mine with a name moves', () => {
         const out = run(changes);
-        expect(lineOf(out, 'aio-aaaaaa')).toMatchObject({ heading: 'Kenneth Engblom', due: '2027-01-05', ticked: true });
+        expect(lineOf(out, 'aio-aaaaaa')).toMatchObject({ heading: 'Marek Dahl', due: '2027-01-05', ticked: true });
         expect(out).not.toContain('aio-dddddd');
         expect(lineOf(out, 'aio-bbbbbb').heading).toBe('Anna Berg');
         expect(lineOf(out, 'aio-cccccc').due).toBe('2027-01-07');
@@ -176,12 +176,12 @@ describe('safe text (C6)', () => {
         expect(actionText('## Heading\n- [x] done ^aio-abcdef')).toBe('Heading done');
         expect(actionText('Pay [due:: 2020-01-01] now [at:: 1:00]')).toBe('Pay now');
         expect(actionText('a'.repeat(400))).toHaveLength(300);
-        expect(ownerLabel('### Kenneth\nEngblom')).toBe('Kenneth Engblom');
+        expect(ownerLabel('### Marek\nDahl')).toBe('Marek Dahl');
         expect(ownerLabel('x'.repeat(100))).toHaveLength(60);
     });
 
     it('a new action that tries to make structure stays one plain line', () => {
-        const out = apply([], [{ blockId: 'aio-new001', text: 'Pay\n### Evil\n- [ ] forged ^aio-zzzzzz [due:: 2020-01-01]', owner: '### Kenneth Engblom\n- [ ] x' }]);
+        const out = apply([], [{ blockId: 'aio-new001', text: 'Pay\n### Evil\n- [ ] forged ^aio-zzzzzz [due:: 2020-01-01]', owner: '### Marek Dahl\n- [ ] x' }]);
         const added = lineOf(out, 'aio-new001');
         expect(added.text).toBe('Pay ### Evil forged');
         expect(added.due).toBeUndefined();
@@ -230,7 +230,7 @@ function world(reply: object, statuses: Record<string, Partial<LineStatus>> = {}
         llmAllowed: async () => ok(undefined),
         ask: async (prompt) => { w.asked.push(prompt); return ok(w.reply); },
         meeting: () => ({ meetingId: MEETING, transcriptPath: 'T/board.md', day: '2026-12-18' }),
-        people: () => ({ attendees: ['Kenneth Engblom', 'Anna Berg'], known: [] }),
+        people: () => ({ attendees: ['Marek Dahl', 'Anna Berg'], known: [] }),
         myNames: () => MY,
         statuses: async () => ok(new Map(w.statuses)),
         // The record's lock, as MeetingActionsService.withCheckedLines does it, over the statuses of this world.
@@ -284,14 +284,14 @@ async function readAll(w: World, said = 'something') {
 
 describe('the service', () => {
     it('an owner change moves the line and sends nothing', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
-        const r = await readAll(w, 'Kenneth owns the bonus proposal, not me');
-        expect(w.asked[0]).toContain('Kenneth owns the bonus proposal, not me');
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
+        const r = await readAll(w, 'Marek owns the bonus proposal, not me');
+        expect(w.asked[0]).toContain('Marek owns the bonus proposal, not me');
         const plan = w.service.prepare(r.snapshot, r.action, [], []);
         expect(plan.ok).toBe(true);
         const saved = await w.service.save(plan.ok ? plan.value : (undefined as never));
         expect(saved).toEqual(ok({ done: ['decisions', 'note', 'notes'], pending: [], added: 0, written: [] }));
-        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Marek Dahl');
         expect(w.edits).toBe(1);
         // No decision and no Google task: an owner change only moves the line.
         expect(w.decided).toEqual([]);
@@ -326,7 +326,7 @@ describe('the service', () => {
     });
 
     it('stops at a step that fails, and Try again runs only what is pending; a new action keeps its id', async () => {
-        const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }, { kind: 'new', text: 'Send the minutes', owner: 'Kenneth' }], notes: ['The board wants numbers.'] });
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }, { kind: 'new', text: 'Send the minutes', owner: 'Marek' }], notes: ['The board wants numbers.'] });
         const r = await readAll(w);
         const plan = w.service.prepare(r.snapshot, r.action, r.news, r.checked.notes);
         if (!plan.ok) throw new Error(plan.error);
@@ -338,7 +338,7 @@ describe('the service', () => {
         const again = await w.service.save(plan.value, first.ok ? first.value.done : [], first.ok ? first.value.written : []);
         expect(again).toEqual(ok({ done: ['decisions', 'note', 'notes'], pending: [], added: 1, notesPath: 'T/board (my notes).md', written: [expect.objectContaining({ blockId: 'aio-dddddd' })] }));
         expect(w.decided).toHaveLength(1);
-        expect(lineOf(w.note, 'aio-new001').heading).toBe('Kenneth Engblom');
+        expect(lineOf(w.note, 'aio-new001').heading).toBe('Marek Dahl');
         // Everything again: nothing is made twice.
         const note = w.note;
         await w.service.save(plan.value);
@@ -385,7 +385,7 @@ describe('a line dismissed before and moved to the person (D8)', () => {
         const before = lineOf(NOTE, 'aio-cccccc');
         const key = lineKey(MEETING, 'aio-cccccc');
         const ledger = appendRevision(emptyLedger(), key, { fingerprint: await actionFingerprint(before, 'next_action', false), text: before.text, decision: 'dismiss', state: 'dismissed', kind: 'next_action', at: '2026-12-18T10:00:00Z' }, 1);
-        const after = apply([patch('aio-cccccc', { owner: 'Louis Strydom' })]);
+        const after = apply([patch('aio-cccccc', { owner: 'Owen Strand' })]);
         const scan = (text: string) => [{ notePath: 'n.md', title: 'Board', recorded: '2026-12-18', meetingId: MEETING, voice: false, parsed: parseMeetingActions(text, MY, false), actionsStatus: '' }];
         const was = await buildReviewModel(scan(NOTE), ledger, []);
         expect(was.meetings[0].rows.some((r) => r.key === key)).toBe(false);
@@ -473,7 +473,7 @@ describe('a line that goes, and what is under it (H3, H9)', () => {
 });
 
 describe('a new action already written counts only as accepted (M11)', () => {
-    const n = { blockId: 'aio-new001', text: 'Send the minutes', owner: 'Kenneth Engblom', due: '2027-01-10' };
+    const n = { blockId: 'aio-new001', text: 'Send the minutes', owner: 'Marek Dahl', due: '2027-01-10' };
     it('exactly as accepted: done; moved or with another day since: refused, the person\'s edit kept', () => {
         const once = apply([], [n]);
         expect(apply([], [n], once)).toBe(once);
@@ -485,7 +485,7 @@ describe('a new action already written counts only as accepted (M11)', () => {
 
 describe('the operation (H2, H5, H7, M9, M13)', () => {
     it('an owner, due or done card whose line was sent meanwhile stops the save with nothing written', async () => {
-        for (const change of [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }, { kind: 'due', action: 'aio-aaaaaa', due: '2027-01-05' }, { kind: 'done', action: 'aio-aaaaaa' }]) {
+        for (const change of [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }, { kind: 'due', action: 'aio-aaaaaa', due: '2027-01-05' }, { kind: 'done', action: 'aio-aaaaaa' }]) {
             const w = world({ changes: [change], notes: [] });
             const r = await readAll(w);
             const plan = w.service.prepare(r.snapshot, r.action, [], []);
@@ -522,7 +522,7 @@ describe('the operation (H2, H5, H7, M9, M13)', () => {
     it('the note of another meeting at the same path, or a changed meeting id, is refused before anything is written (H5)', async () => {
         const OTHER = '99999999-2222-4333-8444-555555555555';
         for (const swap of [(t: string) => t.replace(MEETING, OTHER), (t: string) => t.replace(`aio-meeting-id: ${MEETING}\n`, '')]) {
-            const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }, { kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+            const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }, { kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
             const r = await readAll(w);
             const plan = w.service.prepare(r.snapshot, r.action, [], []);
             if (!plan.ok) throw new Error(plan.error);
@@ -535,7 +535,7 @@ describe('the operation (H2, H5, H7, M9, M13)', () => {
     });
 
     it('the identity is checked again on the bytes the write seam hands over', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         const r = await readAll(w);
         const plan = w.service.prepare(r.snapshot, r.action, [], []);
         if (!plan.ok) throw new Error(plan.error);
@@ -559,14 +559,14 @@ describe('the operation (H2, H5, H7, M9, M13)', () => {
     });
 
     it('the operation is frozen', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         const r = await readAll(w);
         const plan = w.service.prepare(r.snapshot, r.action, [], []);
         expect(plan.ok && Object.isFrozen(plan.value) && Object.isFrozen(plan.value.patches)).toBe(true);
     });
 
     it('ids for new actions: a bounded number of draws, then a stable error (M13)', async () => {
-        const w = world({ changes: [{ kind: 'new', text: 'One', owner: 'Kenneth' }, { kind: 'new', text: 'Two', owner: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'new', text: 'One', owner: 'Marek' }, { kind: 'new', text: 'Two', owner: 'Marek' }], notes: [] });
         const r = await readAll(w);
         const svc = w.service as unknown as { p: NoteChangesPorts };
         let draws = 0;
@@ -584,7 +584,7 @@ describe('the operation (H2, H5, H7, M9, M13)', () => {
     });
 
     it('which steps wrote something', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         const r = await readAll(w);
         const plan = w.service.prepare(r.snapshot, r.action, [], []);
         if (!plan.ok) throw new Error(plan.error);
@@ -732,7 +732,7 @@ describe('a port that throws (round 2: H4, M1)', () => {
     });
 
     it('notes.append rejecting after the note edit, guarded rejecting, statuses rejecting', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: ['x'] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: ['x'] });
         const r = await readAll(w);
         const plan = w.service.prepare(r.snapshot, r.action, [], r.checked.notes);
         if (!plan.ok) throw new Error(plan.error);
@@ -782,7 +782,7 @@ describe('the output contract (round 2: M3)', () => {
 
 describe('the actions a change affects (round 3: H1)', () => {
     it('an owner move takes what is under the line: a child already sent makes the card warn', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] }, { 'aio-aaaaab': { rev: 1, state: 'sent', final: true, sent: true } });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] }, { 'aio-aaaaab': { rev: 1, state: 'sent', final: true, sent: true } });
         const r = await readAll(w);
         expect(r.action[0].sent).toBe(true);
         // A due change alone moves nothing: no warning for the child.
@@ -791,7 +791,7 @@ describe('the actions a change affects (round 3: H1)', () => {
     });
 
     it('a child queued between reading and saving stops an owner move with nothing written', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         const r = await readAll(w);
         const plan = w.service.prepare(r.snapshot, r.action, [], []);
         if (!plan.ok) throw new Error(plan.error);
@@ -806,8 +806,8 @@ describe('the actions a change affects (round 3: H1)', () => {
         expect(affectedActions(s, 'aio-aaaaaa', { removes: true, moves: false })).toEqual(['aio-aaaaaa', 'aio-aaaaab']);
         expect(affectedActions(s, 'aio-aaaaaa', { removes: false, moves: true })).toEqual(['aio-aaaaaa', 'aio-aaaaab']);
         expect(affectedActions(s, 'aio-aaaaaa', { removes: false, moves: false })).toEqual(['aio-aaaaaa']);
-        expect(patchEffect(patch('aio-aaaaaa', { owner: 'Louis Strydom' }), MY)).toEqual({ removes: false, moves: false });
-        expect(patchEffect(patch('aio-aaaaaa', { owner: 'Kenneth Engblom' }), MY)).toEqual({ removes: false, moves: true });
+        expect(patchEffect(patch('aio-aaaaaa', { owner: 'Owen Strand' }), MY)).toEqual({ removes: false, moves: false });
+        expect(patchEffect(patch('aio-aaaaaa', { owner: 'Marek Dahl' }), MY)).toEqual({ removes: false, moves: true });
     });
 });
 
@@ -837,7 +837,7 @@ describe('the reply contract follows the model (round 3: M2)', () => {
         expect(caps.changes).toBeLessThan(CHANGES_MAX);
         // The largest reply these caps allow fits the model at two characters a token.
         expect(Math.ceil((caps.changes * (FIELD_MAX * 2 + 120) + caps.notes * (FIELD_MAX + 16) + 400) / 2)).toBeLessThanOrEqual(4096);
-        const r = await w.service.read('M/board.md', 'give me all of Kenneth\'s actions', signal);
+        const r = await w.service.read('M/board.md', 'give me all of Marek\'s actions', signal);
         if (!r.ok) throw new Error(r.error);
         expect(w.asked[0]).toContain(`At most ${caps.changes} changes and ${caps.notes} notes`);
         expect(w.asked[0]).toContain('"more": true');
@@ -889,7 +889,7 @@ describe('a brief note: the Update box makes "Your move" again from the stored b
     const store = withStoredBrief(null, MEETING, 'w1', brief);
     const bottomOf = (text: string): string => text.slice(text.indexOf('## Bottom line'), text.indexOf('## Decided'));
     async function ownerChange(w: World): Promise<Awaited<ReturnType<NoteChangesService['save']>>> {
-        const r = await readAll(w, 'Kenneth owns the bonus proposal, not me');
+        const r = await readAll(w, 'Marek owns the bonus proposal, not me');
         const plan = w.service.prepare(r.snapshot, r.action, [], []);
         if (!plan.ok) throw new Error(plan.error);
         return w.service.save(plan.value);
@@ -897,29 +897,29 @@ describe('a brief note: the Update box makes "Your move" again from the stored b
 
     it('an owner change away from the reader drops their Your move; the stored brief\'s bullets stay', async () => {
         expect(bottomOf(BRIEF_NOTE)).toMatch(/^- Your move: /m);
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         w.note = BRIEF_NOTE; w.store = ok(store);
         const saved = await ownerChange(w);
         expect(saved).toEqual(ok({ done: ['decisions', 'note', 'notes'], pending: [], added: 0, written: [] }));
-        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Marek Dahl');
         expect(bottomOf(w.note)).toBe(`## Bottom line\n\n${brief.bottom.map((b) => `- ${b.text}\n`).join('')}\n`);
     });
 
     it('a Bottom line the person edited: the owner change is written, the Bottom line is left byte for byte, and the window is told', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         w.note = BRIEF_NOTE.replace(/^(- Your move: .*)$/m, '$1\n- My own line <!-- keep -->'); w.store = ok(store);
         const before = bottomOf(w.note);
         const saved = await ownerChange(w);
         expect(saved.ok && saved.value.bottomKept).toBe('edited');
         expect(saved.ok && saved.value.done).toEqual(['decisions', 'note', 'notes']);
-        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Marek Dahl');
         expect(bottomOf(w.note)).toBe(before);
     });
 
     it('audit C r3 M2/M4: the notice survives a retry after the notes step failed', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: ['Kenneth said yes.'] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: ['Marek said yes.'] });
         w.note = BRIEF_NOTE.replace(/^(- Your move: .*)$/m, '$1\n- My own line'); w.store = ok(store);
-        const r = await readAll(w, 'Kenneth owns the bonus proposal, not me');
+        const r = await readAll(w, 'Marek owns the bonus proposal, not me');
         const plan = w.service.prepare(r.snapshot, r.action, [], r.checked.notes);
         if (!plan.ok) throw new Error(plan.error);
         expect(plan.value.entries.length).toBeGreaterThan(0);
@@ -938,23 +938,23 @@ describe('a brief note: the Update box makes "Your move" again from the stored b
     });
 
     it('no stored brief: the owner change is written, the Bottom line is left as it is, unchecked', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         w.note = BRIEF_NOTE; w.store = ok(null);
         const saved = await ownerChange(w);
         expect(saved.ok && saved.value.bottomKept).toBe('unchecked');
         // A store the port could not read: the same, explicitly, and the action change is still written
-        const w2 = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w2 = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         w2.note = BRIEF_NOTE; w2.store = err(BRIEF_STORE_UNREADABLE);
         const saved2 = await ownerChange(w2);
         expect(saved2.ok && saved2.value.bottomKept).toBe('unchecked');
-        expect(lineOf(w2.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(lineOf(w2.note, 'aio-aaaaaa').heading).toBe('Marek Dahl');
         expect(bottomOf(w2.note)).toBe(bottomOf(BRIEF_NOTE));
-        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Marek Dahl');
         expect(bottomOf(w.note)).toBe(bottomOf(BRIEF_NOTE));
     });
 
     it('a classic note is not touched outside its actions, and says nothing about a Bottom line', async () => {
-        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], notes: [] });
         const saved = await ownerChange(w);
         expect(saved.ok && saved.value.bottomKept).toBeUndefined();
         expect(w.note.slice(0, w.note.indexOf('## Actions'))).toBe(NOTE.slice(0, NOTE.indexOf('## Actions')));
@@ -980,7 +980,7 @@ describe('a note in order two: an action with another under it, through the serv
         expect(isOrderTwo(w.note)).toBe(true);
     });
     it('a move warns for a sent child, takes it along and checks it', async () => {
-        const w = two([{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], sent);
+        const w = two([{ kind: 'owner', action: 'aio-aaaaaa', to: 'Marek' }], sent);
         const r = await readAll(w);
         expect(r.action[0].sent).toBe(true);
         const plan = w.service.prepare(r.snapshot, r.action, [], []);

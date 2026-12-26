@@ -15,9 +15,9 @@ const entry = (over: Partial<JournalEntry> = {}): JournalEntry => ({
 const imported = `---\naio-meeting-id: ${ID}\n---\n# Meeting\n\n![[a.mp3]]\n`;
 const content: MeetingContent = {
     kind: 'meeting', glance: { purpose: 'Plan', keyFacts: [], options: [], nextSteps: ['Ship'] },
-    actions: [{ text: 'Send the deck', owner: 'Anna' }, { text: 'Book the room', owner: 'Louis', due: '2026-02-01' }], minutes: '## Minutes\n- [ ] not an action',
+    actions: [{ text: 'Send the deck', owner: 'Anna' }, { text: 'Book the room', owner: 'Owen', due: '2026-02-01' }], minutes: '## Minutes\n- [ ] not an action',
 };
-const opts = { writeId: 'w1', myNames: ['Louis'], newId: (() => { let n = 0; return () => `id${(n++).toString(36).padStart(4, '0')}`; })() };
+const opts = { writeId: 'w1', myNames: ['Owen'], newId: (() => { let n = 0; return () => `id${(n++).toString(36).padStart(4, '0')}`; })() };
 
 describe('meeting claim', () => {
     it('the loose claim is key presence; the strict one needs a uuid and a known type', () => {

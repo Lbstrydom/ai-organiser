@@ -568,6 +568,8 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     private async applyEmbeddingSettings(changed: boolean): Promise<void> {
+        // A folder newly kept out leaves the index now, not at the next search.
+        await this.vectorStoreService?.applyKeptOut?.();
         if (changed) {
             if (!await this.initializeEmbeddingService()) throw new Error('The search index service could not be built');
 
@@ -2565,7 +2567,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const m = this.t.pluginMenu;
         return {
             touch: Platform.isMobile,
-            text: { onComputer: m.onComputer, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting },
+            text: { onComputer: m.onComputer, nextStep: m.nextStepRow, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting },
             stars: favouriteIds(this.settings),
             waiting: this.waitingRow(),
             openAll,
@@ -3026,6 +3028,8 @@ export default class AIOrganiserPlugin extends Plugin {
 
             // Format tags
             tags = TagUtils.formatTags(response.tags);
+            // Nothing came back: say what to do, not what the check missed
+            if (tags.length === 0) return { success: false, message: this.t.messages.noFittingTag };
 
             // Taxonomy guardrail: validate theme & discipline
             let taxonomy;

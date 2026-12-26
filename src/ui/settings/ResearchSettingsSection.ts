@@ -5,6 +5,7 @@
  * Includes: search provider, API keys, preferred/excluded sites, output preferences.
  */
 
+import { JOB_ICONS } from '../../core/jobIcons';
 import { Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
@@ -25,7 +26,7 @@ export class ResearchSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.settings as unknown as Record<string, Record<string, string>>;
         const rt = t.research || {};
 
-        this.createSectionHeader(this.plugin.t.features.research.label, 'telescope', 2);
+        this.createSectionHeader(this.plugin.t.features.research.label, JOB_ICONS.research, 2);
 
         // Search Provider
         new Setting(this.containerEl)

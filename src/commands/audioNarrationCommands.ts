@@ -1,3 +1,4 @@
+import { JOB_ICONS } from '../core/jobIcons';
 import { addMenuProvider } from '../ui/pluginMenu';
 import { actionName } from '../core/actionRegistry';
 /**
@@ -318,7 +319,7 @@ export function registerAudioNarrationCommands(plugin: AIOrganiserPlugin): void 
     plugin.addCommand({
         id: NARRATE_NOTE_CMD_ID,
         name: actionName(plugin.t, NARRATE_NOTE_CMD_ID),
-        icon: 'audio-lines',
+        icon: JOB_ICONS.listen,
         callback: () => { void handleNarrateActiveNote(plugin); },
     });
 
@@ -339,7 +340,7 @@ export function registerAudioNarrationCommands(plugin: AIOrganiserPlugin): void 
         if (target.kind !== 'file') return [];
         const file = target.file;
         if (file.extension === 'md') {
-            return [{ id: NARRATE_NOTE_CMD_ID, title: actionName(plugin.t, NARRATE_NOTE_CMD_ID), icon: 'audio-lines', run: () => { void handleNarrateActiveNote(plugin, file); } }];
+            return [{ id: NARRATE_NOTE_CMD_ID, title: actionName(plugin.t, NARRATE_NOTE_CMD_ID), icon: JOB_ICONS.listen, run: () => { void handleNarrateActiveNote(plugin, file); } }];
         }
         if (file.extension === 'mp3') {
             return [{ id: PLAY_NARRATION_CMD_ID, title: actionName(plugin.t, PLAY_NARRATION_CMD_ID), icon: 'play-circle', run: () => openAudioPlayer(plugin, file) }];

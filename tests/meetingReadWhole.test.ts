@@ -86,7 +86,7 @@ describe('a meeting read at once', () => {
             '### Check these', 'The words behind these actions were not found in the transcript:', '', '- Anna: Call the neighbour', '<!-- /aio:meeting-minutes -->', '',
         ].join('\n'));
         // What reads the actions sees the two main ones only
-        expect(parseMeetingActions(text, ['Louis'], false).lines.map((l) => l.text)).toEqual(['Order the hedge plants', 'Call the neighbour']);
+        expect(parseMeetingActions(text, ['Owen'], false).lines.map((l) => l.text)).toEqual(['Order the hedge plants', 'Call the neighbour']);
     });
 
     it('a matter stands once, whichever summary; another minutes style keeps its own layout', async () => {

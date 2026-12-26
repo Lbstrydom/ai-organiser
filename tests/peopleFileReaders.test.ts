@@ -73,7 +73,7 @@ const READERS: Record<string, Reader> = {
     'src/services/referrerSet.ts': { count: 2, why: 'looks for links to one file, and a people file has none' },
     'src/services/textMarks.ts': { count: 1, guarded: true },
     'src/services/upkeep/upkeepRuntime.ts': { count: 3, guarded: true, other: 'lists canvas files only' },
-    'src/services/vector/vectorStoreService.ts': { count: 2, guarded: true },
+    'src/services/vector/vectorStoreService.ts': { count: 3, guarded: true },
     'src/services/visualEmbedding/visualIndexService.ts': { count: 2, guarded: true },
     'src/services/visualEmbedding/visualStart.ts': { count: 1, guarded: true },
     'src/services/filing/addToNote.ts': { count: 1, guarded: true },

@@ -16,7 +16,7 @@ import { enc, sha256Of as sha } from './helpers/testUtils';
 
 const mp3 = (words: string): Uint8Array => enc(`ID3${words}`);
 const T0 = Date.parse('2026-12-15T10:00:00Z');
-const VTT = 'WEBVTT\n\na/1-0\n00:00:03.000 --> 00:00:05.000\n<v Louis Strydom>Morning.</v>\n';
+const VTT = 'WEBVTT\n\na/1-0\n00:00:03.000 --> 00:00:05.000\n<v Owen Strand>Morning.</v>\n';
 const A = 'Meeting inbox/Recording_20261214_093000.mp3';
 
 const entry = (over: Partial<JournalEntry>): JournalEntry => ({

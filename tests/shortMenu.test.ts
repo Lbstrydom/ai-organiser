@@ -13,14 +13,14 @@ const plan = (over: Partial<MenuPlan> = {}): MenuPlan => ({ kind: 'note', next: 
 const m = en.pluginMenu;
 const input = (over: Partial<ShortMenuInput> = {}): ShortMenuInput => ({
     touch: false, stars: [], waiting: null, openAll: vi.fn(), tellComputer: vi.fn(), openOffer: vi.fn(),
-    text: { onComputer: m.onComputer, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting }, ...over,
+    text: { onComputer: m.onComputer, nextStep: m.nextStepRow, turnOn: m.turnOnRow, setUp: m.setUpRow, more: m.more, allActions: m.allActions, waiting: m.waiting }, ...over,
 });
 const titles = (xs: readonly { title: string }[]) => xs.map((x) => x.title);
 
 describe('shortMenu', () => {
     it('what waits on the computer, then what is missing, then the rows', () => {
         const made = shortMenu(plan({ elsewhere: [{ id: 's', title: 'Name the speakers' }], offer: { id: 'o', title: 'Read the text in it', missing: 'off' }, top: [a('t1')], next: ['t1'] }), input());
-        expect(titles(made.rows)).toEqual(['On your computer: name the speakers', 'Read the text in it: turn on…', 't1']);
+        expect(titles(made.rows)).toEqual(['On your computer: name the speakers', 'Read the text in it: turn on…', 'Next step: t1']);
         expect(made.rows.map((r) => r.kind)).toEqual(['computer', 'offer', 'next']);
     });
     it('two stars at most, in the person\'s order, each once, only what fits and is no row', () => {

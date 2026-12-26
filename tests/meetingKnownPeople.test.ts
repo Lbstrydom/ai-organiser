@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { resolveSpeechModelRequest } from '../src/services/azure/speechModel';
 
 const lines: TranscriptLine[] = [
-    { at: 1, speaker: 'Speaker 1', text: 'Hi, I am Louis.' }, { at: 5, speaker: 'Speaker 3', text: 'Thanks Thorsten.' }, { at: 9, speaker: 'Speaker 2', text: 'Sure.' },
+    { at: 1, speaker: 'Speaker 1', text: 'Hi, I am Owen.' }, { at: 5, speaker: 'Speaker 3', text: 'Thanks Thorsten.' }, { at: 9, speaker: 'Speaker 2', text: 'Sure.' },
 ];
 
 function ports(over: Partial<NamingPorts> = {}): NamingPorts & { remembered: string[][] } {
@@ -14,7 +14,7 @@ function ports(over: Partial<NamingPorts> = {}): NamingPorts & { remembered: str
         remembered: [] as string[][],
         enabled: () => true,
         egressAllowed: async () => ok(undefined) as Result<void>,
-        suggest: async () => ok([{ label: 'Speaker 2', name: 'Thorsten' }, { label: 'Speaker 1', name: 'Louis' }]),
+        suggest: async () => ok([{ label: 'Speaker 2', name: 'Thorsten' }, { label: 'Speaker 1', name: 'Owen' }]),
         aborted: () => false,
         log: () => undefined,
         remember: async (names: string[]) => { p.remembered.push(names); },
@@ -25,7 +25,7 @@ function ports(over: Partial<NamingPorts> = {}): NamingPorts & { remembered: str
 
 describe('people you meet', () => {
     it('newly named people go first, duplicates and my own names are dropped, the list is capped', () => {
-        expect(mergeKnownPeople(['Priya', 'thorsten'], ['Thorsten', 'Louis', 'Kenneth'], ['Louis'])).toEqual(['thorsten', 'Kenneth', 'Priya']);
+        expect(mergeKnownPeople(['Priya', 'thorsten'], ['Thorsten', 'Owen', 'Marek'], ['Owen'])).toEqual(['thorsten', 'Marek', 'Priya']);
         const many = Array.from({ length: KNOWN_PEOPLE_CAP }, (_, i) => `Person ${i}`);
         const merged = mergeKnownPeople(many, ['Thorsten'], []);
         expect(merged).toHaveLength(KNOWN_PEOPLE_CAP);
@@ -39,13 +39,13 @@ describe('people you meet', () => {
         expect(mergeKnownPeople(known, [], [])).toBe(known);
     });
     it('the hints are my names then the people I meet, de-duplicated', () => {
-        expect(namingHints(['Louis', ' '], ['louis', 'Thorsten', ''])).toEqual(['Louis', 'Thorsten']);
+        expect(namingHints(['Owen', ' '], ['owen', 'Thorsten', ''])).toEqual(['Owen', 'Thorsten']);
     });
     it('the names put on labels are remembered once per meeting', async () => {
         const p = ports();
         const named = await nameSpeakersInLines(lines, p);
         expect(named[2].speaker).toBe('Thorsten (Speaker 2)');
-        expect(p.remembered).toEqual([['Thorsten', 'Louis']]);
+        expect(p.remembered).toEqual([['Thorsten', 'Owen']]);
     });
     it('a cancel while the names are looked up puts no name on a label and remembers nobody', async () => {
         let cancelled = false;
@@ -74,8 +74,8 @@ describe('people you meet', () => {
         expect((kept as unknown as { meetingKnownPeople: string[] }).meetingKnownPeople).toEqual(['Thorsten']);
     });
     it('people I meet join the phrase list only when a caller passes them; the settings list alone changes nothing', () => {
-        const base = { azureSpeechModel: 'mai-transcribe' as const, azureSpeechGlossary: ['Makela'], meetingMyNames: ['Louis'] };
-        expect(resolveSpeechModelRequest(base, { extraNames: ['Thorsten'] }).phrases).toEqual(['Louis', 'Thorsten', 'Makela']);
+        const base = { azureSpeechModel: 'mai-transcribe' as const, azureSpeechGlossary: ['Makela'], meetingMyNames: ['Owen'] };
+        expect(resolveSpeechModelRequest(base, { extraNames: ['Thorsten'] }).phrases).toEqual(['Owen', 'Thorsten', 'Makela']);
         expect(resolveSpeechModelRequest(base, { extraNames: [] })).toEqual(resolveSpeechModelRequest(base));
         const withList = { ...base, meetingKnownPeople: ['Thorsten'] } as typeof base;
         expect(resolveSpeechModelRequest(withList)).toEqual(resolveSpeechModelRequest(base));
@@ -96,7 +96,7 @@ describe('people you meet', () => {
         let saves = 0;
         let fail = true;
         const remember = knownPeopleRemember({
-            get: () => list, myNames: () => ['Louis'], set: (n) => { list = n; },
+            get: () => list, myNames: () => ['Owen'], set: (n) => { list = n; },
             save: async () => { saves++; if (fail) throw new Error('disk'); },
         });
         await expect(remember(['Thorsten'])).rejects.toThrow('disk');
@@ -104,7 +104,7 @@ describe('people you meet', () => {
         fail = false;
         await remember(['Thorsten']);
         expect(saves).toBe(2);
-        await remember(['Thorsten', 'Louis']);
+        await remember(['Thorsten', 'Owen']);
         expect(saves).toBe(2);
     });
     it('overlapping calls run one at a time, so a failed save is never marked saved by an older one', async () => {
