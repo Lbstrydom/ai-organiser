@@ -112,10 +112,9 @@ export async function writeSteps(plugin: AIOrganiserPlugin, into: NoteTarget, st
 
 /** Write `text` in the held note, and say so with `said` (null: only when another note is in front by now). When that cannot be done the text is copied, and when that fails too it stays in a window. */
 export async function writeResult(plugin: AIOrganiserPlugin, into: NoteTarget, text: string, steps: NoteSteps, said: string | null): Promise<boolean> {
-    const before = await textOf(plugin, into);
     if (await writeInto(plugin, into, steps)) {
         const message = writtenIn(plugin, into, said ?? '');
-        if (message) await offerUndo(plugin, into, before, message);
+        if (message) new Notice(message, 3000);
         return true;
     }
     return keepText(plugin, text, () => writeInto(plugin, into, steps), () => writtenIn(plugin, into, said ?? plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename)));
