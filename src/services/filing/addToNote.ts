@@ -55,6 +55,8 @@ export interface Added {
     marked: boolean;
     receipt: Receipt;
 }
+/** Whether anything was changed that could be taken back. */
+export const canUndo = (a: Added): boolean => !a.had || a.receipt.captureBefore !== a.receipt.captureAfter;
 
 const hashOf = async (text: string): Promise<string> => (await buildSnapshot('x.md', text, '')).contentHash;
 const featureOn = (plugin: AIOrganiserPlugin): boolean => noteFilingOn(plugin.settings) || isFeatureEnabled(plugin.settings, 'capture-inbox');
@@ -136,7 +138,10 @@ export function addToNote(plugin: AIOrganiserPlugin, capture: TFile, target: TFi
             const journal = getCaptureController(plugin)?.store.get();
             const place = journal ? placeOf(journal, capture.path) : {};
             if (place.entry?.state === 'processing' || place.entry?.state === 'accept_pending_write') return err('add-busy');
-            const plan = planEntry(captureBefore, capture.basename, plugin.app.metadataCache.fileToLinktext(capture, target.path, true));
+            // What was read from a recording or a picture is checked by the person first, or it would never be seen
+            if (place.entry?.text?.trim() && place.entry.state !== 'accepted' && place.entry.state !== 'organised') return err('add-check-first');
+            const plan = planEntry(captureBefore, capture.basename, plugin.app.metadataCache.fileToLinktext(capture, target.path, true),
+                (link) => plugin.app.metadataCache.getFirstLinkpathDest(link, capture.path) === plugin.app.metadataCache.getFirstLinkpathDest(link, target.path));
             if (!plan) return err('add-empty');
             const { kind, source } = plan;
             const find = (text: string) => findEntry(text, source, leadsTo(plugin, capture, target));
@@ -201,6 +206,7 @@ export function undoAdd(plugin: AIOrganiserPlugin, added: Added): Promise<Result
             if (marked && (fileAt(plugin, r.capture.path) !== r.capture || await readLive(plugin, r.capture) !== r.captureAfter)) return err('add-undo-inbox-changed');
             const [before, after] = [await hashOf(r.captureBefore), await hashOf(r.captureAfter)];
             const id = crypto.randomUUID();
+            let kept = true;
             if (marked) {
                 await finishOpen(plugin);
                 const saved = await saveRecord(plugin, {
@@ -210,14 +216,14 @@ export function undoAdd(plugin: AIOrganiserPlugin, added: Added): Promise<Result
                 if (!saved) return err('add-failed');
                 const back = await swap(plugin, r.capture, r.captureAfter, r.captureBefore);
                 if (!back.ok) { await dropRecord(plugin, id); return err('add-undo-inbox-changed'); }
-                await follow(plugin, r.capture.path, after, before, (j) => restore(j, r.capture.path, r.place));
+                kept = await follow(plugin, r.capture.path, after, before, (j) => restore(j, r.capture.path, r.place));
             }
             if (!had) {
                 const out = await edit(plugin, r.target, (cur) => { const next = withoutAdded(plugin, r, cur); return next === null ? err('changed') : ok(next); });
                 if (!out.ok) { await dropRecord(plugin, id); return err(marked ? 'add-undo-half' : 'add-undo-target-changed'); }
             }
             r.undone = true;
-            if (marked) await dropRecord(plugin, id);
+            if (marked && kept) await dropRecord(plugin, id);
             return ok(undefined);
         } catch (e) {
             logger.error('Filing', 'The added note could not be taken back', e);
@@ -229,8 +235,9 @@ export function undoAdd(plugin: AIOrganiserPlugin, added: Added): Promise<Result
 /** How many notes are opened to find one that was renamed while Obsidian was closed. */
 const MAX_LOOKED_AT = 20;
 
-/** The note that holds the entry: where it was, else the one note with its heading that has it. */
-async function holder(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { left: number }): Promise<TFile | null> {
+/** The note that holds the entry: where it was, else the one note with its heading that has it. `later`: an earlier record used up the reads. */
+async function holder(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { left: number }): Promise<TFile | null | 'later'> {
+    const all = reads.left === MAX_LOOKED_AT;
     const has = async (f: TFile): Promise<boolean> => findEntry(await readLive(plugin, f), rec.source, () => false) !== null;
     const there = fileAt(plugin, rec.target);
     if (there) return await has(there) ? there : null;
@@ -238,7 +245,7 @@ async function holder(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { left: 
     const found: TFile[] = [];
     for (const f of plugin.app.vault.getMarkdownFiles()) {
         if (isPeopleFile(f.path) || f.path === rec.capture || !plugin.app.metadataCache.getFileCache(f)?.headings?.some((h) => h.heading.trim() === heading)) continue;
-        if (reads.left-- <= 0) return null;
+        if (reads.left-- <= 0) return all ? null : 'later';
         if (await has(f)) found.push(f);
     }
     return found.length === 1 ? found[0] : null;
@@ -253,20 +260,25 @@ async function finishOne(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { lef
     if (rec.kind === 'add') {
         if (now === rec.after && rec.after !== rec.before) return follow(plugin, rec.capture, rec.before, rec.after, finished(rec.capture));
         // Changed since, or the text never arrived: the note waits, as it did
-        if (now !== rec.before || !(await holder(plugin, rec, reads))) return true;
+        if (now !== rec.before) return true;
+        const target = await holder(plugin, rec, reads);
+        if (target === null || target === 'later') return target === null;
         const marked = markHandled(text, marker(plugin, rec.capture));
         if (!marked.ok || !(await swap(plugin, capture, text, marked.value)).ok) return true;
         return follow(plugin, rec.capture, now, await hashOf(marked.value), finished(rec.capture));
     }
     if (now === rec.after) { if (!(await swap(plugin, capture, text, rec.captureBefore)).ok) return true; } else if (now !== rec.before) return true;
     // Only once the captured note waits again does the text leave the other note, and never with words that were typed into it since
-    await follow(plugin, rec.capture, rec.after, rec.before, (j) => restore(j, rec.capture, rec.journalBefore));
+    const kept = await follow(plugin, rec.capture, rec.after, rec.before, (j) => restore(j, rec.capture, rec.journalBefore));
     const target = rec.had ? null : await holder(plugin, rec, reads);
-    if (target) await edit(plugin, target, (cur) => { const e = findEntry(cur, rec.source, () => false); return ok(e && isAsAdded(e, rec.source) ? takeOut(cur, [e.raw]).text : cur); });
-    return true;
+    if (target === 'later') return false;
+    const out = target && await edit(plugin, target, (cur) => { const e = findEntry(cur, rec.source, () => false); return ok(e && isAsAdded(e, rec.source) ? takeOut(cur, [e.raw]).text : cur); });
+    return kept && (out === null || out.ok);
 }
 
 async function finishOpen(plugin: AIOrganiserPlugin): Promise<void> {
+    // With both features off nothing that was left open is touched
+    if (!featureOn(plugin)) return;
     const reads = { left: MAX_LOOKED_AT };
     for (const rec of await readRecords(plugin)) if (await finishOne(plugin, rec, reads)) await dropRecord(plugin, rec.id);
 }
@@ -274,6 +286,6 @@ async function finishOpen(plugin: AIOrganiserPlugin): Promise<void> {
 /** At the start: finish what a crash or a failed save left open on this computer. */
 export function recoverAdds(plugin: AIOrganiserPlugin): Promise<void> {
     return runExclusive(async () => {
-        try { if (featureOn(plugin)) await finishOpen(plugin); } catch (e) { logger.warn('Filing', 'An added note could not be finished yet', e); }
+        try { await finishOpen(plugin); } catch (e) { logger.warn('Filing', 'An added note could not be finished yet', e); }
     });
 }

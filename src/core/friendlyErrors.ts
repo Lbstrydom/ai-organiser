@@ -535,6 +535,7 @@ export const GUIDANCE_CODES = [
     'add-empty',
     'add-target',
     'add-busy',
+    'add-check-first',
     'add-properties',
     'add-failed',
     'add-undo-target-changed',

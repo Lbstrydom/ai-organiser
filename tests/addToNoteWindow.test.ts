@@ -8,7 +8,7 @@ vi.mock('obsidian', async (orig) => {
     return { ...base, Notice: class { constructor(t: unknown) { h.notices.push(t); } hide(): void { /* nothing */ } } };
 });
 const add = vi.fn(), undo = vi.fn(), file = vi.fn(), unfile = vi.fn();
-vi.mock('../src/services/filing/addToNote', () => ({ addToNote: (...a: unknown[]) => add(...a), undoAdd: (...a: unknown[]) => undo(...a), addRefusal: () => h.refusal, mayTake: () => () => true }));
+vi.mock('../src/services/filing/addToNote', () => ({ addToNote: (...a: unknown[]) => add(...a), undoAdd: (...a: unknown[]) => undo(...a), canUndo: (a: { had: boolean; receipt: { captureBefore: string; captureAfter: string } }) => !a.had || a.receipt.captureBefore !== a.receipt.captureAfter, addRefusal: () => h.refusal, mayTake: () => () => true }));
 vi.mock('../src/ui/modals/KeepTargetPicker', () => ({ KeepTargetPicker: class { constructor(_a: unknown, _p: unknown, private readonly pick: (f: unknown) => void, private readonly only: (f: unknown) => boolean) {} open(): void { h.picked.push({ choose: this.pick, only: this.only }); } } }));
 vi.mock('../src/services/filing/fileNote', () => ({ fileNote: (...a: unknown[]) => file(...a), undoMove: (...a: unknown[]) => unfile(...a) }));
 vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: () => h.plan, standingFor: async () => ({ undecided: 0, sentTasks: false }) }));
@@ -70,6 +70,8 @@ describe('in the filing window', () => {
     it('the notice says it when it was there already or still waits', async () => {
         add.mockResolvedValue(result('text', { had: true })); filing(); await choose();
         expect(words()).toContain('already in Boats');
+        // Nothing was changed, so there is nothing to take back
+        expect(inNotice('Undo')).toBeUndefined();
         add.mockResolvedValue(result('text', { marked: false })); filing(); await choose();
         expect(words()).toContain('stays on your list');
     });
@@ -108,7 +110,24 @@ describe('in the filing window', () => {
         pageButton('File here').click(); await flush(3);
         expect([h.notices.length, words().includes('Filed in 1 Projects/Boats, with a link in Boats.'), file.mock.calls[0].includes('1 Projects/Boats') || JSON.stringify(file.mock.calls[0].slice(1)).includes('1 Projects/Boats')]).toEqual([1, true, true]);
         inNotice('Undo').click(); await flush(3);
+        expect(words()).toBe('Put back.');
         expect([unfile.mock.calls.length, undo.mock.calls.length]).toEqual([1, 1]);
+    });
+    it('a save that failed offers Undo again', async () => {
+        add.mockResolvedValue(result('text')); undo.mockResolvedValueOnce({ ok: false, error: 'add-failed' });
+        filing(); await choose();
+        inNotice('Undo').click(); await flush(2);
+        expect(words()).toContain(describeError(T, 'add-failed').message);
+        inNotice('Undo').click(); await flush(2);
+        expect(words()).toBe('Taken back.');
+    });
+    it('put in the trash after all: the link goes too', async () => {
+        add.mockResolvedValue(result('link'));
+        file.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+        filing(); await choose();
+        pageButton('Trash').click(); await flush(1);
+        pageButtons().filter((b) => /trash/i.test(b.textContent ?? '')).at(-1)!.click(); await flush(3);
+        expect([file.mock.calls.length, undo.mock.calls.length, openWindows.length]).toEqual([1, 1, 0]);
     });
     it('a refusal is said in the window, which stays usable', async () => {
         add.mockResolvedValue({ ok: false, error: 'add-busy' });

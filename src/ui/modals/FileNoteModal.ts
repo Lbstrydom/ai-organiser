@@ -14,7 +14,7 @@ import { ok } from '../../core/result';
 import { readLive } from '../../services/filing/liveText';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
-import { addedNotice, addedText, chooseNote } from '../addToNoteFlow';
+import { addedNotice, addedText, chooseNote, takeBack } from '../addToNoteFlow';
 import { doneNotice } from '../components/doneNotice';
 import { addRefusal, addToNote, undoAdd, type Added } from '../../services/filing/addToNote';
 import { startsWithDate } from '../../utils/dateInTitle';
@@ -798,10 +798,8 @@ export class FileNoteModal extends Modal {
                 if (created.length > 0) this.sayLeft((await removeCreatedFolders(this.plugin, created)).left);
                 // A step that can work in a moment (the note is busy, its date could not be written) is offered again; a name that is taken is not.
                 if (!u.ok && u.error !== 'filing-undo-unavailable') doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), undo, t.undo, undefined, t.next);
-                else {
-                    const link = u.ok && added && !added.had ? await undoAdd(this.plugin, added) : u;
-                    new Notice(link.ok ? t.undone : formatGuidance(describeError(this.plugin.t, link.error)), link.ok ? 6000 : 12000);
-                }
+                else if (u.ok && added && !added.had) await takeBack(this.plugin, added, t.undone);
+                else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
                 refreshProcessViews(this.app);
             };
             doneNotice(added ? t.filedLinked.replace('{folder}', () => folder).replace('{note}', () => added.target.basename) : t.filedIn.replace('{folder}', folder), undo, t.undo, this.nextIfAny(), t.next);
@@ -849,6 +847,10 @@ export class FileNoteModal extends Modal {
         const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
         const confirm = this.button(row, t.trashConfirm, () => {
             void this.run(() => fileNote(this.plugin, { path: file.path, to: { type: 'trash', expectedHash: hash } }), () => {
+                // A link to a note in the trash leads nowhere
+                const { added } = this;
+                this.added = null;
+                if (added && !added.had) void undoAdd(this.plugin, added);
                 this.finish();
                 doneNotice(t.trashed, null, '', this.nextIfAny(), t.next);
             });

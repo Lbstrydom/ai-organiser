@@ -10,15 +10,16 @@ export interface EntryPlan { kind: 'text' | 'link'; source: PendingSource }
 const NEW_PARAGRAPH = /\n[ \t]*\r?\n/;
 /** A line that is more than running text: heading, list, task, quote, table, code, rule. A task stays where the sweep and the person look for it. */
 const SHAPED = /^(?: {0,3}(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\||`{3}|~{3}|=+\s*$|[-*_](?:[ \t]*[-*_]){2,}\s*$)| {4}|\t)/m;
-/** What would not come along, or would mean something else in another note: an embed, a file, a hidden text, a link relative to this note. */
-const CARRIES = /!\[|<!--|%%|\[\^|\[\[[^\]\n]+\.(?!md\b)[a-z0-9]{2,5}(?:[|#][^\]\n]*)?\]\]|\]\((?!<?https?:)/i;
+/** What would not come along, or would mean something else in another note: an embed, a file, a hidden text, a link into or relative to this note. */
+const CARRIES = /!\[|<!--|%%|\[\^|\[\[(?:#|\.{1,2}\/)|\[\[[^\]\n]+\.(?!md\b)[a-z0-9]{2,5}(?:[|#][^\]\n]*)?\]\]|\]\((?!<?https?:)/i;
 
-/** Null: there is nothing in the note. `linkText` is how the other note links to this one. */
-export function planEntry(text: string, basename: string, linkText: string): EntryPlan | null {
+/** Null: there is nothing in the note. `linkText` is how the other note links to this one; `sameThere` whether a link in the text leads to the same note from there. */
+export function planEntry(text: string, basename: string, linkText: string, sameThere: (link: string) => boolean): EntryPlan | null {
     const own = userText(text, `${basename}.md`).trim();
     const plain = !text.includes(CAPTURE_BLOCK_START);
     if (own === '' && plain) return null;
-    const short = plain && text.length <= FIXED.sweepHoldChars && own.length <= FIXED.shortCaptureChars && !NEW_PARAGRAPH.test(own) && !SHAPED.test(own) && !CARRIES.test(own);
+    const short = plain && text.length <= FIXED.sweepHoldChars && own.length <= FIXED.shortCaptureChars && !NEW_PARAGRAPH.test(own) && !SHAPED.test(own) && !CARRIES.test(own)
+        && [...own.matchAll(/\[\[([^\]|#\n]+)/g)].every((m) => sameThere(m[1].trim()));
     if (short) return { kind: 'text', source: sourceOfTyped(own, basename) };
     return { kind: 'link', source: { type: 'note', title: basename, date: getTodayDate(), content: '', link: linkText } };
 }

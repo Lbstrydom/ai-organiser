@@ -31,7 +31,13 @@ function decode(raw: unknown): AddRecord | null {
     return raw as unknown as AddRecord;
 }
 
-const listOf = (data: Record<string, unknown>): unknown[] => (Array.isArray(data[ADD_TO_NOTE_DATA_KEY]) ? data[ADD_TO_NOTE_DATA_KEY] as unknown[] : []);
+/** Throws when something else stands there: it is not ours to replace. */
+function listOf(data: Record<string, unknown>): unknown[] {
+    const raw = data[ADD_TO_NOTE_DATA_KEY];
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw)) throw new Error('add-to-note: not a list');
+    return raw;
+}
 const others = (list: readonly unknown[], id: string): unknown[] => list.filter((r) => !isRecord(r) || r.id !== id);
 
 /** This device's records. Rejects when the data file cannot be read. */
@@ -42,10 +48,10 @@ export async function readRecords(plugin: AIOrganiserPlugin): Promise<AddRecord[
     return listOf(data).map(decode).filter((r): r is AddRecord => r !== null && r.device === mine);
 }
 
-/** False when it could not be saved. A record with the same id is replaced. */
+/** False when it could not be saved. It takes the place of an older one of the same note: what the person does last counts, not what was left open before. */
 export async function saveRecord(plugin: AIOrganiserPlugin, record: AddRecord): Promise<boolean> {
     try {
-        await updatePluginData(plugin, (data) => { data[ADD_TO_NOTE_DATA_KEY] = [...others(listOf(data), record.id), record]; return { changed: true }; });
+        await updatePluginData(plugin, (data) => { data[ADD_TO_NOTE_DATA_KEY] = [...listOf(data).filter((r) => !isRecord(r) || r.device !== record.device || r.capture !== record.capture), record]; return { changed: true }; });
         return true;
     } catch (e) {
         logger.error('Filing', 'The record of an added note could not be saved', e);

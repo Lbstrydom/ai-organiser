@@ -2,7 +2,7 @@
 import { Notice, type TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
-import { mayTake, undoAdd, type Added } from '../services/filing/addToNote';
+import { canUndo, mayTake, undoAdd, type Added } from '../services/filing/addToNote';
 import { doneNotice } from './components/doneNotice';
 import { KeepTargetPicker } from './modals/KeepTargetPicker';
 import { refreshProcessViews } from './views/processRefresh';
@@ -18,13 +18,18 @@ export function addedText(plugin: AIOrganiserPlugin, added: Added): string {
     return said.replace('{note}', () => added.target.basename);
 }
 
+/** Undo, and what came of it. A save that failed can work in a moment, so that is offered again; a changed note is not. */
+export async function takeBack(plugin: AIOrganiserPlugin, added: Added, done: string): Promise<void> {
+    const t = plugin.t.filing;
+    const r = await undoAdd(plugin, added);
+    if (r.ok) new Notice(done, 6000);
+    else if (r.error === 'add-failed') doneNotice(formatGuidance(describeError(plugin.t, r.error)), () => takeBack(plugin, added, done), t.undo, undefined, t.next);
+    else new Notice(formatGuidance(describeError(plugin.t, r.error)), 12000);
+    refreshProcessViews(plugin.app);
+}
+
 /** Say it, with Undo when there is something to take back. */
 export function addedNotice(plugin: AIOrganiserPlugin, added: Added, next?: () => void): void {
     const t = plugin.t.filing;
-    const undo = async (): Promise<void> => {
-        const r = await undoAdd(plugin, added);
-        new Notice(r.ok ? t.addUndone : formatGuidance(describeError(plugin.t, r.error)), r.ok ? 6000 : 12000);
-        refreshProcessViews(plugin.app);
-    };
-    doneNotice(addedText(plugin, added), added.had && !added.marked ? null : undo, t.undo, next, t.next);
+    doneNotice(addedText(plugin, added), canUndo(added) ? () => takeBack(plugin, added, t.addUndone) : null, t.undo, next, t.next);
 }

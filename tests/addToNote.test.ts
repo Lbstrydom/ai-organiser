@@ -16,6 +16,7 @@ import { meetingGuardPolicy } from '../src/services/meetingPipeline/meetingPolic
 import { ok } from '../src/core/result';
 import { buildSnapshot } from '../src/services/inboxSweep/noteSnapshot';
 import { setCaptureController } from '../src/services/captureInbox/captureController';
+import { setCaptureActive } from '../src/services/captureInbox/heldMirror';
 import { CaptureJournalStore, CAPTURE_JOURNAL_DATA_KEY } from '../src/services/captureInbox/captureJournalStore';
 import { heldPaths, upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { emptyJournal, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
@@ -72,7 +73,7 @@ beforeEach(() => { d = new Disk(); held.meeting = new Set(); });
 const added = async (c: ReturnType<Disk['start']>, from = IN, to = TO): Promise<Added> => { const r = await addToNote(c.plugin, c.file(from), c.file(to)); if (!r.ok) throw new Error(r.error); return r.value; };
 
 describe('what it becomes', () => {
-    const plan = (text: string) => { const p = planEntry(text, 'Paint', 'Paint'); return p && [p.kind, p.source.title, p.source.content, p.source.link]; };
+    const plan = (text: string) => { const p = planEntry(text, 'Paint', 'Paint', (l) => l !== 'Twin'); return p && [p.kind, p.source.title, p.source.content, p.source.link]; };
     it.each([
         ['one paragraph', WORDS, ['text', 'Paint', WORDS, undefined]],
         ['its lines and Windows line ends', 'one\r\ntwo\r\n', ['text', 'Paint', 'one\r\ntwo', undefined]],
@@ -83,7 +84,7 @@ describe('what it becomes', () => {
     ])('text: %s', (_n, text, want) => { expect(plan(text)).toEqual(want); });
     it.each([
         ['two paragraphs', 'a\n\nb'], ['a task', '- [ ] call Ann'], ['a list', '1. a'], ['a heading', '## a'], ['a quote', '> a'], ['a table', '| a |'], ['code', '```\na'], ['an indented line', 'a\n    b'],
-        ['a picture', 'a ![[p.png]]'], ['only a picture', '![[p.png]]'], ['a linked file', 'a [[plan.pdf]]'], ['a file beside it', '[a](plan.pdf)'], ['a hidden text', 'a %%b%%'], ['a footnote', 'a[^1]'],
+        ['a picture', 'a ![[p.png]]'], ['only a picture', '![[p.png]]'], ['a linked file', 'a [[plan.pdf]]'], ['a file beside it', '[a](plan.pdf)'], ['a hidden text', 'a %%b%%'], ['a link beside it', 'a [[./Ann]]'], ['a link into itself', 'a [[#Top]]'], ['a name that is another note there', 'a [[Ann]] and [[Twin|it]]'], ['a footnote', 'a[^1]'],
         ['a long text', 'word '.repeat(200)], ['very long properties', `---\na: ${'x'.repeat(20_000)}\n---\nb`], ['machine text', '<!-- aio:capture -->\nx\n<!-- /aio:capture -->\na'],
     ])('link: %s', (_n, text) => { expect(plan(text)).toEqual(['link', 'Paint', '', 'Paint']); });
     it.each(['', '\n\n', '---\na: b\n---\n', '# Paint\n'])('nothing in it: %j', (text) => { expect(plan(text)).toBeNull(); });
@@ -251,6 +252,22 @@ describe('Obsidian stops', () => {
         expect(read.mock.calls.length).toBeLessThanOrEqual(22);
         expect(d.records).toEqual([]);
     });
+    it('added again while an Undo could not be finished: the new one counts', async () => {
+        const c = d.start(); const a = await added(c);
+        d.data[ADD_TO_NOTE_DATA_KEY] = [{ v: 1, kind: 'undo', id: 'old', device: d.device, startedAt: 1, capture: IN, target: TO, source: a.receipt.source, had: false, before: await hash(WORDS), after: await hash(d.text.get(IN)!), captureBefore: WORDS, journalBefore: {} }, { v: 9 }];
+        const other = d.start({ noteFiling: false, featureFlags: { 'capture-inbox': false } });
+        // Off: the open record stays as it is
+        expect((await addToNote(other.plugin, other.file(IN), other.file(TO))).ok).toBe(false);
+        expect([d.records.length, d.waits]).toEqual([2, false]);
+        const next = d.start(); await added(next); await settle();
+        expect([d.kept, d.waits, d.records]).toEqual([[WORDS], false, [{ v: 9 }]]);
+    });
+    it('something else under its name in the data file is left alone, and nothing is written', async () => {
+        d.data[ADD_TO_NOTE_DATA_KEY] = 'x';
+        const c = d.start();
+        expect(await addToNote(c.plugin, c.file(IN), c.file(TO))).toEqual({ ok: false, error: 'add-failed' });
+        expect([d.data[ADD_TO_NOTE_DATA_KEY], d.text.get(TO)]).toEqual(['x', NOTE]);
+    });
     it('the record of another computer, one that cannot be read, and any record while both features are off stay', async () => {
         await half(); const mine = d.records[0] as Record<string, unknown>;
         d.data[ADD_TO_NOTE_DATA_KEY] = [{ ...mine, id: 'o', device: 'other' }, { v: 9 }, 'x']; d.writes = Infinity;
@@ -345,6 +362,22 @@ describe('the capture inbox and the sweep', () => {
         journal(upsertEntry(emptyJournal(), captureEntry(IN, state)));
         const c = d.start({}, true); await withStore(c);
         expect(await addToNote(c.plugin, c.file(IN), c.file(TO))).toEqual({ ok: false, error: 'add-busy' });
+    });
+    it('a capture journal that is not read yet when an Undo is finished: the record waits for it', async () => {
+        journal(upsertEntry(emptyJournal(), captureEntry(IN, 'awaiting_review', { source: 'note-text', noteText: WORDS })));
+        const c = d.start({}, true); await withStore(c);
+        const a = await added(c);
+        d.writes = 2; await undoAdd(c.plugin, a); d.writes = Infinity;
+        setCaptureActive(true);
+        const next = d.start({}, true); await recoverAdds(next.plugin);
+        expect(d.records).toHaveLength(1);
+        const store = await withStore(next); await recoverAdds(next.plugin); setCaptureActive(false);
+        expect([d.records, store.get().entries[IN]?.state, d.text.get(IN), d.kept]).toEqual([[], 'awaiting_review', WORDS, []]);
+    });
+    it.each(['awaiting_review', 'failed'] as const)('text that was heard and not checked yet is never skipped (%s)', async (state) => {
+        journal(upsertEntry(emptyJournal(), captureEntry(IN, state, { source: 'transcript', text: 'Call Ann.' })));
+        const c = d.start({}, true); await withStore(c);
+        expect([await addToNote(c.plugin, c.file(IN), c.file(TO)), d.text.get(TO)]).toEqual([{ ok: false, error: 'add-check-first' }, NOTE]);
     });
     it('swept before stays swept, swept between add and Undo stays swept, never swept is never marked swept', async () => {
         const ledger = (c: ReturnType<Disk['start']>) => c.settings.sweepLedger as Record<string, { sha256: string }>;
