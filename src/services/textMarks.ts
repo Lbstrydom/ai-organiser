@@ -39,7 +39,8 @@ const URL = /https?:\/\/[^\s<>)\]"']+/g;
 export const textBesideLinks = (text: string): number => besideLinks(text.replace(FRONTMATTER, ''));
 
 /** The same for a text whose properties are already off: taking them off twice would take a part between two rules for properties. */
-const LINKED_SOURCE = /(\[\[|\]\()[^\]\n)]*\.(pdf|docx?|pptx?|xlsx?|rtf|txt|mp3|m4a|wav|ogg|webm)\b/i;
+// The link's target carries the extension, never its label
+const LINKED_SOURCE = /(\[\[[^\]|#\n]*\.(pdf|docx?|pptx?|xlsx?|rtf|txt|mp3|m4a|wav|ogg|webm)(?=[\]|#])|\]\([^)\n]*\.(pdf|docx?|pptx?|xlsx?|rtf|txt|mp3|m4a|wav|ogg|webm)(?=[)#\s]))/i;
 
 function besideLinks(body: string): number {
     return body.replace(URL, '')

@@ -32,6 +32,7 @@ describe('quick look', () => {
     it('has nothing to look at in a note without links', () => {
         expect(readTextMarks('Just my own words.').sources).toBe(false);
         expect(readTextMarks('See [[Other note]].').sources).toBe(false);
+        expect(readTextMarks('See [[Other note|report.pdf]].').sources).toBe(false);
     });
 
     it('has something to look at with a web address or a linked file', () => {
