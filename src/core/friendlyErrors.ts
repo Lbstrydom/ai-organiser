@@ -633,6 +633,8 @@ export const GUIDANCE_CODES = [
     'ai-cut-off',
     'ai-wrong-answer',
     'ai-search-refused',
+    'minutes-answer-unreadable',
+    'folder-not-made',
     'ai-test-no-video',
     'ai-test-refused',
     'ai-test-loading',

@@ -3,7 +3,9 @@
  * Allows users to select a root folder to constrain AI suggestions
  */
 
-import { App, Modal, ButtonComponent, TFolder, normalizePath, setIcon } from 'obsidian';
+import { logger } from '../../utils/logger';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { App, Modal, ButtonComponent, TFolder, normalizePath, setIcon, Notice } from 'obsidian';
 import AIOrganiserPlugin from '../../main';
 import { getAllFolders, buildFolderTree, FolderTreeNode } from '../../utils/folderContextUtils';
 import { ensureFolderExists } from '../../utils/minutesUtils';
@@ -216,7 +218,9 @@ export class FolderScopePickerModal extends Modal {
             this.selectButton?.setDisabled(true); // one confirmation, also on a double click
             try {
                 await ensureFolderExists(this.app.vault, folder);
-            } catch {
+            } catch (error) {
+                logger.warn('UI', 'The folder could not be made', error);
+                new Notice(formatGuidance(describeError(this.plugin.t, 'folder-not-made')), 8000);
                 this.selectButton?.setDisabled(false);
                 return; // The window stays, so another folder can be chosen.
             }

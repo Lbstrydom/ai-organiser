@@ -321,6 +321,16 @@ export interface MinutesContent {
     settled?: SettledMinutes;
 }
 
+/** The minutes in an answer; one that cannot be read gives the code that has guidance, never the parser's own words. */
+export function readMinutesAnswer(answer: string): ParsedMinutes {
+    try {
+        return parseMinutesResponse(answer);
+    } catch (error) {
+        logger.warn('Minutes', 'The answer could not be read as minutes', error);
+        throw new Error('minutes-answer-unreadable');
+    }
+}
+
 export class MinutesService {
     private plugin: AIOrganiserPlugin;
     /** Where progress messages go while a generation runs (set per call; one service instance runs one generation at a time) */
@@ -528,7 +538,7 @@ export class MinutesService {
                 ...SINGLE_CALL_OPTIONS,
                 stablePrefix: stableMinutesHeader,
             });
-            parsed = parseMinutesResponse(responseText);
+            parsed = readMinutesAnswer(responseText);
         }
 
         logger.debug('Minutes', 'Minutes input', { contextDocuments: input.contextDocuments ? `${input.contextDocuments.length} chars` : 'none', dictionary: input.dictionaryContent ? `${input.dictionaryContent.length} chars` : 'none' });
@@ -1073,7 +1083,7 @@ export class MinutesService {
             ...scaledOptions,
             stablePrefix: stableConsolidationHeader,
         });
-        return parseMinutesResponse(responseText);
+        return readMinutesAnswer(responseText);
     }
 
     /**

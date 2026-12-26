@@ -4476,6 +4476,8 @@ export const en: Translations = {
         "ai-timed-out": { message: "The AI took too long to answer.", nextStep: "Try again. With a long note, try a smaller part of it." },
         "ai-cut-off": { message: "The answer was cut off before it began.", nextStep: "Try a smaller part of the note, or choose another model under AI provider in the settings." },
         "ai-wrong-answer": { message: "An answer came, but it does not hold what the test asked for.", nextStep: "Choose another model or another company for this, then test again." },
+        "minutes-answer-unreadable": { message: "The AI's answer could not be read as minutes. Nothing was saved, and your transcript is still in the window.", nextStep: "Press the button again. If it happens twice, choose another model in settings." },
+        "folder-not-made": { message: "The folder could not be made.", nextStep: "Choose a folder that already exists, or check that the name has no special characters." },
         "ai-search-refused": { message: "The AI works, but it may not search the web.", nextStep: "Turn on web search on the page of the company, where the key was made. At work, ask IT. Or choose another company for this." },
         "ai-test-no-video": { message: "The test video could not be read, but the key works.", nextStep: "Try it with a video of your own." },
         "ai-test-refused": { message: "The second of silence that the test sends was not taken. That says nothing about real recordings.", nextStep: "Try it with a recording of your own." },
