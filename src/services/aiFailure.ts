@@ -16,7 +16,9 @@ export type AiFailure = 'key-refused' | 'no-access' | 'no-credit' | 'model-unkno
     /** It answered, but the answer shows that it cannot do the job. */
     | 'wrong-answer'
     /** The AI works, but it may not search the web. */
-    | 'search-refused';
+    | 'search-refused'
+    /** The address set for the AI has no writing out of recordings. */
+    | 'no-recordings';
 
 const GUIDANCE: Record<AiFailure, GuidanceCode> = {
     'key-refused': 'ai-key-refused',
@@ -30,6 +32,7 @@ const GUIDANCE: Record<AiFailure, GuidanceCode> = {
     'no-answer': 'ai-no-answer',
     'wrong-answer': 'ai-wrong-answer',
     'search-refused': 'ai-search-refused',
+    'no-recordings': 'ai-address-no-recordings',
 };
 
 /** What happened and what to do next. */

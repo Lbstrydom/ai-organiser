@@ -90,7 +90,7 @@ export class GptAudioTtsEngine implements CheckableTtsEngine {
     ) {}
 
     use(job: AiJobId, voice: string): AiUse {
-        return { job, company: 'openai', address: '', model: `${this.modelId} ${openAiVoice(voice)}`, key: this.apiKey };
+        return { job, company: 'openai', address: ownAddress('openai', '/chat/completions') ?? '', model: `${this.modelId} ${openAiVoice(voice)}`, key: this.apiKey };
     }
 
     async synthesizeChunk(text: string, voice: string, signal?: AbortSignal): Promise<Int16Array> {

@@ -18,7 +18,7 @@ import { readAiFacts } from './aiJobFacts';
 import { answerJob, wayByRoute, type AiJobId } from './aiJobs';
 import { holds, QUESTION_PDF, QUESTION_PICTURE, TEST_PDF, TEST_PICTURE, TEST_SEARCH, TEST_VIDEO } from './aiTestContent';
 import { getAudioTranscriptionApiKey, getClaudeWebSearchKey, getCohereVisualApiKey, getDeepgramApiKey, getEmbeddingApiKey, getYouTubeGeminiApiKey } from './apiKeyHelpers';
-import { fastTranscribeRequest, probeTranscriptionUpload, recordingUse } from './audioTranscriptionService';
+import { fastTranscribeRequest, lacksRecordings, probeTranscriptionUpload, recordingUse } from './audioTranscriptionService';
 import { buildSilentWavBytes } from './azure/azureConnectionTest';
 import { buildAzureClaudeDeploymentKey, withAzureLease } from './azure/azureRequestPacer';
 import { resolveAzureSpeechCredential } from './azure/azureSpeechCredential';
@@ -246,7 +246,9 @@ const ASK: Record<AiJobId, (plugin: AIOrganiserPlugin) => Promise<JobAsk | null>
                     return heard.ok ? null : soundError(heard.error);
                 }
                 const reply = await probeTranscriptionUpload(silence(), { provider: provider === 'openai-gpt-audio' ? 'openai' : provider, apiKey: key, azureEndpoint }, ASK_MS);
-                return reply.ok ? aboutSound(reply.value.status, reply.value.text ?? '') : 'no-connection';
+                if (!reply.ok) return 'no-connection';
+                const { status, text = '' } = reply.value;
+                return lacksRecordings(provider, status, text) ? 'no-recordings' : aboutSound(status, text);
             },
         };
     },

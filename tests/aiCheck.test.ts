@@ -7,6 +7,7 @@ vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), requestU
 import { PLUGIN_SECRET_IDS as OWN, PROVIDER_TO_SECRET_ID } from '../src/core/secretIds';
 import type AIOrganiserPlugin from '../src/main';
 import { EMBEDDING_DEFAULT_MODEL } from '../src/services/embeddings/embeddingRegistry';
+import { useOwnAddresses } from '../src/services/adapters/ownAddress';
 import { askNow, askOf, checkJobs, type Checked } from '../src/services/aiCheck';
 import { listenToAi } from '../src/services/aiHeard';
 import type { AiJobId } from '../src/services/aiJobs';
@@ -51,6 +52,16 @@ describe('what is sent', () => {
         expect(told.get(job)).toBeNull();
         expect(await resultOf(p, job)).toMatchObject({ at: expect.any(Number) as number });
         expect((await resultOf(p, job))?.failure).toBeUndefined();
+    });
+    it('a set address without recordings is told as that, not as "not an AI"', async () => {
+        const p = await started({ settings: { cloudServiceType: 'openai' }, secrets: keyOf('openai') });
+        useOwnAddresses(() => ({ cloudServiceType: 'openai', cloudEndpoint: 'https://gate.example.test/v1/chat/completions' }) as never);
+        answer = () => ({ status: 404, text: '{}' });
+        try {
+            expect((await check(p, 'recordings')).told.get('recordings')).toBe('no-recordings');
+        } finally {
+            useOwnAddresses(() => undefined);
+        }
     });
     it('Google: the present search model, in the size that the index expects; a refusal that is not JSON keeps its status', async () => {
         const p = await started({ settings: { embeddingProvider: 'gemini', embeddingModel: EMBEDDING_DEFAULT_MODEL.gemini }, secrets: keyOf('gemini') });

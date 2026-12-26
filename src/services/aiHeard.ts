@@ -45,7 +45,7 @@ export function heard(use: AiUse, failure: AiFailure | null): void {
 }
 
 /** Only these take back that something worked: they stay until somebody changes something. */
-const LASTING: ReadonlySet<AiFailure> = new Set<AiFailure>(['key-refused', 'no-access', 'no-credit', 'model-unknown', 'not-there', 'wrong-answer', 'search-refused']);
+const LASTING: ReadonlySet<AiFailure> = new Set<AiFailure>(['key-refused', 'no-access', 'no-credit', 'model-unknown', 'not-there', 'wrong-answer', 'search-refused', 'no-recordings']);
 
 export const HEARD_KEY = 'ai-organiser-ai-heard';
 /** Tests that gave no answer. Apart from the results, because an older version of the plugin reads every entry there as a result. */
