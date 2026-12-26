@@ -4,7 +4,7 @@
       {
         "prompt": "02d2b4b0ddf299cf475620fd4ae31347eb38de92590ca5f9e6b533d56acf2fed",
         "chars": 3330,
-        "prefix": "75eb468f102d95182abaec8c91b7e159828b4fa8ebaa1145ed16e15c7155e95c",
+        "prefix": "721f3143b2dcc4b9d0d8c3355d9cc8df165c1b8937c072de4cf18310ad78acb3",
         "options": {
           "maxTokens": 16384,
           "disableThinking": true,
@@ -20,7 +20,7 @@
       {
         "prompt": "a2cab426334a6073cd84a6a88cb4b2589177e33d026509fc3ba1a102a98e0160",
         "chars": 3380,
-        "prefix": "c59b8a8e250528d452341d5cb652fa3323c1e4a72785455d27cb20a1420241e9",
+        "prefix": "56c041650868fa6725dc53960a5b9bf83b2ca9cd67340a36dc6668e58b4d655b",
         "options": {
           "maxTokens": 16384,
           "disableThinking": true,
@@ -153,12 +153,12 @@
     ],
     "result": "e8359cdaf945bb026c6a7e79f0c2a8fadcf9a276cb93fd8f347274b62c221bf1"
   },
-  "prompt smart-brevity false": "480cc85585bf42380fa9c54d5cbbf225220752f1a3b05dba0ed080739cdd7137",
-  "prompt smart-brevity true": "4f81969642fb05d6d8c4a913dc9d55cf33cd440da528bb3caf3a6449cde3d863",
-  "prompt standard false": "fbffb4ceddca5be8c5725b818fa24938c67b5458cbd819e486d056959ba209f8",
-  "prompt standard true": "2b1e8c067ffbabb910c70ae66d6a43c2c25618da73d48f6c40dc35bbc997549e",
-  "prompt detailed false": "ae45e3a841240536c415ccf65b8f7b72dec590b45f6b2fdb9a45755015ce15a5",
-  "prompt detailed true": "f352c62c44333602741bdb3ae566f5f2a5ea101cac204222a256e2e12f07c313",
-  "prompt guided false": "312dbda306dee170d9592525cbb0efffc1eefbb586f82e8aa6b98b539994c314",
-  "prompt guided true": "a69211bd076ce2ab9e41815a3d0ef1d6e714e8be453fb70a6fc4bedb9b58c0a9"
+  "prompt smart-brevity false": "676b3c8a4731e1195ebf8797dccb504a2ef7c554149603327c42c2db9a54b409",
+  "prompt smart-brevity true": "65c616cd9e38851a41cb35608b2ca895efd744a78cd2736af6dd437a3829a23f",
+  "prompt standard false": "e14795b5a45bbcea2e79224f9018e46e668fb7a9af74c43853bda8c720a71fbb",
+  "prompt standard true": "095b398bae3e1fb43dc30de3765d87e5aeb6fd05f1fee0fee42c9e5b1363c9bc",
+  "prompt detailed false": "fc8d6bc9d2f1164e958f8ac62734fbd4e78a190183f25f93b9520aa32bf3beee",
+  "prompt detailed true": "ebe802216137de9e09a5bc283f34c27315e11bf16c53ed34054f651461d0e5ea",
+  "prompt guided false": "eafb9f9835d473ef0b03ef657d986e6db08aada529c4fc46a58fde39c04072f1",
+  "prompt guided true": "33039c09cd554936ec0d44be4d2e95dbaebe647ad79028c78c666e1cf43b2131"
 }

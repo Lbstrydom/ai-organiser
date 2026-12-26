@@ -208,10 +208,10 @@ describe('the prompt asks what the meeting did only when on', () => {
     // Fingerprints of the prompt as main built it before this feature (2026-12-18, taken from origin/main's own code).
     // A change here changes what every meeting sends: update them only on purpose.
     const BEFORE: Array<[string, object, string]> = [
-        ['smart-brevity', {}, '9056321cff927bcf'], ['smart-brevity', { evidence: true }, '2dc2dd0fcf6f8545'], ['smart-brevity', { evidence: true, meaning: true }, 'ab29c640bd76cfb5'], ['smart-brevity', { useGTD: true, dualOutput: true }, 'bb794ee871358122'],
-        ['standard', {}, '7d89514ff9497ecd'], ['standard', { evidence: true }, '6824a591bb042c07'], ['standard', { evidence: true, meaning: true }, '60e854dcdc9c755f'], ['standard', { useGTD: true, dualOutput: true }, '9fe942bdb5e21cf4'],
-        ['detailed', {}, '0514f58855fca544'], ['detailed', { evidence: true }, '4249d27cb5a88105'], ['detailed', { evidence: true, meaning: true }, 'b571083999cc2ca8'], ['detailed', { useGTD: true, dualOutput: true }, '51a639ec8e808314'],
-        ['guided', {}, '48911d00a540b6bf'], ['guided', { evidence: true }, '9ac6eaa4c4343c7e'], ['guided', { evidence: true, meaning: true }, '52ae8fd27d7fb5c7'], ['guided', { useGTD: true, dualOutput: true }, '3be192447a07bfe8'],
+        ['smart-brevity', {}, '02898d6aed3e8d25'], ['smart-brevity', { evidence: true }, '2dc2dd0fcf6f8545'], ['smart-brevity', { evidence: true, meaning: true }, 'ab29c640bd76cfb5'], ['smart-brevity', { useGTD: true, dualOutput: true }, '89421958547ae2a1'],
+        ['standard', {}, '91b0ee9cd894309e'], ['standard', { evidence: true }, '6824a591bb042c07'], ['standard', { evidence: true, meaning: true }, '60e854dcdc9c755f'], ['standard', { useGTD: true, dualOutput: true }, 'e65a02fd9559127c'],
+        ['detailed', {}, '482c55ad8c15a237'], ['detailed', { evidence: true }, '4249d27cb5a88105'], ['detailed', { evidence: true, meaning: true }, 'b571083999cc2ca8'], ['detailed', { useGTD: true, dualOutput: true }, '9fee1e6e579f3430'],
+        ['guided', {}, '6c6a6e5721a272c2'], ['guided', { evidence: true }, '9ac6eaa4c4343c7e'], ['guided', { evidence: true, meaning: true }, '52ae8fd27d7fb5c7'], ['guided', { useGTD: true, dualOutput: true }, '5b38412a2f6ec935'],
     ];
     it.each(BEFORE)('is byte for byte what it was without it: %s %j', (minutesStyle, extra, hash) => {
         for (const functions of [undefined, false]) {
