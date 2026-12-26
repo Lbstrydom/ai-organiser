@@ -40,7 +40,7 @@ export function findEntry(text: string, source: PendingSource, sameNote: (link: 
 /** Whether the entry is still as it was put there: nothing was typed into it. A link may have been rewritten by a move of the note. */
 export function isAsAdded(entry: KeptEntry, source: PendingSource): boolean {
     const want = entriesOf(`## Kept for later\n\n${formatPendingContent(source)}`)[0];
-    const bare = (e: KeptEntry): string => plainEnds(e.link === null ? e.raw : e.raw.replace(e.link, () => ''));
+    const bare = (e: KeptEntry): string => plainEnds(e.link === null ? e.raw : e.raw.replace(`[[${e.link}]]`, () => ''));
     return want !== undefined && bare(entry) === bare(want);
 }
 
