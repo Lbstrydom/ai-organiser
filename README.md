@@ -115,7 +115,7 @@ Auto-tag notes using your own taxonomy with 3-tier hierarchical tags. Match exis
 - **Quick Peek** — fast 1-paragraph triage of any embedded source
 - **Web Reader** — batch URL triage and note creation
 - **Find Embeds** — vault hygiene scan for orphaned assets
-- **Pending Integration** — auto-resolve embedded content
+- **Keep for later** — park links, files and texts in a note, and work them in beside your own sentences
 - **Obsidian Bases** — structured metadata and dashboard generation
 </details>
 

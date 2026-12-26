@@ -14,7 +14,7 @@ import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 
 const THROUGH = [
-    'src/commands/canvasCommands.ts', 'src/commands/chatCommands.ts', 'src/commands/smartNoteCommands.ts', 'src/commands/summarizeCommands.ts', 'src/services/notebooklm/sourcePackService.ts',
+    'src/commands/canvasCommands.ts', 'src/commands/chatCommands.ts', 'src/commands/flashcardCommands.ts', 'src/commands/smartNoteCommands.ts', 'src/commands/summarizeCommands.ts', 'src/services/notebooklm/sourcePackService.ts',
     'src/ui/modals/MermaidChatModal.ts', 'src/ui/modals/UnifiedChatModal.ts',
     'src/main.ts', 'src/services/aiWorkspaces/contextPack.ts', 'src/services/audioNarration/audioNarrationService.ts', 'src/services/canvas/clusterBoard.ts',
     'src/services/chat/presentationSourceService.ts', 'src/services/chat/projectService.ts', 'src/services/contentExtractionService.ts',
