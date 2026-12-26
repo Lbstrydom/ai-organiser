@@ -68,9 +68,9 @@ describe('cloud service streaming', () => {
         expect(result.error).toContain('"claude-x"');
     });
 
-    it('any other failure keeps the old message', async () => {
+    it('any other failure says what to do', async () => {
         stubFetch(() => new Response('boom', { status: 500 }));
         const result = await makeService('claude', 'claude-x').summarizeTextStream('p', () => undefined);
-        expect(result.error).toBe('HTTP 500');
+        expect(result.error).toContain('Wait a minute and try again');
     });
 });

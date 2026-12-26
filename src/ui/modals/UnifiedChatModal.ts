@@ -1,3 +1,4 @@
+import { aiErrorText } from '../../services/aiFailure';
 import { App, ButtonComponent, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
 import { keepFieldsNamed } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
@@ -46,6 +47,8 @@ interface ChatMessage {
     content: string;
     timestamp: number;
     sources?: string[];
+    /** The words say why a try failed: shown, never inserted into a note. */
+    failed?: boolean;
 }
 
 export function createHistoryMap(): Map<ChatMode, ChatMessage[]> {
@@ -1040,7 +1043,8 @@ export class UnifiedChatModal extends Modal {
             } else {
                 this.addMessage({
                     role: 'assistant',
-                    content: this.plugin.t.modals.unifiedChat.responseFailed,
+                    content: response.error || this.plugin.t.modals.unifiedChat.responseFailed,
+                    failed: true,
                     timestamp: Date.now()
                 });
                 this.triggerAutosave();
@@ -1048,10 +1052,11 @@ export class UnifiedChatModal extends Modal {
         } catch (error) {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
             const errorMsg = this.plugin.t.modals.unifiedChat.errorOccurred
-                .replace('{error}', (error as Error).message);
+                .replace('{error}', aiErrorText(error));
             this.addMessage({
                 role: 'assistant',
                 content: errorMsg,
+                failed: true,
                 timestamp: Date.now()
             });
             this.triggerAutosave();
@@ -1405,13 +1410,13 @@ export class UnifiedChatModal extends Modal {
                 const text = response.content;
                 await writeResult(this.plugin as unknown as import('../../main').default, into, text, (m, snap) => m.insertBlock(snap, text, { overSelection: true }).tidyHeadings(), this.plugin.t.modals.unifiedChat.summaryInserted);
             } else {
-                this.notify(this.plugin.t.modals.unifiedChat.responseFailed);
+                this.notify(response.error || this.plugin.t.modals.unifiedChat.responseFailed);
             }
         } catch (error) {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
             this.notify(
                 this.plugin.t.modals.unifiedChat.errorOccurred
-                    .replace('{error}', (error as Error).message)
+                    .replace('{error}', aiErrorText(error))
             );
         } finally {
             if (!isStaleGeneration(gen, this.requestGeneration)) {
@@ -1426,7 +1431,7 @@ export class UnifiedChatModal extends Modal {
     private getLastAssistantMessage(): ChatMessage | null {
         const messages = this.getActiveHistory();
         for (let i = messages.length - 1; i >= 0; i -= 1) {
-            if (messages[i].role === 'assistant') return messages[i];
+            if (messages[i].role === 'assistant' && !messages[i].failed) return messages[i];
         }
         return null;
     }
