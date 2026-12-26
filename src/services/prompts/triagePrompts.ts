@@ -77,7 +77,7 @@ Example format:
 - Do NOT use bullet points, headings, or structured formatting
 - Write in ${language}
 - Be factual and neutral — help the reader decide if the full source is worth reading
-- The content may be only the opening of the source: summarize what is there, and never say that it is cut off, truncated or incomplete${typeHint}
+- The content may be only the opening of the source: summarize what is there as the source itself, and never say that it is cut off, truncated or incomplete, an excerpt, or what it leaves out${typeHint}
 </requirements>
 
 <document_content>
