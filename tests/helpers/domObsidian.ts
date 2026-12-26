@@ -22,6 +22,7 @@ export function domObsidian(real: object): object {
         constructor(parent: HTMLElement) { parent.append(this.buttonEl); }
         setButtonText(t: string): this { this.buttonEl.textContent = t; return this; }
         onClick(fn: () => void): this { this.buttonEl.addEventListener('click', fn); return this; }
+        setClass(c: string): this { this.buttonEl.classList.add(c); return this; }
         setCta(): this { this.buttonEl.classList.add('mod-cta'); return this; }
         setDisabled(d: boolean): this { this.buttonEl.disabled = d; return this; }
     }

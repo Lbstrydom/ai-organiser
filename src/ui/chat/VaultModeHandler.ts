@@ -12,8 +12,9 @@ export class VaultModeHandler implements ChatModeHandler {
     readonly mode = 'vault' as const;
     private ragService: RAGService | null = null;
     private toldAboutPictures = false;
+    /** The entire vault until the person picks a folder, whatever note is open. */
     private folderScope: string | null = null;
-    private scopePinned: boolean = false;
+    private offerEntireVault = false;
     private contextPanelContainer: HTMLElement | null = null;
     private onContextUpdateCallback?: () => void;
 
@@ -32,24 +33,6 @@ export class VaultModeHandler implements ChatModeHandler {
             ctx.plugin.visualRetrieval,
         );
         return this.ragService;
-    }
-
-    private normalizeFolderPath(folderPath: string | undefined | null): string | null {
-        if (!folderPath) return null;
-        if (folderPath === '/') return null;
-        return folderPath;
-    }
-
-    private initializeFolderScope(ctx: ModalContext): void {
-        // Initialize folder scope from active note's folder (if not pinned)
-        if (!this.scopePinned) {
-            const activeFile = ctx.options.noteFile;
-            if (activeFile && activeFile.parent) {
-                this.folderScope = this.normalizeFolderPath(activeFile.parent.path);
-            } else {
-                this.folderScope = null;
-            }
-        }
     }
 
     isAvailable(ctx: ModalContext): boolean {
@@ -77,7 +60,6 @@ export class VaultModeHandler implements ChatModeHandler {
 
     renderContextPanel(container: HTMLElement, ctx: ModalContext): void {
         this.contextPanelContainer = container;
-        this.initializeFolderScope(ctx);
 
         const t = ctx.plugin.t.modals.unifiedChat;
         const status = t.indexStatus
@@ -108,6 +90,19 @@ export class VaultModeHandler implements ChatModeHandler {
                 : t.scopeToFolderButton)
             .setClass('ai-organiser-chat-scope-btn')
             .onClick(() => this.showFolderPicker(ctx));
+
+        if (this.offerEntireVault && this.folderScope) {
+            new ButtonComponent(scopeRow)
+                .setButtonText(t.searchEntireVaultButton)
+                .setClass('ai-organiser-chat-scope-btn')
+                .onClick(() => this.chooseScope(ctx, null));
+        }
+    }
+
+    private chooseScope(ctx: ModalContext, folderPath: string | null): void {
+        this.folderScope = folderPath && folderPath !== '/' ? folderPath : null;
+        this.offerEntireVault = false;
+        this.rerenderContextPanel(ctx);
     }
 
     private getScopeDisplayText(ctx: ModalContext): string {
@@ -128,11 +123,7 @@ export class VaultModeHandler implements ChatModeHandler {
             description: 'Limit vault search to a specific folder and its subfolders',
             allowSkip: true,
             defaultFolder: this.folderScope || undefined,
-            onSelect: (folderPath: string | null) => {
-                this.folderScope = folderPath;
-                this.scopePinned = true; // User explicitly chose
-                this.rerenderContextPanel(ctx);
-            }
+            onSelect: (folderPath: string | null) => this.chooseScope(ctx, folderPath)
         }).open();
     }
 
@@ -191,6 +182,13 @@ export class VaultModeHandler implements ChatModeHandler {
 
         // A question can be answered by a page alone, with no note text found.
         const pages = context.items?.filter((item) => item.kind === 'attachment-page').length ?? 0;
+        // A folder that gives next to nothing: offer the rest of the vault.
+        const little = !!this.folderScope && context.totalChunks + pages < 2;
+        if (little !== this.offerEntireVault) {
+            this.offerEntireVault = little;
+            this.rerenderContextPanel(ctx);
+        }
+        const offer = little ? t.littleInFolder.replace('{folder}', this.folderScope ?? '') : undefined;
         if (context.totalChunks > 0 || pages > 0) {
             this.notify(
                 t.foundChunks
@@ -212,13 +210,13 @@ export class VaultModeHandler implements ChatModeHandler {
                 prompt: ragService.buildRAGPrompt(query, context, systemPrompt),
                 sources: context.sources,
                 ...(pictures.length > 0 ? { pictures } : {}),
-                ...(tell ? { systemNotice: t.pageSentAsText } : {}),
+                ...(offer || tell ? { systemNotice: [offer, tell ? t.pageSentAsText : ''].filter(Boolean).join(' ') } : {}),
             };
         }
         // The first question of a session can be what shows that another model made the index.
         return {
             prompt: buildVaultFallbackPrompt(query, history),
-            systemNotice: searchProblem(ctx.fullPlugin, t.embeddingMissing) ?? t.noContextFallback
+            systemNotice: searchProblem(ctx.fullPlugin, t.embeddingMissing) ?? offer ?? t.noContextFallback
         };
     }
 

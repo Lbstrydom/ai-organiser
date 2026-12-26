@@ -2590,6 +2590,8 @@ export interface Translations {
             scopeFolder: string;
             changeScopeButton: string;
             scopeToFolderButton: string;
+            searchEntireVaultButton: string;
+            littleInFolder: string;
             modeResearch: string;
             introResearch: string;
             placeholderResearch: string;
