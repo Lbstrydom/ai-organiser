@@ -25,6 +25,8 @@ export function registerResearchCommands(plugin: AIOrganiserPlugin): void {
                 noteTitle: activeFile?.basename,
                 editorSelection: selection,
                 initialMode: 'research',
+                // Research was chosen: no list of earlier chats in front of it
+                startNew: true,
             });
             modal.open();
         },
