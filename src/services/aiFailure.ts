@@ -7,6 +7,9 @@ import type { Translations } from '../i18n/types';
 import { getTranslations } from '../i18n';
 import { logger } from '../utils/logger';
 import { isModelNotFound } from './modelNames/modelNotFound';
+import { isPdfPageLimitError } from './pdfService';
+import { TruncatedOutputError } from './adapters/truncation';
+import { isAzureRateLimitError } from './azure/azureRateLimitError';
 import { ConnectionTestResult, type ConnectionTestError } from './types';
 
 export type AiFailure = 'key-refused' | 'no-access' | 'no-credit' | 'model-unknown' | 'not-there' | 'busy' | 'no-connection' | 'not-running' | 'no-answer'
@@ -34,6 +37,33 @@ export function aiFailureText(t: Translations, failure: AiFailure): string {
     return formatGuidance(describeError(t, GUIDANCE[failure]));
 }
 
+/**
+ * What a person is told when an AI job failed, from whatever the job has: a caught error, or its words with the kind of
+ * failure when the service knows it. Every job's error passes here, so no screen shows a provider's own text.
+ */
+export function aiErrorText(error: unknown, failure = failureIn(error), t: Translations = getTranslations()): string {
+    const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+    // A stop is no failure, and callers read these words.
+    // The Azure limit writes its own sentence, with the numbers.
+    if (/^(cancell?ed|aborted)$/i.test(message.trim()) || isPdfPageLimitError(message) || isAzureRateLimitError(error)) return message;
+    const say = (code: GuidanceCode): string => formatGuidance(describeError(t, code));
+    if (/api key (is )?(required|missing|not (set|configured))|api key is required/i.test(message)) return say('ai-key-missing');
+    if (error instanceof TruncatedOutputError) return say('ai-cut-off');
+    if (/timed out|request timeout/i.test(message)) return say('ai-timed-out');
+    // The names of a missing model are already explained, with the name, where the reply was read.
+    if (failure === 'model-unknown' && message) return message;
+    if (failure) return aiFailureText(t, failure);
+    const status = /(?:HTTP(?: error)?|API error:?) (\d{3})/i.exec(message);
+    if (status) return aiFailureText(t, aiFailureOf(Number(status[1]), message));
+    if (/net::|ENOTFOUND|ECONNREFUSED|ECONNRESET|failed to fetch|network ?error/i.test(message)) return aiFailureText(t, 'no-connection');
+    if (/rate limit|queue-full/i.test(message)) return aiFailureText(t, 'busy');
+    // What is left is mostly the plugin's own sentence (what to set up); only an empty one says nothing.
+    // A program's own complaint (a broken answer, a fault in the code) is not a sentence for a person.
+    const technical = error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError
+        || /unknown error|invalid response format|unexpected (token|end)|in JSON|is not a function|cannot read/i.test(message);
+    return message && !technical ? message : aiFailureText(t, 'no-answer');
+}
+
 /** Why a test says nothing about the job: the reasons for a "?". */
 export const UNCLEAR = ['busy', 'no-connection', 'no-video', 'test-refused', 'loading', 'stopped'] as const;
 export type Unclear = (typeof UNCLEAR)[number];
@@ -57,7 +87,7 @@ export function toldText(t: Translations, told: AiFailure | Unclear): string {
 }
 
 /** Google and xAI answer a wrong key with 400, not 401; Google a blocked one with 403. */
-const KEY_WRONG = /api[ _-]?key[ _](?:not valid|invalid|expired)|(?:invalid|incorrect|expired) (?:x-)?api[ _-]?key|api key was reported/i;
+const KEY_WRONG = /api[ _-]?key[ _](?:not valid|invalid|expired)|(?:invalid|incorrect|expired) (?:x-)?api[ _-]?key|api key was reported|pass a valid api key/i;
 /** Not "exceeded your current quota": Google says that for too many requests in a minute. */
 const NO_CREDIT = /insufficient[ _](?:quota|balance|funds|credits?)|credit balance/i;
 

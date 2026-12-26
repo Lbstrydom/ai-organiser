@@ -9,7 +9,7 @@ import { abortableSleep } from '../utils/abortableSleep';
 import { joinPromptParts } from './prompts/promptParts';
 import { SYSTEM_PROMPT } from '../utils/constants';
 import { isLikelyLocalEndpoint } from '../utils/smallHelpers';
-import { AiRequestError, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
+import { AiRequestError, aiErrorText, aiFailureOf, connectionAnswer, failureIn, type AiFailure } from './aiFailure';
 import { withModelGuidance } from './modelNames/modelNotFound';
 import { BaseLLMService, REQUEST_TIMEOUT_ERROR } from './baseService';
 import { TaggingMode } from './prompts/types';
@@ -316,10 +316,9 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
                 ...(isTruncatedResponse(data) ? { truncated: true } : {}),
             };
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             const failure = failureIn(error);
             if (!options?.modelOverride) this.tell('text', failure);
-            return { success: false, error: errorMessage, ...(failure ? { failure } : {}) };
+            return { success: false, error: aiErrorText(error, failure), ...(failure ? { failure } : {}) };
         }
     }
 

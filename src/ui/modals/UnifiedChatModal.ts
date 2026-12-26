@@ -1,3 +1,4 @@
+import { aiErrorText } from '../../services/aiFailure';
 import { App, ButtonComponent, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
 import { keepFieldsNamed } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
@@ -46,6 +47,8 @@ interface ChatMessage {
     content: string;
     timestamp: number;
     sources?: string[];
+    /** The words say why a try failed: shown, never inserted into a note. */
+    failed?: boolean;
 }
 
 export function createHistoryMap(): Map<ChatMode, ChatMessage[]> {
@@ -122,6 +125,9 @@ export class UnifiedChatModal extends Modal {
 
     private requestGeneration = 0;
     private isProcessing = false;
+    private earlierButton?: HTMLButtonElement;
+    /** One talk is being put in another's place: nothing is sent or switched until it is there. */
+    private changingTalk = false;
     /** A handler's button action is running; `sendNext` is what it wants sent when it ends. */
     private actionRunning = false;
     private sendNext?: string;
@@ -462,9 +468,61 @@ export class UnifiedChatModal extends Modal {
         setIcon(searchBtn, 'search');
         searchBtn.addEventListener('click', () => this.openChatSearch());
 
+        // The window opens on what was chosen; what was said before is one press away
+        // Only where chats are kept: otherwise the talk that is open could not be saved first
+        this.earlierButton = undefined;
+        if (this.persistenceService && this.projectService && this.plugin.settings.enableChatPersistence) {
+            this.earlierButton = this.modeBarEl.createEl('button', { cls: 'ai-organiser-chat-mode-tab', text: t.earlierChats });
+            this.earlierButton.disabled = this.isProcessing;
+            this.earlierButton.addEventListener('click', () => void this.openEarlierChats());
+        }
+
         // Provider trust badge (UX §3) — derived from the resolved profile.
         const fullPlugin = this.plugin as unknown as import('../../main').default;
         renderProviderBadge(this.modeBarEl, fullPlugin.providerProfile, this.plugin.t);
+    }
+
+    /**
+     * The earlier chats and projects, over this window. It stays open, so what is typed stays where it is, unsent,
+     * and research results stay. The talk that was open is saved before another one takes its place.
+     */
+    private async openEarlierChats(): Promise<void> {
+        if (this.isProcessing || !this.persistenceService || !this.projectService) return;
+        const modal = new ChatResumePickerModal(
+            this.app, this.persistenceService, this.projectService, this.plugin.settings,
+            this.plugin.t.modals.unifiedChat, false, true,
+        );
+        modal.open();
+        const result = await modal.waitForResult();
+        // Asked again: a send may have started while the list was open
+        if ((result?.action !== 'resume' && result?.action !== 'new-in-project') || this.isProcessing || this.changingTalk) return;
+        this.changingTalk = true;
+        try {
+            if (this.getActiveHistory().some(msg => msg.role === 'user')) {
+                await this.persistenceService.saveNow(this.buildConversationState());
+            }
+            if (result.action === 'new-in-project') {
+                // Loaded first: if that fails, the talk has not been touched
+                await this.loadProjectContext(result.projectId);
+                this.persistenceService.startNew('free');
+                this.historyMap.get('free')?.splice(0);
+                this.activeMode = 'free';
+                this.ensureIntroMessage('free');
+            } else {
+                // A name given to the talk that was open is not the next one's
+                this.customTitle = undefined;
+                const mode = await this.resumeConversation(result.filePath);
+                if (!mode) throw new Error('the chat could not be read');
+                this.activeMode = mode;
+            }
+        } catch (e) {
+            logger.warn('Chat', 'Could not open an earlier chat', e);
+            this.notify(this.plugin.t.modals.unifiedChat.earlierChatsFailed);
+            return;
+        } finally {
+            this.changingTalk = false;
+        }
+        this.renderAll();
     }
 
     private openChatSearch(): void {
@@ -834,6 +892,9 @@ export class UnifiedChatModal extends Modal {
         this.sendButton.setTooltip(sendLabel);
         this.sendButton.buttonEl.setAttribute('aria-label', sendLabel);
 
+        // An answer being made would be dropped by changing talks: it waits, like the other actions
+        if (this.earlierButton) this.earlierButton.disabled = this.isProcessing;
+
         const canSend = this.canSend();
         this.inputArea.setDisabled(this.isProcessing || !canSend);
         this.sendButton.setDisabled(this.isProcessing || !canSend);
@@ -917,7 +978,7 @@ export class UnifiedChatModal extends Modal {
     }
 
     private switchMode(mode: ChatMode): void {
-        if (this.activeMode === mode) return;
+        if (this.activeMode === mode || this.changingTalk) return;
 
         this.closeOpenReply();
         // Persist outgoing mode immediately (bypass debounce)
@@ -943,7 +1004,7 @@ export class UnifiedChatModal extends Modal {
 
     /** `text`: sent in place of the input (a button that speaks for the person); what is being typed stays. */
     private async handleSend(text?: string): Promise<void> {
-        if (this.isProcessing || !this.activeMode || !this.inputArea) return;
+        if (this.isProcessing || this.changingTalk || !this.activeMode || !this.inputArea) return;
         const query = text ?? this.inputArea.getValue().trim();
         if (!query) return;
 
@@ -1040,7 +1101,8 @@ export class UnifiedChatModal extends Modal {
             } else {
                 this.addMessage({
                     role: 'assistant',
-                    content: this.plugin.t.modals.unifiedChat.responseFailed,
+                    content: response.error || this.plugin.t.modals.unifiedChat.responseFailed,
+                    failed: true,
                     timestamp: Date.now()
                 });
                 this.triggerAutosave();
@@ -1048,10 +1110,11 @@ export class UnifiedChatModal extends Modal {
         } catch (error) {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
             const errorMsg = this.plugin.t.modals.unifiedChat.errorOccurred
-                .replace('{error}', (error as Error).message);
+                .replace('{error}', aiErrorText(error));
             this.addMessage({
                 role: 'assistant',
                 content: errorMsg,
+                failed: true,
                 timestamp: Date.now()
             });
             this.triggerAutosave();
@@ -1322,7 +1385,7 @@ export class UnifiedChatModal extends Modal {
 
     private async handleAction(actionId: string): Promise<void> {
         // One thing at a time: a button drawn before a send began must not act on what that send is changing.
-        if (this.isProcessing) return;
+        if (this.isProcessing || this.changingTalk) return;
         // AD-2: delegate to handler if it owns actions
         const handler = this.getActiveHandler();
         if (handler.handleAction) {
@@ -1405,13 +1468,13 @@ export class UnifiedChatModal extends Modal {
                 const text = response.content;
                 await writeResult(this.plugin as unknown as import('../../main').default, into, text, (m, snap) => m.insertBlock(snap, text, { overSelection: true }).tidyHeadings(), this.plugin.t.modals.unifiedChat.summaryInserted);
             } else {
-                this.notify(this.plugin.t.modals.unifiedChat.responseFailed);
+                this.notify(response.error || this.plugin.t.modals.unifiedChat.responseFailed);
             }
         } catch (error) {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
             this.notify(
                 this.plugin.t.modals.unifiedChat.errorOccurred
-                    .replace('{error}', (error as Error).message)
+                    .replace('{error}', aiErrorText(error))
             );
         } finally {
             if (!isStaleGeneration(gen, this.requestGeneration)) {
@@ -1426,7 +1489,7 @@ export class UnifiedChatModal extends Modal {
     private getLastAssistantMessage(): ChatMessage | null {
         const messages = this.getActiveHistory();
         for (let i = messages.length - 1; i >= 0; i -= 1) {
-            if (messages[i].role === 'assistant') return messages[i];
+            if (messages[i].role === 'assistant' && !messages[i].failed) return messages[i];
         }
         return null;
     }

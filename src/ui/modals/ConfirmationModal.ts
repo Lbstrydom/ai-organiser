@@ -2,7 +2,7 @@ import { App, Modal, ButtonComponent } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 
 export class ConfirmationModal extends Modal {
-    constructor(app: App, title: string, message: string, onConfirm: () => void, plugin?: AIOrganiserPlugin, labels?: { confirm?: string; cancel?: string }) {
+    constructor(app: App, title: string, message: string, onConfirm: () => void, plugin?: AIOrganiserPlugin, labels?: { confirm?: string; cancel?: string }, onCancel?: () => void) {
         super(app);
         this.containerEl.addClass('ai-organiser-modal-container');
         this.contentEl.addClass('ai-organiser-modal-content');
@@ -29,7 +29,10 @@ export class ConfirmationModal extends Modal {
         // Add cancel button
         new ButtonComponent(buttonContainer)
             .setButtonText(cancelText)
-            .onClick(() => this.close());
+            .onClick(() => {
+                onCancel?.();
+                this.close();
+            });
 
         // Add confirm button
         new ButtonComponent(buttonContainer)
@@ -49,6 +52,17 @@ export function confirmWithModal(plugin: AIOrganiserPlugin, title: string, body:
         const modal = new ConfirmationModal(plugin.app, title, body, () => { answered = true; resolve(true); }, plugin, labels);
         const close = modal.onClose.bind(modal);
         modal.onClose = () => { close(); if (!answered) resolve(false); };
+        modal.open();
+    });
+}
+
+/** Like `confirmWithModal`, but tells the cancel button apart from a window that was closed without an answer. */
+export function answerWithModal(plugin: AIOrganiserPlugin, title: string, body: string, labels?: { confirm?: string; cancel?: string }): Promise<'yes' | 'no' | 'closed'> {
+    return new Promise((resolve) => {
+        let answer: 'yes' | 'no' | 'closed' = 'closed';
+        const modal = new ConfirmationModal(plugin.app, title, body, () => { answer = 'yes'; }, plugin, labels, () => { answer = 'no'; });
+        const close = modal.onClose.bind(modal);
+        modal.onClose = () => { close(); resolve(answer); };
         modal.open();
     });
 }
