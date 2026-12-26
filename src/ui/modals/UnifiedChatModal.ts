@@ -1,3 +1,4 @@
+import { aiErrorText } from '../../services/aiFailure';
 import { App, ButtonComponent, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { toModelText } from '../../utils/excalidrawContent';
@@ -1038,7 +1039,7 @@ export class UnifiedChatModal extends Modal {
             } else {
                 this.addMessage({
                     role: 'assistant',
-                    content: this.plugin.t.modals.unifiedChat.responseFailed,
+                    content: response.error || this.plugin.t.modals.unifiedChat.responseFailed,
                     timestamp: Date.now()
                 });
                 this.triggerAutosave();
@@ -1046,7 +1047,7 @@ export class UnifiedChatModal extends Modal {
         } catch (error) {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
             const errorMsg = this.plugin.t.modals.unifiedChat.errorOccurred
-                .replace('{error}', (error as Error).message);
+                .replace('{error}', aiErrorText(error));
             this.addMessage({
                 role: 'assistant',
                 content: errorMsg,
@@ -1403,13 +1404,13 @@ export class UnifiedChatModal extends Modal {
                 const text = response.content;
                 await writeResult(this.plugin as unknown as import('../../main').default, into, text, (m, snap) => m.insertBlock(snap, text, { overSelection: true }).tidyHeadings(), this.plugin.t.modals.unifiedChat.summaryInserted);
             } else {
-                this.notify(this.plugin.t.modals.unifiedChat.responseFailed);
+                this.notify(response.error || this.plugin.t.modals.unifiedChat.responseFailed);
             }
         } catch (error) {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
             this.notify(
                 this.plugin.t.modals.unifiedChat.errorOccurred
-                    .replace('{error}', (error as Error).message)
+                    .replace('{error}', aiErrorText(error))
             );
         } finally {
             if (!isStaleGeneration(gen, this.requestGeneration)) {

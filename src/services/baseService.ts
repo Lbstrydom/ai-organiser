@@ -1,4 +1,5 @@
 import { LLMServiceConfig, LLMResponse, ConnectionTestResult, ConnectionTestError, GenerateTagsResponse, GenerateTagsOptions, LanguageCode } from './types';
+import { aiErrorText } from './aiFailure';
 import { buildTagPrompt } from './prompts/tagPrompts';
 import { TaggingMode } from './prompts/types';
 import { SYSTEM_PROMPT } from '../utils/constants';
@@ -836,7 +837,7 @@ export abstract class BaseLLMService {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             this.debugLog('Error generating tags:', errorMessage);
-            return { success: false, error: errorMessage };
+            return { success: false, error: aiErrorText(error) };
         }
     }
 

@@ -2,7 +2,7 @@ import { MultimodalLLMService, SummarizableLLMService, SummarizeOptions, Fidelit
 import type { AiFailure } from './aiFailure';
 import { ContentPart } from './adapters/types';
 import { logger } from '../utils/logger';
-import { failureIn } from './aiFailure';
+import { aiErrorText, failureIn } from './aiFailure';
 
 export type LLMCallResult = { success: boolean; content?: string; error?: string; failure?: AiFailure; fidelity?: Fidelity; partial?: boolean; truncated?: boolean };
 
@@ -57,9 +57,8 @@ export async function summarizeText(
     try {
         return await context.llmService.summarizeText(prompt, options);
     } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
         logger.error('LLM', 'The call failed', error);
-        return { success: false, error: errorMessage, failure: failureIn(error) ?? 'no-answer' };
+        return { success: false, error: aiErrorText(error), failure: failureIn(error) ?? 'no-answer' };
     }
 }
 
@@ -108,7 +107,9 @@ export async function summarizeTextStream(
                 // so return a partial-stream failure the caller can handle.
                 const errorMessage = e instanceof Error ? e.message : 'Unknown error';
                 logger.warn('LLM', 'Streaming failed mid-stream; no fallback to avoid duplication', e);
-                return { success: false, error: `Partial stream failure: ${errorMessage}`, partial: true };
+                logger.debug('LLM', 'Partial stream failure:', errorMessage);
+                const said = aiErrorText(e);
+                return { success: false, error: said === errorMessage ? `Partial stream failure: ${errorMessage}` : said, partial: true };
             }
             // Streaming failed pre-first-chunk — safe to fall back to non-stream
             logger.warn('LLM', 'Streaming failed pre-first-chunk, falling back to non-stream:', e);

@@ -3,6 +3,7 @@
  * Commands for translating note content and multi-source content
  */
 
+import { aiErrorText } from '../services/aiFailure';
 import { actionName } from '../core/actionRegistry';
 import { Editor, MarkdownView, Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -251,7 +252,7 @@ async function translateNote(
 
                 if (!translated) {
                     reporter.dispose();
-                    new Notice(`${plugin.t.messages.translationFailed}: ${plugin.t.messages.unknownError}`, 5000);
+                    new Notice(`${plugin.t.messages.translationFailed}: ${aiErrorText('', 'no-answer')}`, 8000);
                     return;
                 }
 
@@ -327,7 +328,7 @@ async function translateSelection(
 
                 if (!translated) {
                     reporter.dispose();
-                    new Notice(`${plugin.t.messages.translationFailed}: ${plugin.t.messages.unknownError}`, 5000);
+                    new Notice(`${plugin.t.messages.translationFailed}: ${aiErrorText('', 'no-answer')}`, 8000);
                     return;
                 }
 
@@ -678,6 +679,8 @@ async function translateChunk(
     const prompt = insertContentIntoTranslatePrompt(buildTranslatePrompt(options), chunk);
     const response = await translateWithLLM(plugin, prompt);
     if (!response.truncated) {
+        // Say why: the caller shows the reason and what to do.
+        if (!response.success && response.error) throw new Error(response.error);
         return response.success && response.content ? response.content : null;
     }
 

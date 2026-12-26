@@ -137,7 +137,7 @@ describe('audit R1 fixes: response body ownership', () => {
         const cancel = vi.fn().mockResolvedValue(undefined);
         stubFetch(() => ({ ok: false, status: 503, body: { cancel } } as unknown as Response));
         const r = await makeService('groq').summarizeTextStream('p', () => undefined);
-        expect(r).toMatchObject({ success: false, error: 'HTTP 503' });
+        expect(r).toMatchObject({ success: false, error: expect.stringContaining('try again') });
         expect(cancel).toHaveBeenCalled();
     });
 
