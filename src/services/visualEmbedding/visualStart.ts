@@ -97,7 +97,9 @@ export async function offerVisualStart(plugin: AIOrganiserPlugin, again = false)
         const found = await selectVisualBackend(plugin);
         if (found.kind !== 'ready') return;
         const company = companyOf(found.cfg);
-        if (hasVisualConsent(plugin.settings, found.cfg) || (!again && plugin.settings.visualSearchDeclined === company)) return;
+        // A yes given before is not asked again; pressing Start still turns the reading on.
+        const already = hasVisualConsent(plugin.settings, found.cfg);
+        if (!again && (already || plugin.settings.visualSearchDeclined === company)) return;
         const t = plugin.t.settings.visualSearch;
         const name = company === 'azure' ? 'Azure' : 'Cohere';
         const work = visualWorkload(plugin);
@@ -105,7 +107,7 @@ export async function offerVisualStart(plugin: AIOrganiserPlugin, again = false)
             t.startBody.replace('{pdfs}', String(work.pdfs)).replace('{pages}', String(work.pages)).replace(/\{company\}/g, name),
             work.keptOut ? t.keptOut.replace('{pdfs}', String(work.keptOut)).replace('{folders}', work.folders.join(', ')) : '',
         ].filter(Boolean).join(' ');
-        const yes = await confirmWithModal(plugin, t.startTitle.replace('{company}', name), body, { confirm: t.startButton, cancel: t.notNowButton });
+        const yes = already || await confirmWithModal(plugin, t.startTitle.replace('{company}', name), body, { confirm: t.startButton, cancel: t.notNowButton });
         if (!yes) {
             plugin.settings.visualSearchDeclined = company;
             await plugin.saveSettings();

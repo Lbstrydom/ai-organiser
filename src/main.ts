@@ -889,6 +889,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const live = (): boolean => flight.isCurrent() && isFeatureEnabled(this.settings, 'visual-search');
         const sel = await selectVisualBackend(this);
         if (!live()) return;
+        if (sel.kind === 'ready' && !hasVisualConsent(this.settings, sel.cfg)) return;
         if (sel.kind !== 'ready') {
             logger.debug('Search', `Visual lane not started: ${sel.kind === 'probe-needed' ? 'probe pending' : sel.reason}`);
             return;
@@ -917,6 +918,8 @@ export default class AIOrganiserPlugin extends Plugin {
             pool,
             provider,
             visualCooldown: cooldown,
+            mayRead: (task) => !this.settings.visualSearchPaused
+                && !isKeptOutOfSearch(this.settings, task.hostNotePath) && !isKeptOutOfSearch(this.settings, task.pdfPath),
         });
         const queue = new GenericEmbeddingQueue<VisualPageTask>({
             getBackend: () => backend,
@@ -972,6 +975,7 @@ export default class AIOrganiserPlugin extends Plugin {
         // An index of another company or size cannot be used; the person has just said yes to reading with this one.
         if (this.visualIndexNeedsRebuild) {
             const rebuilt = await repository.confirmRebuild(identity);
+            if (!live()) return;
             if (rebuilt.ok) this.visualIndexNeedsRebuild = false;
         }
         if (!this.visualIndexNeedsRebuild && !this.settings.visualSearchPaused) void service.backfillVault();
@@ -985,7 +989,15 @@ export default class AIOrganiserPlugin extends Plugin {
      * post-teardown vault events can't dispatch into a dead service.
      */
     /** Stop the running lane, keep what it has read, and start it again as things are set now. */
-    public async restartVisualLane(): Promise<void> {
+    public restartVisualLane(): Promise<void> {
+        // One after another: a second restart must not load the index while the first still saves it.
+        this.visualRestart = this.visualRestart.catch(() => {}).then(() => this.restartVisualLaneNow());
+        return this.visualRestart;
+    }
+
+    private visualRestart: Promise<void> = Promise.resolve();
+
+    private async restartVisualLaneNow(): Promise<void> {
         this.visualLaneGuard.teardown();
         const owned = this.unpublishVisualLane();
         owned.queue?.dispose();

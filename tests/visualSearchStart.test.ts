@@ -4,7 +4,8 @@
  * a key entered in the panel is the choice for Cohere unless an Azure name is set, and kept-out folders are not read.
  */
 import { describe, it, expect } from 'vitest';
-import { createVisualEmbedderProvider } from '../src/services/visualEmbedding/visualEmbedBackend';
+import { EmbeddingCooldown } from '../src/services/embeddings/embeddingCooldown';
+import { createVisualEmbedBackend, createVisualEmbedderProvider } from '../src/services/visualEmbedding/visualEmbedBackend';
 import { chooseCohereForNewKey, visualWorkload } from '../src/services/visualEmbedding/visualStart';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { createTFile } from './mocks/obsidian';
@@ -39,6 +40,25 @@ describe('nothing is sent before Start', () => {
     it('has one after a yes for this company', async () => {
         const provider = createVisualEmbedderProvider(pluginWith({ visualSearchConsent: 'cohere' }));
         expect((await provider.getEmbedder())?.backend).toBe('cohere-native');
+    });
+});
+
+describe('a page that is waiting', () => {
+    const task = { hostNotePath: 'a.md', pdfPath: 'a.pdf', pageNumber: 1, contentHash: 'h' };
+    const run = async (mayRead: () => boolean) => {
+        let sent = 0;
+        const app = { vault: { getAbstractFileByPath: () => createTFile('a.pdf') } } as never;
+        const pool = { lease: async () => ({ ok: true, value: { release: () => {}, handle: { renderPageImage: async () => ({ ok: true, value: 'data:x' }) } } }) } as never;
+        const provider = { getEmbedder: async () => ({ embedImages: async () => { sent++; return { ok: true, value: { vectors: [[1]] } }; } }), dispose: () => {} } as never;
+        const backend = createVisualEmbedBackend({ app, pool, provider, visualCooldown: new EmbeddingCooldown(), mayRead });
+        await backend.embedBatch([task]);
+        return sent;
+    };
+
+    it('is not sent when it was stopped while the page was drawn', async () => {
+        let asked = 0;
+        expect(await run(() => ++asked === 1)).toBe(0);
+        expect(await run(() => true)).toBe(1);
     });
 });
 

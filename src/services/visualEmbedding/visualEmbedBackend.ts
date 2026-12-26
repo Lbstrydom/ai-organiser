@@ -20,7 +20,7 @@ import type { EmbeddingCooldown } from '../embeddings/embeddingCooldown';
 import type { EmbeddingBackend } from '../vector/embeddingQueue';
 import type { PdfHandlePool } from '../pdf/pdfHandlePool';
 import { withAzureLease, buildAzureClaudeDeploymentKey, AzureRequestPacer } from '../azure/azureRequestPacer';
-import { CohereV4VisualEmbeddingService } from './cohereV4VisualEmbeddingService';
+import { CohereV4VisualEmbeddingService, type CohereV4Config } from './cohereV4VisualEmbeddingService';
 import type { IVisualEmbeddingService, VisualPageTask } from './types';
 import { hasVisualConsent } from './visualStart';
 import { selectVisualBackend } from './visualBackendResolver';
@@ -40,6 +40,9 @@ export interface VisualEmbedderProvider {
  */
 export function createVisualEmbedderProvider(plugin: AIOrganiserPlugin): VisualEmbedderProvider {
     let nativePacer: AzureRequestPacer | null = null;
+    // A request can wait for its turn; a yes taken back meanwhile stops it here.
+    const stillWanted = <T>(cfg: CohereV4Config, send: () => Promise<T>): Promise<T> => hasVisualConsent(plugin.settings, cfg)
+        ? send() : Promise.reject(Object.assign(new Error('visual search not started for this company'), { name: 'AbortError' }));
 
     return {
         getEmbedder: async () => {
@@ -49,7 +52,7 @@ export function createVisualEmbedderProvider(plugin: AIOrganiserPlugin): VisualE
             const cfg = { ...sel.cfg };
             if (cfg.backend === 'azure-cohere-v4' && cfg.endpoint) {
                 const key = buildAzureClaudeDeploymentKey(cfg.endpoint, cfg.modelId);
-                cfg.lease = (fn) => withAzureLease(key, undefined, fn);
+                cfg.lease = (fn) => withAzureLease(key, undefined, () => stillWanted(cfg, fn));
             } else {
                 if (!nativePacer) {
                     nativePacer = new AzureRequestPacer({
@@ -61,7 +64,7 @@ export function createVisualEmbedderProvider(plugin: AIOrganiserPlugin): VisualE
                 const pacer = nativePacer;
                 cfg.lease = async <T>(fn: () => Promise<T>): Promise<T> => {
                     const lease = await pacer.acquire();
-                    try { return await fn(); } finally { lease.release(); }
+                    try { return await stillWanted(cfg, fn); } finally { lease.release(); }
                 };
             }
             return new CohereV4VisualEmbeddingService(cfg);
@@ -79,6 +82,8 @@ export interface VisualEmbedBackendDeps {
     provider: VisualEmbedderProvider;
     /** The DEDICATED visual cooldown bucket (separate from the text lane's). */
     visualCooldown: EmbeddingCooldown;
+    /** May this page still be read now? A pause or a folder newly kept out can come while it waits. */
+    mayRead?: (task: VisualPageTask) => boolean;
 }
 
 /**
@@ -91,10 +96,8 @@ export function createVisualEmbedBackend(deps: VisualEmbedBackendDeps): Embeddin
         // One page a request: a trial key allows a few pictures a minute, so a group of them would never pass.
         maxBatchSize: 1,
         embedBatch: async (tasks: VisualPageTask[]): Promise<BatchEmbeddingResult> => {
-            const embedder = await deps.provider.getEmbedder();
-            if (!embedder) {
-                return { success: false, reason: 'error', error: 'visual backend unavailable' };
-            }
+            const stopped = (): boolean => !tasks.every((t) => deps.mayRead?.(t) ?? true);
+            if (stopped()) return { success: false, reason: 'error', error: 'no longer to be read' };
 
             // Render lazily (C25): pooled handle per distinct pdf, batch pages only.
             const dataUrls: (string | null)[] = new Array(tasks.length).fill(null);
@@ -128,6 +131,11 @@ export function createVisualEmbedBackend(deps: VisualEmbedBackendDeps): Embeddin
             if (renderedIdx.length === 0) {
                 return { success: false, reason: 'error', error: 'no pages rendered' };
             }
+
+            // Asked for only now, and asked again: the choice, the yes and the folders may have changed while the pages were drawn.
+            const embedder = await deps.provider.getEmbedder();
+            if (!embedder) return { success: false, reason: 'error', error: 'visual backend unavailable' };
+            if (stopped()) return { success: false, reason: 'error', error: 'no longer to be read' };
 
             const result = await embedder.embedImages(renderedIdx.map((i) => ({ dataUrl: dataUrls[i]! })));
             if (!result.ok) {
