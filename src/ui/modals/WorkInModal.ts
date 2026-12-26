@@ -5,7 +5,7 @@ import { mainAiName } from '../../services/aiJobs';
 import type { Persona } from '../../services/configurationService';
 import { thingTitle } from '../../services/keptForLater/workInText';
 import type { KeptEntry } from '../../utils/keptSection';
-import { listen } from '../utils/domUtils';
+import { listen, mainFirstOnPhone } from '../utils/domUtils';
 
 /** Where the texts go: `add` puts each beside what it belongs to and leaves the person's sentences alone. */
 export type WorkPlacement = 'add' | PlacementStrategy;
@@ -55,9 +55,11 @@ export class WorkInModal extends Modal {
         });
         this.none = contentEl.createEl('p', { cls: 'ai-organiser-keep-problem', attr: { role: 'status' } });
         this.more(contentEl);
+        let cancel: HTMLElement | undefined;
         new Setting(contentEl)
-            .addButton((b) => b.setButtonText(this.plugin.t.modals.cancel).onClick(() => this.close()))
+            .addButton((b) => { cancel = b.setButtonText(this.plugin.t.modals.cancel).onClick(() => this.close()).buttonEl; })
             .addButton((b) => { this.start = b.setButtonText(t.start).setCta().onClick(() => { this.close(); this.then.go(choice); }); });
+        mainFirstOnPhone(cancel);
         this.draw();
     }
 

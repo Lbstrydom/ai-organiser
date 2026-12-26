@@ -3,9 +3,10 @@ import type AIOrganiserPlugin from '../../main';
 import { noteOfFile, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
 import { nextStepOf } from '../../utils/keptSection';
 import { sourceOfTyped } from '../../utils/noteStructure';
-import { listen } from '../utils/domUtils';
+import { listen, mainFirstOnPhone } from '../utils/domUtils';
 import { openVaultFilePicker } from '../utils/filePickers';
 import { readNote, writeSteps } from '../resultWindow';
+import { confirmWithModal } from './ConfirmationModal';
 import { KeepTargetPicker } from './KeepTargetPicker';
 
 /**
@@ -21,6 +22,8 @@ export class KeepForLaterModal extends Modal {
     private problem!: HTMLElement;
     private keep!: ButtonComponent;
     private busy = false;
+    private asking = false;
+    private leaving = false;
     /** The next step the person was shown, of the note that is chosen. */
     private shown: string | null = null;
     private looked = 0;
@@ -51,9 +54,11 @@ export class KeepForLaterModal extends Modal {
         new ButtonComponent(where).setButtonText(t.anotherNote).onClick(() => new KeepTargetPicker(this.app, this.plugin, (file) => this.choose(file)).open());
 
         this.problem = contentEl.createEl('p', { cls: 'ai-organiser-keep-problem', attr: { role: 'alert' } });
+        let cancel: HTMLElement | undefined;
         new Setting(contentEl)
-            .addButton((b) => b.setButtonText(this.plugin.t.modals.cancel).onClick(() => this.close()))
+            .addButton((b) => { cancel = b.setButtonText(this.plugin.t.modals.cancel).onClick(() => this.leave()).buttonEl; })
             .addButton((b) => { this.keep = b.setButtonText(t.keep).setCta().onClick(() => void this.save()); });
+        mainFirstOnPhone(cancel);
         this.draw();
         this.field.focus();
         this.field.setSelectionRange(this.field.value.length, this.field.value.length);
@@ -108,8 +113,24 @@ export class KeepForLaterModal extends Modal {
         });
     }
 
-    /** Not while it writes: a text that could not be written must still be here. */
-    close(): void { if (!this.busy) super.close(); }
+    /** Every way out comes through here (the X, Escape, a click beside the window), so a stray click cannot lose what was typed. */
+    close(): void {
+        // Not while it writes: what could not be written must still be here
+        if (this.busy || this.asking) return;
+        if (this.leaving || !this.typed()) { super.close(); return; }
+        this.asking = true;
+        const { modals, meetingPipeline } = this.plugin.t;
+        void confirmWithModal(this.plugin, modals.keepForLater.leaveTitle, modals.keepForLater.leaveText, { confirm: meetingPipeline.choiceLeaveYes, cancel: meetingPipeline.choiceLeaveNo })
+            .then((leave) => { this.asking = false; if (leave) this.leave(); });
+    }
+
+    private leave(): void { this.leaving = true; this.close(); }
+
+    /** The marked words are still in the note, so they alone are nothing to lose. */
+    private typed(): boolean {
+        const now = this.field.value.trim();
+        return now !== '' && now !== this.marked.trim();
+    }
 
     private async save(): Promise<void> {
         const { plugin, into } = this;
@@ -131,7 +152,7 @@ export class KeepForLaterModal extends Modal {
             this.busy = false;
             if (done.ok) {
                 new Notice((asStep ? t.savedTop : t.saved).replace('{note}', () => into.file.basename), 4000);
-                this.close();
+                this.leave();
                 return;
             }
             if (done.error === 'next-step-changed') await this.look();

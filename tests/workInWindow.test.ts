@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** "Work in what I kept" from the command to the note: choose, read, ask, look, write. Invented notes; the AI and the web are played. */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const at = vi.hoisted(() => ({ notices: [] as string[], prompts: [] as string[], cut: false, answer: '' as string | (() => Promise<string>), dead: [] as string[], opened: [] as string[], room: 100000, progress: [] as { abortController: AbortController }[], marked: vi.fn(async () => true) }));
 vi.mock('obsidian', async () => {
@@ -17,16 +17,20 @@ vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: at.marked 
 vi.mock('../src/services/tokenLimits', async (real) => ({ ...(await real<object>()), getMaxContentChars: () => at.room }));
 vi.mock('../src/services/webContentService', () => ({ openInBrowser: vi.fn(), fetchArticle: async (url: string) => { at.opened.push(url); return at.dead.includes(url) ? { success: false, error: 'HTTP 404' } : { success: true, content: { content: `PAGE ${url}` } }; } }));
 
+import { Platform } from 'obsidian';
 import { registerIntegrationCommands } from '../src/commands/integrationCommands';
 import { en } from '../src/i18n/en';
 import { entriesOf } from '../src/utils/keptSection';
 import { buildWorkInPrompt } from '../src/services/prompts/integrationPrompts';
 import { DEFAULT_DETAIL_STRATEGY, DEFAULT_FORMAT_STRATEGY } from '../src/core/constants';
+import { openWindows } from './helpers/domObsidian';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { oneTab } from './helpers/oneTab';
 
 installObsidianDomShims();
+const opened = openWindows as unknown as { close(): void }[];
 const t = en.modals.workIn;
+const leave = en.meetingPipeline;
 const settle = () => new Promise((r) => setTimeout(r, 10));
 const button = (label: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === label)!;
 const press = async (label: string) => { button(label).click(); await settle(); };
@@ -197,6 +201,49 @@ describe('two worked in, a third refused', () => {
         b.click(); b.click();
         await settle();
         expect(d.note().match(/Oak needs oil/g)).toHaveLength(1);
+    });
+});
+
+const strayClick = async () => { opened.at(-1)!.close(); await settle(); };
+describe('a stray click on the answer', () => {
+    it('asks first, also before anything was changed; Stay keeps the ticks and the questions, Leave writes nothing', async () => {
+        const d = await desk();
+        await press(t.start);
+        await strayClick();
+        expect(text()).toContain(t.leaveText);
+        await press(leave.choiceLeaveNo);
+        set(tickIn('Sails', t.addThis)!, false);
+        const field = part('Oak').querySelector<HTMLInputElement>('input[type=text]')!;
+        field.value = 'How much oil?'; field.dispatchEvent(new Event('input'));
+        await strayClick();
+        await press(leave.choiceLeaveNo);
+        expect(tickIn('Sails', t.addThis)!.checked).toBe(false);
+        expect(part('Oak').querySelector<HTMLInputElement>('input[type=text]')!.value).toBe('How much oil?');
+        await strayClick();
+        await press(leave.choiceLeaveYes);
+        expect(document.querySelector('section')).toBeNull();
+        expect(d.note()).toBe(NOTE);
+        expect(at.marked).not.toHaveBeenCalled();
+    });
+    it('Cancel closes at once', async () => {
+        await desk();
+        await press(t.start);
+        await press(en.modals.cancel);
+        expect(document.querySelector('section')).toBeNull();
+        expect(text()).not.toContain(t.leaveText);
+    });
+});
+
+describe('the buttons', () => {
+    afterEach(() => { Object.assign(Platform, { isPhone: false }); });
+    const row = (label: string) => Array.from(button(label).parentElement!.querySelectorAll('button')).map((b) => b.textContent);
+    it.each([false, true])('phone %s: the one that goes on is first only on a phone', async (isPhone) => {
+        Object.assign(Platform, { isPhone });
+        await desk();
+        const turned = (labels: string[]) => (isPhone ? [...labels].reverse() : labels);
+        expect(row(t.start)).toEqual(turned([en.modals.cancel, t.start]));
+        await press(t.start);
+        expect(row(t.add)).toEqual(turned([en.modals.cancel, t.copy, t.add]));
     });
 });
 

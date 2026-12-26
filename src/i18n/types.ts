@@ -2376,9 +2376,11 @@ export interface Translations {
             updatePackButton: string;
             openFolderButton: string;
         };
-        keepForLater: Record<'title' | 'text' | 'placeholder' | 'chooseFile' | 'findFile' | 'nextStep' | 'oldStep' | 'goesTo' | 'goesToTop' | 'noNote' | 'anotherNote' | 'findNote' | 'keep' | 'saved' | 'savedTop' | 'empty' | 'chooseFirst' | 'oneLine' | 'stepChanged' | 'notSaved', string>;
+        keepForLater: Record<'title' | 'text' | 'placeholder' | 'chooseFile' | 'findFile' | 'nextStep' | 'oldStep' | 'goesTo' | 'goesToTop' | 'noNote' | 'anotherNote' | 'findNote' | 'keep' | 'saved' | 'savedTop' | 'empty' | 'chooseFirst' | 'oneLine' | 'stepChanged' | 'notSaved' | 'leaveTitle' | 'leaveText', string>;
         workIn: {
             title: string;
+            leaveTitle: string;
+            leaveText: string;
             nothingKept: string;
             keepSomething: string;
             sentAll: string;

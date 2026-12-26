@@ -2428,6 +2428,8 @@ export const en: Translations = {
             openFolderButton: "Open folder"
         },
         keepForLater: {
+            leaveTitle: "Leave without keeping this?",
+            leaveText: "What you typed will be lost.",
             title: "Keep for later",
             text: "What to keep",
             placeholder: "A text, a web address or a file",
@@ -2450,6 +2452,8 @@ export const en: Translations = {
             notSaved: "This is not in the note yet. Your text is still here."
         },
         workIn: {
+            leaveTitle: "Leave without adding anything?",
+            leaveText: "The AI's answer, your ticks and your questions will be lost. What you kept for later stays.",
             title: "Work in what I kept",
             nothingKept: "Nothing is kept for later in this note.",
             keepSomething: "Keep for later",

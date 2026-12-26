@@ -10,6 +10,7 @@ vi.mock('obsidian', async () => {
 });
 vi.mock('../src/ui/utils/filePickers', () => ({ openVaultFilePicker: (_a: unknown, o: { onChoose: never }) => { seen.pickFile = o.onChoose; } }));
 
+import { Platform } from 'obsidian';
 import { keepForLater, registerIntegrationCommands } from '../src/commands/integrationCommands';
 import { REPLACED_IDS } from '../src/core/actionRegistry';
 import { favouriteIds } from '../src/core/favourites';
@@ -17,11 +18,14 @@ import { en } from '../src/i18n/en';
 import { entriesOf, nextStepOf } from '../src/utils/keptSection';
 import { cacheHoldsKept, keepTargets } from '../src/ui/modals/KeepTargetPicker';
 import { createTFile } from './mocks/obsidian';
+import { openWindows } from './helpers/domObsidian';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { oneTab } from './helpers/oneTab';
 
 installObsidianDomShims();
+const opened = openWindows as unknown as { close(): void }[];
 const t = en.modals.keepForLater;
+const leave = en.meetingPipeline;
 const NOTE = '---\ntags: [boats]\n---\n# Boats\n\nI think wood is best.\n';
 const settle = () => new Promise((r) => setTimeout(r, 5));
 const field = () => document.querySelector('textarea')!;
@@ -134,6 +138,54 @@ describe('keep for later', () => {
         expect(problem()).toBe(t.notSaved);
         expect(d.disk.get('Safe/asked.md')).toBe(NOTE);
         expect(button(t.keep).disabled).toBe(false);
+    });
+});
+
+/** What the X, Escape and a click beside a window do in Obsidian. */
+const strayClick = async () => { opened.at(-1)!.close(); await settle(); };
+describe('a stray click', () => {
+    it('with something typed it asks first; Stay keeps the text, Leave closes without writing', async () => {
+        const d = desk();
+        d.open();
+        type('Half a thought');
+        await strayClick();
+        await strayClick(); // on the question itself: that is Stay
+        expect(text()).not.toContain(t.leaveText);
+        expect(field().value).toBe('Half a thought');
+        await strayClick();
+        expect(text()).toContain(t.leaveText);
+        button(leave.choiceLeaveNo).click(); await settle();
+        expect(field().value).toBe('Half a thought');
+        await strayClick();
+        button(leave.choiceLeaveYes).click(); await settle();
+        expect(document.querySelector('textarea')).toBeNull();
+        expect(d.note()).toBe(NOTE);
+    });
+    it('with nothing typed, or only the marked words, it closes', async () => {
+        const d = desk();
+        d.open();
+        await strayClick();
+        expect(document.querySelector('textarea')).toBeNull();
+        d.select('wood is best');
+        d.open();
+        await strayClick();
+        expect(document.querySelector('textarea')).toBeNull();
+    });
+    it('Cancel closes at once', () => {
+        desk().open();
+        type('Never mind');
+        button(en.modals.cancel).click();
+        expect(document.querySelector('textarea')).toBeNull();
+        expect(text()).not.toContain(t.leaveText);
+    });
+});
+
+describe('the buttons', () => {
+    afterEach(() => { Object.assign(Platform, { isPhone: false }); });
+    it.each([[false, [en.modals.cancel, t.keep]], [true, [t.keep, en.modals.cancel]]])('phone %s', (isPhone, order) => {
+        Object.assign(Platform, { isPhone });
+        desk().open();
+        expect(Array.from(button(t.keep).parentElement!.querySelectorAll('button')).map((b) => b.textContent)).toEqual(order);
     });
 });
 

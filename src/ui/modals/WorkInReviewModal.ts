@@ -7,7 +7,8 @@ import { getTodayDate, sourcesOfEntry } from '../../utils/noteStructure';
 import { oneLine } from '../../utils/smallHelpers';
 import { plural } from '../../utils/plural';
 import { copyText, textOf, writeSteps } from '../resultWindow';
-import { listen } from '../utils/domUtils';
+import { listen, mainFirstOnPhone } from '../utils/domUtils';
+import { confirmWithModal } from './ConfirmationModal';
 
 export interface WorkInProposal {
     /** What was sent, in the order of the numbers in `additions`; then what could not be read at all. */
@@ -27,6 +28,8 @@ export class WorkInReviewModal extends Modal {
     private problem!: HTMLElement;
     private write!: ButtonComponent;
     private busy = false;
+    private asking = false;
+    private leaving = false;
 
     constructor(private readonly plugin: AIOrganiserPlugin, private readonly into: NoteTarget, private readonly proposal: WorkInProposal, private readonly then: () => Promise<void>) {
         super(plugin.app);
@@ -75,10 +78,12 @@ export class WorkInReviewModal extends Modal {
             for (const { entry } of proposal.tooLong) list.createEl('li', { text: thingTitle(entry) });
         }
         this.problem = contentEl.createEl('p', { cls: 'ai-organiser-keep-problem', text: problem, attr: { role: 'alert' } });
+        let cancel: HTMLElement | undefined;
         new Setting(contentEl)
-            .addButton((b) => b.setButtonText(this.plugin.t.modals.cancel).onClick(() => this.close()))
+            .addButton((b) => { cancel = b.setButtonText(this.plugin.t.modals.cancel).onClick(() => this.leave()).buttonEl; })
             .addButton((b) => b.setButtonText(t.copy).onClick(() => void copyText(this.plugin, this.allText())))
             .addButton((b) => { this.write = b.setButtonText(t.add).setCta().onClick(() => void this.save()); });
+        mainFirstOnPhone(cancel);
     }
 
     private thing(parent: HTMLElement, thing: SentKept, i: number): void {
@@ -111,8 +116,18 @@ export class WorkInReviewModal extends Modal {
 
     private asWritten(a: Addition, thing: SentKept): string { return additionText(a, thing.entry, this.plugin.t.modals.workIn.saysOther); }
 
-    /** Not while it writes: what failed is still to be seen. */
-    close(): void { if (!this.busy) super.close(); }
+    /** Every way out comes through here (the X, Escape, a click beside the window), so a stray click cannot lose the answer, the ticks and the questions. */
+    close(): void {
+        // Not while it writes: what could not be written must still be here
+        if (this.busy || this.asking) return;
+        if (this.leaving) { super.close(); return; }
+        this.asking = true;
+        const { modals, meetingPipeline } = this.plugin.t;
+        void confirmWithModal(this.plugin, modals.workIn.leaveTitle, modals.workIn.leaveText, { confirm: meetingPipeline.choiceLeaveYes, cancel: meetingPipeline.choiceLeaveNo })
+            .then((leave) => { this.asking = false; if (leave) this.leave(); });
+    }
+
+    private leave(): void { this.leaving = true; this.close(); }
 
     private async save(): Promise<void> {
         const { plugin, into, proposal } = this;
@@ -139,7 +154,7 @@ export class WorkInReviewModal extends Modal {
             if (done.ok) {
                 const stay = proposal.things.length + proposal.tooLong.length - settled.used.length;
                 new Notice([plural(t.done, settled.used.length), stay > 0 ? plural(t.stay, stay) : ''].filter(Boolean).join(' '), 5000);
-                this.close();
+                this.leave();
                 await this.then();
                 return;
             }
