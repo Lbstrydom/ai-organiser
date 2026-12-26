@@ -18,6 +18,11 @@ import { DocumentExtractionService } from './documentExtractionService';
 import { transcribeAudioWithFullWorkflow, TranscriptionOptions } from './audioTranscriptionService';
 import { logger } from '../utils/logger';
 
+/** Room for the full text of a PDF; 4096 cut it at about 3,000 words. */
+const PDF_TEXT_OUTPUT_TOKENS = 32_000;
+/** And time to write it: 20 pages took over two minutes, past the usual limit for a summary. */
+const PDF_TEXT_TIMEOUT_MS = 10 * 60_000;
+
 export interface ExtractedContent {
     source: DetectedContent;
     content: string;
@@ -456,7 +461,7 @@ export class ContentExtractionService {
                     { type: 'document' as const, data: pdfResult.content.base64Data, mediaType: 'application/pdf' },
                     { type: 'text' as const, text: prompt }
                 ];
-                const response = await cloudService.sendMultimodal(parts, { maxTokens: 4096 });
+                const response = await cloudService.sendMultimodal(parts, { maxTokens: PDF_TEXT_OUTPUT_TOKENS, timeoutMs: PDF_TEXT_TIMEOUT_MS });
 
                 if (!response.success || !response.content) {
                     logger.debug('Core', 'Multimodal PDF extraction failed, falling back to text extraction');
