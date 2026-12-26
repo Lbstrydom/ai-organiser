@@ -48,7 +48,6 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         const tested = ready ? await this.testedText(ready) : { text: '', failed: false };
         // Shown only when the reading has stopped with PDFs left: a batch that failed is not tried again by itself.
         const retry = new Setting(container)
-            .setName(t.retryButton)
             .addButton((btn) => btn.setButtonText(t.retryButton).onClick(() => { void this.after(() => this.plugin.restartVisualLane()); }));
         const draw = (): void => {
             status.setText([this.stateLine(enabled, selection, started, hasKey, tested.failed), tested.text].filter(Boolean).join(' '));

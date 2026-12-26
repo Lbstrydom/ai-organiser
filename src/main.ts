@@ -1044,7 +1044,9 @@ export default class AIOrganiserPlugin extends Plugin {
             this.attachmentCoordinator.unregister(this.visualService);
         }
         this.visualService?.cancelBackfill();
-        for (const ref of this.visualNoteEventRefs) this.app.vault.offref(ref);
+        const [changed, ...fileRefs] = this.visualNoteEventRefs;
+        if (changed) this.app.metadataCache.offref(changed);
+        for (const ref of fileRefs) this.app.vault.offref(ref);
         this.visualNoteEventRefs = [];
         for (const timer of this.visualNoteModifyTimers.values()) window.clearTimeout(timer);
         this.visualNoteModifyTimers.clear();
@@ -1074,7 +1076,8 @@ export default class AIOrganiserPlugin extends Plugin {
     private registerVisualNoteEventHandlers(): void {
         const isNote = (f: unknown): f is TFile => f instanceof TFile && f.extension === 'md';
 
-        const modifyRef = this.app.vault.on('modify', (file) => {
+        // Told after the note is read, for a new note (one that sync brings) as for a changed one.
+        const modifyRef = this.app.metadataCache.on('changed', (file) => {
             if (!isNote(file)) return;
             const path = file.path;
             const prev = this.visualNoteModifyTimers.get(path);
