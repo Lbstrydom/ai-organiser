@@ -3,6 +3,7 @@ import { RAGService } from '../../services/ragService';
 import { searchProblem } from '../../services/embeddings/embeddingUnavailable';
 import { INDEX_SCHEMA_VERSION } from '../../services/vector/types';
 import { buildVaultFallbackPrompt } from '../../services/prompts';
+import { foundPagePictures } from '../../services/visualEmbedding/foundPagePictures';
 import { FolderScopePickerModal } from '../modals/FolderScopePickerModal';
 import type { ChatModeHandler, ModalContext, SendResult } from './ChatModeHandler';
 import type { Translations } from '../../i18n/types';
@@ -10,6 +11,7 @@ import type { Translations } from '../../i18n/types';
 export class VaultModeHandler implements ChatModeHandler {
     readonly mode = 'vault' as const;
     private ragService: RAGService | null = null;
+    private toldAboutPictures = false;
     private folderScope: string | null = null;
     private scopePinned: boolean = false;
     private contextPanelContainer: HTMLElement | null = null;
@@ -187,10 +189,12 @@ export class VaultModeHandler implements ChatModeHandler {
         
         statusNotice.hide();
 
-        if (context.totalChunks > 0) {
+        // A question can be answered by a page alone, with no note text found.
+        const pages = context.items?.filter((item) => item.kind === 'attachment-page').length ?? 0;
+        if (context.totalChunks > 0 || pages > 0) {
             this.notify(
                 t.foundChunks
-                    .replace('{count}', String(context.totalChunks))
+                    .replace('{count}', String(context.totalChunks + pages))
                     .replace('{sources}', String(context.sources.length)),
                 3000
             );
@@ -201,9 +205,14 @@ export class VaultModeHandler implements ChatModeHandler {
                 ? ` Results are limited to the "${this.folderScope}/" folder and its subfolders.`
                 : '';
             const systemPrompt = `You are a helpful assistant that answers questions based on the user's personal knowledge vault.${scopeNote}${historySection}`;
+            const { pictures, heldBack } = await foundPagePictures(ctx.fullPlugin, context.items);
+            const tell = heldBack && !this.toldAboutPictures;
+            this.toldAboutPictures ||= heldBack;
             return {
                 prompt: ragService.buildRAGPrompt(query, context, systemPrompt),
-                sources: context.sources
+                sources: context.sources,
+                ...(pictures.length > 0 ? { pictures } : {}),
+                ...(tell ? { systemNotice: t.pageSentAsText } : {}),
             };
         }
         // The first question of a session can be what shows that another model made the index.
