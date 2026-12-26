@@ -4454,7 +4454,7 @@ export const en: Translations = {
         "ai-key-other-company": { message: "This is a key of another company.", nextStep: "Paste a key of the company that is named beside the field." },
         "ai-facts-unreadable": { message: "What is set up could not be read, so nothing changed.", nextStep: "Try again. If it stays like this, restart Obsidian." },
         "azure-address-invalid": { message: "This is not an address of Azure AI.", nextStep: "Ask IT for the address. It starts with https:// and ends with azure.com or azure-api.net." },
-        "local-ai-not-running": { message: "No AI is running on this computer.", nextStep: "Start Ollama, or install it first, then choose Look again." },
+        "local-ai-not-running": { message: "No AI is running on this computer.", nextStep: "Start Ollama, or install it first, then try again." },
         "setting-not-saved": { message: "The setting could not be saved, so the old one is back.", nextStep: "Try again, and check that the disk is not full." },
         "filing-busy": { message: "Another filing is still running.", nextStep: "Wait a moment and try again." },
         "filing-ai-out-protected": { message: "This note is in a protected folder, so it was not sent to your AI.", nextStep: "Choose a folder yourself, or change your protected folders in settings." },

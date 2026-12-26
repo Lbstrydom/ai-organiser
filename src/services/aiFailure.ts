@@ -87,7 +87,7 @@ export function toldText(t: Translations, told: AiFailure | Unclear): string {
 }
 
 /** Google and xAI answer a wrong key with 400, not 401; Google a blocked one with 403. */
-const KEY_WRONG = /api[ _-]?key[ _](?:not valid|invalid|expired)|(?:invalid|incorrect|expired) (?:x-)?api[ _-]?key|api key was reported/i;
+const KEY_WRONG = /api[ _-]?key[ _](?:not valid|invalid|expired)|(?:invalid|incorrect|expired) (?:x-)?api[ _-]?key|api key was reported|pass a valid api key/i;
 /** Not "exceeded your current quota": Google says that for too many requests in a minute. */
 const NO_CREDIT = /insufficient[ _](?:quota|balance|funds|credits?)|credit balance/i;
 

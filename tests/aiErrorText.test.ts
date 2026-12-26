@@ -1,6 +1,6 @@
 /** A failed AI job says what is wrong and what to do, whatever the job got back. */
 import { describe, expect, it } from 'vitest';
-import { AiRequestError, aiErrorText } from '../src/services/aiFailure';
+import { AiRequestError, aiErrorText, aiFailureOf } from '../src/services/aiFailure';
 import { TruncatedOutputError } from '../src/services/adapters/truncation';
 
 describe('aiErrorText', () => {
@@ -33,5 +33,12 @@ describe('aiErrorText', () => {
         for (const raw of ['HTTP error 401: x', 'API key is required for Claude', 'Request timed out', 'net::ERR_FAILED']) {
             expect(aiErrorText(aiErrorText(raw))).toBe(aiErrorText(raw));
         }
+    });
+});
+
+describe('a wrong Gemini key', () => {
+    it('is a key that was refused, although the status is 400', () => {
+        expect(aiFailureOf(400, '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}')).toBe('key-refused');
+        expect(aiFailureOf(400, 'Please pass a valid API key')).toBe('key-refused');
     });
 });
