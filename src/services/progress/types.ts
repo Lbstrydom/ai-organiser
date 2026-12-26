@@ -13,6 +13,7 @@
  * Notice on !r.ok — doing so double-toasts (Gemini-v2-H1).
  */
 
+import { type Job } from '../../core/jobIcons';
 import type AIOrganiserPlugin from '../../main';
 import type { LongRunningOpController } from '../longRunningOp/progressController';
 
@@ -56,6 +57,8 @@ export interface ProgressHost {
 export interface ProgressReporterOptions<TKey extends string> {
     plugin: AIOrganiserPlugin;
     initialPhase: ProgressPhase<TKey>;
+    /** Whose icon the busy line carries. */
+    job?: Job;
     resolvePhase: PhaseResolver<TKey>;
     /** Optional deterministic total; enables the percent bar. */
     total?: number;

@@ -339,6 +339,6 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
 export function registerCloudInventoryCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
     plugin.addCommand({ id: 'refresh-cloud-inventories', name: actionName(t, 'refresh-cloud-inventories'), icon: 'refresh-cw', callback: () => { detach(plugin, async () => { await runRefresh(plugin); }); } });
-    plugin.addCommand({ id: 'check-cloud-inventories', name: actionName(t, 'check-cloud-inventories'), icon: 'list-checks', callback: () => { detach(plugin, () => runCheck(plugin)); } });
+    plugin.addCommand({ id: 'check-cloud-inventories', name: actionName(t, 'check-cloud-inventories'), icon: 'folder-search', callback: () => { detach(plugin, () => runCheck(plugin)); } });
     plugin.addCommand({ id: 'setup-cloud-inventory', name: actionName(t, 'setup-cloud-inventory'), icon: 'cloud', callback: () => openCloudInventorySetup(plugin) });
 }

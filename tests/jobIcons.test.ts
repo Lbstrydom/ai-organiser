@@ -12,6 +12,11 @@ describe('job icons', () => {
         for (const [id, job] of Object.entries(ACTION_JOB)) expect(iconOf.get(id), id).toBe(JOB_ICONS[job]);
     });
 
+    it('gives no other action a job symbol', () => {
+        const symbols = new Set<string>(Object.entries(JOB_ICONS).filter(([job]) => job !== 'setup').map(([, icon]) => icon));
+        expect(ACTION_REGISTRY.filter((a) => !ACTION_JOB[a.id] && symbols.has(a.icon)).map((a) => `${a.id} ${a.icon}`)).toEqual([]);
+    });
+
     it('keeps sparkles for improving only', () => {
         expect(ACTION_REGISTRY.filter((a) => a.icon === 'sparkles').map((a) => a.id)).toEqual(['enhance-note']);
     });

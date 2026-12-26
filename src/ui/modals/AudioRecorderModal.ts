@@ -4,6 +4,7 @@
  * Supports standalone, minutes, and multi-source modes.
  */
 
+import { jobNotice, markJob } from '../components/jobNotice';
 import { App, Modal, Notice, Platform, TFile, setIcon } from 'obsidian';
 import { logger } from '../../utils/logger';
 import type AIOrganiserPlugin from '../../main';
@@ -94,7 +95,8 @@ export class AudioRecorderModal extends Modal {
         }
 
         // Title
-        contentEl.createEl('h2', { text: t?.title || 'Record audio' });
+        const heading = contentEl.createEl('h2', { text: t?.title || 'Record audio' });
+        markJob(heading, 'record');
 
         // Timer display
         this.timerEl = contentEl.createDiv({ cls: 'ai-organiser-audio-recorder-timer' });
@@ -378,9 +380,9 @@ export class AudioRecorderModal extends Modal {
 
             // Show success notice
             if (transcript) {
-                new Notice(t?.savedAndTranscribed || 'Recording saved and transcribed');
+                jobNotice('record', t?.savedAndTranscribed || 'Recording saved and transcribed');
             } else {
-                new Notice(t?.saved || 'Recording saved');
+                jobNotice('record', t?.saved || 'Recording saved');
                 if (this.blob.size > MAX_FILE_SIZE_BYTES) {
                     new Notice(t?.tooLargeForAutoTranscribe || 'Recording exceeds 25 MB — transcribe on desktop with FFmpeg.');
                 }
@@ -679,7 +681,7 @@ export class AudioRecorderModal extends Modal {
                 if (this.blob && this.blob.size > 0) {
                     try {
                         await this.saveBlobToVault('-unsaved');
-                        new Notice(t?.saved || 'Recording auto-saved');
+                        jobNotice('record', t?.saved || 'Recording auto-saved');
                     } catch {
                         logger.warn('Audio', 'Failed to auto-save recording on close');
                     }

@@ -1,3 +1,4 @@
+import { jobNotice, markJob } from '../components/jobNotice';
 import { App, DropdownComponent, Modal, Notice, Platform, Setting, setIcon, setTooltip, TFile, normalizePath } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { describeError, formatGuidance, isGuidanceCode, type GuidanceCode } from '../../core/friendlyErrors';
@@ -344,9 +345,10 @@ export class MinutesCreationModal extends Modal {
         void this.resolveDiarizationAvailabilityAndRefresh();
 
         const titleRow = contentEl.createDiv({ cls: 'ai-organiser-minutes-title-row' });
-        titleRow.createEl('h2', {
+        const heading = titleRow.createEl('h2', {
             text: this.plugin.t.minutes?.modalTitle || 'Meeting Minutes'
         });
+        markJob(heading, 'meetingNote');
         // "+ Add topic" header button (D2 — always-visible topic creation entry
         // point so audio-only meetings still have a path to create topics).
         const addTopicBtn = titleRow.createEl('button', {
@@ -1043,7 +1045,7 @@ export class MinutesCreationModal extends Modal {
                     return;
                 }
                 this.close();
-                new Notice(`${this.plugin.t.minutes?.saved || 'Minutes saved'}: ${msResult.value.filePath}`, 4000);
+                jobNotice('meetingNote', `${this.plugin.t.minutes?.saved || 'Minutes saved'}: ${msResult.value.filePath}`, 4000);
                 return;
             }
 
@@ -1092,7 +1094,7 @@ export class MinutesCreationModal extends Modal {
             }));
 
             this.close();
-            new Notice(`${this.plugin.t.minutes?.saved || 'Minutes saved'}: ${result.filePath}`, 4000);
+            jobNotice('meetingNote', `${this.plugin.t.minutes?.saved || 'Minutes saved'}: ${result.filePath}`, 4000);
         } catch (error) {
             overlay.remove();
             const isCancelled = abortController.signal.aborted;
@@ -2216,7 +2218,7 @@ export class MinutesCreationModal extends Modal {
                 await offerPostTranscriptionCleanup(this.plugin, { file, transcriptionResult: result });
             }
 
-            new Notice(this.plugin.t.minutes?.transcriptionComplete || 'Transcription complete');
+            jobNotice('transcribe', this.plugin.t.minutes?.transcriptionComplete || 'Transcription complete');
 
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown error';
@@ -2283,7 +2285,7 @@ export class MinutesCreationModal extends Modal {
             );
             if (savedPath) this.state.savedTranscriptPath = savedPath;
 
-            new Notice(this.plugin.t.minutes?.transcriptionComplete || 'Transcription complete');
+            jobNotice('transcribe', this.plugin.t.minutes?.transcriptionComplete || 'Transcription complete');
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             new Notice(`${this.plugin.t.minutes?.transcriptionFailed || 'Transcription failed'}: ${message}`);

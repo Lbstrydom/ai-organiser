@@ -6,6 +6,7 @@
  * the multimodal pipeline when the provider supports vision.
  */
 
+import { jobNotice } from '../ui/components/jobNotice';
 import { actionName } from '../core/actionRegistry';
 import { MarkdownView, Notice, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -497,12 +498,12 @@ async function deliverFlashcards(
             const successMsg = (t.flashcardsExported || 'Exported {count} flashcards to {path}')
                 .replace('{count}', String(cardCount))
                 .replace('{path}', saved);
-            new Notice(successMsg, 4000);
+            jobNotice('flashcards', successMsg, 4000);
         }
         // If user cancelled the dialog, do nothing (no error)
     } else {
         await navigator.clipboard.writeText(csv);
-        new Notice(
+        jobNotice('flashcards', 
             `${cardCount} ${t.flashcardsTo || 'flashcards copied to'} ${t.copiedToClipboard || 'clipboard'}`,
             3000
         );

@@ -4,6 +4,7 @@
  * folded out of sight, and the ledger decides what is still on offer. Opened from a note, that meeting comes first and is the
  * only one unfolded.
  */
+import { markJob } from '../components/jobNotice';
 import { meetingActionsDestination } from '../../services/meetingPipeline/meetingDestination';
 import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -93,6 +94,7 @@ export class MeetingActionsReviewModal extends Modal {
     onOpen(): void {
         this.modalEl.addClass('ai-organiser-meeting-review');
         this.setTitle(this.plugin.t.meetingPipeline.reviewTitle);
+        markJob(this.titleEl, 'reviewActions');
         void this.refresh();
     }
 

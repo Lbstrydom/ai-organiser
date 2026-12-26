@@ -1,6 +1,8 @@
 /**
  * What an AI wrote for a note: put in that note, wherever the person is by now, and never lost when it cannot be written.
  */
+import { type Job } from '../core/jobIcons';
+import { jobNotice } from './components/jobNotice';
 import { Notice } from 'obsidian';
 import { err, ok, type Result } from '../core/result';
 import type AIOrganiserPlugin from '../main';
@@ -24,11 +26,11 @@ export const withTextBelow = (t: Translations, before: string, said: string): st
  * the write seam says so.
  */
 export function offerUndo(plugin: AIOrganiserPlugin, into: NoteTarget, before: string, after: string, said: string): void {
-    if (after === before) { new Notice(said, 3000); return; }
+    if (after === before) { jobNotice('summarize', said, 3000); return; }
     doneNotice(said, async () => {
         const done = await applyNoteEdit(plugin, { kind: 'full-replace', filePath: into.file.path, baseline: after, nextContent: before }, { review: false });
         if (done.ok) new Notice(plugin.t.messages.insertUndone, 3000);
-    }, plugin.t.messages.undo, undefined, '');
+    }, plugin.t.messages.undo, undefined, '', 'summarize');
 }
 
 /** True when the text was copied, false when the clipboard refused it. Says which. */
@@ -110,10 +112,10 @@ export async function writeSteps(plugin: AIOrganiserPlugin, into: NoteTarget, st
 }
 
 /** Write `text` in the held note, and say so with `said` (null: only when another note is in front by now). When that cannot be done the text is copied, and when that fails too it stays in a window. */
-export async function writeResult(plugin: AIOrganiserPlugin, into: NoteTarget, text: string, steps: NoteSteps, said: string | null): Promise<boolean> {
+export async function writeResult(plugin: AIOrganiserPlugin, into: NoteTarget, text: string, steps: NoteSteps, said: string | null, job?: Job): Promise<boolean> {
     if (await writeInto(plugin, into, steps)) {
         const message = writtenIn(plugin, into, said ?? '');
-        if (message) new Notice(message, 3000);
+        if (message) { if (job) jobNotice(job, message, 3000); else new Notice(message, 3000); }
         return true;
     }
     return keepText(plugin, text, () => writeInto(plugin, into, steps), () => writtenIn(plugin, into, said ?? plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename)));

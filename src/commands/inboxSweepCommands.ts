@@ -710,5 +710,5 @@ export function registerGoogleTasksCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
     plugin.addCommand({ id: 'send-tasks-to-google', name: actionName(t, 'send-tasks-to-google'), icon: 'send', callback: () => { void runSendApproved(plugin); } });
     plugin.addCommand({ id: 'refresh-task-status', name: actionName(t, 'refresh-task-status'), icon: 'refresh-cw', callback: () => { void runRefreshStatus(plugin); } });
-    plugin.addCommand({ id: 'setup-google-tasks', name: actionName(t, 'setup-google-tasks'), icon: 'list-checks', callback: () => openTasksSetup(plugin) });
+    plugin.addCommand({ id: 'setup-google-tasks', name: actionName(t, 'setup-google-tasks'), icon: 'settings', callback: () => openTasksSetup(plugin) });
 }

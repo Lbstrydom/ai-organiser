@@ -28,7 +28,7 @@ import { correctLines, parseCorrections, rememberedLines } from '../transcriptCo
 import type { SpellingFix } from '../transcriptDiff';
 import { distinctSpeakers, parseTranscriptFile, transcriptOrigin, transcriptParts, type TranscriptMade, type TranscriptLine } from '../transcriptFile';
 import {
-    answerPatch, answerState, fullerName, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
+    answerPatch, answerState, fullerName, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, removeNamePatch, renamePatch, sameNameKey,
     type CombinedPeople, type PeoplePatch, type Person,
 } from './meetingPeople';
 import { fileUnder, planActions, saidIn, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
@@ -748,6 +748,12 @@ export class MeetingNamesService {
     }
     async removePerson(id: PersonId): Promise<Result<void>> {
         const done = await this.store.update((c) => removePatch(c, id, sha));
+        if (done.ok) await this.cleanHints();
+        return done;
+    }
+    /** A name from before that nobody confirmed. */
+    async removeSeen(name: string): Promise<Result<void>> {
+        const done = await this.store.update((c) => removeNamePatch(c, crypto.randomUUID(), name, sha));
         if (done.ok) await this.cleanHints();
         return done;
     }

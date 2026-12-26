@@ -1,3 +1,5 @@
+import { type Job } from '../../core/jobIcons';
+import { markJob } from '../components/jobNotice';
 import { JOB_ICONS } from '../../core/jobIcons';
 import { App, ItemView, Notice, TFile, WorkspaceLeaf } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -43,6 +45,15 @@ let processViews = 0;
  * shows). The view keeps only what is its own: how many rows of each group are drawn. Opening it reads and draws; it starts no provider
  * call and no Google call, and never claims the reviewing computer.
  */
+/** The job a waiting row leads to; a row about something else carries no icon. */
+function rowJob(item: ProcessItem): Job | undefined {
+    if (item.actions.includes('name')) return 'nameSpeakers';
+    if (item.actions.includes('reviewActions')) return 'reviewActions';
+    if (item.actions.includes('file')) return 'fileNote';
+    if (item.group === 'meetings') return 'meetingNote';
+    return item.group === 'recordings' ? 'record' : undefined;
+}
+
 export class ProcessView extends ItemView {
     private readonly uid = ++processViews;
     private asideLimit = 20;
@@ -346,13 +357,16 @@ export class ProcessView extends ItemView {
         const t = this.plugin.t.process;
         const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done, join: t.actions.join, notMeeting: t.actions.notMeeting, late: t.actions.late };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
-        return renderActionRow(list, {
+        const job = rowJob(item);
+        const release = renderActionRow(list, {
             title: item.title,
             ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${titleWithoutDay(item.agenda.lastMet.title, item.agenda.lastMet.day)}` : ''].filter(Boolean).join('\n') } : {}),
             ...((item.agenda && item.agenda.waiting.length > 0) || item.lastTime !== undefined ? { extra: (el: HTMLElement) => this.rowFolds(el, item) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
             actions: item.actions.map((a) => ({ label: label[a], onClick: () => { void this.go(item, a); } })),
         });
+        if (job) markJob(list.lastElementChild?.querySelector<HTMLElement>('.ai-organiser-action-row-title') ?? undefined, job);
+        return release;
     }
 
     private readonly openFolds = new Set<string>();
