@@ -73,6 +73,7 @@ function batchKey(hostPath: string, pdfPath: string): string {
 export class VisualIndexService implements AttachmentConsumer {
     private backfillRunning = false;
     private backfillCancelled = false;
+    private backfillAgain = false;
 
     constructor(private readonly deps: VisualIndexServiceDeps) {}
 
@@ -146,6 +147,9 @@ export class VisualIndexService implements AttachmentConsumer {
                 return ok(undefined);
             }
 
+            // A note Obsidian has not read yet shows no embeds: that is not the same as having none.
+            if (!app.metadataCache.getFileCache(hostFile)) return ok(undefined);
+
             const linkedPdfs = this.linkedPdfPathsOf(hostPath);
 
             // C24 reconcile: indexed-but-no-longer-linked PDFs lose their vectors.
@@ -174,18 +178,22 @@ export class VisualIndexService implements AttachmentConsumer {
      */
     async backfillVault(): Promise<Result<{ notes: number }>> {
         if (!this.deps.isEnabled()) return ok({ notes: 0 });
-        if (this.backfillRunning) return err('backfill-already-running');
+        // Asked while it runs: what is known may have changed, so it looks once more when it is done.
+        if (this.backfillRunning) { this.backfillAgain = true; return err('backfill-already-running'); }
         this.backfillRunning = true;
         this.backfillCancelled = false;
         try {
-            const files = this.deps.app.vault.getMarkdownFiles().filter(notPeopleFile);
             let notes = 0;
-            for (const f of files) {
-                if (this.backfillCancelled || !this.deps.isEnabled()) break;
-                if (this.linkedPdfPathsOf(f.path).length === 0 && this.deps.repository.indexedPdfsOf(f.path).length === 0) continue;
-                await this.indexHostNote(f.path);
-                notes++;
-            }
+            do {
+                this.backfillAgain = false;
+                notes = 0;
+                for (const f of this.deps.app.vault.getMarkdownFiles().filter(notPeopleFile)) {
+                    if (this.backfillCancelled || !this.deps.isEnabled()) break;
+                    if (this.linkedPdfPathsOf(f.path).length === 0 && this.deps.repository.indexedPdfsOf(f.path).length === 0) continue;
+                    await this.indexHostNote(f.path);
+                    notes++;
+                }
+            } while (this.backfillAgain && !this.backfillCancelled);
             logger.debug('Search', `Visual backfill complete: ${notes} PDF-bearing notes processed`);
             return ok({ notes });
         } catch (e) {
@@ -202,6 +210,9 @@ export class VisualIndexService implements AttachmentConsumer {
 
     get isBackfillRunning(): boolean { return this.backfillRunning; }
 
+    /** Something is being looked through, or waits to be sent. */
+    get isReading(): boolean { return this.backfillRunning || this.deps.queue.busy; }
+
     // ── Internals ────────────────────────────────────────────────────────────
 
     /** The PDFs of a note that may be read: none of a note in a folder kept out of search, nor a PDF kept in one. */
@@ -210,17 +221,17 @@ export class VisualIndexService implements AttachmentConsumer {
         return keptOut(hostPath) ? [] : embeddedPdfPaths(this.deps.app, hostPath).filter((pdf) => !keptOut(pdf));
     }
 
-    /** How far the reading is: PDFs read, of all that would be read. */
+    /** How far the reading is: PDFs read, of all that would be read. A PDF shown in two notes counts once. */
     progress(): { done: number; total: number } {
-        let done = 0;
-        let total = 0;
+        const all = new Set<string>();
+        const unread = new Set<string>();
         for (const note of this.deps.app.vault.getMarkdownFiles().filter(notPeopleFile)) {
             for (const pdf of this.linkedPdfPathsOf(note.path)) {
-                total++;
-                if (this.deps.repository.getCacheEntry(note.path, pdf)) done++;
+                all.add(pdf);
+                if (!this.deps.repository.getCacheEntry(note.path, pdf)) unread.add(pdf);
             }
         }
-        return { done, total };
+        return { done: all.size - unread.size, total: all.size };
     }
 
     /** Fingerprint-gate one (host, pdf), then detect figure pages + enqueue pointer tasks. */

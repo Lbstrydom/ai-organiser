@@ -46,7 +46,14 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         // ── One state: what does the job, whether it was tested, and how far it is ──
         const status = container.createEl('p', { cls: 'setting-item-description ai-organiser-visual-status' });
         const tested = ready ? await this.testedText(ready) : { text: '', failed: false };
-        const draw = (): void => status.setText([this.stateLine(enabled, selection, started, hasKey, tested.failed), tested.text].filter(Boolean).join(' '));
+        // Shown only when the reading has stopped with PDFs left: a batch that failed is not tried again by itself.
+        const retry = new Setting(container)
+            .setName(t.retryButton)
+            .addButton((btn) => btn.setButtonText(t.retryButton).onClick(() => { void this.after(() => this.plugin.restartVisualLane()); }));
+        const draw = (): void => {
+            status.setText([this.stateLine(enabled, selection, started, hasKey, tested.failed), tested.text].filter(Boolean).join(' '));
+            retry.settingEl.toggleClass('ai-organiser-hidden', !(started && this.stoppedWithSomeLeft()));
+        };
         draw();
         this.watch(status, draw, started);
         if (name === 'Cohere' && ready) {
@@ -172,6 +179,14 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
         container.createEl('p', { text: t.pptGuidance, cls: 'setting-item-description' });
     }
 
+    /** Nothing is running or waiting, nobody stopped it, and not all is read. */
+    private stoppedWithSomeLeft(): boolean {
+        const service = this.plugin.visualService;
+        if (!service || service.isReading || this.plugin.settings.visualSearchPaused || this.plugin.visualCooldown?.isCoolingDown()) return false;
+        const { done, total } = service.progress();
+        return done < total;
+    }
+
     private stateLine(enabled: boolean, selection: VisualBackendSelection, started: boolean, hasKey: boolean, failed: boolean): string {
         const t = this.plugin.t.settings.visualSearch;
         if (this.busy) return t.statusTesting;
@@ -184,7 +199,11 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
                 // While the reading is still being set up there is no count yet.
                 const progress = this.plugin.visualService?.progress() ?? { done: 0, total: out.pdfs };
                 const key = this.plugin.visualCooldown?.isCoolingDown() ? t.statusLimit
-                    : this.plugin.settings.visualSearchPaused ? t.statusPaused : t.statusReading;
+                    : this.plugin.settings.visualSearchPaused ? t.statusPaused
+                        : this.stoppedWithSomeLeft() ? t.statusPartly
+                            // Only Cohere's own address has a pace of ours; said while something is left to do.
+                            : companyOf(selection.cfg) === 'cohere' && progress.done < progress.total
+                                ? `${t.statusReading} ${t.pace.replace('{rpm}', String(this.plugin.settings.cohereVisualRpm))}` : t.statusReading;
                 const left = out.keptOut ? ` ${t.keptOut.replace('{pdfs}', String(out.keptOut)).replace('{folders}', out.folders.join(', '))}` : '';
                 return key.replace('{company}', name).replace('{done}', String(progress.done)).replace('{total}', String(progress.total)) + unused + left;
             }

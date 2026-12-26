@@ -180,6 +180,11 @@ export class GenericEmbeddingQueue<TTask> {
         if (superseded) logger.debug('Search', `Embedding queue: superseded pending batch for ${key}`);
     }
 
+    /** A batch is waiting or on its way. */
+    get busy(): boolean {
+        return this.batches.size > 0;
+    }
+
     /** Pending chunk count (tests / diagnostics). */
     get pendingCount(): number {
         return this.pending.length;
