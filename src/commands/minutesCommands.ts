@@ -1,3 +1,4 @@
+import { jobNotice } from '../ui/components/jobNotice';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Platform, type TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
@@ -30,7 +31,7 @@ export function registerMinutesCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'export-minutes-docx',
         name: actionName(plugin.t, 'export-minutes-docx'),
-        icon: 'file-output',
+        icon: 'file-type',
         checkCallback: (checking: boolean) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!file || file.extension !== 'md') return false;
@@ -76,7 +77,7 @@ export async function exportMinutesToDocx(plugin: AIOrganiserPlugin, file: TFile
         if (!saved.ok) {
             new Notice(formatGuidance(describeError(plugin.t, saved.error)), 9000);
         } else if (saved.value.state === 'saved') {
-            new Notice(`${plugin.t.minutes.exportDocxSuccess || 'Minutes exported to Word'}: ${saved.value.path}`);
+            jobNotice('meetingNote', `${plugin.t.minutes.exportDocxSuccess || 'Minutes exported to Word'}: ${saved.value.path}`);
         } else {
             // User cancelled, or there is no such dialog here: save in the vault
             await saveDocxToVault(plugin, baseName, buffer, sourceFolder);
@@ -95,5 +96,5 @@ export async function exportMinutesToDocx(plugin: AIOrganiserPlugin, file: TFile
 async function saveDocxToVault(plugin: AIOrganiserPlugin, baseName: string, buffer: ArrayBuffer, preferredFolder?: string | null): Promise<void> {
     const saved = await saveWordInVault(plugin.app, preferredFolder || getMinutesOutputFullPath(plugin.settings), baseName, buffer);
     if (!saved.ok) { new Notice(formatGuidance(describeError(plugin.t, saved.error)), 9000); return; }
-    new Notice(`${plugin.t.minutes.exportDocxSuccess || 'Minutes exported to Word'}: ${saved.value}`);
+    jobNotice('meetingNote', `${plugin.t.minutes.exportDocxSuccess || 'Minutes exported to Word'}: ${saved.value}`);
 }

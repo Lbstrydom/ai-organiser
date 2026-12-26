@@ -125,5 +125,5 @@ export function registerUpkeepCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
     plugin.addCommand({ id: 'run-vault-upkeep', name: actionName(t, 'run-vault-upkeep'), icon: 'brush', callback: () => { void runUpkeepNow(plugin); } });
     plugin.addCommand({ id: 'setup-vault-upkeep', name: actionName(t, 'setup-vault-upkeep'), icon: JOB_ICONS.setup, callback: () => openUpkeepSetup(plugin) });
-    plugin.addCommand({ id: 'open-upkeep-review', name: actionName(t, 'open-upkeep-review'), icon: 'clipboard-list', callback: () => openUpkeepReview(plugin) });
+    plugin.addCommand({ id: 'open-upkeep-review', name: actionName(t, 'open-upkeep-review'), icon: 'notepad-text', callback: () => openUpkeepReview(plugin) });
 }

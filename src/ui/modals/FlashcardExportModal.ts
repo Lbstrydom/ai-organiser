@@ -4,6 +4,7 @@
  * Supports three source types: current note, multiple notes, and screenshot.
  */
 
+import { markJob } from '../components/jobNotice';
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile } from 'obsidian';
 import { keepFieldsNamed } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
@@ -102,7 +103,8 @@ export class FlashcardExportModal extends Modal {
 
         const modalT = this.t.modals.flashcardExport;
 
-        contentEl.createEl('h2', { text: modalT?.title || 'Export flashcards' });
+        const heading = contentEl.createEl('h2', { text: modalT?.title || 'Export flashcards' });
+        markJob(heading, 'flashcards');
 
         // Description
         contentEl.createEl('p', {

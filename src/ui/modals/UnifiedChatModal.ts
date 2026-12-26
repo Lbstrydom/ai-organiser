@@ -1,3 +1,4 @@
+import { markJob } from '../components/jobNotice';
 import { aiErrorText } from '../../services/aiFailure';
 import { App, ButtonComponent, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
 import { keepFieldsNamed } from '../utils/domUtils';
@@ -166,6 +167,7 @@ export class UnifiedChatModal extends Modal {
         this.plugin = plugin;
         this.options = options;
         this.titleEl.setText(this.plugin.t.modals.unifiedChat.title);
+        markJob(this.titleEl, 'chat');
     }
 
     private notify(message: string, duration?: number): Notice {
@@ -1842,6 +1844,7 @@ export class UnifiedChatModal extends Modal {
         if (state.customTitle) {
             this.customTitle = state.customTitle;
             this.titleEl.setText(state.customTitle);
+            markJob(this.titleEl, 'chat');
         }
 
         // Set file for overwrite on next save

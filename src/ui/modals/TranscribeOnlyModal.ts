@@ -17,6 +17,7 @@
  * gymnastics required.
  */
 
+import { jobNotice } from '../components/jobNotice';
 import { JOB_ICONS } from '../../core/jobIcons';
 import { App, Modal, Notice, Platform, TFile, setIcon, normalizePath } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -485,7 +486,7 @@ export class TranscribeOnlyModal extends Modal {
         }
 
         const noticeTpl = this.plugin.t.minutes.transcribeOnlySavedNotice || 'Transcript saved: {path}';
-        new Notice(noticeTpl.replace('{path}', savedPath), 4000);
+        jobNotice('transcribe', noticeTpl.replace('{path}', savedPath), 4000);
         if (this.plugin.t.minutes.transcribeOnlyFollowUpHint) {
             new Notice(this.plugin.t.minutes.transcribeOnlyFollowUpHint, 6000);
         }

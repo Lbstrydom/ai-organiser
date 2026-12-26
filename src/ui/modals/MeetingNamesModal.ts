@@ -2,6 +2,7 @@
  * Who was there: one window for every meeting that waits for names, and for a finished note. It holds only what the person has chosen so
  * far; every rule and every write is in `MeetingNamesService`. Closing it decides nothing. No number about a person is shown.
  */
+import { jobNotice, markJob } from '../components/jobNotice';
 import { App, Modal, Notice, Platform, Scope, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -255,6 +256,7 @@ export class MeetingNamesModal extends Modal {
     onOpen(): void {
         this.modalEl.addClass('ai-organiser-names');
         this.setTitle(this.t.title);
+        markJob(this.titleEl, 'nameSpeakers');
         this.live = this.contentEl.createDiv({ cls: 'ai-organiser-plaud-status', attr: { 'aria-live': 'polite', role: 'status' } });
         this.body = this.contentEl.createDiv();
         // Outside the part that is drawn again, so a sample goes on playing while a name is clicked.
@@ -635,7 +637,7 @@ export class MeetingNamesModal extends Modal {
         // The same names, but actions that still stand under another one: only those are moved.
         else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
         this.saved = r.corrected ? this.sayCorrected(r.corrected) : this.t.saved[r.next];
-        if (r.corrected) new Notice(this.saved, 9000);
+        if (r.corrected) jobNotice('nameSpeakers', this.saved, 9000);
         this.doubles = (this.added?.evidence.sources.length ?? 0) > 0 ? this.names.doublesOf(v.meetingId).filter((d) => !this.twoPeople.has(`${d.from.id} ${d.into.id}`)) : [];
         this.view = null;
         if (this.doubles.length === 0) { this.next(this.saved); return; }

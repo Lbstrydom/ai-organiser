@@ -11,6 +11,7 @@
  *   6. Buttons
  */
 
+import { markJob } from '../components/jobNotice';
 import { App, Modal, Notice, Setting, TextAreaComponent } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { Translations } from '../../i18n/types';
@@ -56,9 +57,10 @@ export class ImproveNoteModal extends Modal {
         contentEl.addClass('ai-organiser-improve-note-modal');
 
         // Title
-        contentEl.createEl('h2', {
+        const heading = contentEl.createEl('h2', {
             text: this.t.modals.improveNote?.title || 'Improve Note'
         });
+        markJob(heading, 'improve');
 
         // Description
         contentEl.createEl('p', {

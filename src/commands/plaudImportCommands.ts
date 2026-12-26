@@ -454,7 +454,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'import-meeting-transcript',
         name: actionName(plugin.t, 'import-meeting-transcript'),
-        icon: 'file-text',
+        icon: 'file-input',
         checkCallback: (checking) => {
             if (!transcriptImportOn(plugin)) return false;
             if (!checking) chooseForNewNote(plugin);
@@ -465,7 +465,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         if (target.kind !== 'file' || !TRANSCRIPT_EXTENSIONS.includes(target.file.extension.toLowerCase()) || !transcriptImportOn(plugin)) return [];
         if (plugin.plaudImport?.processing.transcriptSourceAllowed(target.file.path) !== true) return [];
         const file = target.file;
-        return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: 'file-text', run: () => importMeetingTranscriptFile(plugin, file) }];
+        return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: 'file-input', run: () => importMeetingTranscriptFile(plugin, file) }];
     });
     plugin.addCommand({
         id: 'open-plaud-import-settings',

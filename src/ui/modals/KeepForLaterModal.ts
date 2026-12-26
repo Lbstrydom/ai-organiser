@@ -1,4 +1,5 @@
-import { ButtonComponent, Modal, Notice, Setting, type TFile } from 'obsidian';
+import { jobNotice, markJob } from '../components/jobNotice';
+import { ButtonComponent, Modal, Setting, type TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { noteOfFile, type NoteTarget } from '../../services/noteEdit/applyNoteEdit';
 import { nextStepOf } from '../../utils/keptSection';
@@ -34,6 +35,7 @@ export class KeepForLaterModal extends Modal {
         const t = this.plugin.t.modals.keepForLater;
         const { contentEl } = this;
         this.setTitle(t.title);
+        markJob(this.titleEl, 'keep');
         this.modalEl.addClass('ai-organiser-keep');
         this.field = contentEl.createEl('textarea', { cls: 'ai-organiser-keep-text', attr: { rows: '6', 'aria-label': t.text, placeholder: t.placeholder } });
         this.field.value = this.marked;
@@ -151,7 +153,7 @@ export class KeepForLaterModal extends Modal {
             const done = await writeSteps(plugin, into, (m) => (asStep ? m.nextStep(text, shown) : m.addPending(sourceOfTyped(text, plugin.t.messages.addedTimestamp.replace('{time}', time)))));
             this.busy = false;
             if (done.ok) {
-                new Notice((asStep ? t.savedTop : t.saved).replace('{note}', () => into.file.basename), 4000);
+                jobNotice('keep', (asStep ? t.savedTop : t.saved).replace('{note}', () => into.file.basename), 4000);
                 this.leave();
                 return;
             }

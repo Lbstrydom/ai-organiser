@@ -3,6 +3,7 @@
  * Commands for generating and improving notes from embedded multimedia content
  */
 
+import { jobNotice } from '../ui/components/jobNotice';
 import { JOB_ICONS } from '../core/jobIcons';
 import { toModelText } from '../utils/excalidrawContent';
 import { actionName } from '../core/actionRegistry';
@@ -360,12 +361,12 @@ async function applyImprovement(
 ): Promise<void> {
     const said = plugin.t.messages.noteImproved;
     if (placement === 'replace') {
-        await writeResult(plugin, into, content, (m) => m.replaceBody(askedBody, content).tidyHeadings(), withTextBelow(plugin.t, into.snapshot().baseline, said));
+        await writeResult(plugin, into, content, (m) => m.replaceBody(askedBody, content).tidyHeadings(), withTextBelow(plugin.t, into.snapshot().baseline, said), 'improve');
     } else if (placement === 'cursor') {
-        await writeResult(plugin, into, content, (m, snap) => m.insertBlock(snap, content).tidyHeadings(), said);
+        await writeResult(plugin, into, content, (m, snap) => m.insertBlock(snap, content).tidyHeadings(), said, 'improve');
     } else {
         const create = () => createImprovedNote(plugin, into, frontmatter + content);
-        if (await create()) new Notice(said, 3000);
+        if (await create()) jobNotice('improve', said, 3000);
         else await keepText(plugin, frontmatter + content, create, said);
     }
 }
