@@ -35,6 +35,12 @@ describe('quick look', () => {
         expect(readTextMarks('See [[Other note|report.pdf]].').sources).toBe(false);
     });
 
+    it('reads a long run of brackets in no time', () => {
+        const start = Date.now();
+        readTextMarks('[['.repeat(100_000) + ']('.repeat(100_000));
+        expect(Date.now() - start).toBeLessThan(2000);
+    });
+
     it('has something to look at with a web address or a linked file', () => {
         expect(readTextMarks('https://example.com').sources).toBe(true);
         expect(readTextMarks('![[report.pdf]]').sources).toBe(true);
