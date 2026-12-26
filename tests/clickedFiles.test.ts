@@ -18,7 +18,7 @@ vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false,
 vi.mock('../src/services/visionService', () => ({ VisionService: class { canDigitise = () => ({ supported: at.provider, reason: 'none' }); digitiseWithImage = async (f: unknown) => { at.looked.push(f); return { result: { extractedText: 'WORDS', rawResponse: '' }, processedImage: {} }; }; } }));
 vi.mock('../src/ui/modals/VisionPreviewModal', async (real) => ({ ...(await real<object>()), VisionPreviewModal: class { constructor(_p: unknown, _r: unknown, _d: unknown, _into: unknown, done: (a: string) => void, save: (text: string) => Promise<boolean>) { at.end = done; at.save = save; } open() { /* the test answers */ } } }));
 
-vi.mock('../src/services/progress', async (real) => ({ ...(await real<object>()), withProgress: async (_o: unknown, work: (r: object) => Promise<unknown>) => ({ ok: true, value: await work({ setPhase: () => undefined }) }) }));
+vi.mock('../src/services/progress', async (real) => ({ ...(await real<object>()), get withStoppableProgress() { return this.withProgress; }, withProgress: async (_o: unknown, work: (r: object) => Promise<unknown>) => ({ ok: true, value: await work({ signal: new AbortController().signal, setCancellable: () => undefined, setPhase: () => undefined }) }) }));
 
 import { TFolder } from 'obsidian';
 import { clearMockNotices, createTFile, mockNotices } from './mocks/obsidian';

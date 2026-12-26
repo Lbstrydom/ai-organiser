@@ -10,7 +10,7 @@ vi.mock('../src/ui/modals/FlashcardExportModal', () => ({
     },
 }));
 vi.mock('../src/services/progress', () => ({
-    withProgress: async (_options: unknown, run: (reporter: unknown) => Promise<unknown>) => run({ setPhase: () => undefined }).then(() => ({ ok: false }), () => ({ ok: false })),
+    get withStoppableProgress() { return this.withProgress; }, withProgress: async (_options: unknown, run: (reporter: unknown) => Promise<unknown>) => run({ signal: new AbortController().signal, setCancellable: () => undefined, setPhase: () => undefined }).then(() => ({ ok: false }), () => ({ ok: false })),
 }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true }));
 

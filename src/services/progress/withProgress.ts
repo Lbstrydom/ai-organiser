@@ -46,6 +46,21 @@ export async function withProgress<T, TKey extends string>(
     }
 }
 
+/**
+ * A job the person can stop: Cancel is offered, and on Cancel the call returns at once with `cancelled`, so nothing that
+ * follows it runs. The operation may still be waiting for an answer, so a write made inside it asks `reporter.signal` first.
+ */
+export async function withStoppableProgress<T, TKey extends string>(
+    options: ProgressReporterOptions<TKey>,
+    operation: (reporter: ProgressReporter<TKey>) => Promise<T>,
+): Promise<Result<T>> {
+    const abortController = options.abortController ?? new AbortController();
+    const stopped = new Promise<never>((_resolve, reject) => {
+        abortController.signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
+    });
+    return withProgress<T, TKey>({ ...options, abortController }, (reporter) => Promise.race([operation(reporter), stopped]));
+}
+
 /** Use when the operation already returns Result<T> (service-boundary style).
  *  Inner `{ ok: false, error: 'cancelled' }` routes to reporter.cancel() NOT
  *  reporter.fail() — so the user sees neutral "Cancelled" instead of red

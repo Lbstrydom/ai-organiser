@@ -10,7 +10,7 @@ import { buildContextBoard } from '../services/canvas/contextBoard';
 import { buildClusterBoard } from '../services/canvas/clusterBoard';
 import { getCanvasOutputFullPath } from '../core/settings';
 import { withBusyIndicator } from '../utils/busyIndicator';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 import { extractTagsFromCache } from '../utils/tagUtils';
 import { TagPickerModal } from '../ui/modals/TagPickerModal';
 import { FolderScopePickerModal } from '../ui/modals/FolderScopePickerModal';
@@ -77,7 +77,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
 
                     type Phase = 'gathering' | 'labeling' | 'building' | 'raw';
                     const tp = plugin.t.progress;
-                    const r = await withProgress<Awaited<ReturnType<typeof buildInvestigationBoard>>, Phase>(
+                    const r = await withStoppableProgress<Awaited<ReturnType<typeof buildInvestigationBoard>>, Phase>(
                         {
                             plugin,
                             initialPhase: { key: 'gathering' },
@@ -106,6 +106,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
                                     building: plugin.t.canvas.progressBuildingCanvas,
                                 },
                                 onProgress: (phase: string) => reporter.setPhase({ key: 'raw', params: { text: phase } }),
+                                signal: reporter.signal,
                             });
                         },
                     );
@@ -218,7 +219,7 @@ export function registerCanvasCommands(plugin: AIOrganiserPlugin) {
 
                         type Phase = 'gathering' | 'building';
                         const tp = plugin.t.progress;
-                        const r = await withProgress<Awaited<ReturnType<typeof buildClusterBoard>>, Phase>(
+                        const r = await withStoppableProgress<Awaited<ReturnType<typeof buildClusterBoard>>, Phase>(
                             {
                                 plugin,
                                 initialPhase: { key: 'gathering' },

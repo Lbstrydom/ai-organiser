@@ -20,7 +20,7 @@ import {
     type FlashcardFormat
 } from '../services/prompts/flashcardPrompts';
 import { summarizeText, sendMultimodal, getServiceType, pluginContext, isMultimodalService } from '../services/llmFacade';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 import { desktopRequire, getFs, getPath, getOs } from '../utils/desktopRequire';
 import type { ContentPart } from '../services/adapters/types';
 import { detectEmbeddedContent } from '../utils/embeddedContentDetector';
@@ -178,7 +178,7 @@ async function generateAndExportFlashcards(
         errors: string[]; csvContent: string;
     } };
 
-    const r = await withProgress<FlashcardResult, Phase>(
+    const r = await withStoppableProgress<FlashcardResult, Phase>(
         {
             plugin,
             initialPhase: { key: 'generating' },
@@ -253,7 +253,7 @@ async function generateFlashcardsWithImages(
         errors: string[]; csvContent: string;
     } };
 
-    const r = await withProgress<FlashcardResult, Phase>(
+    const r = await withStoppableProgress<FlashcardResult, Phase>(
         {
             plugin,
             initialPhase: { key: 'generating' },
@@ -333,7 +333,7 @@ async function generateFlashcardsFromScreenshot(
         errors: string[]; csvContent: string;
     } };
 
-    const r = await withProgress<FlashcardResult, Phase>(
+    const r = await withStoppableProgress<FlashcardResult, Phase>(
         {
             plugin,
             initialPhase: { key: 'generating' },

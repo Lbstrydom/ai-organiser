@@ -10,7 +10,7 @@ import { VisionService, type DigitiseResult } from '../services/visionService';
 import { VisionPreviewModal } from '../ui/modals/VisionPreviewModal';
 import { CompressionConfirmModal } from '../ui/modals/CompressionConfirmModal';
 import { ImageProcessorService, type ProcessedImage } from '../services/imageProcessorService';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 import { detectEmbeddedContent } from '../utils/embeddedContentDetector';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
 import { holdNote, type NoteTarget } from '../services/noteEdit/applyNoteEdit';
@@ -125,7 +125,7 @@ async function digitiseSingleImage(
     // VLM call wrapped in reporter — persistent phase label replaces the
     // silent status-bar-only previous UX. Preview modal + compression still
     // run OUTSIDE the reporter so the user's decisions aren't rushed.
-    const r = await withProgress<Awaited<ReturnType<typeof visionService.digitiseWithImage>>, Phase>(
+    const r = await withStoppableProgress<Awaited<ReturnType<typeof visionService.digitiseWithImage>>, Phase>(
         {
             plugin,
             initialPhase: { key: 'processing', params: { name: imageFile.basename, current: 1, total: 1 } },

@@ -33,7 +33,7 @@ import { exportFlashcards } from './flashcardCommands';
 import { SEARCH_TERM_SNIPPET_CHARS } from '../core/constants';
 import { getServiceType, summarizeText, pluginContext } from '../services/llmFacade';
 import { withBusyIndicator } from '../utils/busyIndicator';
-import { withProgress } from '../services/progress';
+import { withStoppableProgress } from '../services/progress';
 import { logger } from '../utils/logger';
 
 
@@ -265,14 +265,14 @@ async function generateMermaidDiagram(
 
     type DiagramPhase = 'diagramming' | 'validating';
     const t = plugin.t;
-    const r = await withProgress<string | null, DiagramPhase>(
+    const r = await withStoppableProgress<string | null, DiagramPhase>(
         {
             plugin,
             initialPhase: { key: 'diagramming' },
             resolvePhase: (p) => t.progress.smartNote[p.key],
         },
         async (reporter) => {
-            const response = await summarizeText(pluginContext(plugin), prompt);
+            const response = await summarizeText(pluginContext(plugin), prompt, { signal: reporter.signal });
             if (!response.success || !response.content) {
                 throw new Error(response.error || t.messages.unknownError);
             }
@@ -317,14 +317,14 @@ async function improveNoteWithQuery(
 
     type ImprovePhase = 'improving' | 'validating';
     const t = plugin.t;
-    const r = await withProgress<string, ImprovePhase>(
+    const r = await withStoppableProgress<string, ImprovePhase>(
         {
             plugin,
             initialPhase: { key: 'improving' },
             resolvePhase: (p) => t.progress.smartNote[p.key],
         },
         async (reporter) => {
-            const response = await summarizeText(pluginContext(plugin), prompt);
+            const response = await summarizeText(pluginContext(plugin), prompt, { signal: reporter.signal });
             if (!response.success || !response.content) {
                 throw new Error(response.error || t.messages.unknownError);
             }

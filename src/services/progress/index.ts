@@ -1,5 +1,5 @@
 export { ProgressReporter, normalizeError } from './progressReporter';
-export { withProgress, withProgressResult } from './withProgress';
+export { withProgress, withProgressResult, withStoppableProgress } from './withProgress';
 export { statusBarBroker, __resetStatusBarBroker } from './statusBarBroker';
 export type {
     ProgressPhase,
