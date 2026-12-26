@@ -61,7 +61,8 @@ export async function showResultOrInsert(
     /** What the main button says, when the text does not go to the cursor. */
     insertLabel?: string,
     /** Where the text will go, in a sentence. */
-    where?: string
+    where?: string,
+    job?: Job
 ): Promise<SummaryResultAction | undefined> {
     if (!showPreview) {
         if (await doInsert() || await copyText(plugin, output)) return undefined;
@@ -72,7 +73,10 @@ export async function showResultOrInsert(
         if (action === 'discard') return action;
         // doInsert routes through the applyNoteEdit write seam, which says itself why a write did not happen
         if (action === 'cursor' && await doInsert()) {
-            if (noticeMessage !== null) new Notice((typeof noticeMessage === 'function' ? noticeMessage() : noticeMessage) || plugin.t.messages.summaryInserted);
+            if (noticeMessage !== null) {
+                const message = (typeof noticeMessage === 'function' ? noticeMessage() : noticeMessage) || plugin.t.messages.summaryInserted;
+                if (job) jobNotice(job, message); else new Notice(message);
+            }
             return action;
         }
         if (await copyText(plugin, output)) return 'copy';
@@ -118,11 +122,11 @@ export async function writeResult(plugin: AIOrganiserPlugin, into: NoteTarget, t
         if (message) { if (job) jobNotice(job, message, 3000); else new Notice(message, 3000); }
         return true;
     }
-    return keepText(plugin, text, () => writeInto(plugin, into, steps), () => writtenIn(plugin, into, said ?? plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename)));
+    return keepText(plugin, text, () => writeInto(plugin, into, steps), () => writtenIn(plugin, into, said ?? plugin.t.messages.writtenInNote.replace('{note}', () => into.file.basename)), job);
 }
 
 /** Copy a text that could not be written; a window with another try when the clipboard refuses it. True when it was written after all. */
-export async function keepText(plugin: AIOrganiserPlugin, text: string, again: () => Promise<boolean>, said: string | (() => string)): Promise<boolean> {
+export async function keepText(plugin: AIOrganiserPlugin, text: string, again: () => Promise<boolean>, said: string | (() => string), job?: Job): Promise<boolean> {
     if (await copyText(plugin, text)) return false;
-    return await showResultOrInsert(plugin, text, again, true, said, plugin.t.modals.summaryResult.unwritten) === 'cursor';
+    return await showResultOrInsert(plugin, text, again, true, said, plugin.t.modals.summaryResult.unwritten, undefined, undefined, job) === 'cursor';
 }

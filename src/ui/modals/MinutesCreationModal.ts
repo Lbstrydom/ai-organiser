@@ -204,8 +204,6 @@ export class MinutesCreationModal extends Modal {
     private diarizationProviderName: 'deepgram' | 'azure-speech' | null = null;
     /** Modal-open flag — guards async resolution against onClose() race. */
     private modalIsOpen = false;
-    /** DiarizationResult populated when the last transcribe used the diarized path. */
-    private lastDiarizationResult: DiarizationResult | null = null;
     /** Conversation name suggestions for the review panel (empty unless the setting is on). */
     private speakerHints: Record<string, SpeakerHint> = {};
     /**
@@ -1577,11 +1575,7 @@ export class MinutesCreationModal extends Modal {
             transcriptionLanguage: this.state.transcriptionLanguage,
             onComplete: (result) => {
                 if (result.transcript) {
-                    const sep = this.state.transcript ? '\n\n---\n\n' : '';
-                    this.state.transcript += sep + result.transcript;
-                    if (this.transcriptTextArea) {
-                        this.transcriptTextArea.value = this.state.transcript;
-                    }
+                    this.addToTranscript(result.transcript);
                     this.refreshSubmitButtonGate();
                 }
             }
@@ -2162,7 +2156,6 @@ export class MinutesCreationModal extends Modal {
             if (!result.success || !result.transcript) {
                 throw new Error(result.error || 'Transcription failed');
             }
-            const transcript = result.transcript;
 
             // Surface any transcription quality warnings to the user
             if (result.warnings && result.warnings.length > 0) {
@@ -2171,58 +2164,16 @@ export class MinutesCreationModal extends Modal {
                 }
             }
 
-            // Update state and UI — per-section routing: when this audio is
-            // assigned to a topic, push as a TranscriptItem instead of
-            // overwriting the general textarea, so multi-segment generation
-            // sees the breakout transcript distinct from the main meeting.
-            const audioSectionId = this.audioSectionAssignments.get(this.audioKey(audioItem)) || 'general';
-            if (audioSectionId === 'general' || !this.sectionRegistry.hasTopics()) {
-                this.state.transcript = transcript;
-                if (this.transcriptTextArea) {
-                    this.transcriptTextArea.value = transcript;
-                }
-            } else {
-                this.transcriptItems.push({
-                    id: `audio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                    sourceType: 'transcribed-audio',
-                    filePath: audioItem.resolvedFile?.path,
-                    displayName: audioItem.displayName,
-                    content: transcript,
-                    sectionId: audioSectionId,
-                    orderIndex: this.transcriptItems.length,
-                });
-                new Notice(`Transcript added to "${this.sectionRegistry.resolveSection(audioSectionId).name}" section`, 3000);
-            }
-
-            // F2c — run the speaker-labelling pre-pass against the verbose_json
-            // segments (real Whisper timestamps preserved). Transitions
-            // speakerReview into 'pending' (or 'skipped'/'failed' on degraded
-            // paths) and re-renders the panel. Awaited so users see the panel
-            // before they reach for Generate Minutes.
-            // Whisper's detected language wins (most accurate); fall back to
-            // the user's transcription-language setting, then 'und' if neither
-            // is present. Drives F5 attribution-strategy dispatch.
-            const timed = transcriptionResultToTimedTranscript(
-                result,
-                result.language || this.getTranscriptionLanguageCode() || 'und'
-            );
-            await this.runSpeakerLabelling(timed);
-            this.refreshSubmitButtonGate();
-
-            // Save transcript to disk with audio_source frontmatter for cache lookup
-            const savedPath = await this.saveTranscriptToDisk(transcript, file);
-            if (savedPath) {
-                this.state.savedTranscriptPath = savedPath;
-            }
-
-            // Post-transcription cleanup: offer keep / compress / delete. Only once the transcript is in the vault: until then the
-            // recording is the only lasting copy, and the storage setting may delete it without asking.
-            if (file && savedPath) {
-                const { offerPostTranscriptionCleanup } = await import('../../services/audioCleanupService');
-                await offerPostTranscriptionCleanup(this.plugin, { file, transcriptionResult: result });
-            }
-
-            jobNotice('transcribe', this.plugin.t.minutes?.transcriptionComplete || 'Transcription complete');
+            await this.takeFinishedTranscript(audioItem, result, async () => {
+                // F2c — run the speaker-labelling pre-pass against the verbose_json segments (real Whisper timestamps preserved).
+                // Moves speakerReview to 'pending' (or 'skipped'/'failed' on degraded paths) and re-renders the panel.
+                // Whisper's detected language wins; then the transcription-language setting, then 'und' (F5 dispatch).
+                const timed = transcriptionResultToTimedTranscript(
+                    result,
+                    result.language || this.getTranscriptionLanguageCode() || 'und'
+                );
+                await this.runSpeakerLabelling(timed);
+            });
 
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown error';
@@ -2263,33 +2214,18 @@ export class MinutesCreationModal extends Modal {
                 new Notice(msg, 6000);
                 return;
             }
-            this.lastDiarizationResult = result.value;
-            this.speakerDraft = {};
-            this.state.transcript = result.value.transcriptText;
-            if (this.transcriptTextArea) {
-                this.transcriptTextArea.value = result.value.transcriptText;
-            }
-            this.state.labelledTranscript = result.value.labelled;
-            this.speakerHints = await collectSpeakerHints(
-                this.plugin, result.value.provider, result.value.labelled, this.parseParticipantsForReview()
-            );
-
-            // Build DetectedSpeaker[] from the labelled transcript (same path as Whisper flow)
-            const detected = this.buildDetectedSpeakersFromLabelled(result.value.labelled);
-            this.state.speakerReview = detected.length < 2
-                ? { kind: 'not-required' }
-                : { kind: 'pending', detected };
-            this.renderSpeakerReviewSection();
-            this.refreshSubmitButtonGate();
-
-            // Save transcript to disk (same path as Whisper)
-            const savedPath = await this.saveTranscriptToDisk(
-                result.value.transcriptText,
-                audioItem.resolvedFile,
-            );
-            if (savedPath) this.state.savedTranscriptPath = savedPath;
-
-            jobNotice('transcribe', this.plugin.t.minutes?.transcriptionComplete || 'Transcription complete');
+            const { transcriptText, labelled, provider } = result.value;
+            await this.takeFinishedTranscript(audioItem, { success: true, transcript: transcriptText }, async () => {
+                this.speakerDraft = {};
+                this.state.labelledTranscript = labelled;
+                this.speakerHints = await collectSpeakerHints(this.plugin, provider, labelled, this.parseParticipantsForReview());
+                // Build DetectedSpeaker[] from the labelled transcript (same path as Whisper flow)
+                const detected = this.buildDetectedSpeakersFromLabelled(labelled);
+                this.state.speakerReview = detected.length < 2
+                    ? { kind: 'not-required' }
+                    : { kind: 'pending', detected };
+                this.renderSpeakerReviewSection();
+            }, result.value);
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             new Notice(`${this.plugin.t.minutes?.transcriptionFailed || 'Transcription failed'}: ${message}`);
@@ -2301,13 +2237,80 @@ export class MinutesCreationModal extends Modal {
     }
 
     /**
+     * What happens with a finished transcript, with or without speaker identification. A topic's recording goes to its topic and
+     * leaves the main transcript alone. Text already in the main transcript is replaced only when the person says so.
+     */
+    private async takeFinishedTranscript(
+        audioItem: DetectedContent,
+        result: import('../../services/audioTranscriptionService').TranscriptionResult,
+        identifySpeakers: () => Promise<void>,
+        diarization?: DiarizationResult,
+    ): Promise<void> {
+        const transcript = result.transcript ?? '';
+        const file = audioItem.resolvedFile;
+        const sectionId = this.audioSectionAssignments.get(this.audioKey(audioItem)) || 'general';
+        const forTopic = sectionId !== 'general' && this.sectionRegistry.hasTopics();
+        let isMain = false;
+        if (forTopic) {
+            this.transcriptItems.push({
+                id: `audio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                sourceType: 'transcribed-audio',
+                filePath: file?.path,
+                displayName: audioItem.displayName,
+                content: transcript,
+                sectionId,
+                orderIndex: this.transcriptItems.length,
+            });
+            new Notice(`Transcript added to "${this.sectionRegistry.resolveSection(sectionId).name}" section`, 3000);
+        } else {
+            const t = this.plugin.t.minutes;
+            isMain = !this.state.transcript.trim()
+                || await this.confirmAction(t.transcriptReplaceQuestion, t.transcriptReplace, t.transcriptAddBelow);
+            if (isMain) {
+                this.state.transcript = transcript;
+                if (this.transcriptTextArea) this.transcriptTextArea.value = transcript;
+                await identifySpeakers();
+            } else {
+                this.addToTranscript(transcript);
+            }
+        }
+        this.refreshSubmitButtonGate();
+
+        // Save transcript to disk with audio_source frontmatter for cache lookup
+        const savedPath = file ? await this.saveTranscriptToDisk(transcript, file, diarization) : null;
+        if (savedPath && isMain) this.state.savedTranscriptPath = savedPath;
+
+        // Offer keep / compress / delete only once the transcript is in the vault: until then the recording is the only
+        // lasting copy, and the storage setting may delete it without asking.
+        if (file && savedPath) {
+            const { offerPostTranscriptionCleanup } = await import('../../services/audioCleanupService');
+            await offerPostTranscriptionCleanup(this.plugin, { file, transcriptionResult: result });
+        }
+
+        jobNotice('transcribe', this.plugin.t.minutes?.transcriptionComplete || 'Transcription complete');
+    }
+
+    /** Add below what is in the main transcript already. */
+    private addToTranscript(transcript: string): void {
+        const before = this.state.transcript.trim() ? this.state.transcript : '';
+        this.state.transcript = before ? `${before}\n\n---\n\n${transcript}` : transcript;
+        if (this.transcriptTextArea) this.transcriptTextArea.value = this.state.transcript;
+        if (!before) return;
+        // Speaker labels cover one recording: a note made from them would leave out the rest of the text
+        this.state.labelledTranscript = null;
+        this.state.speakerReview = { kind: 'not-required' };
+        this.state.savedTranscriptPath = '';
+        this.renderSpeakerReviewSection();
+    }
+
+    /**
      * Save transcript to disk immediately after transcription so it's never lost.
      * Creates the meeting subfolder and saves the transcript file.
      * When audioFile is provided, adds audio_source frontmatter for reliable
      * auto-loading on subsequent modal opens (links transcript ↔ audio file).
      * Returns the saved path so it can be stored for persistent linking, or null when nothing was saved (the person has been told).
      */
-    private async saveTranscriptToDisk(transcript: string, audioFile?: TFile): Promise<string | null> {
+    private async saveTranscriptToDisk(transcript: string, audioFile?: TFile, dia?: DiarizationResult): Promise<string | null> {
         try {
             const { ensureFolderExists, getAvailableFilePath, sanitizeFileName } = await import('../../utils/minutesUtils');
             const datePart = this.state.date || new Date().toISOString().slice(0, 10);
@@ -2324,7 +2327,6 @@ export class MinutesCreationModal extends Modal {
                     `audio_source: "[[${audioFile.path}]]"`,
                     `transcribed_at: "${new Date().toISOString()}"`,
                 ];
-                const dia = this.lastDiarizationResult;
                 if (dia) {
                     fmLines.push(`diarization_provider: ${dia.provider}`);
                     // Typed cost (azure-audio M6): usd present only for actual/estimated.
@@ -4174,7 +4176,7 @@ export class MinutesCreationModal extends Modal {
         }
     }
 
-    private async confirmAction(message: string): Promise<boolean> {
+    private async confirmAction(message: string, ok?: string, cancel?: string): Promise<boolean> {
         return new Promise((resolve) => {
             const modal = new Modal(this.app);
             let answer = false;
@@ -4184,10 +4186,10 @@ export class MinutesCreationModal extends Modal {
 
             const footer = modal.contentEl.createDiv({ cls: 'ai-organiser-minutes-prompt-footer' });
 
-            const cancelBtn = footer.createEl('button', { text: this.plugin.t.common?.cancel || 'Cancel' });
+            const cancelBtn = footer.createEl('button', { text: cancel || this.plugin.t.common?.cancel || 'Cancel' });
             cancelBtn.addEventListener('click', () => modal.close());
 
-            const okBtn = footer.createEl('button', { text: this.plugin.t.common?.confirm || 'Confirm', cls: 'mod-cta' });
+            const okBtn = footer.createEl('button', { text: ok || this.plugin.t.common?.confirm || 'Confirm', cls: 'mod-cta' });
             okBtn.addEventListener('click', () => {
                 answer = true;
                 modal.close();

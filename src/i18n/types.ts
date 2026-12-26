@@ -3507,6 +3507,9 @@ export interface Translations {
         transcribeButton: string;
         transcribing: string;
         transcriptionComplete: string;
+        transcriptReplaceQuestion: string;
+        transcriptReplace: string;
+        transcriptAddBelow: string;
         transcriptionFailed: string;
         noTranscriptionProvider: string;
         errorAudioNotFound: string;
