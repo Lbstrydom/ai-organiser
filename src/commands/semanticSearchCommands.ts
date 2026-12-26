@@ -3,6 +3,7 @@
  * Enables searching vault by semantic similarity
  */
 
+import { previewText } from '../utils/previewText';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Modal, App, Platform, ButtonComponent, TFile, Setting } from 'obsidian';
 import AIOrganiserPlugin from '../main';
@@ -424,10 +425,12 @@ class SemanticSearchResultsModal extends Modal {
             pathEl.addClass('ai-organiser-mb-4');
 
             // Preview text
-            const preview = result.highlightedText || result.document.content.substring(0, 200);
-            const previewEl = contentEl.createEl('p', {
-                text: preview.length > 200 ? preview.substring(0, 200) + '...' : preview,
-                cls: 'ai-organiser-semantic-search-result-preview'
+            const previewEl = contentEl.createEl('p', { cls: 'ai-organiser-semantic-search-result-preview' });
+            // Drawn once the note is read: only the whole note tells which parts of the found piece are hidden.
+            const found = this.app.vault.getFileByPath(result.document.filePath);
+            if (found) void this.app.vault.cachedRead(found).then((note) => {
+                const preview = previewText(note, result.document.content);
+                previewEl.setText(preview.length > 200 ? preview.substring(0, 200) + '...' : preview);
             });
             previewEl.addClass('ai-organiser-text-md');
             previewEl.addClass('ai-organiser-text-muted');

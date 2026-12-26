@@ -52,6 +52,11 @@ describe('MinutesCreationModal auto-fill logic', () => {
         vi.clearAllMocks();
     });
 
+    it('starts with no location, so a place nobody said is never written', () => {
+        const { modal } = createModal();
+        expect((modal as any).state.location).toBe('');
+    });
+
     describe('Agenda extraction', () => {
         it('strips list prefixes while preserving times', () => {
             const { modal } = createModal();

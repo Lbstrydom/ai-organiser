@@ -59,10 +59,6 @@ ${modeHint ? `\n<context>${modeHint}</context>\n` : ''}
 - Approved 15% budget increase
 - Delayed product launch to March
 
-## Diagram
-
-[None - purely text-based notes]
-
 ## Uncertainties
 
 - One abbreviation unclear (possibly "ASAP" or "ABAP")

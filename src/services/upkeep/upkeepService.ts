@@ -120,6 +120,15 @@ export function reviewCount(summary: RunSummary): number {
     return Object.values(summary.totals).reduce<number>((a, b) => a + (b ?? 0), 0);
 }
 
+/** The result without a finding the user has dealt with, so it is not offered again. */
+export function withoutProposal<T extends { summary: RunSummary; proposals: readonly Proposal[] }>(result: T, done: Proposal): T {
+    const key = JSON.stringify(done);
+    const proposals = result.proposals.filter((p) => JSON.stringify(p) !== key);
+    if (proposals.length === result.proposals.length) return result;
+    const total = Math.max(0, (result.summary.totals[done.kind] ?? 0) - 1);
+    return { ...result, proposals, summary: { ...result.summary, totals: { ...result.summary.totals, [done.kind]: total } } };
+}
+
 /** Whether a scheduled run should announce itself. */
 export function shouldNotify(summary: RunSummary, lastNotifiedKey: string, policy: ExecutionPolicy, proposals: readonly Proposal[] = []): { notify: boolean; kind: 'proposals' | 'failure' | 'none' } {
     if (!policy.notify) return { notify: false, kind: 'none' };

@@ -4366,6 +4366,8 @@ export interface Translations {
         mobileDesc: string;
         advancedTitle: string;
         lastRunLine: string;
+        triggerManual: string;
+        triggerScheduled: string;
         neverRun: string;
         nextRunLine: string;
         nextRunOff: string;
@@ -6813,6 +6815,7 @@ export interface ProgressStrings {
         /** Notice after a deck was exported inside the PowerPoint template. */
         templateSlideNumber: string;
         templateExported: string;
+            pptxExported: string;
     };
     kindle: {
         authenticating: string;

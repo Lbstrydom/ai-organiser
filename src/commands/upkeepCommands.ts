@@ -3,6 +3,7 @@
  * `UpkeepController` (`services/upkeep/upkeepRuntime.ts`); everything here only starts, shows or
  * configures it.
  */
+import { plural } from '../utils/plural';
 import { JOB_ICONS } from '../core/jobIcons';
 import { actionName } from '../core/actionRegistry';
 import { Notice, Setting } from 'obsidian';
@@ -103,7 +104,7 @@ export function openUpkeepSetup(plugin: AIOrganiserPlugin, onDone?: () => void):
                     box.setText(c.previewWorking);
                     const run = await previewUpkeep(plugin, draft.tasks);
                     if (!run.ok || run.value.summary.status === 'failed') box.setText(c.failedNotice);
-                    else box.setText((run.value.summary.status === 'partial' ? c.previewPartial : c.previewResult).replace('{count}', String(reviewCount(run.value.summary))));
+                    else box.setText(plural(run.value.summary.status === 'partial' ? c.previewPartial : c.previewResult, reviewCount(run.value.summary)));
                 },
             },
         ],

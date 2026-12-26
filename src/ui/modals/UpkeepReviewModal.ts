@@ -7,6 +7,7 @@
  * A review that is open does not change under the user: if a newer run finishes meanwhile, it offers
  * "Show it". "Save report as note" is the one explicit write, and only that click performs it.
  */
+import { withoutProposal } from '../../services/upkeep/upkeepService';
 import { type Result } from '../../core/result';
 import { foldersDueForReview, keepHold, releaseReviewed } from '../../services/protection/holdReleaseService';
 import { daysUnreviewed, localDate, readableDate } from '../../core/folderHolds';
@@ -140,7 +141,7 @@ export class UpkeepReviewModal extends Modal {
         const t = this.t;
         const s = result.summary;
         const seconds = Math.round(s.durationMs / 1000);
-        el.createEl('p', { text: `${this.statusText(s.status)}. ${t.lastRunLine.replace('{when}', new Date(s.startedAt).toLocaleString()).replace('{status}', s.trigger).replace('{seconds}', String(seconds))}` });
+        el.createEl('p', { text: `${this.statusText(s.status)}. ${t.lastRunLine.replace('{when}', new Date(s.startedAt).toLocaleString()).replace('{status}', s.trigger === 'manual' ? t.triggerManual : t.triggerScheduled).replace('{seconds}', String(seconds))}` });
         const next = this.plugin.upkeep?.nextRun() ?? null;
         el.createEl('p', { text: next === null ? t.nextRunOff : t.nextRunLine.replace('{when}', new Date(next).toLocaleString()), cls: 'setting-item-description' });
         const list = el.createEl('ul');
@@ -166,14 +167,31 @@ export class UpkeepReviewModal extends Modal {
         };
         const order = Object.keys(kindLabel) as ProposalKind[];
         for (const kind of order) {
-            const items = result.proposals.filter((p) => p.kind === kind);
-            const total = result.summary.totals[kind] ?? 0;
+            const kept = result.proposals.filter((p) => p.kind === kind);
+            // A file that has since been moved or trashed is no longer a finding.
+            const items = kept.filter((p) => this.stillThere(p));
+            const total = (result.summary.totals[kind] ?? 0) - (kept.length - items.length);
             if (total === 0) continue;
             el.createEl('h4', { text: `${kindLabel[kind]} (${total})` });
             const list = el.createEl('ul');
             for (const p of items) this.renderItem(list, p);
             if (total > items.length) list.createEl('li', { text: t.moreItems.replace('{count}', String(total - items.length)), cls: 'setting-item-description' });
         }
+    }
+
+    private stillThere(p: Proposal): boolean {
+        const has = (path: string): boolean => this.app.vault.getAbstractFileByPath(path) !== null;
+        if (p.kind === 'attachment-unreferenced' || p.kind === 'attachment-large') return has(p.path);
+        if (p.kind === 'attachment-duplicate') return p.paths.filter(has).length > 1;
+        return p.kind !== 'link-suggestion' || has(p.attachmentPath);
+    }
+
+    /** Run a finding's action, and drop the finding once it is dealt with. */
+    private async settleAfter(p: Proposal, run: Promise<boolean>): Promise<void> {
+        if (!(await run) || !this.shown) return;
+        this.shown = withoutProposal(this.shown, p);
+        await this.plugin.upkeep?.settle(p);
+        this.render();
     }
 
     private renderItem(list: HTMLElement, p: Proposal): void {
@@ -187,14 +205,14 @@ export class UpkeepReviewModal extends Modal {
         switch (p.kind) {
             case 'agent-index-stale':
                 li.createSpan({ text: `${t.indexStaleLine.replace('{added}', String(p.added)).replace('{removed}', String(p.removed)).replace('{changed}', String(p.changed))} ` });
-                action(t.actionRebuildIndex, () => { void runBuild(this.plugin); });
+                action(t.actionRebuildIndex, () => { void this.settleAfter(p, runBuild(this.plugin)); });
                 break;
             case 'agent-index-refreshed':
                 li.createSpan({ text: t.indexRefreshedLine.replace('{path}', p.path) });
                 break;
             case 'inventory-differs':
                 li.createSpan({ text: `${p.hubPath} ` });
-                action(t.actionRefreshInventory, () => { void runRefresh(this.plugin, [p.pairId]); });
+                action(t.actionRefreshInventory, () => { void this.settleAfter(p, runRefresh(this.plugin, [p.pairId])); });
                 break;
             case 'attachment-unreferenced':
             case 'attachment-large':
@@ -224,7 +242,7 @@ export class UpkeepReviewModal extends Modal {
     }
 
     private async save(result: UpkeepResult): Promise<void> {
-        const text = renderReport(result.summary, result.proposals, result.omitted);
+        const text = renderReport(result.summary, result.proposals.filter((p) => this.stillThere(p)), result.omitted, (code) => formatGuidance(describeError(this.plugin.t, code)));
         const res = await saveReport(this.plugin, text);
         new Notice(res.ok ? this.t.reportSaved.replace('{path}', res.value) : formatGuidance(describeError(this.plugin.t, res.error)), 6000);
     }

@@ -10,6 +10,7 @@
 import { App, TFile } from 'obsidian';
 import { SelectionResult } from './types';
 import { normaliseFrontmatterTags } from '../../utils/tagFrontmatter';
+import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { assertWritableActive } from '../../core/protectedPaths';
 import { notPeopleFile } from '../../core/peopleFiles';
 
@@ -113,7 +114,7 @@ export class SelectionService {
             // Initialize tags array if needed
             if (!frontmatter.tags) {
                 frontmatter.tags = [];
-            } else if (typeof frontmatter.tags === 'string') {
+            } else if (!Array.isArray(frontmatter.tags)) {
                 // Convert single tag to array
                 frontmatter.tags = [frontmatter.tags];
             }
@@ -150,7 +151,7 @@ export class SelectionService {
             await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
                 if (!assertWritableActive('modify', file.path).ok) throw new Error('protected-path');
                 if (frontmatter.tags) {
-                    if (typeof frontmatter.tags === 'string') {
+                    if (!Array.isArray(frontmatter.tags)) {
                         frontmatter.tags = [frontmatter.tags];
                     }
 
@@ -184,7 +185,7 @@ export class SelectionService {
                 if (!assertWritableActive('modify', file.path).ok) throw new Error('protected-path');
                 // Replace selection tag with archive tag
                 if (frontmatter.tags) {
-                    if (typeof frontmatter.tags === 'string') {
+                    if (!Array.isArray(frontmatter.tags)) {
                         frontmatter.tags = [frontmatter.tags];
                     }
 
@@ -213,26 +214,11 @@ export class SelectionService {
      * @returns True if tag is present
      */
     private async hasTag(file: TFile, tag: string): Promise<boolean> {
-        // Try metadata cache first (fastest)
+        // normaliseFrontmatterTags handles numbers, nulls and a single value, and drops the `#`.
+        // Only the `tags` property counts: the word elsewhere in the properties is not a tag.
         const cache = this.app.metadataCache.getFileCache(file);
-        if (cache?.frontmatter?.tags) {
-            // normaliseFrontmatterTags handles user-authored YAML quirks
-            // (numeric `tags: 2026`, null entries, single-value-not-array)
-            // and returns each tag without `#` prefix. We compare against
-            // the bare tag — `tag` itself never carries `#` per its
-            // selection-tag origin (defaults to 'notebooklm').
-            return normaliseFrontmatterTags(cache.frontmatter.tags).some(s => s === tag);
-        }
-
-        // Fallback: parse frontmatter manually
-        const content = await this.app.vault.read(file);
-        const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---/);
-
-        if (!frontmatterMatch) return false;
-
-        // Simple tag check in frontmatter (covers most cases)
-        const frontmatterText = frontmatterMatch[1];
-        return frontmatterText.includes(tag);
+        const frontmatter = cache ? cache.frontmatter : readFrontmatterRecord(await this.app.vault.read(file));
+        return normaliseFrontmatterTags(frontmatter?.tags).includes(tag);
     }
 
     /**

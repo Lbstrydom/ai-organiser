@@ -101,7 +101,7 @@ describe('transcript corrections: settings and the phrase list', () => {
     });
 
     it('an empty list leaves the phrase terms exactly as they were', () => {
-        const people = ['Thorsten'];
+        const people = ['Torben'];
         const on = phraseNames({ meetingNameSpeakers: true, meetingKnownPeople: people, meetingTranscriptCorrections: [] });
         expect(on).toBe(people);
         expect(phraseNames({ meetingNameSpeakers: false, meetingKnownPeople: people, meetingTranscriptCorrections: [] })).toEqual([]);
@@ -109,7 +109,7 @@ describe('transcript corrections: settings and the phrase list', () => {
 
     it('correction spellings join the phrase terms, whether or not speakers are named', () => {
         const list = ['Talenco -> Talinko', 'Mäkelä'];
-        expect(phraseNames({ meetingNameSpeakers: true, meetingKnownPeople: ['Thorsten'], meetingTranscriptCorrections: list })).toEqual(['Thorsten', 'Talinko', 'Mäkelä']);
-        expect(phraseNames({ meetingNameSpeakers: false, meetingKnownPeople: ['Thorsten'], meetingTranscriptCorrections: list })).toEqual(['Talinko', 'Mäkelä']);
+        expect(phraseNames({ meetingNameSpeakers: true, meetingKnownPeople: ['Torben'], meetingTranscriptCorrections: list })).toEqual(['Torben', 'Talinko', 'Mäkelä']);
+        expect(phraseNames({ meetingNameSpeakers: false, meetingKnownPeople: ['Torben'], meetingTranscriptCorrections: list })).toEqual(['Talinko', 'Mäkelä']);
     });
 });

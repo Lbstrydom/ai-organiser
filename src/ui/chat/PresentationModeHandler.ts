@@ -2298,7 +2298,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             // Restore single-slide view
             this.canvas.navigateToSlide(this.deck.activeSlideIndex);
 
-            callbacks.notify('Exported to PPTX — check your downloads folder.');
+            callbacks.notify(ctx.plugin.t.progress.presentation.pptxExported);
         } catch (e) {
             const msg = e instanceof Error ? e.message : 'Export failed';
             callbacks.notify(`PPTX export failed: ${msg}`);

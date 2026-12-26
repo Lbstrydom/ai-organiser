@@ -133,7 +133,7 @@ export function registerNotebookLMCommands(plugin: AIOrganiserPlugin): void {
                 await plugin.app.fileManager.processFrontMatter(file, (frontmatter) => {
                     if (!frontmatter.tags) {
                         frontmatter.tags = [];
-                    } else if (typeof frontmatter.tags === 'string') {
+                    } else if (!Array.isArray(frontmatter.tags)) {
                         frontmatter.tags = [frontmatter.tags];
                     }
 
@@ -193,7 +193,7 @@ export function registerNotebookLMCommands(plugin: AIOrganiserPlugin): void {
                     cleared++;
                     await plugin.app.fileManager.processFrontMatter(file, (frontmatter) => {
                         if (frontmatter.tags) {
-                            if (typeof frontmatter.tags === 'string') frontmatter.tags = [frontmatter.tags];
+                            if (!Array.isArray(frontmatter.tags)) frontmatter.tags = [frontmatter.tags];
                             frontmatter.tags = frontmatter.tags.filter((tag: string) =>
                                 tag !== selectionTag && tag !== `#${selectionTag}`
                             );
