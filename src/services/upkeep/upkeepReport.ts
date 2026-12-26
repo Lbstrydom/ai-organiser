@@ -62,7 +62,7 @@ export function renderReport(summary: RunSummary, proposals: readonly Proposal[]
         lines.push(`- ${TASK_NAMES[outcome.task] ?? outcome.task}: ${TASK_WORDS[outcome.status] ?? outcome.status}${reason ? ` (${reason})` : ''}`);
     }
     lines.push('');
-    if (proposals.length === 0) lines.push(summary.status === 'ok' ? 'Nothing to review.' : 'The run did not finish, so this list may be incomplete.');
+    if (proposals.length === 0 && omitted === 0) lines.push(summary.status === 'ok' ? 'Nothing to review.' : 'The run did not finish, so this list may be incomplete.');
     for (const p of proposals) lines.push(`- ${describe(p).replace(/[\r\n]+/g, ' ')}`);
     if (omitted > 0) lines.push('', `${omitted} more are not listed here.`);
     return lines.join('\n') + '\n';

@@ -163,7 +163,9 @@ export class VisionService {
             const section = sections[i];
 
             // A model can say that a section is empty, though it was told to leave it out.
-            if (/^([-•*]\s*)?\[\s*(none|no diagram|n\/a)\b[^\]\n]*\]\.?$/i.test(section.body.trim())) continue;
+            // `[None]`, `[None - why]` or `[No diagram ...]`, fenced or not; `[None of the above]` is text.
+            const bare = section.body.trim().replace(/^```\w*\s*|\s*```$/g, '');
+            if (/^([-•*]\s*)?\[\s*((none|n\/a)\s*([-–—:][^\]\n]*)?|no diagrams?\b[^\]\n]*)\]\.?$/i.test(bare)) continue;
 
             // Detect diagram section by mermaid code fence
             const mermaidMatch = section.body.match(/```mermaid\s+([\s\S]+?)```/);

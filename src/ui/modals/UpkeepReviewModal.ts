@@ -242,7 +242,7 @@ export class UpkeepReviewModal extends Modal {
     }
 
     private async save(result: UpkeepResult): Promise<void> {
-        const text = renderReport(result.summary, result.proposals, result.omitted, (code) => formatGuidance(describeError(this.plugin.t, code)));
+        const text = renderReport(result.summary, result.proposals.filter((p) => this.stillThere(p)), result.omitted, (code) => formatGuidance(describeError(this.plugin.t, code)));
         const res = await saveReport(this.plugin, text);
         new Notice(res.ok ? this.t.reportSaved.replace('{path}', res.value) : formatGuidance(describeError(this.plugin.t, res.error)), 6000);
     }

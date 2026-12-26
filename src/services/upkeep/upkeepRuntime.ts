@@ -296,7 +296,11 @@ export class UpkeepController {
             const next = withoutProposal({ summary: s.upkeepLastRun, proposals: s.upkeepLastProposals.items }, done);
             s.upkeepLastRun = { ...s.upkeepLastRun, totals: next.summary.totals };
             s.upkeepLastProposals = { ...s.upkeepLastProposals, items: [...next.proposals] };
-            await this.plugin.saveSettings();
+            try {
+                await this.plugin.saveSettings();
+            } catch (e) {
+                logger.error('Upkeep', 'Could not save the upkeep result', e);
+            }
         }
     }
 
