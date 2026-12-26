@@ -358,6 +358,20 @@ export default class AIOrganiserPlugin extends Plugin {
         this.taxonomyGuardrailService = new TaxonomyGuardrailService(DEFAULT_SETTINGS.debugMode);
     }
 
+    /** Create missing config files and bring unedited standard ones up to date. */
+    private async prepareConfigFiles(): Promise<void> {
+        if (!(await this.configService.configFilesExist())) {
+            await this.configService.createDefaultConfigFiles();
+        }
+
+        // Also after a first creation: a file kept from before is checked like any other
+        if ((this.settings.personaSchemaVersion ?? 0) < CURRENT_PERSONA_SCHEMA_VERSION
+            && await this.configService.migratePersonaConfigFiles(this.settings.personaSchemaVersion ?? 0)) {
+            this.settings.personaSchemaVersion = CURRENT_PERSONA_SCHEMA_VERSION;
+            await this.saveSettings();
+        }
+    }
+
     public async loadSettings(): Promise<void> {
         const oldSettings = await this.loadData();
         const before = holdsRemoved(oldSettings) ? structuredClone(oldSettings) : null;
@@ -1348,21 +1362,11 @@ export default class AIOrganiserPlugin extends Plugin {
         const configFullPath = getConfigFolderFullPath(this.settings);
         this.configService.setConfigFolder(configFullPath);
 
-        // Create default config files if they don't exist
-        const configExists = await this.configService.configFilesExist();
-        if (!configExists) {
-            await this.configService.createDefaultConfigFiles();
-            // Fresh install — stamp current version so migration doesn't fire
-            this.settings.personaSchemaVersion = CURRENT_PERSONA_SCHEMA_VERSION;
-            await this.saveSettings();
-        }
-
-        // Migrate persona config files if schema version has been bumped
-        if ((this.settings.personaSchemaVersion ?? 0) < CURRENT_PERSONA_SCHEMA_VERSION) {
-            await this.configService.migratePersonaConfigFiles(this.settings.personaSchemaVersion ?? 0);
-            this.settings.personaSchemaVersion = CURRENT_PERSONA_SCHEMA_VERSION;
-            await this.saveSettings();
-        }
+        // Once the workspace is ready: before that the vault may not be indexed, and an existing
+        // config file looks missing.
+        this.app.workspace.onLayoutReady(() => {
+            void this.prepareConfigFiles().catch((e) => logger.warn('Config', `Config files not prepared: ${String(e)}`));
+        });
 
         // Initialize busy indicator status bar (desktop only)
         if (!Platform.isMobile) {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 /**
  * ConfigurationService tests (production-driven)
  * All assertions exercise the real service via mocked vault I/O.
@@ -12,6 +13,8 @@ import {
     DEFAULT_MINUTES_PERSONAS,
     CURRENT_PERSONA_SCHEMA_VERSION,
     personaVersionMarker,
+    personaFileFingerprint,
+    KNOWN_STANDARD_PERSONA_FILES,
 } from '../src/services/configurationService';
 
 describe('ConfigurationService', () => {
@@ -367,114 +370,131 @@ Be thorough.
             expect(created).toContain(paths.minutesPersonas);
         });
 
-        it('overwrites file when old version marker is present', async () => {
-            const oldMarker = personaVersionMarker(1);
-            const oldContent = `${oldMarker}\n# Old defaults`;
-            const modified: Array<{ path: string; content: string }> = [];
+        const oldStandard = readFileSync('tests/fixtures/summary-personas.v5.md', 'utf8');
 
-            // All three files exist with old marker
-            app.vault.getAbstractFileByPath = (path: string) => {
-                if (path.endsWith('-personas.md')) return createTFile(path);
-                return null;
-            };
-            app.vault.read = async () => oldContent;
-            app.vault.modify = async (file: any, content: string) => {
-                modified.push({ path: file.path, content });
-            };
+        const newStandard = (): string =>
+            (service as unknown as { generateSummaryPersonasFileContent(): string }).generateSummaryPersonasFileContent();
 
-            await service.migratePersonaConfigFiles(1);
-
-            expect(modified).toHaveLength(3);
-            // New content should have the current version marker
-            for (const { content } of modified) {
-                expect(content).toContain(personaVersionMarker(CURRENT_PERSONA_SCHEMA_VERSION));
-                expect(content).not.toContain(oldMarker);
-            }
-        });
-
-        it('backs up customised file before overwriting', async () => {
-            const customContent = '# My Custom Personas\n\nI edited this myself.';
-            const created: Array<{ path: string; content: string }> = [];
-            const modified: Array<{ path: string; content: string }> = [];
-
-            app.vault.getAbstractFileByPath = (path: string) => {
-                // Persona files exist but backup files do not
-                if (path.endsWith('-personas.md') && !path.includes('.v1-defaults')) {
-                    return createTFile(path);
-                }
-                return null;
-            };
-            app.vault.read = async () => customContent;
-            app.vault.create = async (path: string, content: string) => {
-                created.push({ path, content });
-                return createTFile(path);
-            };
-            app.vault.modify = async (file: any, content: string) => {
-                modified.push({ path: file.path, content });
-            };
-
-            await service.migratePersonaConfigFiles(1);
-
-            // Should create 3 backup files with old content
-            const backups = created.filter(c => c.path.includes('.v1-defaults'));
-            expect(backups).toHaveLength(3);
-            for (const backup of backups) {
-                expect(backup.content).toBe(customContent);
-            }
-
-            // Should overwrite the 3 originals with new defaults
-            expect(modified).toHaveLength(3);
-            for (const { content } of modified) {
-                expect(content).toContain(personaVersionMarker(CURRENT_PERSONA_SCHEMA_VERSION));
-            }
-        });
-
-        it('does not create backup if one already exists', async () => {
-            const customContent = '# Custom content without marker';
+        /** A vault holding only the summary file; returns what was written to it. */
+        async function migrateSummaryFile(content: string): Promise<{ written: string | null; created: string[] }> {
+            let written: string | null = null;
             const created: string[] = [];
-
-            app.vault.getAbstractFileByPath = (path: string) => {
-                // Both persona files AND backup files exist
-                if (path.endsWith('-personas.md') || path.includes('.v1-defaults')) {
-                    return createTFile(path);
-                }
-                return null;
+            app.vault.getAbstractFileByPath = (path: string) =>
+                path === paths.summaryPersonas ? createTFile(path) : null;
+            app.vault.read = async () => content;
+            app.vault.process = async (_file: any, fn: (data: string) => string) => {
+                const next = fn(content);
+                if (next !== content) written = next;
+                return next;
             };
-            app.vault.read = async () => customContent;
+            app.vault.modify = async () => { throw new Error('persona files are written with process'); };
+            app.vault.create = async (path: string) => { created.push(path); return createTFile(path); };
+            await service.migratePersonaConfigFiles(5);
+            return { written, created };
+        }
+
+        it('replaces a summary file that is exactly the old standard one', async () => {
+            const { written } = await migrateSummaryFile(oldStandard);
+            expect(written).toBe(newStandard());
+            expect(written).toContain('still remember it in a month');
+        });
+
+        it('sees through CRLF line ends, a BOM and end space', async () => {
+            const { written } = await migrateSummaryFile(`\uFEFF${oldStandard.replace(/\n/g, '\r\n')}\r\n`);
+            expect(written).toBe(newStandard());
+        });
+
+        it('never writes an edited file, though it still carries the old version marker', async () => {
+            const edited = oldStandard.replace('Act as an expert academic analyst', 'Act as my own analyst');
+            expect(edited).toContain(personaVersionMarker(5));
+            const { written, created } = await migrateSummaryFile(edited);
+            expect(written).toBeNull();
+            expect(created).not.toContain(paths.summaryPersonas);
+            expect(created.some(p => p.includes('-defaults'))).toBe(false);
+        });
+
+        it('never writes a file without a marker', async () => {
+            const { written } = await migrateSummaryFile('# My own personas');
+            expect(written).toBeNull();
+        });
+
+        it('keeps the file when it changed between the check and the write, and tries again later', async () => {
+            let seen = '';
+            app.vault.getAbstractFileByPath = (path: string) =>
+                path === paths.summaryPersonas ? createTFile(path) : null;
+            app.vault.read = async () => oldStandard;
+            app.vault.process = async (_file: any, fn: (data: string) => string) => (seen = fn('synced meanwhile'));
+            expect(await service.migratePersonaConfigFiles(5)).toBe(false);
+            expect(seen).toBe('synced meanwhile');
+        });
+
+        // Version 4 wrote the version 5 texts with its own marker and three backticks around each prompt.
+        const asVersion4 = (content: string): string =>
+            content.replace(/AI Organiser Persona Config v\d+/, 'AI Organiser Persona Config v4').replace(/````/g, '```');
+
+        it.each([
+            ['writingPersonas', 'generatePersonasFileContent'],
+            ['summaryPersonas', 'generateSummaryPersonasFileContent'],
+            ['minutesPersonas', 'generateMinutesPersonasFileContent'],
+        ] as const)('updates an unedited version 4 %s file when the saved version is already 5', async (key, generate) => {
+            const generator = service as unknown as Record<string, () => string>;
+            // Writing and minutes texts are as they were; the summary text of version 4 is the version 5 one
+            const old = asVersion4(key === 'summaryPersonas' ? oldStandard : generator[generate]());
+            expect(KNOWN_STANDARD_PERSONA_FILES[key]).toContain(await personaFileFingerprint(old));
+
+            let written = '';
+            app.vault.getAbstractFileByPath = (path: string) => (path === paths[key] ? createTFile(path) : null);
+            app.vault.read = async () => old;
+            app.vault.process = async (_file: any, fn: (data: string) => string) => (written = fn(old));
+            app.vault.create = async (path: string) => createTFile(path);
+            expect(await service.migratePersonaConfigFiles(5)).toBe(true);
+            expect(written).toBe(generator[generate]());
+        });
+
+        // Changing a default persona: bump the version, add the old file's fingerprint to
+        // KNOWN_STANDARD_PERSONA_FILES, then update the value below.
+        it('pins the standard files of the current version', async () => {
+            const generator = service as unknown as Record<string, () => string>;
+            const prints = await Promise.all(
+                ['generatePersonasFileContent', 'generateSummaryPersonasFileContent', 'generateMinutesPersonasFileContent']
+                    .map(name => personaFileFingerprint(generator[name]())),
+            );
+            expect({ version: CURRENT_PERSONA_SCHEMA_VERSION, prints }).toMatchInlineSnapshot(`
+              {
+                "prints": [
+                  "55c4c74cfab9a755405f9d26817591925685ef8e4d4acb686d234d77245bba0f",
+                  "c0f4c47dda64d28a8208099d13cc29ee44680d5087580784cf905ceb190aabd4",
+                  "95fc9be526574dce6415d7fe436fe536d710acf196daa3b8e1d913800b0a51eb",
+                ],
+                "version": 6,
+              }
+            `);
+            expect(KNOWN_STANDARD_PERSONA_FILES.summaryPersonas).toContain(await personaFileFingerprint(oldStandard));
+            expect(KNOWN_STANDARD_PERSONA_FILES.summaryPersonas).not.toContain(prints[1]);
+        });
+
+        it('reports a missing file it could not create, and still handles the other files', async () => {
+            const created: string[] = [];
+            app.vault.getAbstractFileByPath = () => null;
             app.vault.create = async (path: string) => {
+                if (path === paths.writingPersonas) throw new Error('read-only');
                 created.push(path);
                 return createTFile(path);
             };
-            app.vault.modify = async () => {};
 
-            await service.migratePersonaConfigFiles(1);
-
-            // No backup files should be created (they already exist)
-            const backups = created.filter(c => c.includes('.v1-defaults'));
-            expect(backups).toHaveLength(0);
+            expect(await service.migratePersonaConfigFiles(5)).toBe(false);
+            expect(created).toEqual([paths.summaryPersonas, paths.minutesPersonas]);
         });
 
-        it('continues migrating other files when one fails', async () => {
-            let callIndex = 0;
-            const modified: string[] = [];
+        it('reports a failure, and still handles the other files', async () => {
+            const created: string[] = [];
+            app.vault.getAbstractFileByPath = (path: string) =>
+                path === paths.writingPersonas ? createTFile(path) : null;
+            app.vault.read = async () => { throw new Error('disk error'); };
+            app.vault.create = async (path: string) => { created.push(path); return createTFile(path); };
 
-            app.vault.getAbstractFileByPath = (path: string) => {
-                if (path.endsWith('-personas.md')) return createTFile(path);
-                return null;
-            };
-            app.vault.read = async () => {
-                callIndex++;
-                if (callIndex === 1) throw new Error('disk error');
-                return personaVersionMarker(1) + '\n# Old defaults';
-            };
-            app.vault.modify = async (file: any) => {
-                modified.push(file.path);
-            };
-
-            await service.migratePersonaConfigFiles(1);
-
-            // First file fails, but the other two should still be migrated
-            expect(modified.length).toBeGreaterThanOrEqual(2);
+            expect(await service.migratePersonaConfigFiles(5)).toBe(false);
+            expect(created).toEqual([paths.summaryPersonas, paths.minutesPersonas]);
         });
     });
 });
