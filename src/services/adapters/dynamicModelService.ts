@@ -16,6 +16,7 @@
  * show a "live fetch failed — using cached/static" notice when appropriate.
  */
 
+import { ownAddress, withQuery } from './ownAddress';
 import { requestUrl } from 'obsidian';
 import type { AdapterType } from './index';
 import { logger } from '../../utils/logger';
@@ -40,7 +41,13 @@ interface CacheEntry {
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-const cache = new Map<AdapterType, CacheEntry>();
+const cache = new Map<string, CacheEntry>();
+
+/** A list belongs to the address it came from. */
+function keyOf(provider: AdapterType): string {
+    const own = provider === 'openai' || provider === 'claude' || provider === 'gemini' ? ownAddress(provider, '') : undefined;
+    return own ? `${provider} ${own}` : provider;
+}
 
 /** Test-only: reset the in-memory cache. */
 export function __resetDynamicModelCache(): void {
@@ -49,7 +56,7 @@ export function __resetDynamicModelCache(): void {
 
 /** Return cached entry (fresh or stale) without fetching. */
 export function getCachedModels(provider: AdapterType): LiveModelInfo[] | null {
-    return cache.get(provider)?.models ?? null;
+    return cache.get(keyOf(provider))?.models ?? null;
 }
 
 /**
@@ -62,7 +69,7 @@ export async function fetchLiveModels(provider: AdapterType, apiKey: string): Pr
         throw new Error(`No live-model fetcher registered for provider: ${provider}`);
     }
     const models = await fetcher(apiKey);
-    cache.set(provider, { models, fetchedAt: Date.now(), source: 'fresh' });
+    cache.set(keyOf(provider), { models, fetchedAt: Date.now(), source: 'fresh' });
     logger.debug('DynamicModels', `Fetched ${models.length} live models for ${provider}`);
     return models;
 }
@@ -80,7 +87,7 @@ export async function getLiveModels(
     apiKey: string,
     options?: { forceRefresh?: boolean },
 ): Promise<LiveModelInfo[]> {
-    const existing = cache.get(provider);
+    const existing = cache.get(keyOf(provider));
     const isFresh = existing && (Date.now() - existing.fetchedAt) < CACHE_TTL_MS;
 
     if (existing && isFresh && !options?.forceRefresh) {
@@ -106,7 +113,7 @@ type Fetcher = (apiKey: string) => Promise<LiveModelInfo[]>;
 
 const PROVIDER_FETCHERS: Partial<Record<AdapterType, Fetcher>> = {
     claude: fetchAnthropic,
-    openai: fetchOpenAICompat('https://api.openai.com/v1/models'),
+    openai: (apiKey) => fetchOpenAICompat(ownAddress('openai', '/models') ?? 'https://api.openai.com/v1/models')(apiKey),
     gemini: fetchGemini,
     groq: fetchOpenAICompat('https://api.groq.com/openai/v1/models'),
     deepseek: fetchOpenAICompat('https://api.deepseek.com/v1/models'),
@@ -118,7 +125,7 @@ const PROVIDER_FETCHERS: Partial<Record<AdapterType, Fetcher>> = {
 
 async function fetchAnthropic(apiKey: string): Promise<LiveModelInfo[]> {
     const response = await requestUrl({
-        url: 'https://api.anthropic.com/v1/models',
+        url: ownAddress('claude', '/v1/models') ?? 'https://api.anthropic.com/v1/models',
         method: 'GET',
         headers: {
             'x-api-key': apiKey,
@@ -160,7 +167,7 @@ function fetchOpenAICompat(url: string, opts?: { keyOptional?: boolean }): Fetch
 
 async function fetchGemini(apiKey: string): Promise<LiveModelInfo[]> {
     if (!apiKey) throw new Error('Gemini API key required');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const url = withQuery(ownAddress('gemini', '/models') ?? 'https://generativelanguage.googleapis.com/v1beta/models', `key=${encodeURIComponent(apiKey)}`);
     const response = await requestUrl({ url, method: 'GET', throw: false });
     if (response.status !== 200) {
         throw new Error(`Gemini /models returned ${response.status}: ${response.text.slice(0, 200)}`);

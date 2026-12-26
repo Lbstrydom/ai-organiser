@@ -15,6 +15,7 @@
  * (memory: feedback-always-use-latest-model-sentinels).
  */
 
+import { ownAddress } from '../adapters/ownAddress';
 import { parseClaudeModel } from '../adapters/modelCapabilities';
 import type { App, RequestUrlParam } from 'obsidian';
 import { abortableRequestUrl } from '../../utils/abortableRequestUrl';
@@ -124,7 +125,8 @@ class GeminiEnhancementProvider implements LlmEnhancementProvider {
         // Audit-code H10: pass API key in the `x-goog-api-key` header, NOT the URL
         // query string. Header-based secrets aren't captured in URL logs, error
         // telemetry, or proxy access logs. Google's official auth-via-header path.
-        const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent';
+        const call = '/models/gemini-flash-latest:generateContent';
+        const url = ownAddress('gemini', call) ?? `https://generativelanguage.googleapis.com/v1beta${call}`;
         const body = JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             generationConfig: {
@@ -222,7 +224,7 @@ async function resolveLatestHaiku(apiKey: string, signal?: AbortSignal): Promise
     try {
         resp = await abortableRequestUrl(
             {
-                url: 'https://api.anthropic.com/v1/models',
+                url: ownAddress('claude', '/v1/models') ?? 'https://api.anthropic.com/v1/models',
                 method: 'GET',
                 headers: {
                     'x-api-key': apiKey,
@@ -303,7 +305,7 @@ class HaikuEnhancementProvider implements LlmEnhancementProvider {
             ...claudeAlwaysThinkingParams(model, DEFAULT_MAX_OUTPUT_TOKENS),
         });
         const params: RequestUrlParam = {
-            url: 'https://api.anthropic.com/v1/messages',
+            url: ownAddress('claude', '/v1/messages') ?? 'https://api.anthropic.com/v1/messages',
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

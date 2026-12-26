@@ -4,6 +4,7 @@
  * Supports transcription and summarization with consistent interface
  */
 
+import { ownAddress, withQuery } from './adapters/ownAddress';
 import { requestUrl } from 'obsidian';
 import { logger } from '../utils/logger';
 import { isTruncatedResponse } from './adapters/truncation';
@@ -362,7 +363,8 @@ async function callGeminiWithVideo(
         }
     };
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const call = `/models/${model}:generateContent`;
+    const endpoint = withQuery(ownAddress('gemini', call) ?? `https://generativelanguage.googleapis.com/v1beta${call}`, `key=${apiKey}`);
 
     const timeoutPromise = new Promise<never>((_, reject) => {
         window.setTimeout(() => reject(new Error('Request timeout')), timeoutMs);
