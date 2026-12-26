@@ -18,6 +18,7 @@ import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
 import { notPeopleFile } from '../core/peopleFiles';
 import { getPluginManagedFolders } from '../core/settings';
+import { REPORT_FILE_NAME } from './upkeep/upkeepReport';
 import { isInsideOrEqual } from '../core/protectedPaths';
 
 export interface MigrationOptions {
@@ -330,7 +331,7 @@ export class MigrationService {
     private wholeVault(): TFile[] {
         const managed = getPluginManagedFolders(this.plugin.settings);
         return this.app.vault.getMarkdownFiles().filter((file) =>
-            notPeopleFile(file) && !/(^|\/)(AGENTS|CLAUDE)\.md$/i.test(file.path) && !managed.some((folder) => isInsideOrEqual(file.path, folder)));
+            notPeopleFile(file) && !/(^|\/)(AGENTS|CLAUDE)\.md$/i.test(file.path) && file.name !== REPORT_FILE_NAME && !managed.some((folder) => isInsideOrEqual(file.path, folder)));
     }
 
     /**

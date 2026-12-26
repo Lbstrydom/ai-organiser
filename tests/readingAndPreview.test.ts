@@ -21,4 +21,16 @@ describe('the preview of a search result', () => {
     it('leaves out the properties and what is hidden', () => {
         expect(previewText('---\ntags: a\n---\n%% private %%Soil <!-- aio:x -->order\n\nis due')).toBe('Soil order is due');
     });
+
+    it.each([
+        ['inside a comment', '%%\none\ntwo secret\n%%\nseen', 'two secret\n%%\nseen'],
+        ['inside an HTML comment', '<!--\none\ntwo secret\n-->\nseen', 'two secret\n-->\nseen'],
+        ['inside the properties', '---\na: 1\nb: secret\n---\nseen', 'b: secret\n---\nseen'],
+    ])('judges a piece that starts %s on the whole note', (_name, note, piece) => {
+        expect(previewText(note, piece)).toBe('seen');
+    });
+
+    it('shows the start of the note for a piece it cannot place', () => {
+        expect(previewText('%% secret %% seen', 'rewritten piece')).toBe('seen');
+    });
 });

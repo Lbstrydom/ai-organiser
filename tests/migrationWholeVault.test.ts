@@ -7,7 +7,7 @@ const file = (path: string) => Object.assign(new TFile(), { path, name: path.spl
 
 describe('add properties to all notes', () => {
     it('leaves the instruction files and the plugin\'s own files alone', () => {
-        const files = ['Notes/a.md', 'AGENTS.md', 'Sub/CLAUDE.md', 'AI-Organiser/Config/taxonomy.md', 'My agents.md'].map(file);
+        const files = ['Notes/a.md', 'AGENTS.md', 'Sub/CLAUDE.md', 'AI-Organiser/Config/taxonomy.md', 'Vault upkeep report.md', 'My agents.md'].map(file);
         const app = { vault: { getMarkdownFiles: () => files } };
         const service = new MigrationService(app as never, { settings: { ...DEFAULT_SETTINGS }, app } as never);
         const seen = (service as unknown as { wholeVault(): TFile[] }).wholeVault().map((f) => f.path);
