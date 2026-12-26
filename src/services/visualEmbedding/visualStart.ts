@@ -2,13 +2,13 @@
  * The start of picture search: which company was chosen, the test of its key, what would be sent, and the one
  * question before the first page picture leaves. The settings panel and the start of the plugin both come here.
  */
-import { Notice } from 'obsidian';
+import { Notice, type App, type EventRef } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { searchExcludedFolders } from '../../core/settings';
 import { isInsideOrEqual } from '../../core/protectedPaths';
 import { notPeopleFile } from '../../core/peopleFiles';
-import { confirmWithModal } from '../../ui/modals/ConfirmationModal';
+import { answerWithModal } from '../../ui/modals/ConfirmationModal';
 import { logger } from '../../utils/logger';
 import { askNow, askOf } from '../aiCheck';
 import { isUnclear } from '../aiFailure';
@@ -17,7 +17,7 @@ import { isAzureMode } from '../azure/endpointResolver';
 import { resolveEnable, isFeatureEnabled } from '../featureService';
 import { selectVisualBackend } from './visualBackendResolver';
 import type { CohereV4Config } from './cohereV4VisualEmbeddingService';
-import { embeddedPdfPaths } from './visualIndexService';
+import { embeddedPdfPaths, type VisualIndexService } from './visualIndexService';
 
 export type VisualCompany = 'cohere' | 'azure';
 
@@ -87,6 +87,21 @@ export async function testPagePictures(plugin: AIOrganiserPlugin): Promise<void>
     }
 }
 
+/**
+ * Read what is there, once Obsidian knows the files and their links: at once if the layout is ready, and once more
+ * when the links are next resolved, because at a start of Obsidian they may not be.
+ */
+export function backfillWhenLinked(app: App, service: Pick<VisualIndexService, 'backfillVault'>,
+    register: (ref: EventRef) => void, live: () => boolean): void {
+    const read = (): void => { if (live()) void service.backfillVault(); };
+    app.workspace.onLayoutReady(read);
+    const ref: EventRef = app.metadataCache.on('resolved', () => {
+        app.metadataCache.offref(ref);
+        read();
+    });
+    register(ref);
+}
+
 const asking = new WeakSet<AIOrganiserPlugin>();
 
 /** Say what would go where, and start only on Start. `again`: ask also after an earlier "Not now". */
@@ -107,8 +122,10 @@ export async function offerVisualStart(plugin: AIOrganiserPlugin, again = false)
             t.startBody.replace('{pdfs}', String(work.pdfs)).replace('{pages}', String(work.pages)).replace(/\{company\}/g, name),
             work.keptOut ? t.keptOut.replace('{pdfs}', String(work.keptOut)).replace('{folders}', work.folders.join(', ')) : '',
         ].filter(Boolean).join(' ');
-        const yes = already || await confirmWithModal(plugin, t.startTitle.replace('{company}', name), body, { confirm: t.startButton, cancel: t.notNowButton });
-        if (!yes) {
+        const answer = already ? 'yes' : await answerWithModal(plugin, t.startTitle.replace('{company}', name), body, { confirm: t.startButton, cancel: t.notNowButton });
+        // A window that closed by itself (Obsidian closing) is no answer: ask again next time.
+        if (answer === 'closed') return;
+        if (answer === 'no') {
             plugin.settings.visualSearchDeclined = company;
             await plugin.saveSettings();
             return;

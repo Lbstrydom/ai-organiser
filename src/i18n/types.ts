@@ -427,6 +427,9 @@ export interface Translations {
             statusNotStarted: string;
             statusTestFailed: string;
             statusReading: string;
+            pace: string;
+            statusPartly: string;
+            retryButton: string;
             statusPaused: string;
             statusLimit: string;
             statusKeyNotChosen: string;
