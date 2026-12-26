@@ -1,0 +1,45 @@
+/** Draws a text that is not in a note yet, so that it can be judged. Nothing in it is fetched, run or hidden: it may come from a web page. */
+import { MarkdownRenderer, type App, type Component } from 'obsidian';
+import { logger } from '../../utils/logger';
+import { listen } from '../utils/domUtils';
+
+/** Not seen by the reader, and enough to stop the sign before it from doing something. */
+const STOP = '\u200C';
+
+/** The text with everything that would act or disappear when it is drawn left standing as words. */
+export function harmless(text: string): string {
+    const shown = text
+        // Pictures and embedded notes are links: a picture would be fetched, and would tell its server that it was read
+        .replace(/!+\[/g, '[')
+        // No HTML, and no comment that is written but not shown
+        .replace(/</g, `<${STOP}`)
+        .replace(/%(?=%)/g, `%${STOP}`)
+        // Code is shown, not run: the blocks of other plugins, and their short forms in a line
+        .replace(/(`+|~{3,})([ \t]*)(?=[^\s`~])/g, `$1$2${STOP}`)
+        .replace(/(`\s+)(?=\$?=)/g, `$1${STOP}`)
+        // Definitions of links and footnotes are not drawn; a folded box is open
+        .replace(/^([ >\t]*\[[^\]\n]*\]):/gm, `$1${STOP}:`)
+        .replace(/^([ >\t]*>[ \t]*\[![^\]\n]+\])-/gm, '$1+');
+    // At the very beginning --- would open properties
+    return shown.startsWith('---') ? `\n${shown}` : shown;
+}
+
+/** Draw `text` in `el`; it goes away with `component`. A link to a web page can be opened, anything else in it does nothing. */
+export function drawDraft(app: App, component: Component, el: HTMLElement, text: string, path: string): void {
+    el.addClass('ai-organiser-draft', 'markdown-rendered');
+    component.register(listen(el, 'click', (e) => {
+        const link = (e.target as HTMLElement | null)?.closest?.('a');
+        if (!link || /^https?:\/\//i.test(link.getAttribute('href') ?? '')) return;
+        e.preventDefault();
+        e.stopPropagation();
+    }, { capture: true }));
+    void MarkdownRenderer.render(app, harmless(text), el, path, component).then(() => {
+        for (const box of Array.from(el.querySelectorAll('input'))) box.disabled = true;
+        // Where a link goes, before it is opened
+        for (const link of Array.from(el.querySelectorAll('a[href^="http"]'))) link.setAttribute('title', link.getAttribute('href') ?? '');
+    }).catch((e: unknown) => {
+        logger.warn('Integration', 'A preview could not be drawn', e);
+        el.empty();
+        el.createEl('pre', { text });
+    });
+}
