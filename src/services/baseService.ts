@@ -703,13 +703,9 @@ export abstract class BaseLLMService {
      * @throws Error with consistent format
      */
     protected handleError(error: unknown, operation: string): never {
-        if (error instanceof Error) {
-            if (error.name === 'AbortError') {
-                throw new Error(`Operation timed out: ${operation}`);
-            }
-            throw new Error(`${operation} failed: ${error.message}`);
-        }
-        throw new Error(`${operation} failed with unknown error`);
+        this.debugLog(`${operation} failed:`, error);
+        // Callers show this as it is, so it says what to do.
+        throw new Error(aiErrorText(error instanceof Error && error.name === 'AbortError' ? new Error('Request timed out') : error));
     }
 
     /**
