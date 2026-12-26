@@ -167,14 +167,15 @@ export class VaultModeHandler implements ChatModeHandler {
 
         const statusNotice = new Notice(t.searchingContext, 0);
         
-        // Use retrieveContext with folder scope support
+        // As it was asked: the person can choose another folder while the search runs.
+        const scope = this.folderScope;
         const context = await ragService.retrieveContext(
             query,
             undefined,
             {
                 maxChunks: ctx.plugin.settings.ragContextChunks || 5,
                 minSimilarity: 0.5,
-                folderScope: this.folderScope || undefined
+                folderScope: scope || undefined
             }
         );
         
@@ -183,12 +184,12 @@ export class VaultModeHandler implements ChatModeHandler {
         // A question can be answered by a page alone, with no note text found.
         const pages = context.items?.filter((item) => item.kind === 'attachment-page').length ?? 0;
         // A folder that gives next to nothing: offer the rest of the vault.
-        const little = !!this.folderScope && context.totalChunks + pages < 2;
-        if (little !== this.offerEntireVault) {
+        const little = !!scope && context.totalChunks + pages < 2;
+        if (scope === this.folderScope && little !== this.offerEntireVault) {
             this.offerEntireVault = little;
             this.rerenderContextPanel(ctx);
         }
-        const offer = little ? t.littleInFolder.replace('{folder}', this.folderScope ?? '') : undefined;
+        const offer = little ? t.littleInFolder.replace('{folder}', scope ?? '') : undefined;
         if (context.totalChunks > 0 || pages > 0) {
             this.notify(
                 t.foundChunks
@@ -199,8 +200,8 @@ export class VaultModeHandler implements ChatModeHandler {
             const historySection = history
                 ? `\n<conversation_history>\n${history}\n</conversation_history>\n`
                 : '';
-            const scopeNote = this.folderScope 
-                ? ` Results are limited to the "${this.folderScope}/" folder and its subfolders.`
+            const scopeNote = scope
+                ? ` Results are limited to the "${scope}/" folder and its subfolders.`
                 : '';
             const systemPrompt = `You are a helpful assistant that answers questions based on the user's personal knowledge vault.${scopeNote}${historySection}`;
             const { pictures, heldBack } = await foundPagePictures(ctx.fullPlugin, context.items);
