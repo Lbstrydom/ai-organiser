@@ -4102,9 +4102,11 @@
    ============================================ */
 
 .ai-organiser-multi-source-modal {
+    overflow-x: hidden;
     padding: 20px;
     width: 500px;
-    max-width: 95vw;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 .ai-organiser-multi-source-title {
@@ -4372,6 +4374,11 @@
 
 /* Button container */
 .ai-organiser-multi-source-buttons {
+    position: sticky;
+    bottom: 0;
+    background: var(--modal-background, var(--background-primary));
+    z-index: 2;
+    padding-bottom: 8px;
     border-top: 1px solid var(--background-modifier-border);
     padding-top: 16px;
     margin-top: 8px;
@@ -4479,6 +4486,12 @@
 
 .ai-organiser-minutes-col .setting-item {
     padding: 0;
+    flex-wrap: wrap;
+    row-gap: 4px;
+}
+
+.ai-organiser-minutes-col .setting-item-info {
+    flex: 1 0 100%;
 }
 
 .ai-organiser-minutes-textarea {
@@ -4605,10 +4618,16 @@
 }
 
 .ai-organiser-minutes-footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--modal-background, var(--background-primary));
+    z-index: 2;
     display: flex;
     justify-content: flex-end;
     gap: 8px;
     margin-top: 16px;
+    padding: 8px 0;
+    border-top: 1px solid var(--background-modifier-border);
 }
 
 @media (max-width: 700px) {
@@ -5071,22 +5090,6 @@
     color: var(--text-muted);
     font-size: 0.9em;
     padding: 8px 0;
-}
-
-/* Minutes modal record button */
-.ai-organiser-minutes-record-section {
-    margin: 8px 0;
-}
-
-.ai-organiser-minutes-record-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.ai-organiser-minutes-record-icon {
-    display: inline-flex;
-    align-items: center;
 }
 
 /* Multi-Source modal record button */
@@ -8573,33 +8576,6 @@
 }
 
 /* ── UX-03: Top-of-modal Record banner ─────────────────────────────── */
-
-.ai-organiser-minutes-record-banner {
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-2);
-    padding: var(--size-4-2) var(--size-4-3);
-    margin-bottom: var(--size-4-3);
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-m);
-}
-
-.ai-organiser-minutes-record-banner-icon {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    color: var(--text-accent);
-}
-
-.ai-organiser-minutes-record-banner-label {
-    flex: 1 1 auto;
-    color: var(--text-normal);
-}
-
-.ai-organiser-minutes-record-banner-btn {
-    flex: 0 0 auto;
-}
 
 /* ── UX-06: Editable digitisation preview tabs ─────────────────────── */
 

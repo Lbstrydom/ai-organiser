@@ -380,10 +380,6 @@ export class MinutesCreationModal extends Modal {
             await this.loadAvailableParticipantLists();
         }
 
-        // UX-03: top-of-modal Record affordance for users who opened the
-        // modal seconds before a meeting — bottom Record button stays put.
-        this.renderRecordBanner(contentEl);
-
         // Banner summarises whatever we detected — audio on any platform,
         // audio + docs on desktop.
         this.renderAutoDetectedBanner(contentEl);
@@ -414,9 +410,6 @@ export class MinutesCreationModal extends Modal {
         if (!Platform.isMobile) {
             this.renderDictionarySection(contentEl);
         }
-
-        // Record button renders on ALL platforms (mobile + desktop), even with zero detected audio
-        this.renderRecordButton(contentEl);
 
         this.renderParticipantsSection(contentEl);
         this.renderAdvancedSection(contentEl);
@@ -894,7 +887,7 @@ export class MinutesCreationModal extends Modal {
         this.cleanups.push(listen(cancelBtn, 'click', () => this.close()));
 
         const submitBtn = footer.createEl('button', {
-            text: t?.submitButton || 'Create Minutes',
+            text: t?.submitButton || 'Make the meeting note',
             cls: 'mod-cta ai-organiser-minutes-submit'
         });
         this.cleanups.push(listen(submitBtn, 'click', () => void this.handleSubmit()));
@@ -1568,49 +1561,8 @@ export class MinutesCreationModal extends Modal {
         }
     }
 
-    private renderRecordButton(containerEl: HTMLElement): void {
-        if (!isRecordingSupported()) return;
-        const t = this.plugin.t.recording;
-        const section = containerEl.createDiv({ cls: 'ai-organiser-minutes-record-section' });
-        const btn = section.createEl('button', {
-            text: t?.record || 'Record Audio',
-            cls: 'ai-organiser-minutes-record-btn mod-cta'
-        });
-        const iconSpan = btn.createSpan({ cls: 'ai-organiser-minutes-record-icon' });
-        setIcon(iconSpan, 'mic');
-        this.cleanups.push(listen(btn, 'click', () => this.openRecorder()));
-    }
-
     /**
-     * UX-03 top-of-modal Record affordance. Renders a compact "Ready to
-     * record now?" banner with a Record button so users opening the modal
-     * seconds before a meeting don't have to scroll past Audio / Documents /
-     * Transcript / Dictionary to find the bottom Record button.
-     */
-    private renderRecordBanner(containerEl: HTMLElement): void {
-        if (!isRecordingSupported()) return;
-        const tRec = this.plugin.t.recording;
-        const tMin = this.plugin.t.minutes;
-        const banner = containerEl.createDiv({ cls: 'ai-organiser-minutes-record-banner' });
-
-        const iconWrap = banner.createSpan({ cls: 'ai-organiser-minutes-record-banner-icon' });
-        setIcon(iconWrap, 'mic');
-
-        banner.createSpan({
-            text: tMin?.recordBannerLabel || 'Ready to record now?',
-            cls: 'ai-organiser-minutes-record-banner-label'
-        });
-
-        const btn = banner.createEl('button', {
-            text: tRec?.record || 'Record',
-            cls: 'mod-cta ai-organiser-minutes-record-banner-btn'
-        });
-        this.cleanups.push(listen(btn, 'click', () => this.openRecorder()));
-    }
-
-    /**
-     * Shared recorder-launch handler — used by both the top banner (UX-03)
-     * and the bottom Record button. Single source of truth for the recorder
+     * The one Record button (in the audio section) starts this: the recorder
      * config + transcript-merge callback.
      */
     private openRecorder(): void {

@@ -280,14 +280,13 @@ export class MultiSourceModal extends Modal {
         this.renderNoteSection();
 
         // Source sections — built from config map
-        let nonEmptyCount = 0;
         let emptyCount = 0;
         for (const type of SECTION_ORDER) {
             const cfg = this.sectionConfigs[type];
             const detected = cfg.getDetected();
             const manual = cfg.getManual();
             const isEmpty = detected.length === 0 && manual.length === 0;
-            if (isEmpty) emptyCount++; else nonEmptyCount++;
+            if (isEmpty) emptyCount++;
             this.renderSourceSection({
                 type,
                 title: cfg.title(),
@@ -298,11 +297,9 @@ export class MultiSourceModal extends Modal {
             });
         }
 
-        // Collapse initially-empty source cards behind a disclosure when at least one
-        // section already has content. Without this, a single-URL flow shows 5 dead
-        // source cards (YouTube/PDF/Office/Audio/Images) that push the CTA below the
-        // fold. Persona test (Maya) flagged this as P1 — 2026-04-19.
-        if (nonEmptyCount > 0 && emptyCount > 0) {
+        // A box for a source that is not there stays behind one button: the window shows the note, the style
+        // and what was found, and nothing to scroll past.
+        if (emptyCount > 0) {
             this.sectionsContainer.addClass('ai-organiser-multi-source-compact');
             // Leading ± symbols live in the UI layer, not the translation.
             // The Obsidian review bot flags them as sentence-case violations
@@ -349,12 +346,6 @@ export class MultiSourceModal extends Modal {
         const section = this.sectionsContainer.createDiv({
             cls: 'ai-organiser-multi-source-section ai-organiser-multi-source-section-note'
         });
-
-        // Section header
-        const header = section.createDiv({ cls: 'ai-organiser-multi-source-section-header' });
-        const iconEl = header.createSpan({ cls: 'ai-organiser-multi-source-section-icon' });
-        setIcon(iconEl, 'file-text');
-        header.createSpan({ text: t?.currentNote || 'Current Note', cls: 'ai-organiser-multi-source-section-title' });
 
         // Checkbox for including note
         const itemEl = section.createDiv({ cls: 'ai-organiser-multi-source-item' });
