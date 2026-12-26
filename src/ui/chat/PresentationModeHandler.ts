@@ -104,7 +104,7 @@ import { registerPresentationTarget, unregisterPresentationTarget } from './pres
 import { PresentationThemeResolver } from './presentation/presentationThemeResolver';
 import { PresentationExporter } from './presentation/presentationExporter';
 import { openSettingsSection } from '../../utils/noticeUtils';
-import { brandFileStamp, brandGuidelinesPath } from '../../services/export/brand/brandAssets';
+import { brandFileStamp } from '../../services/export/brand/brandAssets';
 import { resolveBrandRenderContext, type ResolvedBrandAssets, listDeckBrandIconNames, resolveDeckBrandIcons } from '../../services/export/brand/brandRenderContext';
 import { collectDeckIconPlacements } from '../../services/presentationIr/deckIconConcepts';
 import type { BrandIconSet } from '../../services/presentationIr/iconRegistry';

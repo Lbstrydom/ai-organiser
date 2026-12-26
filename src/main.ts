@@ -3026,6 +3026,8 @@ export default class AIOrganiserPlugin extends Plugin {
 
             // Format tags
             tags = TagUtils.formatTags(response.tags);
+            // Nothing came back: say what to do, not what the check missed
+            if (tags.length === 0) return { success: false, message: this.t.messages.noFittingTag };
 
             // Taxonomy guardrail: validate theme & discipline
             let taxonomy;
