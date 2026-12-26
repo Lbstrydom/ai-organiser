@@ -124,7 +124,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/utils/minutesUtils.ts': { count: 1, cls: 'output-root', reason: 'ensureFolderExists creates the output folder it was asked for' },
 
 	// ── Plugin data and configuration ───────────────────────────────────────────────────────
-	'src/services/configurationService.ts': { count: 6, cls: 'plugin-data', reason: 'config files under the plugin config folder' },
+	'src/services/configurationService.ts': { count: 4, cls: 'plugin-data', reason: 'config files under the plugin config folder' },
 	'src/services/dictionaryService.ts': { count: 4, cls: 'plugin-data', reason: 'dictionaries under the plugin config folder' },
 	'src/services/participantListService.ts': { count: 2, cls: 'plugin-data', reason: 'participant lists under the plugin folder or the minutes folder; its folder is made by ensureFolderExists' },
 	'src/services/notebooklm/registry.ts': { count: 3, cls: 'plugin-data', reason: 'registry file in the plugin data folder' },

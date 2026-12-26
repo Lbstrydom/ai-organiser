@@ -113,6 +113,9 @@ import { PresentationCanvasView } from './presentation/presentationCanvasView';
 import { PresentationRunController, type RunToken } from './presentation/presentationRunController';
 import { azureCapabilityModel, mainCapabilityModel } from '../../services/azure/azureModelSync';
 
+/** A search query is one line, but a model that thinks spends the same budget on it first. */
+const GROUNDER_OUTPUT_TOKENS = 4096;
+
 /** Bundled params for the runGenerate/runRefine helpers — keeps method
  *  signatures under the max-param lint threshold. */
 interface RunContext {
@@ -2063,7 +2066,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 description: context.description,
                 noteExcerpts: context.noteExcerpts,
             });
-            const res = await summarizeText(llmCtx, prompt, { signal, maxTokens: 200 });
+            const res = await summarizeText(llmCtx, prompt, { signal, maxTokens: GROUNDER_OUTPUT_TOKENS });
             if (!res.success || !res.content) return literalQuery;
             // Collapse to a single line and clamp — the prompt asks for a bare
             // query, but defend against a chatty model returning prose.

@@ -131,7 +131,7 @@ export async function summarizeTextStream(
 export async function sendMultimodal(
     context: LLMFacadeContext,
     parts: ContentPart[],
-    options?: { maxTokens?: number }
+    options?: { maxTokens?: number; timeoutMs?: number }
 ): Promise<LLMCallResult> {
     const { mode, provider } = getServiceType(context);
 
