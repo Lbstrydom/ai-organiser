@@ -1,12 +1,21 @@
-const NOTE_CONTENT_LIMIT = 8000;
+const NOTE_CONTENT_MAX = 100_000;
+
+/** How much of a note note-chat sends: a share of the model's room, the rest being for history and the answer. */
+export function noteChatLimit(roomChars: number): number {
+    return Math.min(NOTE_CONTENT_MAX, Math.max(0, Math.floor(roomChars * 0.6)));
+}
 
 export function buildNoteChatPrompt(
     question: string,
     noteContent: string,
     noteTitle: string,
-    conversationHistory: string
+    conversationHistory: string,
+    limit: number = NOTE_CONTENT_MAX
 ): string {
-    const trimmed = noteContent.slice(0, NOTE_CONTENT_LIMIT);
+    const left = noteContent.length - limit;
+    const trimmed = left > 0
+        ? `${noteContent.slice(0, limit)}\n\n[The note goes on for ${left} more characters that you were not given. If the answer may be there, say that you only saw the start of the note.]`
+        : noteContent;
     const historySection = conversationHistory
         ? `\n<conversation_history>\n${conversationHistory}\n</conversation_history>\n`
         : '';

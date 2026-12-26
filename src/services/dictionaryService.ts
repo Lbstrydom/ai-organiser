@@ -516,7 +516,7 @@ Return a valid JSON array with this structure:
 ]
 
 Example person entry:
-{"term": "Raul Kade", "category": "person", "definition": "CEO, Hamina LNG"}
+{"term": "Mira Example", "category": "person", "definition": "Plant manager, Example Foods"}
 
 Return ONLY the JSON array, no other text or explanation.
 </output_format>`;
