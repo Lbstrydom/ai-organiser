@@ -65,3 +65,16 @@ describe('the page an answer found, as a picture', () => {
         expect(rendered).toEqual([]);
     });
 });
+
+describe('a page from a folder kept out after it was read', () => {
+    it('sends neither its words nor its place', async () => {
+        const hit = { hostNotePath: 'Notes/a.md', pdfPath: 'Files/slides.pdf', page: 3, score: 0.9, pageText: 'secret words', sourceAttachment: page.sourceAttachment, renderRef: page.renderRef };
+        const store = { searchByContent: async () => [] };
+        const visual = { search: async () => ({ ok: true, value: [hit] }) };
+        const settings = { ...structuredClone(DEFAULT_SETTINGS), excludedFolders: ['Files'] };
+        const context = await new RAGService(store as never, settings, {} as never, visual as never).retrieveContext('which?');
+        expect(context.formattedContext).not.toContain('secret words');
+        expect(context.items ?? []).toEqual([]);
+        expect(context.sources).toEqual([]);
+    });
+});
