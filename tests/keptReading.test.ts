@@ -14,7 +14,7 @@ import { en } from '../src/i18n/en';
 import { FIXED } from '../src/core/fixedValues';
 import type { DetectedContent } from '../src/utils/embeddedContentDetector';
 import { entriesOf } from '../src/utils/keptSection';
-import type { ReadKept } from '../src/services/keptForLater/workInText';
+import { fitKept, isWhole, type ReadKept } from '../src/services/keptForLater/workInText';
 
 const PDF = { provider: 'gemini', apiKey: 'pdf-key', model: 'some-model' };
 const VAULT = ['report.pdf', 'talk.wav', 'pic.png', 'Sails.md'].map((p) => createTFile(p));
@@ -72,6 +72,19 @@ describe('reading kept things', () => {
     });
 });
 
+describe('what the links are', () => {
+    it('a page in a document is that document, and a heading that is a link is a source', async () => {
+        const [, ...things] = await read(plugin(), entriesOf('## Kept for later\n\nx\n\n### Source: P (2026-01-01)\n> From: [[report.pdf#page=3]]\n\n### [Article](https://a.example/y)\n\nMine.\n'));
+        expect(asked().map((i) => [i.type, i.resolvedFile?.path ?? i.url])).toEqual([['pdf', 'report.pdf'], ['web-link', 'https://a.example/y']]);
+        expect(things.map((o) => o.unread)).toEqual([[], []]);
+    });
+    it('one that was read only in part stays kept', async () => {
+        extract.mockImplementationOnce(async (items: DetectedContent[]) => ({ items: [{ source: items[0], content: 'the start', success: true, truncated: true }], textContent: [], binaryContent: [], errors: [] }));
+        const out = await read(plugin(), kept('https://a.example/x', 'https://b.example/z'));
+        expect(fitKept(out, 5000).sent.map(isWhole)).toEqual([false, true]);
+    });
+});
+
 describe('when something breaks', () => {
     it('one link: the others are still read', async () => {
         extract.mockRejectedValueOnce(new Error('socket'));
@@ -94,12 +107,13 @@ describe('when something breaks', () => {
 
 describe('with which company, and who agrees', () => {
     it('without their own keys: a video by its captions, a document as text', async () => {
-        const video = vi.spyOn(ContentExtractionService.prototype, 'setPdfExtractionConfig');
+        const pdf = vi.spyOn(ContentExtractionService.prototype, 'setPdfExtractionConfig');
         await read(plugin(), kept('https://youtu.be/dQw4w9WgXcQ ![[report.pdf]]'));
-        expect(video).toHaveBeenCalledWith(undefined);
+        expect(pdf).toHaveBeenCalledWith(undefined);
+        expect((extract.mock.contexts[0] as any).youtubeGeminiConfig).toBeUndefined();
         expect(extract.mock.calls.every((c: unknown[]) => c[2] === true)).toBe(true);
         expect(m.consent.mock.calls.map((c) => c[1])).toEqual(['claude']);
-        video.mockRestore();
+        pdf.mockRestore();
     });
     it('with keys: each is set up with its own, and each company is asked about once, before anything is opened', async () => {
         const pdf = vi.spyOn(ContentExtractionService.prototype, 'setPdfExtractionConfig'), audio = vi.spyOn(ContentExtractionService.prototype, 'setAudioTranscriptionConfig');

@@ -110,7 +110,8 @@ export function sourcesOfEntry(entry: KeptEntry): SourceReference[] {
     };
     // Written before with and without brackets around a file: what is no address is a file
     if (entry.link) add(entry.link, entry.title || entry.link, !isAddress(entry.link), entry.date ?? undefined);
-    const words = entry.text;
+    // A heading the person wrote can be the link itself
+    const words = `${entry.title ?? ''}\n${entry.text}`;
     // The person's words for a link are its title
     const titled = new Map<string, string>();
     for (const m of words.matchAll(/\[([^\]\n]*)\]\(<?(https?:\/\/[^\s<>]+)/g)) titled.set(sourceKey(trimAddress(m[2])), m[1].trim());

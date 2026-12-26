@@ -299,8 +299,10 @@ function classifyInternalFile(
     currentFile?: TFile
 ): DetectedContent {
     // Try to resolve the file
-    const resolvedFile = app.metadataCache.getFirstLinkpathDest(filePath, currentFile?.path || '');
-    const lowerPath = filePath.toLowerCase();
+    // "Report.pdf#page=3" is that file
+    const path = filePath.split('#')[0].trim() || filePath;
+    const resolvedFile = app.metadataCache.getFirstLinkpathDest(path, currentFile?.path || '');
+    const lowerPath = path.toLowerCase();
 
     // Determine type based on extension
     let type: EmbeddedContentType = 'internal-link';

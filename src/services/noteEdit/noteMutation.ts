@@ -15,6 +15,7 @@ import { standaloneBlock } from '../../utils/blockInsert';
 import { addressSource, formatPendingContent, formatSourceReference, sourcesOfEntry, stripTrailingSections, type PendingSource, type SourceReference } from '../../utils/noteStructure';
 import { addBelow, dropEmptyOwn, entriesOf, mainEnd, putInto, sectionText, takeOut, withNextStep } from '../../utils/keptSection';
 import { findAppendSectionOffset } from '../../utils/editorUtils';
+import { eolOf } from '../../utils/smallHelpers';
 import { removeProcessedSources } from '../../utils/sourceDetection';
 import type { ApplyOutcome } from './noteWritePort';
 import type { EditSnapshot } from './applyNoteEdit';
@@ -92,29 +93,17 @@ export function quickPeekText(content: string, section: string): string {
 
 /**
  * Insert `addition` before the earliest trailing structural section (References /
- * "Kept for later"), or at end of document. Mirrors the multi-source translate
- * append logic exactly (including the `\n---\n` horizontal-rule lookback).
+ * "Kept for later") and its divider, or at end of document.
  */
 export function insertBeforeTrailingSectionsText(content: string, addition: string): string {
-    return spliceText(content, trailingSectionsOffset(content), addition, false);
-}
-
-/** The offset `insertBeforeTrailingSectionsText` inserts at. */
-function trailingSectionsOffset(content: string): number {
-    let insertIndex = findAppendSectionOffset(content);
-
-    const hrBeforeRef = content.lastIndexOf('\n---\n', insertIndex);
-    if (hrBeforeRef > -1 && insertIndex - hrBeforeRef < 10) {
-        insertIndex = hrBeforeRef;
-    }
-
-    return insertIndex;
+    return spliceText(content, findAppendSectionOffset(content), addition, false);
 }
 
 /** Splice `text` in at `offset`; `block` pads it to stand alone (see `standaloneBlock`). */
 function spliceText(content: string, offset: number, text: string, block: boolean): string {
-    if (!block) return content.slice(0, offset) + text + content.slice(offset);
-    const fitted = standaloneBlock(content, offset, offset, text);
+    const own = text.replace(/\r?\n/g, eolOf(content));
+    if (!block) return content.slice(0, offset) + own + content.slice(offset);
+    const fitted = standaloneBlock(content, offset, offset, own);
     if (!fitted) return content;
     return content.slice(0, fitted.from) + fitted.text + content.slice(fitted.to);
 }
@@ -146,7 +135,7 @@ export function insertAtAnchorText(
     // CODE (not UI copy); the UI layer (applyNoteEdit) translates it.
     if (idx === -1 || idx !== lastIdx) {
         return ok({
-            content: spliceText(content, trailingSectionsOffset(content), text, block),
+            content: spliceText(content, findAppendSectionOffset(content), text, block),
             info: 'degraded-append',
         });
     }
@@ -198,7 +187,7 @@ export class NoteMutation {
 
     /** Append a section before the trailing structural sections (or at end), standing alone: the note may end without a line break. */
     appendSection(section: string): this {
-        this.steps.push((c) => ok({ content: spliceText(c, trailingSectionsOffset(c), section, true) }));
+        this.steps.push((c) => ok({ content: spliceText(c, findAppendSectionOffset(c), section, true) }));
         return this;
     }
 

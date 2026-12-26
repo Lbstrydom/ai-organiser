@@ -6,6 +6,7 @@
 
 import { requestUrl } from 'obsidian';
 import { logger } from '../utils/logger';
+import { isTruncatedResponse } from './adapters/truncation';
 import { aiFailureOf, type AiFailure } from './aiFailure';
 import { heard, type AiUse } from './aiHeard';
 import { resolveForProvider } from './specialistModelResolver';
@@ -54,6 +55,8 @@ export interface YouTubeGeminiResult {
     error?: string;
     /** The kind of a failure, only for a test. */
     failure?: AiFailure;
+    /** The answer stopped because it ran out of room. */
+    truncated?: boolean;
 }
 
 /**
@@ -337,7 +340,7 @@ async function callGeminiWithVideo(
     timeoutMs: number,
     /** Hears whether it answered. */
     tell: (failure: AiFailure | null) => void
-): Promise<{ success: boolean; content?: string; error?: string; unseen?: boolean }> {
+): Promise<{ success: boolean; content?: string; error?: string; unseen?: boolean; truncated: boolean }> {
     const requestBody = {
         contents: [
             {
@@ -408,7 +411,7 @@ async function callGeminiWithVideo(
     // What was made up says nothing about the job.
     if (!unseen) tell(null);
 
-    return { success: true, content, unseen };
+    return { success: true, content, unseen, truncated: isTruncatedResponse(data) };
 }
 
 // ============================================================================
@@ -520,6 +523,7 @@ export async function processYouTubeWithGemini(
                 transcript: formatTranscript(segments),
                 segments,
                 videoInfo,
+                ...(geminiResult.truncated ? { truncated: true } : {}),
             };
         } else {
             // Summarize mode

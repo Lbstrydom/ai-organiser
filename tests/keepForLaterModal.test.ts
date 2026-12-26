@@ -196,6 +196,8 @@ it('while it is written nothing more can be typed or chosen, and a note that can
     await settle();
     const content = document.querySelector('textarea')!.parentElement!;
     expect(content.hasAttribute('inert')).toBe(true);
+    button(en.modals.cancel).click(); // the window waits for the answer
+    expect(document.querySelector('textarea')).not.toBeNull();
     go();
     await settle();
     expect(content.hasAttribute('inert')).toBe(false);

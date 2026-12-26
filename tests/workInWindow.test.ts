@@ -2,13 +2,13 @@
 /** "Work in what I kept" from the command to the note: choose, read, ask, look, write. Invented notes; the AI and the web are played. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const at = vi.hoisted(() => ({ notices: [] as string[], prompts: [] as string[], answer: '' as string | (() => Promise<string>), dead: [] as string[], opened: [] as string[], room: 100000, progress: [] as { abortController: AbortController }[], marked: vi.fn(async () => true) }));
+const at = vi.hoisted(() => ({ notices: [] as string[], prompts: [] as string[], cut: false, answer: '' as string | (() => Promise<string>), dead: [] as string[], opened: [] as string[], room: 100000, progress: [] as { abortController: AbortController }[], marked: vi.fn(async () => true) }));
 vi.mock('obsidian', async () => {
     const real = await import('./mocks/obsidian');
     const { domObsidian, DomSetting } = await import('./helpers/domObsidian');
     return { ...domObsidian(real), Setting: DomSetting, Notice: class { constructor(t: string) { at.notices.push(t); } } };
 });
-vi.mock('../src/services/llmFacade', async (real) => ({ ...(await real<object>()), summarizeText: async (_c: unknown, prompt: string) => { at.prompts.push(prompt); const content = typeof at.answer === 'string' ? at.answer : await at.answer(); return content ? { success: true, content } : { success: false, error: 'The AI did not answer' }; } }));
+vi.mock('../src/services/llmFacade', async (real) => ({ ...(await real<object>()), summarizeText: async (_c: unknown, prompt: string) => { at.prompts.push(prompt); const content = typeof at.answer === 'string' ? at.answer : await at.answer(); return content ? { success: true, content, truncated: at.cut } : { success: false, error: 'The AI did not answer' }; } }));
 vi.mock('../src/services/progress', () => ({ withProgressResult: async (o: { abortController: AbortController }, work: (r: unknown) => Promise<{ ok: boolean; error?: string }>) => { at.progress.push(o); const r = await work({ setPhase: () => undefined }); if (!r.ok && r.error !== 'cancelled') at.notices.push(r.error!); return r; } }));
 vi.mock('../src/services/privacyNotice', () => ({ ensurePrivacyConsent: async () => true }));
 vi.mock('../src/services/apiKeyHelpers', () => ({ getYouTubeGeminiApiKey: async () => null, getAudioTranscriptionApiKey: async () => null, getAuditProviderConfig: async () => null }));
@@ -72,7 +72,7 @@ async function desk(note = NOTE) {
     await settle();
     return { ...d, note: () => d.disk.get('asked.md')! };
 }
-beforeEach(() => { document.body.replaceChildren(); Object.assign(at, { notices: [], prompts: [], answer: THREE, dead: [], opened: [], room: 100000, progress: [] }); at.marked.mockClear(); });
+beforeEach(() => { document.body.replaceChildren(); Object.assign(at, { notices: [], prompts: [], cut: false, answer: THREE, dead: [], opened: [], room: 100000, progress: [] }); at.marked.mockClear(); });
 
 describe('before anything is sent', () => {
     it('shows every kept thing with its own tick and its whole text, and says to whom it goes', async () => {
@@ -167,6 +167,12 @@ describe('two worked in, a third refused', () => {
         field.value = 'How much oil?'; field.dispatchEvent(new Event('input'));
         await press(t.add);
         expect(entriesOf(d.note())).toMatchObject([{ title: 'Question about Oak', text: 'How much oil?', link: 'https://a.example/oak' }]);
+    });
+    it('a contradiction whose sentence was not found still says that it is one', async () => {
+        at.answer = JSON.stringify({ additions: [add(2, 'invented words', 'Steel lasts longer.', true)] });
+        await desk();
+        await press(t.start);
+        expect(part('The Yard').textContent).toContain(`${t.saysOtherThanYou} ${t.atEnd}`);
     });
     it('all refused and nothing asked: says so, writes nothing', async () => {
         const d = await desk();
@@ -288,6 +294,18 @@ describe('meanwhile', () => {
         expect(at.notices).toEqual(['The AI did not answer']);
         expect(ticks().map((b) => b.checked)).toEqual([false, true, true]);
         expect(d.note()).toBe(NOTE);
+    });
+});
+
+describe('an answer that stopped halfway', () => {
+    it.each(['add', 'append', 'cursor', 'callout', 'merge'])('%s: nothing is written, nothing leaves, and the choices come back', async (where) => {
+        const d = await desk();
+        if (where !== 'add') place(where);
+        at.cut = true;
+        await press(t.start);
+        expect(at.notices).toEqual([t.answerCut]);
+        expect(d.note()).toBe(NOTE);
+        expect(ticks()).toHaveLength(3);
     });
 });
 

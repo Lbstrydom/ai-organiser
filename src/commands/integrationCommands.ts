@@ -41,6 +41,11 @@ function noteInFront(plugin: AIOrganiserPlugin, view: { file: TFile | null; edit
     return holdNote(plugin.app, view) ?? (front?.extension === 'md' && notPeopleFile(front) ? noteOfFile(front) : null);
 }
 
+const failed = (plugin: AIOrganiserPlugin) => (e: unknown): void => {
+    logger.error('Integration', 'Working in stopped', e);
+    new Notice(plugin.t.oneDriveLink.unexpectedErrorNotice, 6000);
+};
+
 export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
     plugin.addCommand({
         id: 'add-to-pending-integration',
@@ -49,7 +54,7 @@ export function registerIntegrationCommands(plugin: AIOrganiserPlugin): void {
         callback: () => keepForLater(plugin)
     });
     // The former ids stay registered, so a hotkey on one still works; they are not offered beside the one that took their place
-    const work: Record<string, () => void> = { 'add-to-pending-integration': () => keepForLater(plugin), 'integrate-pending-content': () => { void workInWhatIKept(plugin); } };
+    const work: Record<string, () => void> = { 'add-to-pending-integration': () => keepForLater(plugin), 'integrate-pending-content': () => { workInWhatIKept(plugin).catch(failed(plugin)); } };
     for (const [id, now] of Object.entries(REPLACED_IDS)) {
         plugin.addCommand({ id, name: actionName(plugin.t, now), checkCallback: (checking) => { if (!checking) work[now](); return !checking; } });
     }
@@ -87,7 +92,7 @@ async function choose(plugin: AIOrganiserPlugin, into: NoteTarget): Promise<void
     const ask = (choice: WorkInChoice): void => new WorkInModal(plugin, entries, personas, choice, {
         keep: () => new KeepForLaterModal(plugin, into).open(),
         // What was chosen is still there when it did not work
-        go: (chosen) => { void run(plugin, into, entries, chosen).then((done) => (done === 'changed' ? choose(plugin, into) : done || ask(chosen))); },
+        go: (chosen) => { void run(plugin, into, entries, chosen).then((done) => (done === 'changed' ? choose(plugin, into) : done || ask(chosen))).catch(failed(plugin)); },
     }).open();
     ask({ off: new Set(), placement: 'add', format: DEFAULT_FORMAT_STRATEGY, detail: DEFAULT_DETAIL_STRATEGY, persona, tags: false });
 }
@@ -144,6 +149,8 @@ async function propose(plugin: AIOrganiserPlugin, file: TFile, note: string, cho
         const response = await summarizeText(pluginContext(plugin), promptOf(sent.map((s) => ({ title: thingTitle(s.entry), text: s.text }))), { signal });
         // An answer that comes after Cancel is thrown away
         if (signal.aborted) return err('cancelled');
+        // Half an answer would stand in the note as if it were all, and take out what was kept
+        if (response.truncated) return err(t.answerCut);
         if (!response.success || !response.content?.trim()) return err(response.error || plugin.t.messages.noResponseFromLlm);
         const additions = placement === 'add' ? parseAdditions(response.content, sent.length, note) : null;
         return ok({ sent, tooLong, notRead, answer: additions ? { kind: 'additions', additions } : { kind: 'text', text: response.content.trim() } });

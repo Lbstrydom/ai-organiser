@@ -45,10 +45,10 @@ export function replaceSelectionWithBlock(editor: Editor, content: string): bool
 }
 
 /**
- * Pure SSOT for the append-as-new-sections insert point: the offset of the line break before the heading of the note's own sections at the end
+ * Pure SSOT for the append-as-new-sections insert point: the offset of the line break before the note's own sections at the end, their divider included
  * (References, "Kept for later"), or the end of the document when there are none. Which sections those are: `mainEnd`.
  */
 export function findAppendSectionOffset(fullText: string): number {
     const end = mainEnd(fullText);
-    return end ? Math.max(0, end.heading - 1) : fullText.length;
+    return end ? end.at - (/\r?\n$/.exec(fullText.slice(0, end.at))?.[0].length ?? 0) : fullText.length;
 }

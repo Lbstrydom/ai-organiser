@@ -28,6 +28,7 @@ import { preprocessNoteForNotebookLM, PREPROCESSOR_VERSION } from './textPreproc
 import { formatBytes, resolveOutputName } from './notebooklmUtils';
 import { detectEmbeddedContent } from '../../utils/embeddedContentDetector';
 import { toModelText } from '../../utils/excalidrawContent';
+import { withoutKept } from '../../utils/keptSection';
 import { extractTagsFromCache } from '../../utils/tagUtils';
 import { logger } from '../../utils/logger';
 
@@ -619,7 +620,7 @@ export class SourcePackService {
         for (const file of files) {
             try {
                 const content = await this.app.vault.read(file);
-                const detected = detectEmbeddedContent(this.app, content, file);
+                const detected = detectEmbeddedContent(this.app, withoutKept(content), file);
                 for (const item of detected.items) {
                     if (item.type === 'document' || item.type === 'pdf') {
                         all.push({

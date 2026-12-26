@@ -54,17 +54,21 @@ function withLevels(lines: readonly RawLine[]): Line[] {
     /** For each line the next one that is not blank. */
     const nextFilled: (Line | undefined)[] = [];
     for (let i = out.length - 1, next: Line | undefined; i >= 0; i--) { nextFilled[i] = next; if (!blank(out[i])) next = out[i]; }
+    /** The underline of the last heading: the next one starts below it. */
+    let used = -1;
     out.forEach((l, i) => {
         const under = l.code ? undefined : /^ {0,3}(?:(=+)|-+)\s*$/.exec(l.text);
         if (!under) return;
         let first = i;
-        while (first > 0 && !blank(out[first - 1]) && !out[first - 1].code && out[first - 1].level === 0 && !isDivider(out[first - 1])) first--;
-        if (first === i || /^\s*(?:[-*+>|]|\d{1,9}[.)]\s)|^ {4}/.test(out[first].text)) return;
+        while (first - 1 > used && !blank(out[first - 1]) && !out[first - 1].code && out[first - 1].level === 0 && !isDivider(out[first - 1])) first--;
+        // Below a list, a quote or a table --- is a divider, also when words stand right above them
+        if (first === i || /^ {4}/.test(out[first].text) || out.slice(first, i).some((above) => /^\s*(?:[-*+](?:\s|$)|[>|]|\d{1,9}[.)]\s)/.test(above.text))) return;
         if (!under[1]) {
             const next = nextFilled[i];
             if (next && kindOf(next)) return;
         }
         out[first] = { ...out[first], level: under[1] ? 1 : 2, span: i - first + 1 };
+        used = i;
     });
     return out;
 }

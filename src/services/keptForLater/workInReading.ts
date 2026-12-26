@@ -14,6 +14,7 @@ import { getPdfProviderConfig } from '../pdfTranslationService';
 import { ensurePrivacyConsent } from '../privacyNotice';
 import type { ReadKept, UnreadReason } from './workInText';
 
+type Got = { readonly text: string; readonly partly: boolean } | null;
 interface Target { readonly source: SourceReference; readonly item: DetectedContent }
 
 /** The links to read of one thing: its sources, and notes only when it is nothing but links. A note that is named in passing is not sent. */
@@ -77,11 +78,11 @@ async function readAll(plugin: AIOrganiserPlugin, entries: readonly KeptEntry[],
     const total = targets.reduce((n, of) => n + of.length, 0);
     let current = 0;
     /** What was read already, for a link that stands in more than one thing. */
-    const known = new Map<string, Promise<string | null>>();
-    const textBehind = async (item: DetectedContent): Promise<string | null> => {
+    const known = new Map<string, Promise<Got>>();
+    const textBehind = async (item: DetectedContent): Promise<Got> => {
         try {
             const { items: [got] } = await reader.extractContent([item], undefined, !pdf);
-            if (got?.success && got.content.trim() && !got.base64) return got.content.trim();
+            if (got?.success && got.content.trim() && !got.base64) return { text: got.content.trim(), partly: got.truncated === true };
             logger.warn('KeptForLater', `Could not read ${item.type}`, got?.error);
         } catch (e) {
             logger.warn('KeptForLater', `Could not read ${item.type}`, e);
@@ -90,6 +91,7 @@ async function readAll(plugin: AIOrganiserPlugin, entries: readonly KeptEntry[],
     };
     const out: ReadKept[] = [];
     for (const [i, entry] of entries.entries()) {
+        let partly = false;
         const parts: string[] = [], read: SourceReference[] = [], unread: { name: string; reason: UnreadReason }[] = [];
         for (const { source, item } of targets[i]) {
             if (signal?.aborted) return err('cancelled');
@@ -98,13 +100,14 @@ async function readAll(plugin: AIOrganiserPlugin, entries: readonly KeptEntry[],
                 unread.push({ name: item.displayName, reason: item.type === 'image' ? 'picture' : 'audio-key' });
                 continue;
             }
-            const text = await (known.get(item.url) ?? known.set(item.url, textBehind(item)).get(item.url)!);
-            if (text === null) { unread.push({ name: item.displayName, reason: reasonOf(item) }); continue; }
-            parts.push(`Text of ${item.displayName}:\n${text}`);
+            const got = await (known.get(item.url) ?? known.set(item.url, textBehind(item)).get(item.url)!);
+            if (got === null) { unread.push({ name: item.displayName, reason: reasonOf(item) }); continue; }
+            parts.push(`Text of ${item.displayName}:\n${got.text}`);
+            partly ||= got.partly;
             read.push(source);
         }
         const own = wordsOf(entry) ? entry.text : targets[i].length ? '' : entry.title ?? entry.text;
-        out.push({ entry, text: [own, ...parts].filter(Boolean).join('\n\n'), read, unread });
+        out.push({ entry, text: [own, ...parts].filter(Boolean).join('\n\n'), read, unread, partly });
     }
     return signal?.aborted ? err('cancelled') : ok(out);
 }

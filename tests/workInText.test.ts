@@ -93,6 +93,13 @@ describe('what is sent', () => {
         expect(additionText({ item: 0, after: null, text: 'Steel.', contradicts: true }, typed, '{source} says something else')).toBe('> [!warning] \u201cSteel lasts, says the yard\u201d says something else\n> Steel.');
         expect(thingTitle(entry('Added 02:29 AM', 'x', 'https://a.example/x'))).toBe('Added 02:29 AM');
     });
+    it('asks for no headings in any form, and says nothing about a number of additions', () => {
+        for (const format of ['prose', 'bullets', 'tasks', 'table'] as const) {
+            const prompt = buildWorkInPrompt('Mine', [{ title: 'A', text: 'x' }], { format, detail: 'full' });
+            expect(prompt.match(/heading/g), format).toHaveLength(1);
+            expect(prompt).not.toContain('at most');
+        }
+    });
     it('a thing without a title is called by its first words', () => {
         expect(thingTitle({ raw: '', title: null, text: '- **Ask** Anna\nabout it', link: null, date: null })).toBe('**Ask** Anna about it');
         expect(thingTitle({ raw: '', title: null, text: 'word '.repeat(50), link: null, date: null })).toHaveLength(80);

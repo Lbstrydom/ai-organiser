@@ -23,7 +23,7 @@ const THROUGH = [
 ];
 /** Readers that shape the text themselves and call the cut for kept things on it. */
 const WITHOUT_KEPT = [
-    'src/services/agentIndex/agentIndexService.ts', 'src/services/export/exportService.ts', 'src/services/filing/aiFolderSuggest.ts', 'src/services/prompts/sweepPrompts.ts',
+    'src/services/agentIndex/agentIndexService.ts', 'src/services/export/exportService.ts', 'src/services/filing/aiFolderSuggest.ts', 'src/services/notebooklm/sourcePackService.ts', 'src/services/prompts/sweepPrompts.ts',
     'src/services/vector/vectorStoreService.ts', 'src/utils/excalidrawContent.ts',
 ];
 /** Text that is written back to the note: the property stays, because the note is its own. */

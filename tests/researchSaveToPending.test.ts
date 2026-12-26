@@ -3,6 +3,7 @@ import { ResearchModeHandler } from '../src/ui/chat/ResearchModeHandler';
 import { holdNote } from '../src/services/noteEdit/applyNoteEdit';
 import { getTodayDate } from '../src/utils/noteStructure';
 import { mockNotices, clearMockNotices } from './mocks/obsidian';
+import { en } from '../src/i18n/en';
 import { oneTab } from './helpers/oneTab';
 
 type Harness = {
@@ -38,11 +39,11 @@ describe('ResearchModeHandler.actionSaveToPending', () => {
         const doc = '# T\n\n## Pending\n\nAsk about the date.\n';
         expect((await run(doc, ['https://a.example'])).asked.startsWith(doc)).toBe(true);
     });
-    it('writes nothing and reports nothing when there is nothing new', async () => {
+    it('writes nothing when there is nothing new, and says that they are kept already', async () => {
         const doc = `# T\n\n## Kept for later\n\n${entry('https://a.example')}\n`;
         for (const urls of [[], ['https://a.example']]) {
             expect((await run(doc, urls)).asked).toBe(doc);
-            expect(mockNotices).toEqual([]);
+            expect(mockNotices).toEqual(urls.length ? [en.modals.unifiedChat.alreadyKept] : []);
         }
     });
     it('writes in the note the window was opened in, and names it when another note is open by then', async () => {

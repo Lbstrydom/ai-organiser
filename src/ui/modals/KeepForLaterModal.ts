@@ -108,6 +108,9 @@ export class KeepForLaterModal extends Modal {
         });
     }
 
+    /** Not while it writes: a text that could not be written must still be here. */
+    close(): void { if (!this.busy) super.close(); }
+
     private async save(): Promise<void> {
         const { plugin, into } = this;
         const t = plugin.t.modals.keepForLater;
@@ -125,6 +128,7 @@ export class KeepForLaterModal extends Modal {
             const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             const { shown } = this;
             const done = await writeSteps(plugin, into, (m) => (asStep ? m.nextStep(text, shown) : m.addPending(sourceOfTyped(text, plugin.t.messages.addedTimestamp.replace('{time}', time)))));
+            this.busy = false;
             if (done.ok) {
                 new Notice((asStep ? t.savedTop : t.saved).replace('{note}', () => into.file.basename), 4000);
                 this.close();

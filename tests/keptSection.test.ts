@@ -1,6 +1,6 @@
 /** The sections the plugin keeps at the end of a note: found, filled, emptied and left out, with every other byte as it was. */
 import { describe, expect, it } from 'vitest';
-import { asEntryBody, balanced, dropEmptyOwn, entriesOf, mainEnd, nextStepOf, putInto, sectionsOf, takeOut, withNextStep, withoutKept } from '../src/utils/keptSection';
+import { asEntryBody, balanced, dropEmptyOwn, entriesOf, mainEnd, nextStepOf, putInto, sectionText, sectionsOf, takeOut, withNextStep, withoutKept } from '../src/utils/keptSection';
 import { extractSourcesFromPending, formatPendingContent, stripTrailingSections } from '../src/utils/noteStructure';
 import { addPendingText, addReferenceText, mainContentText, NoteMutation, replaceMainContentText } from '../src/services/noteEdit/noteMutation';
 
@@ -213,4 +213,19 @@ it('two addresses that differ in capitals after the first slash are two sources;
     const links = (kept: string) => extractSourcesFromPending(kept).map((s) => s.link);
     expect(links('https://a.example/Report and https://a.example/report and https://A.example/report')).toEqual(['https://a.example/Report', 'https://a.example/report']);
     expect(links('![[Plan.pdf]] ![[plan.pdf]]')).toEqual(['Plan.pdf']);
+});
+
+describe('underlines', () => {
+    it.each([['- one\n- two'], ['> said'], ['| a | b |\n|---|---|\n| c | d |'], ['1. one']])('--- below %j is a divider, also with words above it', (block) => {
+        for (const eol of ['\n', '\r\n']) {
+            const words = `Notes:\n${block}\n---\nmore`;
+            const note = `Mine.\n\n## Kept for later\n\n${words}\n`.replace(/\n/g, eol);
+            expect(asEntryBody(words)).toBe(words);
+            expect(sectionText(note, 'kept').replace(/\r/g, '')).toBe(words);
+        }
+    });
+    it('bold words can be a heading, and two headings in a row are two', () => {
+        expect(asEntryBody('**Bold**\n---\nx')).toBe('#### **Bold**\nx');
+        expect(asEntryBody('Title\n===\nPara\n---\nx')).toBe('#### Title\n##### Para\nx');
+    });
 });

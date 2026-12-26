@@ -91,7 +91,7 @@ export class WorkInReviewModal extends Modal {
         if (own.length) {
             this.tick(box, t.addThis, answer.add, (on) => { answer.add = on; });
             for (const a of own) {
-                box.createEl('p', { cls: 'ai-organiser-keep-old', text: a.after === null ? t.atEnd : (a.contradicts ? t.against : t.below).replace('{words}', () => oneLine(a.after ?? '')) });
+                box.createEl('p', { cls: 'ai-organiser-keep-old', text: a.after === null ? [a.contradicts ? t.saysOtherThanYou : '', t.atEnd].filter(Boolean).join(' ') : (a.contradicts ? t.against : t.below).replace('{words}', () => oneLine(a.after ?? '')) });
                 box.createDiv({ cls: 'ai-organiser-work-in-text', text: a.text });
             }
         } else if (thing.text && this.proposal.loose === null) box.createEl('p', { text: t.nothingNew });
@@ -110,6 +110,9 @@ export class WorkInReviewModal extends Modal {
     }
 
     private asWritten(a: Addition, thing: SentKept): string { return additionText(a, thing.entry, this.plugin.t.modals.workIn.saysOther); }
+
+    /** Not while it writes: what failed is still to be seen. */
+    close(): void { if (!this.busy) super.close(); }
 
     private async save(): Promise<void> {
         const { plugin, into, proposal } = this;
@@ -132,6 +135,7 @@ export class WorkInReviewModal extends Modal {
                 }
                 return m;
             });
+            this.busy = false;
             if (done.ok) {
                 const stay = proposal.things.length + proposal.tooLong.length - settled.used.length;
                 new Notice([plural(t.done, settled.used.length), stay > 0 ? plural(t.stay, stay) : ''].filter(Boolean).join(' '), 5000);

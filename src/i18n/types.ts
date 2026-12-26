@@ -2411,12 +2411,14 @@ export interface Translations {
             asking: string;
             noteTooLong: string;
             keptChanged: string;
+            answerCut: string;
             nothingRead: string;
             reviewTitle: string;
             reviewIntro: string;
             addThis: string;
             below: string;
             against: string;
+            saysOtherThanYou: string;
             atEnd: string;
             nothingNew: string;
             cut: string;
@@ -2558,6 +2560,7 @@ export interface Translations {
             synthesizing: string;
             insertedResearch: string;
             savedToPending: string;
+            alreadyKept: string;
             addedAsSection: string;
             readSelected: string;
             readSelectedTooltip: string;

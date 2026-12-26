@@ -15,8 +15,11 @@ export interface ReadKept {
     readonly text: string;
     /** The sources in it that were read, or need no reading. */
     readonly read: readonly SourceReference[];
+    /** Of a long page or film only the first part was read. */
+    readonly partly?: boolean;
     readonly unread: readonly { readonly name: string; readonly reason: UnreadReason }[];
 }
+/** `cut`: only the first part of it was read or sent. */
 export interface SentKept extends ReadKept { readonly cut: boolean }
 /** Kept things that go to the AI, and those for which there is no room in one go. */
 export interface Fitted { readonly sent: readonly SentKept[]; readonly tooLong: readonly ReadKept[] }
@@ -32,7 +35,7 @@ export function fitKept(things: readonly ReadKept[], room: number): Fitted {
             if (text) sent.push({ ...thing, text, cut: true });
             break;
         }
-        sent.push({ ...thing, cut: false });
+        sent.push({ ...thing, cut: thing.partly === true });
         left -= size;
     }
     return { sent, tooLong: things.slice(sent.length) };

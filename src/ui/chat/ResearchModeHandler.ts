@@ -9,7 +9,7 @@
  * multi-perspective, vault pre-check, Zotero/save-findings actions.
  */
 
-import { Platform, ButtonComponent, TFile, setTooltip } from 'obsidian';
+import { Platform, ButtonComponent, Notice, TFile, setTooltip } from 'obsidian';
 import type { ChatModeHandler, ModalContext, SendResult, ActionDescriptor, ActionCallbacks } from './ChatModeHandler';
 import type { Translations } from '../../i18n/types';
 import { ResearchOrchestrator, buildResearchSynthesisOptions, researchDeepThinkingAvailable, type EscalationConsentFn } from '../../services/research/researchOrchestrator';
@@ -788,7 +788,7 @@ export class ResearchModeHandler implements ChatModeHandler {
         const urls = this.selectedUrls;
         const doc = await textOf(ctx.fullPlugin, into);
         // Nothing to add: write nothing and do not report success.
-        if (addAddresses(doc, urls) === doc) return;
+        if (addAddresses(doc, urls) === doc) { if (urls.length) new Notice(t.alreadyKept, 4000); return; }
         await writeResult(ctx.fullPlugin, into, urls.join('\n'), (m) => m.transform((c) => addAddresses(c, urls)), t.savedToPending);
     }
 
