@@ -242,15 +242,27 @@ describe('Obsidian stops', () => {
         d = new Disk(); await half(); d.text.set(IN, 'New.'); await settle();
         expect([d.text.get(IN), d.records]).toEqual(['New.', []]);
     });
-    it('the search opens at most 20 notes', async () => {
+    it('the search for a renamed note opens only notes with that very heading', async () => {
         await half(); const disk = d.text.get(TO)!; d.text.delete(TO);
-        for (let i = 0; i < 30; i++) d.text.set(`N${i}.md`, disk.replace(WORDS, 'other'));
+        for (let i = 0; i < 30; i++) d.text.set(`N${i}.md`, i < 5 ? disk.replace(WORDS, 'other') : NOTE);
         d.text.set('Z.md', disk);
         const c = d.start(); d.writes = Infinity;
-        const read = vi.spyOn((c.plugin as { app: { vault: { read(f: unknown): Promise<string> } } }).app.vault, 'read');
+        const read = vi.spyOn((c.plugin as { app: { vault: { read(f: { path: string }): Promise<string> } } }).app.vault, 'read');
         await recoverAdds(c.plugin);
-        expect(read.mock.calls.length).toBeLessThanOrEqual(22);
-        expect(d.records).toEqual([]);
+        expect(new Set(read.mock.calls.map(([f]) => f.path)).size).toBe(7);
+        expect([d.waits, d.records]).toEqual([false, []]);
+    });
+    it('an Undo after an add whose last step failed is not taken back by that open add', async () => {
+        const c = d.start(); await added(c); d.text.set(IN, WORDS);
+        const a = await added(c);
+        expect(a.had).toBe(true);
+        const open = { v: 1, kind: 'add', id: 'open', device: d.device, startedAt: 1, capture: IN, target: TO, source: a.receipt.source, had: true, before: await hash(WORDS), after: await hash(d.text.get(IN)!) };
+        d.data[ADD_TO_NOTE_DATA_KEY] = [open];
+        // No journal to save to, so nothing can be closed while this lasts
+        setCaptureActive(true);
+        expect((await undoAdd(c.plugin, a)).ok).toBe(true);
+        setCaptureActive(false); await settle();
+        expect([d.text.get(IN), d.kept, d.records]).toEqual([WORDS, [WORDS], []]);
     });
     it('added again while an Undo could not be finished: the new one counts', async () => {
         const c = d.start(); const a = await added(c);

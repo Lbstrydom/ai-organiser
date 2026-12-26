@@ -232,12 +232,8 @@ export function undoAdd(plugin: AIOrganiserPlugin, added: Added): Promise<Result
     });
 }
 
-/** How many notes are opened to find one that was renamed while Obsidian was closed. */
-const MAX_LOOKED_AT = 20;
-
-/** The note that holds the entry: where it was, else the one note with its heading that has it. `later`: an earlier record used up the reads. */
-async function holder(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { left: number }): Promise<TFile | null | 'later'> {
-    const all = reads.left === MAX_LOOKED_AT;
+/** The note that holds the entry: where it was, else the one note with its heading that has it (it was renamed). Only notes with that very heading, date included, are opened. */
+async function holder(plugin: AIOrganiserPlugin, rec: AddRecord): Promise<TFile | null> {
     const has = async (f: TFile): Promise<boolean> => findEntry(await readLive(plugin, f), rec.source, () => false) !== null;
     const there = fileAt(plugin, rec.target);
     if (there) return await has(there) ? there : null;
@@ -245,14 +241,13 @@ async function holder(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { left: 
     const found: TFile[] = [];
     for (const f of plugin.app.vault.getMarkdownFiles()) {
         if (isPeopleFile(f.path) || f.path === rec.capture || !plugin.app.metadataCache.getFileCache(f)?.headings?.some((h) => h.heading.trim() === heading)) continue;
-        if (reads.left-- <= 0) return all ? null : 'later';
         if (await has(f)) found.push(f);
     }
     return found.length === 1 ? found[0] : null;
 }
 
 /** Finish one record. True: nothing is left to do for it. */
-async function finishOne(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { left: number }): Promise<boolean> {
+async function finishOne(plugin: AIOrganiserPlugin, rec: AddRecord): Promise<boolean> {
     const capture = fileAt(plugin, rec.capture);
     if (!capture) return true;
     const text = await readLive(plugin, capture);
@@ -260,9 +255,7 @@ async function finishOne(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { lef
     if (rec.kind === 'add') {
         if (now === rec.after && rec.after !== rec.before) return follow(plugin, rec.capture, rec.before, rec.after, finished(rec.capture));
         // Changed since, or the text never arrived: the note waits, as it did
-        if (now !== rec.before) return true;
-        const target = await holder(plugin, rec, reads);
-        if (target === null || target === 'later') return target === null;
+        if (now !== rec.before || !(await holder(plugin, rec))) return true;
         const marked = markHandled(text, marker(plugin, rec.capture));
         if (!marked.ok || !(await swap(plugin, capture, text, marked.value)).ok) return true;
         return follow(plugin, rec.capture, now, await hashOf(marked.value), finished(rec.capture));
@@ -270,8 +263,7 @@ async function finishOne(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { lef
     if (now === rec.after) { if (!(await swap(plugin, capture, text, rec.captureBefore)).ok) return true; } else if (now !== rec.before) return true;
     // Only once the captured note waits again does the text leave the other note, and never with words that were typed into it since
     const kept = await follow(plugin, rec.capture, rec.after, rec.before, (j) => restore(j, rec.capture, rec.journalBefore));
-    const target = rec.had ? null : await holder(plugin, rec, reads);
-    if (target === 'later') return false;
+    const target = rec.had ? null : await holder(plugin, rec);
     const out = target && await edit(plugin, target, (cur) => { const e = findEntry(cur, rec.source, () => false); return ok(e && isAsAdded(e, rec.source) ? takeOut(cur, [e.raw]).text : cur); });
     return kept && (out === null || out.ok);
 }
@@ -279,8 +271,7 @@ async function finishOne(plugin: AIOrganiserPlugin, rec: AddRecord, reads: { lef
 async function finishOpen(plugin: AIOrganiserPlugin): Promise<void> {
     // With both features off nothing that was left open is touched
     if (!featureOn(plugin)) return;
-    const reads = { left: MAX_LOOKED_AT };
-    for (const rec of await readRecords(plugin)) if (await finishOne(plugin, rec, reads)) await dropRecord(plugin, rec.id);
+    for (const rec of await readRecords(plugin)) if (await finishOne(plugin, rec)) await dropRecord(plugin, rec.id);
 }
 
 /** At the start: finish what a crash or a failed save left open on this computer. */
