@@ -2670,6 +2670,8 @@ export interface Translations {
             // Resume Picker
             resumeTitle: string;
             earlierChats: string;
+            earlierChatsFailed: string;
+            earlierChatsNone: string;
             resumeProjects: string;
             resumePresentations: string;
             resumeRecent: string;

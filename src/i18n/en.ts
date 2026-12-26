@@ -2744,6 +2744,8 @@ export const en: Translations = {
             // === Plan 1: Chat Persistence ===
             resumeTitle: "AI chat",
             earlierChats: "Earlier chats",
+            earlierChatsFailed: "That chat could not be opened, and this one is still here. Check that the chats folder can be written to, then try again.",
+            earlierChatsNone: "No earlier chats yet.",
             resumeProjects: 'Projects',
             resumePresentations: 'Saved presentations',
             resumeRecent: "Recent conversations",
