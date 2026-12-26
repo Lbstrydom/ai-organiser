@@ -16,6 +16,7 @@ export function listen<K extends keyof HTMLElementEventMap>(
 }
 
 let nameCounter = 0;
+const watched = new WeakSet<HTMLElement>();
 
 /**
  * Names a container (group, list, region, radiogroup) from a hidden line placed just before it, by `aria-labelledby`. An `aria-label` on a container
@@ -31,6 +32,32 @@ export function nameContainer(container: HTMLElement, text: string): void {
     span.textContent = text;
     container.parentElement?.insertBefore(span, container);
     container.setAttribute('aria-labelledby', id);
+}
+
+/**
+ * Gives every field in a window a name for a screen reader: the name of its setting row, else the text it shows
+ * while empty. A field that has a name keeps it. Also covers what the window draws later.
+ */
+export function keepFieldsNamed(root: HTMLElement): void {
+    const run = () => {
+        for (const field of Array.from(root.querySelectorAll<HTMLElement>('input, select, textarea'))) {
+            if (field.hasAttribute('aria-label') || field.hasAttribute('aria-labelledby') || field.closest('label') || (field as HTMLInputElement).labels?.length) continue;
+            const row = field.closest('.setting-item')?.querySelector<HTMLElement>('.setting-item-name');
+            if (row?.textContent?.trim()) {
+                row.id ||= `ai-organiser-name-${++nameCounter}`;
+                field.setAttribute('aria-labelledby', row.id);
+                continue;
+            }
+            const shown = field.getAttribute('placeholder');
+            if (shown) nameContainer(field, shown);
+        }
+    };
+    run();
+    // Naming adds a hidden line beside the field, never a new field, so this settles at once
+    const view = root.ownerDocument?.defaultView;
+    if (!view || watched.has(root)) return;
+    watched.add(root);
+    new view.MutationObserver(run).observe(root, { childList: true, subtree: true });
 }
 
 /** The same, for a container whose visible heading is its name: said once, not twice. */

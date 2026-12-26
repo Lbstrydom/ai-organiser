@@ -224,7 +224,6 @@ export class WebReaderModal extends Modal {
         // Discard All & Close
         new ButtonComponent(actions)
             .setButtonText(t.modals.webReader.discardAllClose)
-            .setWarning()
             .onClick(() => this.close());
 
         // Discard Selected

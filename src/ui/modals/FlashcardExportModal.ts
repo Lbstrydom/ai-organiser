@@ -5,6 +5,7 @@
  */
 
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import type { Translations } from '../../i18n/types';
 import {
@@ -85,6 +86,7 @@ export class FlashcardExportModal extends Modal {
     }
 
     onOpen(): void {
+        keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
         contentEl.addClass('ai-organiser-modal-content');
         this.renderModal();

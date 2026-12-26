@@ -1,4 +1,5 @@
 import { Modal, Setting, App, ButtonComponent } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import type { Translations } from '../../i18n/types';
 import { logger } from '../../utils/logger';
 
@@ -42,6 +43,7 @@ export class OneDriveLinkModal extends Modal {
     }
 
     onOpen(): void {
+        keepFieldsNamed(this.contentEl);
         const { contentEl } = this;
         contentEl.addClass('ai-organiser-modal-content');
 

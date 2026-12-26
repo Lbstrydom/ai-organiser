@@ -1,4 +1,5 @@
 import { App, ButtonComponent, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
+import { keepFieldsNamed } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import { toModelText } from '../../utils/excalidrawContent';
 import { enableAutoExpand } from '../../utils/uiUtils';
@@ -166,6 +167,7 @@ export class UnifiedChatModal extends Modal {
     }
 
     async onOpen(): Promise<void> {
+        keepFieldsNamed(this.contentEl);
         this.contentEl.empty();
         this.modalEl.addClass('ai-organiser-chat-modal');
         this.contentEl.addClass('ai-organiser-chat-modal-content');
