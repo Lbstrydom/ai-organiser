@@ -296,6 +296,11 @@ export async function removePatch(c: CombinedPeople, id: PersonId, sha256: (text
     return { removed: Object.fromEntries(c.idsOf(p.id).map((x) => [x, record])) };
 }
 
+/** A name that was only seen before has no person to remove: its mark stands under an id of its own, so no computer brings it back. */
+export async function removeNamePatch(c: CombinedPeople, id: PersonId, name: string, sha256: (text: string) => Promise<string>): Promise<PeoplePatch> {
+    return { removed: { [id]: { n: c.maxN + 1, names: [await sha256(sameNameKey(name))] } } };
+}
+
 /** The patch put into a file. A record gives way to one with a higher `n`; a removed person's names are deleted here too. */
 export function applyPatch(file: PeopleFile, patch: PeoplePatch): PeopleFile {
     const next = { ...file };
