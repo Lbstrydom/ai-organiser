@@ -53,6 +53,9 @@ export interface ImportEnv {
     text: { unread: string; newReading: string };
 }
 
+/** `text` lets a block written without a reading be told apart when the record is lost. */
+export type PlanEnv = Pick<ImportEnv, 'record' | 'notes' | 'hash'> & Partial<Pick<ImportEnv, 'text'>>;
+
 export interface ImportReport {
     notePath: string;
     created: boolean;
@@ -100,9 +103,18 @@ const needsReading = (task: Task): boolean => {
     return item.kind === 'note' && item.ink.length > 0;
 };
 
+/** How many pictures of this block are still to be read: one per page, or per part of a handwritten note. */
+function missingReadings(task: Task, readings: ScribeRecord['readings']): number {
+    const { parsed } = task.file;
+    const parts = parsed.kind === 'notebook' ? 1 : parsed.items[task.candidate.index].ink.length;
+    let missing = 0;
+    for (let n = 0; n < parts; n++) if (readings[n === 0 ? task.id : `${task.id}-${n}`] === undefined) missing++;
+    return missing;
+}
+
 export const titleOf = (file: ImportFile): string => (file.parsed.kind === 'book' ? file.parsed.title : baseName(file.name));
 
-async function planSourceNow(env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> {
+async function planSourceNow(env: PlanEnv, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> {
     const loaded = await env.record.load();
     if (!loaded.ok) return err(loaded.error);
     const record: ScribeRecord = loaded.value;
@@ -116,7 +128,7 @@ async function planSourceNow(env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, 
     for (const found of findBlocks(content)) {
         for (const mark of found.marks) {
             if (known.some((b) => b.id === mark.id)) continue;
-            known.push({ id: mark.id, fp: mark.fp, kind: kind === 'book' ? 'highlight' : 'page', ...(mark.superseded ? { supersededBy: found.marks[0].id, supersededAt: Number.MAX_SAFE_INTEGER } : {}) });
+            known.push({ id: mark.id, fp: mark.fp, kind: kind === 'book' ? 'highlight' : 'page', ...(env.text && found.body.includes(env.text.unread) ? { unread: true } : {}), ...(mark.superseded ? { supersededBy: found.marks[0].id, supersededAt: Number.MAX_SAFE_INTEGER } : {}) });
         }
     }
 
@@ -158,7 +170,7 @@ async function planSourceNow(env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, 
         sourceId, kind, title: titleOf(files[0]), notePath, content, source: known.length > 0 ? source : undefined, known, tasks, files: planned, adopted, present,
         fresh: tasks.filter((t) => !t.retry).length,
         unread: tasks.filter((t) => t.retry).length,
-        pictures: tasks.filter((t) => needsReading(t) && record.readings[t.id] === undefined).length,
+        pictures: tasks.filter((t) => needsReading(t)).reduce((n, t) => n + missingReadings(t, record.readings), 0),
         incomplete: files.some((f) => !f.parsed.complete),
     });
 }
@@ -425,7 +437,7 @@ const guarded = async <T>(what: string, work: () => Promise<Result<T>>): Promise
 };
 
 /** What an import of these files (newest first, all of one source) would do. Reads nothing from the AI, writes nothing. */
-export const planSource = (env: Pick<ImportEnv, 'record' | 'notes' | 'hash'>, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> =>
+export const planSource = (env: PlanEnv, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> =>
     guarded('The import could not be planned', () => planSourceNow(env, sourceId, files, into));
 
 export const runSource = (env: ImportEnv, plan: SourcePlan, signal?: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<Result<ImportReport>> =>

@@ -124,6 +124,7 @@ export class ProcessView extends ItemView {
 
     /** Read again now (used when something this view lists has just changed elsewhere). */
     refresh(): void {
+        void this.plugin.scribe?.look();
         this.plugin.waitingStore?.request({ immediate: true });
     }
 

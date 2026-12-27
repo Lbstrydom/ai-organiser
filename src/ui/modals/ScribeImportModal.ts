@@ -29,14 +29,14 @@ export function drawTidy(el: HTMLElement, plugin: AIOrganiserPlugin, redraw: (no
                 plugin.settings.kindleScribeAutoTidy = always.checked;
                 await plugin.saveSettings();
             }
-            redraw(await tidyNow(plugin));
+            redraw(await tidyNow(plugin, files.map((f) => f.sha)));
         })();
     });
 }
 
-async function tidyNow(plugin: AIOrganiserPlugin): Promise<string> {
+async function tidyNow(plugin: AIOrganiserPlugin, listed: readonly string[]): Promise<string> {
     const t = plugin.t.scribe;
-    const done = await plugin.scribe?.tidy();
+    const done = await plugin.scribe?.tidy(listed);
     if (!done) return '';
     if (!done.ok) return formatGuidance(describeError(plugin.t, done.error));
     const left = done.value.left.length > 0 ? ` ${t.tidyLeft.replace('{names}', done.value.left.join(', '))}` : '';
@@ -50,7 +50,7 @@ export class ScribeImportModal extends Modal {
     private into: string | undefined;
     private chosen = false;
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly sourceId: string | null) {
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private sourceId: string | null) {
         super(app);
     }
 
@@ -92,6 +92,8 @@ export class ScribeImportModal extends Modal {
         const row = el.createDiv({ cls: 'ai-organiser-kindle-actions' });
         for (const [label, same] of [[t.sameOne, true], [t.newOne, false]] as const) {
             new ButtonComponent(row).setButtonText(label).onClick(() => {
+                // The files move to the notebook that was chosen; the window follows them.
+                if (same && source.ask) this.sourceId = source.ask.otherId;
                 void this.plugin.scribe?.answerSame(source, same).then(() => this.start());
             });
         }
@@ -154,7 +156,7 @@ export class ScribeImportModal extends Modal {
         if (this.closed || !result) return;
         if (!result.ok) { this.drawProblem(source, result.error); return; }
         let note = '';
-        if (this.plugin.settings.kindleScribeAutoTidy && (this.plugin.scribe?.current().tidy.length ?? 0) > 0) note = await tidyNow(this.plugin);
+        if (this.plugin.settings.kindleScribeAutoTidy && (this.plugin.scribe?.current().tidy.length ?? 0) > 0) note = await tidyNow(this.plugin, this.plugin.scribe?.current().tidy.map((f) => f.sha) ?? []);
         this.drawDone(note, result.value);
     }
 

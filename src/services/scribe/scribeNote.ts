@@ -106,7 +106,15 @@ function insertBlock(content: string, block: NoteBlock & { index: number }, file
     const text = (chapter && !has ? `${chapter}\n\n` : '') + renderBlock(block);
     for (let i = block.index + 1; i < fileIds.length; i++) {
         const next = at(fileIds[i]);
-        if (next && fits(next.start)) return splice(content, next.start, next.start, `${text}\n\n`);
+        if (next && fits(next.start)) {
+            let place = next.start;
+            const owner = chapter && !has ? chapterAt(content, next.start) : undefined;
+            if (owner && owner !== '## Highlights') {
+                const heading = content.lastIndexOf(`\n${owner}`, next.start);
+                if (heading >= 0) place = heading + 1;
+            }
+            return splice(content, place, place, `${text}\n\n`);
+        }
         if (next) break;
     }
     for (let i = block.index - 1; i >= 0; i--) {

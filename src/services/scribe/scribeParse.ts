@@ -96,6 +96,7 @@ function parseBook(doc: ScribeDocument, asin: string): ParsedBook {
     let chapter: string | undefined;
     let open: (Omit<BookItem, 'date' | 'ink'> & { body: string[]; inks: Map<number, DocInk[]> }) | null = null;
     let afterSummary = false;
+    let stray = false;
 
     const close = (date: string): void => {
         if (!open) return;
@@ -118,6 +119,7 @@ function parseBook(doc: ScribeDocument, asin: string): ParsedBook {
         const inkOrder = new Map(page.inks.map((ink, i) => [ink, i]));
         for (const event of events) {
             if ('ink' in event) {
+                if (!open || open.kind !== 'note') stray = true;
                 if (!open) continue;
                 const list = open.inks.get(index) ?? [];
                 list.push(event.ink);
@@ -155,7 +157,7 @@ function parseBook(doc: ScribeDocument, asin: string): ParsedBook {
         title: titleLines.map((l) => l.text).join(' ') || 'Kindle book',
         author: byIndex < 0 ? '' : first[byIndex].text.replace(/^by\s+/i, ''),
         asin, items, declared,
-        complete: declared > 0 && items.length === declared,
+        complete: declared > 0 && items.length === declared && !stray,
     };
 }
 

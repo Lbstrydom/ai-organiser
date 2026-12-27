@@ -16,7 +16,7 @@ import { createScribeAi, type ScribeAi } from './scribeAi';
 import { moveToBin, removable, systemTrash, type FolderFile } from './scribeCleanup';
 import { MAX_SCRIBE_BYTES, type ScribePictures } from './scribeDocument';
 import { scribeActive } from './scribeGate';
-import { planSource, runSource, titleOf, type ImportEnv, type ImportFile, type ImportReport, type NotePort, type SourcePlan } from './scribeImport';
+import { planSource, runSource, titleOf, type ImportEnv, type PlanEnv, type ImportFile, type ImportReport, type NotePort, type SourcePlan } from './scribeImport';
 import { parseScribeDocument, type Parsed } from './scribeParse';
 import { openScribePdf, sha256Hex } from './scribePdf';
 import { baseName, identify, isImportable } from './scribePlan';
@@ -153,10 +153,10 @@ export class ScribeRuntime {
 
     /** One look at the folder and at the files chosen by hand. One at a time. */
     look(): Promise<void> {
+        // A look that has not started yet will see this change; one already running will not.
         if (!this.looking) {
-            this.looking = this.exclusive(() => this.lookNow())
-                .catch((e: unknown) => logger.error('Scribe', 'The Kindle folder could not be looked at', e))
-                .finally(() => { this.looking = null; });
+            this.looking = this.exclusive(() => { this.looking = null; return this.lookNow(); })
+                .catch((e: unknown) => { this.looking = null; logger.error('Scribe', 'The Kindle folder could not be looked at', e); });
         }
         return this.looking;
     }
@@ -190,8 +190,10 @@ export class ScribeRuntime {
                 if (parses >= PARSE_PER_LOOK) { state.more = true; continue; }
                 const read = await readBounded(deps, root.value, file, MAX_SCRIBE_BYTES);
                 if (read.kind === 'changed' || read.kind === 'timeout') { this.lookAgain(stable); continue; }
-                parses++;
+                // A file that is locked or not there just now is tried again at the next look.
+                if (read.kind === 'failed') { state.skipped++; continue; }
                 if (read.kind !== 'read') { this.cache.set(key, { sha: '', parsed: null }); state.skipped++; continue; }
+                parses++;
                 const parsed = await this.parse(read.bytes);
                 known = { sha: read.sha256, parsed };
                 this.cache.set(key, known);
@@ -260,11 +262,13 @@ export class ScribeRuntime {
             const source = record.sources[sourceId];
             const unimported = group.files.filter((f) => !record.files[f.sha]);
             const hasUnread = source?.blocks.some((b) => b.unread) ?? false;
-            const gone = source !== undefined && !this.notes.exists(source.notePath);
+            const gone = source !== undefined && !this.notes.exists(source.notePath)
+                && (await this.notes.find(sourceId, source.kind)) === null;
             // A note that was deleted is offered again only for a file the person picks or a new copy.
-            if (unimported.length === 0 && !(hasUnread && !gone)) continue;
+            const picked = group.files.some((f) => this.chosen.has(f.sha));
+            if (unimported.length === 0 && !(hasUnread && !gone) && !(gone && picked)) continue;
             const files = unimported.length > 0 ? unimported : group.files;
-            const plan = await planSource({ record: this.record, notes: this.notes, hash: hashText }, sourceId, files);
+            const plan = await planSource(this.planEnv(), sourceId, files);
             if (!plan.ok) continue;
             if (plan.value.fresh === 0 && plan.value.unread === 0 && plan.value.notePath !== null && !group.ask) {
                 // Nothing new in it (the same export shared again): noted, nothing written to the note.
@@ -330,6 +334,11 @@ export class ScribeRuntime {
         };
     }
 
+    private planEnv(): PlanEnv {
+        const t = this.plugin.t.scribe;
+        return { record: this.record, notes: this.notes, hash: hashText, text: { unread: t.unreadPage, newReading: t.newReading } };
+    }
+
     /** The note's text, also after the person has moved it. */
     private readonly noteContent = async (path: string, sourceId: string, kind: 'book' | 'notebook'): Promise<string | null> => {
         const at = this.notes.exists(path) ? path : await this.notes.find(sourceId, kind);
@@ -337,7 +346,7 @@ export class ScribeRuntime {
     };
 
     plan(source: WaitingSource, into?: string): Promise<Result<SourcePlan>> {
-        return planSource({ record: this.record, notes: this.notes, hash: hashText }, source.sourceId, source.files, into);
+        return planSource(this.planEnv(), source.sourceId, source.files, into);
     }
 
     /** Notes of this book from another importer, asked about before a first note is made. */
@@ -367,7 +376,7 @@ export class ScribeRuntime {
     }
 
     /** Move the offered copies to the bin. Returns the names that could not be moved. */
-    async tidy(): Promise<Result<{ moved: number; left: string[] }>> {
+    async tidy(listed: readonly string[]): Promise<Result<{ moved: number; left: string[] }>> {
         const trash = systemTrash();
         const deps = this.deps;
         if (!trash || !deps) return err('scribe-trash-failed');
@@ -379,7 +388,8 @@ export class ScribeRuntime {
             const offered = await removable(loaded.value, this.folder, this.noteContent, hashText);
             let moved = 0;
             const left: string[] = [];
-            for (const file of offered) {
+            // Only the copies the person was shown.
+            for (const file of offered.filter((f) => listed.includes(f.sha))) {
                 const done = this.root ? await moveToBin(deps, this.root, file, trash) : err('scribe-file-changed');
                 if (done.ok) moved++; else left.push(file.name);
             }

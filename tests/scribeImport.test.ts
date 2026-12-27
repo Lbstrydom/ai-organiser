@@ -115,7 +115,7 @@ function world() {
         if (!report.ok) throw new Error(report.error);
         return { plan: plan.value, report: report.value, content: notes.get(report.value.notePath) ?? '' };
     };
-    return { notes, env, run, sent, record: () => record, setFailing: (v: boolean) => { failing = v; } };
+    return { notes, env, run, sent, record: () => structuredClone(record), setFailing: (v: boolean) => { failing = v; } };
 }
 
 const BOOK = 'book-B000000001';
@@ -195,6 +195,17 @@ describe('sharing a book again', () => {
         const at = (words: string): number => again.content.indexOf(words);
         expect(at('Late in chapter one.')).toBeGreaterThan(at('In chapter one.'));
         expect(at('Late in chapter one.')).toBeLessThan(at('## Two'));
+    });
+
+    it('a new chapter does not take over the items of the next one', async () => {
+        const w = world();
+        const a: Item = { head: 'Page 3 | Highlight (Yellow)', body: ['In chapter one.'], chapter: 'One' };
+        const c: Item = { head: 'Page 30 | Highlight (Yellow)', body: ['In chapter three.'], chapter: 'Three' };
+        await w.run(BOOK, file(bookDoc([a, c]), 'b.pdf', 1));
+        const b: Item = { head: 'Page 15 | Highlight (Yellow)', body: ['In chapter two.'], chapter: 'Two' };
+        const again = await w.run(BOOK, file(bookDoc([a, b, c]), 'b (1).pdf', 2));
+        const order = ['## One', 'In chapter one.', '## Two', 'In chapter two.', '## Three', 'In chapter three.'].map((s) => again.content.indexOf(s));
+        expect(order).toEqual([...order].sort((x, y) => x - y));
     });
 
     it('an older copy that arrives late only adds what is missing', async () => {
@@ -282,6 +293,19 @@ describe('a notebook', () => {
         expect(again.content).toContain('reading 3');
     });
 
+    it('a late older copy, or a lost record, does not bring a replaced page back', async () => {
+        const w = world();
+        const old = file(notebookDoc([p1, p2]), 'Plans.pdf', 1);
+        await w.run('notebook-aa', old);
+        const newer = file(notebookDoc([p1, p2more]), 'Plans (1).pdf', 2);
+        const replaced = await w.run('notebook-aa', newer);
+        expect((await w.run('notebook-aa', old)).report.added).toBe(0);
+        await w.env.record.change((r) => { r.sources = {}; r.files = {}; });
+        const again = await w.run('notebook-aa', newer);
+        expect(again.report.added).toBe(0);
+        expect(again.content.match(/^## Page/gm)).toHaveLength(replaced.content.match(/^## Page/gm)!.length);
+    });
+
     it('keeps words the person typed through two later changes of that page', async () => {
         const w = world();
         const made = await w.run('notebook-aa', file(notebookDoc([p1, p2]), 'Plans.pdf', 1));
@@ -299,7 +323,8 @@ describe('a notebook', () => {
         const old = file(notebookDoc([p1, p2]), 'Plans.pdf', 1);
         const moved = file(notebookDoc([p2more, p1]), 'Plans (1).pdf', 2);
         await w.run('notebook-aa', old);
-        await w.run('notebook-aa', moved);
+        const swapped = await w.run('notebook-aa', moved);
+        expect(swapped.content.indexOf('## Page 2')).toBeLessThan(swapped.content.indexOf('## Page 1'));
         const read = (p: string): Promise<string | null> => Promise.resolve(w.notes.get(p) ?? null);
         expect((await removable(w.record(), [inFolder(old), inFolder(moved)], read, hash)).map((f) => f.name)).toEqual(['Plans.pdf']);
         const back = await w.run('notebook-aa', file(notebookDoc([p1, p2more]), 'Plans (2).pdf', 3));
