@@ -96,7 +96,7 @@ export interface WholeCallOptions {
     disableThinking?: boolean;
     enableThinking?: boolean;
 }
-export type WholeCall = (prompt: string, options: WholeCallOptions) => Promise<{ success: boolean; content?: string; error?: string; truncated?: boolean }>;
+export type WholeCall = (prompt: string, options: WholeCallOptions) => Promise<{ success: boolean; content?: string; error?: string; truncated?: boolean; declined?: boolean }>;
 
 export type Decoded<T> = { value: T } | 'cut-off' | 'unreadable';
 
@@ -177,7 +177,8 @@ export async function readWhole<T>(r: WholeReading<T>): Promise<Result<T>> {
         if (done.truncated) continue;
         if (!done.success || !done.content) {
             const failed = fail(Date.now() >= end ? 'timeout' : 'provider', maxTokens, done.error === undefined ? 'empty answer' : causeOf(done.error));
-            if (think) continue;
+            // Asking again is not a way past the service's filter.
+            if (think && !done.declined) continue;
             return failed;
         }
         let decoded: Decoded<T>;

@@ -16,7 +16,8 @@ import { PROVIDER_ENDPOINT } from './adapters/providerRegistry';
 import { transcriptionModelFamily } from './adapters/modelCapabilities';
 import { withTranscribeApiVersion } from './azure/endpointResolver';
 import { isModelNotFound } from './modelNames/modelNotFound';
-import { aiFailureOf } from './aiFailure';
+import { aiErrorText, aiFailureOf } from './aiFailure';
+import { DeclinedError, isDeclinedHttp, isDeclinedResponse } from './adapters/declined';
 import { heard, type AiUse } from './aiHeard';
 import { formatGuidance, type GuidanceCode } from '../core/friendlyErrors';
 import { getTranslations } from '../i18n';
@@ -603,10 +604,12 @@ async function transcribeWithGptAudio(
     });
 
     if (response.status !== 200) {
+        if (isDeclinedHttp(response.status, response.text)) return { success: false, error: aiErrorText(new DeclinedError()) };
         const errorText = typeof response.json === 'object' ? JSON.stringify(response.json) : response.text;
         return { success: false, error: `API error (${response.status}): ${errorText}` };
     }
     const json = response.json as GptAudioSttResponse | null;
+    if (isDeclinedResponse(json)) return { success: false, error: aiErrorText(new DeclinedError()) };
     const content = json?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) {
         return { success: false, error: 'GPT audio returned no transcript' };

@@ -4,6 +4,7 @@ import { StreamLifecycle } from './llm/streamLifecycle';
 import { consumeSseResponse } from './llm/streamConsumer';
 import { isClaudeModelId } from './adapters/modelCapabilities';
 import { isTruncatedResponse } from './adapters/truncation';
+import { DeclinedError, isDeclinedHttp, isDeclinedResponse } from './adapters/declined';
 import { abortableRequestUrl } from '../utils/abortableRequestUrl';
 import { abortableSleep } from '../utils/abortableSleep';
 import { joinPromptParts } from './prompts/promptParts';
@@ -200,6 +201,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
 
         if (response.status < 200 || response.status >= 300) {
             const errorText = response.text;
+            if (isDeclinedHttp(response.status, errorText)) throw new DeclinedError();
             throw new Error(`HTTP error ${response.status}: ${errorText || ''}`);
         }
 
@@ -207,6 +209,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
         if (!data.choices || !Array.isArray(data.choices) || data.choices.length === 0) {
             throw new Error('Invalid response format from service');
         }
+        if (isDeclinedResponse(data)) throw new DeclinedError();
 
         return data.choices[0]?.message?.content || '';
     }
@@ -300,6 +303,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
 
             if (response.status < 200 || response.status >= 300) {
                 const errorText = response.text;
+                if (isDeclinedHttp(response.status, errorText)) throw new DeclinedError();
                 throw new Error(`HTTP error ${response.status}: ${errorText || ''}`);
             }
 
@@ -307,6 +311,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
             if (!data.choices || !Array.isArray(data.choices) || data.choices.length === 0) {
                 throw new Error('Invalid response format from service');
             }
+            if (isDeclinedResponse(data)) throw new DeclinedError();
 
             const content = data.choices[0]?.message?.content || '';
             const reported = typeof data.model === 'string' && data.model.trim() ? data.model : undefined;
@@ -318,7 +323,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
         } catch (error) {
             const failure = failureIn(error);
             if (!options?.modelOverride) this.tell('text', failure);
-            return { success: false, error: aiErrorText(error, failure), ...(failure ? { failure } : {}) };
+            return { success: false, error: aiErrorText(error, failure), ...(failure ? { failure } : {}), ...(error instanceof DeclinedError ? { declined: true } : {}) };
         }
     }
 
@@ -368,6 +373,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
             if (!response.ok) {
                 // The words say whether it is the model or the address that is not there.
                 const words = await response.text().catch(() => '');
+                if (isDeclinedHttp(response.status, words)) return { success: false, declined: true, error: aiErrorText(new DeclinedError()), fidelity: this.buildFidelity(options, requestBody) };
                 if (!options?.modelOverride) this.tell('text', aiFailureOf(response.status, words));
                 throw new Error(`HTTP ${response.status}`);
             }

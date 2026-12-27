@@ -8,7 +8,8 @@ import { ownAddress, withQuery } from './adapters/ownAddress';
 import { requestUrl } from 'obsidian';
 import { logger } from '../utils/logger';
 import { isTruncatedResponse } from './adapters/truncation';
-import { aiFailureOf, type AiFailure } from './aiFailure';
+import { DeclinedError, isDeclinedResponse } from './adapters/declined';
+import { aiErrorText, aiFailureOf, type AiFailure } from './aiFailure';
 import { heard, type AiUse } from './aiHeard';
 import { resolveForProvider } from './specialistModelResolver';
 
@@ -48,6 +49,8 @@ export interface YouTubeSummaryResult {
  * Unified result type for all YouTube+Gemini operations
  */
 export interface YouTubeGeminiResult {
+    /** The AI service declined the video. */
+    declined?: boolean;
     success: boolean;
     content?: string;           // Summary content (for summarize mode)
     transcript?: string;        // Formatted transcript text
@@ -402,6 +405,7 @@ async function callGeminiWithVideo(
     }
 
     const data = JSON.parse(response.text);
+    if (isDeclinedResponse(data)) throw new DeclinedError();
     const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
 
     if (!content) {
@@ -540,8 +544,9 @@ export async function processYouTubeWithGemini(
         logger.error('Core', `processYouTubeWithGemini (${mode}) error: ${errorMessage}`);
         return {
             success: false,
-            error: `Gemini YouTube ${mode} failed: ${errorMessage}`,
+            error: error instanceof DeclinedError ? aiErrorText(error) : `Gemini YouTube ${mode} failed: ${errorMessage}`,
             ...(options.test ? { failure } : {}),
+            ...(error instanceof DeclinedError ? { declined: true } : {}),
         };
     }
 }

@@ -1675,6 +1675,12 @@ async function summarizeContentInChunks(
 
     if (!result.ok && result.errors && result.errors.length > 0) {
         logger.warn('Summarize', `Chunked summarization: ${result.errors.length} chunk(s) failed`, result.errors);
+        // A summary without a part the AI service declined would pass for the whole.
+        const declined = result.errors.find((e) => e.declined);
+        if (declined) {
+            showSummaryFailure(plugin, run, { error: declined.error });
+            return '';
+        }
         if (!result.summary) {
             // All chunks failed — surface error and return empty so caller
             // can handle via its Notice path.

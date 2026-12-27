@@ -30,7 +30,7 @@ export function noteChangesPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntim
             if (signal.aborted) return err(CHANGES_CANCELLED);
             // A reply cut off at the output limit is not a reading: the same call would be cut off again, so the person says less at once.
             if (r.truncated === true) return err(CHANGES_INCOMPLETE);
-            return r.success && r.content ? ok(r.content) : err(CHANGES_READ_FAILED);
+            return r.success && r.content ? ok(r.content) : err(r.declined ? 'ai-declined' : CHANGES_READ_FAILED);
         },
         meeting: (notePath) => {
             const meetingId = names.meetingOf(notePath);

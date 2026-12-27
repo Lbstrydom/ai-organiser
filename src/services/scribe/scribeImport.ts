@@ -45,14 +45,14 @@ export interface ImportEnv {
     hash: Hash;
     /** The pictures of a file of this run; opened when first asked for. */
     pictures(sha: string): Promise<Result<ScribePictures>>;
-    /** Read one picture with the person's AI. `err('scribe-cancelled')` stops the run. */
+    /** Read one picture with the person's AI. `err('scribe-cancelled')` stops the run, `err('scribe-declined')` is the service's refusal. */
     read(picture: Uint8Array, kind: 'handwriting' | 'page', signal?: AbortSignal): Promise<Result<string>>;
     style: KindleHighlightStyle;
     cover: boolean;
     now(): number;
     /** A look at the folder, not the person's click: the note is not written. */
     looking?: boolean;
-    text: { unread: string; newReading: string };
+    text: { unread: string; declined: string; newReading: string };
 }
 
 /** `text` lets a block written without a reading be told apart when the record is lost. */
@@ -64,6 +64,9 @@ export interface ImportReport {
     added: number;
     updated: number;
     unread: number;
+    /** Blocks the AI service declined to read, and how many pictures of them. They stay unread in the note. */
+    declined: string[];
+    declinedPictures: number;
     /** A file declared more items than could be read. */
     incomplete: boolean;
 }
@@ -130,7 +133,7 @@ async function planSourceNow(env: PlanEnv, sourceId: string, files: readonly Imp
     for (const found of findBlocks(content)) {
         for (const mark of found.marks) {
             if (known.some((b) => b.id === mark.id)) continue;
-            known.push({ id: mark.id, fp: mark.fp, kind: kind === 'book' ? 'highlight' : 'page', ...(env.text && found.body.includes(env.text.unread) ? { unread: true } : {}), ...(mark.superseded ? { supersededBy: found.marks[0].id, supersededAt: Number.MAX_SAFE_INTEGER } : {}) });
+            known.push({ id: mark.id, fp: mark.fp, kind: kind === 'book' ? 'highlight' : 'page', ...(env.text && [env.text.unread, env.text.declined].some((t) => found.body.includes(t)) ? { unread: true } : {}), ...(mark.superseded ? { supersededBy: found.marks[0].id, supersededAt: Number.MAX_SAFE_INTEGER } : {}) });
         }
     }
 
@@ -178,7 +181,7 @@ async function planSourceNow(env: PlanEnv, sourceId: string, files: readonly Imp
 }
 
 /** Block body per task, or the joined passage for its first task. */
-interface Built { task: Task; block: NoteBlock; unread: boolean; alsoIds: Task[] }
+interface Built { task: Task; block: NoteBlock; unread: boolean; declined?: number; alsoIds: Task[] }
 
 const COVER = (width: number, height: number): [number, number, number, number] => [width * 0.04, height - 262, width * 0.19, height - 44];
 
@@ -188,6 +191,8 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
     const readings = { ...loaded.value.readings };
     const built: Built[] = [];
     let done = 0;
+    /** Pictures the AI service declined. */
+    let declined = 0;
 
     const reading = async (task: Task, picture: () => Promise<Result<Uint8Array>>, kind: 'handwriting' | 'page'): Promise<Result<string | null>> => {
         const cached = readings[task.id];
@@ -197,7 +202,10 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
         if (!bytes.ok) return bytes;
         const answer = await env.read(bytes.value, kind, signal);
         onProgress(++done, plan.pictures);
-        if (!answer.ok) return answer.error === 'scribe-cancelled' ? err(answer.error) : ok(null);
+        if (!answer.ok) {
+            if (answer.error === 'scribe-declined') declined++;
+            return answer.error === 'scribe-cancelled' ? err(answer.error) : ok(null);
+        }
         const safe = safeReading(answer.value);
         const saved = await env.record.change((r) => { r.readings[task.id] = safe; });
         if (!saved.ok) return err(saved.error);
@@ -218,11 +226,13 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
             const page = parsed.pages[task.candidate.index];
             const bytes = await rendered(task.candidate.index, null, 1240);
             if (!bytes.ok) return bytes;
+            const before = declined;
             const answer = page.blank ? ok<string | null>('') : await reading(task, () => Promise.resolve(bytes), 'page');
             if (!answer.ok) return err(answer.error);
             const stored = await env.notes.picture(notePath, `${task.id}.jpg`, bytes.value);
             if (!stored.ok) return stored;
-            built.push({ task, unread: answer.value === null, alsoIds: [], block: { marks: [mark], body: pageBody(page.number, stored.value, answer.value ?? env.text.unread) } });
+            const why = declined > before ? env.text.declined : env.text.unread;
+            built.push({ task, unread: answer.value === null, declined: declined - before, alsoIds: [], block: { marks: [mark], body: pageBody(page.number, stored.value, answer.value ?? why) } });
             continue;
         }
 
@@ -230,6 +240,7 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
         if (item.kind === 'note' && item.ink.length > 0) {
             const links: string[] = [];
             const answers: Array<string | null> = [];
+            const before = declined;
             for (const [n, part] of item.ink.entries()) {
                 const pad = 12;
                 const box: [number, number, number, number] = [part.box[0] - pad, part.box[1] - pad, part.box[2] + pad, part.box[3] + pad];
@@ -243,9 +254,9 @@ async function build(env: ImportEnv, plan: SourcePlan, notePath: string, signal:
                 links.push(stored.value);
             }
             const unread = answers.some((a) => a === null);
-            const words = unread ? env.text.unread : answers.join(' ');
+            const words = declined > before ? env.text.declined : unread ? env.text.unread : answers.join(' ');
             const body = links.slice(0, -1).map((l) => `![[${l}]]\n\n`).join('') + itemBody(item, '', env.style, links[links.length - 1], words);
-            built.push({ task, unread, alsoIds: [], block: { marks: [mark], body, ...(item.chapter ? { chapter: item.chapter } : {}) } });
+            built.push({ task, unread, declined: declined - before, alsoIds: [], block: { marks: [mark], body, ...(item.chapter ? { chapter: item.chapter } : {}) } });
             continue;
         }
 
@@ -326,7 +337,8 @@ async function updateNote(env: ImportEnv, plan: SourcePlan, path: string, built:
         for (const b of mine) {
             const oldId = b.task.retry ? b.task.id : b.task.replaces?.id;
             if (oldId === undefined) insert.push({ ...b.block, index: b.task.candidate.index });
-            else if (!(b.task.retry && b.unread)) {
+            // A block read again and declined says so; one that only failed again is left as it is.
+            else if (!(b.task.retry && b.unread && !b.declined)) {
                 const expected = await expectedOf(oldId);
                 replace.push({ oldId, block: b.block, ...(expected !== undefined ? { expected } : {}) });
             }
@@ -372,7 +384,7 @@ async function commit(env: ImportEnv, plan: SourcePlan, path: string, built: rea
                 const written = inNote === undefined ? undefined : inNote === made.get(b) ? inNote : '';
                 const before = blocks.get(task.id);
                 // An unchanged retry that failed again, or a block the person edited, keeps what was recorded.
-                if (b.task.retry && b.unread) continue;
+                if (b.task.retry && b.unread && !b.declined) continue;
                 blocks.set(task.id, { ...fields, ...before, id: task.id, ...(written !== undefined ? { written } : {}), ...(b.unread ? { unread: true } : { unread: undefined }) });
                 if (task.replaces) {
                     const gone = blocks.get(task.replaces.id);
@@ -425,7 +437,9 @@ async function runSourceNow(env: ImportEnv, plan: SourcePlan, signal?: AbortSign
         notePath: path, created,
         added: built.value.filter((b) => !b.task.retry).reduce((n, b) => n + 1 + b.alsoIds.length, 0),
         updated: built.value.filter((b) => b.task.retry && !b.unread).length,
-        unread: built.value.filter((b) => b.unread).length,
+        unread: built.value.filter((b) => b.unread && !b.declined).length,
+        declined: built.value.filter((b) => b.declined).map((b) => b.task.id),
+        declinedPictures: built.value.reduce((n, b) => n + (b.declined ?? 0), 0),
         incomplete: plan.incomplete,
     });
 }
@@ -442,6 +456,10 @@ const guarded = async <T>(what: string, work: () => Promise<Result<T>>): Promise
 /** What an import of these files (newest first, all of one source) would do. Reads nothing from the AI, writes nothing. */
 export const planSource = (env: PlanEnv, sourceId: string, files: readonly ImportFile[], into?: string): Promise<Result<SourcePlan>> =>
     guarded('The import could not be planned', () => planSourceNow(env, sourceId, files, into));
+
+/** The same plan, narrowed to the blocks the person asked to have read again. */
+export const onlyBlocks = (plan: SourcePlan, ids: ReadonlySet<string>, pictures: number): SourcePlan =>
+    ({ ...plan, tasks: plan.tasks.filter((t) => t.retry && ids.has(t.id)), present: [], pictures });
 
 export const runSource = (env: ImportEnv, plan: SourcePlan, signal?: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<Result<ImportReport>> =>
     guarded('The import failed', () => runSourceNow(env, plan, signal, onProgress));

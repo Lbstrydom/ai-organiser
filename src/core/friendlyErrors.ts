@@ -644,6 +644,8 @@ export const GUIDANCE_CODES = [
     'ai-key-missing',
     'ai-timed-out',
     'ai-cut-off',
+    'ai-declined',
+    'ai-declined-partway',
     'ai-wrong-answer',
     'ai-search-refused',
     'minutes-answer-unreadable',

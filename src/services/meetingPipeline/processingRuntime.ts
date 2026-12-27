@@ -3,6 +3,7 @@
  * guard, consent check) and exposes the import handshake the Plaud importer calls. It does nothing while automatic processing is off
  * or its consent is missing; existing entries then simply wait where they are.
  */
+import { DeclinedError } from '../adapters/declined';
 import { afterRemake, pruned, stillMissing, type LeftOutItem, type Remade, type ShownItem } from './leftOut';
 import { readLeftOut, writeLeftOut } from './leftOutStore';
 import { Platform, TFile } from 'obsidian';
@@ -2380,7 +2381,7 @@ export class ProcessingRuntime {
                 const allowed = await this.checkEgress('llm');
                 if (!allowed.ok) return err(allowed.error);
                 const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens, disableThinking: true, signal: sig, timeoutMs: 120_000 });
-                return r.success && r.content ? ok({ text: inTalkTime(stripInnerNotes(r.content), lines), truncated: r.truncated === true }) : err('plaud-process-generate-failed');
+                return r.success && r.content ? ok({ text: inTalkTime(stripInnerNotes(r.content), lines), truncated: r.truncated === true }) : err(r.declined ? 'ai-declined' : 'plaud-process-generate-failed');
             },
             minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; brief?: BriefInput; levels?: LevelsSource }>> => {
                 // Set when a send inside the minutes was refused: the person is told that, not that the model failed
@@ -2468,7 +2469,7 @@ export class ProcessingRuntime {
                     return ok({ actions, markdown: apart === '' ? markdown : `${markdown.trimEnd()}\n\n${apart}` });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'Minutes generation failed', e);
-                    return err(refused ?? 'plaud-process-generate-failed');
+                    return err(refused ?? (e instanceof DeclinedError ? 'ai-declined' : 'plaud-process-generate-failed'));
                 }
             },
             spokenTasks: (text: string) => spokenTasks(text).map((t) => t.text),
@@ -2487,7 +2488,11 @@ export class ProcessingRuntime {
                         model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
                         call: async (prompt, options) => {
                             const allowed = await this.checkEgress('llm');
-                            if (allowed.ok) return summarizeText(pluginContext(plugin), prompt, options);
+                            if (allowed.ok) {
+                                const reply = await summarizeText(pluginContext(plugin), prompt, options);
+                                if (reply.declined) refused = 'ai-declined';
+                                return reply;
+                            }
                             refused = allowed.error;
                             return { success: false, error: allowed.error };
                         },

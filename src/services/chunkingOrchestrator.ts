@@ -28,6 +28,8 @@ export interface ChunkError {
     chunkIndex: number;
     error: string;
     failure?: AiFailure;
+    /** The AI service declined this part. */
+    declined?: boolean;
 }
 
 export interface ChunkingResult {
@@ -181,7 +183,7 @@ async function runSingleChunk(
         if (!response.success || !response.content) {
             return {
                 ok: false,
-                errors: [{ chunkIndex: 0, error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') }],
+                errors: [{ chunkIndex: 0, ...(response.declined ? { declined: true } : {}), error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') }],
             };
         }
         const parsed = parseMapOutput(response.content);
@@ -214,7 +216,7 @@ async function executeMapPhase(
         try {
             const response = await llmService.summarizeText(prompt, callOptions);
             if (!response.success || !response.content) {
-                errors.push({ chunkIndex: i, error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') });
+                errors.push({ chunkIndex: i, ...(response.declined ? { declined: true } : {}), error: response.error || 'Empty response', failure: response.failure ?? (response.error ? undefined : 'no-answer') });
                 continuationContext = undefined;
             } else {
                 const parsed = parseMapOutput(response.content);
@@ -243,6 +245,7 @@ async function singleReduce(
     try {
         const response = await llmService.summarizeText(prompt, options.reduceOptions);
         const text = response.success ? response.content?.trim() : '';
+        if (response.declined) return { ...reduceFailed(response.failure, response.error), declined: true, error: response.error ?? '' };
         return text || reduceFailed(response.failure, response.error);
     } catch (e) {
         // Normalise thrown exceptions into a soft failure so the orchestrator

@@ -4649,6 +4649,10 @@ export interface Translations {
         tidyDone: string;
         tidyLeft: string;
         unreadPage: string;
+        declinedPage: string;
+        doneDeclined: string;
+        readWith: string;
+        readLater: string;
         newReading: string;
         noAi: string;
         recordReset: string;

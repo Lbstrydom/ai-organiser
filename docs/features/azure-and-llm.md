@@ -307,6 +307,14 @@ Measured from the code (`buildStoryboardPrompt`, `runStoryboardLLM`):
 
 A provider `error` event inside an HTTP-200 SSE stream (`event: error` / `data: {"type":"error","error":{...}}`, e.g. `overloaded_error`) used to be dropped as an unknown event, so a stream that died mid-way read as a successful, merely short, answer. `parseAnthropicSseLine` ([src/services/adapters/anthropicStream.ts](../../src/services/adapters/anthropicStream.ts), shared by the direct and Azure Claude adapters) now throws `StreamProviderError`; `CloudLLMService.summarizeTextStream` turns it into `{ success: false, error: "<provider> stream error (<type>): <message>" }` (partial text already delivered through `onChunk` stays delivered; none is returned as a success) and the facade does not retry it as a non-stream call.
 
+#### Declined answers
+
+A service can decline one request and still answer HTTP 200: Claude `stop_reason: "refusal"`, OpenAI and Azure OpenAI `finish_reason: "content_filter"` or a `refusal` field (a blocked prompt is HTTP 400 `content_filter`), Gemini `finishReason` `SAFETY`, `RECITATION` and the like or `promptFeedback.blockReason`. It happens with harmless text, and it can cut a text off part way. [src/services/adapters/declined.ts](../../src/services/adapters/declined.ts) is the one detector; **every route that turns a reply into text asks it** and returns a failure (`declined: true`, or `DeclinedError` where the route throws), never success. A new route must too.
+
+- The guidance codes are `ai-declined` and, after streamed text is already on screen, `ai-declined-partway`. Provider words are never shown.
+- A decline says nothing about the key or the job: nothing is told to the AI status (`tell`), a settings test reports it as unclear, and nothing is retried on its own.
+- Nothing is reworded to get past the filter.
+
 ### Azure / APIM: what is and is not verified
 
 - `azure-claude` builds the **same Anthropic body** as direct Claude (`/anthropic/v1/messages`; gateway mode only swaps the auth header), so `cache_control` leaves the plugin unchanged. Microsoft Foundry supports Claude prompt caching (caches are per workspace).

@@ -13,6 +13,7 @@ import { err, ok, type Result } from '../core/result';
 import { logger } from '../utils/logger';
 import { PROVIDER_ENDPOINT, reconcileCloudEndpoint } from './adapters/providerRegistry';
 import { aiFailureOf, failureIn, isUnclear, type AiFailure, type Unclear } from './aiFailure';
+import { DeclinedError } from './adapters/declined';
 import type { AiUse } from './aiHeard';
 import { readAiFacts } from './aiJobFacts';
 import { answerJob, wayByRoute, type AiJobId } from './aiJobs';
@@ -87,6 +88,7 @@ function soundError(code: string): Told {
 function thrown(error: unknown): Told {
     const e = error as { name?: string; message?: string; status?: unknown; httpStatus?: unknown } | null;
     if (e?.name === 'AbortError') return 'stopped';
+    if (error instanceof DeclinedError) return 'declined';
     const known = failureIn(error);
     if (known) return known;
     const status = [e?.httpStatus, e?.status].find((s): s is number => typeof s === 'number');
@@ -107,6 +109,8 @@ async function readTest(service: CloudLLMService, job: 'pictures' | 'pdf'): Prom
         { type: job === 'pdf' ? 'document' : 'image', data: base64, mediaType },
         { type: 'text', text: job === 'pdf' ? QUESTION_PDF : QUESTION_PICTURE },
     ], { maxTokens: TEST_TOKENS, timeoutMs: LONG_MS, test: true });
+    // One declined request says nothing about the job.
+    if (answer.declined) return 'declined';
     if (!answer.success) return answer.failure ?? 'no-answer';
     return holds(answer.content, word) ? null : 'wrong-answer';
 }
@@ -117,6 +121,7 @@ async function videoTest(plugin: AIOrganiserPlugin, key: string, signal: AbortSi
         { url: TEST_VIDEO.url, apiKey: key, model: FIXED.youtubeModel, timeoutMs: LONG_MS }, { mode: 'summarize', prompt: TEST_VIDEO.question, test: true },
     );
     if (seen.success) return holds(seen.content, TEST_VIDEO.word) ? null : 'wrong-answer';
+    if (seen.declined) return 'declined';
     const failure = seen.failure ?? 'no-answer';
     if (signal.aborted || !['no-answer', 'not-there', 'no-access'].includes(failure)) return failure;
     const { cloudServiceType, cloudEndpoint } = plugin.settings;

@@ -188,6 +188,8 @@ export interface SummarizeResult {
     fidelity?: Fidelity;
     /** The reply stopped because it ran out of room: `content`, if any, is only the start. */
     truncated?: boolean;
+    /** The AI service declined the request. Never with `success`, and no `content`: half an answer is no answer. */
+    declined?: boolean;
 }
 
 /** Per-call options of a multimodal request. */
@@ -208,6 +210,8 @@ export interface MultimodalResult {
     truncated?: boolean;
     /** The output budget that was sent, reported with `truncated` (an adapter may raise the requested one). */
     outputBudget?: number;
+    /** The AI service declined the request; no `content`. */
+    declined?: boolean;
     /** The kind of a failure, only for a test. */
     failure?: AiFailure;
     /** The request ran out of time. Callers decide on this, never on the words of `error`. */

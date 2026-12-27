@@ -1964,8 +1964,8 @@ export const en: Translations = {
             cancelButton: "Cancel"
         },
         privacy: {
-            title: "Your text leaves this device",
-            description: "To do this, the text goes to {provider}.",
+            title: "This leaves your device",
+            description: "To do this, the text or picture goes to {provider}.",
             once: "You are asked this once each time Obsidian starts.",
             proceedButton: "Go on",
             cancelButton: "Cancel"
@@ -4475,6 +4475,8 @@ export const en: Translations = {
         "ai-key-missing": { message: "There is no key for your AI.", nextStep: "Enter it under Your AI in the settings, then try again." },
         "ai-timed-out": { message: "The AI took too long to answer.", nextStep: "Try again. With a long note, try a smaller part of it." },
         "ai-cut-off": { message: "The answer was cut off before it began.", nextStep: "Try a smaller part of the note, or choose another model under AI provider in the settings." },
+        "ai-declined": { message: "The AI service declined to answer this.", nextStep: "This sometimes happens with harmless text. Try again, or choose another AI under AI provider in the settings." },
+        "ai-declined-partway": { message: "The AI service declined part way through, so this answer is cut off and not complete.", nextStep: "This sometimes happens with harmless text. Try again, or choose another AI under AI provider in the settings." },
         "ai-wrong-answer": { message: "An answer came, but it does not hold what the test asked for.", nextStep: "Choose another model or another company for this, then test again." },
         "minutes-answer-unreadable": { message: "The AI's answer could not be read as minutes. Nothing was saved, and your transcript is still in the window.", nextStep: "Press the button again. If it happens twice, choose another model in settings." },
         "folder-not-made": { message: "The folder could not be made.", nextStep: "Choose a folder that already exists, or check that the name has no special characters." },
@@ -5465,6 +5467,10 @@ export const en: Translations = {
         tidyDone: "{count} file[s] moved to the bin.",
         tidyLeft: "Could not move: {names}. Delete them yourself in Google Drive or OneDrive.",
         unreadPage: "This page could not be read.",
+        declinedPage: "The AI service declined to read this page.",
+        doneDeclined: "The AI service declined to read {count} picture[s]; [it is|they are] in the note. This sometimes happens with harmless writing.",
+        readWith: "Read {count} picture[s] with {name}",
+        readLater: "Choose Read again in the Kindle window to try once more.",
         newReading: "New reading",
         noAi: "The AI settings could not be read.",
         recordReset: "Reset the import record",

@@ -304,6 +304,7 @@ The second Kindle route: PDFs that a Kindle Scribe shares to a Drive for desktop
 - A note is found by what it records (ASIN or notebook id), wherever it was filed. Before a first note of a book, notes another importer made (ASIN property or link, never the title) are offered; nothing is added to one without that click.
 - Order of work: AI readings saved, pictures, note, record. A cancel or failure never pays twice.
 - AI only after a click that says how many pages go to which company; highlights are copied by code.
+- A picture the service declines is said to be declined (not unread), stays in the note and can be read again. If another AI that reads pictures is set up (`otherPictureAi` in `scribeAi.ts`; in Azure mode only the person's Azure), the window offers one button naming it. Nothing goes there before the click, and the first use asks that company's privacy consent.
 - An older copy is offered for the bin only when it is unchanged since it was read, everything in it is in the note and a newer copy is imported and present. It goes to the system bin or stays.
 
 ## Kindle Sync

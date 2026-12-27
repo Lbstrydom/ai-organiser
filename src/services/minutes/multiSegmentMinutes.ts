@@ -10,6 +10,7 @@
  * notifications via the standard withProgress reporter.
  */
 
+import { DeclinedError } from '../adapters/declined';
 import type AIOrganiserPlugin from '../../main';
 import { stripInnerNotes } from '../../utils/minutesUtils';
 import { err, ok, type Result } from '../../core/result';
@@ -162,6 +163,7 @@ async function extractSegment(
             const fullPrompt = prompt + '\n\n' + chunks[idx];
             const result = await plugin.llmService.summarizeText(fullPrompt, EXTRACTION_OPTIONS);
             if (!result.success || !result.content) {
+                if (result.declined) throw new DeclinedError(result.error);
                 throw new Error(`Chunk ${idx + 1} extraction failed`);
             }
             const parsed = parseJsonWithRepair(result.content);

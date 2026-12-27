@@ -5,7 +5,7 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { refineRecordingKind } from '../plaudImport/plaudTypes';
-import { NAMES_WAITING, advance, hasAutoAttempts, isWaitingForNames, resumeStage, type JournalEntry, type ProcessingJournal, type Stage } from './processingJournal';
+import { MAX_AUTO_ATTEMPTS, NAMES_WAITING, advance, hasAutoAttempts, isWaitingForNames, resumeStage, type JournalEntry, type ProcessingJournal, type Stage } from './processingJournal';
 import type { NamedLines } from './people/namesForMeeting';
 import { distinctSpeakers, type TranscriptLine } from './transcriptFile';
 import type { NoteContent } from './meetingNoteFormat';
@@ -191,7 +191,7 @@ export class MeetingProcessingQueue {
             return;
         }
         if (code === 'plaud-process-kept-out') { await this.step(advance(entry, 'kept-out', this.p.now(), { code })); return; }
-        await this.step(advance(entry, 'failed', this.p.now(), { failedStage: stage, code, attempts: entry.attempts + 1 }));
+        await this.step(advance(entry, 'failed', this.p.now(), { failedStage: stage, code, attempts: code === 'ai-declined' ? Math.max(MAX_AUTO_ATTEMPTS, entry.attempts + 1) : entry.attempts + 1 }));
     }
 
     /** True when the work should stop and discard what it has (turned off, shutting down, cancelled). */
