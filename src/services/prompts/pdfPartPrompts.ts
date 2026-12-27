@@ -6,7 +6,8 @@ export function buildPdfPartInstructions(from: number, to: number, total: number
     return `The document is given above, page by page: each page's text and a picture of it.
 <part_instructions>
 - These are pages ${from} to ${to} of ${total}. Summarise only what is on them.
-- Go through every section of these pages in order, under its own heading, the last pages as fully as the first.
+- Cover these pages in order, the last ones as fully as the first. Put pages that belong together under one heading. Start headings at ##, without numbers.
+- The style and the reader's focus decide how much you write. For a quick read, keep only what that reader would be sorry to have missed, and pass over legal text, lists of sources, examples and repetition. For study, go through every section.
 - Give the page after each point as (p. N), with the number in the page tag.
 - Read the pictures too: handwriting, diagrams, tables and forms.
 - Keep it in proportion: a page with little on it needs little.
