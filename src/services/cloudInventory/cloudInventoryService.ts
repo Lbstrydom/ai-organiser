@@ -110,6 +110,14 @@ export function renderLabels(t: AIOrganiserPlugin['t']): RenderLabels {
         size: c.columnSize,
         modified: c.columnModified,
         empty: c.blockEmpty,
+        types: {
+            image: c.typeImage,
+            video: c.typeVideo,
+            audio: c.typeAudio,
+            text: c.typeText,
+            shortcut: c.typeShortcut,
+            file: c.typeFile,
+        },
     };
 }
 
@@ -307,14 +315,21 @@ export interface CheckOutcome {
     status: TreeListing['status'];
 }
 
-/** Compare Drive with the note without writing anything. */
+/**
+ * Compare Drive with the note without writing anything. Compares what was listed (the block's content hash), so a note whose
+ * block only reads differently (a type now shown by another name, a hand-edited row) is not reported as a change in Drive.
+ */
 export async function checkPair(plugin: AIOrganiserPlugin, pair: CloudInventoryPair, deps: RefreshDeps): Promise<Result<CheckOutcome>> {
     try {
         const listing = await deps.list(pair);
         if (listing.status === 'failed') return err(listing.error ?? 'script-drive-error');
         const planned = await planPair(plugin, pair, listing, (deps.now?.() ?? new Date()).toISOString());
         if (!planned.ok) return err(planned.error);
-        return ok({ pairId: pair.id, path: planned.value.path, changed: planned.value.next !== planned.value.current, status: listing.status });
+        const { path, current, block } = planned.value;
+        const found = current === null ? null : findOwnedBlock(current, pair.id, pair.driveFolderId);
+        const noted = found?.ok && found.value ? parseBlockMeta(found.value.text) : null;
+        const changed = !noted || noted.hash !== parseBlockMeta(block)?.hash;
+        return ok({ pairId: pair.id, path, changed, status: listing.status });
     } catch (e) {
         logger.error('CloudInventory', 'Check failed', e);
         return err('script-network');
@@ -322,7 +337,13 @@ export async function checkPair(plugin: AIOrganiserPlugin, pair: CloudInventoryP
 }
 
 /** Build the live listing function from the settings and the stored secret. */
-export function makeLister(plugin: AIOrganiserPlugin, secret: string, signal?: AbortSignal, scriptUrl?: string): RefreshDeps['list'] {
+export function makeLister(
+    plugin: AIOrganiserPlugin,
+    secret: string,
+    signal?: AbortSignal,
+    scriptUrl?: string,
+    onProgress?: (folders: number, files: number) => void,
+): RefreshDeps['list'] {
     const s = plugin.settings;
     const url = scriptUrl ?? s.cloudInventoryScriptUrl;
     return (pair) =>
@@ -331,5 +352,6 @@ export function makeLister(plugin: AIOrganiserPlugin, secret: string, signal?: A
             fetchPage: makeFetchPage(url, secret, signal),
             limits: { maxFolders: FIXED.inventoryMaxFolders, maxFiles: FIXED.inventoryMaxFiles, deadlineMs: FIXED.inventoryDeadlineMs },
             signal,
+            onProgress,
         });
 }

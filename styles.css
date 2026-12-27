@@ -9327,6 +9327,21 @@
     }
 }
 
+/* A path or a link needs the whole width: the label stands above its field. */
+.ai-organiser-setup-body .setting-item.ai-organiser-setup-wide {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.ai-organiser-setup-body .ai-organiser-setup-wide .setting-item-info {
+    flex: 0 0 auto;
+}
+
+.ai-organiser-setup-body .ai-organiser-setup-wide .setting-item-control input[type='text'] {
+    flex: 1 1 auto;
+    width: 100%;
+}
+
 .ai-organiser-setup-error {
     min-height: 1.4em;
     margin: 4px 0 8px;
@@ -9631,13 +9646,29 @@
 .ai-organiser-inventory-preview {
     max-height: 240px;
     overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
     font-size: var(--font-smaller);
-    padding: 8px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-s);
-    background: var(--background-secondary);
+}
+
+.ai-organiser-inventory-preview:empty {
+    display: none;
+}
+
+.ai-organiser-inventory-preview table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.ai-organiser-inventory-preview th,
+.ai-organiser-inventory-preview td {
+    padding: 2px 8px;
+    border-bottom: 1px solid var(--background-modifier-border);
+    text-align: left;
+    vertical-align: top;
+    word-break: break-word;
+}
+
+.ai-organiser-inventory-preview td:not(:first-child) {
+    white-space: nowrap;
 }
 
 .ai-organiser-advanced-group {
@@ -11147,4 +11178,8 @@ button.ai-organiser-choice-row[hidden] {
 /* Phone styles clear a row's background; this bar needs one. */
 .is-phone .modal .modal-content .setting-item.ai-organiser-flashcard-buttons {
     background: var(--modal-background, var(--background-primary));
+}
+
+.ai-organiser-setup-body button.is-hidden {
+    display: none;
 }

@@ -11,13 +11,15 @@ import type { Translations } from '../../i18n/types';
 import { Result } from '../../core/result';
 import { describeError, formatGuidanceInSetup } from '../../core/friendlyErrors';
 import { SetupFlow, type FlowStep } from '../setup/setupFlow';
-import { listen } from '../utils/domUtils';
+import { keepOpenOnOutsideClick, listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 
 export interface GuidedStep extends FlowStep {
     title: string;
     /** Draw the step body. Called every time the step is shown. */
     render: (container: HTMLElement) => void | Promise<void>;
+    /** The step is no longer shown (Back, Next or the window closing): stop work it started. */
+    leave?: () => void;
 }
 
 export interface GuidedSetupOptions {
@@ -35,6 +37,7 @@ export class GuidedSetupModal extends Modal {
     private errorEl: HTMLElement | null = null;
     private busy = false;
     private closed = false;
+    private shown: GuidedStep | null = null;
 
     constructor(
         app: App,
@@ -46,6 +49,7 @@ export class GuidedSetupModal extends Modal {
     }
 
     onOpen(): void {
+        keepOpenOnOutsideClick(this);
         void this.draw();
     }
 
@@ -68,6 +72,7 @@ export class GuidedSetupModal extends Modal {
         const clearError = (): void => { this.errorEl?.setText(''); };
         this.cleanups.push(listen(body, 'input', clearError), listen(body, 'change', clearError), listen(body, 'click', clearError));
         let renderFailed = false;
+        this.shown = step;
         try {
             await step.render(body);
         } catch (e) {
@@ -128,6 +133,8 @@ export class GuidedSetupModal extends Modal {
     }
 
     private runCleanups(): void {
+        this.shown?.leave?.();
+        this.shown = null;
         for (const cleanup of this.cleanups) cleanup();
         this.cleanups = [];
     }

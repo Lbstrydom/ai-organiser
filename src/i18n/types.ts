@@ -4159,6 +4159,27 @@ export interface Translations {
         buildAfter: string;
     };
     cloudInventory: {
+        scriptExisting: string;
+        permissionTitle: string;
+        permissionWhy: string;
+        permissionScriptFirst: string;
+        permissionShow: string;
+        permissionPaste: string;
+        permissionThenDeploy: string;
+        copyScriptAgain: string;
+        copyPermissions: string;
+        permissionsCopied: string;
+        permissionDone: string;
+        readingProgress: string;
+        stopReading: string;
+        readingStopped: string;
+        previewMore: string;
+        typeImage: string;
+        typeVideo: string;
+        typeAudio: string;
+        typeText: string;
+        typeShortcut: string;
+        typeFile: string;
         statusName: string;
         description: string;
         pairsHeading: string;
