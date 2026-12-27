@@ -9,6 +9,11 @@ export function withoutDataBlocks(text: string): string {
     return text.includes('<!--') ? text.replace(BLOCKS, '') : text;
 }
 
+/** The note with them blanked: every line and position stays where it was. */
+export function blankDataBlocks(text: string): string {
+    return text.includes('<!--') ? text.replace(BLOCKS, (block) => block.replace(/[^\r\n]/g, ' ')) : text;
+}
+
 /** Where they are, as start and end positions. */
 export const dataBlockRanges = (text: string): [number, number][] =>
     Array.from(text.matchAll(BLOCKS), (m) => [m.index, m.index + m[0].length]);

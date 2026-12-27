@@ -5,7 +5,7 @@
 
 import { logger } from '../../utils/logger';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
-import { App, Modal, ButtonComponent, TFolder, normalizePath, setIcon, Notice } from 'obsidian';
+import { App, Modal, ButtonComponent, TFolder, normalizePath, setIcon, Notice, TFile } from 'obsidian';
 import AIOrganiserPlugin from '../../main';
 import { getAllFolders, buildFolderTree, FolderTreeNode } from '../../utils/folderContextUtils';
 import { ensureFolderExists } from '../../utils/minutesUtils';
@@ -217,10 +217,9 @@ export class FolderScopePickerModal extends Modal {
         if (folder && this.options.allowNewFolder) {
             this.selectButton?.setDisabled(true); // one confirmation, also on a double click
             try {
-                await ensureFolderExists(this.app.vault, folder);
+                await this.makeFolder(folder);
             } catch (error) {
-                logger.warn('UI', 'The folder could not be made', error);
-                new Notice(formatGuidance(describeError(this.plugin.t, 'folder-not-made')), 8000);
+                this.sayFolderNotMade(error);
                 this.selectButton?.setDisabled(false);
                 return; // The window stays, so another folder can be chosen.
             }
@@ -408,13 +407,24 @@ export class FolderScopePickerModal extends Modal {
                 return;
             }
             try {
-                await ensureFolderExists(this.app.vault, normalized);
+                await this.makeFolder(normalized);
                 this.options.onSelect(normalized);
                 this.close();
-            } catch {
-                // Folder creation failed silently — user can retry
+            } catch (error) {
+                this.sayFolderNotMade(error); // the window stays
             }
         })(); });
+    }
+
+    /** Makes the folder; a file that already has the name is no folder. */
+    private async makeFolder(path: string): Promise<void> {
+        await ensureFolderExists(this.app.vault, path);
+        if (this.app.vault.getAbstractFileByPath(normalizePath(path)) instanceof TFile) throw new Error(`A file has the name of the folder: ${path}`);
+    }
+
+    private sayFolderNotMade(error: unknown): void {
+        logger.warn('UI', 'The folder could not be made', error);
+        new Notice(formatGuidance(describeError(this.plugin.t, 'folder-not-made')), 8000);
     }
 
     private selectFolder(folderPath: string): void {

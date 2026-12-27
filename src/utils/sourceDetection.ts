@@ -3,6 +3,7 @@
  * Detects URLs, PDFs, YouTube links, and audio files from note content
  */
 
+import { blankDataBlocks } from './hiddenBlocks';
 import { App } from 'obsidian';
 import { EXTRACTABLE_DOCUMENT_EXTENSIONS, IMAGE_EXTENSIONS } from '../core/constants';
 import { sectionsOf } from './keptSection';
@@ -60,7 +61,7 @@ const VAULT_IMAGE_PATTERN = new RegExp(String.raw`!?\[\[([^\]|]+\.(${imageExts})
  * Detect all sources from note content
  */
 export function detectSourcesFromContent(content: string, _app?: App): DetectedSources {
-    const lines = content.split('\n');
+    const lines = blankDataBlocks(content).split('\n'); // the narration player is not the person's source
     const kept = sectionsOf(content).filter((s) => s.kind === 'kept');
     const sources: DetectedSources = {
         urls: [],
