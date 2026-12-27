@@ -95,13 +95,14 @@ export interface TypeWords {
     file: string;
 }
 
-const GOOGLE_TYPES: Record<string, string> = {
-    document: 'Google Docs',
-    spreadsheet: 'Google Sheets',
-    presentation: 'Google Slides',
-    form: 'Google Forms',
-    drawing: 'Google Drawings',
-};
+// A Map: the kind comes from Drive, and an object would answer 'constructor' with a function.
+const GOOGLE_TYPES = new Map<string, string>([
+    ['document', 'Google Docs'],
+    ['spreadsheet', 'Google Sheets'],
+    ['presentation', 'Google Slides'],
+    ['form', 'Google Forms'],
+    ['drawing', 'Google Drawings'],
+]);
 
 const NAMED_TYPES: ReadonlyArray<readonly [RegExp, string]> = [
     [/^application\/pdf$/, 'PDF'],
@@ -116,7 +117,7 @@ const NAMED_TYPES: ReadonlyArray<readonly [RegExp, string]> = [
 export function fileTypeName(mime: string, fileName: string, words: TypeWords): string {
     if (mime.startsWith('application/vnd.google-apps.')) {
         const kind = mime.slice('application/vnd.google-apps.'.length);
-        return GOOGLE_TYPES[kind] ?? (kind === 'shortcut' ? words.shortcut : words.file);
+        return GOOGLE_TYPES.get(kind) ?? (kind === 'shortcut' ? words.shortcut : words.file);
     }
     const named = NAMED_TYPES.find(([pattern]) => pattern.test(mime));
     if (named) return named[1];

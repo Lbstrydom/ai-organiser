@@ -30,6 +30,7 @@ describe('fileTypeName', () => {
 		['application/vnd.google-apps.document', 'a', 'Google Docs'],
 		['application/vnd.google-apps.spreadsheet', 'a', 'Google Sheets'],
 		['image/jpeg', 'a.jpg', 'Image'],
+		['application/vnd.google-apps.constructor', 'a', 'File'],
 		['application/octet-stream', 'a.gpx', 'GPX'],
 		['application/octet-stream', 'noending', 'File'],
 	];

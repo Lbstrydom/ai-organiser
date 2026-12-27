@@ -6,17 +6,20 @@ import { buildCombinedScript } from '../src/services/googleScript/combinedScript
 const ROOTS = ['FolderRoot_A1'];
 const parse = (text: string) => JSON.parse(text) as { oauthScopes: string[]; dependencies: { enabledAdvancedServices: Array<{ userSymbol: string; version: string; serviceId: string }> }; webapp: Record<string, string> };
 
-/** Every Google call in a script, comments and strings left out. */
+/** JavaScript's own names; every other capitalised name a script uses must be a Google service this list knows. */
+const LANGUAGE = new Set(['JSON', 'Date', 'Math', 'Object', 'Array', 'Number', 'String']);
+const SERVICE_FREE = new Set<string>(ALLOWED_SCRIPT_CALLS.free);
+
+/** Every Google call in a script, comments and strings left out. Configuration blocks are ALL_CAPS and skipped. */
 function googleCalls(script: string): string[] {
-	const code = script.replace(/\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, ' ');
-	return [...code.matchAll(/\b(Drive|Tasks|Gmail|Sheets|Docs|Calendar|Slides|[A-Z][A-Za-z]*(?:App|Service)|Utilities|Session|Drive)\b((?:\.[A-Za-z_]+)*)\s*([([])?/g)]
-		.filter((m) => m[2] !== '' || m[3] === '[')
-		.map((m) => (m[1] === 'Drive' || m[1] === 'Tasks' ? `${m[1]}${m[2]}${m[3] === '[' ? '[' : ''}` : m[1]));
+	const code = script.replace(/\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/(?:[^/\\\n]|\\.)+\/[a-z]*/g, ' ');
+	return [...code.matchAll(/(?<![.\w])([A-Z][a-z][A-Za-z]*)\b((?:\.[A-Za-z_]+)*)(\[)?/g)]
+		.filter((m) => !LANGUAGE.has(m[1]) && (m[2] !== '' || m[3] === '['))
+		.map((m) => (SERVICE_FREE.has(m[1]) ? m[1] : `${m[1]}${m[2]}${m[3] ?? ''}`));
 }
 
-const ALLOWED = new Set<string>([...ALLOWED_SCRIPT_CALLS.drive, ...ALLOWED_SCRIPT_CALLS.tasks, ...ALLOWED_SCRIPT_CALLS.free]);
 /** `typeof Tasks !== "undefined" && Tasks.Tasklists` only looks whether the service is on. */
-const PRESENCE_CHECKS = new Set(['Tasks.Tasklists']);
+const PRESENCE_CHECKS = ['Tasks.Tasklists'];
 
 describe('buildScriptManifest', () => {
 	it('gives a Drive-only script exactly one permission: file information', () => {
@@ -38,16 +41,19 @@ describe('buildScriptManifest', () => {
 		combined: buildCombinedScript({ secret: 's', tasks: { approvedListId: 'L', approvedListIds: ['L'] }, inventory: { rootFolderIds: ROOTS } }),
 		automatic: buildCombinedScript({ secret: 's', tasks: { automatic: true }, inventory: { rootFolderIds: ROOTS } }),
 	};
+	const modules = { drive: ['drive'], combined: ['drive', 'tasks'], automatic: ['drive', 'tasks'] } as const;
 	for (const [name, script] of Object.entries(scripts)) {
 		it(`the ${name} script makes no call its permissions were not chosen for`, () => {
+			const own = modules[name as keyof typeof modules];
+			const allowed = new Set<string>([...ALLOWED_SCRIPT_CALLS.free, ...own.flatMap((m) => [...ALLOWED_SCRIPT_CALLS[m]]), ...(name === 'drive' ? [] : PRESENCE_CHECKS)]);
 			const calls = googleCalls(script);
 			expect(calls).toContain('Drive.Files.list');
-			expect(calls.filter((c) => !ALLOWED.has(c) && !PRESENCE_CHECKS.has(c))).toEqual([]);
+			expect(calls.filter((c) => !allowed.has(c))).toEqual([]);
 		});
 	}
 
-	it('the check sees a Drive write and another service', () => {
-		const calls = googleCalls('Drive.Files.update({}, id);\nGmailApp.sendEmail("a");\nDrive["Files"].remove(id);');
-		expect(calls).toEqual(['Drive.Files.update', 'GmailApp', 'Drive[']);
+	it('the check sees a Drive write and other services', () => {
+		const calls = googleCalls('var u = "https://x"; Drive.Files.update({}, id);\nBigQuery.Jobs.query(q);\nDrive["Files"].remove(id);');
+		expect(calls).toEqual(['Drive.Files.update', 'BigQuery.Jobs.query', 'Drive[']);
 	});
 });
