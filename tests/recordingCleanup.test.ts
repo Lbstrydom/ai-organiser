@@ -71,6 +71,15 @@ describe('binRecording', () => {
         expect(w.notes.get(NOTE)).toBe(note());
     });
 
+    it('Undo finds the note where the filing Undo put it back', async () => {
+        const r = await binRecording(w.ports, NOTE);
+        const back = '0 Inbox/Standup.md';
+        w.notes.set(back, w.notes.get(NOTE)!);
+        w.notes.delete(NOTE);
+        if (r.ok && r.value.kind === 'binned') expect(await r.value.undo(back)).toEqual({ file: true, line: true });
+        expect(w.notes.get(back)).toBe(note());
+    });
+
     const keeps: Array<[string, KeepReason, (x: World) => void]> = [
         ['the note is not a meeting', 'not-a-meeting', (x) => x.notes.set(NOTE, '# plain\n')],
         ['a transcript import', 'no-recording', (x) => { (x.entry as { source: unknown }).source = {}; }],

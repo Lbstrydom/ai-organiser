@@ -830,7 +830,7 @@ export class FileNoteModal extends Modal {
             const undo = async (): Promise<void> => {
                 const u = await undoMove(this.plugin, receipt);
                 // Each step says for itself: a recording that cannot come back does not stop the move from being undone
-                const back = await cleaned?.undo?.();
+                const back = await cleaned?.undo?.(receipt.file.path);
                 if (back) new Notice(back, 12000);
                 // Only the folders this filing made, and only while empty: a folder with anything in it stays.
                 if (created.length > 0) this.sayLeft((await removeCreatedFolders(this.plugin, created)).left);

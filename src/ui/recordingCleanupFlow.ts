@@ -10,7 +10,7 @@ import { logger } from '../utils/logger';
 import { answerWithModal } from './modals/ConfirmationModal';
 
 /** `text`: one sentence for the filing notice. `undo`: puts the recording back and says what it could not. */
-export interface CleanedUp { text: string; undo?: () => Promise<string | null> }
+export interface CleanedUp { text: string; undo?: (notePath: string) => Promise<string | null> }
 
 const kept = (plugin: AIOrganiserPlugin, why: KeepReason): CleanedUp | null =>
     SILENT_REASONS.has(why) || why === 'marked' ? null : { text: plugin.t.recordingCleanup.kept.replace('{reason}', () => plugin.t.recordingCleanup.reasons[why]) };
@@ -51,7 +51,7 @@ export async function cleanAfterFiling(plugin: AIOrganiserPlugin, notePath: stri
         if (out.kind === 'keep') return kept(plugin, out.why);
         if (out.kind === 'ask' || out.kind === 'restored') return kept(plugin, 'changed');
         if (out.kind === 'note-unchanged') return { text: t.noteUnchanged };
-        return { text: t.binned, undo: async () => restoreText(plugin, await out.undo()) };
+        return { text: t.binned, undo: async (at) => restoreText(plugin, await out.undo(at)) };
     } catch (e) {
         logger.warn('MeetingPipeline', 'The recording could not be cleaned up', e);
         return { text: t.keptNow };

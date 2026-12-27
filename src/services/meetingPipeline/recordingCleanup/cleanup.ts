@@ -123,11 +123,14 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     return { kind: 'eligible', found: { notePath, audioPath, noteText, next: edit.next, embed: edit.embed, bytes, stat, silences: silencesIn(parsed.lines, duration) } };
 }
 
+/** `notePath`: where the note is now, when it has been moved since */
+export type Undo = (notePath?: string) => Promise<Restored>;
+
 /** What Undo could do */
 export interface Restored { file: boolean; line: boolean }
 
 export type Binned =
-    | { kind: 'binned'; undo: () => Promise<Restored> }
+    | { kind: 'binned'; undo: Undo }
     /** The note could not be changed, so the recording was written back */
     | { kind: 'restored' }
     /** The note could not be changed and the file could not be written back: it is in the bin and the note still shows it */
@@ -135,12 +138,12 @@ export type Binned =
     | { kind: 'ask'; silences: Silence[] }
     | { kind: 'keep'; why: KeepReason };
 
-function undoOf(ports: CleanupPorts, f: Eligible): () => Promise<Restored> {
-    return async () => {
+function undoOf(ports: CleanupPorts, f: Eligible): Undo {
+    return async (notePath = f.notePath) => {
         const file = await ports.restore(f.audioPath, f.bytes);
         if (!file) return { file: false, line: false };
-        const now = await ports.noteText(f.notePath);
-        const restored = now !== null && now.includes(REMOVED_LINE) && await ports.editNote(f.notePath, now, now.replace(REMOVED_LINE, () => f.embed));
+        const now = await ports.noteText(notePath);
+        const restored = now !== null && now.includes(REMOVED_LINE) && await ports.editNote(notePath, now, now.replace(REMOVED_LINE, () => f.embed));
         return { file: true, line: restored };
     };
 }
