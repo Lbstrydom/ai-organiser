@@ -3,6 +3,7 @@
  * the plain text (a model, an index, read aloud, export). Folded by code, never by a model. Pure.
  */
 import { FenceTracker } from './markdownFences';
+import { trimBlankEnds } from './smallHelpers';
 
 /** The summary of pages `from` to `to`. */
 export interface PartText { from: number; to: number; text: string }
@@ -34,14 +35,6 @@ function sectionsOf(text: string): Section[] {
     return sections;
 }
 
-function withoutBlankEnds(lines: readonly string[]): string[] {
-    const first = lines.findIndex(l => l.trim() !== '');
-    if (first === -1) return [];
-    let end = lines.length;
-    while (lines[end - 1].trim() === '') end--;
-    return lines.slice(first, end);
-}
-
 /** The heading with the pages its section cites, when the heading does not say them itself. */
 function titled(title: string, body: readonly string[], part: PartText): string {
     if (/\bpp?\.\s*\d/.test(title)) return title;
@@ -57,7 +50,7 @@ function titled(title: string, body: readonly string[], part: PartText): string 
 /** Every section of every part, in order, each folded under its title with nothing left out. */
 export function foldSections(parts: readonly PartText[], titles: FoldTitles): string {
     return parts.flatMap(part => sectionsOf(part.text).flatMap(({ title, lines }) => {
-        const body = withoutBlankEnds(lines);
+        const body = trimBlankEnds(lines);
         if (title === null && !body.length) return [];
         const untitled = (part.from === part.to ? titles.page : titles.pages)
             .replace('{from}', String(part.from)).replace('{to}', String(part.to));
@@ -69,9 +62,11 @@ export function foldSections(parts: readonly PartText[], titles: FoldTitles): st
 /** The folded sections as headings with their text open. The same string when there are none. */
 export function unfoldSections(markdown: string): string {
     if (!markdown.includes(FOLD)) return markdown;
+    const fences = new FenceTracker();
     let inside = false;
     return markdown.split(/\r?\n/).map(line => {
-        const fold = FOLD_LINE.exec(line);
+        // A block quoted in a code example is text, not a fold
+        const fold = !(inside && line.startsWith('>')) && fences.next(line) ? null : FOLD_LINE.exec(line);
         if (fold) {
             inside = true;
             return `## ${fold[1]}`;

@@ -47,6 +47,11 @@ describe('foldSections', () => {
         expect(lines.some(l => l.content.includes('[!aio'))).toBe(false);
     });
 
+    it('leaves a fold written as a code example alone', () => {
+        const note = '```\n> [!aio-section]- Example\n> literal\n```';
+        expect(unfoldSections(note)).toBe(note);
+    });
+
     it('leaves a note without folds as it is', () => {
         const note = '> [!note]- Mine\n> kept';
         expect(unfoldSections(note)).toBe(note);
