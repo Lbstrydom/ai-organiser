@@ -11,6 +11,7 @@ import { sweepPolicy } from '../../inboxSweep/sweepCommit';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { answerState, missingAnswers, nameNow } from '../people/meetingPeople';
 import { speakersKey, speakersToName } from '../people/namesForMeeting';
+import { fencedLines } from '../meetingNoteFormat';
 import { isGenericSpeaker } from '../speakerLabels';
 import { distinctSpeakers, type TranscriptLine } from '../transcriptFile';
 import type { CleanupPorts } from './cleanup';
@@ -87,11 +88,10 @@ export function cleanupPorts(plugin: AIOrganiserPlugin): CleanupPorts {
         },
         replaceEmbed: (text, notePath, audioPath, line) => {
             const parts = text.split('\n');
-            let fenced = false;
-            const at = parts.findIndex((raw) => {
-                // An embed written out as an example is not the player
-                if (/^[ \t]*(```|~~~)/.test(raw)) fenced = !fenced;
-                if (fenced) return false;
+            // An embed written out as an example is not the player
+            const fenced = fencedLines(parts.map((l) => l.replace(/\r$/, '')));
+            const at = parts.findIndex((raw, line) => {
+                if (fenced[line]) return false;
                 const target = EMBED_LINE.exec(raw.replace(/\r$/, ''))?.[1];
                 return target !== undefined && metadataCache.getFirstLinkpathDest(target, notePath)?.path === audioPath;
             });

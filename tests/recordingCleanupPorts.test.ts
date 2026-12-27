@@ -63,6 +63,7 @@ describe('where things are', () => {
         expect(replace('see ![[a.m4a]] here')).toBeNull();
         expect(replace('![[other.m4a]]')).toBeNull();
         expect(replace('```\n![[a.m4a]]\n```\n![[a.m4a]]')).toEqual({ next: '```\n![[a.m4a]]\n```\nGONE', embed: '![[a.m4a]]' });
+        expect(replace('~~~\n```\n![[a.m4a]]\n~~~')).toBeNull();
     });
 });
 
