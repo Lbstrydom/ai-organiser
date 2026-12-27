@@ -53,6 +53,16 @@ describe('hand-back choices', () => {
         expect(await second).toEqual({ ok: false, error: 'handback-replaced' });
     });
 
+    it('an item left alone since the window was drawn is not applied from it', async () => {
+        const read = vi.fn(async () => '');
+        const plugin = { ...pluginWith([rec('a', { y: open })]), app: { vault: { read, getAbstractFileByPath: (p: string) => Object.assign(new TFile(), { path: p, basename: p }) } } } as unknown as AIOrganiserPlugin;
+        const prepared = { id: 'a', notePath: 'a.md', parse: {}, items: [{ id: 'y', state: 'pending', item: { section: 'decisions', text: 'T', ordinal: 0 } }] } as unknown as PreparedHandback;
+        await dismissOpenItems(plugin, 'a');
+        const res = await applyHandback(plugin, prepared, { projectId: 'p', ticked: new Set(['y']), rememberChat: false }, async () => null);
+        expect(res).toEqual({ ok: true, value: { applied: 0, failed: 0, declined: 0 } });
+        expect(plugin.settings.aiHandbacks.a.items.y.state).toBe('declined');
+    });
+
     it('applying a replaced item writes nothing; the same set-up reaches the project without the mark', async () => {
         const run = async (replaced: boolean) => {
             const item: JournalItem = { ...open, ...(replaced ? { replaced: true as const } : {}) };

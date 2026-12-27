@@ -238,10 +238,10 @@ async function applyUnsafe(plugin: AIOrganiserPlugin, prepared: PreparedHandback
         const stateOf = (id: string): ItemState => plugin.settings.aiHandbacks[prepared.id]?.items[id]?.state ?? 'pending';
         const set = (id: string, state: ItemState, error?: string): Promise<HandbackRecord> => update(plugin, prepared.id, (cur) => setState(cur ?? freeze(undefined, prepared.id, prepared.notePath, '', frozen), id, state, error));
         /** Marks the items as being applied, all or none: refused when a newer version of the note was opened since */
-        const claim = async (ids: readonly string[]): Promise<boolean> => (await decide(plugin, prepared.id, (cur) => (ids.some((i) => cur.items[i]?.replaced)
+        const claim = async (ids: readonly string[]): Promise<boolean> => (await decide(plugin, prepared.id, (cur) => (ids.some((i) => cur.items[i]?.replaced || (cur.items[i]?.state !== 'pending' && cur.items[i]?.state !== 'failed'))
             ? err('handback-replaced')
             : ok(ids.reduce((r, i) => setState(r, i, 'applying'), cur))))).ok;
-        const todo = (section: HandoffItem['section']): ReviewItem[] => prepared.items.filter((i) => i.item.section === section && choice.ticked.has(i.id) && stateOf(i.id) !== 'applied');
+        const todo = (section: HandoffItem['section']): ReviewItem[] => prepared.items.filter((i) => i.item.section === section && choice.ticked.has(i.id) && stateOf(i.id) !== 'applied' && stateOf(i.id) !== 'declined');
         const outcome: ApplyOutcome = { applied: 0, failed: 0, declined: 0 };
 
         // 1. Decisions and questions: ONE reviewed edit to the project note.
