@@ -528,6 +528,8 @@ export interface AIOrganiserSettings {
     meetingNamesFirst: boolean;
     /** Bin a meeting's recording once its speakers are named and its note is filed. `unset`: ask the first time it would happen. */
     recordingCleanup: 'unset' | 'on' | 'off';
+    /** Meetings without a note that were taken off the waiting page */
+    dismissedNoNoteMeetings: string[];
     /** Meeting pipeline: slides and documents can be added to a meeting note as context (`meetingDocs/`). Default off. */
     meetingDocuments: boolean;
     /** Meeting documents: a team's shared task list can be compared with the talk (`meetingDocs/taskListRun.ts`). Default off. */
@@ -1276,6 +1278,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingNameSpeakers: true,
     meetingNamesFirst: false,
     recordingCleanup: 'unset',
+    dismissedNoNoteMeetings: [],
     meetingDocuments: false,
     meetingTaskList: false,
     meetingAddTranscript: false,

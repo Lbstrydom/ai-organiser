@@ -5,7 +5,7 @@
  */
 import type { InboxCounts } from './inboxStrip';
 import { startsWithDate } from '../../utils/dateInTitle';
-import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
+import type { MissingRow, NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
 import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
 import { actionsToReview } from '../meetingPipeline/reviewModel';
 import { plural } from '../../utils/plural';
@@ -31,7 +31,14 @@ export interface MeetingItemsInput {
     /** Filing on: a meeting in an inbox folder can be filed (its main step once nothing else waits, a second button while actions wait) */
     filing?: { on: boolean; inInbox: (path: string) => boolean };
     names: readonly NamesRow[];
-    text: { states: Readonly<Record<NamesState, string>>; actionsWaiting: string; sharedId: string };
+    /** Meetings whose speakers have no name yet, also filed or finished ones; `transcriptPath` for one whose note is gone */
+    missing?: ReadonlyArray<MissingRow & { transcriptPath?: string | null }>;
+    text: { states: Readonly<Record<NamesState, string>>; actionsWaiting: string; sharedId: string; unnamed?: string; noNote?: string };
+}
+
+/** A transcript's name as a meeting's title: the date once, no "(transcript)". */
+export function meetingTitle(title: string): string {
+    return title.replace(/\s*\(transcript\)$/i, '').replace(/^(\d{4}-\d{2}-\d{2})\s+\1/, '$1');
 }
 
 /**
@@ -45,7 +52,8 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         if (bucket) bucket.push(n); else byId.set(n.meetingId, [n]);
     }
     const namesById = new Map(input.names.map((r) => [r.meetingId, r]));
-    const ids = new Set<string>([...byId.keys(), ...namesById.keys()]);
+    const missingById = new Map((input.missing ?? []).map((r) => [r.meetingId as string, r]));
+    const ids = new Set<string>([...byId.keys(), ...namesById.keys(), ...missingById.keys()]);
     const out: Array<ProcessItem & { sort: string }> = [];
     for (const id of ids) {
         const notes = byId.get(id) ?? [];
@@ -57,25 +65,54 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
             continue;
         }
         const note = notes[0];
+        const unnamed = missingById.get(id);
+        if (unnamed && !note && unnamed.notePath === null) {
+            // Its note is gone, so nobody can be named: the transcript can be opened, or the line taken off the list. Never counted.
+            const title = meetingTitle(unnamed.title);
+            out.push({ sourceId: id, group: 'meetings', title, detail: [startsWithDate(title, unnamed.recorded) ? '' : unnamed.recorded.slice(0, 10), input.text.noNote].filter(Boolean).join(' · '), actions: [...(unnamed.transcriptPath ? ['open' as const] : []), 'remove'], route: { type: 'no-note', meetingId: id }, ...(unnamed.transcriptPath ? { path: unnamed.transcriptPath } : {}), uncounted: true, sort: '' });
+            continue;
+        }
         const pending = note?.actionsPending === true;
-        if (!row && !pending && !(input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path))) continue;
-        const path = note?.path ?? row?.notePath ?? undefined;
-        const shownTitle = note?.title || row?.title || '';
-        const day = note?.recorded || row?.recorded || '';
-        const detail = [startsWithDate(shownTitle, day) ? '' : day.slice(0, 10), row ? input.text.states[row.state] : '', pending ? input.text.actionsWaiting : ''].filter((x) => x !== '').join(' · ');
+        if (!row && !unnamed && !pending && !(input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path))) continue;
+        const path = note?.path ?? row?.notePath ?? unnamed?.notePath ?? undefined;
+        const shownTitle = meetingTitle(note?.title || row?.title || unnamed?.title || '');
+        const day = note?.recorded || row?.recorded || unnamed?.recorded || '';
+        // One row, its next step only: names, then the actions review, then filing
+        const toName = (row !== undefined && row.state !== 'no-transcript') || unnamed !== undefined;
+        const says = toName && unnamed && input.text.unnamed ? plural(input.text.unnamed, unnamed.count) : row ? input.text.states[row.state] : '';
+        const detail = [startsWithDate(shownTitle, day) ? '' : day.slice(0, 10), says, pending && !toName ? input.text.actionsWaiting : ''].filter((x) => x !== '').join(' · ');
         const open: ProcessItem['actions'] = path ? ['open'] : [];
         const fileable = input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path);
         let actions: ProcessItem['actions'];
         let route: ProcessItem['route'];
-        if (row && row.state !== 'no-transcript') { actions = ['name', ...open]; route = { type: 'names', meetingId: id }; }
-        else if (pending && note) { actions = ['reviewActions', ...(fileable ? ['file' as const] : []), ...open]; route = { type: 'meeting-review', path: note.path }; }
+        if (toName) { actions = ['name', ...open]; route = { type: 'names', meetingId: id }; }
+        else if (pending && note) { actions = ['reviewActions', ...open]; route = { type: 'meeting-review', path: note.path }; }
         else if (fileable && note) { actions = ['file', ...open]; route = { type: 'file-note', path: note.path }; }
         else { actions = open; route = path ? { type: 'open-note', path } : { type: 'names', meetingId: id }; }
-        out.push({ sourceId: id, group: 'meetings', title: note?.title || row?.title || '', ...(detail ? { detail } : {}), actions, route, ...(path ? { path } : {}), sort: note?.recorded || row?.recorded || '' });
+        out.push({ sourceId: id, group: 'meetings', title: shownTitle, ...(detail ? { detail } : {}), actions, route, ...(path ? { path } : {}), sort: day });
     }
     // Newest first; the title keeps equal days in a stable order.
     out.sort((a, b) => b.sort.localeCompare(a.sort) || a.title.localeCompare(b.title) || (a.sourceId < b.sourceId ? -1 : 1));
     return out.map(({ sort: _sort, ...item }) => item);
+}
+
+/**
+ * A meeting whose only step left is filing is a note to file, not a meeting that waits: it is listed and counted there, once. One with a
+ * line of its own under it (a note or pages to add) stays where it is.
+ */
+export function moveToFiling(groups: readonly ProcessGroupResult[]): ProcessGroupResult[] {
+    const meetings = groups.find((g) => g.group === 'meetings');
+    const filing = groups.find((g) => g.group === 'filing');
+    if (!meetings || !filing || filing.error) return [...groups];
+    const followed = new Set(meetings.items.flatMap((i) => (i.route.type === 'join' && i.route.meetingId ? [i.route.meetingId] : i.sourceId.startsWith('late:') ? [i.sourceId.slice(5)] : [])));
+    const move = meetings.items.filter((i) => i.route.type === 'file-note' && !followed.has(i.sourceId));
+    if (move.length === 0) return [...groups];
+    const paths = new Set(move.map((i) => i.path));
+    return groups.map((g) => {
+        if (g.group === 'meetings') return { ...g, items: g.items.filter((i) => !move.includes(i)) };
+        if (g.group === 'filing') return { ...g, items: [...move.map((i): ProcessItem => ({ ...i, group: 'filing' })), ...g.items.filter((i) => !paths.has(i.path))] };
+        return g;
+    });
 }
 
 /**

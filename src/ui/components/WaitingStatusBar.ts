@@ -15,15 +15,23 @@ import { PROCESS_GROUPS } from '../../services/process/processProjection';
 export function waitingStatus(s: WaitingSnapshot | null, t: Translations['process']): { text: string; tip: string } | null {
     if (!s) return null;
     const parts = PROCESS_GROUPS.filter((g) => s.parts[g] > 0).map((g) => plural(t.statusParts[g], s.parts[g]));
+    const meetings = s.groups.find((g) => g.group === 'meetings')?.items.filter((i) => i.uncounted !== true) ?? [];
+    const named = meetings.filter((i) => i.route.type === 'names').length;
+    const toReview = meetings.filter((i) => i.route.type === 'meeting-review').length;
+    const split = [named > 0 ? plural(t.statusToName, named) : '', toReview > 0 ? plural(t.statusToReview, toReview) : ''].filter(Boolean).join(', ');
+    const at = s.parts.meetings > 0 && split ? parts.indexOf(plural(t.statusParts.meetings, s.parts.meetings)) : -1;
+    if (at >= 0) parts[at] = `${parts[at]} (${split})`;
     if (!s.complete) parts.push(t.statusIncomplete);
     if (s.reading > 0) parts.push(plural(t.statusReading, s.reading));
     const tip = parts.length > 0 ? `${parts.join(', ')}. ${t.statusTip}` : t.statusTip;
     if (s.count > 0) {
-        // The number alone does not say what waits: the two largest groups are named, the tip has them all.
-        const groups = PROCESS_GROUPS.filter((g) => s.parts[g] > 0).sort((a, b) => s.parts[b] - s.parts[a]);
-        const two = groups.slice(0, 2).map((g) => plural(t.statusParts[g], s.parts[g])).join(', ');
-        const what = groups.length > 2 ? t.statusWaitingMore.replace('{what}', () => two) : two;
-        return { text: t.statusWaiting.replace('{count}', String(s.count)).replace('{what}', () => what), tip };
+        // Meetings first, then the largest other kind, then how many more wait: short enough for a narrow window, the tip has all.
+        const others = PROCESS_GROUPS.filter((g) => g !== 'meetings' && s.parts[g] > 0).sort((a, b) => s.parts[b] - s.parts[a]);
+        const say = (g: (typeof others)[number]): string => plural(g === 'filing' ? t.statusNotes : t.statusParts[g], s.parts[g]);
+        const shown = [...(s.parts.meetings > 0 ? [plural(t.statusParts.meetings, s.parts.meetings)] : []), ...others.slice(0, 1).map(say)];
+        const rest = others.slice(1).reduce((n, g) => n + s.parts[g], 0);
+        if (rest > 0) shown.push(`+${rest}`);
+        return { text: shown.join(' · '), tip };
     }
     if (!s.complete) return { text: t.statusIncomplete, tip };
     if (s.reading > 0) return { text: plural(t.statusReading, s.reading), tip };
