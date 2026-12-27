@@ -197,7 +197,7 @@ describe('writers with aio-status chosen', () => {
         expect(w.fm.status).toBe('active');
         const marked = plugin(ON, { status: 'processed' });
         const svc2 = new MigrationService((marked.plugin as { app: never }).app, marked.plugin);
-        expect(await svc2.migrateNote(file(), { overwriteExisting: false, extractSummary: false } as never)).toBe(false);
+        expect(await svc2.migrateNote(file(), { overwriteExisting: false, extractSummary: false } as never)).toBe('skipped');
         expect(marked.fm['aio-status']).toBeUndefined();
     });
 });
