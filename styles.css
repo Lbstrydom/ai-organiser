@@ -9337,6 +9337,13 @@
     flex: 0 0 auto;
 }
 
+.ai-organiser-setup-body .ai-organiser-setup-wide .setting-item-control textarea {
+    flex: 1 1 auto;
+    width: 100%;
+    resize: vertical;
+    word-break: break-all;
+}
+
 .ai-organiser-setup-body .ai-organiser-setup-wide .setting-item-control input[type='text'] {
     flex: 1 1 auto;
     width: 100%;

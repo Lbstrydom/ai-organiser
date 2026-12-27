@@ -270,6 +270,17 @@ export async function runCheck(plugin: AIOrganiserPlugin): Promise<void> {
 
 // ─── Guided setup ────────────────────────────────────────────────────────────
 
+/** A box for a link: it wraps, so the whole link can be read in a narrow window too. */
+function addLinkBox(el: HTMLElement, name: string, placeholder: string, value: string, onChange: (v: string) => void, desc?: string): void {
+    const row = new Setting(el).setClass('ai-organiser-setup-wide').setName(name);
+    if (desc) row.setDesc(desc);
+    row.addTextArea((tx) => {
+        tx.setPlaceholder(placeholder).setValue(value).onChange((v) => onChange(v.replace(/[\r\n]/g, '')));
+        tx.inputEl.rows = 3;
+        tx.inputEl.setAttribute('aria-label', name);
+    });
+}
+
 /** The first files of a listing as a table; file names are set as text, never as markup. */
 function renderPreviewTable(plugin: AIOrganiserPlugin, box: HTMLElement, listing: TreeListing): void {
     const c = plugin.t.cloudInventory;
@@ -341,10 +352,7 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
                 render: (el) => {
                     const vault = new Setting(el).setClass('ai-organiser-setup-wide').setName(c.vaultFolderLabel).setDesc(c.vaultFolderHelp);
                     addFolderPicker(vault, plugin.app, () => draft.vaultFolder, (v) => { draft.vaultFolder = v.trim(); });
-                    new Setting(el).setClass('ai-organiser-setup-wide').setName(c.driveLinkLabel).addText((tx) => {
-                        tx.setPlaceholder(c.driveLinkPlaceholder).setValue(draft.driveInput).onChange((v) => { draft.driveInput = v; });
-                        tx.inputEl.setAttribute('aria-label', c.driveLinkLabel);
-                    });
+                    addLinkBox(el, c.driveLinkLabel, c.driveLinkPlaceholder, draft.driveInput, (v) => { draft.driveInput = v; });
                     new Setting(el).setName(c.placementLabel).addDropdown((d) => d
                         .addOption('beside', c.placementBeside)
                         .addOption('inside', c.placementInside)
@@ -382,10 +390,7 @@ export function openCloudInventorySetup(plugin: AIOrganiserPlugin, onDone?: () =
                     return v.ok ? ok(undefined) : err(v.error);
                 },
                 render: (el) => {
-                    new Setting(el).setClass('ai-organiser-setup-wide').setName(c.scriptUrlName).setDesc(c.scriptUrlDesc).addText((tx) => {
-                        tx.setPlaceholder(c.scriptUrlName).setValue(draft.scriptUrl).onChange((v) => { draft.scriptUrl = v.trim(); });
-                        tx.inputEl.setAttribute('aria-label', c.scriptUrlName);
-                    });
+                    addLinkBox(el, c.scriptUrlName, c.scriptUrlName, draft.scriptUrl, (v) => { draft.scriptUrl = v.trim(); }, c.scriptUrlDesc);
                     const line = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
                     line.setText(draft.connectionLine);
                     new Setting(el).addButton((b) => b.setButtonText(c.testConnection).onClick(() => {
