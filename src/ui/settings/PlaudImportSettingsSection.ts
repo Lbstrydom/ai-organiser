@@ -294,6 +294,12 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 await this.plugin.saveSettings();
             }));
 
+        const rc = this.plugin.t.recordingCleanup;
+        new Setting(el).setName(rc.settingName).setDesc(rc.settingDesc).addDropdown((d) => d
+            .addOption('unset', rc.optionAsk).addOption('on', rc.optionOn).addOption('off', rc.optionOff)
+            .setValue(s.recordingCleanup)
+            .onChange(async (value) => { s.recordingCleanup = value as typeof s.recordingCleanup; await this.plugin.saveSettings(); }));
+
         const result = el.createDiv({ cls: 'setting-item-description' });
         new Setting(el)
             .addButton((b) => b.setButtonText(t.checkCli).onClick(async () => {

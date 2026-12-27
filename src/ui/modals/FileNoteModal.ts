@@ -11,12 +11,15 @@ import { otherFolders } from '../../services/filing/otherFolders';
 import { breadcrumbs, buildFolderTree, childrenOf, nameWithin, validLevel, type FolderTree } from '../../services/filing/folderTree';
 import { planNewFolder } from '../../services/filing/newFolder';
 import { buildPathIndex, fileIntoNewFolder, newFolderRulesFor, removeCreatedFolders, type CreatedFolder, type PathIndex } from '../../services/filing/newFolderFiling';
-import { ok } from '../../core/result';
+import { err, ok } from '../../core/result';
 import { readLive } from '../../services/filing/liveText';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
 import { addedNotice, addedText, chooseNote, takeBack } from '../addToNoteFlow';
 import { doneNotice } from '../components/doneNotice';
+import { cleanAfterFiling, type CleanedUp } from '../recordingCleanupFlow';
+import { KEEP_PROPERTY } from '../../services/meetingPipeline/recordingCleanup/cleanup';
+import { setKeepRecording } from '../../services/meetingPipeline/recordingCleanup/keepMark';
 import { addRefusal, addToNote, undoAdd, type Added } from '../../services/filing/addToNote';
 import { startsWithDate } from '../../utils/dateInTitle';
 import { listen } from '../utils/domUtils';
@@ -56,6 +59,8 @@ const leaf = (folder: string): string => folder.slice(folder.lastIndexOf('/') + 
  */
 export class FileNoteModal extends Modal {
     private cleanups: Array<() => void> = [];
+    private keepBox: HTMLInputElement | null = null;
+    private keepWas = false;
     /** What the folder browser's current render owns (listeners, buttons): run and cleared before each redraw, so navigation never piles up in `cleanups`. */
     private browserCleanups: Array<() => void> = [];
     private browserButtons: HTMLButtonElement[] = [];
@@ -213,6 +218,7 @@ export class FileNoteModal extends Modal {
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
 
         this.drawAddTo(file, el);
+        this.drawKeepBox(file, el);
 
         // Later is not a place for the note but a day it comes back: its own heading and line, between the folder choices and Trash.
         el.createEl('h4', { text: t.notYetHeading });
@@ -227,6 +233,24 @@ export class FileNoteModal extends Modal {
         const danger = el.createDiv({ cls: 'ai-organiser-filing-row ai-organiser-filing-danger' });
         if (plan.trashOffered) this.button(danger, t.trash, () => { void this.askTrash(file); }, 'mod-warning');
         else danger.createDiv({ text: t.trashUndecided, cls: 'setting-item-description' });
+    }
+
+    /** "Keep the recording", for the rare exception: only for a meeting whose recording the clean-up would look at. */
+    private drawKeepBox(file: TFile, el: HTMLElement): void {
+        this.keepBox = null;
+        if (this.plugin.settings.recordingCleanup === 'off') return;
+        const entries = this.plugin.plaudImport?.processing.entries?.() ?? [];
+        if (entries.length === 0) return;
+        const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        const entry = entries.find((e) => e.meetingId === fm?.['aio-meeting-id']);
+        if (!entry || entry.source || entry.kind !== 'meeting' || !this.app.vault.getAbstractFileByPath(entry.audioPath)) return;
+        const label = el.createEl('label', { cls: 'ai-organiser-filing-row' });
+        const box = label.createEl('input', { type: 'checkbox' });
+        const marked = fm?.[KEEP_PROPERTY];
+        this.keepWas = marked !== undefined && marked !== false && marked !== 'false';
+        box.checked = this.keepWas;
+        label.createSpan({ text: this.plugin.t.recordingCleanup.keepTick });
+        this.keepBox = box;
     }
 
     private drawAdded(file: TFile, el: HTMLElement): void {
@@ -787,15 +811,24 @@ export class FileNoteModal extends Modal {
             created = r.value.created;
             return ok(r.value.filed);
         };
-        await this.run(() => (this.held ? this.settle().then(file1) : file1()), (filed) => {
+        const keeping = this.keepBox?.checked === true;
+        const marked = async (): ReturnType<typeof file1> => {
+            if (this.keepBox && keeping !== this.keepWas && !(await setKeepRecording(this.plugin, file, keeping))) return err('filing-failed');
+            return file1();
+        };
+        await this.run(() => (this.held ? this.settle().then(marked) : marked()), (filed) => {
             // From here its Undo takes both back
             const { added } = this;
             this.added = null;
             this.finish();
             if (filed.kind !== 'moved') return;
             const receipt: Receipt = filed.receipt;
+            let cleaned: CleanedUp | null = null;
             const undo = async (): Promise<void> => {
                 const u = await undoMove(this.plugin, receipt);
+                // Each step says for itself: a recording that cannot come back does not stop the move from being undone
+                const back = await cleaned?.undo?.();
+                if (back) new Notice(back, 12000);
                 // Only the folders this filing made, and only while empty: a folder with anything in it stays.
                 if (created.length > 0) this.sayLeft((await removeCreatedFolders(this.plugin, created)).left);
                 // A step that can work in a moment (the note is busy, its date could not be written) is offered again; a name that is taken is not.
@@ -806,7 +839,12 @@ export class FileNoteModal extends Modal {
                 else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
                 refreshProcessViews(this.app);
             };
-            doneNotice(added ? t.filedLinked.replace('{folder}', () => folder).replace('{note}', () => added.target.basename) : t.filedIn.replace('{folder}', folder), undo, t.undo, this.nextIfAny(), t.next, 'fileNote');
+            const said = added ? t.filedLinked.replace('{folder}', () => folder).replace('{note}', () => added.target.basename) : t.filedIn.replace('{folder}', folder);
+            const next = this.nextIfAny();
+            const tell = (): void => doneNotice(cleaned ? `${said} ${cleaned.text}` : said, undo, t.undo, next, t.next, 'fileNote');
+            // Only a meeting with its recording is looked at (never with the switch off), so every other filing says its notice at once
+            if (!this.keepBox || keeping) tell();
+            else void cleanAfterFiling(this.plugin, receipt.to).then((c) => { cleaned = c; tell(); });
         });
     }
 

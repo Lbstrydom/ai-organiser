@@ -373,7 +373,8 @@ const realDate = (s: string | undefined): string | undefined => {
 const HEAD_LINE = /^(?:\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}(?= · |$)|\*\*(?:Attendees|Apologies):\*\*)/;
 
 export function parseMeetingDocument(shown: string, p: { kind: 'meeting' | 'voice'; basename: string; myNames: readonly string[] }): Result<MeetingDocument> {
-    const text = toOrderOne(shown, p.myNames);
+    // The line that stands where a binned recording was is the app's own note about the file, not part of the minutes
+    const text = toOrderOne(shown.replace(/^.*%%aio-recording-removed%%.*(?:\r?\n|$)/gm, ''), p.myNames);
     if (text.length > MAX_NOTE_CHARS) return err('meeting-word-too-long');
     const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
     const date = realDate(front ? /^recorded:[ \t]*["']?(\d{4}-\d{2}-\d{2})/m.exec(front[1])?.[1] : undefined);
