@@ -21,6 +21,7 @@ Write a short overview of the document whose section summaries follow: what it i
 
 <requirements>
 - Start with the heading "## Overview" (translated if you write in another language).
+- Say what the document holds, never what is missing from it or from the summaries: they may be shortened here, and the reader has them in full.
 - A few sentences or bullets. Use only what the summaries say. The full summaries follow your overview, so do not repeat them.
 - ${language ? `Write in ${language}.` : 'Write in the language of the summaries.'}
 - ${OWN_REMARKS_REQUIREMENT}

@@ -19,7 +19,8 @@ const PART_TEXT_CHARS = 60_000;
 const PART_IMAGE_CHARS = 16 * 1024 * 1024;
 const LONG_EDGE = 1600;
 const PART_TOKENS = 8192;
-const OVERVIEW_CHARS = 60_000;
+/** About 100,000 tokens: the summaries of some 400 pages whole. Above it each part gives an equal share. */
+const OVERVIEW_CHARS = 400_000;
 const FAILED_IN_A_ROW = 3;
 
 /** The pages of an open PDF. */
@@ -182,7 +183,8 @@ export async function summarizePdfInParts(deps: PartsDeps): Promise<Result<Parts
     if (texts.length > 1 && deps.overviewPrompt && stop === null) {
         checkStopped();
         // An equal share of each part, so that the end counts as much as the start.
-        const share = Math.floor(OVERVIEW_CHARS / texts.length);
+        const whole = texts.join('\n\n');
+        const share = whole.length <= OVERVIEW_CHARS ? Infinity : Math.floor(OVERVIEW_CHARS / texts.length);
         const overview = await send([{ type: 'text', text: deps.overviewPrompt(texts.map(t => t.slice(0, share)).join('\n\n')) }], PART_TOKENS);
         checkStopped();
         if (overview.success && overview.content && !overview.truncated) text = `${overview.content.trim()}\n\n${text}`;
