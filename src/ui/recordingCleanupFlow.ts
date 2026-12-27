@@ -40,7 +40,8 @@ export async function cleanAfterFiling(plugin: AIOrganiserPlugin, notePath: stri
             if (answer === 'no') return { text: t.keptNow };
         }
         const { silences } = first.found;
-        if (silences.length > 0 && (await answerWithModal(plugin, t.silentTitle, `${describeSilences(plugin, silences)} ${t.silentBody}`, { confirm: t.silentYes, cancel: t.silentNo })) !== 'yes') {
+        // Keeping is the safe answer, so it is the highlighted button; only the other one bins, and closing keeps
+        if (silences.length > 0 && (await answerWithModal(plugin, t.silentTitle, `${describeSilences(plugin, silences)} ${t.silentBody}`, { confirm: t.silentNo, cancel: t.silentYes })) !== 'no') {
             return { text: t.keptNow };
         }
         // Switched off while a question stood open

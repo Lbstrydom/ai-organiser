@@ -3,7 +3,7 @@
  * recording; the happy path; Undo; and what the person is asked.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { binRecording, checkRecording, silencesIn, MAX_RECORDING_BYTES, REMOVED_LINE, type CleanupPorts, type KeepReason } from '../src/services/meetingPipeline/recordingCleanup/cleanup';
+import { binRecording, checkRecording, silencesIn, MAX_RECORDING_BYTES, type CleanupPorts, type KeepReason } from '../src/services/meetingPipeline/recordingCleanup/cleanup';
 import { sha256Hex } from '../src/services/attachmentDuplicateService';
 import { cleanAfterFiling } from '../src/ui/recordingCleanupFlow';
 import { en } from '../src/i18n/en';
@@ -61,11 +61,12 @@ let w: World;
 beforeEach(async () => { w = await world(); answers.queue = []; answers.asked = []; });
 
 describe('binRecording', () => {
-    it('bins the recording and leaves one plain line; Undo puts both back', async () => {
+    it('bins the recording and takes its player out of the note; Undo puts both back', async () => {
         const r = await binRecording(w.ports, NOTE);
         expect(r.ok && r.value.kind).toBe('binned');
         expect(w.files.has(AUDIO)).toBe(false);
-        expect(w.notes.get(NOTE)).toBe(note().replace(`![[${AUDIO}]]`, REMOVED_LINE));
+        expect(w.notes.get(NOTE)).not.toContain(AUDIO);
+        expect(w.notes.get(NOTE)).not.toMatch(/bin|\n\n\n/);
         if (r.ok && r.value.kind === 'binned') expect(await r.value.undo()).toEqual({ file: true, line: true });
         expect(w.files.get(AUDIO)).toEqual(BYTES);
         expect(w.notes.get(NOTE)).toBe(note());
@@ -74,10 +75,12 @@ describe('binRecording', () => {
     it('Undo finds the note where the filing Undo put it back', async () => {
         const r = await binRecording(w.ports, NOTE);
         const back = '0 Inbox/Standup.md';
-        w.notes.set(back, w.notes.get(NOTE)!);
+        // The filing Undo may leave the note a little changed: the player still goes back, under the title
+        w.notes.set(back, `${w.notes.get(NOTE)!}\nAdded since.\n`);
         w.notes.delete(NOTE);
         if (r.ok && r.value.kind === 'binned') expect(await r.value.undo(back)).toEqual({ file: true, line: true });
-        expect(w.notes.get(back)).toBe(note());
+        expect(w.notes.get(back)).toContain(`![[${AUDIO}]]`);
+        expect(w.notes.get(back)).toContain('Added since.');
     });
 
     const keeps: Array<[string, KeepReason, (x: World) => void]> = [
@@ -196,9 +199,18 @@ describe('cleanAfterFiling', () => {
         expect(w.trash).not.toHaveBeenCalled();
     });
 
+    it('on a silent end only "Bin it" bins; the highlighted "Keep it" keeps', async () => {
+        w.set.duration = 2400;
+        answers.queue = ['yes'];
+        expect((await run(plugin('on')))?.text).toBe(en.recordingCleanup.keptNow);
+        expect(w.trash).not.toHaveBeenCalled();
+        answers.queue = ['no'];
+        expect((await run(plugin('on')))?.text).toBe(en.recordingCleanup.binned);
+    });
+
     it('says why it kept one, and says nothing where there is no recording to speak of', async () => {
         w.set.settled = false;
-        expect((await run(plugin('on')))?.text).toBe('The recording was kept: not every speaker is named.');
+        expect((await run(plugin('on')))?.text).toBe('Recording kept: not every speaker is named.');
         w.notes.set(NOTE, '# plain\n');
         expect(await run(plugin('on'))).toBeNull();
     });
@@ -225,18 +237,6 @@ describe('the same conditions where they are checked twice, and what cannot be r
         w.ports[port] = () => (calls++ === 0 ? !later : later);
         expect(await binRecording(w.ports, NOTE)).toEqual({ ok: true, value: { kind: 'keep', why } });
         expect(w.trash).not.toHaveBeenCalled();
-    });
-});
-
-describe('the line in the note', () => {
-    it('is not part of the minutes that are shared', async () => {
-        const { parseMeetingDocument } = await import('../src/services/meetingPipeline/meetingDocument');
-        const doc = (line: string) => parseMeetingDocument(`# Standup\n\n${line}## Actions\n\n- [ ] Send it ^a1\n`, { kind: 'meeting', basename: 'Standup', myNames: [] });
-        expect(doc('').ok).toBe(true);
-        expect(doc(`${REMOVED_LINE}\n\n`)).toEqual(doc(''));
-        // A line the person added to is their own text, and is reported as left out like any other
-        const own = doc(`${REMOVED_LINE} My own words.\n\n`);
-        expect(own.ok && own.value.leftOut.length).toBe(1);
     });
 });
 

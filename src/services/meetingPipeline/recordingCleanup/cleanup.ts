@@ -6,13 +6,15 @@
  */
 import { Result, ok, err } from '../../../core/result';
 import { readFrontmatterRecord } from '../../../utils/frontmatterKeys';
+import { insertAtTop } from '../namesWaitingBlock';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import type { JournalEntry } from '../processingJournal';
 
 export const KEEP_PROPERTY = 'aio-keep-recording';
 /** What stands in the note where the recording was; the hidden mark at its end lets sharing leave exactly this line out. */
-export const REMOVED_LINE = 'Recording moved to the bin after filing. %%aio-recording-removed%%';
+/** Stands where the player line was until the edited note is worked out; never written */
+const GONE = '\u0000gone';
 export const MAX_RECORDING_BYTES = 300 * 1024 * 1024;
 /** Without words for longer than this, the person is asked */
 const SILENT_GAP_SEC = 5 * 60;
@@ -99,7 +101,7 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     // Written once is not written still: with no section that says anything, no minutes stand for the recording
     if (!/^## .*\r?\n(?:[ \t]*\r?\n)*[ \t]*[^#\s]/m.test(noteText)) return keep('no-summary');
     if (front['aio-later'] !== undefined || ports.notYetFiled(notePath)) return keep('not-filed');
-    const edit = ports.replaceEmbed(noteText, notePath, audioPath, REMOVED_LINE);
+    const edit = ports.replaceEmbed(noteText, notePath, audioPath, GONE);
     if (!edit) return keep('no-embed');
     if (!ports.mayRemove(audioPath)) return keep('protected');
     if (ports.deletesForGood()) return keep('bin-off');
@@ -120,7 +122,16 @@ export async function checkRecording(ports: CleanupPorts, notePath: string): Pro
     if (duration === null || !Number.isFinite(duration) || duration <= 0) return keep('length-unknown');
     if (parsed.lines.some((l) => l.at > duration + CLOCK_SLACK_SEC)) return keep('transcript-mismatch');
     if (!(await ports.onlyThisNoteUses(audioPath, notePath))) return keep('in-use');
-    return { kind: 'eligible', found: { notePath, audioPath, noteText, next: edit.next, embed: edit.embed, bytes, stat, silences: silencesIn(parsed.lines, duration) } };
+    return { kind: 'eligible', found: { notePath, audioPath, noteText, next: withoutLine(edit.next, GONE), embed: edit.embed, bytes, stat, silences: silencesIn(parsed.lines, duration) } };
+}
+
+/** The note without that line, and without the second blank line it would leave */
+function withoutLine(text: string, line: string): string {
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => l.replace(/\r$/, '') === line);
+    const blank = (l: string | undefined): boolean => l !== undefined && l.trim() === '';
+    lines.splice(at, blank(lines[at - 1]) && blank(lines[at + 1]) ? 2 : 1);
+    return lines.join('\n');
 }
 
 /** `notePath`: where the note is now, when it has been moved since */
@@ -143,7 +154,10 @@ function undoOf(ports: CleanupPorts, f: Eligible): Undo {
         const file = await ports.restore(f.audioPath, f.bytes);
         if (!file) return { file: false, line: false };
         const now = await ports.noteText(notePath);
-        const restored = now !== null && now.includes(REMOVED_LINE) && await ports.editNote(notePath, now, now.replace(REMOVED_LINE, () => f.embed)).catch(() => false);
+        if (now === null) return { file: true, line: false };
+        // Unchanged since: exactly as before. Otherwise the player goes back under the title.
+        const back = now === f.noteText ? null : now === f.next ? f.noteText : insertAtTop(now, f.embed);
+        const restored = back === null || await ports.editNote(notePath, now, back).catch(() => false);
         return { file: true, line: restored };
     };
 }

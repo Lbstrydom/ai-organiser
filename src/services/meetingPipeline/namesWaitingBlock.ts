@@ -43,6 +43,11 @@ export function putNamesWaiting(text: string, block: string): Result<string> {
     const found = findMarkedBlock(text, NAMES_WAITING_MARKERS);
     if (!found.ok) return found;
     if (found.value !== null) return replaceMarkedBlock(text, block, NAMES_WAITING_MARKERS);
+    return ok(insertAtTop(text, block));
+}
+
+/** The note with `block` right below its first heading, or first in its body */
+export function insertAtTop(text: string, block: string): string {
     const { head, body } = split(text);
     const lines = body.split('\n');
     const first = lines.findIndex((l) => l.trim() !== '');
@@ -50,7 +55,7 @@ export function putNamesWaiting(text: string, block: string): Result<string> {
     const before = lines.slice(0, at).join('\n');
     const after = lines.slice(at).join('\n').replace(/^(\r?\n)+/, '');
     const joined = `${before}${before === '' || before.endsWith('\n') ? '' : '\n\n'}${block}\n${after === '' ? '' : `\n${after}`}`;
-    return ok(head + joined);
+    return head + joined;
 }
 
 /** The note without the block (and the blank line it leaves). The same string when there is none or the markers are damaged. */
