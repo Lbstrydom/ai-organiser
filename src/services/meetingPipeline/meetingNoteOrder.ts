@@ -7,6 +7,7 @@
  * {@link toOrderOne} and {@link toOrderTwo} are each other's inverse, so everything that changes a note works on order one and nothing
  * else needs to know where the actions stand. Reading takes the areas where they are ({@link actionAreas}), for the real line numbers.
  */
+import { trimBlankEnds } from '../../utils/smallHelpers';
 import { ACTIONS_HEADING, MINE_HEADING, NOBODY_HEADING, OTHERS_HEADING } from './noteHeadings';
 import {
     DECISIONS_CLOSE, DECISIONS_OPEN, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, NO_ACTIONS, NO_OWNER, fencedLines, isActionsGuidance, layoutEvidence, sectionEnd,
@@ -59,13 +60,6 @@ const markAt = (body: readonly string[]): number => {
 };
 export const mineName = (body: readonly string[]): string | null => MINE_MARK.exec(body[markAt(body)]?.trimEnd() ?? '')?.[1] ?? null;
 
-const trimmed = (lines: readonly string[]): string[] => {
-    let from = 0;
-    let to = lines.length;
-    while (from < to && lines[from].trim() === '') from++;
-    while (to > from && lines[to - 1].trim() === '') to--;
-    return lines.slice(from, to);
-};
 const find = (lines: readonly string[], marker: string): number => {
     const fenced = fencedLines(lines);
     return lines.findIndex((l, i) => !fenced[i] && l.trim() === marker);
@@ -94,7 +88,7 @@ export function toOrderOne(text: string, myNames: readonly string[]): string {
         const held = lines.slice(a.start + 1, a.end);
         const stored = a.kind === 'mine' ? mineName(held) : null;
         const at = markAt(held);
-        const body = trimmed(stored === null ? held : held.filter((_, i) => i !== at));
+        const body = trimBlankEnds(stored === null ? held : held.filter((_, i) => i !== at));
         if (body.length === 0) continue;
         // Lines under no `###` line are nobody's, unless the area itself says whose: none takes the name above it
         const implied = (a.kind === 'mine' ? stored ?? ownHeading(myNames) : null) ?? NO_OWNER;
@@ -162,8 +156,8 @@ export function toOrderTwo(text: string, myNames: readonly string[], from: strin
     const is = (g: Group, name: string): boolean => g.heading !== null && g.heading.trim().toLowerCase() === name;
     const nobody = (g: Group): boolean => is(g, NO_OWNER.toLowerCase()) || is(g, 'unassigned');
     // Under its own area an owner line says nothing the heading does not
-    const bare = (list: Group[]): string[] => list.flatMap((g) => trimmed(g.lines.slice(1)).concat(''));
-    const whole = (list: Group[]): string[] => list.flatMap((g) => trimmed(g.lines).concat(''));
+    const bare = (list: Group[]): string[] => list.flatMap((g) => trimBlankEnds(g.lines.slice(1)).concat(''));
+    const whole = (list: Group[]): string[] => list.flatMap((g) => trimBlankEnds(g.lines).concat(''));
     const named = groups.slice(1);
     const own = (g: Group): boolean => is(g, me) || is(g, unnamed);
     // Another of the reader's names keeps its line: only the first name, which the area implies, goes without
@@ -174,13 +168,13 @@ export function toOrderTwo(text: string, myNames: readonly string[], from: strin
     const unlined = (g: Group, i: number): boolean => own(g) && (other < 0 || i < other);
     // Kept whenever it is known, whether or not its lines stand without their `###` line this time
     const name = readers.find((g) => is(g, me))?.heading?.trim() ?? stored;
-    const kept = trimmed(readers.flatMap((g, i) => (unlined(g, i) ? bare([g]) : whole([g]))));
+    const kept = trimBlankEnds(readers.flatMap((g, i) => (unlined(g, i) ? bare([g]) : whole([g]))));
     const mine = !name || kept.length === 0 ? kept : [`<!-- aio-own-name ${name} -->`, ...kept];
     // A line under no name needs an owner as much as one under "No owner yet"
     const above = fencedLines(groups[0].lines);
-    const loose = trimmed(groups[0].lines.filter((l, i) => above[i] || (l.trim() !== NO_ACTIONS && !isActionsGuidance(l.trim()))));
-    const unowned = trimmed([...loose, '', ...bare(named.filter(nobody))]);
-    const others = trimmed(whole(named.filter((g) => !own(g) && !also(g) && !nobody(g))));
+    const loose = trimBlankEnds(groups[0].lines.filter((l, i) => above[i] || (l.trim() !== NO_ACTIONS && !isActionsGuidance(l.trim()))));
+    const unowned = trimBlankEnds([...loose, '', ...bare(named.filter(nobody))]);
+    const others = trimBlankEnds(whole(named.filter((g) => !own(g) && !also(g) && !nobody(g))));
 
     const area = (heading: string, body: string[]): string[] => [heading, '', ...body];
     // Before the first of `markers` the note has, else before its transcript line, else at its end

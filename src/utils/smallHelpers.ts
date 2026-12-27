@@ -117,3 +117,12 @@ export function editDistance(a: string, b: string): number {
     }
     return prev[b.length];
 }
+
+/** The lines without the blank ones at the start and the end. */
+export const trimBlankEnds = (lines: readonly string[]): string[] => {
+    let from = 0;
+    let to = lines.length;
+    while (from < to && lines[from].trim() === '') from++;
+    while (to > from && lines[to - 1].trim() === '') to--;
+    return lines.slice(from, to);
+};

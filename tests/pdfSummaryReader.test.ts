@@ -148,3 +148,26 @@ describe('incompleteCallout', () => {
             .toBe('> [!warning] Incomplete\n> Pages 3: a\n> Pages 5–9: b\n> Cut at 11.\n\n');
     });
 });
+
+describe('the short summary over folded details', () => {
+    const folds = { page: 'Page {from}', pages: 'Pages {from}–{to}', detailsBelow: 'Details below.' };
+    const section = (parts: ContentPart[]): string => `## Part from ${pagesOf(parts)[0]}\ntext of ${pagesOf(parts)[0]}`;
+    const withOverview = (overview: PartReply) => run(source(40), async parts => (parts.length === 1 ? overview : { success: true, content: section(parts) }),
+        { overviewPrompt: texts => texts, folds });
+
+    it('folds the sections under the summary', async () => {
+        const result = await withOverview({ success: true, content: 'SHORT' });
+        expect(result).toMatchObject({ ok: true, value: { text:
+            'SHORT\n\nDetails below.\n\n> [!aio-section]- Part from 1\n> text of 1\n\n> [!aio-section]- Part from 21\n> text of 21' } });
+    });
+
+    it.each([
+        ['fails', { success: false, error: 'x' }],
+        ['is declined', { success: false, declined: true }],
+        ['is cut off', { success: true, content: 'SHO', truncated: true }],
+        ['is blank', { success: true, content: '  ' }],
+    ])('leaves the sections open when the summary %s', async (_how, overview) => {
+        const result = await withOverview(overview);
+        expect(result).toMatchObject({ ok: true, value: { text: '## Part from 1\ntext of 1\n\n## Part from 21\ntext of 21' } });
+    });
+});

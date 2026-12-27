@@ -25,6 +25,8 @@ import { clearMockNotices, createTFile, mockNotices } from './mocks/obsidian';
 import { en } from '../src/i18n/en';
 import { ACTION_TARGET_HANDLERS, acceptsTarget } from '../src/services/actionRunner';
 import { VisionPreviewModal } from '../src/ui/modals/VisionPreviewModal';
+import { buildSummaryPrompt } from '../src/services/prompts/summaryPrompts';
+import { getLanguageNameForPrompt } from '../src/services/languages';
 
 const FILES = { note: createTFile('Open.md'), pdf: createTFile('Files/Report.pdf'), sound: createTFile('Files/Talk.m4a'), picture: createTFile('Files/Board.PNG') };
 
@@ -63,6 +65,18 @@ beforeEach(() => {
 });
 
 describe('Summarize this PDF', () => {
+    it('sends a short PDF whole, in one request, and writes the answer as it came', async () => {
+        const d = desk();
+        const answer = '## One\n- a (p. 1)\n\n## Two\n- b (p. 2)';
+        const send = vi.fn(async () => ({ success: true, content: answer }));
+        d.plugin.llmService.sendMultimodal = send;
+        await d.run('smart-summarize', FILES.pdf);
+        const prompt = buildSummaryPrompt({ length: 'brief', language: getLanguageNameForPrompt('en'), personaPrompt: 'P', userContext: undefined, ownRemarks: true });
+        expect(send).toHaveBeenCalledTimes(1);
+        expect((send.mock.calls[0] as unknown[])[0]).toEqual([{ type: 'document', data: '', mediaType: 'application/pdf' }, { type: 'text', text: prompt }]);
+        expect([...d.made]).toEqual([['Files/Report (summary).md', `[[Files/Report.pdf]]\n\n${answer}\n`]]);
+    });
+
     it('puts the summary in a new note with a link to the PDF, at the click that says so', async () => {
         const d = desk();
         await d.run('smart-summarize', FILES.pdf);

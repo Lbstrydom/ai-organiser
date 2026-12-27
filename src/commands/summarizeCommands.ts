@@ -2505,6 +2505,7 @@ async function summarizePdf(
             send,
             partPrompt: (from, to, total) => insertContentIntoPrompt(prompt, buildPdfPartInstructions(from, to, total)),
             overviewPrompt: texts => buildPdfOverviewPrompt(texts, promptOptions.language, promptOptions.userContext),
+            folds: { page: plugin.t.messages.pdfSectionPage, pages: plugin.t.messages.pdfSectionPages, detailsBelow: plugin.t.messages.pdfDetailsBelow },
             onProgress: (from, to, total) => summaryProgress(plugin.t.messages.readingPdfPages
                 .replace('{from}', String(from)).replace('{to}', String(to)).replace('{total}', String(total))),
             signal: summarySignal(),
