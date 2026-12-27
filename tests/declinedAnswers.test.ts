@@ -21,7 +21,7 @@ const reply = (body: unknown, status = 200): void => {
     request.mockResolvedValue({ status, text: JSON.stringify(body), json: body, headers: {} });
 };
 
-const HALF = 'and another column test to see';
+const HALF = 'the garden plan starts with';
 const claudeDeclined = (text?: string): unknown => ({
     content: text ? [{ type: 'text', text }] : [], stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'cyber', explanation: 'provider words' },
 });
