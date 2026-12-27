@@ -14,7 +14,7 @@ export const RARE_ROWS: Readonly<Record<string, Names>> = {
     'sub-bases': (t) => { const a = t.settings.bases; return [a.autoDetectContentType, a.aiStatusProperty, a.moveMarksAction, a.migrateAction]; },
     'sub-audio': (t) => { const a = t.recording; return [a.settingsEmbed, a.settingsQuality]; },
     'meeting-minutes': (t) => { const a = t.settings.minutes; return [a.outputFolder, a.defaultTimezone, a.gtdOverlay, a.oversizedBehavior]; },
-    'sub-plaud-import': (t) => { const a = t.plaudImport; return [a.folderName]; },
+    'sub-plaud-import': (t) => { const a = t.plaudImport; return [a.folderName, t.recordingCleanup.settingName]; },
     'sub-semantic-search': (t) => { const a = t.settings.semanticSearch; return [a.indexAttachmentText.name, a.useSharedExcludedFolders.name, a.chatExportFolder, a.ragContextChunks.name, a.relatedNotesCount.name]; },
     'sub-visual-search': (t) => { const a = t.settings.visualSearch; return [a.maxPagesLabel]; },
     'ai-chat': (t) => { const a = t.settings.aichat; return [a.chatRootFolderTitle, a.chatRetentionTitle]; },

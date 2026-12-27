@@ -129,8 +129,8 @@ it('never creates a note that is gone, and says for each recording whether its a
     const handled = [{ audio: 'Audio/kept.ogg' }, { audio: 'Audio/gone.ogg' }, { audio: 'Audio/empty.ogg' }, { sidecar: 'T/words.md' }, { sidecar: 'Audio/kept.ogg', state: 'linked' }]
         .map((e, i) => ({ id: `h${i}`, entry: { state: 'imported', title: `H${i}`, recorded: '', duration: '', path: 'Inbox/gone.md', ...e } }));
     const w = await open({ handled, files: { 'Audio/kept.ogg': 9, 'Audio/empty.ogg': 0 } });
-    const lines = Array.from(document.body.querySelectorAll('.ai-organiser-plaud-row-handled')).map((n) => /Audio saved|Audio not found|No audio/.exec(n.textContent ?? '')?.[0]);
-    expect(lines).toEqual(['Audio saved', 'Audio not found', 'Audio not found', 'No audio', 'Audio saved']);
+    const lines = Array.from(document.body.querySelectorAll('.ai-organiser-plaud-row-handled')).map((n) => /Audio saved|Audio not in|No audio/.exec(n.textContent ?? '')?.[0]);
+    expect(lines).toEqual(['Audio saved', 'Audio not in', 'Audio not in', 'No audio', 'Audio saved']);
     expect(text()).toContain('never deletes anything in Plaud');
     document.body.querySelector<HTMLAnchorElement>('.ai-organiser-plaud-row-handled a')!.click();
     await flush();

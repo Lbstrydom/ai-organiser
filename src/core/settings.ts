@@ -526,6 +526,8 @@ export interface AIOrganiserSettings {
      * Meetings that already wait keep waiting when it is turned off.
      */
     meetingNamesFirst: boolean;
+    /** Bin a meeting's recording once its speakers are named and its note is filed. `unset`: ask the first time it would happen. */
+    recordingCleanup: 'unset' | 'on' | 'off';
     /** Meeting pipeline: slides and documents can be added to a meeting note as context (`meetingDocs/`). Default off. */
     meetingDocuments: boolean;
     /** Meeting documents: a team's shared task list can be compared with the talk (`meetingDocs/taskListRun.ts`). Default off. */
@@ -1273,6 +1275,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingMyNames: [],
     meetingNameSpeakers: true,
     meetingNamesFirst: false,
+    recordingCleanup: 'unset',
     meetingDocuments: false,
     meetingTaskList: false,
     meetingAddTranscript: false,
@@ -1910,6 +1913,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
         if (typeof o.meetingNamesFirst !== 'boolean') o.meetingNamesFirst = false;
+        if (o.recordingCleanup !== 'on' && o.recordingCleanup !== 'off') o.recordingCleanup = 'unset';
         if (typeof o.meetingDocuments !== 'boolean') o.meetingDocuments = false;
         if (typeof o.meetingTaskList !== 'boolean') o.meetingTaskList = false;
         if (typeof o.meetingAddTranscript !== 'boolean') o.meetingAddTranscript = false;

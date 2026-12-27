@@ -825,3 +825,32 @@ describe('the folder browser under Other folder', () => {
         });
     });
 });
+
+describe('"Keep the recording"', () => {
+    const entry = { meetingId: 'm1', kind: 'meeting', audioPath: 'a.m4a' };
+    const openMeeting = (setting: string) => {
+        const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
+        file.stat = { ctime: 0, mtime: 0, size: 1 };
+        planInput.mockReturnValue(INPUT);
+        const plugin = {
+            t: getTranslations('en'), settings: { recordingCleanup: setting }, plaudImport: { processing: { entries: () => [entry] } },
+            app: { vault: { getAbstractFileByPath: () => file, read: async () => noteText }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': 'm1' } }) } },
+        };
+        const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
+        modal.open();
+        return (modal as unknown as { contentEl: HTMLElement }).contentEl;
+    };
+
+    it('is offered for a meeting with its recording', async () => {
+        const el = openMeeting('unset');
+        await flush();
+        expect(el.querySelector('input[type="checkbox"]')?.parentElement?.textContent).toBe('Keep the recording');
+    });
+
+    it('is not there while the clean-up is off', async () => {
+        const el = openMeeting('off');
+        await flush();
+        expect(el.querySelector('input[type="checkbox"]')).toBeNull();
+        expect(el.textContent).not.toContain('Keep the recording');
+    });
+});

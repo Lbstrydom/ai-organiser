@@ -941,6 +941,7 @@ export class MeetingNamesModal extends Modal {
     private drawSpeakers(el: HTMLElement, v: NamesView, panel: PanelState | null): void {
         const t = this.t;
         if (v.speakers.length === 0) return;
+        if (this.audioUrl === null) el.createEl('p', { cls: 'setting-item-description', text: this.plugin.t.recordingCleanup.noRecording });
         const list = el.createDiv({ attr: { role: 'radiogroup' } });
         nameContainer(list, t.speakersHeading);
         const radio = (row: HTMLElement, value: string | null, text: string, spoken: string): HTMLElement => {

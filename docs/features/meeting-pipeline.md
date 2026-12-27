@@ -59,7 +59,7 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 - **One look a minute** (`meetingInboxScan.ts`, an `IntervalJob` in `PlaudRuntime`). A file must have the same size and modified time at two looks, and its size and time are checked again after it is read. An old modified time proves nothing, because sync tools keep the one the phone wrote. At most 20 files are read per look; one that cannot be read (still downloading) is tried again after ten minutes and does not hold up the others.
 - **Each content once.** A file whose sha256 any journal entry already has is known: a copy, a re-drop, a recording Plaud already imported, or one whose note the person deleted. The record also keeps the file's size and time (`inbox`), so an unchanged file is not read again after a restart.
 - **The other way round too.** Importing a Plaud recording whose bytes already have a meeting note from this folder is refused before anything is written (`plaud-in-meeting-inbox`, in `ProcessingRuntime.onImporting`). Once that note is deleted the import is allowed. Only identical bytes are recognised: the same meeting recorded by another app, or re-encoded, is a different recording.
-- **The source is only read.** It is never moved, renamed, edited or deleted, and the note embeds it where it is. A file another note links to is left to that note (`meeting-inbox-in-use`).
+- **The source is only read.** It is never moved, renamed, edited or deleted by the pipeline, and the note embeds it where it is (only the [recording clean-up](#the-recording-goes-to-the-bin-after-filing) bins it, after filing, when the person has it on). A file another note links to is left to that note (`meeting-inbox-in-use`).
 - **A recording's claim** (`inboxRecording.ts`): entry `importing` → claimed note in the Plaud import folder → entry `queued`. The queue never runs an `importing` entry. `settleInboxClaims` settles an interrupted one (the app closed, a save failed) at start and before each look, against the live record: the note with its meeting id is there = `queued`, no such note = dropped, unreadable = left alone. The key is `ia_` and 32 hex characters of the sha256. **Identity is the key, never the `inbox` field**: an older version that saves the synced record drops fields it does not know, and `reconcileImports` must still skip the entry.
 - **Incomplete file.** A recording claimed while it was still arriving, and not transcribed yet, gives its note and meeting id to the complete file. The check that the queue is not working on it and the save have no await between them. Once there is a transcript, new content under the same name is a new meeting.
 - **A settings change mid-look stops it.** Each look carries a key of everything that decides intake, compared again after every read and immediately before a claim. A changed key also clears the refusals; which ones were already announced is remembered separately, so a settings edit does not repeat notices.
@@ -852,3 +852,23 @@ top of the update window with **Add**, **Not needed** and **Add all**. Invariant
 is written to a note without a click; a line the person took out or declined is not offered again, one a remake itself drops is;
 an added line is not recorded in `written.json`, so the list counts as touched and a later remake keeps it. `sameSaying.ts` is the
 strict "one saying" test used there and to list a decision or question once. Off (setting not on): byte-identical.
+
+## The recording goes to the bin after filing
+
+Recordings exist to get a transcript. After the filing window moves a meeting note, `services/meetingPipeline/recordingCleanup/` may bin its
+recording. The setting `recordingCleanup` is `unset` (ask the first time it would happen; closing the question keeps the file and asks again),
+`on` or `off` (no reads, no tick box, filing as before). Not named `meeting*`: every such setting is part of a remake's fingerprint.
+
+- **Every condition is a keep when unknown** (`cleanup.ts`, one test each): a written meeting with a recording (never a transcript import or
+  voice note); the note outside the inbox folders, meeting inbox, import folder and Later folder, without `aio-later` or `aio-keep-recording`;
+  every speaker named, or answered with Confirm or Skip; the transcript of this meeting readable and not running past the audio; the audio's
+  length readable (ffprobe, so desktop only); at most 300 MB; the same bytes that were transcribed; not protected or kept out; Obsidian not set
+  to delete permanently; exactly one reference in the whole vault, the note's own embed line.
+- A stretch of more than 5 minutes without words, or a long silent end (over 3 minutes and a tenth), is **asked**, never guessed; the yes is
+  for exactly those times.
+- **Order:** checks, one last look with nothing awaited, `fileManager.trashFile`, then the player line is then taken out of the note through `applyNoteEdit`; nothing is written in its place, and Undo puts it back. A refused note write puts the file back. A crash between the two leaves a missing embed and
+  the file in the bin. Undo (in the filing notice) writes the file back from the bytes that were hashed.
+- "Keep the recording" in the filing window writes `aio-keep-recording`.
+- The names window says when there is no recording to play.
+- Filing by the inbox sweep or by hand bins nothing. A folder of test recordings is kept by making it a protected folder.
+

@@ -5563,6 +5563,32 @@ export interface Translations {
             settingDesc: string;
         };
     };
+    recordingCleanup: {
+        settingName: string;
+        settingDesc: string;
+        optionAsk: string;
+        optionOn: string;
+        optionOff: string;
+        keepTick: string;
+        askTitle: string;
+        askBody: string;
+        askYes: string;
+        askNo: string;
+        silentTitle: string;
+        silentEnd: string;
+        silentGap: string;
+        silentBody: string;
+        silentYes: string;
+        silentNo: string;
+        binned: string;
+        keptNow: string;
+        kept: string;
+        noteUnchanged: string;
+        notRestored: string;
+        lineNotRestored: string;
+        noRecording: string;
+        reasons: Record<'not-a-meeting' | 'no-recording' | 'no-embed' | 'no-summary' | 'not-finished' | 'not-filed' | 'marked' | 'unnamed-speakers' | 'no-transcript' | 'transcript-mismatch' | 'length-unknown' | 'too-large' | 'protected' | 'other-file' | 'in-use' | 'bin-off' | 'changed' | 'trash-failed', string>;
+    };
     meetingNames: {
         title: string;
         opening: string;
