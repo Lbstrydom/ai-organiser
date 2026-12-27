@@ -90,6 +90,7 @@ Centralized document detection and extraction supporting Office documents (docx,
 - **Where it is** (`utils/pdfSource.ts`): vault, a file on this computer (read with `fs`, never written or copied; desktop only) or an address (read in memory, nothing saved). A Google Drive file link is asked for the file itself; a reply that is not a PDF has its own guidance code.
 - **Whole or in parts** (`services/pdf/pdfSummaryReader.ts`): up to 20 MB and 30 pages goes whole, as one document request. Otherwise Obsidian's pdf.js draws each page and takes its text, and parts of at most 20 pages go to the same company. Every page is in exactly one part or is named as missing, in a callout built in code that no model sees.
 - **Limits behind the numbers** (vendor documentation, 27 Dec 2026): Claude API 128 MB and 600 pages per request (100 under a 1M context), Microsoft Foundry 32 MB, Gemini 50 MB and 1,000 pages per PDF.
+- **Short summary on top, details folded** (`utils/pdfSectionFolds.ts`): when a PDF was read in parts and the short summary came back whole, code folds each `##` section under its title in a `[!aio-section]-` block. `toModelText` and `preprocessMarkdown` open them again (`unfoldSections`), so search, models, read aloud and export see plain headings. No summary, or a cut-off one: the sections stand open.
 - **Cancel** ends the run at once; a request already sent cannot be recalled and may be charged.
 - Translate, chat and minutes still read a PDF whole, up to 20 MB.
 

@@ -7,6 +7,8 @@
  * Design: Pure functions (no Obsidian dependencies)
  */
 
+import { unfoldSections } from './pdfSectionFolds';
+
 /**
  * Semantic markdown line type
  */
@@ -33,7 +35,8 @@ export interface MarkdownTable {
  * - Removes HTML comments (e.g., AIO JSON comments)
  */
 export function preprocessMarkdown(markdown: string): string {
-    return markdown
+    // A long PDF's folded sections are exported as headings with their text
+    return unfoldSections(markdown)
         // Obsidian comments: %% ... %% (supports multi-line)
         .replace(/%%[\s\S]*?%%/g, '')
         // HTML comments: <!-- ... -->

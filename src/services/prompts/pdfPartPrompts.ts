@@ -17,13 +17,16 @@ export function buildPdfPartInstructions(from: number, to: number, total: number
 
 export function buildPdfOverviewPrompt(partTexts: string, language?: string, focus?: string): string {
     return `<task>
-Write a short overview of the document whose section summaries follow: what it is and its main points, from beginning to end.
+Write the short summary that stands on top of the section summaries of one document, which follow. It is what most readers read; they open a section below it only for more.
 </task>
 
 <requirements>
 - Start with the heading "## Overview" (translated if you write in another language).
 - Say what the document holds, never what is missing from it or from the summaries: they may be shortened here, and the reader has them in full.
-- A few sentences or bullets. Use only what the summaries say. The full summaries follow your overview, so do not repeat them.
+- Say what the document is, then its main points from beginning to end, the end as much as the start, each with its page as (p. N).
+- When the document says what its reader should or can do with it, say that too.
+- Make it something read in a minute or two, about a page: the points that matter most, not every section.
+- Use only what the summaries say.
 - ${language ? `Write in ${language}.` : 'Write in the language of the summaries.'}
 - ${OWN_REMARKS_REQUIREMENT}
 </requirements>${focus ? `\n\n<reader_focus>\n${focus}\n</reader_focus>` : ''}

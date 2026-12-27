@@ -5,6 +5,7 @@
  */
 import type { Result } from '../../core/result';
 import type { ContentPart } from '../adapters/types';
+import { foldSections, type FoldTitles, type PartText } from '../../utils/pdfSectionFolds';
 
 /** The largest PDF sent whole. As base64 it stays under the smallest documented request limit (32 MB). */
 export const WHOLE_PDF_MAX_BYTES = 20 * 1024 * 1024;
@@ -45,7 +46,7 @@ export type SendParts = (parts: ContentPart[], maxTokens: number) => Promise<Par
 export interface MissingPages { from: number; to: number; reason: string }
 
 export interface PartsSummary {
-    /** The parts in page order, with the overview on top when one was made. */
+    /** The parts in page order. With a short summary on top, their sections are folded under it. */
     text: string;
     missing: MissingPages[];
     /** Pages whose answer stopped before its end. */
@@ -56,8 +57,10 @@ export interface PartsDeps {
     pages: PdfPageSource;
     send: SendParts;
     partPrompt: (from: number, to: number, total: number) => string;
-    /** Asks for a short overview of the part texts. Left out when there is one part. */
+    /** Asks for the short summary of the part texts. Left out when there is one part. */
     overviewPrompt?: (partTexts: string) => string;
+    /** Folds the sections under the short summary, with the line that says so. Without it, or without a summary, they stand open. */
+    folds?: FoldTitles & { detailsBelow: string };
     onProgress?: (from: number, to: number, total: number) => void;
     signal?: AbortSignal;
     /** Said for a page that could not be drawn and has no text. */
@@ -82,7 +85,7 @@ export async function summarizePdfInParts(deps: PartsDeps): Promise<Result<Parts
         }
     };
     const total = source.numPages;
-    const texts: string[] = [];
+    const texts: PartText[] = [];
     const missing: MissingPages[] = [];
     const cutShort: number[] = [];
     let failedInARow = 0;
@@ -136,10 +139,10 @@ export async function summarizePdfInParts(deps: PartsDeps): Promise<Result<Parts
                 await ask(part.slice(half));
                 return;
             }
-            if (content) { texts.push(content); cutShort.push(from); failedInARow = 0; return; }
+            if (content) { texts.push({ from, to, text: content }); cutShort.push(from); failedInARow = 0; return; }
         }
         if (reply.success && content && !reply.truncated) {
-            texts.push(content);
+            texts.push({ from, to, text: content });
             failedInARow = 0;
             return;
         }
@@ -179,15 +182,20 @@ export async function summarizePdfInParts(deps: PartsDeps): Promise<Result<Parts
 
     if (!texts.length) return { ok: false, error: lastError };
 
-    let text = texts.join('\n\n');
+    const summaries = texts.map(t => t.text);
+    const whole = summaries.join('\n\n');
+    let text = whole;
     if (texts.length > 1 && deps.overviewPrompt && stop === null) {
         checkStopped();
         // An equal share of each part, so that the end counts as much as the start.
-        const whole = texts.join('\n\n');
         const share = whole.length <= OVERVIEW_CHARS ? Infinity : Math.floor(OVERVIEW_CHARS / texts.length);
-        const overview = await send([{ type: 'text', text: deps.overviewPrompt(texts.map(t => t.slice(0, share)).join('\n\n')) }], PART_TOKENS);
+        const reply = await send([{ type: 'text', text: deps.overviewPrompt(summaries.map(t => t.slice(0, share)).join('\n\n')) }], PART_TOKENS);
         checkStopped();
-        if (overview.success && overview.content && !overview.truncated) text = `${overview.content.trim()}\n\n${text}`;
+        const overview = reply.success && !reply.truncated ? reply.content?.trim() : undefined;
+        if (overview) {
+            const details = deps.folds ? `${deps.folds.detailsBelow}\n\n${foldSections(texts, deps.folds)}` : whole;
+            text = `${overview}\n\n${details}`;
+        }
     }
     return { ok: true, value: { text, missing: missing.sort((a, b) => a.from - b.from), cutShort } };
 }

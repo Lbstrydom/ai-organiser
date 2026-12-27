@@ -1500,6 +1500,9 @@ export interface Translations {
         readingPdfPages: string;
         pdfPageUnreadable: string;
         pdfReadInParts: string;
+        pdfDetailsBelow: string;
+        pdfSectionPage: string;
+        pdfSectionPages: string;
         pdfIncompleteTitle: string;
         pdfMissingPages: string;
         pdfCutShortPages: string;

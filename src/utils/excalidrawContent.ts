@@ -15,6 +15,7 @@
  */
 import { removePropertyText } from './frontmatterBlock';
 import { withoutKept } from './keptSection';
+import { unfoldSections } from './pdfSectionFolds';
 
 /**
  * Upper bound on how far into the file the frontmatter block may extend. The plugin writes a
@@ -169,8 +170,9 @@ const ATTENDEES_PROPERTY = 'aio-attendees';
  */
 export function toModelText(text: string, path?: string): string {
     const parts = excalidrawIndexParts(text, path);
-    if (parts !== null) return withoutKept(parts.text);
+    if (parts !== null) return withoutKept(unfoldSections(parts.text));
     // The names of the notes about the people at a meeting stay out of what a model or an index reads: the property is removed from the opening
     // properties only, and a note without it comes back as the same string.
-    return withoutKept(text.includes(ATTENDEES_PROPERTY) ? removePropertyText(text, ATTENDEES_PROPERTY) : text);
+    // A long PDF's folded sections are read as headings with their text
+    return withoutKept(unfoldSections(text.includes(ATTENDEES_PROPERTY) ? removePropertyText(text, ATTENDEES_PROPERTY) : text));
 }
