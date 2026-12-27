@@ -118,6 +118,16 @@ describe('summarizePdfInParts', () => {
         expect(result.value.text.startsWith('OVERVIEW\n\npages 1,')).toBe(true);
     });
 
+    it('gives the overview every part to its end, as long as they fit', async () => {
+        let asked = '';
+        await run(source(120), async parts => {
+            if (parts.length > 1) return { success: true, content: 'x'.repeat(30_000) + `END ${pagesOf(parts)[0]}.` };
+            asked = parts[0].type === 'text' ? parts[0].text : '';
+            return { success: true, content: 'OVERVIEW' };
+        }, { overviewPrompt: texts => texts });
+        for (const from of [1, 21, 41, 61, 81, 101]) expect(asked).toContain(`END ${from}.`);
+    });
+
     it('sends nothing more after Cancel', async () => {
         const abort = new AbortController();
         const send = vi.fn(async (parts: ContentPart[]) => { abort.abort(); return answer(parts); });
