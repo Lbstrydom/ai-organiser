@@ -5805,11 +5805,19 @@ export interface Translations {
         noteLinkMissing: string;
         reviewOtherDevice: string;
         reviewHere: string;
-        reviewMeetingCount: string;
+        toReviewHeading: string;
+        doneHeading: string;
+        countYou: string;
+        countOthers: string;
+        countNoOwner: string;
+        countNotSent: string;
+        countToCheck: string;
+        countUnreadable: string;
         reviewTickedCount: string;
         groupYours: string;
         groupNoOwner: string;
         groupOthers: string;
+        tickAllShort: string;
         tickAllYours: string;
         tickAll: string;
         nothingToTrack: string;
@@ -5817,7 +5825,6 @@ export interface Translations {
         addTranscript: string;
         nothingToTrackHint: string;
         openNote: string;
-        clearedLine: string;
         clearedUndo: string;
         noOwner: string;
         sendSelected: string;
