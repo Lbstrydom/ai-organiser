@@ -31,6 +31,21 @@ describe('three small points', () => {
         expect(save.disabled).toBe(false);
     });
 
+    it('the new-folder row says so too for a name no folder can have', async () => {
+        clearMockNotices();
+        const chosen = vi.fn();
+        const app = { vault: { getAllLoadedFiles: () => [], getAllFolders: () => [], getRoot: () => ({ path: '/', children: [] }), getAbstractFileByPath: () => null, createFolder: vi.fn(), adapter: {} } };
+        const picker = new FolderScopePickerModal(app as never, { t: en, settings: {} } as never, { allowNewFolder: true, allowSkip: false, confirmButtonText: 'Save', onSelect: chosen });
+        picker.onOpen();
+        const search = picker.contentEl.querySelector('input')!;
+        search.value = 'Bad:ten';
+        search.dispatchEvent(new Event('input'));
+        await vi.waitFor(() => expect(picker.contentEl.querySelector('.folder-item-create')).not.toBeNull());
+        picker.contentEl.querySelector<HTMLElement>('.folder-item-create')!.click();
+        await vi.waitFor(() => expect(mockNotices.length).toBe(1));
+        expect(chosen).not.toHaveBeenCalled();
+    });
+
     it('the sidebar does not ask to open a note while one is open', () => {
         const render = (RelatedNotesView.prototype as unknown as { renderEmptyState(this: unknown, m?: string): void }).renderEmptyState;
         const view = { resultContainer: document.createElement('div'), plugin: { t: en } };

@@ -404,6 +404,7 @@ export class FolderScopePickerModal extends Modal {
             const normalized = normalizePath(folderName);
             // Validate: no invalid characters
             if (/[<>:"|?*]/.test(normalized)) {
+                this.sayFolderNotMade(new Error(`Characters no folder can have: ${normalized}`));
                 return;
             }
             try {
