@@ -126,6 +126,8 @@ export async function summarizePdfInParts(deps: PartsDeps): Promise<Result<Parts
             reply = await send(request(part), PART_TOKENS);
             checkStopped();
         }
+        // An answer of blanks is no answer.
+        const content = reply.content?.trim() ?? '';
         if (reply.truncated) {
             if (part.length > 1) {
                 const half = Math.ceil(part.length / 2);
@@ -133,10 +135,10 @@ export async function summarizePdfInParts(deps: PartsDeps): Promise<Result<Parts
                 await ask(part.slice(half));
                 return;
             }
-            if (reply.content) { texts.push(reply.content.trim()); cutShort.push(from); failedInARow = 0; return; }
+            if (content) { texts.push(content); cutShort.push(from); failedInARow = 0; return; }
         }
-        if (reply.success && reply.content && !reply.truncated) {
-            texts.push(reply.content.trim());
+        if (reply.success && content && !reply.truncated) {
+            texts.push(content);
             failedInARow = 0;
             return;
         }

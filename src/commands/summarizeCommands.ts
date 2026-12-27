@@ -2461,6 +2461,8 @@ async function summarizePdf(
     const opened = await loadPdfBytes(new Uint8Array(bytes), { loadPdfJs, createCanvas: pdfCanvas });
     const pages = opened.ok ? opened.value : null;
     try {
+        // Cancel may have been pressed while a large file was being opened
+        if (summaryStopped()) return { success: false, error: plugin.t.messages.operationCancelled };
         const promptOptions: SummaryPromptOptions = {
             length: plugin.settings.summaryLength,
             language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
