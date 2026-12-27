@@ -6,6 +6,7 @@
  * output folder, highlight style, grouping, cover image, auto-tag.
  */
 
+import { useScribeFolder } from '../modals/scribeSetupView';
 import { Notice, Platform, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
@@ -42,7 +43,8 @@ export class KindleSettingsSection extends BaseSettingSection {
             new Setting(this.containerEl).setName(t.folderName).setDesc(`${t.folderDesc} ${t.styleNote}`).addText((text) => text
                 .setPlaceholder(t.folderPlaceholder)
                 .setValue(s.kindleScribeFolder)
-                .onChange((v) => { s.kindleScribeFolder = v.trim(); void this.plugin.saveSettings(); }));
+                // When the person has finished typing, not at each key: half a path can be a real folder.
+                .then((c) => c.inputEl.addEventListener('change', () => { void useScribeFolder({ plugin: this.plugin }, c.inputEl.value.trim()); })));
             if (this.plugin.scribe?.ownership() === 'other') {
                 new Setting(this.containerEl).setName(t.otherComputer).addButton((b) => b.setButtonText(t.useThisComputer)
                     .onClick(() => { void this.plugin.scribe?.claim().then(() => this.settingTab.display()); }));

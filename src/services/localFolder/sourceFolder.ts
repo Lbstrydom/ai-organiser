@@ -138,8 +138,9 @@ async function readUnsafe(deps: NodeDeps, root: string, file: ListedFile, cap: n
     try {
         const same = (s: BigStats): boolean => s.isFile() && s.nlink <= 1n && identityOf(s) === file.fid && Number(s.size) === file.size && Number(s.mtimeMs) === file.mtimeMs;
         if (!same(await handle.stat({ bigint: true }))) return { kind: 'changed' };
-        const { bytes, over } = await readAtMost(handle, cap);
-        if (over) return { kind: 'too-large' };
+        // Room for the file as listed, not for the cap; one byte more shows that it grew.
+        const { bytes, over } = await readAtMost(handle, file.size);
+        if (over) return { kind: file.size >= cap ? 'too-large' : 'changed' };
         if (!same(await handle.stat({ bigint: true })) || bytes.length !== file.size) return { kind: 'changed' };
         return { kind: 'read', bytes, sha256: deps.crypto.createHash('sha256').update(bytes).digest('hex') };
     } catch {

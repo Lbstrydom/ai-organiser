@@ -40,7 +40,7 @@ export function createScribeAi(plugin: AIOrganiserPlugin): ScribeAi {
             const facts = await readAiFacts(plugin);
             if (!facts.ok) return { ready: false, name: '', need: plugin.t.scribe.noAi };
             const answer = answerJob('pictures', facts.value);
-            return { ready: answer.now !== null, name: companyName(company()), need: jobNeedText(plugin.t, answer) };
+            return { ready: answer.now !== null, name: plugin.settings.serviceType === 'cloud' ? companyName(company()) : plugin.t.scribe.localAi, need: jobNeedText(plugin.t, answer) };
         },
         consent: () => ensurePrivacyConsent(plugin, plugin.settings.serviceType === 'cloud' ? company() : 'local'),
         async read(picture, kind, signal) {

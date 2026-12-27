@@ -4624,6 +4624,7 @@ export interface Translations {
         importButton: string;
         readAgain: string;
         haveNote: string;
+        localAi: string;
         addToIt: string;
         newNote: string;
         askSame: string;

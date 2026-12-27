@@ -19,7 +19,7 @@ export interface ScribeViewHost {
     close(): void;
 }
 
-async function useFolder(host: ScribeViewHost, path: string): Promise<boolean> {
+export async function useScribeFolder(host: Pick<ScribeViewHost, 'plugin'>, path: string): Promise<boolean> {
     const { plugin } = host;
     const deps = nodeDeps();
     const adapter = plugin.app.vault.adapter;
@@ -41,7 +41,7 @@ function drawFolder(host: ScribeViewHost, el: HTMLElement, redraw: () => void): 
     const found = el.createDiv();
     const row = el.createDiv({ cls: 'ai-organiser-scribe-folder' });
     const input = row.createEl('input', { type: 'text', value: plugin.settings.kindleScribeFolder, attr: { placeholder: t.folderPlaceholder, 'aria-label': t.folderName } });
-    const use = (path: string): void => { void useFolder(host, path).then(async (ok) => { if (ok) { await plugin.scribe?.look(); redraw(); } }); };
+    const use = (path: string): void => { void useScribeFolder(host, path).then(async (ok) => { if (ok) { await plugin.scribe?.look(); redraw(); } }); };
     new ButtonComponent(row).setButtonText(t.useFolder).onClick(() => use(input.value.trim()));
 
     if (plugin.settings.kindleScribeFolder !== '') {
