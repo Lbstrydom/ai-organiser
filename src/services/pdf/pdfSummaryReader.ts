@@ -70,7 +70,16 @@ export class PdfReadStopped extends Error {
 }
 
 export async function summarizePdfInParts(deps: PartsDeps): Promise<Result<PartsSummary>> {
-    const { pages: source, send, signal } = deps;
+    const { pages: source, signal } = deps;
+    // A sender that throws is a failed part, not the end of the parts already read.
+    const send: SendParts = async (parts, maxTokens) => {
+        try {
+            return await deps.send(parts, maxTokens);
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            return { success: false, error: error instanceof Error ? error.message : String(error) };
+        }
+    };
     const total = source.numPages;
     const texts: string[] = [];
     const missing: MissingPages[] = [];

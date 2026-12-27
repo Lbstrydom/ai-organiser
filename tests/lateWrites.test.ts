@@ -18,7 +18,7 @@ vi.mock('../src/services/youtubeService', async (real) => ({ ...(await real<obje
 vi.mock('../src/ui/modals/ContentSizeModal', () => ({ ContentSizeModal: class { constructor(_a: unknown, _t: unknown, _l: unknown, _m: unknown, private readonly done: (c: string) => void) {} open() { this.done(at.size); } } }));
 vi.mock('../src/ui/components/doneNotice', () => ({ doneNotice: (_t: string, undo: () => Promise<void>) => { at.undo = undo; } }));
 vi.mock('../src/services/pdfTranslationService', () => ({ getPdfProviderConfig: async () => ({ provider: 'claude' }), pdfUsesMainService: () => true }));
-vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { downloadPdfToVault = async () => at.pdf; readPdfAsBase64 = async () => ({ success: true, content: { fileName: 'a.pdf', filePath: 'a.pdf', base64Data: '' } }); } }));
+vi.mock('../src/services/pdfService', () => ({ isPdfPageLimitError: () => false, PdfService: class { readVaultPdfBytes = async () => ({ ok: true, value: { fileName: 'a.pdf', filePath: 'a.pdf', bytes: new ArrayBuffer(4) } }); readOutsidePdfBytes = async (url: string) => ({ ok: true, value: { fileName: 'a.pdf', filePath: url, bytes: new ArrayBuffer(4) } }); toContent = (v: { fileName: string; filePath: string }) => ({ fileName: v.fileName, filePath: v.filePath, base64Data: '' }); } }));
 vi.mock('../src/services/documentExtractionService', () => ({ DocumentExtractionService: class { extractText = async () => ({ success: true, text: 'Words.' }); } }));
 vi.mock('../src/services/metadataPostOp', () => ({ markNoteProcessed: async (...a: unknown[]) => { at.marked.push(a); return true; } }));
 
@@ -173,7 +173,8 @@ describe('after Cancel', () => {
         d.plugin.settings.enableStructuredMetadata = name.endsWith('properties');
         cancelMeanwhile();
         await summarize(d, what);
-        expect(after()).toEqual([]);
+        // A sent PDF may still be charged: that one thing is said, and only for a PDF
+        expect(after()).toEqual(name === 'a PDF' ? [en.messages.pdfCancelled] : []);
         expect(d.disk.get('asked.md')).toBe(ASKED);
         expect(at.marked).toEqual([]);
     });

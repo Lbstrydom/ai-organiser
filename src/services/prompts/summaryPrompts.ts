@@ -16,6 +16,8 @@ export interface SummaryPromptOptions {
   includeCompanion?: boolean;
   /** The source is long and read in one call: ask for coverage from beginning to end. */
   longSource?: boolean;
+  /** The source is a PDF, which may hold the reader's own writing: the model's remarks are to be told apart from it. */
+  ownRemarks?: boolean;
   /** Chunk position metadata — injected into map-phase prompts (1-based) */
   chunkIndex?: number;
   chunkTotal?: number;
@@ -132,8 +134,7 @@ ${personaPrompt}`,
     prompt: `<additional_requirements>
 - ${LENGTH_INSTRUCTIONS[options.length]}
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
-${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
-- ${OWN_REMARKS_REQUIREMENT}
+${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}${options.ownRemarks ? `\n- ${OWN_REMARKS_REQUIREMENT}` : ''}
 </additional_requirements>
 
 ${LINK_HANDLING_DOCUMENT}${companionBlock}${chunkContext}
@@ -159,8 +160,7 @@ ${CRITICAL_INSTRUCTIONS_DOCUMENT}
 - Preserve important facts, statistics, and quotes
 - Maintain objectivity - do not add opinions or interpretations
 ${options.language ? `- Write the summary in ${options.language}.` : '- Write the summary in the same language as the source content.'}
-${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}
-- ${OWN_REMARKS_REQUIREMENT}
+${options.userContext ? `- User focus: ${options.userContext}` : ''}${options.longSource ? `\n- ${COVERAGE_REQUIREMENT}` : ''}${options.ownRemarks ? `\n- ${OWN_REMARKS_REQUIREMENT}` : ''}
 </requirements>
 
 ${LINK_HANDLING_DOCUMENT}

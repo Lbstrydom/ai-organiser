@@ -11,7 +11,7 @@
 
 import { markJob } from '../components/jobNotice';
 import { shownStyleName } from '../../utils/styleNames';
-import { App, Modal, Platform, Setting, setIcon } from 'obsidian';
+import { App, Modal, Notice, Platform, Setting, setIcon } from 'obsidian';
 import { cleanSourceText, isWebAddress, pdfSourceKind } from '../../utils/pdfSource';
 import { getElectron } from '../../utils/desktopRequire';
 import { keepFieldsNamed } from '../utils/domUtils';
@@ -486,6 +486,7 @@ export class MultiSourceModal extends Modal {
             // Newer Electron no longer puts the path on the file.
             const path = getElectron()?.webUtils?.getPathForFile?.(file) || (file as File & { path?: string }).path;
             if (path) chosen(path);
+            else new Notice(this.plugin.t.messages.pdfNoFilePath, 10_000);
         });
         input.click();
     }

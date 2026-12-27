@@ -2466,6 +2466,7 @@ async function summarizePdf(
             language: getLanguageNameForPrompt(plugin.settings.summaryLanguage),
             personaPrompt: options.personaPrompt,
             userContext: options.userContext,
+            ownRemarks: true,
         };
         const prompt = buildSummaryPrompt(promptOptions);
 
@@ -2477,7 +2478,13 @@ async function summarizePdf(
             // A cut-off answer about several pages is read again in parts.
             const cutOff = response.truncated === true && pages !== null && pages.numPages > 1;
             if (!cutOff) {
-                if (response.success && response.content) return { success: true, summary: response.content, pdfContent: info };
+                if (response.success && response.content) {
+                    // Cut off and not readable in parts (one page, or pdf.js cannot open it): said, never passed as complete
+                    const notice = response.truncated
+                        ? `> [!warning] ${plugin.t.messages.pdfCutOff}\n\n`
+                        : undefined;
+                    return { success: true, summary: response.content, notice, pdfContent: info };
+                }
                 if (!isPdfPageLimitError(response.error)) return { success: false, error: response.error || 'Failed to generate summary' };
 
                 say(plugin.t.messages.pdfPageLimitFallback, 8000);

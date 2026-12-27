@@ -57,6 +57,14 @@ describe('summarizePdfInParts', () => {
         expect(result).toMatchObject({ ok: true, value: { missing: [{ from: 21, to: 40, reason: 'boom' }] } });
     });
 
+    it('keeps the parts already read when the sender throws', async () => {
+        const result = await run(source(40), async parts => {
+            if (pagesOf(parts)[0] !== 1) throw new Error('socket closed');
+            return answer(parts);
+        }, { overviewPrompt: texts => texts });
+        expect(result).toMatchObject({ ok: true, value: { missing: [{ from: 21, to: 40, reason: 'socket closed' }] } });
+    });
+
     it('does not ask again for a declined part', async () => {
         const send = vi.fn(async (parts: ContentPart[]): Promise<PartReply> =>
             pagesOf(parts)[0] === 1 ? { success: false, declined: true, error: 'declined' } : answer(parts));

@@ -1494,6 +1494,8 @@ export interface Translations {
         pdfNotSupported: string;
         noPdfsFound: string;
         readingPdf: string;
+        pdfCutOff: string;
+        pdfNoFilePath: string;
         pdfCancelled: string;
         readingPdfPages: string;
         pdfPageUnreadable: string;

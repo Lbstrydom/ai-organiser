@@ -1558,6 +1558,8 @@ export const en: Translations = {
         pdfNotSupported: "Provider doesn't support PDFs",
         noPdfsFound: "No PDFs found",
         readingPdf: "Reading PDF...",
+        pdfCutOff: "Incomplete: the summary stops before its end.",
+        pdfNoFilePath: "The path of that file could not be read. Paste its full path into the box instead.",
         pdfCancelled: "Cancelled. A request already sent to the AI may still be charged.",
         readingPdfPages: "Reading pages {from}–{to} of {total}",
         pdfPageUnreadable: "The page could not be read from the file.",
