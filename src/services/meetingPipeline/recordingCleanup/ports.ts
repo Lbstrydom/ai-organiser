@@ -87,7 +87,11 @@ export function cleanupPorts(plugin: AIOrganiserPlugin): CleanupPorts {
         },
         replaceEmbed: (text, notePath, audioPath, line) => {
             const parts = text.split('\n');
+            let fenced = false;
             const at = parts.findIndex((raw) => {
+                // An embed written out as an example is not the player
+                if (/^[ \t]*(```|~~~)/.test(raw)) fenced = !fenced;
+                if (fenced) return false;
                 const target = EMBED_LINE.exec(raw.replace(/\r$/, ''))?.[1];
                 return target !== undefined && metadataCache.getFirstLinkpathDest(target, notePath)?.path === audioPath;
             });

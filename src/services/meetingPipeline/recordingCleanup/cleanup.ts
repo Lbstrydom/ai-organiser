@@ -1,7 +1,7 @@
 /**
  * A meeting's recording goes to the bin once its speakers are named and its note is filed (recordings only serve to get a transcript).
  * `binRecording` is the only way a recording is binned by this. Every condition that cannot be established is a keep. The file goes to
- * the trash (never a permanent delete), and only then does the note's embed become one plain line, so no crash leaves a note that claims a
+ * the trash (never a permanent delete), and only then is the note's player line taken out, so no crash leaves a note that claims a
  * removal which did not happen. All vault access is behind `CleanupPorts` (`ports.ts`).
  */
 import { Result, ok, err } from '../../../core/result';
@@ -12,7 +12,6 @@ import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import type { JournalEntry } from '../processingJournal';
 
 export const KEEP_PROPERTY = 'aio-keep-recording';
-/** What stands in the note where the recording was; the hidden mark at its end lets sharing leave exactly this line out. */
 /** Stands where the player line was until the edited note is worked out; never written */
 const GONE = '\u0000gone';
 export const MAX_RECORDING_BYTES = 300 * 1024 * 1024;
