@@ -101,7 +101,7 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
     if (!res.ok) {
         new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000);
         // Two answers, or an answer for other speakers: the window is where that is settled.
-        const meeting = NAMES_CODES.includes(res.error) ? runtime.names.meetingOf(file.path) : null;
+        const meeting = NAMES_CODES.includes(res.error) ? runtime.names.speakersOf(file.path) : null;
         if (meeting !== null) openMeetingNames(plugin, meeting);
         return;
     }

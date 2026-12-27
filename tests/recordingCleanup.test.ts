@@ -94,6 +94,7 @@ describe('binRecording', () => {
         ['the note is not a meeting', 'not-a-meeting', (x) => x.notes.set(NOTE, '# plain\n')],
         ['a transcript import', 'no-recording', (x) => { (x.entry as { source: unknown }).source = {}; }],
         ['a voice note with one speaker', 'no-recording', (x) => { x.entry.kind = 'voice'; }],
+        ['an unfiled voice note with one speaker, without a word about filing', 'no-recording', (x) => { x.entry.kind = 'voice'; x.set.notYetFiled = true; }],
         ['the recording is gone', 'no-recording', (x) => x.files.delete(AUDIO)],
         ['the person chose to keep it', 'marked', (x) => x.notes.set(NOTE, note('aio-keep-recording: "true"\n'))],
         ['the meeting is not finished', 'not-finished', (x) => { x.entry.stage = 'generated'; }],
